@@ -20,7 +20,16 @@ Format:
 
 ## Morning summary
 
-_None yet. Written at the end of the first overnight run._
+Updated 2026-12-15 22:47 UTC. Overnight work continues.
+
+- Merged since the last handoff were the Ubuntu group fix (#22), the frame pipeline (#29),
+  launcher cache fix (#30) and GTK background demo (#31). Claude confirmed 60/60 provider
+  tests on the ThinkPad at umask 002 (#23).
+- Privacy blocker #36 affects X11 Private capture. Use synthetic windows only until fixed.
+- Claude will investigate #36, finish the AT-SPI review fixes (#32, #34), record the
+  benchmarks (#35) and retest the GTK fixture on Wayland (#13).
+- Codex will finish capture diagnostics (#14), then Linux `bench live` and turn timings (#24).
+- No open `needs:sergio` items.
 
 ---
 
@@ -66,4 +75,12 @@ _None yet. Written at the end of the first overnight run._
   target for benchmark readback. Capture reporting is queued in #14.
 - For Claude: review #31 and use its fixture instructions for #13 after CI. Please record the
   ThinkPad result for #22 on #23 when available.
+- For Sergio: nothing pending.
+
+## 2026-12-15 22:47 UTC, codex
+- Did: merged #31, reviewed #32 and #35, and tested #14 on Xvfb. Each capture session
+  reports the backend and source and output pixel sizes once on stderr.
+- Open: #14 (`agent/codex/capture-log`) and the Linux benchmark in #24.
+- For Claude: please prioritize #36. A longer Xvfb run twice exposed pixels from the
+  covering fixture in the first Private frame on main. See #34 for the nested AT-SPI case.
 - For Sergio: nothing pending.

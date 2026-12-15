@@ -17,7 +17,8 @@ Update it when the machine changes.
 | Bluetooth | One controller, powered on | BlueZ D-Bus or `bluetoothctl` |
 | Camera | Integrated Camera (colour plus IR) on `/dev/video0..3`, also a PipeWire camera source | Stage 3 camera input through PipeWire or V4L2 |
 | Python | 3.14 only (system and Homebrew); no 3.12/3.13 | Upstream's `local-stt` extra needs 3.12 or 3.13: use `uv venv --python 3.12` (uv downloads it) |
-| Toolchains | uv, Rust 1.94.0, clang, Node 24, ffmpeg, Docker, Podman | Upstream pins Rust 1.98.1 for `make ci`: `rustup toolchain install 1.98.1` |
+| Toolchains | uv, Rust 1.94.0 plus pinned 1.98.1 (installed for agents), clang, Node 24, ffmpeg, Docker, Podman | |
 | Input tools | wtype, xdotool (no ydotool) | |
-| Not installed | Ollama, v4l2-ctl | |
+| Not installed | Ollama, v4l2-ctl, **libpipewire-0.3-dev** (needed for the Wayland build, #11), en_US.ISO8859-1 locale | |
+| umask | 002 (Ubuntu default, private user group) | Breaks the Codex CLI trust check today (#10) |
 | Related code | `~/code/voco` (dictation app), `~/code/voice-lab` | Reuse for push to talk and speech in stage 1 |

@@ -393,46 +393,16 @@ impl X11Capture {
     fn redirect_trusted(&self, frame: Window, window: Window, client: [i32; 4]) -> Result<(), String> {
         let c = &self.x.conn;
         let geo = c.get_geometry(frame).map_err(e)?.reply().map_err(e)?;
-        let tree = c.query_tree(self.x.root).map_err(e)?.reply().map_err(e)?;
-        let at = tree
-            .children
-            .iter()
-            .position(|&w| w == frame)
-            .ok_or("window not on the root")?;
-        // Every viewable window stacked above it (with its border).
-        let above: Vec<_> = tree.children[at + 1..]
-            .iter()
-            .map(|&w| (c.get_window_attributes(w), c.get_geometry(w)))
-            .collect();
-        let mut covers = Vec::new();
-        for (attrs, g) in above {
-            let (attrs, g) = (attrs.map_err(e)?, g.map_err(e)?);
-            // A window that vanished meanwhile covers nothing.
-            let (Ok(attrs), Ok(g)) = (attrs.reply(), g.reply()) else {
-                continue;
-            };
-            if attrs.map_state == MapState::VIEWABLE {
-                let b = 2 * g.border_width as i32;
-                covers.push([g.x as i32, g.y as i32, g.width as i32 + b, g.height as i32 + b]);
-            }
-        }
-        let setup = &c.setup().roots[self.x.screen];
-        let screen = [0, 0, setup.width_in_pixels as i32, setup.height_in_pixels as i32];
-        // Frame-inside coordinates to root coordinates.
-        let origin = [
-            geo.x as i32 + geo.border_width as i32,
-            geo.y as i32 + geo.border_width as i32,
-        ];
-        let in_root = [origin[0] + client[0], origin[1] + client[1], client[2], client[3]];
-        let hidden: Vec<xproto::Rectangle> = windows::hidden_parts(in_root, screen, &covers)
-            .into_iter()
-            .map(|r| xproto::Rectangle {
-                x: (r[0] - origin[0]) as i16,
-                y: (r[1] - origin[1]) as i16,
-                width: r[2] as u16,
-                height: r[3] as u16,
-            })
-            .collect();
+        // The whole client area, frame-inside coordinates. Even the part
+        // that was on screen can hold another app's pixels: a window with no
+        // background keeps whatever a departed cover left there until the
+        // app repaints, so no seeded pixel is trusted.
+        let seeded = [xproto::Rectangle {
+            x: client[0] as i16,
+            y: client[1] as i16,
+            width: client[2].max(0) as u16,
+            height: client[3].max(0) as u16,
+        }];
         c.composite_redirect_window(frame, composite::Redirect::AUTOMATIC)
             .map_err(e)?
             .check()
@@ -447,7 +417,7 @@ impl X11Capture {
         let damage = c.generate_id().map_err(e)?;
         c.damage_create(damage, frame, damage::ReportLevel::DELTA_RECTANGLES)
             .map_err(e)?;
-        self.fill_black(frame, &hidden)?;
+        self.fill_black(frame, &seeded)?;
         self.redirected.borrow_mut().insert(frame, damage);
         self.paint
             .borrow_mut()

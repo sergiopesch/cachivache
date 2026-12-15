@@ -382,6 +382,14 @@ fn an_idle_covered_window_never_shows_the_app_over_it() {
     if !enabled() {
         return;
     }
+    // Covered while capture starts, then covered only before: a window with
+    // no background keeps the departed cover's pixels on screen until it
+    // repaints, so the visible part of the first seed is no safer.
+    idle_covered_case(false);
+    idle_covered_case(true);
+}
+
+fn idle_covered_case(uncover_before_capture: bool) {
     use std::io::Write;
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, StackMode, WindowClass};
@@ -433,6 +441,18 @@ fn an_idle_covered_window_never_shows_the_app_over_it() {
         .unwrap();
     c.sync().unwrap();
     std::thread::sleep(Duration::from_millis(300));
+    if uncover_before_capture {
+        c.unmap_window(cover).unwrap();
+        c.sync().unwrap();
+    }
+    eprintln!(
+        "cover {}",
+        if uncover_before_capture {
+            "gone before capture"
+        } else {
+            "over the window"
+        }
+    );
 
     let mut private = X11Capture::new(X11::connect().unwrap(), Some(target)).unwrap();
     // Exactly the window as listed now (it grows later).

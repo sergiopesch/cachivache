@@ -221,6 +221,10 @@ pub fn run_with_launcher(
     if !released.is_empty() {
         output(format!("released: {}", released.join(", ")));
     }
+    let timing = c.timings.summary();
+    if !timing.is_empty() {
+        output(timing);
+    }
     outcome
 }
 

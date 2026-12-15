@@ -175,6 +175,8 @@ fn the_binaries_runner_finishes_the_demo() {
     let out = freefall_client_core::runner::run("freefall-test/0.1", &a, fakes::backends(None).0).unwrap();
     assert!(out[0].starts_with("session s_"), "{out:?}");
     assert!(out.iter().any(|l| l.starts_with("say: ")), "{out:?}");
+    // Local timings close the run (never sent to the brain).
+    assert!(out.last().unwrap().starts_with("timing (median/p95): grab "), "{out:?}");
     assert!(
         !out.iter().any(|l| l.contains("ok=false") || l.contains("timed out")),
         "{out:?}"

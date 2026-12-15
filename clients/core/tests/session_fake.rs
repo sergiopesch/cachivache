@@ -600,6 +600,43 @@ fn volume_is_planned_in_dry_run_refused_in_guide_and_posts_no_input() {
 }
 
 #[test]
+fn bluetooth_is_planned_in_dry_run_and_never_names_more_than_asked() {
+    let line = |l: &str, mode: &str| json!([{"cmd_id": "c1", "line": l, "frame_seq": 1, "mode": mode}]);
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    let r = command(&mut brain, &mut c, line(r#"bluetooth connect "headphones""#, "dry-run"));
+    assert_eq!(
+        r[0]["observed"],
+        json!({"via": "dry-run", "planned": ["bluetooth connect"]})
+    );
+    assert!(h.bluetooth.borrow().is_empty());
+    let (mut c, mut brain, h) = session(Mode::Guide, true);
+    let r = command(&mut brain, &mut c, line(r#"bluetooth connect "headphones""#, "guide"));
+    assert!(r[0]["error"].as_str().unwrap().contains("guide"), "{r:?}");
+    let (mut c, mut brain, h2) = session(Mode::Background, true);
+    for l in [
+        r#"bluetooth connect "Sony WH-1000XM5""#,
+        r#"bluetooth disconnect "Sony WH-1000XM5""#,
+    ] {
+        let r = command(&mut brain, &mut c, line(l, "background"));
+        assert_eq!(r[0]["observed"], json!({"via": "launcher"}), "{l}");
+    }
+    assert_eq!(
+        *h2.bluetooth.borrow(),
+        vec![
+            (true, "Sony WH-1000XM5".to_string()),
+            (false, "Sony WH-1000XM5".to_string())
+        ]
+    );
+    assert!(h.bluetooth.borrow().is_empty() && h2.posted.borrow().is_empty());
+    c.set_launcher(Box::new(freefall_client_core::backend::NoLauncher));
+    let r = command(&mut brain, &mut c, line(r#"bluetooth connect "x""#, "background"));
+    assert!(
+        r[0]["error"].as_str().unwrap().contains("cannot use Bluetooth"),
+        "{r:?}"
+    );
+}
+
+#[test]
 fn client_state_never_names_another_app() {
     let (mut c, mut brain, _) = session(Mode::DryRun, true);
     let other = TargetBinding { pid: 7, start_time: 7 };

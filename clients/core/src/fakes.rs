@@ -180,6 +180,7 @@ impl ProcessProbe for FakeProbe {
 pub struct FakeLauncher {
     pub opened: Rc<RefCell<Vec<(String, bool)>>>,
     pub volume: Rc<RefCell<Vec<crate::lines::Volume>>>,
+    pub bluetooth: Rc<RefCell<Vec<(bool, String)>>>,
 }
 
 impl Launcher for FakeLauncher {
@@ -192,6 +193,11 @@ impl Launcher for FakeLauncher {
         self.volume.borrow_mut().push(change);
         Ok("launcher")
     }
+
+    fn bluetooth(&self, connect: bool, device: &str) -> Result<&'static str, String> {
+        self.bluetooth.borrow_mut().push((connect, device.to_string()));
+        Ok("launcher")
+    }
 }
 
 impl FakeHandles {
@@ -200,6 +206,7 @@ impl FakeHandles {
         FakeLauncher {
             opened: self.opened.clone(),
             volume: self.volume.clone(),
+            bluetooth: self.bluetooth.clone(),
         }
     }
 }
@@ -218,6 +225,8 @@ pub struct FakeHandles {
     pub opened: Rc<RefCell<Vec<(String, bool)>>>,
     /// Volume changes the session asked the launcher for, in order.
     pub volume: Rc<RefCell<Vec<crate::lines::Volume>>>,
+    /// Bluetooth connects (true) and disconnects, with the device named.
+    pub bluetooth: Rc<RefCell<Vec<(bool, String)>>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -239,6 +248,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
     let handles = FakeHandles {
         opened: Default::default(),
         volume: Default::default(),
+        bluetooth: Default::default(),
         grabs: capture.grabs.clone(),
         tree: ax.tree.clone(),
         acted: ax.acted.clone(),

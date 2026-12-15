@@ -411,6 +411,14 @@ impl<T: Transport> Client<T> {
             let via = self.launcher.volume(change)?;
             return Ok(json!({ "via": via }));
         }
+        if let Line::Bluetooth { connect, device } = &line {
+            if self.cfg.mode == Mode::DryRun {
+                let what = if *connect { "connect" } else { "disconnect" };
+                return Ok(json!({ "via": "dry-run", "planned": [format!("bluetooth {what}")] }));
+            }
+            let via = self.launcher.bluetooth(*connect, device)?;
+            return Ok(json!({ "via": via }));
+        }
         let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
         let mapping = self
             .frames

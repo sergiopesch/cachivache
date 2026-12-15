@@ -92,6 +92,13 @@ pub trait Launcher {
     fn volume(&self, _change: crate::lines::Volume) -> Result<&'static str, String> {
         Err("bad_command: this client cannot change the volume yet".into())
     }
+
+    /// Connect (or disconnect) the already paired Bluetooth device `device`
+    /// names (`bluetooth` lines). Never pairs. Called only outside dry-run,
+    /// after the mode checks.
+    fn bluetooth(&self, _connect: bool, _device: &str) -> Result<&'static str, String> {
+        Err("bad_command: this client cannot use Bluetooth yet".into())
+    }
 }
 
 /// For clients that cannot open apps yet: says so instead of acknowledging.

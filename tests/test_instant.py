@@ -499,3 +499,32 @@ def test_volume_is_linux_only():
     for platform in ("macos", "windows"):
         assert instant.match("mute", platform=platform) is None
         assert instant.match("set volume to 30", platform=platform) is None
+
+
+@pytest.mark.parametrize(
+    "text,line",
+    [
+        ("connect my headphones", 'bluetooth connect "headphones"'),
+        ("connect to the Sony WH-1000XM5", 'bluetooth connect "Sony WH-1000XM5"'),
+        ("disconnect from my keyboard", 'bluetooth disconnect "keyboard"'),
+        ("connect headphones over bluetooth", 'bluetooth connect "headphones"'),
+        ("please connect my AirPods Pro", 'bluetooth connect "AirPods Pro"'),
+    ],
+)
+def test_bluetooth_phrases_are_instant_on_linux(text, line):
+    intent = instant.match(text, platform="linux")
+    assert intent is not None and instant.plan(intent, 640, 400) == [line]
+    cmd = parse_line(line)
+    assert isinstance(cmd, Command) and cmd.raw == line and cmd.verb == "bluetooth"
+    assert not SafetyGate().needs_risk_check(cmd)
+
+
+@pytest.mark.parametrize(
+    "text", ["connect to wifi", "connect to the server and deploy", "connect", "disconnect it", "connect to the VPN"]
+)
+def test_bluetooth_lookalikes_go_to_the_model(text):
+    assert instant.match(text, platform="linux") is None
+
+
+def test_bluetooth_is_linux_only():
+    assert instant.match("connect my headphones", platform="macos") is None

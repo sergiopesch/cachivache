@@ -360,6 +360,18 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         self.audio.apply(change)
     }
 
+    fn bluetooth(&self, connect: bool, device: &str) -> Result<&'static str, String> {
+        #[cfg(target_os = "linux")]
+        {
+            crate::bluetooth_dbus::Bluez::system()?.set(connect, device)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (connect, device);
+            Err("bad_command: Bluetooth needs Linux".into())
+        }
+    }
+
     fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String> {
         let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("no HOME")?;
         let data_home = std::env::var("XDG_DATA_HOME").ok();

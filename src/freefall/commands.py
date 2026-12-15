@@ -62,6 +62,7 @@ VERBS = {
     "point",
     "focus",
     "open",
+    "volume",
     "ink",
     "copy",
 } | INK_VERBS
@@ -84,7 +85,7 @@ VERB_ALIASES = {
 # Element commands (internal verbs; the wire line is `press #N`, `type #N "..."`,
 # `focus #N`). They act on an accessibility element by its id in the table.
 ELEMENT_VERBS = {"el_press", "el_type", "el_focus"}
-MUTATING = {"click", "double", "drag", "type", "press", "hold", "scroll", "open", "copy"} | ELEMENT_VERBS
+MUTATING = {"click", "double", "drag", "type", "press", "hold", "scroll", "open", "volume", "copy"} | ELEMENT_VERBS
 POINTER = {"move", "click", "double", "drag", "scroll", "inspect"}
 # Rectangles of the screenshot: X Y W H.
 RECT_VERBS = {"inspect", "highlight", "copy"}
@@ -105,6 +106,9 @@ MIN_COPY_PX = 8  # copy X Y W H: smaller than this is a slip, not a picture
 MAX_TYPE_CHARS = 2_000
 MAX_POINT_CHARS = 200
 MAX_OPEN_CHARS = 200
+# `volume 30` (percent), `volume +10` / `volume -10` (a step), `volume mute`,
+# `volume unmute`: the default output, on clients that have it (Linux).
+_VOLUME = re.compile(r"^(?:(mute|unmute)|([+-])?(\d{1,3})\s*%?)$", re.I)
 MAX_LABEL_CHARS = 120
 MAX_ELEMENT_ID = 100_000
 _ELEMENT = re.compile(r"#(\d{1,6})\b(.*)$", re.S)
@@ -513,6 +517,24 @@ def parse_line(
                 return Command("release", {"key": "all"}, raw, index)
             return bad(f"unknown key {tokens[0]!r}")
         return Command(verb, {"key": key, "modifier": key in MODIFIERS}, raw, index)
+
+    if verb == "volume":
+        vm = _VOLUME.match(rest.strip())
+        if not vm:
+            return bad("volume needs a percent 0-100, a step +N or -N, mute or unmute")
+        if vm.group(1):
+            op = vm.group(1).lower()
+            return Command("volume", {"op": op}, f"volume {op}", index)
+        n = int(vm.group(3))
+        if vm.group(2):
+            if not 1 <= n <= 100:
+                return bad("volume step must be 1-100")
+            return Command(
+                "volume", {"op": "step", "value": n if vm.group(2) == "+" else -n}, f"volume {vm.group(2)}{n}", index
+            )
+        if n > 100:
+            return bad("volume must be 0-100")
+        return Command("volume", {"op": "set", "value": n}, f"volume {n}", index)
 
     if verb == "wait":
         v = _nums(tokens, 1)

@@ -90,3 +90,21 @@ def test_code_fences_and_flush():
     out = parse_all(text)
     assert [c.verb for c in out] == ["click", "press", "done"]
     assert [c.index for c in out] == [0, 1, 2]
+
+
+def test_volume_lines():
+    for line, args, raw in [
+        ("volume 30", {"op": "set", "value": 30}, "volume 30"),
+        ("volume 30%", {"op": "set", "value": 30}, "volume 30"),
+        ("volume +5", {"op": "step", "value": 5}, "volume +5"),
+        ("volume -100", {"op": "step", "value": -100}, "volume -100"),
+        ("volume MUTE", {"op": "mute"}, "volume mute"),
+        ("volume unmute", {"op": "unmute"}, "volume unmute"),
+    ]:
+        cmd = parse_line(line)
+        assert isinstance(cmd, Command) and (cmd.verb, cmd.args, cmd.raw) == ("volume", args, raw), line
+    for line in ["volume 101", "volume +0", "volume +101", "volume loud", "volume", "volume 1.5"]:
+        assert isinstance(parse_line(line), Rejected), line
+    from freefall.commands import GUIDE_VERBS, MUTATING
+
+    assert "volume" in MUTATING and "volume" not in GUIDE_VERBS

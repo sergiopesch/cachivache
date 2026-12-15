@@ -15,6 +15,7 @@ not by clicking through settings.
 
 - [x] `open` launches apps from .desktop files (`gio launch`) and opens XDG folders (`gio open`); exact-name matching on id, Name, localized Name, GenericName and Exec, ambiguous names refused (PR for `agent/claude/open-apps`)
 - [ ] Bluetooth list, connect and disconnect over BlueZ D-Bus
-- [ ] Volume and output device over PipeWire (wpctl)
+- [x] Volume over PipeWire (`wpctl`): `volume N|+N|-N|mute|unmute` lines, capped at 100%; instant phrases on Linux ("set volume to 30", "volume up", "louder", "mute") with no model call
+- [ ] Output device selection (`wpctl set-default`)
 - [ ] Every tool goes through the safety gate and respects dry-run
 - [ ] Tests use a fake D-Bus; nothing touches real devices in CI

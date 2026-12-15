@@ -7,6 +7,7 @@
 //! press KEY[+KEY]     hold KEY | release KEY                 wait MS
 //! press #N            type #N "text"                         focus #N
 //! open "App or folder"
+//! volume N | volume +N | volume -N | volume mute | volume unmute
 //! inspect/say/done/note/task/point ...   (no input: acknowledged as noop)
 //! ```
 //!
@@ -86,6 +87,10 @@ pub enum Line {
     Open {
         target: String,
     },
+    /// The default audio output's volume. Posts no input events, but it acts.
+    Volume {
+        change: Volume,
+    },
     /// say, done, note, task, inspect, point: nothing is posted.
     NoInput {
         verb: String,
@@ -95,6 +100,54 @@ pub enum Line {
 pub const MAX_TYPE_CHARS: usize = 2_000;
 pub const MAX_WAIT_MS: u64 = 10_000;
 pub const MAX_OPEN_CHARS: usize = 200;
+
+/// A `volume` line: a percent, a step in percent points, or mute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Volume {
+    /// 0-100.
+    Set(u8),
+    /// -100..=100, never 0.
+    Step(i8),
+    Mute(bool),
+}
+
+impl std::fmt::Display for Volume {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Volume::Set(n) => write!(f, "volume {n}"),
+            Volume::Step(n) => write!(f, "volume {n:+}"),
+            Volume::Mute(true) => write!(f, "volume mute"),
+            Volume::Mute(false) => write!(f, "volume unmute"),
+        }
+    }
+}
+
+/// `30`, `30%`, `+10`, `-10`, `mute`, `unmute` (the brain's grammar).
+fn volume(rest: &str) -> Result<Volume, String> {
+    let bad = || "volume needs a percent 0-100, a step +N or -N, mute or unmute".to_string();
+    let arg = rest.trim();
+    match arg.to_ascii_lowercase().as_str() {
+        "mute" => return Ok(Volume::Mute(true)),
+        "unmute" => return Ok(Volume::Mute(false)),
+        _ => {}
+    }
+    let digits = arg.strip_suffix('%').unwrap_or(arg).trim_end();
+    let (sign, digits) = match digits.as_bytes().first() {
+        Some(b'+') => (Some(1), &digits[1..]),
+        Some(b'-') => (Some(-1), &digits[1..]),
+        _ => (None, digits),
+    };
+    if digits.is_empty() || digits.len() > 3 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(bad());
+    }
+    let n: i32 = digits.parse().map_err(|_| bad())?;
+    match sign {
+        Some(s) if (1..=100).contains(&n) => Ok(Volume::Step((s * n) as i8)),
+        Some(_) => Err("volume step must be 1-100".into()),
+        None if n <= 100 => Ok(Volume::Set(n as u8)),
+        None => Err("volume must be 0-100".into()),
+    }
+}
 
 impl Line {
     pub fn is_element(&self) -> bool {
@@ -335,6 +388,7 @@ pub fn parse(line: &str) -> Result<Line, String> {
             }
             Line::Open { target }
         }
+        "volume" => Line::Volume { change: volume(rest)? },
         "inspect" | "say" | "done" | "note" | "task" | "point" => Line::NoInput { verb: verb.into() },
         "" => return Err("empty line".into()),
         other => return Err(format!("unknown verb {other}")),
@@ -474,6 +528,37 @@ mod tests {
             }
         );
         assert!(open.posts_input(), "open acts, so the mode gate applies");
+    }
+
+    #[test]
+    fn parses_volume() {
+        for (line, change) in [
+            ("volume 30", Volume::Set(30)),
+            ("volume 0", Volume::Set(0)),
+            ("volume 30%", Volume::Set(30)),
+            ("volume +5", Volume::Step(5)),
+            ("volume -100", Volume::Step(-100)),
+            ("volume mute", Volume::Mute(true)),
+            ("volume UNMUTE", Volume::Mute(false)),
+        ] {
+            let parsed = parse(line).unwrap();
+            assert_eq!(parsed, Line::Volume { change }, "{line}");
+            assert!(parsed.posts_input(), "volume acts, so the mode gate applies");
+        }
+        assert_eq!(Volume::Step(-10).to_string(), "volume -10");
+        assert_eq!(Volume::Step(10).to_string(), "volume +10");
+        for line in [
+            "volume",
+            "volume 101",
+            "volume +0",
+            "volume +101",
+            "volume loud",
+            "volume 1.5",
+            "volume 0030",
+            "volume --5",
+        ] {
+            assert!(parse(line).is_err(), "{line}");
+        }
     }
 
     #[test]

@@ -11,7 +11,7 @@
 //!   under it is walked or listed.
 //! - Hidden subtrees (no SHOWING state) are skipped, and the walk is capped.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use freefall_client_core::privacy::{AxNode, ProcessProbe, TargetBinding};
 
@@ -307,10 +307,19 @@ type Fetched = HashMap<ObjRef, (Result<NodeInfo, String>, Vec<ObjRef>)>;
 fn prefetch(src: &mut dyn Source, apps: &[ObjRef], target: TargetBinding, probe: &dyn ProcessProbe) -> Fetched {
     let mut buses: HashMap<String, bool> = apps.iter().map(|a| (a.bus.clone(), true)).collect();
     let mut cache = Fetched::new();
-    let mut level: Vec<(ObjRef, usize)> = apps.iter().map(|a| (a.clone(), 0)).collect();
-    while !level.is_empty() && cache.len() < MAX_NODES {
-        level.truncate(MAX_NODES - cache.len());
+    // Every object queued so far (roots too): a child referenced twice, by
+    // two parents or twice by one, is still read once.
+    let mut queued: HashSet<ObjRef> = HashSet::new();
+    let mut level: Vec<(ObjRef, usize)> = apps
+        .iter()
+        .filter(|a| queued.insert((*a).clone()))
+        .map(|a| (a.clone(), 0))
+        .take(MAX_NODES)
+        .collect();
+    while !level.is_empty() {
         let objs: Vec<ObjRef> = level.iter().map(|(o, _)| o.clone()).collect();
+        // The next level never holds more than the node budget left.
+        let budget = MAX_NODES.saturating_sub(cache.len() + level.len());
         let mut next = Vec::new();
         for ((obj, depth), (info, kids)) in level.into_iter().zip(src.fetch(&objs)) {
             let expand = depth < MAX_DEPTH
@@ -328,7 +337,7 @@ fn prefetch(src: &mut dyn Source, apps: &[ObjRef], target: TargetBinding, probe:
                             ok
                         }
                     };
-                    if ok && !cache.contains_key(k) {
+                    if ok && next.len() < budget && queued.insert(k.clone()) {
                         next.push((k.clone(), depth + 1));
                     }
                 }
@@ -481,7 +490,7 @@ pub mod tests {
     }
 
     /// A scripted AT-SPI bus: two applications, one of them the target.
-    #[derive(Default)]
+    #[derive(Default, Clone)]
     pub struct FakeBus {
         pub pids: HashMap<String, u32>,
         pub nodes: HashMap<ObjRef, (NodeInfo, Vec<ObjRef>, Option<String>)>,
@@ -763,6 +772,75 @@ pub mod tests {
         reads.sort_by(|a, b| (&a.bus, &a.path).cmp(&(&b.bus, &b.path)));
         reads.dedup();
         assert_eq!(reads.len(), bus.info_reads.len(), "{:?}", bus.info_reads);
+    }
+
+    #[test]
+    fn prefetching_reads_a_repeated_child_once_and_stays_within_the_node_budget() {
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let probe = Alive(HashMap::from([(10, 7)]));
+        let (region, frame) = ([0.0, 0.0, 4000.0, 4000.0], [4000, 4000]);
+        let root = "/org/a11y/atspi/accessible/root";
+        let button = |b: &mut FakeBus, path: &str, kids: Vec<ObjRef>| {
+            b.add(obj(":1.5", path), "push button", 43, path, [10, 10, 20, 20], kids, None)
+        };
+        // Repeated references: twice from one parent and once more from a sibling.
+        let mut fake = FakeBus::default();
+        fake.pids.insert(":1.5".into(), 10);
+        fake.add(
+            obj(":1.5", root),
+            "application",
+            75,
+            "app",
+            [0; 4],
+            vec![obj(":1.5", "/w")],
+            None,
+        );
+        let (a, b) = (obj(":1.5", "/a"), obj(":1.5", "/b"));
+        fake.add(
+            obj(":1.5", "/w"),
+            "frame",
+            23,
+            "w",
+            [0, 0, 400, 300],
+            vec![a.clone(), a.clone(), b.clone()],
+            None,
+        );
+        button(&mut fake, "/a", vec![]);
+        button(&mut fake, "/b", vec![a.clone()]);
+        let want = read_tree(&mut fake.clone(), target, &probe, region, frame).unwrap();
+        let mut batched = Batched(fake);
+        assert_eq!(read_tree(&mut batched, target, &probe, region, frame).unwrap(), want);
+        assert_eq!(
+            batched.0.info_reads.iter().filter(|o| **o == a).count(),
+            1,
+            "{:?}",
+            batched.0.info_reads
+        );
+        // A level far wider than the budget: never more reads than MAX_NODES.
+        let mut wide = FakeBus::default();
+        wide.pids.insert(":1.5".into(), 10);
+        wide.add(
+            obj(":1.5", root),
+            "application",
+            75,
+            "app",
+            [0; 4],
+            vec![obj(":1.5", "/w")],
+            None,
+        );
+        let kids: Vec<ObjRef> = (0..2 * MAX_NODES).map(|i| obj(":1.5", &format!("/k{i}"))).collect();
+        for k in &kids {
+            button(&mut wide, &k.path, vec![]);
+        }
+        wide.add(obj(":1.5", "/w"), "frame", 23, "w", [0, 0, 400, 300], kids, None);
+        let want = read_tree(&mut wide.clone(), target, &probe, region, frame).unwrap();
+        let mut batched = Batched(wide);
+        assert_eq!(read_tree(&mut batched, target, &probe, region, frame).unwrap(), want);
+        assert!(
+            batched.0.info_reads.len() <= MAX_NODES,
+            "{}",
+            batched.0.info_reads.len()
+        );
     }
 
     #[test]

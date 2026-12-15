@@ -8,7 +8,6 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 SCRATCH="$ROOT/.scratch/linux-bench-atspi"
-DISPLAY_NUM=88
 FIXTURE_PYTHON=${FIXTURE_PYTHON:-/usr/bin/python3}
 RUNS=${1:-20}
 EXTRA=${2:-300}
@@ -24,14 +23,24 @@ cleanup() {
 }
 trap cleanup EXIT
 
-Xvfb ":$DISPLAY_NUM" -screen 0 1280x800x24 -nolisten tcp +extension COMPOSITE +extension RANDR \
+# Our own X server on a free display number (Xvfb picks it and writes it to
+# the pipe), never a display that already exists. Fail if it did not start.
+exec {DISPLAY_FD}<> <(:)
+Xvfb -displayfd "$DISPLAY_FD" -screen 0 1280x800x24 -nolisten tcp +extension COMPOSITE +extension RANDR \
   >"$SCRATCH/xvfb.log" 2>&1 &
-PIDS+=($!)
+XVFB_PID=$!
+PIDS+=($XVFB_PID)
+DISPLAY_NUM=""
+read -r -t 10 -u "$DISPLAY_FD" DISPLAY_NUM || true
+if [ -z "$DISPLAY_NUM" ] || ! kill -0 "$XVFB_PID" 2>/dev/null; then
+  echo "Xvfb did not start:" >&2
+  cat "$SCRATCH/xvfb.log" >&2
+  exit 1
+fi
 export DISPLAY=":$DISPLAY_NUM"
-for _ in $(seq 100); do
-  [ -S "/tmp/.X11-unix/X$DISPLAY_NUM" ] && break
-  sleep 0.05
-done
+# Never the real desktop: no Wayland, GTK on our X server only.
+unset WAYLAND_DISPLAY
+export GDK_BACKEND=x11
 
 # The accessibility bus (at-spi2-core). The registry daemon starts on demand.
 LAUNCHER=""

@@ -123,7 +123,9 @@ def fixture_event(msg):
 async def run_one(bench, env, pcm, timeout, index):
     token = secrets.token_hex(16)
     status = bench.out_dir / f"fixture-{index}.json"
-    span = voiced_span(pcm, RATE)
+    first, last = voiced_span(pcm, RATE)
+    # A final partial 20 ms analysis window cannot extend the recording.
+    last = min(last, len(pcm) / (RATE * 2))
     hub = Hub(bench.cfg)
     session = start = None
 
@@ -204,9 +206,9 @@ async def run_one(bench, env, pcm, timeout, index):
                 ):
                     raise RuntimeError("GTK action or acknowledgement check failed")
     return {
-        "speech_to_verified_ms": round(1000 * (verified - start - span[0]), 2),
-        "end_to_verified_ms": round(1000 * (verified - start - span[1]), 2),
-        "end_to_first_ack_ms": round(1000 * (session.action_times[0]["acked_t"] - start - span[1]), 2),
+        "speech_to_verified_ms": round(1000 * (verified - start - first), 2),
+        "end_to_verified_ms": round(1000 * (verified - start - last), 2),
+        "end_to_first_ack_ms": round(1000 * (session.action_times[0]["acked_t"] - start - last), 2),
     }
 
 
@@ -263,5 +265,5 @@ async def bench_linux(args):
         print(json.dumps(report["summary"], indent=2))
         return 0
     except (OSError, ValueError, EOFError, wave.Error, RuntimeError) as exc:
-        print(f"Linux benchmark failed after {len(results)} runs: {exc or type(exc).__name__}", file=sys.stderr)
+        print(f"Linux benchmark failed after {len(results)} runs: {str(exc) or type(exc).__name__}", file=sys.stderr)
         return 1

@@ -77,7 +77,7 @@ def test_linux_cli_rejects_unsupported_options_before_opening_a_desktop(monkeypa
     assert cli.main([*ARGS, "--wav", "unused", *flags]) == 2
 
 
-def test_linux_cli_summary_and_cleanup(tmp_path, monkeypatch):
+def test_linux_cli_summary_and_cleanup(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "platform", "linux")
     sessions = []
 
@@ -101,6 +101,7 @@ def test_linux_cli_summary_and_cleanup(tmp_path, monkeypatch):
     assert not sessions[0].exists()
     monkeypatch.setattr(bench, "run_one", AsyncMock(side_effect=TimeoutError))
     assert cli.main([*args, "--json", str(tmp_path / "failed.json")]) == 1
+    assert "TimeoutError" in capsys.readouterr().err
     assert not sessions[-1].exists() and not (tmp_path / "failed.json").exists()
 
 

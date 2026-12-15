@@ -107,7 +107,7 @@ pub fn run_real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
         a,
         real.backends,
         hooks,
-        Box::new(apps::GioLauncher),
+        Box::new(apps::GioLauncher::default()),
         output,
     )
 }

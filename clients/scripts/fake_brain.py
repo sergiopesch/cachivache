@@ -1,10 +1,18 @@
-"""The real brain with the scripted fake model, for client tests.
+r"""The real brain with the scripted fake model, for client tests.
 
 Listens on a free loopback port, prints `PORT <n>`, and serves until stdin
 closes. No model, no key, no network beyond 127.0.0.1; the task store is in
 memory and nothing is written outside --data-dir.
 
     python clients/scripts/fake_brain.py --data-dir .scratch/fake-brain
+
+For the GTK fixture on an isolated test display, add --provider fake:gtk-fixture
+and use the printed port in a second terminal:
+
+    freefall-linux --brain ws://127.0.0.1:PORT/v1/session --mode background \
+        --private freefall-fixture --text "run the GTK fixture demo"
+
+This inserts Freefall in Name and presses Press me once through AT-SPI.
 """
 
 import argparse

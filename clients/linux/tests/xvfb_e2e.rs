@@ -196,19 +196,24 @@ fn xvfb_end_to_end() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
         let data = root.join(".scratch/fake-brain-linux");
         std::fs::create_dir_all(&data).unwrap();
-        let mut brain = Command::new(python)
-            .arg(root.join("clients/scripts/fake_brain.py"))
-            .arg("--data-dir")
-            .arg(&data)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut line = String::new();
-        BufReader::new(brain.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
-        let port = line.trim().strip_prefix("PORT ").unwrap().to_string();
+        let start_brain = |provider: &str| {
+            let mut brain = Command::new(&python)
+                .arg(root.join("clients/scripts/fake_brain.py"))
+                .args(["--provider", provider])
+                .arg("--data-dir")
+                .arg(&data)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut line = String::new();
+            BufReader::new(brain.stdout.take().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            let port = line.trim().strip_prefix("PORT ").unwrap().to_string();
+            (brain, port)
+        };
+        let (mut brain, port) = start_brain("fake:demo");
         let real = freefall_linux::real_backends(Mode::DryRun, Some("freefall-fixture")).unwrap_or_else(|err| {
             let x11 = X11::connect().unwrap().candidates(&ProcProbe);
             let atspi = DbusSource::connect().map(|mut d| d.app_names()).unwrap_or_default();
@@ -233,6 +238,40 @@ fn xvfb_end_to_end() {
         drop(brain.stdin.take());
         let _ = brain.wait();
         assert!(out[0].starts_with("session "), "{out:?}");
-        assert!(!out.iter().any(|l| l.contains("timed out")), "{out:?}");
+        assert!(
+            !out.iter().any(|l| l.contains("timed out") || l.contains("ok=false")),
+            "{out:?}"
+        );
+        assert_eq!(out.iter().filter(|l| l.contains("ok=true")).count(), 5, "{out:?}");
+
+        // The earlier direct AT-SPI check already pressed once and typed Ada.
+        // Check the actual binary's replies AND the effect of this second run.
+        let initial = status("FREEFALL_FIXTURE_STATUS");
+        assert_eq!(initial["pressed"], 1);
+        assert_eq!(initial["name"], "Ada");
+        let (mut brain, port) = start_brain("fake:gtk-fixture");
+        let result = Command::new(env!("CARGO_BIN_EXE_freefall-linux"))
+            .args(["--brain", &format!("ws://127.0.0.1:{port}/v1/session")])
+            .args(["--mode", "background", "--private", "freefall-fixture"])
+            .args(["--text", "run the GTK fixture demo", "--seconds", "20"])
+            .output()
+            .unwrap();
+        drop(brain.stdin.take());
+        let _ = brain.wait();
+        let out = String::from_utf8_lossy(&result.stdout);
+        assert!(
+            result.status.success(),
+            "{out}\n{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(!out.contains("ok=false"), "{out}");
+        assert_eq!(out.matches("ok=true").count(), 4, "{out}");
+        wait_for("one more press and one insertion", || {
+            let state = status("FREEFALL_FIXTURE_STATUS");
+            state["pressed"] == 2 && state["name"] == "AdaFreefall"
+        });
+        assert_eq!(status("FREEFALL_OTHER_STATUS")["name"], "");
+        assert_eq!(status("FREEFALL_OTHER_STATUS")["pressed"], 0);
+        assert_eq!(x.pointer().unwrap(), pointer_before);
     }
 }

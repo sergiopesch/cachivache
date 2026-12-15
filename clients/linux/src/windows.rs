@@ -127,6 +127,8 @@ pub struct PaintTracker {
 
 #[derive(Debug, Clone, PartialEq)]
 struct Paint {
+    /// The app's own (client) window inside the frame.
+    window: u32,
     /// Client area inside the frame, `[x, y, w, h]`.
     client: [i32; 4],
     /// Frame size when tracking started, then from the last ConfigureNotify.
@@ -134,6 +136,10 @@ struct Paint {
     /// Bounding box of the damage reported since the last reset.
     covered: Option<[i32; 4]>,
     painted: bool,
+    /// The pixmap is new (redirect, map, resize): the server fills it with
+    /// whatever was on screen there, other apps included, and reports that
+    /// as damage. Damage counts only once `settle` has run after a sync.
+    seeding: bool,
 }
 
 fn union(a: [i32; 4], b: [i32; 4]) -> [i32; 4] {
@@ -157,16 +163,19 @@ impl PaintTracker {
     }
 
     /// Start tracking a frame right after redirecting it (and creating its
-    /// Damage object). Its client area is `client`, relative to the frame;
-    /// `size` is the frame's geometry, so the first resize already counts.
-    pub fn track(&mut self, frame: u32, client: [i32; 4], size: [i32; 2]) {
+    /// Damage object). `window` is the app's window in it, at `client`
+    /// relative to the frame; `size` is the frame's geometry, so the first
+    /// resize already counts.
+    pub fn track(&mut self, frame: u32, window: u32, client: [i32; 4], size: [i32; 2]) {
         self.frames.insert(
             frame,
             Paint {
+                window,
                 client,
                 size,
                 covered: None,
                 painted: false,
+                seeding: true,
             },
         );
     }
@@ -178,6 +187,20 @@ impl PaintTracker {
     fn reset(p: &mut Paint) {
         p.covered = None;
         p.painted = false;
+        p.seeding = true;
+    }
+
+    /// Call after a round trip with every event before it applied: the
+    /// seed copy of any new pixmap has been reported (and ignored) by then.
+    /// From now on damage is the app drawing. Returns the app windows to
+    /// ask for a full repaint (an Expose), since an idle app draws nothing.
+    pub fn settle(&mut self) -> Vec<u32> {
+        let mut repaint = Vec::new();
+        for p in self.frames.values_mut().filter(|p| p.seeding) {
+            p.seeding = false;
+            repaint.push(p.window);
+        }
+        repaint
     }
 
     /// The listing saw the client area at `client`: a move or resize inside
@@ -193,7 +216,9 @@ impl PaintTracker {
 
     /// DamageNotify with `area` relative to the frame.
     pub fn on_damage(&mut self, frame: u32, area: [i32; 4]) {
-        if let Some(p) = self.frames.get_mut(&frame) {
+        if let Some(p) = self.frames.get_mut(&frame)
+            && !p.seeding
+        {
             let covered = p.covered.map_or(area, |c| union(c, area));
             p.covered = Some(covered);
             if contains(covered, p.client) {
@@ -246,8 +271,12 @@ mod tests {
         assert!(!t.painted(7), "untracked is never painted");
         t.on_damage(7, [0, 0, 100, 100]);
         assert!(!t.painted(7), "damage before tracking does not count");
-        t.track(7, [0, 20, 400, 300], [400, 320]);
+        t.track(7, 70, [0, 20, 400, 300], [400, 320]);
         assert!(!t.painted(7), "freshly redirected: seeded from the screen");
+        t.on_damage(7, [0, 0, 400, 320]);
+        assert!(!t.painted(7), "the seed copy's damage is not the app drawing");
+        assert_eq!(t.settle(), vec![70], "ask the app to repaint");
+        assert_eq!(t.settle(), Vec::<u32>::new(), "once");
         t.on_damage(7, [0, 20, 400, 150]);
         assert!(!t.painted(7), "half the client area drawn");
         t.on_damage(7, [0, 170, 400, 150]);
@@ -258,14 +287,22 @@ mod tests {
         t.on_configure(7, 500, 320);
         assert!(!t.painted(7), "resized: new pixmap");
         t.on_damage(7, [0, 0, 500, 320]);
+        assert!(!t.painted(7), "the resized pixmap's seed");
+        assert_eq!(t.settle(), vec![70]);
+        t.on_damage(7, [0, 0, 500, 320]);
         assert!(t.painted(7));
         t.on_map_change(7);
         assert!(!t.painted(7), "remapped after a minimize");
+        t.on_damage(7, [0, 0, 500, 320]);
+        assert!(!t.painted(7), "the remapped pixmap's seed");
+        t.settle();
         t.on_damage(7, [0, 0, 500, 320]);
         t.update_client(7, [0, 20, 400, 300]);
         assert!(t.painted(7), "same client area");
         t.update_client(7, [0, 20, 410, 300]);
         assert!(!t.painted(7), "client area changed");
+        t.on_damage(7, [0, 0, 500, 320]);
+        assert!(!t.painted(7), "seeding again until the next settle");
         t.forget(7);
         assert!(!t.tracked(7));
     }
@@ -273,8 +310,11 @@ mod tests {
     #[test]
     fn a_resize_right_after_tracking_unpaints_and_drops_what_was_read() {
         let mut t = PaintTracker::default();
-        t.track(7, [0, 20, 400, 300], [400, 320]);
-        t.track(8, [0, 0, 200, 100], [200, 100]);
+        t.track(7, 70, [0, 20, 400, 300], [400, 320]);
+        t.track(8, 80, [0, 0, 200, 100], [200, 100]);
+        let mut asked = t.settle();
+        asked.sort();
+        assert_eq!(asked, vec![70, 80]);
         t.on_damage(7, [0, 0, 400, 320]);
         t.on_damage(8, [0, 0, 200, 100]);
         assert!(t.painted(7) && t.painted(8));
@@ -301,7 +341,8 @@ mod tests {
         let owned = owned(&[win(1, Some(10), [100, 100, 400, 300])], &probe);
         let frame = owned[0].win.frame;
         let mut paint = PaintTracker::default();
-        paint.track(frame, [0, 0, 400, 300], [400, 300]);
+        paint.track(frame, 1, [0, 0, 400, 300], [400, 300]);
+        paint.settle();
         paint.on_damage(frame, [0, 0, 400, 300]);
         paint.on_configure(frame, 500, 300);
 
@@ -328,7 +369,11 @@ mod tests {
         );
         assert_eq!(*grabs.borrow(), 0, "nothing was grabbed or sent");
 
-        // Once the app has drawn the new pixmap, the window shows again.
+        // Once the seed is settled and the app has drawn the new pixmap,
+        // the window shows again.
+        paint.on_damage(frame, [0, 0, 500, 300]);
+        assert!(!private_infos(&owned, Some(target), |f| paint.painted(f))[0].on_screen);
+        paint.settle();
         paint.on_damage(frame, [0, 0, 500, 300]);
         assert!(private_infos(&owned, Some(target), |f| paint.painted(f))[0].on_screen);
     }

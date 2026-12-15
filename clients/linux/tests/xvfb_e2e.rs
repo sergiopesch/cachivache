@@ -98,6 +98,9 @@ fn xvfb_end_to_end() {
         "the other app shows in a full-screen frame"
     );
     let frame = full.grab(1, &plan).unwrap();
+    for _ in 0..40 {
+        std::hint::black_box(full.grab(1, &plan).unwrap());
+    }
     assert_eq!(&frame.jpeg[..2], &[0xff, 0xd8]);
 
     // 3. Private mode: only the target's own pixels, even where the other
@@ -274,4 +277,141 @@ fn xvfb_end_to_end() {
         assert_eq!(status("FREEFALL_OTHER_STATUS")["pressed"], 0);
         assert_eq!(x.pointer().unwrap(), pointer_before);
     }
+}
+
+/// Where the idle-window test puts its windows: clear of the GTK fixtures.
+const IDLE_RECT: [i16; 4] = [880, 480, 300, 200];
+
+/// Run as a child process by `an_idle_covered_window_never_shows_the_app_over_it`:
+/// one window with no background that never draws (like an idle app whose
+/// pixmap was never repainted), tagged with this process's pid.
+#[test]
+fn idle_window_holder() {
+    if std::env::var("FREEFALL_IDLE_HOLDER").as_deref() != Ok("1") {
+        return;
+    }
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, CreateWindowAux, PropMode, WindowClass};
+    use x11rb::wrapper::ConnectionExt as _;
+    let (c, screen) = x11rb::connect(None).unwrap();
+    let root = c.setup().roots[screen].root;
+    let w = c.generate_id().unwrap();
+    let [x, y, width, height] = IDLE_RECT;
+    c.create_window(
+        0,
+        w,
+        root,
+        x,
+        y,
+        width as u16,
+        height as u16,
+        0,
+        WindowClass::INPUT_OUTPUT,
+        0,
+        &CreateWindowAux::new(),
+    )
+    .unwrap();
+    let pid_atom = c.intern_atom(false, b"_NET_WM_PID").unwrap().reply().unwrap().atom;
+    c.change_property32(
+        PropMode::REPLACE,
+        w,
+        pid_atom,
+        AtomEnum::CARDINAL,
+        &[std::process::id()],
+    )
+    .unwrap();
+    c.map_window(w).unwrap();
+    c.sync().unwrap();
+    println!("ready");
+    // Hold the window, never drawing, until the parent closes stdin.
+    let _ = std::io::stdin().read_line(&mut String::new());
+}
+
+/// An idle target under another app: redirecting it copies the other app's
+/// pixels into its pixmap, and the server reports that copy as damage. Those
+/// pixels must never reach a Private frame, and the window must not count
+/// as painted, since the app never drew it.
+#[test]
+fn an_idle_covered_window_never_shows_the_app_over_it() {
+    if !enabled() {
+        return;
+    }
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, StackMode, WindowClass};
+    use x11rb::wrapper::ConnectionExt as _;
+
+    let mut holder = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "idle_window_holder", "--nocapture", "--test-threads=1"])
+        .env("FREEFALL_IDLE_HOLDER", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut out = BufReader::new(holder.stdout.take().unwrap());
+    let mut line = String::new();
+    while !line.contains("ready") {
+        line.clear();
+        assert!(out.read_line(&mut line).unwrap() > 0, "the idle window holder exited");
+    }
+    let target = TargetBinding {
+        pid: holder.id(),
+        start_time: ProcProbe.start_time(holder.id()).unwrap(),
+    };
+
+    // Another app's red window over the idle one, from this process.
+    let (c, screen) = x11rb::connect(None).unwrap();
+    let root = c.setup().roots[screen].root;
+    let cover = c.generate_id().unwrap();
+    let [x, y, w, h] = IDLE_RECT;
+    c.create_window(
+        0,
+        cover,
+        root,
+        x + 50,
+        y + 50,
+        w as u16,
+        h as u16,
+        0,
+        WindowClass::INPUT_OUTPUT,
+        0,
+        &CreateWindowAux::new().background_pixel(0xe02020),
+    )
+    .unwrap();
+    c.map_window(cover).unwrap();
+    c.configure_window(cover, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE))
+        .unwrap();
+    c.sync().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+
+    let mut private = X11Capture::new(X11::connect().unwrap(), Some(target)).unwrap();
+    let region = [x as f64, y as f64, w as f64, h as f64];
+    let plan = freefall_client_core::privacy::CapturePlan {
+        region,
+        keep: Some(vec![region]),
+        windows: Some(1),
+    };
+    let deadline = Instant::now() + Duration::from_millis(1500);
+    let mut listings = 0;
+    while Instant::now() < deadline {
+        let windows = private.windows();
+        assert!(
+            windows.iter().any(|w| w.owner == target),
+            "the idle window is listed: {windows:?}"
+        );
+        assert!(
+            !windows.iter().any(|w| w.owner == target && w.on_screen),
+            "an app that never drew counts as painted (listing {listings})"
+        );
+        if let Ok((canvas, _)) = private.grab_canvas(1, &plan) {
+            assert!(
+                !canvas.rgb.chunks(3).any(is_red),
+                "the covering app's pixels in a Private frame"
+            );
+        }
+        listings += 1;
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(listings > 5);
+    drop(holder.stdin.take());
+    let _ = holder.wait();
 }

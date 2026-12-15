@@ -383,22 +383,26 @@ impl X11Capture {
                 &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY),
             )
             .map_err(e)?;
-            // Created after the redirect: the server's seed copy is never
-            // reported, only drawing that happens from now on.
+            // The redirect fills the new pixmap with what was on screen
+            // there, other apps included, and reports it as damage. The frame
+            // starts out seeding: `pump` drops that report, then asks the app
+            // to repaint, and only drawing after that counts.
             let damage = c.generate_id().map_err(e)?;
             c.damage_create(damage, w.frame, damage::ReportLevel::BOUNDING_BOX)
                 .map_err(e)?;
-            c.clear_area(true, w.id, 0, 0, 0, 0).map_err(e)?;
             self.redirected.borrow_mut().insert(w.frame, damage);
             self.paint
                 .borrow_mut()
-                .track(w.frame, client, [geo.width as i32, geo.height as i32]);
+                .track(w.frame, w.id, client, [geo.width as i32, geo.height as i32]);
         }
         Ok(())
     }
 
-    /// Apply every pending Damage, map and configure event.
+    /// Apply every pending Damage, map and configure event, then ask every
+    /// window whose pixmap is new to repaint.
     fn pump(&self) -> Result<(), String> {
+        // Every event from requests the server handled before this round
+        // trip, seed copies included, is queued ahead of its reply.
         self.x.conn.sync().map_err(e)?;
         while let Some(event) = self.x.conn.poll_for_event().map_err(e)? {
             let mut paint = self.paint.borrow_mut();
@@ -425,6 +429,10 @@ impl X11Capture {
                 }
                 _ => {}
             }
+        }
+        let repaint = self.paint.borrow_mut().settle();
+        for window in repaint {
+            self.x.conn.clear_area(true, window, 0, 0, 0, 0).map_err(e)?;
         }
         self.x.conn.flush().map_err(e)
     }

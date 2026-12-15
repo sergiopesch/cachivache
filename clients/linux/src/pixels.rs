@@ -23,6 +23,14 @@ impl PixelFormat {
         blue_mask: 0x0000_00ff,
         lsb_first: true,
     };
+    /// Tightly packed RGB bytes, as in a [`Canvas`].
+    pub const RGB: PixelFormat = PixelFormat {
+        bits_per_pixel: 24,
+        red_mask: 0x00ff_0000,
+        green_mask: 0x0000_ff00,
+        blue_mask: 0x0000_00ff,
+        lsb_first: false,
+    };
     /// PipeWire `RGBx` / `RGBA` (bytes R, G, B, X).
     pub const RGBX: PixelFormat = PixelFormat {
         bits_per_pixel: 32,
@@ -178,6 +186,152 @@ pub fn to_canvas(rect: [f64; 4], region: [f64; 4], size: [u32; 2]) -> [i64; 4] {
 }
 
 /// Frames wider than this are scaled down before encoding.
+/// The capture pipeline in one call: the `region` (`[x, y, w, h]`, buffer
+/// pixels; parts outside the buffer stay black) of a raw buffer, as RGB,
+/// box-averaged down by an integer factor so the width is at most `max_w`.
+///
+/// One pass straight from the buffer, split across CPU cores: no full-size
+/// RGB copy and no full-size canvas. Gives the same pixels as
+/// [`frame_from_buffer_reference`] (converting, pasting, then `fit_width`).
+pub fn frame_from_buffer(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    stride: usize,
+    f: PixelFormat,
+    region: [i64; 4],
+    max_w: u32,
+) -> Result<Canvas, String> {
+    let bytes = match f.bits_per_pixel {
+        32 => 4,
+        24 => 3,
+        other => return Err(format!("unsupported pixel size: {other} bits")),
+    };
+    let (bw, bh) = (width as usize, height as usize);
+    if stride < bw * bytes || data.len() < stride * bh.saturating_sub(1) + bw * bytes {
+        return Err("short image".into());
+    }
+    let (rw, rh) = (region[2].max(1) as usize, region[3].max(1) as usize);
+    let k = if rw as u32 <= max_w || max_w == 0 {
+        1
+    } else {
+        rw.div_ceil(max_w as usize)
+    };
+    let (ow, oh) = (rw / k, rh / k);
+    let mut rgb = vec![0u8; ow * oh * 3];
+    if ow == 0 || oh == 0 {
+        return Ok(Canvas {
+            width: ow as u32,
+            height: oh as u32,
+            rgb,
+        });
+    }
+    // Byte positions of R, G and B when each channel is one whole byte.
+    let byte_of = |mask: u32| {
+        if mask == 0 {
+            return None; // a missing channel: the slow path makes it 0
+        }
+        let shift = mask.trailing_zeros();
+        (mask >> shift == 0xff && shift % 8 == 0).then(|| {
+            let i = (shift / 8) as usize;
+            if f.lsb_first { i } else { bytes - 1 - i }
+        })
+    };
+    let fast = match (byte_of(f.red_mask), byte_of(f.green_mask), byte_of(f.blue_mask)) {
+        (Some(r), Some(g), Some(b)) if r < bytes && g < bytes && b < bytes => Some([r, g, b]),
+        _ => None,
+    };
+    let pixel = |p: usize| -> [u32; 3] {
+        let px = &data[p..p + bytes];
+        match fast {
+            Some([r, g, b]) => [px[r] as u32, px[g] as u32, px[b] as u32],
+            None => {
+                let mut v = 0u32;
+                for (i, byte) in px.iter().enumerate() {
+                    let shift = if f.lsb_first { 8 * i } else { 8 * (bytes - 1 - i) };
+                    v |= (*byte as u32) << shift;
+                }
+                [
+                    channel(v, f.red_mask) as u32,
+                    channel(v, f.green_mask) as u32,
+                    channel(v, f.blue_mask) as u32,
+                ]
+            }
+        }
+    };
+    let area = (k * k) as u32;
+    let row = |oy: usize, out: &mut [u8]| {
+        for ox in 0..ow {
+            let mut sum = [0u32; 3];
+            for yy in 0..k {
+                let sy = region[1] + (oy * k + yy) as i64;
+                if sy < 0 || sy >= bh as i64 {
+                    continue;
+                }
+                let line = sy as usize * stride;
+                for xx in 0..k {
+                    let sx = region[0] + (ox * k + xx) as i64;
+                    if sx < 0 || sx >= bw as i64 {
+                        continue;
+                    }
+                    let [r, g, b] = pixel(line + sx as usize * bytes);
+                    sum[0] += r;
+                    sum[1] += g;
+                    sum[2] += b;
+                }
+            }
+            let d = ox * 3;
+            for (o, s) in out[d..d + 3].iter_mut().zip(sum) {
+                *o = (s / area) as u8;
+            }
+        }
+    };
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(oh)
+        .max(1);
+    let rows_per = oh.div_ceil(threads);
+    std::thread::scope(|scope| {
+        for (i, chunk) in rgb.chunks_mut(rows_per * ow * 3).enumerate() {
+            let row = &row;
+            scope.spawn(move || {
+                for (j, out) in chunk.chunks_mut(ow * 3).enumerate() {
+                    row(i * rows_per + j, out);
+                }
+            });
+        }
+    });
+    Ok(Canvas {
+        width: ow as u32,
+        height: oh as u32,
+        rgb,
+    })
+}
+
+/// The pipeline as separate steps (convert everything, paste onto a black
+/// canvas, then downscale): slower, kept to check [`frame_from_buffer`].
+pub fn frame_from_buffer_reference(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    stride: usize,
+    f: PixelFormat,
+    region: [i64; 4],
+    max_w: u32,
+) -> Result<Canvas, String> {
+    let rgb = to_rgb(data, width, height, stride, f)?;
+    let mut canvas = Canvas::black(region[2].max(1) as u32, region[3].max(1) as u32);
+    canvas.paste(
+        &rgb,
+        width,
+        height,
+        -region[0],
+        -region[1],
+        [0, 0, region[2], region[3]],
+    );
+    Ok(canvas.fit_width(max_w))
+}
+
 pub const MAX_FRAME_WIDTH: u32 = 1920;
 pub const JPEG_QUALITY: u8 = 70;
 
@@ -257,5 +411,61 @@ mod tests {
             to_canvas([110.0, 120.0, 50.0, 40.0], [100.0, 100.0, 200.0, 100.0], [400, 200]),
             [20, 40, 100, 80]
         );
+    }
+
+    #[test]
+    fn the_one_pass_frame_matches_the_step_by_step_one() {
+        // Odd sizes, offsets outside the buffer, every format and factor.
+        let (w, h) = (37u32, 23u32);
+        let mut seed = 7u32;
+        for (f, bpp) in [
+            (PixelFormat::BGRX, 4usize),
+            (PixelFormat::RGBX, 4),
+            (
+                PixelFormat {
+                    bits_per_pixel: 24,
+                    red_mask: 0xff0000,
+                    green_mask: 0xff00,
+                    blue_mask: 0xff,
+                    lsb_first: false,
+                },
+                3,
+            ),
+            (
+                PixelFormat {
+                    bits_per_pixel: 32,
+                    red_mask: 0,
+                    green_mask: 0x0000_ff00,
+                    blue_mask: 0x0000_00ff,
+                    lsb_first: true,
+                },
+                4,
+            ),
+            (
+                PixelFormat {
+                    bits_per_pixel: 32,
+                    red_mask: 0x3ff0_0000,
+                    green_mask: 0x000f_fc00,
+                    blue_mask: 0x0000_03ff,
+                    lsb_first: true,
+                },
+                4,
+            ),
+        ] {
+            let stride = w as usize * bpp + 5;
+            let data: Vec<u8> = (0..stride * h as usize)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (seed >> 24) as u8
+                })
+                .collect();
+            for region in [[0, 0, 37, 23], [-5, -3, 40, 30], [10, 4, 17, 9], [30, 20, 20, 20]] {
+                for max_w in [0, 8, 13, 37, 100] {
+                    let fast = frame_from_buffer(&data, w, h, stride, f, region, max_w).unwrap();
+                    let slow = frame_from_buffer_reference(&data, w, h, stride, f, region, max_w).unwrap();
+                    assert_eq!(fast, slow, "{f:?} {region:?} {max_w}");
+                }
+            }
+        }
     }
 }

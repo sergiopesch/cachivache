@@ -138,6 +138,17 @@ impl NodeInfo {
 pub trait Source {
     /// Applications registered with the AT-SPI registry (their root objects).
     fn apps(&mut self) -> Result<Vec<ObjRef>, String>;
+    /// `info` and `children` of many objects at once. A source that can send
+    /// the calls together (all in flight, one wait) says so with `batched`,
+    /// and the walk then reads the tree level by level before walking it.
+    fn fetch(&mut self, objs: &[ObjRef]) -> Vec<(Result<NodeInfo, String>, Vec<ObjRef>)> {
+        objs.iter()
+            .map(|o| (self.info(o), self.children(o).unwrap_or_default()))
+            .collect()
+    }
+    fn batched(&self) -> bool {
+        false
+    }
     /// Unix pid of the D-Bus connection that owns `bus`.
     fn pid(&mut self, bus: &str) -> Option<u32>;
     fn info(&mut self, obj: &ObjRef) -> Result<NodeInfo, String>;
@@ -286,6 +297,89 @@ impl Walk<'_> {
     }
 }
 
+/// What `prefetch` read: each object's info and children.
+type Fetched = HashMap<ObjRef, (Result<NodeInfo, String>, Vec<ObjRef>)>;
+
+/// Read the tree a level at a time with `Source::fetch`, following the same
+/// rules as the walk (shown subtrees only, nothing under password text, other
+/// connections only when they are the target's, the same depth and node
+/// limits), so the walk itself then waits on nothing it will need.
+fn prefetch(src: &mut dyn Source, apps: &[ObjRef], target: TargetBinding, probe: &dyn ProcessProbe) -> Fetched {
+    let mut buses: HashMap<String, bool> = apps.iter().map(|a| (a.bus.clone(), true)).collect();
+    let mut cache = Fetched::new();
+    let mut level: Vec<(ObjRef, usize)> = apps.iter().map(|a| (a.clone(), 0)).collect();
+    while !level.is_empty() && cache.len() < MAX_NODES {
+        level.truncate(MAX_NODES - cache.len());
+        let objs: Vec<ObjRef> = level.iter().map(|(o, _)| o.clone()).collect();
+        let mut next = Vec::new();
+        for ((obj, depth), (info, kids)) in level.into_iter().zip(src.fetch(&objs)) {
+            let expand = depth < MAX_DEPTH
+                && info
+                    .as_ref()
+                    .is_ok_and(|i| (depth == 0 || has_state(&i.states, state::SHOWING)) && !i.secure());
+            if expand {
+                for k in &kids {
+                    let ok = match buses.get(&k.bus) {
+                        Some(ok) => *ok,
+                        None => {
+                            let ok = src.pid(&k.bus) == Some(target.pid)
+                                && probe.start_time(target.pid) == Some(target.start_time);
+                            buses.insert(k.bus.clone(), ok);
+                            ok
+                        }
+                    };
+                    if ok && !cache.contains_key(k) {
+                        next.push((k.clone(), depth + 1));
+                    }
+                }
+            }
+            cache.insert(obj, (info, kids));
+        }
+        level = next;
+    }
+    cache
+}
+
+/// A source that answers `info` and `children` from what `prefetch` read,
+/// and asks the real source for anything else.
+struct Prefetched<'a> {
+    src: &'a mut dyn Source,
+    cache: Fetched,
+}
+
+impl Source for Prefetched<'_> {
+    fn apps(&mut self) -> Result<Vec<ObjRef>, String> {
+        self.src.apps()
+    }
+    fn pid(&mut self, bus: &str) -> Option<u32> {
+        self.src.pid(bus)
+    }
+    fn info(&mut self, obj: &ObjRef) -> Result<NodeInfo, String> {
+        match self.cache.get(obj) {
+            Some((info, _)) => info.clone(),
+            None => self.src.info(obj),
+        }
+    }
+    fn children(&mut self, obj: &ObjRef) -> Result<Vec<ObjRef>, String> {
+        match self.cache.get(obj) {
+            Some((_, kids)) => Ok(kids.clone()),
+            None => self.src.children(obj),
+        }
+    }
+    fn text(&mut self, obj: &ObjRef, max: i32) -> Option<String> {
+        self.src.text(obj, max)
+    }
+    fn do_action(&mut self, obj: &ObjRef, preferred: &[&str]) -> Result<(), String> {
+        self.src.do_action(obj, preferred)
+    }
+    fn grab_focus(&mut self, obj: &ObjRef) -> Result<(), String> {
+        self.src.grab_focus(obj)
+    }
+    fn insert_text(&mut self, obj: &ObjRef, text: &str) -> Result<(), String> {
+        self.src.insert_text(obj, text)
+    }
+}
+
 /// Walk the target's applications into nodes (rects in frame pixels), and
 /// the objects behind every listable node.
 pub fn read_tree(
@@ -296,6 +390,21 @@ pub fn read_tree(
     frame: [u32; 2],
 ) -> Result<(Vec<AxNode>, Vec<Listed>), String> {
     let apps = target_apps(src, target, probe)?;
+    if src.batched() {
+        let cache = prefetch(src, &apps, target, probe);
+        return walk(&mut Prefetched { src, cache }, &apps, target, probe, region, frame);
+    }
+    walk(src, &apps, target, probe, region, frame)
+}
+
+fn walk(
+    src: &mut dyn Source,
+    apps: &[ObjRef],
+    target: TargetBinding,
+    probe: &dyn ProcessProbe,
+    region: [f64; 4],
+    frame: [u32; 2],
+) -> Result<(Vec<AxNode>, Vec<Listed>), String> {
     let buses = apps.iter().map(|a| (a.bus.clone(), true)).collect();
     let mut w = Walk {
         src,
@@ -308,7 +417,7 @@ pub fn read_tree(
         listed: Vec::new(),
     };
     let mut roots = Vec::new();
-    for app in &apps {
+    for app in apps {
         if let Some(a) = w.node(app, 0) {
             roots.push(to_ax(&a, target));
         }
@@ -596,6 +705,64 @@ pub mod tests {
         fn start_time(&self, pid: u32) -> Option<u64> {
             self.0.get(&pid).copied()
         }
+    }
+
+    /// FakeBus that says it is batched, so `read_tree` prefetches.
+    struct Batched(FakeBus);
+
+    impl Source for Batched {
+        fn batched(&self) -> bool {
+            true
+        }
+        fn apps(&mut self) -> Result<Vec<ObjRef>, String> {
+            self.0.apps()
+        }
+        fn pid(&mut self, bus: &str) -> Option<u32> {
+            self.0.pid(bus)
+        }
+        fn info(&mut self, obj: &ObjRef) -> Result<NodeInfo, String> {
+            self.0.info(obj)
+        }
+        fn children(&mut self, obj: &ObjRef) -> Result<Vec<ObjRef>, String> {
+            self.0.children(obj)
+        }
+        fn text(&mut self, obj: &ObjRef, max: i32) -> Option<String> {
+            self.0.text(obj, max)
+        }
+        fn do_action(&mut self, obj: &ObjRef, preferred: &[&str]) -> Result<(), String> {
+            self.0.do_action(obj, preferred)
+        }
+        fn grab_focus(&mut self, obj: &ObjRef) -> Result<(), String> {
+            self.0.grab_focus(obj)
+        }
+        fn insert_text(&mut self, obj: &ObjRef, text: &str) -> Result<(), String> {
+            self.0.insert_text(obj, text)
+        }
+    }
+
+    #[test]
+    fn prefetching_reads_the_same_tree_and_keeps_the_privacy_rules() {
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let probe = Alive(HashMap::from([(10, 7), (20, 9)]));
+        let (region, frame) = ([100.0, 100.0, 400.0, 300.0], [800, 600]);
+        let mut plain = FakeBus::fixture();
+        let want = read_tree(&mut plain, target, &probe, region, frame).unwrap();
+        let mut batched = Batched(FakeBus::fixture());
+        let got = read_tree(&mut batched, target, &probe, region, frame).unwrap();
+        assert_eq!(got, want);
+        let bus = batched.0;
+        assert!(bus.info_reads.iter().all(|o| o.bus != ":1.9"), "other app read");
+        assert_eq!(bus.text_reads, vec![obj(":1.5", "/name")], "password text read");
+        assert!(
+            !bus.info_reads.contains(&obj(":1.5", "/pw/inner")),
+            "under a password field"
+        );
+        assert!(!bus.info_reads.contains(&obj(":1.5", "/secret")), "hidden subtree");
+        // Each node is read once: the walk answers from the prefetch.
+        let mut reads = bus.info_reads.clone();
+        reads.sort_by(|a, b| (&a.bus, &a.path).cmp(&(&b.bus, &b.path)));
+        reads.dedup();
+        assert_eq!(reads.len(), bus.info_reads.len(), "{:?}", bus.info_reads);
     }
 
     #[test]

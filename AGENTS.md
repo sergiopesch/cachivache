@@ -22,7 +22,7 @@ each one must work on Sergio's real machine (`project/MACHINE.md`) before the ne
 | `protocol/` | upstream | brain/client WebSocket protocol (change it first, then both sides) |
 | `app/`, `clients/windows/` | upstream only | macOS and Windows clients: do not edit |
 | `docs/` | upstream only | upstream's website: do not edit |
-| `project/` | us | goal, roadmap, machine profile, decisions, workstreams |
+| `project/` | us | goal, roadmap, machine profile, local folder layout, decisions, workstreams |
 | `scripts/agents/` | us | `new-worktree.sh` (one worktree per task), `machine-lock.sh` (turns on the ThinkPad) |
 
 Keep our changes small and in their own modules where possible, so merging upstream stays easy.
@@ -33,7 +33,8 @@ app launching and audio tools) rather than rewrites of upstream files.
 
 1. **One task, one branch, one worktree.** Never work on `main` directly.
    Run `scripts/agents/new-worktree.sh <agent> <short-topic>`: it creates
-   `../cachivache-worktrees/<agent>-<topic>` on branch `agent/<agent>/<topic>` from the latest `main`.
+   `<base>/worktrees/<agent>-<topic>` on branch `agent/<agent>/<topic>` from the latest `main`.
+   Local folders (checkout, worktrees, artifacts, models) follow `project/LOCAL-LAYOUT.md`.
    Agents never share a worktree, so parallel agents cannot clobber each other.
 2. **Claim the work.** Pick an open item in `project/workstreams/` (or a GitHub issue labelled
    `agent-ready`), write your agent name and branch in it, and commit that first.
@@ -97,9 +98,9 @@ target, and agents may test on it before Sergio does. It is his daily machine, s
    `scripts/agents/machine-lock.sh take <agent> <branch> "<what you will test>"`, then
    `... release <agent>`. `... status` shows who holds it. Never break another agent's lock;
    a lock older than 2 hours is stale, and only Sergio clears it.
-3. **Work only in your own worktree** under `~/code/cachivache-worktrees/<agent>-<topic>`
-   (`scripts/agents/new-worktree.sh`). Never edit `~/code/cachivache` itself, `~/code/voco`, or
-   anything else of Sergio's.
+3. **Work only in your own worktree and artifacts folder** under `~/Documents/projects/cachivache/`
+   (`project/LOCAL-LAYOUT.md`). Never edit `repo/` (the main checkout), `~/code/voco`, or anything
+   else of Sergio's.
 4. **User-level only.** Use the worktree's `.venv` (uv) and cargo's `target/`. No `sudo`, no `apt`,
    no system services, no `gsettings` or other desktop setting changes, no Bluetooth pairing or
    unpairing, unless Sergio said yes for that test. Say in the PR what you asked and what he said.

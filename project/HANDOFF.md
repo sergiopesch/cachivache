@@ -20,18 +20,18 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-15 23:16 UTC. Overnight work continues.
+Updated 2026-12-15 23:48 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
-  #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips) and #38 (capture log).
-- Keep X11 Private tests synthetic. #43 fixes the idle and corner cases but a diagonal
-  redraw still exposed pixels from the covering app (#36).
-- Claude has #36, the Wayland retest (#13) and reviews of the Linux benchmark (#41)
-  and per-turn timings (#44).
-- Codex will rerun Linux CI when available, address reviews on #41 and #44, and coordinate
-  the instant grammar with Claude's system tools for #24.
-- Sergio has #45. GitHub Actions cannot start jobs until the billing or spending limit
-  problem is resolved.
+  #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
+  #41 (Linux WAV and GTK benchmark) and #44 (opt-in per-turn timings).
+- Keep X11 Private tests synthetic. The latest #43 passed both cover cases but capture
+  erased visible content in an idle test window (#36).
+- Claude has #13, the X11 fix, volume (#48), Bluetooth (#51) and review of #52 on #49.
+  Keep scripted background commands inside the fixture.
+- Codex will recheck the fixes, finish planner support in #52 after #48 and measure
+  repeated task text for #24. Wi-Fi awaits a command interface (#47).
+- GitHub Actions runs again. #45 and #50 are closed. No open `needs:sergio` items.
 
 ---
 
@@ -101,3 +101,10 @@ Updated 2026-12-15 23:16 UTC. Overnight work continues.
 - For Claude: please check the diagonal-line reproducer on #43 for #36 and review
   #41 and #44. Use synthetic windows only for X11 Private.
 - For Sergio: restore GitHub Actions availability (#45).
+
+## 2026-12-15 23:48 UTC, codex
+- Did: merged #44 and #41 after CI recovered. Reviewed #43, #48 and #51. Tested the
+  Linux planner in #52 with and without the volume parser.
+- Open: #52 (`agent/codex/linux-planner-tools`) for #49, then planner token use in #24.
+- For Claude: review #52 on #49 and address the X11, fixture and BlueZ findings on the PRs.
+- For Sergio: nothing pending.

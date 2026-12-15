@@ -145,6 +145,44 @@ struct Paint {
     seeding: bool,
     /// When `settle` last asked the app to repaint.
     asked: Option<Instant>,
+    /// Nothing in the pixmap can be another app's: the part of the first
+    /// seed that was not the target's own on-screen pixels was filled black
+    /// while the server was grabbed. A later pixmap (map, resize) was seeded
+    /// when we could not look, so `settle` fills all of it.
+    trusted: bool,
+}
+
+/// The parts of `client` (root coordinates) not showing on screen: off
+/// `screen`, or under any window in `above`. The server seeds a newly
+/// redirected pixmap from the screen, so those parts of it hold other apps'
+/// pixels (or nothing defined) until the app draws them.
+pub fn hidden_parts(client: [i32; 4], screen: [i32; 4], above: &[[i32; 4]]) -> Vec<[i32; 4]> {
+    let mut visible: Vec<[i32; 4]> = intersect(client, screen).into_iter().collect();
+    for a in above {
+        visible = visible.into_iter().flat_map(|v| subtract(v, *a)).collect();
+    }
+    let mut hidden = vec![client];
+    for v in &visible {
+        hidden = hidden.into_iter().flat_map(|h| subtract(h, *v)).collect();
+    }
+    hidden
+}
+
+fn intersect(a: [i32; 4], b: [i32; 4]) -> Option<[i32; 4]> {
+    let (x1, y1) = (a[0].max(b[0]), a[1].max(b[1]));
+    let (x2, y2) = ((a[0] + a[2]).min(b[0] + b[2]), (a[1] + a[3]).min(b[1] + b[3]));
+    (x1 < x2 && y1 < y2).then_some([x1, y1, x2 - x1, y2 - y1])
+}
+
+/// What `settle` asks the caller to do for one window.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settled {
+    pub frame: u32,
+    /// The app's window: clear it with exposures so the app repaints.
+    pub window: u32,
+    /// Fill this client area (frame coordinates) black first: its pixmap was
+    /// seeded from the screen while nobody could check what was there.
+    pub fill: Option<[i32; 4]>,
 }
 
 /// More pieces than this and the window waits for a fresh repaint instead
@@ -196,6 +234,7 @@ impl PaintTracker {
                 painted: false,
                 seeding: true,
                 asked: None,
+                trusted: true,
             },
         );
     }
@@ -205,6 +244,7 @@ impl PaintTracker {
     }
 
     fn reset(p: &mut Paint) {
+        p.trusted = false;
         p.missing = vec![p.client];
         p.painted = false;
         p.seeding = true;
@@ -214,15 +254,21 @@ impl PaintTracker {
     /// seed copy of any new pixmap has been reported (and ignored) by then.
     /// From now on damage is the app drawing. Returns the app windows to
     /// ask for a full repaint (an Expose), since an idle app draws nothing.
-    /// Returns `(frame, app window)` pairs: the caller clears what the frame's
-    /// Damage object has accumulated, so every later draw is reported.
-    pub fn settle(&mut self) -> Vec<(u32, u32)> {
+    /// For each: fill it black if asked, clear what the frame's Damage
+    /// object has accumulated (so every later draw is reported), then ask the
+    /// app to repaint.
+    pub fn settle(&mut self) -> Vec<Settled> {
         let now = Instant::now();
         let mut repaint = Vec::new();
         for (frame, p) in self.frames.iter_mut().filter(|(_, p)| p.seeding) {
             p.seeding = false;
             p.asked = Some(now);
-            repaint.push((*frame, p.window));
+            repaint.push(Settled {
+                frame: *frame,
+                window: p.window,
+                fill: (!p.trusted).then_some(p.client),
+            });
+            p.trusted = true;
         }
         repaint
     }
@@ -308,7 +354,11 @@ mod tests {
         assert!(!t.painted(7), "freshly redirected: seeded from the screen");
         t.on_damage(7, [0, 0, 400, 320]);
         assert!(!t.painted(7), "the seed copy's damage is not the app drawing");
-        assert_eq!(t.settle(), vec![(7, 70)], "ask the app to repaint");
+        assert_eq!(
+            t.settle().iter().map(|s| (s.frame, s.window)).collect::<Vec<_>>(),
+            vec![(7, 70)],
+            "ask the app to repaint"
+        );
         assert!(t.settle().is_empty(), "once");
         t.on_damage(7, [0, 20, 400, 150]);
         assert!(!t.painted(7), "half the client area drawn");
@@ -321,7 +371,7 @@ mod tests {
         assert!(!t.painted(7), "resized: new pixmap");
         t.on_damage(7, [0, 0, 500, 320]);
         assert!(!t.painted(7), "the resized pixmap's seed");
-        assert_eq!(t.settle(), vec![(7, 70)]);
+        assert_eq!(t.settle()[0].window, 70);
         t.on_damage(7, [0, 0, 500, 320]);
         assert!(t.painted(7));
         t.on_map_change(7);
@@ -368,6 +418,48 @@ mod tests {
     }
 
     #[test]
+    fn the_hidden_parts_are_off_screen_or_under_a_window_above() {
+        let area = |v: &[[i32; 4]]| v.iter().map(|r| r[2] as i64 * r[3] as i64).sum::<i64>();
+        let screen = [0, 0, 1280, 800];
+        assert!(
+            hidden_parts([100, 100, 300, 200], screen, &[]).is_empty(),
+            "fully visible"
+        );
+        // The cover from the Xvfb test: 250x150 of the window is under it.
+        let under = hidden_parts([880, 480, 300, 200], screen, &[[930, 530, 300, 200]]);
+        assert_eq!(area(&under), 250 * 150);
+        // Off the right edge and under a window: both hidden.
+        let both = hidden_parts([1200, 0, 200, 100], screen, &[[1200, 0, 10, 10]]);
+        assert_eq!(area(&both), 120 * 100 + 10 * 10);
+        assert_eq!(
+            hidden_parts([0, 0, 50, 50], screen, &[[-10, -10, 100, 100]]),
+            vec![[0, 0, 50, 50]]
+        );
+    }
+
+    #[test]
+    fn only_a_pixmap_seeded_unseen_is_filled_before_the_repaint() {
+        let mut t = PaintTracker::default();
+        t.track(7, 70, [0, 20, 300, 200], [300, 220]);
+        let first = t.settle();
+        assert_eq!(
+            first,
+            vec![Settled {
+                frame: 7,
+                window: 70,
+                fill: None
+            }],
+            "filled under the grab"
+        );
+        t.on_configure(7, 320, 220);
+        let resized = t.settle();
+        assert_eq!(resized[0].fill, Some([0, 20, 300, 200]), "seeded while nobody looked");
+        t.update_client(7, [0, 20, 320, 200]);
+        assert_eq!(t.settle()[0].fill, Some([0, 20, 320, 200]));
+        assert!(t.settle().is_empty());
+    }
+
+    #[test]
     fn subtracting_rectangles_keeps_exactly_the_rest() {
         let area = |v: &[[i32; 4]]| v.iter().map(|r| r[2] as i64 * r[3] as i64).sum::<i64>();
         let r = [10, 10, 100, 50];
@@ -405,7 +497,7 @@ mod tests {
         let mut t = PaintTracker::default();
         t.track(7, 70, [0, 20, 400, 300], [400, 320]);
         t.track(8, 80, [0, 0, 200, 100], [200, 100]);
-        let mut asked = t.settle();
+        let mut asked: Vec<(u32, u32)> = t.settle().iter().map(|s| (s.frame, s.window)).collect();
         asked.sort();
         assert_eq!(asked, vec![(7, 70), (8, 80)]);
         t.on_damage(7, [0, 0, 400, 320]);

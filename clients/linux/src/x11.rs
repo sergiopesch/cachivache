@@ -373,34 +373,108 @@ impl X11Capture {
                 self.paint.borrow_mut().update_client(w.frame, client);
                 continue;
             }
+            // The redirect seeds the new pixmap from the screen: where the
+            // window is covered or off screen, that is other apps' pixels
+            // (or nothing defined). With the server grabbed, nothing moves
+            // between reading the stacking order, the redirect and painting
+            // those parts black, so no pixel in the pixmap is another app's.
+            // The user sees no change: those parts are not on screen.
             let c = &self.x.conn;
-            // Read before the redirect: a resize in between leaves a stale
-            // size, so the next ConfigureNotify resets (never the reverse).
-            let geo = c.get_geometry(w.frame).map_err(e)?.reply().map_err(e)?;
-            c.composite_redirect_window(w.frame, composite::Redirect::AUTOMATIC)
-                .map_err(e)?
-                .check()
-                .map_err(e)?;
-            c.change_window_attributes(
-                w.frame,
-                &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY),
-            )
-            .map_err(e)?;
-            // The redirect fills the new pixmap with what was on screen
-            // there, other apps included, and reports it as damage. The frame
-            // starts out seeding: `pump` drops that report, then asks the app
-            // to repaint, and only drawing after that counts.
-            let damage = c.generate_id().map_err(e)?;
-            // Each newly drawn rectangle, so painted means every pixel was
-            // drawn (a bounding box would count two corners as the window).
-            c.damage_create(damage, w.frame, damage::ReportLevel::DELTA_RECTANGLES)
-                .map_err(e)?;
-            self.redirected.borrow_mut().insert(w.frame, damage);
-            self.paint
-                .borrow_mut()
-                .track(w.frame, w.id, client, [geo.width as i32, geo.height as i32]);
+            c.grab_server().map_err(e)?;
+            let tracked = self.redirect_trusted(w.frame, w.id, client);
+            let ungrab = c.ungrab_server().map_err(e).and_then(|_| c.flush().map_err(e));
+            tracked?;
+            ungrab?;
         }
         Ok(())
+    }
+
+    /// `track_target` for one frame, with the server grabbed.
+    fn redirect_trusted(&self, frame: Window, window: Window, client: [i32; 4]) -> Result<(), String> {
+        let c = &self.x.conn;
+        let geo = c.get_geometry(frame).map_err(e)?.reply().map_err(e)?;
+        let tree = c.query_tree(self.x.root).map_err(e)?.reply().map_err(e)?;
+        let at = tree
+            .children
+            .iter()
+            .position(|&w| w == frame)
+            .ok_or("window not on the root")?;
+        // Every viewable window stacked above it (with its border).
+        let above: Vec<_> = tree.children[at + 1..]
+            .iter()
+            .map(|&w| (c.get_window_attributes(w), c.get_geometry(w)))
+            .collect();
+        let mut covers = Vec::new();
+        for (attrs, g) in above {
+            let (attrs, g) = (attrs.map_err(e)?, g.map_err(e)?);
+            // A window that vanished meanwhile covers nothing.
+            let (Ok(attrs), Ok(g)) = (attrs.reply(), g.reply()) else {
+                continue;
+            };
+            if attrs.map_state == MapState::VIEWABLE {
+                let b = 2 * g.border_width as i32;
+                covers.push([g.x as i32, g.y as i32, g.width as i32 + b, g.height as i32 + b]);
+            }
+        }
+        let setup = &c.setup().roots[self.x.screen];
+        let screen = [0, 0, setup.width_in_pixels as i32, setup.height_in_pixels as i32];
+        // Frame-inside coordinates to root coordinates.
+        let origin = [
+            geo.x as i32 + geo.border_width as i32,
+            geo.y as i32 + geo.border_width as i32,
+        ];
+        let in_root = [origin[0] + client[0], origin[1] + client[1], client[2], client[3]];
+        let hidden: Vec<xproto::Rectangle> = windows::hidden_parts(in_root, screen, &covers)
+            .into_iter()
+            .map(|r| xproto::Rectangle {
+                x: (r[0] - origin[0]) as i16,
+                y: (r[1] - origin[1]) as i16,
+                width: r[2] as u16,
+                height: r[3] as u16,
+            })
+            .collect();
+        c.composite_redirect_window(frame, composite::Redirect::AUTOMATIC)
+            .map_err(e)?
+            .check()
+            .map_err(e)?;
+        c.change_window_attributes(
+            frame,
+            &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY),
+        )
+        .map_err(e)?;
+        // Each newly drawn rectangle, so a frame counts as painted (complete
+        // enough to send) once the app has drawn over all of it.
+        let damage = c.generate_id().map_err(e)?;
+        c.damage_create(damage, frame, damage::ReportLevel::DELTA_RECTANGLES)
+            .map_err(e)?;
+        self.fill_black(frame, &hidden)?;
+        self.redirected.borrow_mut().insert(frame, damage);
+        self.paint
+            .borrow_mut()
+            .track(frame, window, client, [geo.width as i32, geo.height as i32]);
+        Ok(())
+    }
+
+    /// Paint `rects` (frame coordinates, child windows included) black in
+    /// the frame's pixmap, and wait until the server has done it.
+    fn fill_black(&self, frame: Window, rects: &[xproto::Rectangle]) -> Result<(), String> {
+        if rects.is_empty() {
+            return Ok(());
+        }
+        let c = &self.x.conn;
+        let gc = c.generate_id().map_err(e)?;
+        c.create_gc(
+            gc,
+            frame,
+            &xproto::CreateGCAux::new()
+                .foreground(0)
+                .subwindow_mode(xproto::SubwindowMode::INCLUDE_INFERIORS)
+                .graphics_exposures(0),
+        )
+        .map_err(e)?;
+        let filled = c.poly_fill_rectangle(frame, gc, rects).map_err(e)?.check().map_err(e);
+        let _ = c.free_gc(gc);
+        filled
     }
 
     /// Apply every pending Damage, map and configure event, then ask every
@@ -434,7 +508,18 @@ impl X11Capture {
             }
         }
         let repaint = self.paint.borrow_mut().settle();
-        for (frame, window) in repaint {
+        for windows::Settled { frame, window, fill } in repaint {
+            // A pixmap seeded while nobody could look (map, resize): none of
+            // it is trusted until the app draws it, so it starts black.
+            if let Some(r) = fill {
+                let rect = xproto::Rectangle {
+                    x: r[0] as i16,
+                    y: r[1] as i16,
+                    width: r[2].clamp(0, u16::MAX as i32) as u16,
+                    height: r[3].clamp(0, u16::MAX as i32) as u16,
+                };
+                self.fill_black(frame, &[rect])?;
+            }
             // Forget what is accumulated (the seed): with delta rectangles,
             // only area outside it would be reported again.
             if let Some(damage) = self.redirected.borrow().get(&frame) {

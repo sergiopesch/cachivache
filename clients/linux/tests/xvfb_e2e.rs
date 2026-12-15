@@ -285,8 +285,9 @@ const IDLE_RECT: [i16; 4] = [880, 480, 300, 200];
 /// Run as a child process by `an_idle_covered_window_never_shows_the_app_over_it`:
 /// one window with no background (like an idle app whose pixmap was never
 /// repainted), tagged with this process's pid. It draws only when told on
-/// stdin: `corners` paints two 1x1 blue pixels at opposite corners, `fill`
-/// paints the whole window blue.
+/// stdin: `corners` paints two 1x1 blue pixels at opposite corners,
+/// `diagonal` one thin line corner to corner, `grow` makes the window 40 px
+/// wider and taller (a new pixmap), `fill` paints the whole window blue.
 #[test]
 fn idle_window_holder() {
     if std::env::var("FREEFALL_IDLE_HOLDER").as_deref() != Ok("1") {
@@ -294,13 +295,14 @@ fn idle_window_holder() {
     }
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{
-        AtomEnum, ConnectionExt as _, CreateGCAux, CreateWindowAux, PropMode, Rectangle, WindowClass,
+        AtomEnum, ConfigureWindowAux, ConnectionExt as _, CoordMode, CreateGCAux, CreateWindowAux, Point, PropMode,
+        Rectangle, WindowClass,
     };
     use x11rb::wrapper::ConnectionExt as _;
     let (c, screen) = x11rb::connect(None).unwrap();
     let root = c.setup().roots[screen].root;
     let w = c.generate_id().unwrap();
-    let [x, y, width, height] = IDLE_RECT;
+    let [x, y, mut width, mut height] = IDLE_RECT;
     c.create_window(
         0,
         w,
@@ -341,6 +343,21 @@ fn idle_window_holder() {
                     std::thread::sleep(Duration::from_millis(150));
                 }
             }
+            "diagonal" => {
+                let corner = Point {
+                    x: width - 1,
+                    y: height - 1,
+                };
+                c.poly_line(CoordMode::ORIGIN, w, gc, &[Point { x: 0, y: 0 }, corner])
+                    .unwrap();
+                c.sync().unwrap();
+            }
+            "grow" => {
+                (width, height) = (width + 40, height + 40);
+                let size = ConfigureWindowAux::new().width(width as u32).height(height as u32);
+                c.configure_window(w, &size).unwrap();
+                c.sync().unwrap();
+            }
             "fill" => {
                 c.poly_fill_rectangle(w, gc, &[rect(0, 0, width as u16, height as u16)])
                     .unwrap();
@@ -354,11 +371,12 @@ fn idle_window_holder() {
 }
 
 /// An idle target under another app: redirecting it copies the other app's
-/// pixels into its pixmap, and the server reports that copy as damage. Those
-/// pixels must never reach a Private frame, and the window must not count
-/// as painted until the app has drawn every pixel of it: not on the seed,
-/// not on two drawn corners (whose bounding box is the whole window). A
-/// full repaint then shows it, with none of the other app's pixels.
+/// pixels into its pixmap. Those pixels must never reach a Private frame:
+/// not while the app has drawn nothing, nor after it draws two corners or a
+/// thin diagonal (Damage reports a rectangle covering the whole window for
+/// that line), nor after a resize seeds a new pixmap. The parts the screen
+/// could not show are painted black before anything reads them. A full
+/// repaint then shows the window, every pixel the app's own.
 #[test]
 fn an_idle_covered_window_never_shows_the_app_over_it() {
     if !enabled() {
@@ -417,40 +435,42 @@ fn an_idle_covered_window_never_shows_the_app_over_it() {
     std::thread::sleep(Duration::from_millis(300));
 
     let mut private = X11Capture::new(X11::connect().unwrap(), Some(target)).unwrap();
-    let region = [x as f64, y as f64, w as f64, h as f64];
-    let plan = freefall_client_core::privacy::CapturePlan {
-        region,
-        keep: Some(vec![region]),
+    // Exactly the window as listed now (it grows later).
+    let plan_for = |rect: [f64; 4]| freefall_client_core::privacy::CapturePlan {
+        region: rect,
+        keep: Some(vec![rect]),
         windows: Some(1),
     };
-    let no_red = |private: &mut X11Capture, when: &str| {
-        if let Ok((canvas, _)) = private.grab_canvas(1, &plan) {
-            let red = canvas.rgb.chunks(3).filter(|p| is_red(p)).count();
-            assert_eq!(red, 0, "the covering app's pixels in a Private frame ({when})");
+    // Lists and grabs for a while; no frame may hold a red pixel. Returns
+    // whether the window was ever listed as painted.
+    let watch = |private: &mut X11Capture, phase: &str| {
+        let deadline = Instant::now() + Duration::from_millis(800);
+        let (mut painted, mut grabs) = (false, 0);
+        while Instant::now() < deadline {
+            let windows = private.windows();
+            let listed = windows.iter().find(|w| w.owner == target).expect("listed");
+            painted |= listed.on_screen;
+            // Grab whether or not it counts as painted: an unpainted window
+            // gives no frame, a painted one never a red pixel.
+            if let Ok((canvas, _)) = private.grab_canvas(1, &plan_for(listed.rect)) {
+                let red = canvas.rgb.chunks(3).filter(|p| is_red(p)).count();
+                assert_eq!(red, 0, "{phase}: the covering app's pixels in a Private frame");
+                grabs += 1;
+            }
+            std::thread::sleep(Duration::from_millis(30));
         }
+        eprintln!("{phase}: painted {painted}, {grabs} frames read, none with a red pixel");
+        painted
     };
-    // The first listing waits up to 1 s for the repaint it asks for.
-    let deadline = Instant::now() + Duration::from_millis(2500);
-    let mut listings = 0;
-    while Instant::now() < deadline {
-        let windows = private.windows();
-        assert!(
-            windows.iter().any(|w| w.owner == target),
-            "the idle window is listed: {windows:?}"
-        );
-        assert!(
-            !windows.iter().any(|w| w.owner == target && w.on_screen),
-            "a window the app has not fully drawn counts as painted (listing {listings})"
-        );
-        no_red(&mut private, "idle");
-        if listings == 1 {
-            writeln!(tell, "corners").unwrap();
-            wait_line("drawn");
-        }
-        listings += 1;
-        std::thread::sleep(Duration::from_millis(50));
+    assert!(
+        !watch(&mut private, "idle"),
+        "an app that drew nothing counts as painted"
+    );
+    for phase in ["corners", "diagonal", "grow", "diagonal"] {
+        writeln!(tell, "{phase}").unwrap();
+        wait_line("drawn");
+        watch(&mut private, phase);
     }
-    assert!(listings > 5);
 
     // A full repaint: now it shows, all blue, none of the cover's red.
     writeln!(tell, "fill").unwrap();
@@ -458,15 +478,19 @@ fn an_idle_covered_window_never_shows_the_app_over_it() {
     wait_for("the full repaint", || {
         private.windows().iter().any(|w| w.owner == target && w.on_screen)
     });
-    let (canvas, owner) = private.grab_canvas(1, &plan).unwrap();
+    let rect = private.windows().iter().find(|w| w.owner == target).unwrap().rect;
+    assert_eq!(rect, [x as f64, y as f64, (w + 40) as f64, (h + 40) as f64], "grown");
+    let (canvas, owner) = private.grab_canvas(1, &plan_for(rect)).unwrap();
     assert_eq!(owner, Some(target));
     assert_eq!(
         canvas.rgb.chunks(3).filter(|p| is_red(p)).count(),
         0,
         "after the repaint"
     );
-    assert!(
-        canvas.rgb.chunks(3).all(|p| p[2] > 150 && p[0] < 100),
+    let blue = canvas.rgb.chunks(3).filter(|p| p[2] > 150 && p[0] < 100).count();
+    assert_eq!(
+        blue,
+        ((w + 40) as usize) * ((h + 40) as usize),
         "every pixel is the app's own blue"
     );
     drop(tell);

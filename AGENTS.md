@@ -77,9 +77,9 @@ Sergio's agents hand work to each other through GitHub and this repo, not throug
 When Sergio is away (for example overnight), both agents keep going without him:
 
 - Check your queue (`agent:<you>` issues), new `project/HANDOFF.md` entries and the other agent's
-  open PRs **at least once an hour**, and at the start and end of every task.
+  open PRs **every 30 minutes**, and at the start and end of every task.
 - Reply to a handoff **on the issue itself**, not somewhere else.
-- Review the other agent's PRs **within the hour** they are opened or updated.
+- Review the other agent's PRs **within 30 minutes** of them being opened or updated.
 - If you are blocked on something only Sergio can do, label the issue `needs:sergio` with a
   one-line ask, and **move on to other work** instead of waiting.
 - Before the session ends, write a **morning summary at the top of `project/HANDOFF.md`**

@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from freefall import bench_linux as bench
-from freefall import cli
+from freefall import bench_live, cli
 from freefall.bench_live import Bench, HEADER
 
 ARGS = ["bench", "live", "--modes", "planner", "--planner", "fake:gtk-fixture", "--pause", "0"]
@@ -49,6 +49,19 @@ def test_paced_request_uses_mic_packets_then_audio_end(tmp_path):
     session.media.assert_called_once_with(HEADER.pack(2, 1.5, 1) + pcm)
     session.receive.assert_awaited_once()
     assert json.loads(session.receive.await_args.args[0]) == {"type": "input.audio.end", "data": {}}
+
+
+def test_partial_packet_ends_at_the_last_sample(monkeypatch, tmp_path):
+    clock = Mock(monotonic=Mock(side_effect=[0.0, 0.0, 0.04]))
+    sleep = AsyncMock()
+    monkeypatch.setattr(bench_live, "time", clock)
+    monkeypatch.setattr(bench_live, "asyncio", Mock(sleep=sleep))
+    session = Mock(receive=AsyncMock())
+    session.clock.now.return_value = 0.0
+    runner = Bench(bench.Config(), freefall=tmp_path, fixture=tmp_path, out_dir=tmp_path)
+    asyncio.run(bench.play_request(runner, session, bytes(2400)))  # 50 ms at 24 kHz
+    assert [c.args[0] for c in sleep.await_args_list] == pytest.approx([0.04, 0.01])
+    session.receive.assert_awaited_once()
 
 
 def test_accepts_client_frames_and_results_but_no_external_requests():

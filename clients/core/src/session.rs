@@ -18,6 +18,7 @@ use crate::plan::{self, Mapping};
 use crate::privacy::{self, CaptureScope, FrameGuard, TargetBinding};
 use crate::protocol::*;
 use crate::safety::{self, ConfirmPolicy, Decision, InputArbiter, UserEvent};
+use crate::timing::{self, Timings};
 use crate::transport::{Incoming, Transport};
 
 #[derive(Debug, Clone)]
@@ -80,6 +81,8 @@ pub struct Client<T: Transport> {
     pub said: Vec<String>,
     pub labels: Vec<String>,
     pub results: Vec<CommandResult>,
+    /// Local-only timings (never sent); see `timing`.
+    pub timings: Timings,
 }
 
 impl<T: Transport> Client<T> {
@@ -107,6 +110,7 @@ impl<T: Transport> Client<T> {
             said: Vec::new(),
             labels: Vec::new(),
             results: Vec::new(),
+            timings: Timings::default(),
         }
     }
 
@@ -187,7 +191,9 @@ impl<T: Transport> Client<T> {
                 return Ok(false);
             }
         };
+        let t = Instant::now();
         let frame = self.b.capture.grab(display, &plan)?;
+        self.timings.grab_ms.push(timing::ms(t));
         if !self.guard.allow(frame.owner, self.b.probe.as_ref()) {
             self.log
                 .push(format!("capture stopped: {}", self.guard.tripped().unwrap_or("guard")));
@@ -196,6 +202,8 @@ impl<T: Transport> Client<T> {
         self.seq += 1;
         let seq = self.seq;
         let size = [frame.width, frame.height];
+        let t = Instant::now();
+        self.timings.frame_bytes.push(frame.jpeg.len());
         self.t
             .send_binary(media::encode(MediaKind::ScreenFrame, self.now(), seq, &frame.jpeg))?;
         let private = plan.keep.is_some();
@@ -210,6 +218,7 @@ impl<T: Transport> Client<T> {
             windows: plan.windows,
         };
         self.send(ev::FRAME_META, &meta)?;
+        self.timings.send_ms.push(timing::ms(t));
         self.frames.push_back((
             seq,
             Mapping {
@@ -221,7 +230,9 @@ impl<T: Transport> Client<T> {
             self.frames.pop_front();
         }
         if let Some(target) = self.binding() {
+            let t = Instant::now();
             self.send_table(target, seq, plan.region, size)?;
+            self.timings.table_ms.push(timing::ms(t));
         }
         Ok(true)
     }
@@ -347,7 +358,9 @@ impl<T: Transport> Client<T> {
     }
 
     fn execute(&mut self, c: &WireCommand) -> CommandResult {
+        let t = Instant::now();
         let outcome = self.run(c);
+        self.timings.command_ms.push(timing::ms(t));
         let at = self.now();
         match outcome {
             Ok(observed) => CommandResult {

@@ -1,9 +1,9 @@
 # Run upstream Freefall on Sergio's desktop
 
 - Stage: 0
-- Status: open
-- Agent:
-- Branch:
+- Status: claimed
+- Agent: claude
+- Branch: `agent/claude/stage0-thinkpad`
 - Paths in scope: `project/MACHINE.md`, `clients/linux/` (fixes only)
 
 ## Outcome

@@ -228,6 +228,9 @@ pub fn frame_from_buffer(
     }
     // Byte positions of R, G and B when each channel is one whole byte.
     let byte_of = |mask: u32| {
+        if mask == 0 {
+            return None; // a missing channel: the slow path makes it 0
+        }
         let shift = mask.trailing_zeros();
         (mask >> shift == 0xff && shift % 8 == 0).then(|| {
             let i = (shift / 8) as usize;
@@ -427,6 +430,16 @@ mod tests {
                     lsb_first: false,
                 },
                 3,
+            ),
+            (
+                PixelFormat {
+                    bits_per_pixel: 32,
+                    red_mask: 0,
+                    green_mask: 0x0000_ff00,
+                    blue_mask: 0x0000_00ff,
+                    lsb_first: true,
+                },
+                4,
             ),
             (
                 PixelFormat {

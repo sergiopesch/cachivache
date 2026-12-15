@@ -43,7 +43,10 @@ app launching and audio tools) rather than rewrites of upstream files.
    `make e2e-linux` when you change real Linux backends. Upstream's merge gate is `make ci`.
    Tests stay offline: fake providers, synthetic frames, no real input injection.
 5. **Open a draft PR early**, fill in the template, and mark it ready when tests pass.
-   Sergio merges. Agents never merge, force-push `main`, or rewrite someone else's branch.
+   Agents merge their own PRs without waiting for Sergio (his standing rule) once the Linux CI is
+   green, the automated review (Codex) has no open findings, and the branch is up to date with
+   `main`. Squash-merge and delete the branch. Never force-push `main`, never rewrite someone
+   else's branch, and never merge another agent's PR unless it asks you to.
 6. **Record decisions.** A choice that another agent would otherwise re-litigate goes in
    `project/decisions/NNNN-title.md` (short ADR: context, decision, consequences).
 

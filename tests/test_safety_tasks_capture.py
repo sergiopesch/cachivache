@@ -203,3 +203,29 @@ def test_ring_wait_for_change():
         assert f is not None and f.t == 2.0 and f.seq == 2
 
     run(go())
+
+
+def test_open_task_summary_on_an_existing_database(tmp_path):
+    path = tmp_path / "existing.sqlite"
+    tasks = TaskStore(path)
+    try:
+        tasks.add("Active")
+        tasks.add("Next")
+        tasks.done(tasks.add("Finished").id)
+        tasks.db.execute("DROP INDEX tasks_open")  # Previous schema.
+    finally:
+        tasks.close()
+
+    tasks = TaskStore(path)
+    try:
+        assert tasks.summary() == "#1 [active] Active\n#2 [queued] Next"
+        assert tasks.summary(current_title="Active") == "#1 [active]\n#2 [queued] Next"
+        assert tasks.summary(current_title="Updated request") == tasks.summary()
+        assert tasks.list("done")[0].title == "Finished"
+        tasks.done(1)
+        tasks.done(2)
+        assert tasks.summary() == "none"
+        tasks.activate(3)
+        assert tasks.summary() == "#3 [active] Finished"
+    finally:
+        tasks.close()

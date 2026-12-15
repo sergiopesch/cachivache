@@ -76,6 +76,27 @@ def test_cancelled_run_releases_held_input():
     assert [(e.kind, e.key) for e in backend.posted][-1] == ("key_up", "shift")
 
 
+def test_planner_keeps_one_copy_of_the_active_request_and_names_a_switched_task():
+    title = "Show the blue jacket\nKeep the price visible"
+    brain, provider, _, _ = make(["task activate 3\n", 'done "ok"\n'])
+    try:
+        tasks = brain.tasks
+        tasks.add(title)
+        tasks.add(title)  # A distinct queued task must keep its own title.
+        tasks.add("Other jacket")
+        tasks.note("Compare the two prices", 3)
+        tasks.done(tasks.add("Old task").id)
+        assert asyncio.run(brain.run(title)).status == "done"
+        first, second = [call["messages"][1].content for call in provider.calls]
+        assert first.startswith(f"Task: {title}\nTasks:\n#1 [active]\n#2 [queued] {title}\n#3 [queued] Other jacket\n")
+        assert first.count(title) == 2 and "Old task" not in first
+        assert f"#1 [queued] {title}" in second and "#3 [active] Other jacket" in second
+        assert "Notes: Compare the two prices" in second
+        assert "#3 [active] Other jacket" in tasks.summary()
+    finally:
+        brain.tasks.close()
+
+
 def test_context_carries_held_modifiers_and_confirmed_commands():
     scripts = ["hold shift\nclick 5 5\n", 'release shift\ndone "ok"\n']
     brain, provider, backend, _ = make(scripts)

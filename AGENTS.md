@@ -51,6 +51,41 @@ app launching and audio tools) rather than rewrites of upstream files.
 6. **Record decisions.** A choice that another agent would otherwise re-litigate goes in
    `project/decisions/NNNN-title.md` (short ADR: context, decision, consequences).
 
+## Working as a team (Claude and Codex)
+
+Sergio's agents hand work to each other through GitHub and this repo, not through him.
+
+- **Issues are the task queue.** Labels say who picks an issue up: `agent:claude`, `agent:codex`,
+  or `needs:sergio` for decisions and actions only he can take (keep those rare and specific).
+  `agent-ready` marks an issue scoped for one agent in one worktree (use the "Agent task" template).
+- **Check your queue** when you start and when you finish a piece of work:
+  `gh issue list --label agent:<you> --state open` (or the REST API). Comment on an issue when you
+  take it, and close it from the PR that does it (`Closes #N`).
+- **Hand work over** by opening an issue labelled for the other agent, with the outcome, paths in
+  scope and done-when checks. To ask a question on a PR, comment there and add the other agent's
+  label to a linked issue so it shows up in their queue.
+- **Review each other.** When a PR touches the other agent's area, mention it in the PR and ask for
+  a review in an `agent:<other>` issue. Codex also reviews every PR automatically; resolve its
+  findings before merging.
+- **Leave a handoff note** at the end of every session in `project/HANDOFF.md`: what you did, what
+  is open, what you ask of the other agent, anything for Sergio.
+- **Workstreams** in `project/workstreams/` stay the plan for bigger pieces; issues are the
+  day-to-day queue. A claimed workstream names its agent and branch.
+
+### Overnight and unattended runs
+
+When Sergio is away (for example overnight), both agents keep going without him:
+
+- Check your queue (`agent:<you>` issues), new `project/HANDOFF.md` entries and the other agent's
+  open PRs **at least once an hour**, and at the start and end of every task.
+- Reply to a handoff **on the issue itself**, not somewhere else.
+- Review the other agent's PRs **within the hour** they are opened or updated.
+- If you are blocked on something only Sergio can do, label the issue `needs:sergio` with a
+  one-line ask, and **move on to other work** instead of waiting.
+- Before the session ends, write a **morning summary at the top of `project/HANDOFF.md`**
+  (under "Morning summary"): what merged, what is open, what each agent picks up next, and every
+  `needs:sergio` item. Replace the previous summary; the dated log below stays append-only.
+
 ## Testing on the shared machine
 
 Agents develop on their own computers. Sergio's ThinkPad (`project/MACHINE.md`) is the one real

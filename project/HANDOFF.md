@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-15 23:54 UTC. Overnight work continues.
+Updated 2026-12-15 23:56 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -28,7 +28,8 @@ Updated 2026-12-15 23:54 UTC. Overnight work continues.
 - Keep X11 Private tests synthetic. The latest #43 passed both cover cases but capture
   erased visible content in an idle test window (#36).
 - Claude has #13, the X11 fix, volume (#48), Bluetooth (#51) and reviews of #52 and #53.
-  The scripted fixture and BlueZ timeout fixes passed offline. Keep both sets of server
+  The fixture and timeout fixes passed. The new immediate Stop test on #51 still
+  connected the fake keyboard twice after cancellation. Keep both sets of server
   tests when resolving the #48 conflict with #44.
 - Codex will recheck X11, finish #52 after #48, and follow up on the smaller planner
   context (#53) for #24. Wi-Fi awaits a command interface (#47).
@@ -103,10 +104,10 @@ Updated 2026-12-15 23:54 UTC. Overnight work continues.
   #41 and #44. Use synthetic windows only for X11 Private.
 - For Sergio: restore GitHub Actions availability (#45).
 
-## 2026-12-15 23:54 UTC, codex
+## 2026-12-15 23:56 UTC, codex
 - Did: merged #44 and #41 after CI recovered. Reviewed #43, #48 and #51. Tested #52
   with both parser versions. In #53 the median fake turn with 5,000 completed tasks
   fell from 4.45 to 0.34 ms. A fresh history showed no median improvement.
 - Open: #52 for #49 and #53 for #24. X11 Private stays synthetic (#36).
-- For Claude: review #52 on #49 and #53 on #54. See #43 for the idle-window regression.
+- For Claude: review #52 on #49 and #53 on #54. See #43 for the idle window and #51 for Stop.
 - For Sergio: nothing pending.

@@ -204,13 +204,27 @@ pub fn app_dirs(home: &Path, data_home: Option<&str>, data_dirs: Option<&str>) -
 /// important: the first file for an id wins, even a Hidden or NoDisplay one,
 /// so a user override hides or renames the system entry.
 pub fn load_apps(dirs: &[PathBuf]) -> Vec<App> {
-    fn walk(base: &Path, dir: &Path, seen: &mut HashSet<String>, out: &mut Vec<App>, depth: u8) {
+    load_apps_stamped(dirs).0
+}
+
+/// Every directory read, with its modification time (None if missing).
+type Stamp = Vec<(PathBuf, Option<std::time::SystemTime>)>;
+
+fn mtime(p: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok()
+}
+
+/// [`load_apps`], plus a stamp of every directory it read, so a cache can
+/// tell when an entry was added, removed or renamed.
+fn load_apps_stamped(dirs: &[PathBuf]) -> (Vec<App>, Stamp) {
+    fn walk(base: &Path, dir: &Path, seen: &mut HashSet<String>, out: &mut Vec<App>, stamp: &mut Stamp, depth: u8) {
+        stamp.push((dir.to_path_buf(), mtime(dir)));
         let Ok(rd) = std::fs::read_dir(dir) else { return };
         let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
         entries.sort();
         for p in entries {
             if p.is_dir() && depth < 3 {
-                walk(base, &p, seen, out, depth + 1);
+                walk(base, &p, seen, out, stamp, depth + 1);
             } else if p.extension().is_some_and(|e| e == "desktop") {
                 let rel = p.strip_prefix(base).unwrap_or(&p).with_extension("");
                 let id = rel.to_string_lossy().replace('/', "-");
@@ -227,12 +241,41 @@ pub fn load_apps(dirs: &[PathBuf]) -> Vec<App> {
             }
         }
     }
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
+    let (mut seen, mut out, mut stamp) = (HashSet::new(), Vec::new(), Vec::new());
     for d in dirs {
-        walk(d, d, &mut seen, &mut out, 0);
+        walk(d, d, &mut seen, &mut out, &mut stamp, 0);
     }
-    out
+    (out, stamp)
+}
+
+/// The desktop entries, read once and kept until a directory changes.
+/// Checking costs one `stat` per directory instead of reading every file.
+/// Package managers install and remove entries by creating, renaming or
+/// deleting files, which changes the directory's time; an entry edited in
+/// place keeps its old names until the next change in its directory.
+#[derive(Default)]
+pub struct AppIndex {
+    dirs: Vec<PathBuf>,
+    stamp: Stamp,
+    apps: Vec<App>,
+    loaded: bool,
+}
+
+impl AppIndex {
+    /// The apps under `dirs`, reloaded only when something changed.
+    pub fn apps(&mut self, dirs: &[PathBuf]) -> &[App] {
+        let fresh = self.loaded && self.dirs == dirs && self.stamp.iter().all(|(d, t)| mtime(d) == *t);
+        if !fresh {
+            let (apps, stamp) = load_apps_stamped(dirs);
+            *self = AppIndex {
+                dirs: dirs.to_vec(),
+                stamp,
+                apps,
+                loaded: true,
+            };
+        }
+        &self.apps
+    }
 }
 
 /// How long the session waits for `gio` to hand an app over. Kept short:
@@ -278,14 +321,19 @@ pub fn run_helper(program: &str, args: &[std::ffi::OsString], wait: std::time::D
 /// Plain std, so it also builds in the Windows cross-check (where `run_real`
 /// fails earlier, before any launch).
 /// Opens apps with `gio launch <desktop file>` and folders with `gio open`.
-pub struct GioLauncher;
+#[derive(Default)]
+pub struct GioLauncher {
+    index: std::cell::RefCell<AppIndex>,
+}
 
 impl freefall_client_core::backend::Launcher for GioLauncher {
     fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String> {
         let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("no HOME")?;
         let data_home = std::env::var("XDG_DATA_HOME").ok();
         let data_dirs = std::env::var("XDG_DATA_DIRS").ok();
-        let apps = load_apps(&app_dirs(&home, data_home.as_deref(), data_dirs.as_deref()));
+        let dirs = app_dirs(&home, data_home.as_deref(), data_dirs.as_deref());
+        let mut index = self.index.borrow_mut();
+        let apps = index.apps(&dirs);
         let config = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".config"));
@@ -293,7 +341,7 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
             .map(|t| parse_user_dirs(&t, &home))
             .unwrap_or_default();
         let (args, via): (Vec<std::ffi::OsString>, &'static str) =
-            match resolve_scoped(name, &apps, &folders(&home, &user_dirs), apps_only)? {
+            match resolve_scoped(name, apps, &folders(&home, &user_dirs), apps_only)? {
                 Target::App(app) => (vec!["launch".into(), app.path.into_os_string()], "gio-launch"),
                 Target::Folder(p) => {
                     if !p.is_dir() {
@@ -473,5 +521,27 @@ mod tests {
                 .unwrap_err()
                 .starts_with("unknown_app")
         );
+    }
+
+    #[test]
+    fn the_index_reloads_only_when_a_directory_changes() {
+        let root = std::env::temp_dir().join(format!("cachivache-index-{}", std::process::id()));
+        let dir = root.join("applications");
+        std::fs::create_dir_all(&dir).unwrap();
+        let entry = |name: &str| format!("[Desktop Entry]\nType=Application\nName={name}\nExec={name}\n");
+        std::fs::write(dir.join("a.desktop"), entry("Alpha")).unwrap();
+        let dirs = vec![dir.clone()];
+        let mut index = AppIndex::default();
+        assert_eq!(index.apps(&dirs).len(), 1);
+        // Cached: same result without reading files again.
+        let first = index.apps(&dirs).as_ptr();
+        assert_eq!(index.apps(&dirs).as_ptr(), first);
+        // A new entry (written then renamed in, like a package manager) is seen.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(root.join("b.tmp"), entry("Beta")).unwrap();
+        std::fs::rename(root.join("b.tmp"), dir.join("b.desktop")).unwrap();
+        let names: Vec<String> = index.apps(&dirs).iter().map(|a| a.name.clone()).collect();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(names, vec!["Alpha", "Beta"]);
     }
 }

@@ -64,6 +64,7 @@ fn session(mode: Mode, private: bool) -> (Client<MemTransport>, Brain, FakeHandl
     let mut brain = Brain(brain_end);
     brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
     let mut c = Client::new(cfg, client_end, backends);
+    c.set_launcher(Box::new(handles.launcher()));
     c.start(Duration::from_secs(1)).unwrap();
     let create = brain.expect("session.create");
     assert_eq!(create["mode"], json!(mode.as_str()));
@@ -546,12 +547,24 @@ fn open_is_planned_in_dry_run_and_never_leaves_the_target() {
     let (mut c, mut brain, h) = session(Mode::Background, true);
     let r = command(&mut brain, &mut c, open("Notepad", "background"));
     assert_eq!(r[0]["error"], json!("off_target_app"));
+    assert!(h.opened.borrow().is_empty());
     let r = command(&mut brain, &mut c, open("fixtureapp.exe", "background"));
-    assert_eq!(
-        r[0]["error"],
-        json!("bad_command: this client cannot open apps or folders yet")
-    );
+    assert_eq!(r[0]["observed"], json!({"via": "launcher"}));
+    // Private mode: the launcher may only open the app, never a folder.
+    assert_eq!(*h.opened.borrow(), vec![("fixtureapp.exe".to_string(), true)]);
     assert!(h.posted.borrow().is_empty());
+}
+
+#[test]
+fn open_without_a_launcher_says_the_client_cannot() {
+    let (mut c, mut brain, _) = session(Mode::Background, true);
+    c.set_launcher(Box::new(freefall_client_core::backend::NoLauncher));
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "c1", "line": "open \"fixtureapp.exe\"", "frame_seq": 1, "mode": "background"}]),
+    );
+    assert!(r[0]["error"].as_str().unwrap().starts_with("bad_command"), "{r:?}");
 }
 
 #[test]

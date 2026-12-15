@@ -19,14 +19,28 @@ struct FakeDevice {
     connected: AtomicBool,
     /// Connect takes this long; a Disconnect meanwhile cancels it, as in BlueZ.
     slow: Option<Duration>,
+    /// Connect fails at once with org.bluez.Error.InProgress (another
+    /// client is connecting it).
+    busy: bool,
     disconnects: AtomicU32,
     calls: Arc<Mutex<Vec<String>>>,
 }
 
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "org.bluez.Error")]
+enum BluezError {
+    #[zbus(error)]
+    ZBus(zbus::Error),
+    InProgress(String),
+}
+
 #[zbus::interface(name = "org.bluez.Device1")]
 impl FakeDevice {
-    async fn connect(&self) {
+    async fn connect(&self) -> Result<(), BluezError> {
         self.calls.lock().unwrap().push(format!("connect {}", self.alias));
+        if self.busy {
+            return Err(BluezError::InProgress("In Progress".into()));
+        }
         let before = self.disconnects.load(Ordering::SeqCst);
         if let Some(slow) = self.slow {
             async_io::Timer::after(slow).await;
@@ -34,6 +48,7 @@ impl FakeDevice {
         if self.disconnects.load(Ordering::SeqCst) == before {
             self.connected.store(true, Ordering::SeqCst);
         }
+        Ok(())
     }
     async fn disconnect(&self) {
         self.calls.lock().unwrap().push(format!("disconnect {}", self.alias));
@@ -104,6 +119,7 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
         paired,
         connected: AtomicBool::new(false),
         slow: None,
+        busy: false,
         disconnects: AtomicU32::new(0),
         calls: calls.clone(),
     };
@@ -130,6 +146,15 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
         )
         .unwrap()
         .serve_at(
+            "/org/bluez/hci0/dev_DD",
+            FakeDevice {
+                // Another client is already connecting the speaker.
+                busy: true,
+                ..device("Kitchen Speaker", "audio-speakers", true)
+            },
+        )
+        .unwrap()
+        .serve_at(
             "/org/bluez/hci0/dev_CC",
             device("Stranger's Buds", "audio-headphones", false),
         )
@@ -150,7 +175,7 @@ fn connects_and_disconnects_only_paired_devices_and_never_pairs() {
 
     let (devices, powered) = bt.devices().unwrap();
     assert!(powered);
-    assert_eq!(devices.len(), 3);
+    assert_eq!(devices.len(), 4);
     assert_eq!(bt.set(true, "my headphones"), Ok("bluez-connect"));
     assert_eq!(bt.set(true, "Sony WH-1000XM5"), Ok("bluez-already-connected"));
     assert_eq!(bt.set(false, "sony"), Ok("bluez-disconnect"));
@@ -204,4 +229,20 @@ fn a_connect_that_times_out_is_cancelled_so_it_never_lands_late() {
     let keys = devices.iter().find(|d| d.alias == "MX Keys").unwrap();
     assert!(!keys.connected, "a timed-out Connect still connected");
     assert_eq!(*calls.lock().unwrap(), ["connect MX Keys", "disconnect MX Keys"]);
+}
+
+#[test]
+fn a_connect_bluez_refuses_is_never_cancelled_it_may_be_someone_elses() {
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let err = Bluez::at(&address).unwrap().set(true, "speaker").unwrap_err();
+    assert!(
+        err.starts_with("bluetooth_failed: Connect") && err.contains("InProgress"),
+        "{err}"
+    );
+    assert_eq!(*calls.lock().unwrap(), ["connect Kitchen Speaker"], "no Disconnect");
 }

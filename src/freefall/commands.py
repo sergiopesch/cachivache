@@ -114,9 +114,9 @@ COORD_VERBS = POINTER | {"point_at", "circle", "arrow", "highlight", "copy"}
 # it is listed here.
 GUIDE_VERBS = {"say", "done", "note", "task", "wait", "inspect"} | SHOW_VERBS
 # Act on the whole computer, not inside one app: launching apps, the output
-# volume. A scripted planner bound to a fixture app (Session.scripted_ok) may
-# only touch that app, so these stay in dry-run for it.
-SYSTEM_VERBS = {"open", "volume"}
+# volume, Bluetooth devices. A scripted planner bound to a fixture app
+# (Session.scripted_ok) may only touch that app, so these stay in dry-run.
+SYSTEM_VERBS = {"open", "volume", "bluetooth"}
 STRING_VERBS = {"type", "say", "done", "note", "point", "open"}
 MAX_WAIT_MS = 10_000
 MIN_COPY_PX = 8  # copy X Y W H: smaller than this is a slip, not a picture

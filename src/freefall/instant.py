@@ -71,7 +71,10 @@ _VOLUME_STEP = re.compile(
     re.I,
 )
 _BLUETOOTH = re.compile(r"^(connect|disconnect)\s+(?:(?:to|from)\s+)?(?:(?:my|the)\s+)?(.+)$", re.I)
-_NOT_BLUETOOTH = {"wifi", "wi-fi", "internet", "network", "vpn", "server", "it", "this", "that", "them"}
+# A request naming any of these is about networks, not a Bluetooth device
+# ("connect to my work VPN", "disconnect the home network"): the model's.
+_NETWORK_WORDS = {"wifi", "wi-fi", "internet", "network", "vpn", "server", "hotspot", "ethernet", "lan", "ssh"}
+_PRONOUNS = {"it", "this", "that", "them"}
 MAX_DEVICE_CHARS = 40
 _MUTE = re.compile(r"^(mute|unmute)(?:\s+(?:the\s+)?(?:sound|audio|volume|speakers?))?$", re.I)
 _ANOTHER_PAGE = re.compile(r"^(?:another|one\s+more|next)\s+(?:full\s+)?(?:page|screen)$|^another(?:\s+one)?$", re.I)
@@ -157,13 +160,16 @@ def match(
         m = _BLUETOOTH.match(s)
         if m:
             device = re.sub(r"\s+(?:over|via|with)\s+bluetooth$|\s+bluetooth$", "", m.group(2).strip(), flags=re.I)
+            # "connect bluetooth speaker": the kind is "speaker".
+            device = re.sub(r"^bluetooth(?:\s+|$)", "", device, flags=re.I).strip()
             if (
                 device
                 and len(device) <= MAX_DEVICE_CHARS
                 and len(device.split()) <= 4
                 and _OPEN_NAME.match(device)
                 and not _TASKY.search(device)
-                and device.lower() not in _NOT_BLUETOOTH
+                and device.lower() not in _PRONOUNS
+                and not _NETWORK_WORDS.intersection(device.lower().split())
             ):
                 return Intent("bluetooth", text=device, keys=(m.group(1).lower(),))
 

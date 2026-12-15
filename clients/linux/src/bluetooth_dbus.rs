@@ -20,6 +20,20 @@ fn e(err: impl std::fmt::Display) -> String {
     format!("bluetooth_failed: {err}")
 }
 
+/// No answer in time: ours (`method_timeout`) or the bus daemon's.
+fn timed_out(err: &zbus::Error) -> bool {
+    match err {
+        zbus::Error::InputOutput(io) => io.kind() == std::io::ErrorKind::TimedOut,
+        zbus::Error::MethodError(name, _, _) => {
+            matches!(
+                name.as_str(),
+                "org.freedesktop.DBus.Error.NoReply" | "org.freedesktop.DBus.Error.TimedOut"
+            )
+        }
+        _ => false,
+    }
+}
+
 pub struct Bluez {
     conn: Connection,
 }
@@ -128,12 +142,12 @@ impl Bluez {
             )
         };
         if let Err(err) = call(method) {
-            if connect {
-                // A Connect that timed out may still be in progress inside
-                // BlueZ and would connect after we reported failure (or
-                // after Stop). BlueZ documents Disconnect as cancelling a
-                // pending Connect; on a device that is not connected it is
-                // a harmless NotConnected error.
+            if connect && timed_out(&err) {
+                // Our Connect may still be in progress inside BlueZ and would
+                // connect after we reported failure (or after Stop). BlueZ
+                // documents Disconnect as cancelling a pending Connect. Only
+                // for our own timeout: an error BlueZ answered (InProgress,
+                // AlreadyConnected...) may be another client's connection.
                 let _ = call("Disconnect");
             }
             return Err(format!("bluetooth_failed: {method} {:?}: {err}", device.alias));

@@ -509,6 +509,8 @@ def test_volume_is_linux_only():
         ("disconnect from my keyboard", 'bluetooth disconnect "keyboard"'),
         ("connect headphones over bluetooth", 'bluetooth connect "headphones"'),
         ("please connect my AirPods Pro", 'bluetooth connect "AirPods Pro"'),
+        ("connect bluetooth speaker", 'bluetooth connect "speaker"'),
+        ("disconnect the bluetooth keyboard", 'bluetooth disconnect "keyboard"'),
     ],
 )
 def test_bluetooth_phrases_are_instant_on_linux(text, line):
@@ -520,7 +522,18 @@ def test_bluetooth_phrases_are_instant_on_linux(text, line):
 
 
 @pytest.mark.parametrize(
-    "text", ["connect to wifi", "connect to the server and deploy", "connect", "disconnect it", "connect to the VPN"]
+    "text",
+    [
+        "connect to wifi",
+        "connect to the server and deploy",
+        "connect",
+        "disconnect it",
+        "connect to the VPN",
+        "connect to my work VPN",
+        "disconnect the home network",
+        "connect to the office wi-fi",
+        "connect bluetooth",
+    ],
 )
 def test_bluetooth_lookalikes_go_to_the_model(text):
     assert instant.match(text, platform="linux") is None

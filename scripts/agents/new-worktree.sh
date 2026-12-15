@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Create an isolated git worktree for one agent and one task.
 # Usage: scripts/agents/new-worktree.sh <agent> <topic>
-# Result: ../cachivache-worktrees/<agent>-<topic> on branch agent/<agent>/<topic>, from origin/main.
+# Result: <base>/worktrees/<agent>-<topic> on branch agent/<agent>/<topic>, from origin/main,
+# where <base> is the folder that holds the main checkout (see project/LOCAL-LAYOUT.md).
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
@@ -17,9 +18,12 @@ if [ -z "$agent" ] || [ -z "$topic" ]; then
   exit 2
 fi
 
-root=$(git rev-parse --show-toplevel)
+# The main checkout, even when run from inside a worktree.
+root=$(dirname "$(cd "$(git rev-parse --git-common-dir)" && pwd)")
+base=$(dirname "$root")
 branch="agent/${agent}/${topic}"
-dest="$(dirname "$root")/cachivache-worktrees/${agent}-${topic}"
+dest="$base/worktrees/${agent}-${topic}"
+mkdir -p "$base/worktrees" "$base/artifacts/${agent}"
 
 if [ -e "$dest" ]; then
   echo "already exists: $dest" >&2
@@ -31,4 +35,5 @@ git -C "$root" worktree add -b "$branch" "$dest" origin/main
 echo
 echo "Worktree: $dest"
 echo "Branch:   $branch"
+echo "Artifacts: $base/artifacts/${agent}/"
 echo "Remove when merged: git worktree remove \"$dest\" && git branch -d \"$branch\""

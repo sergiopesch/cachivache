@@ -10,9 +10,10 @@
 # ask Sergio.
 set -euo pipefail
 
-state="${XDG_STATE_HOME:-$HOME/.local/state}/cachivache"
-mkdir -p "$state"
-dir="${CACHIVACHE_LOCK_DIR:-$state/machine.lock}"
+# The lock lives in <base>/.machine.lock, next to repo/ and worktrees/ (project/LOCAL-LAYOUT.md),
+# so every agent on this machine sees the same one.
+base=$(dirname "$(dirname "$(cd "$(git rev-parse --git-common-dir)" && pwd)")")
+dir="${CACHIVACHE_LOCK_DIR:-$base/.machine.lock}"
 info="$dir/info"
 stale_after=$((2 * 60 * 60))
 

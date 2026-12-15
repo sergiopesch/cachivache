@@ -6,7 +6,9 @@
 
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use freefall_linux::bluetooth_dbus::Bluez;
 
@@ -14,21 +16,31 @@ struct FakeDevice {
     alias: String,
     icon: String,
     paired: bool,
-    connected: bool,
+    connected: AtomicBool,
+    /// Connect takes this long; a Disconnect meanwhile cancels it, as in BlueZ.
+    slow: Option<Duration>,
+    disconnects: AtomicU32,
     calls: Arc<Mutex<Vec<String>>>,
 }
 
 #[zbus::interface(name = "org.bluez.Device1")]
 impl FakeDevice {
-    fn connect(&mut self) {
+    async fn connect(&self) {
         self.calls.lock().unwrap().push(format!("connect {}", self.alias));
-        self.connected = true;
+        let before = self.disconnects.load(Ordering::SeqCst);
+        if let Some(slow) = self.slow {
+            async_io::Timer::after(slow).await;
+        }
+        if self.disconnects.load(Ordering::SeqCst) == before {
+            self.connected.store(true, Ordering::SeqCst);
+        }
     }
-    fn disconnect(&mut self) {
+    async fn disconnect(&self) {
         self.calls.lock().unwrap().push(format!("disconnect {}", self.alias));
-        self.connected = false;
+        self.disconnects.fetch_add(1, Ordering::SeqCst);
+        self.connected.store(false, Ordering::SeqCst);
     }
-    fn pair(&mut self) {
+    fn pair(&self) {
         self.calls.lock().unwrap().push(format!("pair {}", self.alias));
     }
     #[zbus(property)]
@@ -49,7 +61,7 @@ impl FakeDevice {
     }
     #[zbus(property)]
     fn connected(&self) -> bool {
-        self.connected
+        self.connected.load(Ordering::SeqCst)
     }
 }
 
@@ -90,7 +102,9 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
         alias: alias.into(),
         icon: icon.into(),
         paired,
-        connected: false,
+        connected: AtomicBool::new(false),
+        slow: None,
+        disconnects: AtomicU32::new(0),
         calls: calls.clone(),
     };
     zbus::blocking::connection::Builder::address(address)
@@ -106,7 +120,14 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
             device("Sony WH-1000XM5", "audio-headphones", true),
         )
         .unwrap()
-        .serve_at("/org/bluez/hci0/dev_BB", device("MX Keys", "input-keyboard", true))
+        .serve_at(
+            "/org/bluez/hci0/dev_BB",
+            FakeDevice {
+                // The keyboard is slow to answer Connect.
+                slow: Some(Duration::from_millis(800)),
+                ..device("MX Keys", "input-keyboard", true)
+            },
+        )
         .unwrap()
         .serve_at(
             "/org/bluez/hci0/dev_CC",
@@ -164,4 +185,23 @@ fn no_bluez_on_the_bus_is_reported() {
     };
     let err = Bluez::at(&address).unwrap().set(true, "headphones").unwrap_err();
     assert!(err.starts_with("bluetooth_unavailable"), "{err}");
+}
+
+#[test]
+fn a_connect_that_times_out_is_cancelled_so_it_never_lands_late() {
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let bt = Bluez::at_with_timeout(&address, Duration::from_millis(150)).unwrap();
+    let err = bt.set(true, "keyboard").unwrap_err();
+    assert!(err.starts_with("bluetooth_failed: Connect"), "{err}");
+    // Let the slow Connect finish inside the fake: it must not connect.
+    std::thread::sleep(Duration::from_millis(1200));
+    let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
+    let keys = devices.iter().find(|d| d.alias == "MX Keys").unwrap();
+    assert!(!keys.connected, "a timed-out Connect still connected");
+    assert_eq!(*calls.lock().unwrap(), ["connect MX Keys", "disconnect MX Keys"]);
 }

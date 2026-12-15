@@ -37,9 +37,14 @@ impl Bluez {
 
     /// A bus at `address` (tests run a fake BlueZ on a private bus).
     pub fn at(address: &str) -> Result<Bluez, String> {
+        Bluez::at_with_timeout(address, CALL_TIMEOUT)
+    }
+
+    /// As `at`, with a shorter call timeout (tests).
+    pub fn at_with_timeout(address: &str, timeout: Duration) -> Result<Bluez, String> {
         let conn = zbus::blocking::connection::Builder::address(address)
             .map_err(e)?
-            .method_timeout(CALL_TIMEOUT)
+            .method_timeout(timeout)
             .build()
             .map_err(e)?;
         Ok(Bluez { conn })
@@ -113,15 +118,26 @@ impl Bluez {
             return Err("bluetooth_off: Bluetooth is turned off".into());
         }
         let method = if connect { "Connect" } else { "Disconnect" };
-        self.conn
-            .call_method(
+        let call = |method: &str| {
+            self.conn.call_method(
                 Some("org.bluez"),
                 device.path.as_str(),
                 Some("org.bluez.Device1"),
                 method,
                 &(),
             )
-            .map_err(|err| format!("bluetooth_failed: {method} {:?}: {err}", device.alias))?;
+        };
+        if let Err(err) = call(method) {
+            if connect {
+                // A Connect that timed out may still be in progress inside
+                // BlueZ and would connect after we reported failure (or
+                // after Stop). BlueZ documents Disconnect as cancelling a
+                // pending Connect; on a device that is not connected it is
+                // a harmless NotConnected error.
+                let _ = call("Disconnect");
+            }
+            return Err(format!("bluetooth_failed: {method} {:?}: {err}", device.alias));
+        }
         Ok(if connect { "bluez-connect" } else { "bluez-disconnect" })
     }
 }

@@ -391,7 +391,9 @@ impl X11Capture {
             // starts out seeding: `pump` drops that report, then asks the app
             // to repaint, and only drawing after that counts.
             let damage = c.generate_id().map_err(e)?;
-            c.damage_create(damage, w.frame, damage::ReportLevel::BOUNDING_BOX)
+            // Each newly drawn rectangle, so painted means every pixel was
+            // drawn (a bounding box would count two corners as the window).
+            c.damage_create(damage, w.frame, damage::ReportLevel::DELTA_RECTANGLES)
                 .map_err(e)?;
             self.redirected.borrow_mut().insert(w.frame, damage);
             self.paint
@@ -420,8 +422,6 @@ impl X11Capture {
                             d.area.height as i32,
                         ],
                     );
-                    // Re-arm: with a bounding-box level the next report comes only after a subtract.
-                    let _ = self.x.conn.damage_subtract(d.damage, x11rb::NONE, x11rb::NONE);
                 }
                 Event::MapNotify(m) => paint.on_map_change(m.window),
                 Event::UnmapNotify(u) => paint.on_map_change(u.window),
@@ -434,7 +434,15 @@ impl X11Capture {
             }
         }
         let repaint = self.paint.borrow_mut().settle();
-        for window in repaint {
+        for (frame, window) in repaint {
+            // Forget what is accumulated (the seed): with delta rectangles,
+            // only area outside it would be reported again.
+            if let Some(damage) = self.redirected.borrow().get(&frame) {
+                self.x
+                    .conn
+                    .damage_subtract(*damage, x11rb::NONE, x11rb::NONE)
+                    .map_err(e)?;
+            }
             self.x.conn.clear_area(true, window, 0, 0, 0, 0).map_err(e)?;
         }
         self.x.conn.flush().map_err(e)

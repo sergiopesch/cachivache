@@ -12,11 +12,15 @@ billed at a multiple of Linux minutes, and Scorecard only works on public reposi
 
 ## Decision
 
-- `ci.yml`: keep every Linux job (lint, schema, python-ubuntu, rust-ubuntu, linux-e2e, gitleaks,
-  audit, workflows, leak-scan, dependency-review). Remove the macOS and Windows matrix entries and
-  the swift, install and msi jobs. The Windows clippy cross-check stays: it runs on the Linux runner.
-- `codeql.yml`: keep Python, Rust and Actions; remove Swift.
+- `ci.yml`: keep the Linux jobs (lint, schema, python-ubuntu, rust-ubuntu, linux-e2e, gitleaks,
+  audit, workflows, leak-scan). Remove the macOS and Windows matrix entries and the swift, install
+  and msi jobs. The Windows clippy cross-check stays: it runs on the Linux runner.
 - Delete `release.yml` (macOS/Windows release pipeline) and `scorecard.yml` (public repos only).
+- Delete `codeql.yml` and the `dependency-review` job: on a private personal repo both need GitHub
+  Advanced Security (code scanning and the dependency review API returned "not enabled" /
+  "Forbidden" on the first run). The `audit` job (pip-audit on every pin, cargo-deny for
+  advisories and licences) still covers known-vulnerable and badly licensed dependencies.
+  Restore both if the repo goes public or gets Advanced Security.
 - `make ci` itself is unchanged; `ci-swift` already skips on Linux.
 
 ## Consequences

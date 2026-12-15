@@ -1,9 +1,10 @@
 # The merge gate. Every pull request and every push to main runs the same
 # checks as `make ci` (CONTRIBUTING.md), one job per part, so each job name is
 # a short, stable required check: lint, schema, python-ubuntu, rust-ubuntu,
-# linux-e2e, gitleaks, audit, workflows, leak-scan, dependency-review.
+# linux-e2e, gitleaks, audit, workflows, leak-scan.
 # cachivache is Linux only: upstream's macOS and Windows jobs (python/rust on
-# those runners, swift, install, msi) are removed. See project/decisions/0002.
+# those runners, swift, install, msi) and dependency-review (needs GitHub
+# Advanced Security on a private repo) are removed. See project/decisions/0002.
 # Read-only token, no secrets, no pull_request_target, actions pinned by commit.
 name: CI
 
@@ -192,19 +193,3 @@ jobs:
           python-version: "3.12"
       - name: No machine paths or personal emails in the tree
         run: make ci-leaks
-
-  dependency-review:
-    name: dependency-review
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - name: New dependencies with a high or critical advisory, or a license outside the list, fail
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec  # v5.0.1
-        with:
-          fail-on-severity: high
-          allow-licenses: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0, PSF-2.0, Python-2.0, Unicode-3.0, Unlicense, 0BSD, Zlib, CC0-1.0, IJG
-          comment-summary-in-pr: never

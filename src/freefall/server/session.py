@@ -35,6 +35,7 @@ from ..tasks import TaskStore
 from ..elements import ElementStore
 from ..types import Frame
 from .dispatch import DryRunOnly, SessionBrain, WireGate, WireSink, scripted
+from .timing import ms, timed_turn
 
 HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
@@ -421,7 +422,12 @@ class Session:
     async def listen(self, pcm):
         try:
             # Silence is never transcribed (nor sent to a cloud speech service).
-            text = await make_stt(self.cfg.stt, self.cfg).transcribe(pcm, 24000) if heard_speech(pcm, 24000) else ""
+            text = ""
+            stt_ms = None
+            if heard_speech(pcm, 24000):
+                started = time.monotonic()
+                text = await make_stt(self.cfg.stt, self.cfg).transcribe(pcm, 24000)
+                stt_ms = ms(time.monotonic() - started)
             # Speech-to-text writes noise as tags ("[BLANK_AUDIO]", "(coughing)"):
             # those are not a request, so nothing is planned for them.
             text = clean_transcript(text)
@@ -434,7 +440,7 @@ class Session:
                 await self.stop()
                 return
             if not self.guard_tripped():
-                await self.start(text, user=True)  # spoken by the user
+                await self.start(text, user=True, stt_ms=stt_ms)  # spoken by the user
         except MissingSTTKey as exc:
             self.last_error = str(exc)
             await self.emit(
@@ -731,7 +737,7 @@ class Session:
         if self.turn_busy():
             raise ValueError("busy, stop the active task first")
 
-    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False):
+    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, *, stt_ms=None):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not."""
@@ -745,7 +751,7 @@ class Session:
         if key is None and provider is None:
             intent = instant.match(text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform)
             if intent is not None:
-                return self.start_instant(text, intent, mode, decider, user=user)
+                return self.start_instant(text, intent, mode, decider, user=user, stt_ms=stt_ms)
         # A scripted planner (fake:demo and friends) replays fixed clicks and
         # keys without looking at the screen: never let them reach a real app.
         if scripted(provider or self.cfg.provider) and not self.scripted_ok(mode or self.mode):
@@ -754,6 +760,7 @@ class Session:
         self.mode = mode or self.mode
         try:
             b = self.brain(provider, decider, planning=True)
+            b.stt_ms = stt_ms
         except Exception:
             self.mode = previous
             raise
@@ -837,7 +844,7 @@ class Session:
         "guide_mode": "Guide mode never acts; switch to Background or Drive to run it",
     }
 
-    def start_instant(self, text, intent, mode=None, decider=None, user=False):
+    def start_instant(self, text, intent, mode=None, decider=None, user=False, *, stt_ms=None):
         """Run an instant command as a task of its own (src/freefall/instant.py)."""
         self.mode = mode or self.mode
         t = self.tasks.add(text, activate=True)
@@ -847,7 +854,7 @@ class Session:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant=intent.kind)
         self.stopped.discard(t.id)
         self.current = t.id
-        self.job = asyncio.create_task(self.run_instant(t, intent, decider))
+        self.job = asyncio.create_task(self.run_instant(t, intent, decider, stt_ms=stt_ms))
         return self.describe(t)
 
     def pointer_px(self, frame):
@@ -857,7 +864,7 @@ class Session:
         p = self.request_pointer
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
 
-    async def run_instant(self, t, intent, decider=None):
+    async def run_instant(self, t, intent, decider=None, *, stt_ms=None):
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called."""
         try:
@@ -869,7 +876,9 @@ class Session:
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
                 b = self.brain(decider=decider, model=NoModel())
                 await self.publish_tasks()
-                await b.raw(lines)
+                b.stt_ms = stt_ms
+                with timed_turn(b, 1, instant=True):
+                    await b.raw(lines)
             failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
             if failed or len(b.timings) < len(lines):
@@ -1133,6 +1142,7 @@ class Session:
                 return dict(stopped=True)
             case "run_task":
                 args.pop("user", None)
+                args.pop("stt_ms", None)  # only listen() can supply a transcription duration
                 return await self.start(**args, user=False)  # an MCP client, not the user
             case "act":
                 self.idle()

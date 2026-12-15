@@ -21,7 +21,11 @@ fi
 # The main checkout, found from this script's own location, so it works from any directory
 # and from inside a worktree.
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-root=$(dirname "$(cd "$script_dir" && cd "$(git rev-parse --git-common-dir)" && pwd)")
+if ! common=$(cd "$script_dir" && git rev-parse --git-common-dir 2>/dev/null) || [ -z "$common" ]; then
+  echo "run this script from inside the repo checkout: $script_dir is not in a git repository" >&2
+  exit 2
+fi
+root=$(dirname "$(cd "$script_dir" && cd "$common" && pwd)")
 base=$(dirname "$root")
 branch="agent/${agent}/${topic}"
 dest="$base/worktrees/${agent}-${topic}"

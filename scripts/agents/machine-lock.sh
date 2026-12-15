@@ -13,8 +13,15 @@ set -euo pipefail
 # The lock lives in <base>/.machine.lock, next to repo/ and worktrees/ (project/LOCAL-LAYOUT.md),
 # so every agent on this machine sees the same one.
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-base=$(dirname "$(dirname "$(cd "$script_dir" && cd "$(git rev-parse --git-common-dir)" && pwd)")")
-dir="${CACHIVACHE_LOCK_DIR:-$base/.machine.lock}"
+if ! common=$(cd "$script_dir" && git rev-parse --git-common-dir 2>/dev/null) || [ -z "$common" ]; then
+  if [ -z "${CACHIVACHE_LOCK_DIR:-}" ]; then
+    echo "run this script from inside the repo checkout (or set CACHIVACHE_LOCK_DIR)" >&2
+    exit 2
+  fi
+else
+  base=$(dirname "$(dirname "$(cd "$script_dir" && cd "$common" && pwd)")")
+fi
+dir="${CACHIVACHE_LOCK_DIR:-${base:-}/.machine.lock}"
 info="$dir/info"
 stale_after=$((2 * 60 * 60))
 

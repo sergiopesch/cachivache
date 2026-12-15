@@ -4,6 +4,7 @@ small chunks with optional delays, like a real model."""
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import AsyncIterator, Sequence
 
 from .base import Frame, Message, StreamTiming, ToolSpec
@@ -23,6 +24,17 @@ def _demo_script(frame: Frame | None = None) -> str:
         'type "hello from Freefall"\n'
         'done "dry run finished, nothing was sent to your apps"\n'
     )
+
+
+def _gtk_fixture_script(context: str) -> str:
+    """Select enabled controls from the current element table, never by position."""
+    _, header, tail = context.rpartition("\nElements (accessibility,")
+    rows = tail.partition("\n")[2].partition("\nHeld modifiers:")[0] if header else ""
+    fields = re.findall(r'^#([0-9]+) field "Name"(?: = ".*")? @[0-9]+,[0-9]+$', rows, re.MULTILINE)
+    buttons = re.findall(r'^#([0-9]+) button "Press me" @[0-9]+,[0-9]+$', rows, re.MULTILINE)
+    if len(fields) != 1 or len(buttons) != 1:
+        return 'done "GTK fixture controls missing or ambiguous"\n'
+    return f'focus #{fields[0]}\ntype #{fields[0]} "Freefall"\npress #{buttons[0]}\ndone "GTK fixture demo finished"\n'
 
 
 DEMO_SCRIPT = _demo_script()
@@ -67,6 +79,11 @@ class FakeProvider:
             # on the demo's first turn; after an inspect it would be the zoom
             # crop, so the fallback point is the crop's centre, not the screen's.
             text = _demo_script(images[-1])
+        if self.model == "gtk-fixture":
+            # Never replay a press on a retry or fall back to the coordinate demo.
+            text = (
+                _gtk_fixture_script(messages[-1].content) if len(self.calls) == 1 and messages else 'done "Stopped"\n'
+            )
         if self.first_token_s:
             await asyncio.sleep(self.first_token_s)
         self.timing.mark_headers()

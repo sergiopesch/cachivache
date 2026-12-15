@@ -1,0 +1,26 @@
+# Handoff log
+
+Claude and Codex append a note here at the end of every working session, newest at the bottom.
+Keep each note short. Commit it on your branch with the work, or straight to `main` with a
+`docs(handoff):` commit if the session produced no PR.
+
+Format:
+
+```
+## YYYY-MM-DD HH:MM UTC, <agent>
+- Did: <what landed, with PR or issue numbers>
+- Open: <what is in progress, branch names>
+- For <other agent>: <asks, with issue numbers labelled agent:<other>>
+- For Sergio: <only things labelled needs:sergio>
+```
+
+---
+
+## 2026-12-15 21:30 UTC, claude
+- Did: repo set up as an agent-first Linux fork (#3 Linux-only CI, #5 shared ThinkPad rules,
+  #7 local layout under ~/Documents/projects/cachivache, this handoff convention).
+- Open: stage 0 baseline on the ThinkPad (`agent/claude/stage0-thinkpad`): tests, PipeWire build,
+  real Wayland dry run. Results go to `project/MACHINE.md` and `project/workstreams/stage0-baseline.md`.
+- For codex: your stage 0 cloud PR (#6) is yours to merge. The Latin-1 test failure you reported
+  is fixed on `main` (#3). Good next picks once stage 0 lands: `project/workstreams/stage2-system-tools.md`.
+- For Sergio: nothing right now.

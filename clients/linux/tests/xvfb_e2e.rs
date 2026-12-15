@@ -120,6 +120,36 @@ fn xvfb_end_to_end() {
         on
     });
     eprintln!("private: target unpainted on the first listing: {seen_unpainted}");
+    // Starting Private capture blanks the target's pixmap (no seeded pixel
+    // is trusted) and asks the app to repaint: once it has, what the user
+    // sees of the target is what it was before.
+    let before = &canvas;
+    let (after, _) = full
+        .grab_canvas(
+            1,
+            &plan_capture(&CaptureScope::FullScreen { display: 1 }, bounds, &windows).unwrap(),
+        )
+        .unwrap();
+    // Its main window (GTK also owns tiny helper windows).
+    let r = windows
+        .iter()
+        .filter(|w| w.owner == target && w.on_screen)
+        .map(|w| w.rect)
+        .max_by(|a, b| (a[2] * a[3]).total_cmp(&(b[2] * b[3])))
+        .unwrap();
+    let (mut differ, mut total) = (0, 0);
+    for y in r[1] as usize..(r[1] + r[3]) as usize {
+        for x in r[0] as usize..(r[0] + r[2]) as usize {
+            let i = (y * 1280 + x) * 3;
+            total += 1;
+            differ += (before.rgb[i..i + 3] != after.rgb[i..i + 3]) as usize;
+        }
+    }
+    eprintln!("private: {differ} of {total} on-screen target pixels changed after the repaint, rect {r:?}");
+    assert!(
+        differ * 100 < total,
+        "the user's view of the target is restored by its repaint"
+    );
     let plan = plan_capture(&scope, bounds, &private.windows()).unwrap();
     assert_eq!(plan.windows, Some(1));
     let (canvas, owner) = private.grab_canvas(1, &plan).unwrap();

@@ -146,7 +146,7 @@ struct Paint {
     /// When `settle` last asked the app to repaint.
     asked: Option<Instant>,
     /// Nothing in the pixmap can be another app's: the first seed's client
-    /// area was filled black while the server was grabbed. Even pixels that
+    /// area was filled black right after the redirect. Even pixels that
     /// were on screen can't be trusted (a window with no background keeps a
     /// departed cover's pixels until it repaints). A later pixmap (map,
     /// resize) was seeded when we could not fill it at once, so `settle`
@@ -409,7 +409,7 @@ mod tests {
                 window: 70,
                 fill: None
             }],
-            "filled under the grab"
+            "filled at the redirect"
         );
         t.on_configure(7, 320, 220);
         let resized = t.settle();

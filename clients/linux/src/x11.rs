@@ -373,23 +373,21 @@ impl X11Capture {
                 self.paint.borrow_mut().update_client(w.frame, client);
                 continue;
             }
-            // The redirect seeds the new pixmap from the screen: where the
-            // window is covered or off screen, that is other apps' pixels
-            // (or nothing defined). With the server grabbed, nothing moves
-            // between reading the stacking order, the redirect and painting
-            // those parts black, so no pixel in the pixmap is another app's.
-            // The user sees no change: those parts are not on screen.
-            let c = &self.x.conn;
-            c.grab_server().map_err(e)?;
-            let tracked = self.redirect_trusted(w.frame, w.id, client);
-            let ungrab = c.ungrab_server().map_err(e).and_then(|_| c.flush().map_err(e));
-            tracked?;
-            ungrab?;
+            // The redirect seeds the new pixmap from the screen, and no
+            // seeded pixel can be trusted: where the window is covered or off
+            // screen it is other apps' pixels, and even where it shows, a
+            // window with no background keeps a departed cover's pixels
+            // until it repaints. So the whole client area is painted black
+            // before anything is read, and the app is asked to repaint. The
+            // user sees black there until the app redraws, which an app that
+            // handles Expose (every toolkit) does at once; one that ignores
+            // Expose stays black and is never captured.
+            self.redirect_trusted(w.frame, w.id, client)?;
         }
         Ok(())
     }
 
-    /// `track_target` for one frame, with the server grabbed.
+    /// `track_target` for one frame.
     fn redirect_trusted(&self, frame: Window, window: Window, client: [i32; 4]) -> Result<(), String> {
         let c = &self.x.conn;
         let geo = c.get_geometry(frame).map_err(e)?.reply().map_err(e)?;

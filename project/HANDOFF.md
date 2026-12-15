@@ -32,3 +32,11 @@ _None yet. Written at the end of the first overnight run._
 - For codex: your stage 0 cloud PR (#6) is yours to merge. The Latin-1 test failure you reported
   is fixed on `main` (#3). Good next picks once stage 0 lands: `project/workstreams/stage2-system-tools.md`.
 - For Sergio: nothing right now.
+
+## 2026-12-15 21:59 UTC, codex
+- Did: picked up #10, #15 and #14. Updated the cloud baseline PR #6 after Claude's review
+  and reviewed Claude's app launcher in #17. System tools stay with Claude.
+- Open: first, fix Ubuntu private-group handling in #10 (`agent/codex/linux-private-group`).
+  Next, add the GTK background demo for #13 in #15, then log capture sizes in #14.
+- For Claude: please address the Private mode folder collision in #17 and reply on #18.
+- For Sergio: nothing pending.

@@ -235,22 +235,43 @@ pub fn load_apps(dirs: &[PathBuf]) -> Vec<App> {
     out
 }
 
-/// How long `gio` may take to hand an app over before the client stops
-/// waiting and counts it as started (D-Bus activation can be slow).
+/// How long the session waits for `gio` to hand an app over. Kept short:
+/// the session thread also polls the stop shortcut between commands.
 #[cfg(target_os = "linux")]
-const GIO_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+const GIO_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// `Some(Ok)` on a zero exit, `Some(Err(status))` otherwise, `None` if the
-/// child is still running after `wait`.
+/// Run a launcher helper (`gio`) and wait up to `wait` for it to exit, not
+/// for the app it starts. A zero exit is a confirmed launch; a non-zero exit
+/// is an error; a helper still running at the deadline is reported as
+/// unconfirmed (it may still fail) and reaped in the background. Output goes
+/// nowhere: the app inherits it and would keep a pipe open for its life.
 #[cfg(target_os = "linux")]
-fn wait_exit(child: &mut std::process::Child, wait: std::time::Duration) -> Option<Result<(), String>> {
+pub fn run_helper(program: &str, args: &[std::ffi::OsString], wait: std::time::Duration) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let what = args
+        .first()
+        .map(|a| a.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("could not run {program}: {e}"))?;
     let start = std::time::Instant::now();
     loop {
         match child.try_wait() {
-            Ok(Some(st)) if st.success() => return Some(Ok(())),
-            Ok(Some(st)) => return Some(Err(st.to_string())),
-            Err(e) => return Some(Err(e.to_string())),
-            Ok(None) if start.elapsed() >= wait => return None,
+            Ok(Some(st)) if st.success() => return Ok(()),
+            Ok(Some(st)) => return Err(format!("launch_failed: {program} {what} exited with {st}")),
+            Err(e) => return Err(format!("launch_failed: {program} {what}: {e}")),
+            Ok(None) if start.elapsed() >= wait => {
+                std::thread::spawn(move || child.wait());
+                return Err(format!(
+                    "launch_unconfirmed: {program} {what} still running after {} ms; check the screen",
+                    wait.as_millis()
+                ));
+            }
             Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
         }
     }
@@ -263,7 +284,6 @@ pub struct GioLauncher;
 #[cfg(target_os = "linux")]
 impl freefall_client_core::backend::Launcher for GioLauncher {
     fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String> {
-        use std::process::{Command, Stdio};
         let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("no HOME")?;
         let data_home = std::env::var("XDG_DATA_HOME").ok();
         let data_dirs = std::env::var("XDG_DATA_DIRS").ok();
@@ -284,25 +304,7 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
                     (vec!["open".into(), p.into_os_string()], "gio-open")
                 }
             };
-        // gio hands the app to the session and exits; wait for that (not for
-        // the app) so a failed launch is an error. Output goes nowhere: the
-        // app inherits it and would keep a pipe open for its whole life.
-        let mut child = Command::new("gio")
-            .args(&args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("could not run gio: {e}"))?;
-        let what = args[0].to_string_lossy().into_owned();
-        match wait_exit(&mut child, GIO_WAIT) {
-            Some(Ok(())) => {}
-            // Still busy: count it as started, and reap it when it ends.
-            None => {
-                std::thread::spawn(move || child.wait());
-            }
-            Some(Err(code)) => return Err(format!("gio {what} failed for \"{name}\" ({code})")),
-        }
+        run_helper("gio", &args, GIO_WAIT).map_err(|e| format!("{e} (opening \"{name}\")"))?;
         Ok(via)
     }
 }
@@ -438,19 +440,21 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_failed_launch_is_an_error_and_a_slow_one_is_not() {
-        use std::process::Command;
+    fn launches_are_confirmed_failed_or_unconfirmed() {
         use std::time::Duration;
-        let run = |prog: &str, args: &[&str]| {
-            let mut c = Command::new(prog).args(args).spawn().unwrap();
-            let r = wait_exit(&mut c, Duration::from_millis(500));
-            let _ = c.kill();
-            let _ = c.wait();
-            r
+        let sh = |script: &str, wait_ms: u64| {
+            run_helper("sh", &["-c".into(), script.into()], Duration::from_millis(wait_ms))
         };
-        assert_eq!(run("true", &[]), Some(Ok(())));
-        assert!(matches!(run("false", &[]), Some(Err(_))));
-        assert_eq!(run("sleep", &["5"]), None);
+        assert_eq!(sh("exit 0", 2000), Ok(()));
+        assert!(sh("exit 3", 2000).unwrap_err().starts_with("launch_failed"));
+        // A failure that comes late: never reported as a success.
+        assert!(sh("sleep 0.2; exit 1", 2000).unwrap_err().starts_with("launch_failed"));
+        assert!(
+            sh("sleep 0.5; exit 1", 50)
+                .unwrap_err()
+                .starts_with("launch_unconfirmed")
+        );
+        assert!(run_helper("no-such-helper-xyz", &[], Duration::from_millis(50)).is_err());
     }
 
     #[test]

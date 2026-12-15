@@ -9,7 +9,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use freefall_client_core::backend::{Capture, Frame, Input};
 use freefall_client_core::plan::PlannedEvent;
@@ -311,6 +311,9 @@ impl X11 {
 
 // ------------------------------------------------------------------ capture
 
+/// How long a listing waits for windows it just asked to repaint.
+const REPAINT_WAIT: Duration = Duration::from_millis(1000);
+
 pub struct X11Capture {
     x: X11,
     probe: ProcProbe,
@@ -435,6 +438,19 @@ impl X11Capture {
             self.x.conn.clear_area(true, window, 0, 0, 0, 0).map_err(e)?;
         }
         self.x.conn.flush().map_err(e)
+    }
+
+    /// `pump`, then give windows just asked to repaint a moment to do it,
+    /// so a new Private session's first listing is not empty. A window that
+    /// does not repaint in time stays unpainted (no frame of it).
+    fn await_repaint(&self) -> Result<(), String> {
+        self.pump()?;
+        let deadline = Instant::now() + REPAINT_WAIT;
+        while self.paint.borrow().awaiting_repaint(REPAINT_WAIT) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            self.pump()?;
+        }
+        Ok(())
     }
 
     fn full(&self, plan: &CapturePlan) -> Result<Canvas, String> {
@@ -572,7 +588,11 @@ impl Capture for X11Capture {
         // over its whole pixmap after the redirect (Damage). Until then
         // Private mode sends no frame of it; on any X error, none at all.
         let tracked = self.target.is_some_and(|target| {
-            self.private_ok && self.track_target(&owned, target).and_then(|_| self.pump()).is_ok()
+            self.private_ok
+                && self
+                    .track_target(&owned, target)
+                    .and_then(|_| self.await_repaint())
+                    .is_ok()
         });
         let paint = self.paint.borrow();
         windows::private_infos(&owned, self.target, |frame| tracked && paint.painted(frame))
@@ -738,7 +758,7 @@ impl Input for XTestInput {
                 Op::Key { keysym, press } => self.key(keysym, press)?,
                 Op::Sleep { ms } => {
                     self.x.conn.flush().map_err(e)?;
-                    std::thread::sleep(std::time::Duration::from_millis(ms));
+                    std::thread::sleep(Duration::from_millis(ms));
                 }
             }
         }

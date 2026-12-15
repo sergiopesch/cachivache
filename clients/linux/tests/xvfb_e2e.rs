@@ -390,7 +390,8 @@ fn an_idle_covered_window_never_shows_the_app_over_it() {
         keep: Some(vec![region]),
         windows: Some(1),
     };
-    let deadline = Instant::now() + Duration::from_millis(1500);
+    // The first listing waits up to 1 s for the repaint it asks for.
+    let deadline = Instant::now() + Duration::from_millis(2500);
     let mut listings = 0;
     while Instant::now() < deadline {
         let windows = private.windows();

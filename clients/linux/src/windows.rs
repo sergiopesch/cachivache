@@ -4,6 +4,7 @@
 //! manager), `_NET_WM_PID`, the geometry and the map state.
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use freefall_client_core::privacy::{ProcessProbe, TargetBinding, WindowInfo};
 
@@ -140,6 +141,8 @@ struct Paint {
     /// whatever was on screen there, other apps included, and reports that
     /// as damage. Damage counts only once `settle` has run after a sync.
     seeding: bool,
+    /// When `settle` last asked the app to repaint.
+    asked: Option<Instant>,
 }
 
 fn union(a: [i32; 4], b: [i32; 4]) -> [i32; 4] {
@@ -176,6 +179,7 @@ impl PaintTracker {
                 covered: None,
                 painted: false,
                 seeding: true,
+                asked: None,
             },
         );
     }
@@ -195,12 +199,21 @@ impl PaintTracker {
     /// From now on damage is the app drawing. Returns the app windows to
     /// ask for a full repaint (an Expose), since an idle app draws nothing.
     pub fn settle(&mut self) -> Vec<u32> {
+        let now = Instant::now();
         let mut repaint = Vec::new();
         for p in self.frames.values_mut().filter(|p| p.seeding) {
             p.seeding = false;
+            p.asked = Some(now);
             repaint.push(p.window);
         }
         repaint
+    }
+
+    /// A frame was asked to repaint less than `wait` ago and has not yet.
+    pub fn awaiting_repaint(&self, wait: Duration) -> bool {
+        self.frames
+            .values()
+            .any(|p| !p.painted && p.asked.is_some_and(|t| t.elapsed() < wait))
     }
 
     /// The listing saw the client area at `client`: a move or resize inside
@@ -305,6 +318,26 @@ mod tests {
         assert!(!t.painted(7), "seeding again until the next settle");
         t.forget(7);
         assert!(!t.tracked(7));
+    }
+
+    #[test]
+    fn a_listing_waits_only_for_a_repaint_it_just_asked_for() {
+        let mut t = PaintTracker::default();
+        let wait = Duration::from_millis(200);
+        t.track(7, 70, [0, 0, 100, 100], [100, 100]);
+        assert!(!t.awaiting_repaint(wait), "not asked yet: still seeding");
+        t.settle();
+        assert!(t.awaiting_repaint(wait), "asked, not yet drawn");
+        t.on_damage(7, [0, 0, 100, 100]);
+        assert!(!t.awaiting_repaint(wait), "drawn");
+        t.on_map_change(7);
+        t.settle();
+        std::thread::sleep(wait);
+        assert!(
+            !t.awaiting_repaint(wait),
+            "an app that never repaints is not waited on again"
+        );
+        assert!(!t.painted(7));
     }
 
     #[test]

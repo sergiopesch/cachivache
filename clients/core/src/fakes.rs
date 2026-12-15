@@ -188,6 +188,15 @@ impl Launcher for FakeLauncher {
     }
 }
 
+impl FakeHandles {
+    /// A fake launcher that records into `self.opened`.
+    pub fn launcher(&self) -> FakeLauncher {
+        FakeLauncher {
+            opened: self.opened.clone(),
+        }
+    }
+}
+
 pub struct FakeHandles {
     pub grabs: Rc<RefCell<u32>>,
     pub tree: Rc<RefCell<Vec<AxNode>>>,
@@ -218,9 +227,8 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
     }
     let ax = FakeAccessibility::default();
     let input = FakeInput::default();
-    let launcher = FakeLauncher::default();
     let handles = FakeHandles {
-        opened: launcher.opened.clone(),
+        opened: Default::default(),
         grabs: capture.grabs.clone(),
         tree: ax.tree.clone(),
         acted: ax.acted.clone(),
@@ -237,7 +245,6 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
             ax: Box::new(ax),
             input: Box::new(input),
             probe: Box::new(probe),
-            launcher: Box::new(launcher),
         },
         handles,
     )

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::backend::{AxAction, Backends};
+use crate::backend::{AxAction, Backends, Launcher, NoLauncher};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
 use crate::plan::{self, Mapping};
@@ -56,6 +56,9 @@ pub struct Client<T: Transport> {
     pub cfg: ClientConfig,
     t: T,
     b: Backends,
+    /// Opens apps and folders by name; kept out of [`Backends`] so clients
+    /// without one ([`NoLauncher`]) need no change.
+    launcher: Box<dyn Launcher>,
     started: Instant,
     ids: u64,
     pub session: Option<String>,
@@ -86,6 +89,7 @@ impl<T: Transport> Client<T> {
             cfg,
             t,
             b,
+            launcher: Box::new(NoLauncher),
             started: Instant::now(),
             ids: 0,
             session: None,
@@ -440,6 +444,10 @@ impl<T: Transport> Client<T> {
 
     /// The OS user-input monitor, polled between brain messages and before
     /// every command.
+    pub fn set_launcher(&mut self, launcher: Box<dyn Launcher>) {
+        self.launcher = launcher;
+    }
+
     pub fn set_user_monitor(&mut self, monitor: UserMonitor) {
         self.monitor = Some(monitor);
     }
@@ -475,7 +483,7 @@ impl<T: Transport> Client<T> {
         if self.cfg.mode == Mode::DryRun {
             return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
         }
-        let via = self.b.launcher.open(name)?;
+        let via = self.launcher.open(name)?;
         Ok(json!({ "via": via }))
     }
 

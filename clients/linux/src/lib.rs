@@ -102,7 +102,14 @@ pub fn run_real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
         target: real.target.unwrap_or(FAKE_TARGET),
         user_events: user_monitor(monitor),
     };
-    runner::run_with_output(CLIENT_NAME, a, real.backends, hooks, output)
+    runner::run_with_launcher(
+        CLIENT_NAME,
+        a,
+        real.backends,
+        hooks,
+        Box::new(apps::GioLauncher),
+        output,
+    )
 }
 
 /// The core's `UserMonitor`: the session polls it between brain messages and
@@ -210,7 +217,6 @@ mod linux {
                         ax: ax_backend(atspi),
                         input,
                         probe: Box::new(ProcProbe),
-                        launcher: Box::new(apps::GioLauncher),
                     },
                     target,
                     monitor,
@@ -238,7 +244,6 @@ mod linux {
                         ax: ax_backend(atspi),
                         input,
                         probe: Box::new(ProcProbe),
-                        launcher: Box::new(apps::GioLauncher),
                     },
                     target,
                     monitor,

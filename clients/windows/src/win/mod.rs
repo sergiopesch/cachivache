@@ -44,6 +44,5 @@ pub fn backends(target: Option<TargetBinding>) -> Result<Backends, String> {
         ax: Box::new(ax::WinAx::new()?),
         input: Box::new(input::WinInput::default()),
         probe: Box::new(probe::WinProbe),
-        launcher: Box::new(freefall_client_core::backend::NoLauncher),
     })
 }

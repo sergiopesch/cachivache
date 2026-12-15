@@ -100,5 +100,4 @@ pub struct Backends {
     pub ax: Box<dyn Accessibility>,
     pub input: Box<dyn Input>,
     pub probe: Box<dyn ProcessProbe>,
-    pub launcher: Box<dyn Launcher>,
 }

@@ -11,7 +11,7 @@
 //! Nothing here runs a command line from a desktop entry itself: `gio launch`
 //! and `gio open` do that, as the desktop would.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// One application desktop entry.
@@ -188,31 +188,60 @@ pub fn app_dirs(home: &Path, data_home: Option<&str>, data_dirs: Option<&str>) -
 }
 
 /// Read every desktop entry under `dirs` (one level, plus subfolders, whose
-/// ids use `-` for `/` as the spec says).
+/// ids use `-` for `/` as the spec says). `dirs` go from most to least
+/// important: the first file for an id wins, even a Hidden or NoDisplay one,
+/// so a user override hides or renames the system entry.
 pub fn load_apps(dirs: &[PathBuf]) -> Vec<App> {
-    fn walk(base: &Path, dir: &Path, out: &mut Vec<App>, depth: u8) {
+    fn walk(base: &Path, dir: &Path, seen: &mut HashSet<String>, out: &mut Vec<App>, depth: u8) {
         let Ok(rd) = std::fs::read_dir(dir) else { return };
         let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
         entries.sort();
         for p in entries {
             if p.is_dir() && depth < 3 {
-                walk(base, &p, out, depth + 1);
+                walk(base, &p, seen, out, depth + 1);
             } else if p.extension().is_some_and(|e| e == "desktop") {
                 let rel = p.strip_prefix(base).unwrap_or(&p).with_extension("");
                 let id = rel.to_string_lossy().replace('/', "-");
-                if let Ok(text) = std::fs::read_to_string(&p)
-                    && let Some(app) = parse_entry(&id, &p, &text)
-                {
+                if seen.contains(&id) {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&p) else {
+                    continue;
+                };
+                seen.insert(id.clone());
+                if let Some(app) = parse_entry(&id, &p, &text) {
                     out.push(app);
                 }
             }
         }
     }
+    let mut seen = HashSet::new();
     let mut out = Vec::new();
     for d in dirs {
-        walk(d, d, &mut out, 0);
+        walk(d, d, &mut seen, &mut out, 0);
     }
     out
+}
+
+/// How long `gio` may take to hand an app over before the client stops
+/// waiting and counts it as started (D-Bus activation can be slow).
+#[cfg(target_os = "linux")]
+const GIO_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// `Some(Ok)` on a zero exit, `Some(Err(status))` otherwise, `None` if the
+/// child is still running after `wait`.
+#[cfg(target_os = "linux")]
+fn wait_exit(child: &mut std::process::Child, wait: std::time::Duration) -> Option<Result<(), String>> {
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) if st.success() => return Some(Ok(())),
+            Ok(Some(st)) => return Some(Err(st.to_string())),
+            Err(e) => return Some(Err(e.to_string())),
+            Ok(None) if start.elapsed() >= wait => return None,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    }
 }
 
 /// Opens apps with `gio launch <desktop file>` and folders with `gio open`.
@@ -243,14 +272,25 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
                     (vec!["open".into(), p.into_os_string()], "gio-open")
                 }
             };
-        // Detached: the app outlives this client; its output is not ours.
-        Command::new("gio")
+        // gio hands the app to the session and exits; wait for that (not for
+        // the app) so a failed launch is an error. Output goes nowhere: the
+        // app inherits it and would keep a pipe open for its whole life.
+        let mut child = Command::new("gio")
             .args(&args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| format!("could not run gio: {e}"))?;
+        let what = args[0].to_string_lossy().into_owned();
+        match wait_exit(&mut child, GIO_WAIT) {
+            Some(Ok(())) => {}
+            // Still busy: count it as started, and reap it when it ends.
+            None => {
+                std::thread::spawn(move || child.wait());
+            }
+            Some(Err(code)) => return Err(format!("gio {what} failed for \"{name}\" ({code})")),
+        }
         Ok(via)
     }
 }
@@ -358,5 +398,46 @@ mod tests {
         std::fs::remove_dir_all(&tmp).unwrap();
         assert_eq!(apps.len(), 1);
         assert_eq!(apps[0].id, "kde-kate");
+    }
+
+    #[test]
+    fn the_first_entry_for_an_id_wins_even_when_hidden() {
+        let root = std::env::temp_dir().join(format!("cachivache-apps-{}", std::process::id()));
+        let (user, system) = (root.join("user"), root.join("system"));
+        std::fs::create_dir_all(user.join("kde")).unwrap();
+        std::fs::create_dir_all(system.join("kde")).unwrap();
+        let entry =
+            |name: &str, extra: &str| format!("[Desktop Entry]\nType=Application\nName={name}\nExec={name}\n{extra}");
+        // A user override renames one app and hides another.
+        std::fs::write(system.join("org.example.Old.desktop"), entry("Oldname", "")).unwrap();
+        std::fs::write(user.join("org.example.Old.desktop"), entry("Newname", "")).unwrap();
+        std::fs::write(system.join("org.example.Gone.desktop"), entry("Gone", "")).unwrap();
+        std::fs::write(user.join("org.example.Gone.desktop"), entry("Gone", "Hidden=true\n")).unwrap();
+        // Subfolder ids (kde-x) match top-level ones too.
+        std::fs::write(system.join("kde/x.desktop"), entry("Konx", "")).unwrap();
+        std::fs::write(user.join("kde-x.desktop"), entry("Konx", "NoDisplay=true\n")).unwrap();
+        let apps = load_apps(&[user, system]);
+        std::fs::remove_dir_all(&root).unwrap();
+        let names: Vec<&str> = apps.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, vec!["Newname"]);
+        assert!(matches!(resolve("oldname", &apps, &[]), Err(e) if e.starts_with("unknown_app")));
+        assert!(matches!(resolve("gone", &apps, &[]), Err(e) if e.starts_with("unknown_app")));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_failed_launch_is_an_error_and_a_slow_one_is_not() {
+        use std::process::Command;
+        use std::time::Duration;
+        let run = |prog: &str, args: &[&str]| {
+            let mut c = Command::new(prog).args(args).spawn().unwrap();
+            let r = wait_exit(&mut c, Duration::from_millis(500));
+            let _ = c.kill();
+            let _ = c.wait();
+            r
+        };
+        assert_eq!(run("true", &[]), Some(Ok(())));
+        assert!(matches!(run("false", &[]), Some(Err(_))));
+        assert_eq!(run("sleep", &["5"]), None);
     }
 }

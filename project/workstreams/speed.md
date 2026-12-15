@@ -79,3 +79,25 @@ Live backend still need separate measurements.
 
 - [ ] Each item above has a merged PR with before and after numbers.
 - [ ] `project/MACHINE.md` has a speed baseline from the ThinkPad and the latest numbers.
+
+## App session turn timings
+
+Run `freefall serve --runs-dir <private-directory>` to enable local JSONL logging.
+Keep the whole directory private. Existing events can contain typed text. To inspect
+only the new measurements, use `jq 'select(.type == "turn_timing")' <file.jsonl>`.
+
+Each planner turn or instant dispatch records the task ID, turn number and these fields.
+
+- `stt_ms` measures transcription on the first turn of a spoken task.
+- `turn_ms` spans planner preparation through dispatch, or just dispatch for instant
+  commands. It excludes transcription and waiting for the first frame.
+- `planner_ms` measures preparation up to the provider request. `model_ms` follows the
+  provider's stream clock through completion. `input_tokens` and `output_tokens` come
+  from provider usage. Missing measurements are null. Instant commands skip the model.
+- `decisions` and `decision_ms` count and sum completed automatic safety assessments.
+  Time waiting for user confirmation is excluded from this sum.
+- `acks` and `ack_ms` count and sum waits for command replies, including negative replies.
+  Canceled requests and timeouts without a reply do not count.
+
+Stages can overlap during streaming and concurrent assessment. Use `turn_ms` for elapsed
+time instead of adding the stage durations.

@@ -3,6 +3,9 @@
 Each stage must run on Sergio's real machine (`MACHINE.md`) before the next one starts.
 Workstreams for the current stages live in `workstreams/`.
 
+Speed is a standing goal for every stage (Sergio, 2026-12-15): aim for 10x faster, leaner and
+more accurate, and prove it with before and after numbers. See `workstreams/speed.md`.
+
 | Stage | Outcome | Main paths | Status |
 | --- | --- | --- | --- |
 | 0. Baseline | Upstream brain + `freefall-linux` run on Sergio's desktop in dry-run, with the fake model and then a real model. Wayland portals verified on a real session. | `clients/linux/`, `project/MACHINE.md` | next |

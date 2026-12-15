@@ -165,7 +165,7 @@ impl Canvas {
 
     /// Encode as JPEG, in horizontal strips on every core.
     ///
-    /// Each strip is a whole number of 16-row MCU rows, encoded on its own
+    /// Each strip is a whole number of MCU rows, encoded on its own
     /// with the same tables, and the scans are joined with restart markers:
     /// the result is the same file a single encoder writes with that
     /// restart interval, which every decoder reads.
@@ -179,13 +179,22 @@ impl Canvas {
         let (Ok(w), Ok(h)) = (u16::try_from(self.width), u16::try_from(self.height)) else {
             return Err("frame too large for JPEG".into());
         };
-        let mcu_rows = (h as usize).div_ceil(16);
-        let rows_per = mcu_rows.div_ceil(strips.clamp(1, mcu_rows.max(1)));
-        let interval = u16::try_from((w as usize).div_ceil(16) * rows_per);
+        if w == 0 || h == 0 || self.rgb.len() != w as usize * h as usize * 3 {
+            return Err(format!("jpeg: bad canvas {w}x{h} with {} bytes", self.rgb.len()));
+        }
+        // The MCU is 16x16 when the encoder subsamples chroma 2x2, else 8x8.
+        let mcu = match jpeg_encoder::Encoder::new(Vec::new(), quality).sampling_factor() {
+            jpeg_encoder::SamplingFactor::F_2_2 => 16,
+            jpeg_encoder::SamplingFactor::F_1_1 => 8,
+            _ => return encode_jpeg(&self.rgb, w, h, quality),
+        };
+        let mcu_rows = (h as usize).div_ceil(mcu);
+        let rows_per = mcu_rows.div_ceil(strips.clamp(1, mcu_rows));
+        let interval = u16::try_from((w as usize).div_ceil(mcu) * rows_per);
         let (Ok(interval), true) = (interval, rows_per < mcu_rows) else {
             return encode_jpeg(&self.rgb, w, h, quality);
         };
-        let strip_bytes = rows_per * 16 * w as usize * 3;
+        let strip_bytes = rows_per * mcu * w as usize * 3;
         let parts: Vec<Result<Vec<u8>, String>> = std::thread::scope(|scope| {
             let jobs: Vec<_> = self
                 .rgb
@@ -494,14 +503,18 @@ mod tests {
 
     #[test]
     fn strip_encoding_writes_the_file_one_encoder_writes_with_restart_markers() {
-        // Sizes that split evenly, leave a short last strip, or hold one MCU row.
-        for (w, h, strips) in [
+        // Sizes that split evenly, leave a short last strip, or hold one MCU
+        // row, on both sides of quality 90, where the encoder switches from
+        // 4:2:0 (16x16 MCUs) to 4:4:4 (8x8).
+        let sizes = [
             (64u32, 64u32, 4usize),
             (50, 75, 3),
             (33, 100, 16),
             (40, 16, 4),
             (17, 9, 2),
-        ] {
+            (24, 8, 3),
+        ];
+        for ((w, h, strips), quality) in sizes.into_iter().flat_map(|c| [70u8, 89, 90, 95].map(|q| (c, q))) {
             let mut c = Canvas::black(w, h);
             let mut seed = w * 31 + h;
             for (i, v) in c.rgb.iter_mut().enumerate() {
@@ -512,22 +525,32 @@ mod tests {
                     (i % 251) as u8
                 };
             }
-            let got = c.jpeg_strips(JPEG_QUALITY, strips).unwrap();
-            let mcu_rows = (h as usize).div_ceil(16);
+            let got = c.jpeg_strips(quality, strips).unwrap();
+            let mcu = if quality < 90 { 16 } else { 8 };
+            let mcu_rows = (h as usize).div_ceil(mcu);
             let rows_per = mcu_rows.div_ceil(strips.min(mcu_rows));
             let mut want = Vec::new();
-            let mut enc = jpeg_encoder::Encoder::new(&mut want, JPEG_QUALITY);
+            let mut enc = jpeg_encoder::Encoder::new(&mut want, quality);
             if rows_per < mcu_rows {
-                enc.set_restart_interval(((w as usize).div_ceil(16) * rows_per) as u16);
+                enc.set_restart_interval(((w as usize).div_ceil(mcu) * rows_per) as u16);
             }
             enc.encode(&c.rgb, w as u16, h as u16, jpeg_encoder::ColorType::Rgb)
                 .unwrap();
-            assert!(got == want, "{w}x{h} in {strips} strips differs");
-            assert_eq!(
-                c.jpeg_strips(JPEG_QUALITY, 1).unwrap(),
-                c.jpeg_strips(JPEG_QUALITY, 0).unwrap()
-            );
+            assert!(got == want, "{w}x{h} in {strips} strips at quality {quality} differs");
+            assert_eq!(c.jpeg_strips(quality, 1).unwrap(), c.jpeg_strips(quality, 0).unwrap());
         }
+    }
+
+    #[test]
+    fn empty_or_short_canvases_are_errors_not_panics() {
+        for (w, h) in [(0, 32), (32, 0), (0, 0)] {
+            assert!(Canvas::black(w, h).jpeg_strips(JPEG_QUALITY, 2).is_err(), "{w}x{h}");
+            assert!(Canvas::black(w, h).jpeg(JPEG_QUALITY).is_err(), "{w}x{h}");
+        }
+        let mut short = Canvas::black(32, 64);
+        short.rgb.truncate(32 * 40 * 3);
+        assert!(short.jpeg_strips(JPEG_QUALITY, 4).is_err());
+        assert!(short.jpeg_strips(JPEG_QUALITY, 1).is_err());
     }
 
     #[test]

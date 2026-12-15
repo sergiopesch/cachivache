@@ -1022,6 +1022,13 @@ def cmd_replay(args) -> int:
 
 # ----------------------------------------------------------------------- bench
 def cmd_bench(args) -> int:
+    if args.target == "live" and sys.platform == "linux":
+        from .bench_linux import bench_linux
+
+        try:
+            return asyncio.run(bench_linux(args))
+        except KeyboardInterrupt:
+            return 130
     if args.target == "live" and sys.platform == "win32":
         print("bench live requires the macOS app", file=sys.stderr)
         return 2
@@ -1193,7 +1200,7 @@ def build_parser() -> argparse.ArgumentParser:
     lb.add_argument("--stt", help="speech-to-text for the planner path")
     lb.add_argument("--freefall", help="path to the native client (default app/build/freefall-client)")
     lb.add_argument("--fixture", help="path to FixtureApp.app (default app/build/FixtureApp.app)")
-    lb.add_argument("--wav", help="request WAV (16-bit mono); default: generated with `say`")
+    lb.add_argument("--wav", help="16-bit mono WAV (Linux requires 24 kHz, --modes planner --planner fake:gtk-fixture)")
     lb.add_argument("--timeout", type=float, default=40.0, help="seconds per run")
     lb.add_argument("--pause", type=float, default=2.0, help="seconds between runs")
     lb.add_argument("--out-dir", help="logs and results.json (default: a temp dir)")

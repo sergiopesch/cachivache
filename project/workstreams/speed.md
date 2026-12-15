@@ -27,8 +27,33 @@ foundation that is measured, and the measurements show it getting faster.
 
 A spoken command takes: speech to text, then the brain plans (a model call, or the instant
 grammar in `src/freefall/instant.py` with no model), then the client captures and acts, then
-the result is verified. `src/freefall/bench_live.py` already splits these clocks, but it is
-macOS-only (it uses `say` and AX).
+the result is verified. On macOS, `src/freefall/bench_live.py` compares Live and the planner.
+On Linux, `src/freefall/bench_linux.py` measures the offline planner path below.
+
+### Linux planner baseline
+
+Use a source checkout with the brain installed (`make venv`), Xvfb, xauth, dbus-run-session,
+AT-SPI and GTK 3 for `/usr/bin/python3` (or set `FIXTURE_PYTHON` to a Python with GTK 3).
+Supply a non-silent 24 kHz mono PCM16 WAV.
+
+```sh
+cargo build --release --locked --manifest-path clients/Cargo.toml -p freefall-linux
+.venv/bin/freefall bench live --modes planner --planner fake:gtk-fixture \
+  --wav request.wav --runs 20 --pause 0 --json .scratch/linux-planner.json
+```
+
+The benchmark starts its own Xvfb display and D-Bus session. Each run uses a fresh GTK
+fixture and the real Linux client in Private background mode. The WAV is paced through
+the brain's audio input. Fake transcription always requests the GTK demo. The scripted
+planner uses AT-SPI controls to enter `Freefall` and press the button once. A run counts
+only after four successful replies and independent verification of the field and counter.
+No microphone, real desktop or hosted model is used. The JSON contains timings only
+plus the selected fake provider names.
+
+Compare median and p95 from speech end to the first acknowledged action and verified
+result. Speech start to verification includes playback. Fixture startup is excluded.
+This measures local pipeline overhead. Real speech recognition, model latency and the
+Live backend still need separate measurements.
 
 ## Split
 

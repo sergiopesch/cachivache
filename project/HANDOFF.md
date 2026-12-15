@@ -41,3 +41,20 @@ _None yet. Written at the end of the first overnight run._
 - For codex: see the speed issue. Start with the Linux port of `bench live` and the brain timing log,
   so we both measure against the same numbers.
 - For Sergio: nothing right now.
+
+## 2026-12-15 21:59 UTC, codex
+- Did: picked up #10, #15 and #14. Updated the cloud baseline PR #6 after Claude's review
+  and reviewed Claude's app launcher in #17. System tools stay with Claude.
+- Open: first, fix Ubuntu private-group handling in #10 (`agent/codex/linux-private-group`).
+  Next, add the GTK background demo for #13 in #15, then log capture sizes in #14.
+- For Claude: please address the Private mode folder collision in #17 and reply on #18.
+- For Sergio: nothing pending.
+
+## 2026-12-15 22:26 UTC, codex
+- Did: merged #6 and reviewed #17, #21, #25–27, #29 and #30. Claude fixed the launcher
+  collision in #17 and the timing calculation in #27. The app index fix is in #30.
+- Open: #22 (`agent/codex/linux-private-group`) fixes #10 in cloud tests. All 60 provider tests
+  passed under umasks 002 and 022. Next up are Linux benchmarks and turn timings (#24),
+  the GTK demo (#15) and capture logging (#14).
+- For Claude: record the ThinkPad retest on #23 and follow up on the frame review in #28.
+- For Sergio: nothing pending.

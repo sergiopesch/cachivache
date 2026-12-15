@@ -22,7 +22,7 @@ use zbus::zvariant::{ObjectPath, OwnedFd, OwnedObjectPath, OwnedValue, Value};
 use crate::input::{self, Op};
 use crate::keysyms;
 use crate::monitor;
-use crate::pixels::{self, Canvas, PixelFormat};
+use crate::pixels::{self, PixelFormat};
 use crate::portal::{self, DESTINATION, OBJECT, Stream};
 
 fn e<E: std::fmt::Display>(err: E) -> String {
@@ -369,12 +369,6 @@ impl Capture for PortalCapture {
         let f = portal::wait_for(|| self.frames.latest(), portal::FIRST_FRAME_WAIT)
             .ok_or("no frame from the compositor yet")?;
         let bounds = self.bounds().ok_or("unknown stream size")?;
-        let rgb = pixels::to_rgb(&f.data, f.width, f.height, f.stride, f.format)?;
-        let full = Canvas {
-            width: f.width,
-            height: f.height,
-            rgb,
-        };
         // The plan's region in buffer pixels (HiDPI buffers are larger than points).
         let region = [
             plan.region[0] - bounds[0],
@@ -383,15 +377,22 @@ impl Capture for PortalCapture {
             plan.region[3],
         ];
         let r = pixels::to_canvas(region, [0.0, 0.0, bounds[2], bounds[3]], [f.width, f.height]);
-        let mut canvas = Canvas::black(r[2].max(1) as u32, r[3].max(1) as u32);
-        canvas.paste(&full.rgb, full.width, full.height, -r[0], -r[1], [0, 0, r[2], r[3]]);
         let owner = match (plan.keep.is_some(), self.target) {
             (false, _) => None,
             // The compositor streams only the picked window.
             (true, Some(t)) if self.session.stream.source_type == Some(portal::SOURCE_WINDOW) => Some(t),
             (true, _) => return Err("Private mode without a window stream".into()),
         };
-        let canvas = canvas.fit_width(pixels::MAX_FRAME_WIDTH);
+        // One pass from the PipeWire buffer: crop, convert and downscale.
+        let canvas = pixels::frame_from_buffer(
+            &f.data,
+            f.width,
+            f.height,
+            f.stride,
+            f.format,
+            r,
+            pixels::MAX_FRAME_WIDTH,
+        )?;
         Ok(Frame {
             jpeg: canvas.jpeg(pixels::JPEG_QUALITY)?,
             width: canvas.width,

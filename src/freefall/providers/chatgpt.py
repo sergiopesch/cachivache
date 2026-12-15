@@ -41,6 +41,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from collections import deque
 from glob import glob
 from pathlib import Path
@@ -159,8 +160,29 @@ def ownership_issue() -> str | None:
     return None
 
 
+def _trusted_group(gid: int) -> bool:
+    """Ubuntu creates a same-name primary group for each local user."""
+    if sys.platform != "linux":
+        return sys.platform == "darwin" and gid in _TRUSTED_GIDS
+    if gid != os.getgid():
+        return False
+    try:
+        import grp
+        import pwd
+
+        user = pwd.getpwuid(os.getuid())
+        group = grp.getgrgid(gid)
+        if user.pw_gid != gid or group.gr_name != user.pw_name or set(group.gr_mem) - {user.pw_name}:
+            return False
+        # gr_mem normally omits primary members. Require the account database
+        # to enumerate this user and no other account with this primary gid.
+        return [p.pw_name for p in pwd.getpwall() if p.pw_gid == gid] == [user.pw_name]
+    except (ImportError, KeyError, OSError):
+        return False
+
+
 def _safe_owner(path: Path) -> bool:
-    """Owned by root or this user, not writable by others (or by a group that is not wheel/admin)."""
+    """Only root, the current user or a trusted group may write here."""
     if ownership_issue():
         return False
     try:
@@ -169,7 +191,7 @@ def _safe_owner(path: Path) -> bool:
         return False
     if st.st_uid not in (0, os.getuid()) or st.st_mode & 0o002:
         return False
-    return not (st.st_mode & 0o020) or st.st_gid in _TRUSTED_GIDS
+    return not (st.st_mode & 0o020) or _trusted_group(st.st_gid)
 
 
 def trusted_executable(path: str | Path) -> str | None:

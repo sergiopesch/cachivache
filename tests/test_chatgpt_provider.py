@@ -101,6 +101,49 @@ def make_exe(path: Path, mode=0o755) -> Path:
     return path
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux user private groups")
+@pytest.mark.parametrize(
+    "group_name, members, primary_users, trusted",
+    [
+        ("me", [], ["me"], True),
+        ("me", ["me"], ["me"], True),
+        ("me", ["other"], ["me"], False),
+        ("me", [], ["me", "other"], False),
+        ("me", [], [], False),
+        ("staff", [], ["me"], False),
+    ],
+)
+def test_linux_group_writable_cli(monkeypatch, group_name, members, primary_users, trusted):
+    import grp
+    import pwd
+
+    uid, gid = 1234, 2345
+    monkeypatch.setattr(os, "getuid", lambda: uid)
+    monkeypatch.setattr(os, "getgid", lambda: gid)
+    monkeypatch.setattr(pwd, "getpwuid", lambda _: SimpleNamespace(pw_name="me", pw_gid=gid))
+    monkeypatch.setattr(grp, "getgrgid", lambda _: SimpleNamespace(gr_name=group_name, gr_mem=members))
+    monkeypatch.setattr(pwd, "getpwall", lambda: [SimpleNamespace(pw_name=n, pw_gid=gid) for n in primary_users])
+    info = SimpleNamespace(st_uid=uid, st_gid=gid, st_mode=0o775)
+    path = SimpleNamespace(stat=lambda: info)
+    assert chatgpt._safe_owner(path) is trusted
+    info.st_mode = 0o777
+    assert not chatgpt._safe_owner(path)
+    info.st_mode = 0o775
+    info.st_gid = 80  # macOS admin gid has no special meaning on Linux.
+    assert not chatgpt._safe_owner(path)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux user private groups")
+def test_missing_group_is_untrusted(monkeypatch):
+    import grp
+
+    def missing(gid):
+        raise KeyError(gid)
+
+    monkeypatch.setattr(grp, "getgrgid", missing)
+    assert not chatgpt._trusted_group(os.getgid())
+
+
 @posix_only
 def test_find_codex_uses_trusted_folders_and_never_installs(tmp_path):
     home = tmp_path / "home"

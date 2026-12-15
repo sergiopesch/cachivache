@@ -17,7 +17,7 @@ import asyncio
 
 import pytest
 
-from freefall.brain.prompt import BACKGROUND_HINT, system_prompt
+from freefall.brain.prompt import BACKGROUND_HINT, LINUX_BACKGROUND_HINT, system_prompt
 from freefall.providers.fake import FakeProvider
 from freefall.server.dispatch import CLIPBOARD_NOTICE, MAX_RECOVERIES, RECOVERY_HINTS, recoverable
 from freefall.server.session import HISTORY_END, HISTORY_START, HISTORY_TTL_S, history_hint
@@ -133,9 +133,43 @@ def test_recoverable_table_and_prompts():
     assert "cmd+space opens Spotlight" in system_prompt(platform="macos")
     app = system_prompt(platform="macos", app_client=True)
     assert "Spotlight (cmd+space)" in app and "cmd+tab switches apps" not in app
-    for platform in ("windows", "linux"):
-        assert system_prompt(platform=platform, app_client=True) == system_prompt(platform=platform)
-    assert system_prompt(platform="macos", app_client=True, guide=True) == system_prompt(platform="macos", guide=True)
+    assert "volume " not in app
+    assert system_prompt(platform="windows", app_client=True) == system_prompt(platform="windows")
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos", "windows"])
+def test_system_commands_stay_out_of_guide_and_terminal(platform):
+    guide = system_prompt(platform=platform, app_client=True, guide=True)
+    assert guide == system_prompt(platform=platform, guide=True)
+    for prompt in (guide, system_prompt(platform=platform)):
+        assert 'open "Name"' not in prompt and "volume " not in prompt
+
+
+def test_linux_app_prompt_lists_native_commands_and_keeps_other_capabilities():
+    prompt = system_prompt("norm1000", platform="linux", app_client=True, draw=False, elements=True)
+    assert 'open "Name"' in prompt and "volume N | volume +N | volume -N | volume mute | volume unmute" in prompt
+    assert "alt+tab" not in prompt and "app search" not in prompt and "copy X Y W H" not in prompt
+    assert "ctrl+l" in prompt and "0-1000 grid" in prompt and "press #N" in prompt
+    assert "Never send, delete, buy" in prompt and "Never use destructive shell commands" in prompt
+
+
+def test_linux_background_refusal_points_to_native_commands(monkeypatch):
+    seen = []
+    planner(monkeypatch, [["press alt+tab", 'done "switched"'], ['done "stopped"']], seen)
+
+    async def run():
+        async with client("background", platform="linux") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "input.text.append", text="switch to Files and lower the volume")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == 'done "stopped"'
+            await ack(ws, cmd)
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+    assert LINUX_BACKGROUND_HINT in seen[0][1]
+    refusal = next(line for line in seen[1][1].splitlines() if "refused: in Background mode" in line)
+    assert LINUX_BACKGROUND_HINT in refusal
 
 
 async def run_tasks(ws, s, texts, via="user"):

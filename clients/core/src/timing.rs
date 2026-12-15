@@ -23,15 +23,23 @@ pub fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1e3
 }
 
-/// Median and p95 (nearest rank) of `xs`, or None when empty.
+/// Median (mean of the two middle values when even) and nearest-rank p95
+/// of `xs`, or None when empty. Same definitions as `bench_live.py`.
 pub fn median_p95(xs: &[f64]) -> Option<(f64, f64)> {
     if xs.is_empty() {
         return None;
     }
     let mut v = xs.to_vec();
     v.sort_by(|a, b| a.total_cmp(b));
-    let at = |q: f64| v[((v.len() as f64 - 1.0) * q).round() as usize];
-    Some((at(0.5), at(0.95)))
+    let n = v.len();
+    let median = if n % 2 == 0 {
+        (v[n / 2 - 1] + v[n / 2]) / 2.0
+    } else {
+        v[n / 2]
+    };
+    // Nearest rank: the smallest value with at least 95% of samples at or below it.
+    let p95 = v[(0.95 * n as f64).ceil() as usize - 1];
+    Some((median, p95))
 }
 
 impl Timings {
@@ -68,7 +76,10 @@ mod tests {
     fn summarises_median_and_p95() {
         assert_eq!(median_p95(&[]), None);
         let xs: Vec<f64> = (1..=20).map(f64::from).collect();
-        assert_eq!(median_p95(&xs), Some((11.0, 19.0)));
+        assert_eq!(median_p95(&xs), Some((10.5, 19.0)));
+        let xs: Vec<f64> = (1..=32).map(f64::from).collect();
+        assert_eq!(median_p95(&xs), Some((16.5, 31.0)));
+        assert_eq!(median_p95(&[4.0]), Some((4.0, 4.0)));
         let t = Timings {
             grab_ms: vec![10.0, 20.0, 30.0],
             frame_bytes: vec![2048],

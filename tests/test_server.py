@@ -1,6 +1,7 @@
 """No TCP, external services or real OS input. Exercise actual WebSocket frames."""
 
 import asyncio
+import contextlib
 import json
 import sys
 from contextlib import asynccontextmanager
@@ -615,3 +616,30 @@ def test_push_to_talk_over_the_cap_says_so_and_sends_nothing(monkeypatch):
 
     asyncio.run(run())
     assert sent == []
+
+
+@pytest.mark.parametrize("line", ["volume 75", 'open "Terminal"'])
+def test_a_scripted_fixture_planner_never_sends_system_actions(monkeypatch, line):
+    """The scripted planner may act in background only inside its target app:
+    a system-wide line (volume, opening an app) is refused before the wire."""
+    monkeypatch.setattr("freefall.providers.fake.DEFAULT_SCRIPT", f'{line}\ndone "fixture"\n')
+
+    async def run():
+        async with client("background", platform="linux", target_app="SyntheticFixture") as (ws, s):
+            sent = []
+
+            async def drain():
+                with contextlib.suppress(Exception):  # until the socket closes
+                    while True:
+                        sent.append(json.loads(await ws.recv()))
+
+            reader = asyncio.create_task(drain())
+            await s.start("set things up for the fixture", user=True)
+            async with asyncio.timeout(5):
+                await s.job
+            await asyncio.sleep(0.05)
+            reader.cancel()
+            lines = [c["line"] for e in sent if e["type"] == "computer.commands" for c in e["data"]["cmds"]]
+            assert lines == [], lines
+
+    asyncio.run(run())

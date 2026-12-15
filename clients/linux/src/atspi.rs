@@ -300,53 +300,92 @@ impl Walk<'_> {
 /// What `prefetch` read: each object's info and children.
 type Fetched = HashMap<ObjRef, (Result<NodeInfo, String>, Vec<ObjRef>)>;
 
-/// Read the tree a level at a time with `Source::fetch`, following the same
-/// rules as the walk (shown subtrees only, nothing under password text, other
-/// connections only when they are the target's, the same depth and node
-/// limits), so the walk itself then waits on nothing it will need.
+/// How many unread objects one prefetch round asks for.
+const PREFETCH_WINDOW: usize = 64;
+
+/// Read the tree ahead of the walk with `Source::fetch`. Each round replays
+/// the walk over what has been read so far, with the same rules and the same
+/// order (depth first, shown subtrees only, nothing under password text,
+/// other connections only when they are the target's, the same depth and
+/// node limits), and asks for the next `PREFETCH_WINDOW` objects it would
+/// need. So nothing is read that the walk will not reach, and the walk itself
+/// then waits on nothing.
 fn prefetch(src: &mut dyn Source, apps: &[ObjRef], target: TargetBinding, probe: &dyn ProcessProbe) -> Fetched {
-    let mut buses: HashMap<String, bool> = apps.iter().map(|a| (a.bus.clone(), true)).collect();
-    let mut cache = Fetched::new();
-    // Every object queued so far (roots too): a child referenced twice, by
-    // two parents or twice by one, is still read once.
-    let mut queued: HashSet<ObjRef> = HashSet::new();
-    let mut level: Vec<(ObjRef, usize)> = apps
-        .iter()
-        .filter(|a| queued.insert((*a).clone()))
-        .map(|a| (a.clone(), 0))
-        .take(MAX_NODES)
-        .collect();
-    while !level.is_empty() {
-        let objs: Vec<ObjRef> = level.iter().map(|(o, _)| o.clone()).collect();
-        // The next level never holds more than the node budget left.
-        let budget = MAX_NODES.saturating_sub(cache.len() + level.len());
-        let mut next = Vec::new();
-        for ((obj, depth), (info, kids)) in level.into_iter().zip(src.fetch(&objs)) {
-            let expand = depth < MAX_DEPTH
-                && info
-                    .as_ref()
-                    .is_ok_and(|i| (depth == 0 || has_state(&i.states, state::SHOWING)) && !i.secure());
-            if expand {
-                for k in &kids {
-                    let ok = match buses.get(&k.bus) {
-                        Some(ok) => *ok,
-                        None => {
-                            let ok = src.pid(&k.bus) == Some(target.pid)
-                                && probe.start_time(target.pid) == Some(target.start_time);
-                            buses.insert(k.bus.clone(), ok);
-                            ok
-                        }
-                    };
-                    if ok && next.len() < budget && queued.insert(k.clone()) {
-                        next.push((k.clone(), depth + 1));
-                    }
-                }
-            }
-            cache.insert(obj, (info, kids));
+    let mut plan = Plan {
+        src,
+        target,
+        probe,
+        buses: apps.iter().map(|a| (a.bus.clone(), true)).collect(),
+        cache: Fetched::new(),
+        queued: HashSet::new(),
+        frontier: Vec::new(),
+        count: 0,
+    };
+    loop {
+        plan.count = 0;
+        for app in apps {
+            plan.visit(app, 0);
         }
-        level = next;
+        if plan.frontier.is_empty() {
+            return plan.cache;
+        }
+        let objs = std::mem::take(&mut plan.frontier);
+        for (obj, read) in objs.iter().zip(plan.src.fetch(&objs)) {
+            plan.cache.insert(obj.clone(), read);
+        }
     }
-    cache
+}
+
+struct Plan<'a> {
+    src: &'a mut dyn Source,
+    target: TargetBinding,
+    probe: &'a dyn ProcessProbe,
+    buses: HashMap<String, bool>,
+    cache: Fetched,
+    /// Objects already asked for this round: a child referenced twice is
+    /// read once.
+    queued: HashSet<ObjRef>,
+    frontier: Vec<ObjRef>,
+    /// Nodes the walk would have visited so far this round.
+    count: usize,
+}
+
+impl Plan<'_> {
+    /// Mirrors `Walk::node`, but stops at what has not been read yet.
+    fn visit(&mut self, obj: &ObjRef, depth: usize) {
+        if depth > MAX_DEPTH || self.count >= MAX_NODES || self.frontier.len() >= PREFETCH_WINDOW {
+            return;
+        }
+        self.count += 1;
+        let Some((info, kids)) = self.cache.get(obj) else {
+            if self.queued.insert(obj.clone()) {
+                self.frontier.push(obj.clone());
+            }
+            return;
+        };
+        let expand = info
+            .as_ref()
+            .is_ok_and(|i| (depth == 0 || has_state(&i.states, state::SHOWING)) && !i.secure());
+        if !expand {
+            return;
+        }
+        for k in kids.clone() {
+            if k.bus != obj.bus && !self.owned_by_target(&k.bus) {
+                continue;
+            }
+            self.visit(&k, depth + 1);
+        }
+    }
+
+    fn owned_by_target(&mut self, bus: &str) -> bool {
+        if let Some(ok) = self.buses.get(bus) {
+            return *ok;
+        }
+        let ok = self.src.pid(bus) == Some(self.target.pid)
+            && self.probe.start_time(self.target.pid) == Some(self.target.start_time);
+        self.buses.insert(bus.to_string(), ok);
+        ok
+    }
 }
 
 /// A source that answers `info` and `children` from what `prefetch` read,
@@ -840,6 +879,44 @@ pub mod tests {
             batched.0.info_reads.len() <= MAX_NODES,
             "{}",
             batched.0.info_reads.len()
+        );
+    }
+
+    #[test]
+    fn prefetching_follows_the_walk_when_the_node_budget_runs_out() {
+        // The first child alone fills the budget: its siblings are never
+        // walked, so past the first window they are never read either.
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let probe = Alive(HashMap::from([(10, 7)]));
+        let (region, frame) = ([0.0, 0.0, 4000.0, 4000.0], [4000, 4000]);
+        let root = "/org/a11y/atspi/accessible/root";
+        let mut fake = FakeBus::default();
+        fake.pids.insert(":1.5".into(), 10);
+        let leaves: Vec<ObjRef> = (0..MAX_NODES).map(|i| obj(":1.5", &format!("/l{i}"))).collect();
+        for l in &leaves {
+            fake.add(l.clone(), "push button", 43, &l.path, [10, 10, 20, 20], vec![], None);
+        }
+        let first = obj(":1.5", "/first");
+        fake.add(first.clone(), "panel", 39, "first", [0, 0, 400, 300], leaves, None);
+        let mut kids = vec![first];
+        for i in 0..MAX_NODES {
+            let s = obj(":1.5", &format!("/s{i}"));
+            fake.add(s.clone(), "push button", 43, &s.path, [10, 10, 20, 20], vec![], None);
+            kids.push(s);
+        }
+        fake.add(obj(":1.5", root), "application", 75, "app", [0; 4], kids, None);
+        let mut plain = fake.clone();
+        let want = read_tree(&mut plain, target, &probe, region, frame).unwrap();
+        let mut batched = Batched(fake);
+        assert_eq!(read_tree(&mut batched, target, &probe, region, frame).unwrap(), want);
+        let (walked, read) = (plain.info_reads.len(), batched.0.info_reads.len());
+        assert!(read <= walked + PREFETCH_WINDOW, "read {read}, walked {walked}");
+        assert!(
+            !batched
+                .0
+                .info_reads
+                .contains(&obj(":1.5", &format!("/s{}", PREFETCH_WINDOW))),
+            "a sibling past the budget"
         );
     }
 

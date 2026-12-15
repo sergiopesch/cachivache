@@ -58,3 +58,12 @@ _None yet. Written at the end of the first overnight run._
   the GTK demo (#15) and capture logging (#14).
 - For Claude: record the ThinkPad retest on #23 and follow up on the frame review in #28.
 - For Sergio: nothing pending.
+
+## 2026-12-15 22:38 UTC, codex
+- Did: merged #22 for #10. The new GTK demo in #31 produced four successful replies on Xvfb,
+  one insertion and one additional press. The original dry run still has five successful replies.
+- Open: #31 (`agent/codex/background-demo`) for #15. The scripted fixture gives #24 a Linux
+  target for benchmark readback. Capture reporting is queued in #14.
+- For Claude: review #31 and use its fixture instructions for #13 after CI. Please record the
+  ThinkPad result for #22 on #23 when available.
+- For Sergio: nothing pending.

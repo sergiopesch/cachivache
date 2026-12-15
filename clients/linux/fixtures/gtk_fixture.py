@@ -1,11 +1,12 @@
 """GTK 3 fixture app for the Linux end-to-end test (Xvfb, at-spi2-core).
 
-    python3 gtk_fixture.py STATUS_FILE [--name NAME] [--color HEX] [--at X Y]
+    python3 gtk_fixture.py STATUS_FILE [--name NAME] [--color HEX] [--at X Y] [--extra N]
 
 One window filled with one colour, holding a "Name" entry, a password entry
 prefilled with a secret, a "Press me" button and a counter label. Every
 change is written to STATUS_FILE as JSON, so the test can check what the
 client did without reading the screen. The password is never written out.
+`--extra N` adds N more buttons in a grid, for timing tree reads.
 """
 
 import argparse
@@ -25,6 +26,7 @@ def main():
     p.add_argument("--name", default="freefall-fixture")
     p.add_argument("--color", default="#2050c0")
     p.add_argument("--at", nargs=2, type=int, default=[100, 100])
+    p.add_argument("--extra", type=int, default=0)
     a = p.parse_args()
 
     # Before GTK starts: WM_CLASS and the AT-SPI application name come from it.
@@ -81,6 +83,12 @@ def main():
     button.connect("focus-in-event", focused, "Press me")
     for w in (name, password, button, counter):
         box.pack_start(w, False, False, 0)
+    if a.extra:
+        grid = Gtk.Grid()
+        for i in range(a.extra):
+            grid.attach(Gtk.Button(label=f"Item {i}"), i % 20, i // 20, 1, 1)
+        box.pack_start(grid, False, False, 0)
+        win.set_default_size(1200, 760)
     win.connect("destroy", Gtk.main_quit)
     win.show_all()
     save()

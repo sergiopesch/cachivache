@@ -311,6 +311,7 @@ pub trait FrameSource {
 
 /// Capture over a portal stream.
 pub struct PortalCapture {
+    log: crate::capture_log::CaptureLog,
     session: Rc<PortalSession>,
     frames: Box<dyn FrameSource>,
     /// Private mode: the app instance the user picked the window for.
@@ -320,6 +321,7 @@ pub struct PortalCapture {
 impl PortalCapture {
     pub fn new(session: Rc<PortalSession>, frames: Box<dyn FrameSource>, target: Option<TargetBinding>) -> Self {
         PortalCapture {
+            log: Default::default(),
             session,
             frames,
             target,
@@ -365,7 +367,7 @@ impl Capture for PortalCapture {
         }
     }
 
-    fn grab(&mut self, _display: u32, plan: &CapturePlan) -> Result<Frame, String> {
+    fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
         let f = portal::wait_for(|| self.frames.latest(), portal::FIRST_FRAME_WAIT)
             .ok_or("no frame from the compositor yet")?;
         let bounds = self.bounds().ok_or("unknown stream size")?;
@@ -393,12 +395,15 @@ impl Capture for PortalCapture {
             r,
             pixels::MAX_FRAME_WIDTH,
         )?;
-        Ok(Frame {
+        let frame = Frame {
             jpeg: canvas.jpeg(pixels::JPEG_QUALITY)?,
             width: canvas.width,
             height: canvas.height,
             owner,
-        })
+        };
+        self.log
+            .report("screencast portal", display, [f.width, f.height], &frame);
+        Ok(frame)
     }
 }
 

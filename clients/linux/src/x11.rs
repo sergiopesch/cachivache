@@ -312,6 +312,7 @@ impl X11 {
 // ------------------------------------------------------------------ capture
 
 pub struct X11Capture {
+    log: crate::capture_log::CaptureLog,
     x: X11,
     probe: ProcProbe,
     /// Private mode: the only app instance frames may be built from.
@@ -343,6 +344,7 @@ impl X11Capture {
             return Err("Private mode needs the X Composite and Damage extensions, which this X server lacks".into());
         }
         Ok(X11Capture {
+            log: Default::default(),
             x,
             probe: ProcProbe,
             target,
@@ -573,31 +575,28 @@ impl Capture for X11Capture {
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
         let (canvas, owner) = self.grab_canvas(display, plan)?;
         let (w, h) = (canvas.width, canvas.height);
-        if w <= pixels::MAX_FRAME_WIDTH {
-            // Already small enough: no copy, as before.
-            return Ok(Frame {
-                jpeg: canvas.jpeg(pixels::JPEG_QUALITY)?,
-                width: w,
-                height: h,
-                owner,
-            });
-        }
-        let region = [0, 0, w as i64, h as i64];
-        let canvas = pixels::frame_from_buffer(
-            &canvas.rgb,
-            w,
-            h,
-            w as usize * 3,
-            pixels::PixelFormat::RGB,
-            region,
-            pixels::MAX_FRAME_WIDTH,
-        )?;
-        Ok(Frame {
+        let canvas = if w <= pixels::MAX_FRAME_WIDTH {
+            canvas
+        } else {
+            let region = [0, 0, w as i64, h as i64];
+            pixels::frame_from_buffer(
+                &canvas.rgb,
+                w,
+                h,
+                w as usize * 3,
+                pixels::PixelFormat::RGB,
+                region,
+                pixels::MAX_FRAME_WIDTH,
+            )?
+        };
+        let frame = Frame {
             jpeg: canvas.jpeg(pixels::JPEG_QUALITY)?,
             width: canvas.width,
             height: canvas.height,
             owner,
-        })
+        };
+        self.log.report("X11", display, [w, h], &frame);
+        Ok(frame)
     }
 }
 

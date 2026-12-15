@@ -366,7 +366,8 @@ impl Capture for PortalCapture {
     }
 
     fn grab(&mut self, _display: u32, plan: &CapturePlan) -> Result<Frame, String> {
-        let f = self.frames.latest().ok_or("no frame from the compositor yet")?;
+        let f = portal::wait_for(|| self.frames.latest(), portal::FIRST_FRAME_WAIT)
+            .ok_or("no frame from the compositor yet")?;
         let bounds = self.bounds().ok_or("unknown stream size")?;
         let rgb = pixels::to_rgb(&f.data, f.width, f.height, f.stride, f.format)?;
         let full = Canvas {

@@ -80,9 +80,55 @@ pub fn private_window(stream: &Stream, target: TargetBinding, frame: Option<[u32
     }
 }
 
+/// How long the first capture waits for the compositor's first frame. PipeWire
+/// starts streaming a moment after the portal session opens; without a wait the
+/// first grab races it and fails ("no frame from the compositor yet").
+pub const FIRST_FRAME_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+const FIRST_FRAME_POLL: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// `latest()` now, or after waiting up to `wait` for the first value. Once a frame
+/// has arrived the newest one is always kept, so later grabs return at once.
+pub fn wait_for<T>(latest: impl Fn() -> Option<T>, wait: std::time::Duration) -> Option<T> {
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        if let Some(v) = latest() {
+            return Some(v);
+        }
+        if std::time::Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(FIRST_FRAME_POLL);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waits_for_the_first_frame_then_gives_up() {
+        use std::cell::Cell;
+        use std::time::Duration;
+        // Arrives on the third poll.
+        let calls = Cell::new(0);
+        let got = wait_for(
+            || {
+                calls.set(calls.get() + 1);
+                (calls.get() >= 3).then_some(7)
+            },
+            Duration::from_secs(2),
+        );
+        assert_eq!(got, Some(7));
+        assert_eq!(calls.get(), 3);
+        // Already there: no sleep.
+        let start = std::time::Instant::now();
+        assert_eq!(wait_for(|| Some(1), Duration::from_secs(2)), Some(1));
+        assert!(start.elapsed() < Duration::from_millis(15));
+        // Never arrives: None after the wait.
+        let start = std::time::Instant::now();
+        assert_eq!(wait_for(|| None::<u8>, Duration::from_millis(60)), None);
+        assert!(start.elapsed() >= Duration::from_millis(60));
+    }
 
     #[test]
     fn paths_codes_and_streams() {

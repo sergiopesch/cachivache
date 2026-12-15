@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input};
+use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input, Launcher};
 use crate::plan::{Held, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode};
@@ -175,6 +175,28 @@ impl ProcessProbe for FakeProbe {
 }
 
 /// Handles to inspect the fakes after they are boxed into `Backends`.
+/// Records `open` names; never starts anything.
+#[derive(Default)]
+pub struct FakeLauncher {
+    pub opened: Rc<RefCell<Vec<(String, bool)>>>,
+}
+
+impl Launcher for FakeLauncher {
+    fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String> {
+        self.opened.borrow_mut().push((name.to_string(), apps_only));
+        Ok("launcher")
+    }
+}
+
+impl FakeHandles {
+    /// A fake launcher that records into `self.opened`.
+    pub fn launcher(&self) -> FakeLauncher {
+        FakeLauncher {
+            opened: self.opened.clone(),
+        }
+    }
+}
+
 pub struct FakeHandles {
     pub grabs: Rc<RefCell<u32>>,
     pub tree: Rc<RefCell<Vec<AxNode>>>,
@@ -185,6 +207,8 @@ pub struct FakeHandles {
     pub released: Rc<RefCell<Vec<Vec<String>>>>,
     pub fail_after: Rc<RefCell<Option<usize>>>,
     pub alive: Rc<RefCell<HashMap<u32, u64>>>,
+    /// Names the session asked the launcher to open, in order, with `apps_only`.
+    pub opened: Rc<RefCell<Vec<(String, bool)>>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -204,6 +228,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
     let ax = FakeAccessibility::default();
     let input = FakeInput::default();
     let handles = FakeHandles {
+        opened: Default::default(),
         grabs: capture.grabs.clone(),
         tree: ax.tree.clone(),
         acted: ax.acted.clone(),

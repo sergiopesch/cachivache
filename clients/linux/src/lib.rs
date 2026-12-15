@@ -27,6 +27,7 @@
 //! (pixels, ownership, paint tracking, the AT-SPI walk, key maps, event
 //! mapping, portal parsing) are pure and tested on any OS.
 
+pub mod apps;
 pub mod atspi;
 pub mod ax;
 pub mod display;
@@ -209,6 +210,7 @@ mod linux {
                         ax: ax_backend(atspi),
                         input,
                         probe: Box::new(ProcProbe),
+                        launcher: Box::new(apps::GioLauncher),
                     },
                     target,
                     monitor,
@@ -236,6 +238,7 @@ mod linux {
                         ax: ax_backend(atspi),
                         input,
                         probe: Box::new(ProcProbe),
+                        launcher: Box::new(apps::GioLauncher),
                     },
                     target,
                     monitor,

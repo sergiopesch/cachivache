@@ -1,0 +1,362 @@
+//! `open "Files"`: find the app or folder the model named, and open it.
+//!
+//! Apps come from desktop entries (freedesktop Desktop Entry spec) in
+//! `$XDG_DATA_HOME/applications` and every `$XDG_DATA_DIRS/*/applications`,
+//! the same list the desktop's app grid shows. A name matches an entry's
+//! desktop id (`org.gnome.Nautilus`), its `Name`, a localized `Name[xx]`, its
+//! `GenericName` or the program in `Exec`, case-insensitively. Folders are
+//! the home folder and the XDG user directories (`Downloads`, `Documents`...).
+//!
+//! Matching is pure and tested on any OS; launching (`gio`) is Linux only.
+//! Nothing here runs a command line from a desktop entry itself: `gio launch`
+//! and `gio open` do that, as the desktop would.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// One application desktop entry.
+#[derive(Debug, Clone, PartialEq)]
+pub struct App {
+    /// Desktop id: the file name without `.desktop` (`org.gnome.Nautilus`).
+    pub id: String,
+    pub path: PathBuf,
+    /// Every name the entry answers to, lowercased: Name, Name[xx], GenericName,
+    /// the Exec program.
+    pub names: Vec<String>,
+    /// The display `Name`, for messages.
+    pub name: String,
+}
+
+/// What `open` resolved to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target {
+    App(App),
+    Folder(PathBuf),
+}
+
+fn norm(s: &str) -> String {
+    let s = s.trim().trim_matches('"').trim();
+    let s = s.strip_suffix(".desktop").unwrap_or(s);
+    s.to_lowercase()
+}
+
+/// Parse a desktop entry. None for anything the app grid would not show:
+/// not an Application, Hidden, NoDisplay, or without a Name.
+pub fn parse_entry(id: &str, path: &Path, text: &str) -> Option<App> {
+    let mut in_main = false;
+    let mut kv: BTreeMap<String, String> = BTreeMap::new();
+    let mut localized: Vec<String> = Vec::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') {
+            in_main = line == "[Desktop Entry]";
+            continue;
+        }
+        if !in_main {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let (k, v) = (k.trim(), v.trim());
+        if k.starts_with("Name[") && k.ends_with(']') {
+            localized.push(v.to_string());
+        } else {
+            kv.entry(k.to_string()).or_insert_with(|| v.to_string());
+        }
+    }
+    let truthy = |k: &str| kv.get(k).is_some_and(|v| v.eq_ignore_ascii_case("true"));
+    if kv.get("Type").map(String::as_str) != Some("Application") || truthy("Hidden") || truthy("NoDisplay") {
+        return None;
+    }
+    let name = kv.get("Name")?.clone();
+    let mut names = vec![norm(id), norm(&name)];
+    // The last part of a reverse-DNS id: org.gnome.Nautilus -> nautilus.
+    if let Some(last) = id.rsplit('.').next().filter(|l| *l != id) {
+        names.push(norm(last));
+    }
+    names.extend(localized.iter().map(|n| norm(n)));
+    if let Some(g) = kv.get("GenericName") {
+        names.push(norm(g));
+    }
+    if let Some(prog) = kv.get("Exec").and_then(|e| e.split_whitespace().next()) {
+        let prog = prog.trim_matches('"');
+        names.push(norm(prog.rsplit('/').next().unwrap_or(prog)));
+    }
+    names.retain(|n| !n.is_empty());
+    names.dedup();
+    Some(App {
+        id: id.to_string(),
+        path: path.to_path_buf(),
+        names,
+        name,
+    })
+}
+
+/// `$XDG_CONFIG_HOME/user-dirs.dirs` lines like
+/// `XDG_DOWNLOAD_DIR="$HOME/Downloads"` -> ("download", /home/u/Downloads).
+pub fn parse_user_dirs(text: &str, home: &Path) -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix("XDG_") else {
+            continue;
+        };
+        let Some((key, val)) = rest.split_once("_DIR=") else {
+            continue;
+        };
+        let val = val.trim().trim_matches('"');
+        let path = match val.strip_prefix("$HOME") {
+            Some(tail) => home.join(tail.trim_start_matches('/')),
+            None if val.starts_with('/') => PathBuf::from(val),
+            None => continue,
+        };
+        // XDG sets a directory to $HOME to disable it.
+        if path == home {
+            continue;
+        }
+        out.push((key.to_lowercase(), path));
+    }
+    out
+}
+
+/// Folder names the model may use: "home", each XDG key ("download",
+/// "documents"...) with and without a trailing s, and each folder's own name.
+pub fn folders(home: &Path, user_dirs: &[(String, PathBuf)]) -> Vec<(String, PathBuf)> {
+    let mut out = vec![
+        ("home".to_string(), home.to_path_buf()),
+        ("~".to_string(), home.to_path_buf()),
+    ];
+    for (key, path) in user_dirs {
+        out.push((key.clone(), path.clone()));
+        out.push((format!("{key}s"), path.clone()));
+        if let Some(n) = path.file_name().and_then(|n| n.to_str()) {
+            out.push((norm(n), path.clone()));
+        }
+    }
+    out
+}
+
+/// Resolve `query` to one app or folder. Exact names win; an app and a folder
+/// with the same name go to the folder only when the query names the folder
+/// itself ("Downloads"), never by accident. Two different apps answering to the
+/// same name are refused rather than guessed.
+pub fn resolve(query: &str, apps: &[App], folders: &[(String, PathBuf)]) -> Result<Target, String> {
+    let q = norm(query);
+    if q.is_empty() {
+        return Err("bad_command: open needs a name".into());
+    }
+    if let Some((_, p)) = folders.iter().find(|(n, _)| *n == q) {
+        return Ok(Target::Folder(p.clone()));
+    }
+    let mut hits: Vec<&App> = apps.iter().filter(|a| a.names.contains(&q)).collect();
+    // Same id from two data dirs: the first one (higher priority) wins.
+    let mut seen = std::collections::HashSet::new();
+    hits.retain(|a| seen.insert(a.id.clone()));
+    match hits.as_slice() {
+        [one] => Ok(Target::App((*one).clone())),
+        [] => Err(format!("unknown_app: no app or folder called \"{}\"", query.trim())),
+        many => {
+            let ids: Vec<&str> = many.iter().map(|a| a.id.as_str()).collect();
+            Err(format!(
+                "ambiguous_app: \"{}\" matches {}",
+                query.trim(),
+                ids.join(", ")
+            ))
+        }
+    }
+}
+
+/// Application directories in priority order (user first), from the XDG
+/// variables as given.
+pub fn app_dirs(home: &Path, data_home: Option<&str>, data_dirs: Option<&str>) -> Vec<PathBuf> {
+    let mut dirs = vec![match data_home.filter(|d| !d.is_empty()) {
+        Some(d) => PathBuf::from(d).join("applications"),
+        None => home.join(".local/share/applications"),
+    }];
+    let system = data_dirs
+        .filter(|d| !d.is_empty())
+        .unwrap_or("/usr/local/share:/usr/share");
+    dirs.extend(
+        system
+            .split(':')
+            .filter(|d| !d.is_empty())
+            .map(|d| PathBuf::from(d).join("applications")),
+    );
+    dirs
+}
+
+/// Read every desktop entry under `dirs` (one level, plus subfolders, whose
+/// ids use `-` for `/` as the spec says).
+pub fn load_apps(dirs: &[PathBuf]) -> Vec<App> {
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<App>, depth: u8) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+        entries.sort();
+        for p in entries {
+            if p.is_dir() && depth < 3 {
+                walk(base, &p, out, depth + 1);
+            } else if p.extension().is_some_and(|e| e == "desktop") {
+                let rel = p.strip_prefix(base).unwrap_or(&p).with_extension("");
+                let id = rel.to_string_lossy().replace('/', "-");
+                if let Ok(text) = std::fs::read_to_string(&p)
+                    && let Some(app) = parse_entry(&id, &p, &text)
+                {
+                    out.push(app);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for d in dirs {
+        walk(d, d, &mut out, 0);
+    }
+    out
+}
+
+/// Opens apps with `gio launch <desktop file>` and folders with `gio open`.
+#[cfg(target_os = "linux")]
+pub struct GioLauncher;
+
+#[cfg(target_os = "linux")]
+impl freefall_client_core::backend::Launcher for GioLauncher {
+    fn open(&self, name: &str) -> Result<&'static str, String> {
+        use std::process::{Command, Stdio};
+        let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("no HOME")?;
+        let data_home = std::env::var("XDG_DATA_HOME").ok();
+        let data_dirs = std::env::var("XDG_DATA_DIRS").ok();
+        let apps = load_apps(&app_dirs(&home, data_home.as_deref(), data_dirs.as_deref()));
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".config"));
+        let user_dirs = std::fs::read_to_string(config.join("user-dirs.dirs"))
+            .map(|t| parse_user_dirs(&t, &home))
+            .unwrap_or_default();
+        let (args, via): (Vec<std::ffi::OsString>, &'static str) =
+            match resolve(name, &apps, &folders(&home, &user_dirs))? {
+                Target::App(app) => (vec!["launch".into(), app.path.into_os_string()], "gio-launch"),
+                Target::Folder(p) => {
+                    if !p.is_dir() {
+                        return Err(format!("unknown_app: folder {} does not exist", p.display()));
+                    }
+                    (vec!["open".into(), p.into_os_string()], "gio-open")
+                }
+            };
+        // Detached: the app outlives this client; its output is not ours.
+        Command::new("gio")
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("could not run gio: {e}"))?;
+        Ok(via)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FILES: &str = "[Desktop Entry]\nType=Application\nName=Files\nName[es]=Archivos\nGenericName=File Manager\nExec=nautilus --new-window %U\nIcon=org.gnome.Nautilus\n\n[Desktop Action new-window]\nName=New Window\nExec=nautilus --new-window\n";
+
+    fn app(id: &str, text: &str) -> App {
+        parse_entry(id, Path::new("/x.desktop"), text).unwrap()
+    }
+
+    #[test]
+    fn parses_names_and_skips_hidden_entries() {
+        let a = app("org.gnome.Nautilus", FILES);
+        for n in ["org.gnome.nautilus", "files", "nautilus", "archivos", "file manager"] {
+            assert!(a.names.iter().any(|x| x == n), "{n} missing from {:?}", a.names);
+        }
+        // An action's Name is not the app's name.
+        assert!(!a.names.iter().any(|x| x == "new window"));
+        let hidden = "[Desktop Entry]\nType=Application\nName=X\nNoDisplay=true\nExec=x\n";
+        assert!(parse_entry("x", Path::new("/x"), hidden).is_none());
+        let link = "[Desktop Entry]\nType=Link\nName=Docs\nURL=https://example.com\n";
+        assert!(parse_entry("docs", Path::new("/x"), link).is_none());
+        let quoted = "[Desktop Entry]\nType=Application\nName=Code\nExec=\"/usr/share/code/code\" --unity-launch %F\n";
+        assert!(app("code", quoted).names.iter().any(|x| x == "code"));
+    }
+
+    #[test]
+    fn resolves_apps_folders_and_refuses_guesses() {
+        let home = Path::new("/home/u");
+        let dirs = parse_user_dirs(
+            "# comment\nXDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\nXDG_DOCUMENTS_DIR=\"$HOME/Documentos\"\nXDG_PUBLICSHARE_DIR=\"$HOME\"\n",
+            home,
+        );
+        assert_eq!(dirs.len(), 2, "a dir set to $HOME is disabled");
+        let f = folders(home, &dirs);
+        let spotify = app(
+            "spotify",
+            "[Desktop Entry]\nType=Application\nName=Spotify\nExec=spotify %U\n",
+        );
+        let files = app("org.gnome.Nautilus", FILES);
+        let apps = vec![files.clone(), spotify.clone()];
+        assert_eq!(resolve("Spotify", &apps, &f).unwrap(), Target::App(spotify));
+        assert_eq!(resolve(" \"files\" ", &apps, &f).unwrap(), Target::App(files.clone()));
+        assert_eq!(
+            resolve("org.gnome.Nautilus.desktop", &apps, &f).unwrap(),
+            Target::App(files)
+        );
+        assert_eq!(
+            resolve("Downloads", &apps, &f).unwrap(),
+            Target::Folder(home.join("Downloads"))
+        );
+        assert_eq!(
+            resolve("download", &apps, &f).unwrap(),
+            Target::Folder(home.join("Downloads"))
+        );
+        assert_eq!(
+            resolve("Documentos", &apps, &f).unwrap(),
+            Target::Folder(home.join("Documentos"))
+        );
+        assert_eq!(resolve("home", &apps, &f).unwrap(), Target::Folder(home.to_path_buf()));
+        assert!(resolve("Spotif", &apps, &f).unwrap_err().starts_with("unknown_app"));
+        assert!(resolve("", &apps, &f).unwrap_err().starts_with("bad_command"));
+        // Two different apps answering to one name: refused, not guessed.
+        let editor = |id: &str| app(id, "[Desktop Entry]\nType=Application\nName=Text Editor\nExec=x\n");
+        let two = vec![editor("org.gnome.TextEditor"), editor("org.kde.kate")];
+        let err = resolve("text editor", &two, &f).unwrap_err();
+        assert!(err.starts_with("ambiguous_app") && err.contains("org.kde.kate"));
+        // The same id from two data dirs is one app.
+        let same = vec![editor("org.gnome.TextEditor"), editor("org.gnome.TextEditor")];
+        assert!(resolve("text editor", &same, &f).is_ok());
+    }
+
+    #[test]
+    fn app_dirs_follow_xdg_and_ids_use_dashes() {
+        let home = Path::new("/home/u");
+        assert_eq!(
+            app_dirs(home, None, None),
+            vec![
+                PathBuf::from("/home/u/.local/share/applications"),
+                PathBuf::from("/usr/local/share/applications"),
+                PathBuf::from("/usr/share/applications"),
+            ]
+        );
+        assert_eq!(
+            app_dirs(home, Some("/d"), Some("/a::/b")),
+            vec![
+                PathBuf::from("/d/applications"),
+                PathBuf::from("/a/applications"),
+                PathBuf::from("/b/applications"),
+            ]
+        );
+        let tmp = std::env::temp_dir().join(format!("ff-apps-{}", std::process::id()));
+        std::fs::create_dir_all(tmp.join("kde")).unwrap();
+        std::fs::write(
+            tmp.join("kde/kate.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Kate\nExec=kate\n",
+        )
+        .unwrap();
+        std::fs::write(tmp.join("notes.txt"), "not an entry").unwrap();
+        let apps = load_apps(std::slice::from_ref(&tmp));
+        std::fs::remove_dir_all(&tmp).unwrap();
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].id, "kde-kate");
+    }
+}

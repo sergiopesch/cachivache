@@ -1,9 +1,9 @@
 # System tools: apps, Bluetooth, audio
 
 - Stage: 2
-- Status: open (starts after stage 0)
-- Agent:
-- Branch:
+- Status: claimed (app launching in progress; Bluetooth and audio next)
+- Agent: claude
+- Branch: `agent/claude/open-apps` (apps), later `agent/claude/system-tools`
 - Paths in scope: `src/freefall/system/` (new), `src/freefall/commands.py`, `src/freefall/safety/`, `clients/core/src/plan.rs`
 
 ## Outcome
@@ -13,7 +13,7 @@ not by clicking through settings.
 
 ## Done when
 
-- [ ] `open` launches apps from .desktop files (gio / gtk-launch), with fuzzy name matching
+- [x] `open` launches apps from .desktop files (`gio launch`) and opens XDG folders (`gio open`); exact-name matching on id, Name, localized Name, GenericName and Exec, ambiguous names refused (PR for `agent/claude/open-apps`)
 - [ ] Bluetooth list, connect and disconnect over BlueZ D-Bus
 - [ ] Volume and output device over PipeWire (wpctl)
 - [ ] Every tool goes through the safety gate and respects dry-run

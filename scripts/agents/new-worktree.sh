@@ -18,8 +18,10 @@ if [ -z "$agent" ] || [ -z "$topic" ]; then
   exit 2
 fi
 
-# The main checkout, even when run from inside a worktree.
-root=$(dirname "$(cd "$(git rev-parse --git-common-dir)" && pwd)")
+# The main checkout, found from this script's own location, so it works from any directory
+# and from inside a worktree.
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(dirname "$(cd "$script_dir" && cd "$(git rev-parse --git-common-dir)" && pwd)")
 base=$(dirname "$root")
 branch="agent/${agent}/${topic}"
 dest="$base/worktrees/${agent}-${topic}"

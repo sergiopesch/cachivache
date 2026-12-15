@@ -343,11 +343,27 @@ def test_cli_json_is_ascii_and_works_under_a_latin1_locale(tmp_path):
 
     cfg = tmp_path / "config.toml"
     cfg.write_text(f"data_dir = '{tmp_path / 'data'}'\n", encoding="utf-8")
-    note = "Signe \u00ab Sam \u00bb, r\u00e9ponds en \u65e5\u672c\u8a9e \u2713"
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LC_", "LANG", "PYTHONIOENCODING", "PYTHONUTF8"))}
     env.update(LC_ALL="en_US.ISO8859-1", LANG="en_US.ISO8859-1", PYTHONUTF8="0")
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
-    cmd = [
+    if sys.platform == "darwin":
+        # macOS always decodes argv as UTF-8, whatever the locale, so any text arrives intact.
+        note = "Signe \u00ab Sam \u00bb, r\u00e9ponds en \u65e5\u672c\u8a9e \u2713"
+        note_arg: str | bytes = note
+    else:
+        # Linux decodes argv with the locale's codec, so a Latin-1 terminal sends Latin-1 bytes and
+        # can only type Latin-1 text. The locale must exist, or Python falls back to ASCII.
+        probe = subprocess.run(
+            [sys.executable, "-c", "import locale; locale.setlocale(locale.LC_ALL, '')"],
+            capture_output=True,
+            env=env,
+            timeout=60,
+        )
+        if probe.returncode != 0:
+            pytest.fail("the en_US.ISO8859-1 locale is missing: sudo localedef -i en_US -f ISO-8859-1 en_US.ISO8859-1")
+        note = "Signe \u00ab Sam \u00bb, r\u00e9ponds en fran\u00e7ais \u00b7 \u00a1s\u00ed!"
+        note_arg = note.encode("latin-1")
+    cmd: list[str | bytes] = [
         sys.executable,
         "-m",
         "freefall.cli",
@@ -358,7 +374,7 @@ def test_cli_json_is_ascii_and_works_under_a_latin1_locale(tmp_path):
         "add",
         "--",
         "Courrier",
-        note,
+        note_arg,
     ]
     done = subprocess.run(cmd, capture_output=True, env=env, timeout=60)
     assert done.returncode == 0, done.stderr.decode(errors="replace")

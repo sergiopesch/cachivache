@@ -104,3 +104,5 @@ git fetch upstream && git switch -c chore/sync-upstream origin/main && git merge
 ```
 
 Resolve conflicts, run `make ci`, open a PR. Never rebase `main`.
+Our workflows are Linux only (`project/decisions/0002-linux-only-ci.md`): when upstream changes
+`.github/workflows/`, keep our versions and port only their Linux job changes.

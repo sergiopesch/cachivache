@@ -4,8 +4,7 @@
 //!     cargo run --release -p freefall-linux --example bench_frame -- [runs] [width] [height] [--reference]
 //!
 //! `--reference` times the old steps (convert, paste, `fit_width`) through
-//! `frame_from_buffer_reference`. The JPEG step's baseline needs a build
-//! without the `simd` feature of jpeg-encoder (main before this change).
+//! `frame_from_buffer_reference`, and the JPEG in one strip (one core).
 
 use std::time::Instant;
 
@@ -68,7 +67,12 @@ fn main() {
         )
         .unwrap();
         let t1 = Instant::now();
-        let jpeg = canvas.jpeg(pixels::JPEG_QUALITY).unwrap();
+        let jpeg = if reference {
+            canvas.jpeg_strips(pixels::JPEG_QUALITY, 1)
+        } else {
+            canvas.jpeg(pixels::JPEG_QUALITY)
+        }
+        .unwrap();
         let t2 = Instant::now();
         t_frame.push((t1 - t0).as_secs_f64() * 1e3);
         t_jpeg.push((t2 - t1).as_secs_f64() * 1e3);
@@ -77,7 +81,14 @@ fn main() {
         size = (canvas.width, canvas.height);
         let _: &Canvas = &canvas;
     }
-    println!("{}", if reference { "reference (old steps)" } else { "one pass" });
+    println!(
+        "{}",
+        if reference {
+            "reference (old steps, one-strip JPEG)"
+        } else {
+            "one pass, JPEG in strips"
+        }
+    );
     println!(
         "{w}x{h} BGRx -> {}x{} JPEG {} KiB, {runs} runs",
         size.0,

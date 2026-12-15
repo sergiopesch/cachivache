@@ -163,17 +163,96 @@ impl Canvas {
         }
     }
 
+    /// Encode as JPEG, in horizontal strips on every core.
+    ///
+    /// Each strip is a whole number of 16-row MCU rows, encoded on its own
+    /// with the same tables, and the scans are joined with restart markers:
+    /// the result is the same file a single encoder writes with that
+    /// restart interval, which every decoder reads.
     pub fn jpeg(&self, quality: u8) -> Result<Vec<u8>, String> {
-        let (w, h) = (u16::try_from(self.width), u16::try_from(self.height));
-        let (Ok(w), Ok(h)) = (w, h) else {
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        self.jpeg_strips(quality, threads)
+    }
+
+    /// `jpeg` with at most `strips` strips (1 encodes in one go, no restart markers).
+    pub fn jpeg_strips(&self, quality: u8, strips: usize) -> Result<Vec<u8>, String> {
+        let (Ok(w), Ok(h)) = (u16::try_from(self.width), u16::try_from(self.height)) else {
             return Err("frame too large for JPEG".into());
         };
-        let mut out = Vec::new();
-        jpeg_encoder::Encoder::new(&mut out, quality)
-            .encode(&self.rgb, w, h, jpeg_encoder::ColorType::Rgb)
-            .map_err(|e| format!("jpeg: {e}"))?;
-        Ok(out)
+        let mcu_rows = (h as usize).div_ceil(16);
+        let rows_per = mcu_rows.div_ceil(strips.clamp(1, mcu_rows.max(1)));
+        let interval = u16::try_from((w as usize).div_ceil(16) * rows_per);
+        let (Ok(interval), true) = (interval, rows_per < mcu_rows) else {
+            return encode_jpeg(&self.rgb, w, h, quality);
+        };
+        let strip_bytes = rows_per * 16 * w as usize * 3;
+        let parts: Vec<Result<Vec<u8>, String>> = std::thread::scope(|scope| {
+            let jobs: Vec<_> = self
+                .rgb
+                .chunks(strip_bytes)
+                .map(|rgb| {
+                    let rows = (rgb.len() / (w as usize * 3)) as u16;
+                    scope.spawn(move || encode_jpeg(rgb, w, rows, quality))
+                })
+                .collect();
+            jobs.into_iter()
+                .map(|j| j.join().unwrap_or_else(|_| Err("jpeg: encoder panicked".into())))
+                .collect()
+        });
+        let parts = parts.into_iter().collect::<Result<Vec<_>, _>>()?;
+        join_strips(&parts, h, interval)
     }
+}
+
+fn encode_jpeg(rgb: &[u8], w: u16, h: u16, quality: u8) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(rgb.len() / 8);
+    jpeg_encoder::Encoder::new(&mut out, quality)
+        .encode(rgb, w, h, jpeg_encoder::ColorType::Rgb)
+        .map_err(|e| format!("jpeg: {e}"))?;
+    Ok(out)
+}
+
+/// The offsets of the SOF0 segment and of the SOS segment and its end.
+fn jpeg_layout(jpeg: &[u8]) -> Option<(usize, usize, usize)> {
+    let (mut at, mut sof) = (2, None);
+    while at + 4 <= jpeg.len() && jpeg[at] == 0xff {
+        let len = u16::from_be_bytes([jpeg[at + 2], jpeg[at + 3]]) as usize;
+        match jpeg[at + 1] {
+            0xc0 => sof = Some(at),
+            0xda => return Some((sof?, at, at + 2 + len)),
+            _ => {}
+        }
+        at += 2 + len;
+    }
+    None
+}
+
+/// One JPEG from strips encoded separately: the first strip's headers with
+/// the full height and a restart interval, then every strip's scan, each
+/// after the first behind the next RSTn marker.
+fn join_strips(parts: &[Vec<u8>], height: u16, interval: u16) -> Result<Vec<u8>, String> {
+    let bad = || "jpeg: unexpected encoder output".to_string();
+    let first = parts.first().ok_or_else(bad)?;
+    let (sof, sos, _) = jpeg_layout(first).ok_or_else(bad)?;
+    let mut out = Vec::with_capacity(parts.iter().map(Vec::len).sum::<usize>() + 64);
+    out.extend_from_slice(&first[..sos]);
+    out[sof + 5..sof + 7].copy_from_slice(&height.to_be_bytes());
+    out.extend_from_slice(&[0xff, 0xdd, 0, 4]);
+    out.extend_from_slice(&interval.to_be_bytes());
+    for (i, part) in parts.iter().enumerate() {
+        let (_, sos, scan) = jpeg_layout(part).ok_or_else(bad)?;
+        if !part.ends_with(&[0xff, 0xd9]) {
+            return Err(bad());
+        }
+        if i == 0 {
+            out.extend_from_slice(&part[sos..scan]);
+        } else {
+            out.extend_from_slice(&[0xff, 0xd0 + ((i - 1) % 8) as u8]);
+        }
+        out.extend_from_slice(&part[scan..part.len() - 2]);
+    }
+    out.extend_from_slice(&[0xff, 0xd9]);
+    Ok(out)
 }
 
 /// Global points `[x, y, w, h]` to canvas pixels for a canvas showing `region`.
@@ -411,6 +490,44 @@ mod tests {
             to_canvas([110.0, 120.0, 50.0, 40.0], [100.0, 100.0, 200.0, 100.0], [400, 200]),
             [20, 40, 100, 80]
         );
+    }
+
+    #[test]
+    fn strip_encoding_writes_the_file_one_encoder_writes_with_restart_markers() {
+        // Sizes that split evenly, leave a short last strip, or hold one MCU row.
+        for (w, h, strips) in [
+            (64u32, 64u32, 4usize),
+            (50, 75, 3),
+            (33, 100, 16),
+            (40, 16, 4),
+            (17, 9, 2),
+        ] {
+            let mut c = Canvas::black(w, h);
+            let mut seed = w * 31 + h;
+            for (i, v) in c.rgb.iter_mut().enumerate() {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                *v = if i % 7 == 0 {
+                    (seed >> 24) as u8
+                } else {
+                    (i % 251) as u8
+                };
+            }
+            let got = c.jpeg_strips(JPEG_QUALITY, strips).unwrap();
+            let mcu_rows = (h as usize).div_ceil(16);
+            let rows_per = mcu_rows.div_ceil(strips.min(mcu_rows));
+            let mut want = Vec::new();
+            let mut enc = jpeg_encoder::Encoder::new(&mut want, JPEG_QUALITY);
+            if rows_per < mcu_rows {
+                enc.set_restart_interval(((w as usize).div_ceil(16) * rows_per) as u16);
+            }
+            enc.encode(&c.rgb, w as u16, h as u16, jpeg_encoder::ColorType::Rgb)
+                .unwrap();
+            assert!(got == want, "{w}x{h} in {strips} strips differs");
+            assert_eq!(
+                c.jpeg_strips(JPEG_QUALITY, 1).unwrap(),
+                c.jpeg_strips(JPEG_QUALITY, 0).unwrap()
+            );
+        }
     }
 
     #[test]

@@ -168,6 +168,18 @@ pub fn resolve(query: &str, apps: &[App], folders: &[(String, PathBuf)]) -> Resu
     }
 }
 
+/// [`resolve`] for a session's scope: with `apps_only` (Private mode) folders
+/// are not candidates, so an app and a folder sharing a name ("Music") open
+/// the app, never a file manager.
+pub fn resolve_scoped(
+    query: &str,
+    apps: &[App],
+    folders: &[(String, PathBuf)],
+    apps_only: bool,
+) -> Result<Target, String> {
+    resolve(query, apps, if apps_only { &[] } else { folders })
+}
+
 /// Application directories in priority order (user first), from the XDG
 /// variables as given.
 pub fn app_dirs(home: &Path, data_home: Option<&str>, data_dirs: Option<&str>) -> Vec<PathBuf> {
@@ -250,7 +262,7 @@ pub struct GioLauncher;
 
 #[cfg(target_os = "linux")]
 impl freefall_client_core::backend::Launcher for GioLauncher {
-    fn open(&self, name: &str) -> Result<&'static str, String> {
+    fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String> {
         use std::process::{Command, Stdio};
         let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("no HOME")?;
         let data_home = std::env::var("XDG_DATA_HOME").ok();
@@ -263,7 +275,7 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
             .map(|t| parse_user_dirs(&t, &home))
             .unwrap_or_default();
         let (args, via): (Vec<std::ffi::OsString>, &'static str) =
-            match resolve(name, &apps, &folders(&home, &user_dirs))? {
+            match resolve_scoped(name, &apps, &folders(&home, &user_dirs), apps_only)? {
                 Target::App(app) => (vec!["launch".into(), app.path.into_os_string()], "gio-launch"),
                 Target::Folder(p) => {
                     if !p.is_dir() {
@@ -439,5 +451,26 @@ mod tests {
         assert_eq!(run("true", &[]), Some(Ok(())));
         assert!(matches!(run("false", &[]), Some(Err(_))));
         assert_eq!(run("sleep", &["5"]), None);
+    }
+
+    #[test]
+    fn private_mode_never_resolves_to_a_folder() {
+        let music = app(
+            "org.example.Music",
+            "[Desktop Entry]\nType=Application\nName=Music\nExec=music\n",
+        );
+        let f = vec![("music".to_string(), PathBuf::from("/home/s/Music"))];
+        let apps = [music.clone()];
+        assert_eq!(
+            resolve_scoped("Music", &apps, &f, false).unwrap(),
+            Target::Folder(PathBuf::from("/home/s/Music"))
+        );
+        assert_eq!(resolve_scoped("Music", &apps, &f, true).unwrap(), Target::App(music));
+        // Only a folder by that name: Private mode refuses rather than opening it.
+        assert!(
+            resolve_scoped("Music", &[], &f, true)
+                .unwrap_err()
+                .starts_with("unknown_app")
+        );
     }
 }

@@ -178,12 +178,12 @@ impl ProcessProbe for FakeProbe {
 /// Records `open` names; never starts anything.
 #[derive(Default)]
 pub struct FakeLauncher {
-    pub opened: Rc<RefCell<Vec<String>>>,
+    pub opened: Rc<RefCell<Vec<(String, bool)>>>,
 }
 
 impl Launcher for FakeLauncher {
-    fn open(&self, name: &str) -> Result<&'static str, String> {
-        self.opened.borrow_mut().push(name.to_string());
+    fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String> {
+        self.opened.borrow_mut().push((name.to_string(), apps_only));
         Ok("launcher")
     }
 }
@@ -207,8 +207,8 @@ pub struct FakeHandles {
     pub released: Rc<RefCell<Vec<Vec<String>>>>,
     pub fail_after: Rc<RefCell<Option<usize>>>,
     pub alive: Rc<RefCell<HashMap<u32, u64>>>,
-    /// Names the session asked the launcher to open, in order.
-    pub opened: Rc<RefCell<Vec<String>>>,
+    /// Names the session asked the launcher to open, in order, with `apps_only`.
+    pub opened: Rc<RefCell<Vec<(String, bool)>>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that

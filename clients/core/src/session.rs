@@ -483,7 +483,8 @@ impl<T: Transport> Client<T> {
         if self.cfg.mode == Mode::DryRun {
             return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
         }
-        let via = self.launcher.open(name)?;
+        let private = matches!(self.cfg.scope, CaptureScope::Private { .. });
+        let via = self.launcher.open(name, private)?;
         Ok(json!({ "via": via }))
     }
 

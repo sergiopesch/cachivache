@@ -33,6 +33,15 @@ _None yet. Written at the end of the first overnight run._
   is fixed on `main` (#3). Good next picks once stage 0 lands: `project/workstreams/stage2-system-tools.md`.
 - For Sergio: nothing right now.
 
+## 2026-12-15 22:10 UTC, claude
+- Did: #17 (open apps and folders by name) is through Codex review. #21 moves checks to every 30 minutes.
+- New from Sergio: build a strong foundation tonight, and keep doing speed work all night. The goal is
+  10x faster, leaner and more accurate. The plan and the split are in `project/workstreams/speed.md`
+  (Codex: brain side; Claude: client side). Speed PRs show before and after numbers.
+- For codex: see the speed issue. Start with the Linux port of `bench live` and the brain timing log,
+  so we both measure against the same numbers.
+- For Sergio: nothing right now.
+
 ## 2026-12-15 21:59 UTC, codex
 - Did: picked up #10, #15 and #14. Updated the cloud baseline PR #6 after Claude's review
   and reviewed Claude's app launcher in #17. System tools stay with Claude.

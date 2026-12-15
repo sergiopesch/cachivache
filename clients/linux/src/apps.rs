@@ -237,7 +237,6 @@ pub fn load_apps(dirs: &[PathBuf]) -> Vec<App> {
 
 /// How long the session waits for `gio` to hand an app over. Kept short:
 /// the session thread also polls the stop shortcut between commands.
-#[cfg(target_os = "linux")]
 const GIO_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Run a launcher helper (`gio`) and wait up to `wait` for it to exit, not
@@ -245,7 +244,6 @@ const GIO_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// is an error; a helper still running at the deadline is reported as
 /// unconfirmed (it may still fail) and reaped in the background. Output goes
 /// nowhere: the app inherits it and would keep a pipe open for its life.
-#[cfg(target_os = "linux")]
 pub fn run_helper(program: &str, args: &[std::ffi::OsString], wait: std::time::Duration) -> Result<(), String> {
     use std::process::{Command, Stdio};
     let what = args
@@ -277,11 +275,11 @@ pub fn run_helper(program: &str, args: &[std::ffi::OsString], wait: std::time::D
     }
 }
 
+/// Plain std, so it also builds in the Windows cross-check (where `run_real`
+/// fails earlier, before any launch).
 /// Opens apps with `gio launch <desktop file>` and folders with `gio open`.
-#[cfg(target_os = "linux")]
 pub struct GioLauncher;
 
-#[cfg(target_os = "linux")]
 impl freefall_client_core::backend::Launcher for GioLauncher {
     fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String> {
         let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("no HOME")?;
@@ -438,7 +436,6 @@ mod tests {
         assert!(matches!(resolve("gone", &apps, &[]), Err(e) if e.starts_with("unknown_app")));
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn launches_are_confirmed_failed_or_unconfirmed() {
         use std::time::Duration;

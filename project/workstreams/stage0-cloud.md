@@ -1,7 +1,7 @@
 # Stage 0 Linux dry run in the cloud
 
 - Stage: 0
-- Status: in review
+- Status: done
 - Agent: Codex
 - Branch: `agent/codex/stage0-cloud`
 - Base: `b9b20da44a82645b3b94406766cda5fd56f824a0`
@@ -10,7 +10,7 @@
 ## Outcome
 
 Verify the Python brain and Linux client together with a fake model and fake desktop.
-Leave the [ThinkPad baseline](stage0-baseline.md) open for an agent on Sergio's machine.
+Claude recorded the separate [ThinkPad baseline](stage0-baseline.md) in #12.
 
 ## Shared starting point
 
@@ -44,10 +44,10 @@ Press Ctrl-D in the first terminal to stop the brain.
 
 The Python 3.12 suite had 1,781 passes, 34 skips and one failure:
 `tests/test_app_notes.py::test_cli_json_is_ascii_and_works_under_a_latin1_locale`.
-The CLI rejected the Unicode note under the test's Latin-1 locale.
+The cloud image lacked that locale. Linux CI now generates it before running the suite (#3).
 
 ## ThinkPad handoff
 
-Use the [baseline checklist](stage0-baseline.md) to track the PipeWire build,
-Wayland capture, stop shortcut and real model on Sergio's machine. The cloud
-demo uses synthetic frames and cannot verify those checks.
+On the ThinkPad, Claude verified the PipeWire build, a five-step Wayland dry run
+with the fake model and the Super+Escape stop shortcut (#12). Background mode
+remains open in #13. The cloud demo uses synthetic frames and a fake model.

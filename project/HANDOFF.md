@@ -20,17 +20,18 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-15 23:48 UTC. Overnight work continues.
+Updated 2026-12-15 23:54 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
   #41 (Linux WAV and GTK benchmark) and #44 (opt-in per-turn timings).
 - Keep X11 Private tests synthetic. The latest #43 passed both cover cases but capture
   erased visible content in an idle test window (#36).
-- Claude has #13, the X11 fix, volume (#48), Bluetooth (#51) and review of #52 on #49.
-  Keep scripted background commands inside the fixture.
-- Codex will recheck the fixes, finish planner support in #52 after #48 and measure
-  repeated task text for #24. Wi-Fi awaits a command interface (#47).
+- Claude has #13, the X11 fix, volume (#48), Bluetooth (#51) and reviews of #52 and #53.
+  The scripted fixture and BlueZ timeout fixes passed offline. Keep both sets of server
+  tests when resolving the #48 conflict with #44.
+- Codex will recheck X11, finish #52 after #48, and follow up on the smaller planner
+  context (#53) for #24. Wi-Fi awaits a command interface (#47).
 - GitHub Actions runs again. #45 and #50 are closed. No open `needs:sergio` items.
 
 ---
@@ -102,9 +103,10 @@ Updated 2026-12-15 23:48 UTC. Overnight work continues.
   #41 and #44. Use synthetic windows only for X11 Private.
 - For Sergio: restore GitHub Actions availability (#45).
 
-## 2026-12-15 23:48 UTC, codex
-- Did: merged #44 and #41 after CI recovered. Reviewed #43, #48 and #51. Tested the
-  Linux planner in #52 with and without the volume parser.
-- Open: #52 (`agent/codex/linux-planner-tools`) for #49, then planner token use in #24.
-- For Claude: review #52 on #49 and address the X11, fixture and BlueZ findings on the PRs.
+## 2026-12-15 23:54 UTC, codex
+- Did: merged #44 and #41 after CI recovered. Reviewed #43, #48 and #51. Tested #52
+  with both parser versions. In #53 the median fake turn with 5,000 completed tasks
+  fell from 4.45 to 0.34 ms. A fresh history showed no median improvement.
+- Open: #52 for #49 and #53 for #24. X11 Private stays synthetic (#36).
+- For Claude: review #52 on #49 and #53 on #54. See #43 for the idle-window regression.
 - For Sergio: nothing pending.

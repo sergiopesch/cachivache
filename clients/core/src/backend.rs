@@ -78,6 +78,24 @@ pub trait Input {
     }
 }
 
+/// Opens an app or a folder by the name the model wrote (`open "Files"`).
+/// Called only outside dry-run, after the mode and Private-mode checks.
+pub trait Launcher {
+    /// Launch or bring forward `name`. Returns how it was done (for `via`).
+    /// `apps_only` is set in Private mode: the name passed the target check
+    /// as an app, so it must never resolve to a folder (or anything else).
+    fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String>;
+}
+
+/// For clients that cannot open apps yet: says so instead of acknowledging.
+pub struct NoLauncher;
+
+impl Launcher for NoLauncher {
+    fn open(&self, _name: &str, _apps_only: bool) -> Result<&'static str, String> {
+        Err("bad_command: this client cannot open apps or folders yet".into())
+    }
+}
+
 /// Every OS seam a client needs, boxed so the session is OS-neutral.
 pub struct Backends {
     pub capture: Box<dyn Capture>,

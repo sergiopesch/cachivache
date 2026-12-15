@@ -1,0 +1,547 @@
+//! `open "Files"`: find the app or folder the model named, and open it.
+//!
+//! Apps come from desktop entries (freedesktop Desktop Entry spec) in
+//! `$XDG_DATA_HOME/applications` and every `$XDG_DATA_DIRS/*/applications`,
+//! the same list the desktop's app grid shows. A name matches an entry's
+//! desktop id (`org.gnome.Nautilus`), its `Name`, a localized `Name[xx]`, its
+//! `GenericName` or the program in `Exec`, case-insensitively. Folders are
+//! the home folder and the XDG user directories (`Downloads`, `Documents`...).
+//!
+//! Matching is pure and tested on any OS; launching (`gio`) is Linux only.
+//! Nothing here runs a command line from a desktop entry itself: `gio launch`
+//! and `gio open` do that, as the desktop would.
+
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+
+/// One application desktop entry.
+#[derive(Debug, Clone, PartialEq)]
+pub struct App {
+    /// Desktop id: the file name without `.desktop` (`org.gnome.Nautilus`).
+    pub id: String,
+    pub path: PathBuf,
+    /// Every name the entry answers to, lowercased: Name, Name[xx], GenericName,
+    /// the Exec program.
+    pub names: Vec<String>,
+    /// The display `Name`, for messages.
+    pub name: String,
+}
+
+/// What `open` resolved to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target {
+    App(App),
+    Folder(PathBuf),
+}
+
+fn norm(s: &str) -> String {
+    let s = s.trim().trim_matches('"').trim();
+    let s = s.strip_suffix(".desktop").unwrap_or(s);
+    s.to_lowercase()
+}
+
+/// Parse a desktop entry. None for anything the app grid would not show:
+/// not an Application, Hidden, NoDisplay, or without a Name.
+pub fn parse_entry(id: &str, path: &Path, text: &str) -> Option<App> {
+    let mut in_main = false;
+    let mut kv: BTreeMap<String, String> = BTreeMap::new();
+    let mut localized: Vec<String> = Vec::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') {
+            in_main = line == "[Desktop Entry]";
+            continue;
+        }
+        if !in_main {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let (k, v) = (k.trim(), v.trim());
+        if k.starts_with("Name[") && k.ends_with(']') {
+            localized.push(v.to_string());
+        } else {
+            kv.entry(k.to_string()).or_insert_with(|| v.to_string());
+        }
+    }
+    let truthy = |k: &str| kv.get(k).is_some_and(|v| v.eq_ignore_ascii_case("true"));
+    if kv.get("Type").map(String::as_str) != Some("Application") || truthy("Hidden") || truthy("NoDisplay") {
+        return None;
+    }
+    let name = kv.get("Name")?.clone();
+    let mut names = vec![norm(id), norm(&name)];
+    // The last part of a reverse-DNS id: org.gnome.Nautilus -> nautilus.
+    if let Some(last) = id.rsplit('.').next().filter(|l| *l != id) {
+        names.push(norm(last));
+    }
+    names.extend(localized.iter().map(|n| norm(n)));
+    if let Some(g) = kv.get("GenericName") {
+        names.push(norm(g));
+    }
+    if let Some(prog) = kv.get("Exec").and_then(|e| e.split_whitespace().next()) {
+        let prog = prog.trim_matches('"');
+        names.push(norm(prog.rsplit('/').next().unwrap_or(prog)));
+    }
+    names.retain(|n| !n.is_empty());
+    names.dedup();
+    Some(App {
+        id: id.to_string(),
+        path: path.to_path_buf(),
+        names,
+        name,
+    })
+}
+
+/// `$XDG_CONFIG_HOME/user-dirs.dirs` lines like
+/// `XDG_DOWNLOAD_DIR="$HOME/Downloads"` -> ("download", /home/u/Downloads).
+pub fn parse_user_dirs(text: &str, home: &Path) -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix("XDG_") else {
+            continue;
+        };
+        let Some((key, val)) = rest.split_once("_DIR=") else {
+            continue;
+        };
+        let val = val.trim().trim_matches('"');
+        let path = match val.strip_prefix("$HOME") {
+            Some(tail) => home.join(tail.trim_start_matches('/')),
+            None if val.starts_with('/') => PathBuf::from(val),
+            None => continue,
+        };
+        // XDG sets a directory to $HOME to disable it.
+        if path == home {
+            continue;
+        }
+        out.push((key.to_lowercase(), path));
+    }
+    out
+}
+
+/// Folder names the model may use: "home", each XDG key ("download",
+/// "documents"...) with and without a trailing s, and each folder's own name.
+pub fn folders(home: &Path, user_dirs: &[(String, PathBuf)]) -> Vec<(String, PathBuf)> {
+    let mut out = vec![
+        ("home".to_string(), home.to_path_buf()),
+        ("~".to_string(), home.to_path_buf()),
+    ];
+    for (key, path) in user_dirs {
+        out.push((key.clone(), path.clone()));
+        out.push((format!("{key}s"), path.clone()));
+        if let Some(n) = path.file_name().and_then(|n| n.to_str()) {
+            out.push((norm(n), path.clone()));
+        }
+    }
+    out
+}
+
+/// Resolve `query` to one app or folder. Exact names win; an app and a folder
+/// with the same name go to the folder only when the query names the folder
+/// itself ("Downloads"), never by accident. Two different apps answering to the
+/// same name are refused rather than guessed.
+pub fn resolve(query: &str, apps: &[App], folders: &[(String, PathBuf)]) -> Result<Target, String> {
+    let q = norm(query);
+    if q.is_empty() {
+        return Err("bad_command: open needs a name".into());
+    }
+    if let Some((_, p)) = folders.iter().find(|(n, _)| *n == q) {
+        return Ok(Target::Folder(p.clone()));
+    }
+    let mut hits: Vec<&App> = apps.iter().filter(|a| a.names.contains(&q)).collect();
+    // Same id from two data dirs: the first one (higher priority) wins.
+    let mut seen = std::collections::HashSet::new();
+    hits.retain(|a| seen.insert(a.id.clone()));
+    match hits.as_slice() {
+        [one] => Ok(Target::App((*one).clone())),
+        [] => Err(format!("unknown_app: no app or folder called \"{}\"", query.trim())),
+        many => {
+            let ids: Vec<&str> = many.iter().map(|a| a.id.as_str()).collect();
+            Err(format!(
+                "ambiguous_app: \"{}\" matches {}",
+                query.trim(),
+                ids.join(", ")
+            ))
+        }
+    }
+}
+
+/// [`resolve`] for a session's scope: with `apps_only` (Private mode) folders
+/// are not candidates, so an app and a folder sharing a name ("Music") open
+/// the app, never a file manager.
+pub fn resolve_scoped(
+    query: &str,
+    apps: &[App],
+    folders: &[(String, PathBuf)],
+    apps_only: bool,
+) -> Result<Target, String> {
+    resolve(query, apps, if apps_only { &[] } else { folders })
+}
+
+/// Application directories in priority order (user first), from the XDG
+/// variables as given.
+pub fn app_dirs(home: &Path, data_home: Option<&str>, data_dirs: Option<&str>) -> Vec<PathBuf> {
+    let mut dirs = vec![match data_home.filter(|d| !d.is_empty()) {
+        Some(d) => PathBuf::from(d).join("applications"),
+        None => home.join(".local/share/applications"),
+    }];
+    let system = data_dirs
+        .filter(|d| !d.is_empty())
+        .unwrap_or("/usr/local/share:/usr/share");
+    dirs.extend(
+        system
+            .split(':')
+            .filter(|d| !d.is_empty())
+            .map(|d| PathBuf::from(d).join("applications")),
+    );
+    dirs
+}
+
+/// Read every desktop entry under `dirs` (one level, plus subfolders, whose
+/// ids use `-` for `/` as the spec says). `dirs` go from most to least
+/// important: the first file for an id wins, even a Hidden or NoDisplay one,
+/// so a user override hides or renames the system entry.
+pub fn load_apps(dirs: &[PathBuf]) -> Vec<App> {
+    load_apps_stamped(dirs).0
+}
+
+/// Every directory read, with its modification time (None if missing).
+type Stamp = Vec<(PathBuf, Option<std::time::SystemTime>)>;
+
+fn mtime(p: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok()
+}
+
+/// [`load_apps`], plus a stamp of every directory it read, so a cache can
+/// tell when an entry was added, removed or renamed.
+fn load_apps_stamped(dirs: &[PathBuf]) -> (Vec<App>, Stamp) {
+    fn walk(base: &Path, dir: &Path, seen: &mut HashSet<String>, out: &mut Vec<App>, stamp: &mut Stamp, depth: u8) {
+        stamp.push((dir.to_path_buf(), mtime(dir)));
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+        entries.sort();
+        for p in entries {
+            if p.is_dir() && depth < 3 {
+                walk(base, &p, seen, out, stamp, depth + 1);
+            } else if p.extension().is_some_and(|e| e == "desktop") {
+                let rel = p.strip_prefix(base).unwrap_or(&p).with_extension("");
+                let id = rel.to_string_lossy().replace('/', "-");
+                if seen.contains(&id) {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&p) else {
+                    continue;
+                };
+                seen.insert(id.clone());
+                if let Some(app) = parse_entry(&id, &p, &text) {
+                    out.push(app);
+                }
+            }
+        }
+    }
+    let (mut seen, mut out, mut stamp) = (HashSet::new(), Vec::new(), Vec::new());
+    for d in dirs {
+        walk(d, d, &mut seen, &mut out, &mut stamp, 0);
+    }
+    (out, stamp)
+}
+
+/// The desktop entries, read once and kept until a directory changes.
+/// Checking costs one `stat` per directory instead of reading every file.
+/// Package managers install and remove entries by creating, renaming or
+/// deleting files, which changes the directory's time; an entry edited in
+/// place keeps its old names until the next change in its directory.
+#[derive(Default)]
+pub struct AppIndex {
+    dirs: Vec<PathBuf>,
+    stamp: Stamp,
+    apps: Vec<App>,
+    loaded: bool,
+}
+
+impl AppIndex {
+    /// The apps under `dirs`, reloaded only when something changed.
+    pub fn apps(&mut self, dirs: &[PathBuf]) -> &[App] {
+        let fresh = self.loaded && self.dirs == dirs && self.stamp.iter().all(|(d, t)| mtime(d) == *t);
+        if !fresh {
+            let (apps, stamp) = load_apps_stamped(dirs);
+            *self = AppIndex {
+                dirs: dirs.to_vec(),
+                stamp,
+                apps,
+                loaded: true,
+            };
+        }
+        &self.apps
+    }
+}
+
+/// How long the session waits for `gio` to hand an app over. Kept short:
+/// the session thread also polls the stop shortcut between commands.
+const GIO_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Run a launcher helper (`gio`) and wait up to `wait` for it to exit, not
+/// for the app it starts. A zero exit is a confirmed launch; a non-zero exit
+/// is an error; a helper still running at the deadline is reported as
+/// unconfirmed (it may still fail) and reaped in the background. Output goes
+/// nowhere: the app inherits it and would keep a pipe open for its life.
+pub fn run_helper(program: &str, args: &[std::ffi::OsString], wait: std::time::Duration) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let what = args
+        .first()
+        .map(|a| a.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("could not run {program}: {e}"))?;
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) if st.success() => return Ok(()),
+            Ok(Some(st)) => return Err(format!("launch_failed: {program} {what} exited with {st}")),
+            Err(e) => return Err(format!("launch_failed: {program} {what}: {e}")),
+            Ok(None) if start.elapsed() >= wait => {
+                std::thread::spawn(move || child.wait());
+                return Err(format!(
+                    "launch_unconfirmed: {program} {what} still running after {} ms; check the screen",
+                    wait.as_millis()
+                ));
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    }
+}
+
+/// Plain std, so it also builds in the Windows cross-check (where `run_real`
+/// fails earlier, before any launch).
+/// Opens apps with `gio launch <desktop file>` and folders with `gio open`.
+#[derive(Default)]
+pub struct GioLauncher {
+    index: std::cell::RefCell<AppIndex>,
+}
+
+impl freefall_client_core::backend::Launcher for GioLauncher {
+    fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String> {
+        let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("no HOME")?;
+        let data_home = std::env::var("XDG_DATA_HOME").ok();
+        let data_dirs = std::env::var("XDG_DATA_DIRS").ok();
+        let dirs = app_dirs(&home, data_home.as_deref(), data_dirs.as_deref());
+        let mut index = self.index.borrow_mut();
+        let apps = index.apps(&dirs);
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".config"));
+        let user_dirs = std::fs::read_to_string(config.join("user-dirs.dirs"))
+            .map(|t| parse_user_dirs(&t, &home))
+            .unwrap_or_default();
+        let (args, via): (Vec<std::ffi::OsString>, &'static str) =
+            match resolve_scoped(name, apps, &folders(&home, &user_dirs), apps_only)? {
+                Target::App(app) => (vec!["launch".into(), app.path.into_os_string()], "gio-launch"),
+                Target::Folder(p) => {
+                    if !p.is_dir() {
+                        return Err(format!("unknown_app: folder {} does not exist", p.display()));
+                    }
+                    (vec!["open".into(), p.into_os_string()], "gio-open")
+                }
+            };
+        run_helper("gio", &args, GIO_WAIT).map_err(|e| format!("{e} (opening \"{name}\")"))?;
+        Ok(via)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FILES: &str = "[Desktop Entry]\nType=Application\nName=Files\nName[es]=Archivos\nGenericName=File Manager\nExec=nautilus --new-window %U\nIcon=org.gnome.Nautilus\n\n[Desktop Action new-window]\nName=New Window\nExec=nautilus --new-window\n";
+
+    fn app(id: &str, text: &str) -> App {
+        parse_entry(id, Path::new("/x.desktop"), text).unwrap()
+    }
+
+    #[test]
+    fn parses_names_and_skips_hidden_entries() {
+        let a = app("org.gnome.Nautilus", FILES);
+        for n in ["org.gnome.nautilus", "files", "nautilus", "archivos", "file manager"] {
+            assert!(a.names.iter().any(|x| x == n), "{n} missing from {:?}", a.names);
+        }
+        // An action's Name is not the app's name.
+        assert!(!a.names.iter().any(|x| x == "new window"));
+        let hidden = "[Desktop Entry]\nType=Application\nName=X\nNoDisplay=true\nExec=x\n";
+        assert!(parse_entry("x", Path::new("/x"), hidden).is_none());
+        let link = "[Desktop Entry]\nType=Link\nName=Docs\nURL=https://example.com\n";
+        assert!(parse_entry("docs", Path::new("/x"), link).is_none());
+        let quoted = "[Desktop Entry]\nType=Application\nName=Code\nExec=\"/usr/share/code/code\" --unity-launch %F\n";
+        assert!(app("code", quoted).names.iter().any(|x| x == "code"));
+    }
+
+    #[test]
+    fn resolves_apps_folders_and_refuses_guesses() {
+        let home = Path::new("/home/u");
+        let dirs = parse_user_dirs(
+            "# comment\nXDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\nXDG_DOCUMENTS_DIR=\"$HOME/Documentos\"\nXDG_PUBLICSHARE_DIR=\"$HOME\"\n",
+            home,
+        );
+        assert_eq!(dirs.len(), 2, "a dir set to $HOME is disabled");
+        let f = folders(home, &dirs);
+        let spotify = app(
+            "spotify",
+            "[Desktop Entry]\nType=Application\nName=Spotify\nExec=spotify %U\n",
+        );
+        let files = app("org.gnome.Nautilus", FILES);
+        let apps = vec![files.clone(), spotify.clone()];
+        assert_eq!(resolve("Spotify", &apps, &f).unwrap(), Target::App(spotify));
+        assert_eq!(resolve(" \"files\" ", &apps, &f).unwrap(), Target::App(files.clone()));
+        assert_eq!(
+            resolve("org.gnome.Nautilus.desktop", &apps, &f).unwrap(),
+            Target::App(files)
+        );
+        assert_eq!(
+            resolve("Downloads", &apps, &f).unwrap(),
+            Target::Folder(home.join("Downloads"))
+        );
+        assert_eq!(
+            resolve("download", &apps, &f).unwrap(),
+            Target::Folder(home.join("Downloads"))
+        );
+        assert_eq!(
+            resolve("Documentos", &apps, &f).unwrap(),
+            Target::Folder(home.join("Documentos"))
+        );
+        assert_eq!(resolve("home", &apps, &f).unwrap(), Target::Folder(home.to_path_buf()));
+        assert!(resolve("Spotif", &apps, &f).unwrap_err().starts_with("unknown_app"));
+        assert!(resolve("", &apps, &f).unwrap_err().starts_with("bad_command"));
+        // Two different apps answering to one name: refused, not guessed.
+        let editor = |id: &str| app(id, "[Desktop Entry]\nType=Application\nName=Text Editor\nExec=x\n");
+        let two = vec![editor("org.gnome.TextEditor"), editor("org.kde.kate")];
+        let err = resolve("text editor", &two, &f).unwrap_err();
+        assert!(err.starts_with("ambiguous_app") && err.contains("org.kde.kate"));
+        // The same id from two data dirs is one app.
+        let same = vec![editor("org.gnome.TextEditor"), editor("org.gnome.TextEditor")];
+        assert!(resolve("text editor", &same, &f).is_ok());
+    }
+
+    #[test]
+    fn app_dirs_follow_xdg_and_ids_use_dashes() {
+        let home = Path::new("/home/u");
+        assert_eq!(
+            app_dirs(home, None, None),
+            vec![
+                PathBuf::from("/home/u/.local/share/applications"),
+                PathBuf::from("/usr/local/share/applications"),
+                PathBuf::from("/usr/share/applications"),
+            ]
+        );
+        assert_eq!(
+            app_dirs(home, Some("/d"), Some("/a::/b")),
+            vec![
+                PathBuf::from("/d/applications"),
+                PathBuf::from("/a/applications"),
+                PathBuf::from("/b/applications"),
+            ]
+        );
+        let tmp = std::env::temp_dir().join(format!("ff-apps-{}", std::process::id()));
+        std::fs::create_dir_all(tmp.join("kde")).unwrap();
+        std::fs::write(
+            tmp.join("kde/kate.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Kate\nExec=kate\n",
+        )
+        .unwrap();
+        std::fs::write(tmp.join("notes.txt"), "not an entry").unwrap();
+        let apps = load_apps(std::slice::from_ref(&tmp));
+        std::fs::remove_dir_all(&tmp).unwrap();
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].id, "kde-kate");
+    }
+
+    #[test]
+    fn the_first_entry_for_an_id_wins_even_when_hidden() {
+        let root = std::env::temp_dir().join(format!("cachivache-apps-{}", std::process::id()));
+        let (user, system) = (root.join("user"), root.join("system"));
+        std::fs::create_dir_all(user.join("kde")).unwrap();
+        std::fs::create_dir_all(system.join("kde")).unwrap();
+        let entry =
+            |name: &str, extra: &str| format!("[Desktop Entry]\nType=Application\nName={name}\nExec={name}\n{extra}");
+        // A user override renames one app and hides another.
+        std::fs::write(system.join("org.example.Old.desktop"), entry("Oldname", "")).unwrap();
+        std::fs::write(user.join("org.example.Old.desktop"), entry("Newname", "")).unwrap();
+        std::fs::write(system.join("org.example.Gone.desktop"), entry("Gone", "")).unwrap();
+        std::fs::write(user.join("org.example.Gone.desktop"), entry("Gone", "Hidden=true\n")).unwrap();
+        // Subfolder ids (kde-x) match top-level ones too.
+        std::fs::write(system.join("kde/x.desktop"), entry("Konx", "")).unwrap();
+        std::fs::write(user.join("kde-x.desktop"), entry("Konx", "NoDisplay=true\n")).unwrap();
+        let apps = load_apps(&[user, system]);
+        std::fs::remove_dir_all(&root).unwrap();
+        let names: Vec<&str> = apps.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, vec!["Newname"]);
+        assert!(matches!(resolve("oldname", &apps, &[]), Err(e) if e.starts_with("unknown_app")));
+        assert!(matches!(resolve("gone", &apps, &[]), Err(e) if e.starts_with("unknown_app")));
+    }
+
+    #[test]
+    fn launches_are_confirmed_failed_or_unconfirmed() {
+        use std::time::Duration;
+        let sh = |script: &str, wait_ms: u64| {
+            run_helper("sh", &["-c".into(), script.into()], Duration::from_millis(wait_ms))
+        };
+        assert_eq!(sh("exit 0", 2000), Ok(()));
+        assert!(sh("exit 3", 2000).unwrap_err().starts_with("launch_failed"));
+        // A failure that comes late: never reported as a success.
+        assert!(sh("sleep 0.2; exit 1", 2000).unwrap_err().starts_with("launch_failed"));
+        assert!(
+            sh("sleep 0.5; exit 1", 50)
+                .unwrap_err()
+                .starts_with("launch_unconfirmed")
+        );
+        assert!(run_helper("no-such-helper-xyz", &[], Duration::from_millis(50)).is_err());
+    }
+
+    #[test]
+    fn private_mode_never_resolves_to_a_folder() {
+        let music = app(
+            "org.example.Music",
+            "[Desktop Entry]\nType=Application\nName=Music\nExec=music\n",
+        );
+        let f = vec![("music".to_string(), PathBuf::from("/home/s/Music"))];
+        let apps = [music.clone()];
+        assert_eq!(
+            resolve_scoped("Music", &apps, &f, false).unwrap(),
+            Target::Folder(PathBuf::from("/home/s/Music"))
+        );
+        assert_eq!(resolve_scoped("Music", &apps, &f, true).unwrap(), Target::App(music));
+        // Only a folder by that name: Private mode refuses rather than opening it.
+        assert!(
+            resolve_scoped("Music", &[], &f, true)
+                .unwrap_err()
+                .starts_with("unknown_app")
+        );
+    }
+
+    #[test]
+    fn the_index_reloads_only_when_a_directory_changes() {
+        let root = std::env::temp_dir().join(format!("cachivache-index-{}", std::process::id()));
+        let dir = root.join("applications");
+        std::fs::create_dir_all(&dir).unwrap();
+        let entry = |name: &str| format!("[Desktop Entry]\nType=Application\nName={name}\nExec={name}\n");
+        std::fs::write(dir.join("a.desktop"), entry("Alpha")).unwrap();
+        let dirs = vec![dir.clone()];
+        let mut index = AppIndex::default();
+        assert_eq!(index.apps(&dirs).len(), 1);
+        // Cached: same result without reading files again.
+        let first = index.apps(&dirs).as_ptr();
+        assert_eq!(index.apps(&dirs).as_ptr(), first);
+        // A new entry (written then renamed in, like a package manager) is seen.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(root.join("b.tmp"), entry("Beta")).unwrap();
+        std::fs::rename(root.join("b.tmp"), dir.join("b.desktop")).unwrap();
+        let names: Vec<String> = index.apps(&dirs).iter().map(|a| a.name.clone()).collect();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(names, vec!["Alpha", "Beta"]);
+    }
+}

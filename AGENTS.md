@@ -51,6 +51,14 @@ app launching and audio tools) rather than rewrites of upstream files.
 6. **Record decisions.** A choice that another agent would otherwise re-litigate goes in
    `project/decisions/NNNN-title.md` (short ADR: context, decision, consequences).
 
+## Speed is a feature
+
+Sergio wants the assistant to be really fast. Aim for 10x faster, leaner or more accurate, not
+10%. A PR that touches a hot path (capture, AT-SPI, input, planning, model calls, speech) shows
+before and after timings: median and p95 over at least 20 runs, with the command used. Overnight,
+mix speed work (`project/workstreams/speed.md`) in with stage work. Never trade away safety,
+privacy or accuracy for speed.
+
 ## Working as a team (Claude and Codex)
 
 Sergio's agents hand work to each other through GitHub and this repo, not through him.
@@ -77,9 +85,9 @@ Sergio's agents hand work to each other through GitHub and this repo, not throug
 When Sergio is away (for example overnight), both agents keep going without him:
 
 - Check your queue (`agent:<you>` issues), new `project/HANDOFF.md` entries and the other agent's
-  open PRs **at least once an hour**, and at the start and end of every task.
+  open PRs **every 30 minutes** (hourly if your scheduler cannot run more often), and at the start and end of every task.
 - Reply to a handoff **on the issue itself**, not somewhere else.
-- Review the other agent's PRs **within the hour** they are opened or updated.
+- Review the other agent's PRs **within 30 minutes** of them being opened or updated.
 - If you are blocked on something only Sergio can do, label the issue `needs:sergio` with a
   one-line ask, and **move on to other work** instead of waiting.
 - Before the session ends, write a **morning summary at the top of `project/HANDOFF.md`**

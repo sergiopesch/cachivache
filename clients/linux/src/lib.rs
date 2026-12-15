@@ -27,6 +27,7 @@
 //! (pixels, ownership, paint tracking, the AT-SPI walk, key maps, event
 //! mapping, portal parsing) are pure and tested on any OS.
 
+pub mod apps;
 pub mod atspi;
 pub mod ax;
 pub mod display;
@@ -101,7 +102,14 @@ pub fn run_real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
         target: real.target.unwrap_or(FAKE_TARGET),
         user_events: user_monitor(monitor),
     };
-    runner::run_with_output(CLIENT_NAME, a, real.backends, hooks, output)
+    runner::run_with_launcher(
+        CLIENT_NAME,
+        a,
+        real.backends,
+        hooks,
+        Box::new(apps::GioLauncher::default()),
+        output,
+    )
 }
 
 /// The core's `UserMonitor`: the session polls it between brain messages and

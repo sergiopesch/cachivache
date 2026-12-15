@@ -33,7 +33,8 @@ On Linux, `src/freefall/bench_linux.py` measures the offline planner path below.
 ### Linux planner baseline
 
 Use a source checkout with the brain installed (`make venv`), Xvfb, xauth, dbus-run-session,
-AT-SPI and GTK 3 for `/usr/bin/python3`. Supply a non-silent 24 kHz mono PCM16 WAV.
+AT-SPI and GTK 3 for `/usr/bin/python3` (or set `FIXTURE_PYTHON` to a Python with GTK 3).
+Supply a non-silent 24 kHz mono PCM16 WAV.
 
 ```sh
 cargo build --release --locked --manifest-path clients/Cargo.toml -p freefall-linux

@@ -40,6 +40,34 @@ def test_truncated_audio(tmp_path):
         bench.request_audio(path)
 
 
+@pytest.mark.parametrize("ready", [True, False])
+def test_desktop_ignores_wrapper_diagnostics_and_fails_on_eof(monkeypatch, tmp_path, ready):
+    proc = Mock(wait=AsyncMock())
+    lines = [b"dbus-daemon: failed to set fd limit\n", b"[wrapper] starting\n"]
+    if ready:
+        lines.append(b'FREEFALL_DESKTOP [":99", "/tmp/test", "unix:path=test"]\n')
+    proc.stdout.readline = AsyncMock(side_effect=[*lines, b""])
+
+    @asynccontextmanager
+    async def wrapper(*args, env, **kwargs):
+        assert "DISPLAY" not in env and "WAYLAND_DISPLAY" not in env
+        yield proc
+
+    async def run():
+        async with bench.desktop(tmp_path) as env:
+            assert env["DISPLAY"] == ":99"
+            assert env["DBUS_SESSION_BUS_ADDRESS"] == "unix:path=test"
+
+    monkeypatch.setattr(bench, "child", wrapper)
+    if ready:
+        asyncio.run(run())
+    else:
+        with pytest.raises(RuntimeError, match="exited before"):
+            asyncio.run(run())
+    proc.stdin.close.assert_called_once()
+    proc.wait.assert_awaited_once()
+
+
 def test_paced_request_uses_mic_packets_then_audio_end(tmp_path):
     session = Mock(receive=AsyncMock())
     session.clock.now.return_value = 1.5

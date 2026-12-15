@@ -72,7 +72,7 @@ async def desktop(tmp):
         env.pop(key, None)
     ready = """
 import json, os, sys
-print(json.dumps([os.environ[key] for key in sys.argv[1:]]), flush=True)
+print("FREEFALL_DESKTOP", json.dumps([os.environ[key] for key in sys.argv[1:]]), flush=True)
 sys.stdin.read()
 """
     async with child(
@@ -91,7 +91,15 @@ sys.stdin.read()
         stdout=asyncio.subprocess.PIPE,
     ) as proc:
         try:
-            values = json.loads(await asyncio.wait_for(proc.stdout.readline(), 10))
+            # D-Bus may print warnings on stdout before the helper starts.
+            # Apply one deadline to the whole handshake, even on a noisy bus.
+            async with asyncio.timeout(10):
+                while line := await proc.stdout.readline():
+                    if line.startswith(b"FREEFALL_DESKTOP "):
+                        values = json.loads(line.removeprefix(b"FREEFALL_DESKTOP "))
+                        break
+                else:
+                    raise RuntimeError("private desktop exited before it was ready")
             env.update(zip(keys, values, strict=True))
             yield env
         finally:
@@ -160,7 +168,8 @@ async def run_one(bench, env, pcm, timeout, index):
                     audio.cancel()
                     await asyncio.gather(audio, return_exceptions=True)
 
-    async with child("/usr/bin/python3", bench.fixture, status, env=env, stdout=asyncio.subprocess.DEVNULL) as gtk:
+    python = env.get("FIXTURE_PYTHON") or "/usr/bin/python3"
+    async with child(python, bench.fixture, status, env=env, stdout=asyncio.subprocess.DEVNULL) as gtk:
         while not status.exists():
             if gtk.returncode is not None:
                 raise RuntimeError("GTK fixture failed to start")

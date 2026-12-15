@@ -1,6 +1,16 @@
 ## What and why
 
-<!-- One or two sentences. Link the issue it closes. -->
+<!-- One or two sentences. Link the workstream (project/workstreams/...) or issue it closes. -->
+
+## Agent
+
+- Agent: <!-- e.g. claude, codex, human -->
+- Branch / worktree: <!-- agent/<name>/<topic> -->
+- Paths touched outside the workstream's scope: <!-- none, or which and why -->
+
+## How it was tested
+
+<!-- Commands run and where: CI only, or on Sergio's machine (see project/MACHINE.md). -->
 
 ## Checklist
 
@@ -10,4 +20,4 @@
 - [ ] No new network endpoint, telemetry or hosted service; anything local listens on loopback only.
 - [ ] Safety rules hold: dry run by default, Esc twice stops everything, secure text fields are never read,
       sends, deletes, purchases, payments and credentials still ask first.
-- [ ] Docs updated for anything a user or contributor will notice.
+- [ ] Docs updated for anything a user or contributor will notice (README, AGENTS.md, project/).

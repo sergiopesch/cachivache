@@ -1,0 +1,27 @@
+name: Bug
+description: Something does not work on the Linux machine.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps and command lines
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Session
+      description: X11 or Wayland, desktop, model used, mode (dry-run, background, drive).
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Remove keys, tokens and anything personal first.
+      render: text

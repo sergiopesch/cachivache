@@ -1,3 +1,8 @@
+> **This is cachivache, Sergio's Linux-first fork of [Freefall](https://github.com/walidboulanouar/freefall) (MIT).**
+> Goal: a voice assistant that controls his Linux computer and helps him dress. Start with
+> [`project/GOAL.md`](project/GOAL.md), [`project/ROADMAP.md`](project/ROADMAP.md) and, for agents,
+> [`AGENTS.md`](AGENTS.md). Everything below is upstream's README.
+
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/freefall-logo-dark.png">

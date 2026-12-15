@@ -1,0 +1,32 @@
+name: Agent task
+description: A unit of work small enough for one agent in one worktree.
+labels: ["agent-ready"]
+body:
+  - type: input
+    id: stage
+    attributes:
+      label: Roadmap stage
+      description: 0-7, see project/ROADMAP.md
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: What works when this is done, on Sergio's machine.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Paths in scope
+      description: The only paths this task may change.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Testable checks, one per line.
+    validations:
+      required: true

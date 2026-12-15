@@ -181,6 +181,25 @@ pub struct FakeLauncher {
     pub opened: Rc<RefCell<Vec<(String, bool)>>>,
     pub volume: Rc<RefCell<Vec<crate::lines::Volume>>>,
     pub bluetooth: Rc<RefCell<Vec<(bool, String)>>>,
+    /// Set: a `bluetooth` call never finishes on its own.
+    pub bluetooth_hangs: Rc<std::cell::Cell<bool>>,
+    pub bluetooth_cancels: Rc<std::cell::Cell<u32>>,
+}
+
+/// A fake `bluetooth` call: done at once, or hanging until cancelled.
+struct FakeRunning {
+    hangs: bool,
+    cancels: Rc<std::cell::Cell<u32>>,
+}
+
+impl crate::backend::Pending for FakeRunning {
+    fn poll(&mut self) -> Option<Result<&'static str, String>> {
+        (!self.hangs).then_some(Ok("launcher"))
+    }
+
+    fn cancel(&mut self) {
+        self.cancels.set(self.cancels.get() + 1);
+    }
 }
 
 impl Launcher for FakeLauncher {
@@ -194,9 +213,12 @@ impl Launcher for FakeLauncher {
         Ok("launcher")
     }
 
-    fn bluetooth(&self, connect: bool, device: &str) -> Result<&'static str, String> {
+    fn bluetooth(&self, connect: bool, device: &str) -> Result<Box<dyn crate::backend::Pending>, String> {
         self.bluetooth.borrow_mut().push((connect, device.to_string()));
-        Ok("launcher")
+        Ok(Box::new(FakeRunning {
+            hangs: self.bluetooth_hangs.get(),
+            cancels: self.bluetooth_cancels.clone(),
+        }))
     }
 }
 
@@ -207,6 +229,8 @@ impl FakeHandles {
             opened: self.opened.clone(),
             volume: self.volume.clone(),
             bluetooth: self.bluetooth.clone(),
+            bluetooth_hangs: self.bluetooth_hangs.clone(),
+            bluetooth_cancels: self.bluetooth_cancels.clone(),
         }
     }
 }
@@ -227,6 +251,8 @@ pub struct FakeHandles {
     pub volume: Rc<RefCell<Vec<crate::lines::Volume>>>,
     /// Bluetooth connects (true) and disconnects, with the device named.
     pub bluetooth: Rc<RefCell<Vec<(bool, String)>>>,
+    pub bluetooth_hangs: Rc<std::cell::Cell<bool>>,
+    pub bluetooth_cancels: Rc<std::cell::Cell<u32>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -249,6 +275,8 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         opened: Default::default(),
         volume: Default::default(),
         bluetooth: Default::default(),
+        bluetooth_hangs: Default::default(),
+        bluetooth_cancels: Default::default(),
         grabs: capture.grabs.clone(),
         tree: ax.tree.clone(),
         acted: ax.acted.clone(),

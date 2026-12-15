@@ -246,3 +246,27 @@ fn a_connect_bluez_refuses_is_never_cancelled_it_may_be_someone_elses() {
     );
     assert_eq!(*calls.lock().unwrap(), ["connect Kitchen Speaker"], "no Disconnect");
 }
+
+#[test]
+fn stop_while_connecting_cancels_the_connect() {
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let mut running = Running::start(Bluez::at(&address).unwrap(), true, "keyboard").unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(running.poll().is_none(), "the slow keyboard is still connecting");
+    running.cancel();
+    // Let the slow Connect finish inside the fake: it must not connect.
+    std::thread::sleep(Duration::from_millis(1000));
+    let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
+    assert!(!devices.iter().find(|d| d.alias == "MX Keys").unwrap().connected);
+    assert_eq!(*calls.lock().unwrap(), ["connect MX Keys", "disconnect MX Keys"]);
+    // Already as asked: done at once, nothing called.
+    let mut done = Running::start(Bluez::at(&address).unwrap(), false, "keyboard").unwrap();
+    assert_eq!(done.poll(), Some(Ok("bluez-already-disconnected")));
+}

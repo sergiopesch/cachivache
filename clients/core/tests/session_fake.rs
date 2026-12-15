@@ -645,3 +645,29 @@ fn client_state_never_names_another_app() {
     c.send_state(vec![], Point { x: 1.0, y: 2.0 }, Some(APP)).unwrap();
     assert_eq!(brain.expect("client.state")["frontmost_app"], json!("FixtureApp"));
 }
+
+#[test]
+fn escape_twice_cancels_a_bluetooth_call_still_running() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    c.capture_once().unwrap();
+    while !brain.idle() {}
+    h.bluetooth_hangs.set(true);
+    // Before the command, twice while BlueZ works, then Esc twice.
+    c.set_user_monitor(monitor(vec![vec![], vec![], vec![], vec![esc(1.0), esc(1.2)]]));
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [{"cmd_id": "c1", "line": "bluetooth connect \"headphones\"", "frame_seq": 1, "mode": "background"}]}),
+    );
+    c.pump(T).unwrap();
+    assert_eq!(
+        brain.expect("computer.input.nack"),
+        json!({"scope": "escape", "cmd_ids": ["c1"], "released": []})
+    );
+    let r = brain.expect("computer.command.results")["results"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(r[0]["error"].as_str().unwrap().contains("stopped by the user"), "{r:?}");
+    assert_eq!(h.bluetooth_cancels.get(), 1, "the pending connect is cancelled");
+    assert_eq!(*h.bluetooth.borrow(), vec![(true, "headphones".to_string())]);
+}

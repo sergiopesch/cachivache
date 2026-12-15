@@ -360,10 +360,15 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         self.audio.apply(change)
     }
 
-    fn bluetooth(&self, connect: bool, device: &str) -> Result<&'static str, String> {
+    fn bluetooth(
+        &self,
+        connect: bool,
+        device: &str,
+    ) -> Result<Box<dyn freefall_client_core::backend::Pending>, String> {
         #[cfg(target_os = "linux")]
         {
-            crate::bluetooth_dbus::Bluez::system()?.set(connect, device)
+            use crate::bluetooth_dbus::{Bluez, Running};
+            Ok(Box::new(Running::start(Bluez::system()?, connect, device)?))
         }
         #[cfg(not(target_os = "linux"))]
         {

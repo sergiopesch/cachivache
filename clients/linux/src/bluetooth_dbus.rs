@@ -3,10 +3,13 @@
 //! `bluetooth::pick` chose. Never pairs, trusts or powers the adapter on.
 
 use std::collections::HashMap;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+
+use freefall_client_core::backend::Pending;
 
 use crate::bluetooth::{self, Device};
 
@@ -117,41 +120,134 @@ impl Bluez {
         Ok((devices, powered))
     }
 
-    /// Connect or disconnect the paired device `asked` names.
+    /// Connect or disconnect the paired device `asked` names, waiting for it.
     pub fn set(&self, connect: bool, asked: &str) -> Result<&'static str, String> {
+        match self.plan(connect, asked)? {
+            Plan::Nothing(via) => Ok(via),
+            Plan::Call(call) => self.apply(&call),
+        }
+    }
+
+    /// Pick the device and decide what to call (a quick read of BlueZ's
+    /// objects); `apply` then makes the call, which can take seconds.
+    pub fn plan(&self, connect: bool, asked: &str) -> Result<Plan, String> {
         let (devices, powered) = self.devices()?;
         let device = bluetooth::pick(&devices, asked)?;
         if device.connected == connect {
-            return Ok(if connect {
+            return Ok(Plan::Nothing(if connect {
                 "bluez-already-connected"
             } else {
                 "bluez-already-disconnected"
-            });
+            }));
         }
         if connect && !powered {
             return Err("bluetooth_off: Bluetooth is turned off".into());
         }
-        let method = if connect { "Connect" } else { "Disconnect" };
-        let call = |method: &str| {
-            self.conn.call_method(
-                Some("org.bluez"),
-                device.path.as_str(),
-                Some("org.bluez.Device1"),
-                method,
-                &(),
-            )
-        };
-        if let Err(err) = call(method) {
-            if connect && timed_out(&err) {
+        Ok(Plan::Call(Call {
+            path: device.path.clone(),
+            alias: device.alias.clone(),
+            connect,
+        }))
+    }
+
+    fn call(&self, path: &str, method: &str) -> zbus::Result<zbus::Message> {
+        self.conn
+            .call_method(Some("org.bluez"), path, Some("org.bluez.Device1"), method, &())
+    }
+
+    pub fn apply(&self, call: &Call) -> Result<&'static str, String> {
+        let method = if call.connect { "Connect" } else { "Disconnect" };
+        if let Err(err) = self.call(&call.path, method) {
+            if call.connect && timed_out(&err) {
                 // Our Connect may still be in progress inside BlueZ and would
                 // connect after we reported failure (or after Stop). BlueZ
                 // documents Disconnect as cancelling a pending Connect. Only
                 // for our own timeout: an error BlueZ answered (InProgress,
                 // AlreadyConnected...) may be another client's connection.
-                let _ = call("Disconnect");
+                self.cancel(call);
             }
-            return Err(format!("bluetooth_failed: {method} {:?}: {err}", device.alias));
+            return Err(format!("bluetooth_failed: {method} {:?}: {err}", call.alias));
         }
-        Ok(if connect { "bluez-connect" } else { "bluez-disconnect" })
+        Ok(if call.connect {
+            "bluez-connect"
+        } else {
+            "bluez-disconnect"
+        })
+    }
+
+    /// Stop pressed while `call` runs: a Connect is cancelled (or undone if
+    /// it just landed); a Disconnect has nothing to undo.
+    pub fn cancel(&self, call: &Call) {
+        if call.connect {
+            let _ = self.call(&call.path, "Disconnect");
+        }
+    }
+}
+
+/// What `Bluez::plan` decided.
+pub enum Plan {
+    /// Already as asked: no call.
+    Nothing(&'static str),
+    Call(Call),
+}
+
+/// One Connect or Disconnect on one device.
+#[derive(Debug, Clone)]
+pub struct Call {
+    path: String,
+    alias: String,
+    connect: bool,
+}
+
+/// A `bluetooth` line in flight on its own thread, so the session keeps
+/// reading the stop shortcut while BlueZ works (up to `CALL_TIMEOUT`).
+pub struct Running {
+    bluez: Arc<Bluez>,
+    call: Option<Call>,
+    done: mpsc::Receiver<Result<&'static str, String>>,
+    result: Option<Result<&'static str, String>>,
+}
+
+impl Running {
+    /// Plan now (errors such as an unknown device come back at once), then
+    /// make the call on a thread.
+    pub fn start(bluez: Bluez, connect: bool, asked: &str) -> Result<Running, String> {
+        let bluez = Arc::new(bluez);
+        let (tx, done) = mpsc::channel();
+        let (call, result) = match bluez.plan(connect, asked)? {
+            Plan::Nothing(via) => (None, Some(Ok(via))),
+            Plan::Call(call) => {
+                let (b, c) = (bluez.clone(), call.clone());
+                std::thread::spawn(move || {
+                    let _ = tx.send(b.apply(&c));
+                });
+                (Some(call), None)
+            }
+        };
+        Ok(Running {
+            bluez,
+            call,
+            done,
+            result,
+        })
+    }
+}
+
+impl Pending for Running {
+    fn poll(&mut self) -> Option<Result<&'static str, String>> {
+        if let Some(r) = self.result.take() {
+            return Some(r);
+        }
+        match self.done.try_recv() {
+            Ok(r) => Some(r),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err("bluetooth_failed: the call ended".into())),
+        }
+    }
+
+    fn cancel(&mut self) {
+        if let Some(call) = self.call.take() {
+            self.bluez.cancel(&call);
+        }
     }
 }

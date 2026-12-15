@@ -416,8 +416,20 @@ impl<T: Transport> Client<T> {
                 let what = if *connect { "connect" } else { "disconnect" };
                 return Ok(json!({ "via": "dry-run", "planned": [format!("bluetooth {what}")] }));
             }
-            let via = self.launcher.bluetooth(*connect, device)?;
-            return Ok(json!({ "via": via }));
+            let mut running = self.launcher.bluetooth(*connect, device)?;
+            // BlueZ can take seconds: keep reading the stop shortcut, and on
+            // Stop cancel the call so it never lands afterwards.
+            loop {
+                if let Some(done) = running.poll() {
+                    return done.map(|via| json!({ "via": via }));
+                }
+                self.poll_user()?;
+                if self.stopped {
+                    running.cancel();
+                    return Err("bad_command: stopped by the user".into());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
         }
         let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
         let mapping = self

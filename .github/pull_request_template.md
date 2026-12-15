@@ -7,6 +7,7 @@
 - Agent: <!-- e.g. claude, codex, human -->
 - Branch / worktree: <!-- agent/<name>/<topic> -->
 - Paths touched outside the workstream's scope: <!-- none, or which and why -->
+- Tested on the ThinkPad: <!-- no, or: lock taken, commands, Wayland result, anything changed and undone -->
 
 ## How it was tested
 

@@ -23,7 +23,7 @@ each one must work on Sergio's real machine (`project/MACHINE.md`) before the ne
 | `app/`, `clients/windows/` | upstream only | macOS and Windows clients: do not edit |
 | `docs/` | upstream only | upstream's website: do not edit |
 | `project/` | us | goal, roadmap, machine profile, decisions, workstreams |
-| `scripts/agents/` | us | helpers for parallel agent work |
+| `scripts/agents/` | us | `new-worktree.sh` (one worktree per task), `machine-lock.sh` (turns on the ThinkPad) |
 
 Keep our changes small and in their own modules where possible, so merging upstream stays easy.
 New Linux-only features go in new files (for example `src/freefall/system/` for Bluetooth,
@@ -43,9 +43,41 @@ app launching and audio tools) rather than rewrites of upstream files.
    `make e2e-linux` when you change real Linux backends. Upstream's merge gate is `make ci`.
    Tests stay offline: fake providers, synthetic frames, no real input injection.
 5. **Open a draft PR early**, fill in the template, and mark it ready when tests pass.
-   Sergio merges. Agents never merge, force-push `main`, or rewrite someone else's branch.
+   Agents merge their own PRs without waiting for Sergio (his standing rule) once the Linux CI is
+   green, the automated review (Codex) has no open findings, and the branch is up to date with
+   `main`. Squash-merge and delete the branch. Never force-push `main`, never rewrite someone
+   else's branch, and never merge another agent's PR unless it asks you to.
 6. **Record decisions.** A choice that another agent would otherwise re-litigate goes in
    `project/decisions/NNNN-title.md` (short ADR: context, decision, consequences).
+
+## Testing on the shared machine
+
+Agents develop on their own computers. Sergio's ThinkPad (`project/MACHINE.md`) is the one real
+target, and agents may test on it before Sergio does. It is his daily machine, so:
+
+1. **Only for what needs real hardware**: the Wayland session and portals, microphone, camera,
+   Bluetooth, AT-SPI on real apps. Everything else runs in CI or on your own machine first, and
+   your branch is pushed with CI green before you touch the ThinkPad.
+2. **One agent at a time.** Take the lock first and release it when done:
+   `scripts/agents/machine-lock.sh take <agent> <branch> "<what you will test>"`, then
+   `... release <agent>`. `... status` shows who holds it. Never break another agent's lock;
+   a lock older than 2 hours is stale, and only Sergio clears it.
+3. **Work only in your own worktree** under `~/code/cachivache-worktrees/<agent>-<topic>`
+   (`scripts/agents/new-worktree.sh`). Never edit `~/code/cachivache` itself, `~/code/voco`, or
+   anything else of Sergio's.
+4. **User-level only.** Use the worktree's `.venv` (uv) and cargo's `target/`. No `sudo`, no `apt`,
+   no system services, no `gsettings` or other desktop setting changes, no Bluetooth pairing or
+   unpairing, unless Sergio said yes for that test. Say in the PR what you asked and what he said.
+5. **Safe by default.** Dry-run or guide mode unless Sergio is at the machine. Drive mode, real
+   purchases and anything that sends messages never run unattended.
+6. **Do not collide with Sergio.** Run the brain on its own port (`freefall serve --port 87NN`,
+   not the default 8765), and never stop processes you did not start.
+7. **No secrets on disk.** Model keys come from your own environment for the session; do not read
+   Sergio's keyring, `.env` files or browser profiles. Do not keep camera frames or audio.
+8. **Leave it clean.** Stop every process you started, delete recordings and temp files, remove
+   your worktree when the branch is merged, release the lock.
+9. **Report.** Add a "Tested on the ThinkPad" note to the PR: commands, session (Wayland),
+   result, and anything you changed and then undid.
 
 ## Commits and branches
 

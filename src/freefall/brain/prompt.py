@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from ..commands import MUTATING, VERBS
 from ..platforms import PLATFORM_NAMES, local_platform, resolve_platform
 from ..types import Frame
 
@@ -122,24 +123,25 @@ OPEN_COMMAND_LINE = (
 
 # The Linux client supports its own system commands. Keep terminal shortcuts
 # and macOS-only commands (such as copy) out of its command list.
+_LINUX_COMMANDS = (
+    'open "Name"               (launch an app or open a folder by name, e.g. open "Files" or open "Downloads")\n'
+)
+LINUX_BACKGROUND_HINT = 'Use open "Name" instead of system shortcuts. In Private mode open only the target app.'
+# Unknown verbs are discarded as prose. Only offer volume with a grammar
+# that parses it as a mutating command, including in refusal feedback.
+if "volume" in VERBS and "volume" in MUTATING:
+    _LINUX_COMMANDS += (
+        "volume N | volume +N | volume -N | volume mute | volume unmute  (default output, 0-100%, steps 1-100)\n"
+    )
+    LINUX_BACKGROUND_HINT += " Use volume for the default audio output only when the user requests it."
+
 _LINUX_APP_PROMPT = _TEMPLATE.format(
     os_name="Linux",
     modifier="ctrl",
     shortcuts="- Use ctrl shortcuts inside apps, such as ctrl+l for the address bar and ctrl+t for a new tab.\n"
     + _LINUX_MENU_KEYS,
     draw=DRAW_SECTION,
-).replace(
-    "wait MS ",
-    'open "Name"               (launch an app or open a folder by name, e.g. open "Files" or open "Downloads")\n'
-    "volume N | volume +N | volume -N | volume mute | volume unmute  (default output, 0-100%, steps 1-100)\n"
-    "wait MS ",
-    1,
-)
-
-LINUX_BACKGROUND_HINT = (
-    'Use open "Name" instead of system shortcuts. In Private mode open only the target app. '
-    "Use volume for the default audio output only when the user requests it."
-)
+).replace("wait MS ", _LINUX_COMMANDS + "wait MS ", 1)
 
 # Background mode acts inside one app at a time without the user's focus or
 # pointer. Said every turn, because a model's habit is Spotlight first.

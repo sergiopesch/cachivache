@@ -147,7 +147,12 @@ def test_system_commands_stay_out_of_guide_and_terminal(platform):
 
 def test_linux_app_prompt_lists_native_commands_and_keeps_other_capabilities():
     prompt = system_prompt("norm1000", platform="linux", app_client=True, draw=False, elements=True)
-    assert 'open "Name"' in prompt and "volume N | volume +N | volume -N | volume mute | volume unmute" in prompt
+    assert 'open "Name"' in prompt
+    if isinstance(parse_line("volume 30"), Command):
+        assert "volume N | volume +N | volume -N | volume mute | volume unmute" in prompt
+        assert "volume" in LINUX_BACKGROUND_HINT and "volume" in MUTATING
+    else:
+        assert "volume" not in prompt and "volume" not in LINUX_BACKGROUND_HINT
     assert "alt+tab" not in prompt and "app search" not in prompt and "copy X Y W H" not in prompt
     assert "ctrl+l" in prompt and "0-1000 grid" in prompt and "press #N" in prompt
     assert "Never send, delete, buy" in prompt and "Never use destructive shell commands" in prompt

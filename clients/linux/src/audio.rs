@@ -11,19 +11,22 @@ use std::time::{Duration, Instant};
 
 use freefall_client_core::lines::Volume;
 
-/// `wpctl` answers at once; anything slower is reported, not waited on.
+/// `wpctl` answers at once; anything slower is killed and reported, so a
+/// late call can never change the volume after the step has failed.
 const WPCTL_WAIT: Duration = Duration::from_secs(2);
 const SINK: &str = "@DEFAULT_AUDIO_SINK@";
 
 #[derive(Debug, Clone)]
 pub struct Wpctl {
     program: PathBuf,
+    wait: Duration,
 }
 
 impl Default for Wpctl {
     fn default() -> Self {
         Wpctl {
             program: "wpctl".into(),
+            wait: WPCTL_WAIT,
         }
     }
 }
@@ -54,7 +57,14 @@ impl Wpctl {
     pub fn with_program(program: impl Into<PathBuf>) -> Self {
         Wpctl {
             program: program.into(),
+            wait: WPCTL_WAIT,
         }
+    }
+
+    /// How long `apply` waits before killing `wpctl` (tests shorten it).
+    pub fn with_wait(mut self, wait: Duration) -> Self {
+        self.wait = wait;
+        self
     }
 
     pub fn apply(&self, change: Volume) -> Result<&'static str, String> {
@@ -81,9 +91,15 @@ impl Wpctl {
                     ));
                 }
                 Err(e) => return Err(format!("volume_failed: wpctl: {e}")),
-                Ok(None) if start.elapsed() >= WPCTL_WAIT => {
-                    std::thread::spawn(move || child.wait());
-                    return Err("volume_failed: wpctl did not answer in 2 s".into());
+                Ok(None) if start.elapsed() >= self.wait => {
+                    // Kill and reap before reporting: a call left running
+                    // could still change the volume after Stop.
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!(
+                        "volume_failed: wpctl did not answer in {} ms",
+                        self.wait.as_millis()
+                    ));
                 }
                 Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             }
@@ -141,6 +157,17 @@ mod tests {
             .apply(Volume::Set(1))
             .unwrap_err();
         assert!(missing.starts_with("volume_failed: could not run wpctl"), "{missing}");
+
+        // A wpctl that hangs is killed: its late change never happens.
+        let late = dir.join("late");
+        let slow = script("slow", &format!("sleep 1; echo late > '{}'", late.display()));
+        let err = Wpctl::with_program(&slow)
+            .with_wait(Duration::from_millis(100))
+            .apply(Volume::Set(50))
+            .unwrap_err();
+        assert_eq!(err, "volume_failed: wpctl did not answer in 100 ms");
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(!late.exists(), "a timed-out wpctl still acted");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

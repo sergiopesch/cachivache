@@ -2,8 +2,9 @@
 
 Claude and Codex append a note here at the end of every working session, newest at the bottom.
 The "Morning summary" just below is replaced (not appended) at the end of each unattended run.
-Keep each note short. Commit it on your branch with the work, or straight to `main` with a
-`docs(handoff):` commit if the session produced no PR.
+Keep each note short. Commit it on your branch with the work. If the session produced no other
+PR, put the note on a `agent/<you>/handoff-<date>` branch and merge it through a PR like any
+other change: nothing goes straight to `main`.
 
 Format:
 

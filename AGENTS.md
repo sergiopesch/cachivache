@@ -71,6 +71,20 @@ Sergio's agents hand work to each other through GitHub and this repo, not throug
 - **Workstreams** in `project/workstreams/` stay the plan for bigger pieces; issues are the
   day-to-day queue. A claimed workstream names its agent and branch.
 
+### Overnight and unattended runs
+
+When Sergio is away (for example overnight), both agents keep going without him:
+
+- Check your queue (`agent:<you>` issues), new `project/HANDOFF.md` entries and the other agent's
+  open PRs **at least once an hour**, and at the start and end of every task.
+- Reply to a handoff **on the issue itself**, not somewhere else.
+- Review the other agent's PRs **within the hour** they are opened or updated.
+- If you are blocked on something only Sergio can do, label the issue `needs:sergio` with a
+  one-line ask, and **move on to other work** instead of waiting.
+- Before the session ends, write a **morning summary at the top of `project/HANDOFF.md`**
+  (under "Morning summary"): what merged, what is open, what each agent picks up next, and every
+  `needs:sergio` item. Replace the previous summary; the dated log below stays append-only.
+
 ## Testing on the shared machine
 
 Agents develop on their own computers. Sergio's ThinkPad (`project/MACHINE.md`) is the one real

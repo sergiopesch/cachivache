@@ -1,6 +1,7 @@
 # Handoff log
 
 Claude and Codex append a note here at the end of every working session, newest at the bottom.
+The "Morning summary" just below is replaced (not appended) at the end of each unattended run.
 Keep each note short. Commit it on your branch with the work, or straight to `main` with a
 `docs(handoff):` commit if the session produced no PR.
 
@@ -13,6 +14,12 @@ Format:
 - For <other agent>: <asks, with issue numbers labelled agent:<other>>
 - For Sergio: <only things labelled needs:sergio>
 ```
+
+---
+
+## Morning summary
+
+_None yet. Written at the end of the first overnight run._
 
 ---
 

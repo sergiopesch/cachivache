@@ -99,8 +99,7 @@ function renderCard(container, card) {
 
   if (state === "pending") {
     const skeleton = add(panel, "div", "cc-loading");
-    skeleton.setAttribute("role", "status");
-    skeleton.setAttribute("aria-label", "Loading");
+    skeleton.setAttribute("aria-hidden", "true");
   } else if (state === "error") {
     add(panel, "p", "cc-message", data.text || "Couldn’t load this card. Please try again.");
   } else if (kind === "info" && data.variant === "weather" && data.now) {
@@ -145,7 +144,21 @@ function renderCard(container, card) {
   const update = previous?.dataset.cardId === id;
   panel.dataset.cardId = id;
   if (!update) panel.classList.add("cc-enter");
-  container.replaceChildren(panel);
+  // The live region must survive progressive updates outside aria-busy.
+  // Keep private content out of the status, including the card title.
+  let status = container.querySelector(":scope > .cc-status");
+  if (status && previous !== status) {
+    previous.replaceWith(panel);
+  } else {
+    container.replaceChildren(panel);
+    status = add(container, "span", "cc-status");
+    status.setAttribute("role", "status");
+  }
+  const message = state === "pending" ? "Loading" : state === "error" ? "Card failed to load" : "Card ready";
+  if (!update) status.textContent = "";
+  requestAnimationFrame(() => {
+    if (panel.parentNode === container && status.textContent !== message) status.textContent = message;
+  });
   if (update && previous.contains(focus)) {
     const buttons = Array.from(panel.querySelectorAll("button"));
     const match = buttons.find(button => button.dataset.action === focus.dataset.action);

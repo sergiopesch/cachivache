@@ -26,7 +26,7 @@ together so that the two themes are easy to compare.
 
 - Append `?test` to check actions, updates, keyboard focus, inert source text,
   private markers, pending and error states and viewport overflow.
-- Append `?measure` for timings in milliseconds. Keep the tab visible.
+- Append `?measure` for timings in milliseconds. Keep the tab visible with the entire first card in view.
   Each template fills the same pending slot, with five warm-ups and 30
   measured updates. The interval ends two animation frames after the call
   starts. This estimates a paint opportunity. Measure presentation on the

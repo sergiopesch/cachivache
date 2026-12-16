@@ -7,6 +7,7 @@ function checkCards() {
   const system = samples[1];
   const events = [];
   slot.parentNode.addEventListener("card_action", e => events.push(e.detail), { once: true });
+  const status = slot.querySelector("[role=status]");
   const undo = slot.querySelector(".cc-action");
   undo.focus();
   renderCard(slot, { ...system, data: { ...system.data, to: "50%" } });
@@ -25,6 +26,7 @@ function checkCards() {
   for (const state of ["pending", "error"]) {
     renderCard(slot, { ...system, state, data: null });
     check(!slot.querySelector(".cc-action") && slot.querySelector(".cc-close"), "state actions");
+    check(status && status === slot.querySelector(":scope > [role=status]"), "lost status region");
     check(slot.firstChild.ariaBusy === String(state === "pending"), "busy state");
   }
   const title = "<img src=x onerror=alert(1)>";
@@ -47,22 +49,32 @@ async function measureCards() {
   const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
   const results = [];
   await document.fonts.ready;
-  for (const [index, card] of samples.entries()) {
-    const slot = slots[index];
-    const times = [];
-    for (let i = 0; i < 35; i++) {
-      renderCard(slot, { ...card, state: "pending", data: {} });
-      await frame();
-      await frame();
-      const start = performance.now();
-      renderCard(slot, card);
-      await frame();
-      await frame();
-      if (i >= 5) times.push(performance.now() - start);
+  const slot = slots[0];
+  try {
+    for (const card of samples) {
+      const times = [];
+      for (let i = 0; i < 35; i++) {
+        renderCard(slot, { ...card, state: "pending", data: {} });
+        await frame();
+        await frame();
+        if (document.hidden) throw new Error("Keep the preview visible");
+        const start = performance.now();
+        renderCard(slot, card);
+        await frame();
+        await frame();
+        const elapsed = performance.now() - start;
+        const rect = slot.getBoundingClientRect();
+        if (document.hidden || rect.top < 0 || rect.left < 0 || rect.bottom > innerHeight || rect.right > innerWidth) {
+          throw new Error("Keep the full first card visible and enlarge the preview");
+        }
+        if (i >= 5) times.push(elapsed);
+      }
+      times.sort((a, b) => a - b);
+      results.push({ kind: card.kind, n: times.length,
+        median: (times[14] + times[15]) / 2, p95: times[28] });
     }
-    times.sort((a, b) => a - b);
-    results.push({ kind: card.kind, n: times.length,
-      median: (times[14] + times[15]) / 2, p95: times[28] });
+  } finally {
+    renderCard(slot, samples[0]);
   }
   return results;
 }

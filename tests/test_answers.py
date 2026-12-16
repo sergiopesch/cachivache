@@ -290,6 +290,11 @@ def test_the_answer_tier_counts_against_the_task_limit(monkeypatch):
         ("PRIVATE_ASIDE. ANOTHER_ASIDE.", None),
         ("how many centimetres are 12 inches", "how many centimetres are 12 inches"),
         ("", None),
+        ("My appointment is on Tuesday.", None),  # a lone statement is not a request
+        ("Open the calculator. Only if the meeting has ended.", None),  # conditions are never dropped
+        ("Play some jazz. Actually, no.", None),
+        ("Turn the volume down.", "Turn the volume down."),
+        ("Open the calculator please.", "Open the calculator please."),
     ],
 )
 def test_only_the_one_spoken_request_clause_is_kept(text, clause):
@@ -297,7 +302,11 @@ def test_only_the_one_spoken_request_clause_is_kept(text, clause):
 
 
 @pytest.mark.parametrize(
-    "spoken", ["PRIVATE_ASIDE. What is the weather in London?", "What is the weather in London? PRIVATE_ASIDE."]
+    "spoken",
+    [
+        "PRIVATE_ASIDE. What is the weather in London?",
+        "What is the weather in London? PRIVATE_ASIDE.",
+    ],
 )
 def test_a_spoken_aside_never_reaches_the_answer_model_or_brave(monkeypatch, spoken):
     """Every outbound call (route, search, answer) for a spoken request with an
@@ -368,11 +377,43 @@ def test_a_spoken_aside_stays_out_of_the_planner_fallback_and_unclear_speech_sen
     assert planned == ["Open the calculator please."]
     sent = [str(m.content) for p in providers for c in getattr(p, "calls", []) for m in c["messages"]]
     assert sent and [m for m in sent if "PRIVATE_ASIDE" in m] == []
-    router.calls.clear()
-    seen = asyncio.run(go("PRIVATE_ASIDE. ANOTHER_ASIDE."))
-    assert router.calls == [] and planned == ["Open the calculator please."]
-    errors = [e["data"] for e in seen if e["type"] == "error"]
-    assert errors and errors[0]["code"] == "unclear"
+    for unclear in ("PRIVATE_ASIDE. ANOTHER_ASIDE.", "My appointment with PRIVATE_ASIDE is on Tuesday."):
+        router.calls.clear()
+        providers.clear()
+        seen = asyncio.run(go(unclear))
+        assert [c for p in providers for c in getattr(p, "calls", [])] == []
+        assert planned == ["Open the calculator please."]
+        errors = [e["data"] for e in seen if e["type"] == "error"]
+        assert errors and errors[0]["code"] == "unclear"
+        assert all("PRIVATE_ASIDE" not in str(e["data"]) for e in seen if e["type"] == "task.updated")
+
+
+def test_a_task_refused_as_unclear_cannot_be_reactivated(monkeypatch):
+    import freefall.server.session as session_mod
+
+    providers = []
+    real = session_mod.get_provider
+
+    def get_provider(spec, cfg):
+        p = real(spec, cfg)
+        providers.append(p)
+        return p
+
+    monkeypatch.setattr(session_mod, "get_provider", get_provider)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            await s.start("PRIVATE_ASIDE. ANOTHER_ASIDE.", user=True, stt_ms=5)
+            await _events(ws)
+            (task,) = s.tasks.list()
+            assert "PRIVATE_ASIDE" not in task.title
+            with pytest.raises(ValueError, match="unclear"):
+                await s.receive(json.dumps({"type": "task.activate", "data": {"task_id": task.id}}))
+            assert s.tasks.get(task.id).title == session_mod.UNCLEAR_TITLE
+
+    asyncio.run(go())
+    assert [c for p in providers for c in getattr(p, "calls", [])] == []
 
 
 def test_a_broken_answer_model_still_keeps_spoken_asides_from_the_planner(monkeypatch):

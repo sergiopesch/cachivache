@@ -74,7 +74,16 @@ _BREAK = re.compile(r"(?<=[.!?;])\s+|,?\s+\b(?:anyway|anyways|so anyway|right so
 _REQUEST = re.compile(
     r"^(?:(?:please|hey|ok|okay|so|and|um|uh|cachivache|freefall)[,\s]+)*"
     r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|did|can|"
-    r"could|would|should|tell|show|find|search|look|open|close|play|set|turn|give|convert|check)\b",
+    r"could|would|should|tell|show|find|search|look|open|close|play|pause|resume|skip|next|mute|unmute|"
+    r"set|turn|give|convert|check|launch|start|stop|connect|disconnect|put|go|take|make|translate|"
+    r"calculate|i want|i'd like|id like|i need|let's|lets)\b",
+    re.I,
+)
+# A clause that qualifies or corrects another (a condition, an exception, a
+# change of mind) is never an aside to drop: speech with one asks for a repeat.
+_QUALIFIER = re.compile(
+    r"^(?:(?:um|uh|and|oh)[,\s]+)*(?:if|only|unless|but|except|after|before|once|until|as long as|"
+    r"provided|actually|no|not|nope|wait|instead|rather|then|also|sorry|i mean|scratch that|never mind)\b",
     re.I,
 )
 
@@ -86,15 +95,19 @@ def _is_request(clause: str) -> bool:
 def spoken_clause(text: str) -> str | None:
     """The one clause of a spoken transcript that a hosted model may see.
 
-    One clause: itself. Several: the single clause that reads as a request
-    (a question, or a request word first); asides around it stay on the
-    laptop. Clauses are never joined. None when no clause or more than one
-    reads as a request: the caller asks for a repeat instead of guessing."""
+    Exactly one clause must read as a request (a question, or a request word
+    first), including when the transcript is a single clause; asides around
+    it stay on the laptop and clauses are never joined. None (the caller
+    asks for a repeat instead of guessing) when no clause or several read as
+    a request, or when another clause qualifies or corrects it ("only if",
+    "unless", "actually"), since dropping that would change the request."""
     parts = [p.strip(" ,") for p in _BREAK.split(text.strip()) if p and p.strip(" ,")]
-    if len(parts) <= 1:
-        return parts[0] if parts else None
     requests = [p for p in parts if _is_request(p)]
-    return requests[0] if len(requests) == 1 else None
+    if len(requests) != 1:
+        return None
+    if any(_QUALIFIER.match(p) for p in parts if p is not requests[0]):
+        return None
+    return requests[0]
 
 
 def route(reply: str) -> tuple[str, str]:

@@ -47,6 +47,9 @@ HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
 MAX_MEMORY_CHARS = 2000
 
 
+UNCLEAR_TITLE = "(unclear speech, nothing sent)"
+
+
 class LiveStartError(ValueError):
     """Live mode did not start, and the client already got a live.state saying why."""
 
@@ -185,6 +188,7 @@ class Session:
         self.current = None
         self.stopping = False
         self.stopped = set()
+        self.unclear_tasks = set()  # spoken tasks refused as unclear: never re-activated
         self.state = {}
         self.state_t = 0.0  # monotonic time of the last client.state
         # When and after which command a line last moved keyboard focus
@@ -616,6 +620,8 @@ class Session:
                     raise ValueError("unknown task")
                 if self.current == key or (event["type"] == "task.activate" and self.job and not self.job.done()):
                     await self.stop()
+                if event["type"] == "task.activate" and key in self.unclear_tasks:
+                    raise ValueError("that request was unclear: please say it again")
                 if event["type"] == "task.activate":
                     # Re-activation keeps the task's origin: a model-added task stays "model".
                     await self.start(self.tasks.get(key).title, key=key, user=key in self.user_tasks)
@@ -850,6 +856,11 @@ class Session:
                 "I heard more than one thing (or nothing that sounded like a request). Please say just the request."
             )
             log(f"task {t.id}: spoken request unclear, nothing sent")
+            # The rejected transcript never stays where a re-activation
+            # could send it on (task.activate replays the title).
+            self.tasks.retitle(t.id, UNCLEAR_TITLE)
+            t.title = UNCLEAR_TITLE
+            self.unclear_tasks.add(t.id)
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
             await self.emit("error", code="unclear", message=message)

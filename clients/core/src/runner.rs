@@ -417,9 +417,10 @@ fn wait_for<T: Transport>(
             Some(BrainEvent::Error(e)) if e.code.starts_with("audio") => {
                 return Err(format!("speech: {}", e.message));
             }
-            // A question whose web search failed (no key, quota, offline):
-            // say why instead of a bare "task stopped".
-            Some(BrainEvent::Error(e)) if e.code == "search" => {
+            // A question whose web search failed (no key, quota, offline), or
+            // speech the brain could not tell a single request in: say why
+            // instead of a bare "task stopped".
+            Some(BrainEvent::Error(e)) if e.code == "search" || e.code == "unclear" => {
                 return Err(e.message);
             }
             _ => {}

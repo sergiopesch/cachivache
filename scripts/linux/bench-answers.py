@@ -9,6 +9,7 @@ Sends one plain white frame, never the real screen. Nothing acts: the session
 is dry-run only. Prints what came back so the answers can be checked by eye.
 """
 
+import math
 import asyncio
 import json
 import statistics
@@ -80,7 +81,7 @@ async def main() -> None:
         # the answer times.
         for kind, times in sorted(kinds.items()):
             times.sort()
-            p95 = times[max(0, round(0.95 * len(times)) - 1)]
+            p95 = times[max(0, math.ceil(0.95 * len(times)) - 1)]
             print(
                 f"== {text!r} [{kind}]: median {statistics.median(times):.0f} ms, p95 {p95:.0f} ms, "
                 f"n={len(times)} of {runs}",

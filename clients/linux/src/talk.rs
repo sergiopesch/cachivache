@@ -283,7 +283,7 @@ fn run(a: Args) -> Result<(), String> {
             Ok(()) => eprintln!("✓ done ({:.1} s)", t0.elapsed().as_secs_f64()),
             Err(e) => {
                 eprintln!("✗ {e}");
-                if e.starts_with("Web search failed") {
+                if e.starts_with("Web search failed") || e.starts_with("I heard more than one thing") {
                     popup = Some(("Cachivache".into(), e.clone()));
                 }
             }

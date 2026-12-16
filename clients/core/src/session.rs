@@ -146,7 +146,7 @@ impl<T: Transport> Client<T> {
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
         }
-        if self.cfg.platform.as_deref() == Some("linux") {
+        if self.cfg.platform.as_deref() == Some("linux") && self.launcher.supports_app_only() {
             capabilities.push(CAPABILITIES[2].to_string());
         }
         let create = SessionCreate {

@@ -206,6 +206,10 @@ impl crate::backend::Pending for FakeRunning {
 }
 
 impl Launcher for FakeLauncher {
+    fn supports_app_only(&self) -> bool {
+        true
+    }
+
     fn open(&self, name: &str, scope: OpenScope) -> Result<&'static str, String> {
         self.opened.borrow_mut().push((name.to_string(), scope));
         Ok("launcher")

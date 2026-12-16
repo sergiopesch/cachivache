@@ -374,6 +374,10 @@ pub struct GioLauncher {
 }
 
 impl freefall_client_core::backend::Launcher for GioLauncher {
+    fn supports_app_only(&self) -> bool {
+        true
+    }
+
     fn volume(&self, change: &freefall_client_core::lines::Volume) -> Result<&'static str, String> {
         self.audio.apply(change)
     }
@@ -499,6 +503,12 @@ mod tests {
         // The same id from two data dirs is one app.
         let same = vec![editor("org.gnome.TextEditor"), editor("org.gnome.TextEditor")];
         assert!(resolve("text editor", &same, &f).is_ok());
+    }
+
+    #[test]
+    fn gio_supports_app_only_launches() {
+        use freefall_client_core::backend::Launcher;
+        assert!(GioLauncher::default().supports_app_only());
     }
 
     #[test]

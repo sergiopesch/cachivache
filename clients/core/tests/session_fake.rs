@@ -316,6 +316,32 @@ fn session_create_carries_the_platform() {
 }
 
 #[test]
+fn linux_without_a_launcher_omits_app_only_even_in_dry_run() {
+    for mode in [Mode::DryRun, Mode::Background] {
+        let (client_end, brain_end) = mem_pair();
+        let mut brain = Brain(brain_end);
+        brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+        let mut cfg = ClientConfig::new("freefall-linux/0.2");
+        cfg.mode = mode;
+        cfg.scope = CaptureScope::Private {
+            display: 1,
+            binding: APP,
+            name: "Spotify".into(),
+        };
+        // Like the --fake runner, leave the default NoLauncher installed.
+        let mut c = Client::new(cfg, client_end, fakes::backends(Some(APP)).0);
+        c.start(T).unwrap();
+        let create = brain.expect("session.create");
+        assert!(
+            !create["capabilities"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("open.app_only"))
+        );
+    }
+}
+
+#[test]
 fn linux_advertises_app_only_and_keeps_plain_open_unchanged() {
     let (client_end, brain_end) = mem_pair();
     let mut brain = Brain(brain_end);

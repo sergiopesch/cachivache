@@ -90,9 +90,14 @@ pub enum OpenScope {
 }
 
 /// System actions that post no input events: opens an app or a folder by
-/// the name the model wrote (`open "Files"`), and sets the volume. Called
+/// the name the model wrote (`open "Files"`), and sets the volume. Actions run
 /// only outside dry-run, after the mode and Private-mode checks.
 pub trait Launcher {
+    /// Opt in only when the launcher implements app-only name resolution.
+    fn supports_app_only(&self) -> bool {
+        false
+    }
+
     /// Launch or bring forward `name`. Returns how it was done (for `via`).
     /// Only `OpenScope::Normal` may resolve to a folder.
     fn open(&self, name: &str, scope: OpenScope) -> Result<&'static str, String>;

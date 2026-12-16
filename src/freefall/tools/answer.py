@@ -168,6 +168,34 @@ def results_answer(query: str, results: list[web.Result]) -> str:
     return f"Top results for “{query}”: {top}" if top else f"No web results for “{query}”."
 
 
+# Clauses that read as a plain information question (#216). Only these are
+# searched while the router decides; anything about the screen, the user's
+# own files or accounts, or an action waits for the router as before.
+_INFO = re.compile(
+    r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache)[,\s]+)*"
+    r"(?:what|what's|whats|who|who's|when|where|which|how|is|are|will|does|do|"
+    r"qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cuánto|cuanto|cuánta|cuanta|cómo|como)\b",
+    re.I,
+)
+_NOT_INFO = re.compile(
+    r"\b(?:screen|window|tab|this|that|my|mine|our|i|me|open|close|click|type|play|send|buy|delete|"
+    r"pantalla|ventana|pestaña|esto|eso|mi|mis|me|abre|cierra|pon|envía|envia|compra|borra)\b",
+    re.I,
+)
+
+
+def info_shaped(clause: str) -> bool:
+    """A question that only asks for public facts, safe to search before the
+    router has decided (the router can still choose ANSWER or ACT)."""
+    return bool(_INFO.match(clause.strip().lstrip("¿¡"))) and not _NOT_INFO.search(clause) and len(clause) <= 300
+
+
+def _drop(task: asyncio.Task) -> None:
+    """Cancel a speculative search nobody will read, and retrieve its error."""
+    task.cancel()
+    task.add_done_callback(lambda t: t.cancelled() or t.exception())
+
+
 async def answer(
     request: str,
     provider,
@@ -178,21 +206,37 @@ async def answer(
     route_timeout_s: float = 4.0,
     answer_timeout_s: float = 6.0,
     why: list[str] | None = None,
+    speculate: bool = False,
 ) -> Outcome | None:
     """None: not a question, hand it to the planner (ACT or an unrecognised
     reply). A failed router call raises RouteError. Once the router chose SEARCH the request never goes to the
     planner: a missing key or a failed search raises web.SearchError, and a
-    failed answer shows the result titles instead."""
+    failed answer shows the result titles instead.
+
+    speculate: an info-shaped request (see info_shaped) is searched as said
+    while the router decides, and those results are used if it picks SEARCH.
+    Saves the search time (about 1 s on the ThinkPad) from the critical path."""
     ms: dict[str, float] = {}
     t0 = perf_counter()
+    early = None
+    if speculate and brave_key and info_shaped(request):
+        early = asyncio.create_task(search(request.strip(), brave_key))
     try:
         async with asyncio.timeout(route_timeout_s):
             reply = await _complete(provider, ROUTE_PROMPT.format(today=today), request, 120)
     except Exception as exc:
+        if early:
+            _drop(early)
         # Timeout or model error before any decision: report it, never plan.
         raise RouteError(f"router {type(exc).__name__} after {(perf_counter() - t0) * 1000:.0f}ms") from None
+    except BaseException:
+        if early:
+            _drop(early)
+        raise
     ms["route"] = (perf_counter() - t0) * 1000
     kind, text = route(reply)
+    if kind != "search" and early:
+        _drop(early)
     if kind == "answer":
         return Outcome("answer", text, ms=ms)
     if kind != "search":
@@ -203,12 +247,28 @@ async def answer(
     if not brave_key:
         raise web.SearchError("no Brave Search key (save BRAVE_SEARCH_API_KEY with the Cachivache keys window)")
     t1 = perf_counter()
-    try:
-        async with asyncio.timeout(answer_timeout_s):
-            results = await search(text, brave_key)
-    except TimeoutError:
-        raise web.SearchError("Brave Search did not answer in time") from None
-    ms["search"] = (perf_counter() - t1) * 1000
+    results = None
+    if early:
+        # The early search counts against the same deadline as a normal one.
+        try:
+            async with asyncio.timeout(max(0.0, answer_timeout_s - ms["route"] / 1000)):
+                results = await early
+        except TimeoutError:
+            raise web.SearchError("Brave Search did not answer in time") from None
+        # A failed early search fails the same way with the router's query
+        # (key, quota, network), so its SearchError stands. No results: the
+        # router's query gets one try below.
+        if results:
+            text = request.strip()[:300]  # the query actually searched
+        else:
+            results = None
+    if results is None:
+        try:
+            async with asyncio.timeout(answer_timeout_s):
+                results = await search(text, brave_key)
+        except TimeoutError:
+            raise web.SearchError("Brave Search did not answer in time") from None
+    ms["search"] = (perf_counter() - t1) * 1000  # only the wait after routing
     if not results:
         return Outcome("search", f"No web results for “{text}”.", text, [], ms)
     t2 = perf_counter()

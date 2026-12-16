@@ -403,7 +403,151 @@ def test_a_spoken_aside_never_reaches_the_answer_model_or_brave(monkeypatch, spo
     for call in provider.calls:
         for m in call["messages"]:
             assert "PRIVATE_ASIDE" not in m.content
-    assert queries == ["London weather"]
+    # The question is searched as said while the router decides (#216): still
+    # only the request clause, never the aside.
+    assert queries == ["What is the weather in London?"]
+
+
+@pytest.mark.parametrize(
+    "clause,ok",
+    [
+        ("What's the weather in London?", True),
+        ("who won the last Formula One race?", True),
+        ("¿Qué tiempo hace en Madrid mañana?", True),
+        ("how many centimetres are 12 inches", True),
+        ("Open Firefox", False),
+        ("what's on my screen?", False),
+        ("what is this window", False),
+        ("when is my next meeting?", False),
+        ("how do I change the wallpaper", False),
+        ("¿qué hay en mi pantalla?", False),
+        ("Play some jazz", False),
+        ("The weather is nice.", False),
+    ],
+)
+def test_only_plain_information_questions_are_searched_early(clause, ok):
+    assert answers.info_shaped(clause) is ok
+
+
+def _timed_search(results, delay=0.05, fail=None):
+    calls = []
+
+    async def search(query, key):
+        calls.append(query)
+        await asyncio.sleep(delay)
+        if fail:
+            raise fail
+        return results
+
+    return calls, search
+
+
+def test_a_question_is_searched_while_the_router_decides():
+    calls, search = _timed_search(WEATHER, delay=0.2)
+    router = FakeProvider(script=["SEARCH London weather today\n", "12°C and cloudy.\n"], first_token_s=0.2)
+
+    async def go():
+        t = asyncio.get_running_loop().time()
+        out = await answers.answer(
+            "What's the weather in London?", router, "k", today=TODAY, search=search, speculate=True
+        )
+        return out, asyncio.get_running_loop().time() - t
+
+    out, took = run(go())
+    assert calls == ["What's the weather in London?"]  # one search, the clause as said
+    assert out.kind == "search" and out.text == "12°C and cloudy." and out.query == calls[0]
+    # Route 0.2 s + answer 0.2 s; the 0.2 s search ran under the route (0.6 s in a row).
+    assert took < 0.55
+    assert out.ms["search"] < 100
+
+
+@pytest.mark.parametrize("reply", ["ACT\n", "ANSWER 30.48 cm.\n", "something odd\n"])
+def test_an_early_search_is_dropped_when_the_router_does_not_choose_search(reply):
+    calls, search = _timed_search(WEATHER, delay=0.5)
+
+    async def go():
+        out = await answers.answer(
+            "how many cm is a foot",
+            FakeProvider(script=reply, first_token_s=0.05),
+            "k",
+            today=TODAY,
+            search=search,
+            speculate=True,
+        )
+        pending = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+        await asyncio.sleep(0)
+        return out, pending
+
+    out, pending = run(go())
+    assert calls == ["how many cm is a foot"]
+    assert all(t.cancelled() or t.done() for t in pending)
+    assert (out is None) == (not reply.startswith("ANSWER"))
+
+
+def test_a_router_failure_drops_the_early_search():
+    calls, search = _timed_search(WEATHER, delay=0.5)
+
+    class Broken:
+        async def stream(self, *a, **k):
+            raise RuntimeError("HTTP 500")
+            yield ""
+
+    with pytest.raises(answers.RouteError):
+        run(answers.answer("What's the weather?", Broken(), "k", today=TODAY, search=search, speculate=True))
+
+
+def test_no_early_search_without_speculate_a_key_or_an_information_question():
+    for request, key, speculate in (
+        ("What's the weather?", "k", False),
+        ("What's the weather?", None, True),
+        ("open Firefox", "k", True),
+    ):
+        calls, search = _timed_search(WEATHER)
+        try:
+            run(
+                answers.answer(
+                    request, FakeProvider(script="ACT\n"), key, today=TODAY, search=search, speculate=speculate
+                )
+            )
+        except web.SearchError:
+            pass
+        assert calls == []
+
+
+def test_empty_early_results_retry_once_with_the_router_query_and_errors_stand():
+    calls, search = _timed_search([])
+    router = FakeProvider(script=["SEARCH London weather\n", "Cloudy.\n"])
+    out = run(answers.answer("What's the weather in London?", router, "k", today=TODAY, search=search, speculate=True))
+    assert calls == ["What's the weather in London?", "London weather"] and out.query == "London weather"
+
+    calls, search = _timed_search(WEATHER, fail=web.SearchError("Brave Search: HTTP 429"))
+    with pytest.raises(web.SearchError, match="429"):
+        run(
+            answers.answer(
+                "What's the weather?",
+                FakeProvider(script="SEARCH weather\n"),
+                "k",
+                today=TODAY,
+                search=search,
+                speculate=True,
+            )
+        )
+    assert len(calls) == 1  # no second quota hit for the same failure
+
+    calls, search = _timed_search(WEATHER, delay=1.0)
+    with pytest.raises(web.SearchError, match="in time"):
+        run(
+            answers.answer(
+                "What's the weather?",
+                FakeProvider(script="SEARCH weather\n"),
+                "k",
+                today=TODAY,
+                search=search,
+                speculate=True,
+                answer_timeout_s=0.1,
+            )
+        )
+    assert len(calls) == 1
 
 
 def test_a_spoken_aside_stays_out_of_the_planner_fallback_and_unclear_speech_sends_nothing(monkeypatch):

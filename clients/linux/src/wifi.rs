@@ -485,9 +485,14 @@ fn rejoin(saved: &[Saved], except: Option<&str>, wait_s: &'static str, limit: Du
 
 /// The secret flags read to see whether a profile can be rejoined
 /// unattended (flags only: the secrets themselves are never read).
+/// Every secret-flag property of the Wi-Fi security and 802.1X settings
+/// (NetworkManager 1.8 and later). An nmcli that does not know one of them
+/// fails the read, and a failed read refuses the change.
 const SECRET_FLAGS: &str = "802-11-wireless-security.psk-flags,802-11-wireless-security.wep-key-flags,\
-802-11-wireless-security.leap-password-flags,802-1x.password-flags,802-1x.pin-flags,\
-802-1x.private-key-password-flags,802-1x.phase2-private-key-password-flags";
+802-11-wireless-security.leap-password-flags,802-1x.password-flags,802-1x.password-raw-flags,\
+802-1x.pin-flags,802-1x.ca-cert-password-flags,802-1x.client-cert-password-flags,\
+802-1x.private-key-password-flags,802-1x.phase2-ca-cert-password-flags,\
+802-1x.phase2-client-cert-password-flags,802-1x.phase2-private-key-password-flags";
 
 /// Refuse a change that drops a profile whose secret is not saved
 /// (NetworkManager flag `not-saved`, 2): Stop could only rejoin it by
@@ -988,9 +993,14 @@ adapters=1
 case "$*" in
   *'802-11-wireless.mode'*) [ "$6" = u-phone ] && echo ap || echo infrastructure ;;
   *'-flags'*)
-    # `flags`: the secret flags of the profile named in it, else none.
-    if [ -f "$D/flags" ] && grep -q "^$6 " "$D/flags"; then grep "^$6 " "$D/flags" | cut -d' ' -f2-
-    else printf '0 (none)\n\n\n\n\n\n'; fi ;;
+    # `flags`: lines "<uuid> <property> <value>"; every other asked
+    # property is "0 (none)". `flags_fail`: the read fails (an older
+    # nmcli that does not know a property).
+    [ -f "$D/flags_fail" ] && { echo "Error: invalid field" >&2; exit 2; }
+    for f in $(echo "$2" | tr ',' ' '); do
+      v=$(grep "^$6 $f " "$D/flags" 2>/dev/null | cut -d' ' -f3-)
+      echo "${v:-0 (none)}"
+    done ;;
   *radio) echo "$(cat "$D/hw" 2>/dev/null || echo enabled):@RADIO@" ;;
   *'DEVICE,TYPE device') cat "$D/devices" 2>/dev/null || printf 'enp2s0:ethernet\nwlp1s0:wifi\nlo:loopback\n' ;;
   *'GENERAL.AUTOCONNECT device show'*) cat "$D/autoconnect" 2>/dev/null || echo yes ;;
@@ -1703,7 +1713,11 @@ echo "$@" >> "$D/ends"
         // Home asks for its password each time (psk-flags 2): Stop could
         // not rejoin it unattended, so nothing that drops it runs.
         let (prog, log) = fake("notsaved", "enabled", "0", 0);
-        std::fs::write(prog.parent().unwrap().join("flags"), "u-home 2 (not saved)\n").unwrap();
+        std::fs::write(
+            prog.parent().unwrap().join("flags"),
+            "u-home 802-11-wireless-security.psk-flags 2 (not saved)\n",
+        )
+        .unwrap();
         for op in [Wifi::Radio(false), Wifi::Connect("Office".into()), Wifi::Disconnect] {
             let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), op));
             assert!(r.unwrap_err().contains("asks for its password each time"));
@@ -1716,7 +1730,11 @@ echo "$@" >> "$D/ends"
     #[test]
     fn a_join_that_would_ask_for_a_password_is_refused() {
         let (prog, log) = fake("targetnotsaved", "enabled", "0", 0);
-        std::fs::write(prog.parent().unwrap().join("flags"), "u-office 2 (not saved)\n").unwrap();
+        std::fs::write(
+            prog.parent().unwrap().join("flags"),
+            "u-office 802-11-wireless-security.psk-flags 2 (not saved)\n",
+        )
+        .unwrap();
         let r = wait_done(WifiSwitch::start(
             Nmcli::with_program(&prog),
             Wifi::Connect("Office".into()),
@@ -1727,6 +1745,57 @@ echo "$@" >> "$D/ends"
         );
         assert_eq!(changes(&log), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_unsaved_secret_flag_refuses_both_join_and_drop() {
+        // Each secret-flag property alone, set on the active network (Stop
+        // could not rejoin it) and on the target (joining would ask).
+        for f in [
+            "password-raw",
+            "ca-cert-password",
+            "client-cert-password",
+            "phase2-ca-cert-password",
+            "phase2-client-cert-password",
+            "phase2-private-key-password",
+        ] {
+            assert!(SECRET_FLAGS.split(',').any(|s| s == format!("802-1x.{f}-flags")), "{f}");
+        }
+        for (i, field) in SECRET_FLAGS.split(',').enumerate() {
+            for (uuid, op) in [
+                ("u-home", Wifi::Disconnect),
+                ("u-home", Wifi::Radio(false)),
+                ("u-office", Wifi::Connect("Office".into())),
+            ] {
+                let (prog, log) = fake(&format!("flag{i}{uuid}"), "enabled", "0", 0);
+                std::fs::write(
+                    prog.parent().unwrap().join("flags"),
+                    format!("{uuid} {field} 6 (not saved, not required)\n"),
+                )
+                .unwrap();
+                let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), op));
+                assert!(
+                    r.unwrap_err().contains("asks for its password each time"),
+                    "{field} on {uuid}"
+                );
+                assert_eq!(changes(&log), Vec::<String>::new(), "{field} on {uuid}");
+                let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_flags_read_that_fails_changes_nothing() {
+        // An nmcli too old to know one of the properties fails the read.
+        for op in [Wifi::Disconnect, Wifi::Connect("Office".into())] {
+            let (prog, log) = fake("flagsfail", "enabled", "0", 0);
+            std::fs::write(prog.parent().unwrap().join("flags_fail"), "").unwrap();
+            assert!(wait_done(WifiSwitch::start(Nmcli::with_program(&prog), op)).is_err());
+            assert_eq!(changes(&log), Vec::<String>::new());
+            let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+        }
     }
 
     #[cfg(unix)]

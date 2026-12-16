@@ -107,7 +107,7 @@ impl Nmcli {
         if self.snapshot_from_program {
             let out = self.run(&["__snapshot"], QUICK)?;
             let (radio, listing) = out.split_once('\n').unwrap_or((out.as_str(), ""));
-            let mut up: Vec<String> = saved_wifi(listing)?
+            let mut up: Vec<String> = saved_for_change(listing)?
                 .into_iter()
                 .filter(Saved::is_up)
                 .map(|s| s.uuid)
@@ -238,6 +238,21 @@ impl Nmcli {
         let text = match std::fs::read_to_string(&self.state_file) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+            // Standard installs keep NetworkManager's state directory
+            // root-only: then its own view (`nmcli radio`) stands in.
+            // That view cannot tell airplane mode from "off", so "wifi
+            // on" then lifts airplane mode for Wi-Fi, as the Settings
+            // switch does, and Stop puts the block back.
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                let radio = self.run(&["-t", "-f", "WIFI-HW,WIFI", "radio"], QUICK)?;
+                return match terse_fields(radio.trim()).get(1).map(String::as_str) {
+                    Some("enabled") => Ok(true),
+                    Some("disabled") => Ok(false),
+                    other => Err(format!(
+                        "wifi_failed: unexpected radio state {other:?}; nothing was changed"
+                    )),
+                };
+            }
             Err(e) => {
                 return Err(format!(
                     "wifi_failed: could not read NetworkManager's saved Wi-Fi setting ({e}); turn Wi-Fi on in Settings. Nothing was changed"
@@ -868,6 +883,14 @@ fn snapshot_dbus() -> Result<(Vec<String>, Vec<String>), String> {
                 .map_err(e)
         };
         let kind = String::try_from(get("Type")?).map_err(|err| e(err.into()))?;
+        // Same refusals as the listing: a VPN or Wi-Fi Direct link that
+        // came up since would drop and not come back.
+        if kind == "vpn" || kind == "wifi-p2p" {
+            return Err(format!(
+                "wifi_failed: a {} link came up while checking and would drop; nothing was changed",
+                if kind == "vpn" { "VPN" } else { "Wi-Fi Direct" }
+            ));
+        }
         if kind != "802-11-wireless" {
             continue;
         }
@@ -1588,6 +1611,8 @@ case "$*" in
   __snapshot)
     # `up_on_snapshot`: this profile came up just before the snapshot.
     if [ -f "$D/up_on_snapshot" ]; then up "$(cat "$D/up_on_snapshot")" activated; rm "$D/up_on_snapshot"; fi
+    # `line_on_snapshot`: this listing line is added just before the snapshot.
+    if [ -f "$D/line_on_snapshot" ]; then cat "$D/line_on_snapshot" >> "$L"; rm "$D/line_on_snapshot"; fi
     echo "$(cat "$D/hw" 2>/dev/null || echo enabled):$(cat "$D/radio" 2>/dev/null || echo @RADIO@)"
     cat "$L" ;;
   networking) cat "$D/networking" 2>/dev/null || echo enabled ;;
@@ -2758,6 +2783,44 @@ echo "$@" >> "$D/ends"
         let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
         assert!(r.unwrap_err().contains("changed while checking"));
         assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_vpn_that_comes_up_after_the_last_listing_stops_wifi_off() {
+        let (prog, log) = fake("vpnsnapshot", "enabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        std::fs::write(dir.join("line_on_snapshot"), "Work VPN:u-vpn:vpn:yes:activated:\n").unwrap();
+        let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
+        assert!(r.unwrap_err().contains("VPN"));
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_state_file_falls_back_to_networkmanagers_view() {
+        use std::os::unix::fs::PermissionsExt;
+        let (prog, log) = fake("statelocked", "disabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        let locked = dir.join("locked");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::write(locked.join("NetworkManager.state"), "[main]\nWirelessEnabled=false\n").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let mut nm = Nmcli::with_program(&prog);
+        nm.state_file = locked.join("NetworkManager.state");
+        if std::fs::read_to_string(&nm.state_file).is_ok() {
+            // Running as root: permissions do not apply.
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let _ = std::fs::remove_dir_all(dir);
+            return;
+        }
+        assert_eq!(nm.saved_wifi_setting(), Ok(false));
+        let r = wait_done(WifiSwitch::start(nm, Wifi::Radio(true)));
+        assert_eq!(r, Ok("nmcli"));
+        assert_eq!(changes(&log), ["radio wifi on"]);
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }
 

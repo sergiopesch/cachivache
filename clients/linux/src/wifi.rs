@@ -26,6 +26,7 @@ use freefall_client_core::lines::Wifi;
 const WIFI_TYPE: &str = "802-11-wireless";
 /// Listing and the radio answer at once.
 const QUICK: Duration = Duration::from_secs(3);
+const UNCONFIRMED: &str = "wifi: Stop could not confirm that the Wi-Fi join was cancelled: NetworkManager never acknowledged it before the time ran out, and may still join that network; check Wi-Fi in Settings";
 const STOPPED_EARLY: &str = "wifi_failed: stopped before the change was sent; nothing was changed";
 const TOO_SLOW: &str = "wifi_failed: NetworkManager is too slow to answer; nothing was changed";
 /// `nmcli --wait` for activation, and our own hard limit a little past it.
@@ -791,23 +792,23 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
     }
 }
 
-/// After Stop during a join: wait (at most QUICK) until NetworkManager
-/// shows the joined profile as active, or nmcli has ended (`ended`), so the
-/// undo acts on a join NetworkManager has taken on, not one still on its
-/// way.
-fn await_shown(nm: &Nmcli, uuid: &str, ended: &AtomicBool) {
-    let end = Instant::now() + QUICK;
-    while Instant::now() < end && !ended.load(Ordering::SeqCst) {
-        let left = end.saturating_duration_since(Instant::now());
+/// After Stop during a join: wait until NetworkManager shows the joined
+/// profile as active (true), or nmcli has ended (`ended`: it finished, or
+/// the line's apply time ran out and it was killed). No fixed cap: a join
+/// NetworkManager has not acknowledged cannot be cancelled by any request,
+/// so the only safe moment to undo it is once it shows.
+fn await_shown(nm: &Nmcli, uuid: &str, ended: &AtomicBool) -> bool {
+    while !ended.load(Ordering::SeqCst) {
         // Cut short as soon as nmcli ends: the undo must not wait on it.
-        let read = nm.run_until(&LISTING_ARGS, left, Some(ended)).map_err(String::from);
+        let read = nm.run_until(&LISTING_ARGS, QUICK, Some(ended)).map_err(String::from);
         if let Ok(saved) = read.and_then(|l| saved_wifi(&l)) {
             if saved.iter().any(|s| s.uuid == uuid && s.is_up()) {
-                return;
+                return true;
             }
         }
-        std::thread::sleep(SETTLE_POLL.min(end.saturating_duration_since(Instant::now())));
+        std::thread::sleep(SETTLE_POLL);
     }
+    false
 }
 
 /// Bring back profiles that were in use, each on its own adapter.
@@ -1494,12 +1495,13 @@ impl WifiSwitch {
                 std::thread::spawn(move || {
                     while !stopping.load(Ordering::SeqCst) {
                         if ended.load(Ordering::SeqCst) {
-                            return;
+                            return None;
                         }
                         std::thread::sleep(Duration::from_millis(5));
                     }
-                    await_shown(&nm, &uuid, &ended);
+                    let shown = await_shown(&nm, &uuid, &ended);
                     kill.store(true, Ordering::SeqCst);
+                    Some(shown)
                 })
             });
             let stop_apply: &AtomicBool = if watcher.is_some() { &kill } else { &stopping };
@@ -1516,9 +1518,11 @@ impl WifiSwitch {
                 nm.run_until(&refs(&apply), apply_wait, Some(stop_apply))
             };
             ended.store(true, Ordering::SeqCst);
-            if let Some(w) = watcher {
-                let _ = w.join();
-            }
+            // Stopped, and nmcli was killed at the end of the apply time
+            // before NetworkManager ever showed the join: it may still act
+            // on it after the undo below. Said, never claimed restored.
+            let unconfirmed = watcher.and_then(|w| w.join().ok().flatten()) == Some(false)
+                && matches!(&result, Err(f) if f.timed_out);
             // nmcli exits 0 even when NetworkManager could not lift the
             // kernel block (it only logs that): "on" counts once the radio
             // reads enabled, within the same apply time.
@@ -1585,6 +1589,10 @@ impl WifiSwitch {
                 drop(st);
                 if sent && !undone {
                     undo_all();
+                }
+                if unconfirmed {
+                    // Stop has no result to carry this (#80): the client log.
+                    eprintln!("{UNCONFIRMED}");
                 }
                 return;
             }
@@ -2790,8 +2798,8 @@ echo "$@" >> "$D/ends"
         // Idle adapter (autoconnect on). NetworkManager accepted the join
         // but shows it only later, after Stop's first look (1.4 s: after
         // the old one-second watch).
-        for delay in ["0.5", "1.4", "2.4"] {
-            let (prog, _log) = fake(&format!("latejoin{delay}"), "enabled", "5", 0);
+        for (delay, up_s) in [("0.5", "5"), ("1.4", "5"), ("2.4", "5"), ("5.6", "9")] {
+            let (prog, _log) = fake(&format!("latejoin{delay}"), "enabled", up_s, 0);
             let dir = prog.parent().unwrap();
             let idle = LISTING.replace(
                 "Home\\:5G:u-home:802-11-wireless:yes:activated:wlp1s0",
@@ -2807,7 +2815,7 @@ echo "$@" >> "$D/ends"
                 std::thread::sleep(Duration::from_millis(5));
             }
             sw.cancel();
-            std::thread::sleep(Duration::from_millis(800));
+            std::thread::sleep(Duration::from_millis(1150));
             let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
             assert!(
                 listing.contains("Office:u-office:802-11-wireless:no::"),
@@ -3378,8 +3386,9 @@ echo "$@" >> "$D/ends"
         use freefall_client_core::backend::Pending;
         // NetworkManager switches only this long after the join was sent,
         // after Stop: nmcli is killed only once it shows the join.
-        for delay in ["1.2", "2.4"] {
-            let (prog, log) = fake(&format!("laterjoin{delay}"), "enabled", "5", 0);
+        // 5.6 s: past any fixed wait, still inside nmcli's own 14 s.
+        for (delay, up_s) in [("1.2", "5"), ("2.4", "5"), ("5.6", "9")] {
+            let (prog, log) = fake(&format!("laterjoin{delay}"), "enabled", up_s, 0);
             let dir = prog.parent().unwrap().to_path_buf();
             std::fs::write(dir.join("drop_s"), delay).unwrap();
             let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
@@ -3389,7 +3398,7 @@ echo "$@" >> "$D/ends"
                 std::thread::sleep(Duration::from_millis(5));
             }
             sw.cancel();
-            std::thread::sleep(Duration::from_millis(600));
+            std::thread::sleep(Duration::from_millis(1150));
             let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
             assert!(
                 listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),

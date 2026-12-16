@@ -92,9 +92,12 @@ Live backend still need separate measurements.
       3.90 ms (from 2.20 and 5.94 ms). Guide still uses the planner.
       Codex (`agent/codex/speed-spanish-open`, #24) added “abre” with Spotify,
       Firefox, Google Chrome, Chromium, Thunderbird or VLC. The first three skipped
-      the planner in 300 Linux dry runs. “Abre Spotify” took 1.18 ms median and
-      2.41 ms p95 to reach the client, down from 2.00 and 4.03 ms with a fake
+      the planner in 300 Linux dry runs. “Abre Spotify” took 1.11 ms median and
+      2.43 ms p95 to reach the client, down from 1.70 and 3.98 ms with a fake
       planner (100 runs each). Guide, questions and extra steps use the planner.
+      On matching brain and Linux client versions, full-screen Spanish launches
+      use `.desktop` to exclude same-named XDG folders. Private sessions already
+      exclude folders and use the exact target name (#85).
       Volume done: "set volume to 30", "louder", "mute" go from text to a checked line in
       7.7 us median, 10 us p95 (6,000 runs, cloud container). Open, Bluetooth (#51, #61)
       and output selection (#60) are instant too. Wi-Fi waits for a command interface (#47).

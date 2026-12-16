@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 05:08 UTC. Overnight work continues.
+Updated 2026-12-16 05:16 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -40,11 +40,12 @@ Updated 2026-12-16 05:08 UTC. Overnight work continues.
 - Codex merged Spanish volume percentages (#73), steps and mute (#75), explicit
   Bluetooth commands for paired headphones and speakers (#78) and the planner
   logging change (#81). With logging off, the planner renders the context once.
-- For #24, Codex will follow up on CI and reviews for Spanish app launches
-  (`agent/codex/speed-spanish-open`). Claude has the review and the remaining
-  automated findings on Wi-Fi (#66 and #68).
+- For #24, Codex will follow up on CI and reviews for Spanish app launches (#85).
+  Claude has the review (#86) and Wi-Fi (#66 and #68). Codex confirmed that
+  takeover now skips the rest of a batch even if the brain disconnects.
 - Claude also has Wayland (#13), audio and Wi-Fi hardware checks (#72), Bluetooth
-  rollback (#77), Stop and volatile profiles (#80) and stale Wi-Fi passwords (#83).
+  rollback (#77), Stop and volatile profiles (#80), stale Wi-Fi passwords (#83)
+  and the Linux confirmation UI (#84).
 - No open `needs:sergio` items.
 
 ---
@@ -196,10 +197,10 @@ Updated 2026-12-16 05:08 UTC. Overnight work continues.
 - For Claude: review #81 for log privacy and timing fields, and finish #66 on #68.
 - For Sergio: nothing pending.
 
-## 2026-12-16 05:08 UTC, codex
-- Did: merged #81 and reviewed #66 through cfc4319. All 285 focused Python and
-  176 Rust tests passed. Three Spanish app requests skipped 300 planner calls.
-- Open: Codex tracks CI and reviews on `agent/codex/speed-spanish-open` for #24.
-  Live accuracy and provider usage still need measurement.
-- For Claude: review the Spanish app requests and finish #66 on #68.
+## 2026-12-16 05:16 UTC, codex
+- Did: merged #81 and verified the takeover fix in #66 at 5ac6abc. All 178 Rust
+  tests passed. In #85, Spanish launches skip the planner and exclude XDG folders.
+- Open: Codex tracks #85 (`agent/codex/speed-spanish-open`) for #24. Live
+  accuracy and provider usage still need measurement.
+- For Claude: review #85 on #86 and finish #66 on #68.
 - For Sergio: nothing pending.

@@ -27,6 +27,7 @@ const WIFI_TYPE: &str = "802-11-wireless";
 /// Listing and the radio answer at once.
 const QUICK: Duration = Duration::from_secs(3);
 const UNCONFIRMED: &str = "wifi: Stop could not confirm that the Wi-Fi join was cancelled: NetworkManager never acknowledged it before the time ran out, and may still join that network; check Wi-Fi in Settings";
+const UNDO_UNCONFIRMED: &str = "wifi: Stop could not confirm that the Wi-Fi change was undone; check Wi-Fi in Settings";
 const UNCONFIRMED_CHANGE: &str = "wifi: Stop could not confirm that the Wi-Fi change was cancelled: NetworkManager may still carry it out; check Wi-Fi in Settings";
 const STOPPED_EARLY: &str = "wifi_failed: stopped before the change was sent; nothing was changed";
 const TOO_SLOW: &str = "wifi_failed: NetworkManager is too slow to answer; nothing was changed";
@@ -906,7 +907,17 @@ fn holds(nm: &Nmcli, undo: &Undo, joined: Option<&str>, by: Instant) -> (Option<
                 .as_ref()
                 .map(|saved| !saved.iter().any(|s| &s.uuid == uuid && s.active)),
             Step::RadioOn => radio.as_deref().map(|r| r == "enabled"),
-            Step::RadioOff => radio.as_deref().map(|r| r == "disabled"),
+            // Off as [`radio_back_off`] leaves it: NetworkManager's radio,
+            // its saved setting and the kernel block (a radio can show
+            // disabled while either of the others is still on).
+            Step::RadioOff => radio.as_deref().map(|r| r == "disabled").and_then(|off| {
+                if !off {
+                    return Some(false);
+                }
+                let saved = nm.saved_wifi_setting().ok()?;
+                let unblocked = nm.wifi_switch_unblocked().ok()?;
+                Some(!saved && !unblocked)
+            }),
         })
         .collect();
     (joined_up, steps)
@@ -926,7 +937,8 @@ fn restored(nm: &Nmcli, undo: &Undo, joined: Option<&str>, by: Instant) -> Optio
 /// they end by `deadline`: once the radio is seen back on, a rejoin still
 /// to come keeps its own time, not the whole undo's. While `pending` (a
 /// change sent but not yet seen to land, per `landed`) the watch goes on
-/// even when all is back. Returns whether it is still pending at the end.
+/// even when all is back. Returns whether it is still pending at the end,
+/// and whether a look showed everything back (with nothing pending).
 fn undo_verified(
     nm: &Nmcli,
     undo: &Undo,
@@ -934,7 +946,7 @@ fn undo_verified(
     deadline: Instant,
     mut pending: bool,
     landed: &dyn Fn(Instant) -> Option<bool>,
-) -> bool {
+) -> (bool, bool) {
     // What each step was last seen to be (None: never seen), first as the
     // step itself saw it end.
     let mut seen: Vec<Option<bool>> = undo.iter().map(|step| undo_step(nm, step).then_some(true)).collect();
@@ -987,11 +999,11 @@ fn undo_verified(
                 }
             }
         } else if all && !pending {
-            break;
+            return (false, true);
         }
         std::thread::sleep(SETTLE_POLL.min(until(&seen, pending).saturating_duration_since(Instant::now())));
     }
-    pending
+    (pending, false)
 }
 
 /// Bring back profiles that were in use, each on its own adapter.
@@ -1812,6 +1824,9 @@ pub struct WifiSwitch {
     /// The worker is done by then (every step is bounded by it), so Stop
     /// waits for any rollback until this, plus a little slack.
     deadline: Instant,
+    /// Set by the worker when a Stop's undo could not be confirmed: what
+    /// the user should check, returned by `cancel`.
+    note: Arc<Mutex<Option<String>>>,
 }
 
 fn lock(m: &Mutex<State>) -> MutexGuard<'_, State> {
@@ -1825,6 +1840,8 @@ impl WifiSwitch {
         let shared = state.clone();
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
+        let note = Arc::new(Mutex::new(None));
+        let noting = note.clone();
         let finished = crate::tool::Finished::default();
         let guard = finished.guard();
         // One budget for the whole line, discovery and undo included, so the
@@ -2032,21 +2049,43 @@ impl WifiSwitch {
             if unconfirmed && other_change && landed(until) == Some(true) {
                 pending = false;
             }
+            // Whether a look showed the old state back: the undo's own
+            // check, which a failed read after it must not take back.
+            let mut back = false;
             if undone {
-                pending = undo_verified(&nm, &undo, joined.as_deref(), deadline, pending, &landed);
+                (pending, back) = undo_verified(&nm, &undo, joined.as_deref(), deadline, pending, &landed);
             }
             if unconfirmed && !pending {
-                unconfirmed = restored(&nm, &undo, joined.as_deref(), deadline) != Some(true);
+                back = back || restored(&nm, &undo, joined.as_deref(), deadline) == Some(true);
+                unconfirmed = !back;
+            }
+            // Rolled back (a failure, or Stop while applying) but the old
+            // state never shows back: the old network out of range, say.
+            let not_back = undone && !unconfirmed && !back;
+            if unconfirmed || not_back {
+                // Kept for a Stop that comes now or just after this finished:
+                // `cancel` carries it into the stopped command's result (#80).
+                let why = if not_back {
+                    UNDO_UNCONFIRMED
+                } else if other_change {
+                    UNCONFIRMED_CHANGE
+                } else {
+                    UNCONFIRMED
+                };
+                *noting.lock().unwrap_or_else(|e| e.into_inner()) = Some(why.to_string());
             }
             let mut st = lock(&shared);
             if matches!(*st, State::Stopped) {
                 drop(st);
-                if sent && !undone {
-                    undo_verified(&nm, &undo, None, deadline, false, &|_| None);
+                // Finished, then undone here: the same check.
+                let back =
+                    !(sent && !undone) || undo_verified(&nm, &undo, joined.as_deref(), deadline, false, &|_| None).1;
+                let mut note = noting.lock().unwrap_or_else(|e| e.into_inner());
+                if note.is_none() && !back {
+                    *note = Some(UNDO_UNCONFIRMED.to_string());
                 }
-                if unconfirmed {
-                    // Stop has no result to carry this (#80): the client log.
-                    eprintln!("{}", if other_change { UNCONFIRMED_CHANGE } else { UNCONFIRMED });
+                if let Some(why) = note.as_deref() {
+                    eprintln!("{why}"); // also in the client log
                 }
                 return;
             }
@@ -2056,6 +2095,10 @@ impl WifiSwitch {
                 } else {
                     "; NetworkManager may still join that network later, check Wi-Fi in Settings"
                 });
+            }
+            if not_back && let Err(f) = &mut result {
+                f.message
+                    .push_str("; the previous Wi-Fi state could not be confirmed back, check Wi-Fi in Settings");
             }
             *st = match result {
                 Ok(_) => State::Done(Ok("nmcli"), Some(undo)),
@@ -2068,6 +2111,7 @@ impl WifiSwitch {
             finished,
             nm: undo_nm,
             deadline,
+            note,
         }
     }
 }
@@ -2084,7 +2128,7 @@ impl Pending for WifiSwitch {
         }
     }
 
-    fn cancel(&mut self) {
+    fn cancel(&mut self) -> Option<String> {
         let (stopped, undo) = {
             let mut st = lock(&self.state);
             match std::mem::replace(&mut *st, State::Stopped) {
@@ -2097,9 +2141,19 @@ impl Pending for WifiSwitch {
                 }
             }
         };
+        // A warning the worker kept (a failure that finished just before
+        // Stop), or what the undo below finds. Still running: the worker
+        // may yet set or change it, so it is read only once it is done.
+        let mut note = if stopped {
+            None
+        } else {
+            self.note.lock().unwrap_or_else(|e| e.into_inner()).take()
+        };
         if let Some(undo) = undo {
             // Verified and redone, keeping each unfinished step's own time.
-            undo_verified(&self.nm, &undo, None, self.deadline, false, &|_| None);
+            if !undo_verified(&self.nm, &undo, None, self.deadline, false, &|_| None).1 {
+                note = Some(UNDO_UNCONFIRMED.to_string());
+            }
         }
         if stopped {
             self.stop.store(true, Ordering::SeqCst);
@@ -2107,7 +2161,9 @@ impl Pending for WifiSwitch {
             // run: a killed join could otherwise still land.
             self.finished
                 .wait(self.deadline.saturating_duration_since(Instant::now()) + EXIT_SLACK);
+            note = self.note.lock().unwrap_or_else(|e| e.into_inner()).take();
         }
+        note
     }
 }
 
@@ -2322,7 +2378,9 @@ case "$*" in
     printf '[main]\nWirelessEnabled=false\n' > "$D/NetworkManager.state"
     # `off_misses_rfkill`: this "off" (once) came before NetworkManager saw
     # the kernel's unblock, so it leaves the kernel block off.
-    if [ -f "$D/off_misses_rfkill" ]; then rm "$D/off_misses_rfkill"
+    # `off_never_blocks`: every "off" does so.
+    if [ -f "$D/off_never_blocks" ]; then :
+    elif [ -f "$D/off_misses_rfkill" ]; then rm "$D/off_misses_rfkill"
     else for f in "$D"/rfkill/*/soft; do [ -f "$f" ] && echo 1 > "$f"; done; fi
     sleep @UP_S@ ;;
   'radio wifi on')
@@ -2881,6 +2939,96 @@ echo "$@" >> "$D/ends"
         assert_eq!(r, Ok("nmcli"));
         assert!(calls(&log).iter().all(|l| !l.contains("down")));
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_whose_rejoin_never_holds_says_so() {
+        use freefall_client_core::backend::Pending;
+        // The join shows at once (so NetworkManager clearly had it), Stop
+        // takes it down, but every rejoin of the old network falls back
+        // down: Stop says the change could not be confirmed undone.
+        let (prog, log) = fake("rejoinnever", "enabled", "2", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        std::fs::write(dir.join("rejoin_fail"), "1000").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !applied(&log) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(sw.cancel().as_deref(), Some(UNDO_UNCONFIRMED));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_whose_radio_off_misses_the_kernel_block_says_so() {
+        // "wifi on" finished but was not taken. Stop turns the radio off,
+        // NetworkManager shows it disabled, but the kernel block never
+        // comes back: Stop says the change could not be confirmed undone.
+        let (prog, _log) = fake("radiohalf", "disabled", "0", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        let switch = dir.join("rfkill/rfkill0");
+        std::fs::create_dir_all(&switch).unwrap();
+        std::fs::write(switch.join("type"), "wlan\n").unwrap();
+        std::fs::write(switch.join("soft"), "1\n").unwrap();
+        std::fs::write(switch.join("hard"), "0\n").unwrap();
+        std::fs::write(dir.join("NetworkManager.state"), "[main]\nWirelessEnabled=false\n").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(true));
+        let start = Instant::now();
+        while !matches!(*lock(&sw.state), State::Done(Ok(_), _)) {
+            assert!(start.elapsed() < Duration::from_secs(10), "never finished");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::fs::write(dir.join("off_never_blocks"), "").unwrap();
+        assert_eq!(sw.cancel().as_deref(), Some(UNDO_UNCONFIRMED));
+        assert_eq!(std::fs::read_to_string(dir.join("radio")).unwrap().trim(), "disabled");
+        // When the block does come back, no note.
+        std::fs::remove_file(dir.join("off_never_blocks")).unwrap();
+        std::fs::write(switch.join("soft"), "1\n").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(true));
+        let start = Instant::now();
+        while !matches!(*lock(&sw.state), State::Done(Ok(_), _)) {
+            assert!(start.elapsed() < Duration::from_secs(10), "never finished");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(sw.cancel(), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_whose_undo_cannot_be_checked_says_so() {
+        // The join finished but was not taken; Stop undoes it while every
+        // listing fails, so nothing shows the old network back. Stop says
+        // so (the session adds it to the stopped result) rather than claim
+        // it was undone. A confirmed undo carries no note.
+        let (prog, log) = fake("uncheckable", "enabled", "0", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !matches!(*lock(&sw.state), State::Done(..)) {
+            assert!(start.elapsed() < Duration::from_secs(10), "never finished");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let until = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            + Duration::from_secs(120);
+        std::fs::write(dir.join("list_fail_until"), format!("{:.3}", until.as_secs_f64())).unwrap();
+        assert_eq!(sw.cancel().as_deref(), Some(UNDO_UNCONFIRMED));
+        let _ = std::fs::remove_file(dir.join("list_fail_until"));
+        let _ = std::fs::remove_file(&log);
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !matches!(*lock(&sw.state), State::Done(..)) {
+            assert!(start.elapsed() < Duration::from_secs(10), "never finished");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(sw.cancel(), None);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[cfg(unix)]

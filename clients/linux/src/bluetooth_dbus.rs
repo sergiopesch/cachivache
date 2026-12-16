@@ -689,10 +689,8 @@ impl Pending for Running {
         r
     }
 
-    fn cancel(&mut self) {
-        let Some(call) = self.call.take() else {
-            return;
-        };
+    fn cancel(&mut self) -> Option<String> {
+        let call = self.call.take()?;
         let was = std::mem::replace(
             &mut *self.stage.lock().unwrap_or_else(|p| p.into_inner()),
             Stage::Stopped,
@@ -727,6 +725,7 @@ impl Pending for Running {
             }
             Stage::Waiting | Stage::Stopped => {}
         }
+        None
     }
 }
 

@@ -459,6 +459,9 @@ enum Step {
     /// accepted but not yet shown may only appear after the first
     /// `connection down` (which then says "not an active connection").
     Leave { uuid: String },
+    /// Turn the radio back off after an "on", and make sure the kernel
+    /// block came back with it (see [`radio_back_off`]).
+    RadioOff,
 }
 
 type Undo = Vec<(Step, Duration)>;
@@ -472,6 +475,7 @@ fn step_cost((step, limit): &(Step, Duration)) -> Duration {
     match step {
         Step::Run(_) => *limit,
         Step::Rejoin { .. } | Step::Leave { .. } => *limit + QUICK + SETTLE,
+        Step::RadioOff => 3 * *limit + SETTLE,
     }
 }
 
@@ -503,12 +507,62 @@ fn keep_down(nm: &Nmcli, limit: Duration, up: impl Fn(&[Saved]) -> bool, take_do
     }
 }
 
+/// Wait (until `end`) for NetworkManager to report the Wi-Fi radio `want`.
+fn await_radio(nm: &Nmcli, want: &str, end: Instant) -> bool {
+    loop {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        if let Ok(out) = nm.run(&["-t", "-f", "WIFI-HW,WIFI", "radio"], left.min(QUICK))
+            && terse_fields(out.trim()).get(1).map(String::as_str) == Some(want)
+        {
+            return true;
+        }
+        std::thread::sleep(SETTLE_POLL.min(end.saturating_duration_since(Instant::now())));
+    }
+}
+
+/// Undo a "radio wifi on". NetworkManager writes the kernel rfkill block
+/// only when its own view of the radio changes, and that view follows the
+/// kernel's event a moment after "on". An "off" sent before then saves the
+/// setting but leaves the kernel unblocked. So: wait until NetworkManager
+/// shows the radio on, turn it off, and if the kernel block still did not
+/// come back, go on and off once more (NetworkManager now sees each change).
+fn radio_back_off(nm: &Nmcli, limit: Duration) {
+    let end = Instant::now() + 3 * limit + SETTLE;
+    let off = ["radio", "wifi", "off"];
+    await_radio(nm, "enabled", (Instant::now() + limit).min(end));
+    let left = end.saturating_duration_since(Instant::now());
+    let _ = nm.run(&off, left.min(limit));
+    let blocked = |by: Instant| loop {
+        if matches!(nm.wifi_switch_unblocked(), Ok(false)) {
+            return true;
+        }
+        if Instant::now() >= by {
+            return false;
+        }
+        std::thread::sleep(SETTLE_POLL);
+    };
+    if blocked((Instant::now() + SETTLE).min(end)) {
+        return;
+    }
+    let left = end.saturating_duration_since(Instant::now());
+    if left.is_zero() || nm.run(&["radio", "wifi", "on"], left.min(limit)).is_err() {
+        return;
+    }
+    await_radio(nm, "enabled", end);
+    let left = end.saturating_duration_since(Instant::now());
+    let _ = nm.run(&off, left.max(Duration::from_millis(500)).min(limit));
+}
+
 /// Run one rollback step (errors are ignored: the rest still runs).
 fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
     match step {
         Step::Run(a) => {
             let _ = nm.run(&refs(a), *limit);
         }
+        Step::RadioOff => radio_back_off(nm, *limit),
         Step::Leave { uuid } => keep_down(
             nm,
             *limit,
@@ -809,7 +863,11 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                 return Ok(Plan::Nothing);
             }
             let word = |on: bool| if on { "on" } else { "off" };
-            let mut undo = vec![run_step(&["radio", "wifi", word(was_on)], QUICK)];
+            let mut undo = vec![if was_on {
+                run_step(&["radio", "wifi", "on"], QUICK)
+            } else {
+                (Step::RadioOff, QUICK)
+            }];
             if !*on {
                 // Turning the radio off drops the network in use, which may
                 // not autoconnect: Stop turns the radio on and rejoins it
@@ -1256,7 +1314,11 @@ case "$*" in
     cat "$L" ;;
   'radio wifi off') all_down; echo disabled > "$D/radio"
     printf '[main]\nWirelessEnabled=false\n' > "$D/NetworkManager.state"
-    for f in "$D"/rfkill/*/soft; do [ -f "$f" ] && echo 1 > "$f"; done; sleep @UP_S@ ;;
+    # `off_misses_rfkill`: this "off" (once) came before NetworkManager saw
+    # the kernel's unblock, so it leaves the kernel block off.
+    if [ -f "$D/off_misses_rfkill" ]; then rm "$D/off_misses_rfkill"
+    else for f in "$D"/rfkill/*/soft; do [ -f "$f" ] && echo 1 > "$f"; done; fi
+    sleep @UP_S@ ;;
   'radio wifi on') echo enabled > "$D/radio"
     printf '[main]\nWirelessEnabled=true\n' > "$D/NetworkManager.state"
     for f in "$D"/rfkill/*/soft; do [ -f "$f" ] && echo 0 > "$f"; done ;;
@@ -2223,6 +2285,36 @@ echo "$@" >> "$D/ends"
         let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
         assert!(listing.contains("Office:u-office:802-11-wireless:no::"), "{listing}");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn undoing_radio_on_brings_the_kernel_block_back() {
+        for missed in [false, true] {
+            let (prog, log) = fake(&format!("backoff{missed}"), "enabled", "0", 0);
+            let dir = prog.parent().unwrap();
+            let switch = dir.join("rfkill/rfkill0");
+            std::fs::create_dir_all(&switch).unwrap();
+            std::fs::write(switch.join("type"), "wlan\n").unwrap();
+            std::fs::write(switch.join("soft"), "0\n").unwrap();
+            std::fs::write(switch.join("hard"), "0\n").unwrap();
+            if missed {
+                std::fs::write(dir.join("off_misses_rfkill"), "").unwrap();
+            }
+            undo_step(&Nmcli::with_program(&prog), &(Step::RadioOff, QUICK));
+            assert_eq!(
+                std::fs::read_to_string(switch.join("soft")).unwrap().trim(),
+                "1",
+                "{missed}"
+            );
+            let want: &[&str] = if missed {
+                &["radio wifi off", "radio wifi on", "radio wifi off"]
+            } else {
+                &["radio wifi off"]
+            };
+            assert_eq!(changes(&log), want, "{missed}");
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     #[cfg(unix)]

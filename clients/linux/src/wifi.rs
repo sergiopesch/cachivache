@@ -1755,8 +1755,13 @@ impl WifiSwitch {
             // no longer pending: the undo below reverses it like any other.
             // Only in time left over before the undo's own reserve.
             let until = deadline.checked_sub(reserve).unwrap_or_else(Instant::now);
+            // Landed is not the same as put back: the watch below still
+            // runs until a read shows everything back, and redoes the undo
+            // if it is not.
+            let watch = unconfirmed;
+            let mut pending = unconfirmed;
             if unconfirmed && other_change && landed(until) == Some(true) {
-                unconfirmed = false;
+                pending = false;
             }
             if undone {
                 undo_all();
@@ -1768,8 +1773,7 @@ impl WifiSwitch {
             // is seen to land. Then one read must show everything back.
             // Once it has landed, the watch ends only when a read shows
             // everything back: a read that fails is tried again, in time.
-            if unconfirmed {
-                let mut pending = true;
+            if watch {
                 while Instant::now() < until {
                     if pending && landed(until) == Some(true) {
                         pending = false;
@@ -2036,6 +2040,9 @@ case "$*" in
     if [ "$n" -gt 0 ]; then
       echo $((n - 1)) > "$D/list_fail"; echo "Error: NetworkManager is busy" >&2; exit 8
     fi
+    if [ -f "$D/list_fail_until" ] && awk "BEGIN{exit !($(date +%s.%N) < $(cat "$D/list_fail_until"))}"; then
+      echo "Error: NetworkManager is busy" >&2; exit 8
+    fi
     # `blind_join`: every listing fails while the join's nmcli runs.
     [ -f "$D/joining" ] && { echo "Error: NetworkManager is busy" >&2; exit 8; }
     # `radio_off_on_listing`: Wi-Fi is turned off (in Settings) during the Nth listing.
@@ -2103,8 +2110,11 @@ case "$*" in
       echo "$@" >> "$D/applied"
       w=$(cat "$D/disconnect_s")
       [ -f "$D/home_drop_s" ] && (sleep "$(cat "$D/home_drop_s")"; down u-home) >/dev/null 2>&1 &
-      (sleep "$w"; sed -i "s/^\(.*:802-11-wireless\):yes:[a-z]*:$3\$/\1:no::/" "$L"; echo no > "$D/autoconnect") >/dev/null 2>&1 &
-      sleep "$w"
+      # `list_fail_s`: listings fail that long once it lands.
+      (sleep "$w"; sed -i "s/^\(.*:802-11-wireless\):yes:[a-z]*:$3\$/\1:no::/" "$L"; echo no > "$D/autoconnect"
+       [ -f "$D/list_fail_s" ] && awk "BEGIN{printf \"%.3f\", $(date +%s.%N) + $(cat "$D/list_fail_s")}" > "$D/list_fail_until") >/dev/null 2>&1 &
+      # `nmcli_extra_s`: nmcli itself answers that much after it landed.
+      sleep "$w"; sleep "$(cat "$D/nmcli_extra_s" 2>/dev/null || echo 0)"
     else
       sed -i "s/^\(.*:802-11-wireless\):yes:[a-z]*:$3\$/\1:no::/" "$L"; echo no > "$D/autoconnect"
     fi ;;
@@ -3907,6 +3917,34 @@ echo "$@" >> "$D/ends"
         // Armed only after the plan's own autoconnect read.
         std::fs::write(dir.join("busy_after_no"), "").unwrap();
         std::thread::sleep(Duration::from_millis(200));
+        sw.cancel();
+        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        assert!(
+            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
+            "{listing}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_disconnect_that_landed_before_stop_is_put_back_once_listings_work_again() {
+        use freefall_client_core::backend::Pending;
+        // The disconnect lands at 0.2 s, nmcli answers only at 2.2 s, Stop
+        // comes at 0.5 s, and listings fail for 9 s after the landing: the
+        // first rejoin gives up, the watch puts Home back afterwards.
+        let (prog, log) = fake("landedbeforestop", "enabled", "0", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        std::fs::write(dir.join("disconnect_s"), "0.2").unwrap();
+        std::fs::write(dir.join("nmcli_extra_s"), "2").unwrap();
+        std::fs::write(dir.join("list_fail_s"), "9").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Disconnect);
+        let start = Instant::now();
+        while !applied(&log) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(500));
         sw.cancel();
         let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
         assert!(

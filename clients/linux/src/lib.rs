@@ -29,6 +29,7 @@
 
 pub mod apps;
 pub mod atspi;
+pub mod audio;
 pub mod ax;
 pub mod display;
 pub mod input;

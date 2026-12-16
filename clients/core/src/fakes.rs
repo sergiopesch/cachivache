@@ -179,11 +179,17 @@ impl ProcessProbe for FakeProbe {
 #[derive(Default)]
 pub struct FakeLauncher {
     pub opened: Rc<RefCell<Vec<(String, bool)>>>,
+    pub volume: Rc<RefCell<Vec<crate::lines::Volume>>>,
 }
 
 impl Launcher for FakeLauncher {
     fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String> {
         self.opened.borrow_mut().push((name.to_string(), apps_only));
+        Ok("launcher")
+    }
+
+    fn volume(&self, change: crate::lines::Volume) -> Result<&'static str, String> {
+        self.volume.borrow_mut().push(change);
         Ok("launcher")
     }
 }
@@ -193,6 +199,7 @@ impl FakeHandles {
     pub fn launcher(&self) -> FakeLauncher {
         FakeLauncher {
             opened: self.opened.clone(),
+            volume: self.volume.clone(),
         }
     }
 }
@@ -209,6 +216,8 @@ pub struct FakeHandles {
     pub alive: Rc<RefCell<HashMap<u32, u64>>>,
     /// Names the session asked the launcher to open, in order, with `apps_only`.
     pub opened: Rc<RefCell<Vec<(String, bool)>>>,
+    /// Volume changes the session asked the launcher for, in order.
+    pub volume: Rc<RefCell<Vec<crate::lines::Volume>>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -229,6 +238,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
     let input = FakeInput::default();
     let handles = FakeHandles {
         opened: Default::default(),
+        volume: Default::default(),
         grabs: capture.grabs.clone(),
         tree: ax.tree.clone(),
         acted: ax.acted.clone(),

@@ -70,11 +70,11 @@ def test_turning_the_volume_down_shows_a_card_and_undo_restores_it():
                     assert (card["data"]["from"], card["data"]["to"]) == ("45%", "35%")
                     await until(ws, "task.updated", state="done")
                     # Undo from the window: the old level goes back through the client.
-                    undo = asyncio.create_task(hub.action(card["id"], "undo"))
+                    assert await hub.action(card["id"], "undo") is None  # runs as the session job
                     back = (await until(ws, "computer.commands"))["cmds"][0]
                     assert back["line"] == "volume 45"
                     await send(ws, "computer.command.results", results=[dict(cmd_id=back["cmd_id"], at=2, ok=True)])
-                    assert await undo is None
+                    await asyncio.wait_for(s.job, 2)
                     # The Undo button is gone everywhere, and a second click is refused.
                     updated = await _next(reader)
                     assert updated["id"] == card["id"] and updated["actions"] == []
@@ -108,3 +108,58 @@ def test_a_dry_run_or_an_unknown_level_shows_no_undo_card():
                 writer.close()
 
     asyncio.run(run())
+
+
+def _volume_card_session(test):
+    """Run test(hub, reader, ws, s, card) after "turn the volume down" put a card up."""
+
+    async def run():
+        hub = StageHub(TOKEN)
+        with socket_dir() as tmp:
+            os.chmod(tmp, 0o700)
+            path = Path(tmp) / "stage.sock"
+            async with await hub.serve(path):
+                reader, writer = await _stage(path)
+                assert (await _next(reader))["type"] == "ready"
+                async with client("background", platform="linux") as (ws, s):
+                    s.stage = hub
+                    await send(ws, "input.text.append", text="turn the volume down")
+                    cmd = (await until(ws, "computer.commands"))["cmds"][0]
+                    level = {"before": {"percent": 45, "muted": False}, "after": {"percent": 35, "muted": False}}
+                    await send(
+                        ws,
+                        "computer.command.results",
+                        results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True, observed={"via": "wpctl", **level})],
+                    )
+                    card = await _next(reader)
+                    await until(ws, "task.updated", state="done")
+                    await asyncio.wait_for(s.job, 2)
+                    await test(hub, reader, ws, s, card)
+                writer.close()
+
+    asyncio.run(run())
+
+
+def test_stop_cancels_an_undo_waiting_for_the_client():
+    async def t(hub, reader, ws, s, card):
+        assert await hub.action(card["id"], "undo") is None
+        await until(ws, "computer.commands")  # sent, not yet acknowledged
+        undo_job = s.job
+        await s.stop()
+        assert undo_job.cancelled() or undo_job.done()
+        assert not s.turn_busy() or s.stopping
+
+    _volume_card_session(t)
+
+
+def test_undo_is_refused_while_another_task_runs():
+    async def t(hub, reader, ws, s, card):
+        busy = asyncio.Event()
+        s.job = asyncio.create_task(busy.wait())  # another task owns the turn
+        try:
+            assert await hub.action(card["id"], "undo") == "failed"
+        finally:
+            busy.set()
+            await s.job
+
+    _volume_card_session(t)

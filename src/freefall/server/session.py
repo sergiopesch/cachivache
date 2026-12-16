@@ -327,7 +327,18 @@ class Session:
             return False
 
         async def undo():
-            await self.brain().raw(lines, task="Undo volume")
+            # The session job, like Insert: Stop cancels it, and it never runs
+            # beside another task (busy: refused, the card says it failed).
+            self.idle()
+
+            async def run():
+                try:
+                    await self.fresh()
+                    return await self.brain().raw(lines, task="Undo volume")
+                finally:
+                    await self.label("Listening")
+
+            self.job = asyncio.create_task(run())
 
         try:
             return await self.show_card(volume_card(before, after), undo=undo, keep_undelivered=False)

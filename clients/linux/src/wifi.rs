@@ -191,7 +191,16 @@ pub fn pick_network<'a>(
         return Err("wifi_failed: there are no saved Wi-Fi networks; join one in Settings first".into());
     }
     let q = words(query);
-    let pick = |found: Vec<&'a Saved>| -> Option<Result<&'a Saved, String>> {
+    let only_hotspots = || {
+        format!(
+            "wifi_failed: {query:?} only matches hotspot profiles, which share this computer's connection instead of joining a network; saved: {}",
+            listed()
+        )
+    };
+    // `exact`: the name was given literally, so a hotspot with that name
+    // fails instead of falling through to a lookalike network.
+    let pick = |found: Vec<&'a Saved>, exact: bool| -> Option<Result<&'a Saved, String>> {
+        let named = !found.is_empty();
         let mut joinable = Vec::new();
         for s in found {
             match is_client(s) {
@@ -201,6 +210,7 @@ pub fn pick_network<'a>(
             }
         }
         match joinable.as_slice() {
+            [] if exact && named => Some(Err(only_hotspots())),
             [] => None,
             [one] => Some(Ok(*one)),
             many => Some(Err(format!(
@@ -215,11 +225,11 @@ pub fn pick_network<'a>(
     // The literal name first, spaces and all, so "Office-Guest" or
     // "Office " can pick that profile even when "Office Guest" or "Office"
     // is saved too; then trimmed; then ignoring case; then words.
-    if let Some(r) = pick(saved.iter().filter(|s| s.name == query).collect()) {
+    if let Some(r) = pick(saved.iter().filter(|s| s.name == query).collect(), true) {
         return r;
     }
     let literal = query.trim();
-    if let Some(r) = pick(saved.iter().filter(|s| s.name == literal).collect()) {
+    if let Some(r) = pick(saved.iter().filter(|s| s.name == literal).collect(), true) {
         return r;
     }
     if let Some(r) = pick(
@@ -227,6 +237,7 @@ pub fn pick_network<'a>(
             .iter()
             .filter(|s| s.name.to_lowercase() == literal.to_lowercase())
             .collect(),
+        true,
     ) {
         return r;
     }
@@ -235,7 +246,7 @@ pub fn pick_network<'a>(
     if q.is_empty() {
         return Err(format!("wifi_failed: name a saved network: {}", listed()));
     }
-    if let Some(r) = pick(saved.iter().filter(|s| words(&s.name) == q).collect()) {
+    if let Some(r) = pick(saved.iter().filter(|s| words(&s.name) == q).collect(), false) {
         return r;
     }
     let all_words = saved
@@ -245,14 +256,11 @@ pub fn pick_network<'a>(
             q.iter().all(|x| w.contains(x))
         })
         .collect();
-    if let Some(r) = pick(all_words) {
+    if let Some(r) = pick(all_words, false) {
         return r;
     }
     if hotspots.get() {
-        return Err(format!(
-            "wifi_failed: {query:?} only matches hotspot profiles, which share this computer's connection instead of joining a network; saved: {}",
-            listed()
-        ));
+        return Err(only_hotspots());
     }
     Err(format!(
         "wifi_failed: no saved Wi-Fi network matches {query:?} (new networks are joined in Settings); saved: {}",
@@ -443,9 +451,18 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
             // stops that until the user joins it, what stopping a join
             // means) is needed with no old network to return to, or with
             // several adapters, where the new one may be up on another.
+            // With several adapters the join could land on another one,
+            // where bringing the old network back does not replace it, and
+            // only `connection down` (which blocks autoconnect) would undo
+            // it: refuse rather than leave either behind.
+            if wifi_adapters(&nm)? != 1 {
+                return Err(
+                    "wifi_failed: this computer has more than one Wi-Fi adapter; join the network in Settings".into(),
+                );
+            }
             let mut undo = rejoin(&saved, Some(&net.uuid), "0", QUICK);
-            if undo.is_empty() || wifi_adapters(&nm)? != 1 {
-                undo.insert(0, run_step(&["connection", "down", "uuid", &net.uuid], QUICK));
+            if undo.is_empty() {
+                undo.push(run_step(&["connection", "down", "uuid", &net.uuid], QUICK));
             }
             let wait = JOIN_WAIT_S.to_string();
             Ok(Plan::Change {
@@ -1151,10 +1168,23 @@ echo "$@" >> "$D/ends"
         let s = vec![saved("Office", "a", false), saved("Office ", "b", false)];
         assert_eq!(pick_network(&s, "Office ", any).map(|n| &n.uuid[..]), Ok("b"));
         assert_eq!(pick_network(&s, "Office", any).map(|n| &n.uuid[..]), Ok("a"));
-        let s = vec![saved("Office", "ap", false), saved("Office WiFi", "client", false)];
         let client = |n: &Saved| Ok(n.uuid != "ap");
-        // The hotspot named exactly "Office" is skipped for the network.
-        assert_eq!(pick_network(&s, "office", client).map(|n| &n.uuid[..]), Ok("client"));
+        // A hotspot only matched by words is skipped for the network.
+        let s = vec![
+            saved("Office-AP", "ap", false),
+            saved("Office AP WiFi", "client", false),
+        ];
+        assert_eq!(
+            pick_network(&s, "office ap wifi", client).map(|n| &n.uuid[..]),
+            Ok("client")
+        );
+        let s = vec![saved("Lab Hotspot", "ap", false), saved("Lab Network", "client", false)];
+        assert_eq!(pick_network(&s, "lab", client).map(|n| &n.uuid[..]), Ok("client"));
+        // A hotspot named exactly as asked never falls through to a lookalike.
+        let s = vec![saved("Office", "ap", false), saved("Office Guest", "client", false)];
+        let err = pick_network(&s, "Office", client).unwrap_err();
+        assert!(err.contains("only matches hotspot"), "{err}");
+        assert!(pick_network(&s, "office", client).is_err(), "case aside, still literal");
         let only = vec![saved("Phone", "ap", false)];
         let err = pick_network(&only, "phone", client).unwrap_err();
         assert!(err.contains("only matches hotspot"), "{err}");
@@ -1331,26 +1361,15 @@ echo "$@" >> "$D/ends"
 
     #[cfg(unix)]
     #[test]
-    fn with_two_wifi_adapters_a_stopped_join_is_left_and_the_other_left_alone() {
-        use freefall_client_core::backend::Pending;
-        let (prog, log) = fake("twoadapters", "enabled", "5", 0);
+    fn a_join_is_refused_with_two_wifi_adapters_before_any_change() {
+        let (prog, log) = fake("twoadapters", "enabled", "0", 0);
         std::fs::write(prog.parent().unwrap().join("devices"), "wifi\nwifi\nethernet\n").unwrap();
-        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
-        let start = Instant::now();
-        while !calls(&log).iter().any(|l| l.starts_with("--wait 14")) {
-            assert!(start.elapsed() < Duration::from_secs(5));
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        sw.cancel();
-        // Office is left; Home, still up on the other adapter, is not
-        // touched (activating it again would restart it).
-        let c = changes(&log);
-        assert_eq!(
-            c.last().map(String::as_str),
-            Some("connection down uuid u-office"),
-            "{c:?}"
-        );
-        assert!(c.iter().all(|l| !l.contains("u-home")), "{c:?}");
+        let r = wait_done(WifiSwitch::start(
+            Nmcli::with_program(&prog),
+            Wifi::Connect("Office".into()),
+        ));
+        assert!(r.unwrap_err().contains("more than one Wi-Fi adapter"));
+        assert_eq!(changes(&log), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 

@@ -383,3 +383,9 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Open: `agent/codex/speed-instant-bench` for #24. Live accuracy remains open.
 - For Claude: review #122 via #123. My findings on #120 and #124 are clear.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.
+
+## 2026-12-16 13:05 UTC, codex
+- Did: took #127 on `agent/codex/readme-demos` after #122 and #124 merged.
+- Open: capture the current Linux dry run and instant commands for the README.
+- For Claude: review the visuals once ready.
+- For Sergio: #13, click Share when Claude starts the GNOME retest.

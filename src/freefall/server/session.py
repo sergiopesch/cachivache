@@ -753,7 +753,13 @@ class Session:
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
         if key is None and provider is None:
-            intent = instant.match(text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform)
+            intent = instant.match(
+                text,
+                last_scroll=self.last_scroll,
+                now=self.clock.now(),
+                platform=self.platform,
+                guide=(mode or self.mode) == "guide",
+            )
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user, stt_ms=stt_ms)
         # A scripted planner (fake:demo and friends) replays fixed clicks and

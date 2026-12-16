@@ -2,6 +2,16 @@
 
 import re
 
+VOLUME_STEP = 10
+
+# Whole phrases only. A named app, microphone or amount changes the request.
+VOLUME_ACTIONS_ES = {
+    "sube el volumen": f"+{VOLUME_STEP}",
+    "baja el volumen": f"-{VOLUME_STEP}",
+    "silencia el sonido": "mute",
+    "activa el sonido": "unmute",
+}
+
 # Only absolute percentages. "Sube el volumen un 30%" is relative, and
 # "volumen uno" could refer to a book. Leave both to the planner.
 _VOLUME_SET_ES = re.compile(

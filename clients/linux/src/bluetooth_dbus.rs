@@ -41,7 +41,6 @@ pub struct Bluez {
     conn: Connection,
     /// The bus to open a connection with a shorter timeout on: None for
     /// the system bus.
-    address: Option<String>,
     /// The longest any one call may take.
     call_timeout: Duration,
     /// The kernel's network interfaces (`/sys/class/net`), where a
@@ -70,9 +69,6 @@ const MIN_CALL: Duration = Duration::from_secs(3);
 
 const TOO_SLOW: &str = "bluetooth_failed: Bluetooth is answering too slowly to finish in time; nothing was changed";
 
-/// How much of the call's window opening its connection may use.
-const HANDSHAKE_SLACK: Duration = Duration::from_millis(250);
-
 const NET_DIR: &str = "/sys/class/net";
 
 impl Bluez {
@@ -85,7 +81,6 @@ impl Bluez {
             .map_err(e)?;
         Ok(Bluez {
             conn,
-            address: None,
             call_timeout: CALL_TIMEOUT,
             net_dir: Some(NET_DIR.into()),
             budget: BUDGET,
@@ -106,35 +101,10 @@ impl Bluez {
             .map_err(e)?;
         Ok(Bluez {
             conn,
-            address: Some(address.to_string()),
             call_timeout: timeout,
             net_dir: None,
             budget: BUDGET,
         })
-    }
-
-    /// A connection to the same bus whose calls give up after `timeout`.
-    /// Opening it (the bus handshake, which `method_timeout` does not
-    /// cover) is given `timeout` too; a handshake that takes longer is
-    /// abandoned, and its connection closed unused once it opens.
-    fn conn_with(&self, timeout: Duration) -> Result<Connection, String> {
-        let address = self.address.clone();
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            let builder = match &address {
-                Some(a) => zbus::blocking::connection::Builder::address(a.as_str()),
-                None => zbus::blocking::connection::Builder::system(),
-            };
-            let _ = tx.send(
-                builder
-                    .map_err(e)
-                    .and_then(|b| b.method_timeout(timeout).build().map_err(e)),
-            );
-        });
-        match rx.recv_timeout(timeout) {
-            Ok(conn) => conn,
-            Err(_) => Err(TOO_SLOW.into()),
-        }
     }
 
     /// The time [`RESERVE`] keeps, scaled down with a shorter call timeout
@@ -360,22 +330,6 @@ impl Bluez {
         conn.call_method(Some("org.bluez"), path, Some("org.bluez.Device1"), method, &())
     }
 
-    /// A connection for the Connect or Disconnect, whose timeout still fits
-    /// the deadline once it is open: opening it takes time too, so the
-    /// window is taken again then, and a second connection with the
-    /// shorter window opened if it shrank. Err (nothing sent) when too
-    /// little is left.
-    fn call_conn(&self, deadline: Instant) -> Result<Connection, String> {
-        let window = self.call_window(deadline).ok_or(TOO_SLOW)?;
-        let conn = self.conn_with(window)?;
-        // A slow handshake left less than the timeout the connection has:
-        // refuse rather than let the call run past the deadline.
-        match self.call_window(deadline) {
-            Some(now) if window.saturating_sub(now) <= HANDSHAKE_SLACK => Ok(conn),
-            _ => Err(TOO_SLOW.into()),
-        }
-    }
-
     /// Send `method` to the device without waiting for the answer: a
     /// recovery call that must not hold the deadline. It goes on another
     /// connection than the call it follows, so it may reach BlueZ first:
@@ -391,23 +345,34 @@ impl Bluez {
         }
     }
 
-    pub fn apply(&self, call: &Call, deadline: Instant) -> Result<&'static str, String> {
-        let conn = self.call_conn(deadline)?;
-        self.apply_on(&conn, call, deadline)
+    /// Call `method` on the device on the connection already open (no
+    /// handshake to wait for), from another thread, waiting for the answer
+    /// for `wait` at most. Err carries whether it went unanswered in time.
+    fn call_within(&self, path: &str, method: &'static str, wait: Duration) -> Result<(), (bool, String)> {
+        let (conn, path) = (self.conn.clone(), path.to_string());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let r = Bluez::call_on(&conn, &path, method)
+                .map(|_| ())
+                .map_err(|err| (timed_out(&err), err.to_string()));
+            let _ = tx.send(r);
+        });
+        rx.recv_timeout(wait)
+            .unwrap_or_else(|_| Err((true, "no answer in time".to_string())))
     }
 
-    /// As [`Bluez::apply`], on a connection [`Bluez::call_conn`] opened.
-    fn apply_on(&self, conn: &Connection, call: &Call, deadline: Instant) -> Result<&'static str, String> {
+    pub fn apply(&self, call: &Call, deadline: Instant) -> Result<&'static str, String> {
         let method = if call.connect { "Connect" } else { "Disconnect" };
-        if let Err(err) = Bluez::call_on(conn, &call.path, method) {
-            if call.connect && timed_out(&err) {
+        let window = self.call_window(deadline).ok_or(TOO_SLOW)?;
+        if let Err((timed_out, err)) = self.call_within(&call.path, method, window) {
+            if call.connect && timed_out {
                 // Our Connect may still be in progress inside BlueZ and would
                 // connect after we reported failure (or after Stop). BlueZ
                 // documents Disconnect as cancelling a pending Connect. Only
                 // for our own timeout: an error BlueZ answered (InProgress,
                 // AlreadyConnected...) may be another client's connection.
                 self.cancel(call);
-            } else if timed_out(&err) {
+            } else if timed_out {
                 // BlueZ starts tearing profiles down before it answers, so a
                 // Disconnect we gave up on may still land after we report
                 // failure (or Stop). Watch for it and reconnect if it does.
@@ -433,7 +398,16 @@ impl Bluez {
                 .devices_by(Some(deadline))
                 .map(|(devices, _)| devices.iter().any(|d| d.path == path && d.connected));
             if connected == Ok(false) {
-                self.send(path, "Connect");
+                // Waited for (until the deadline), so the request answers
+                // only once the device is back, or out of time.
+                let left = deadline
+                    .saturating_duration_since(Instant::now())
+                    .min(self.call_timeout);
+                if left.is_zero() {
+                    self.send(path, "Connect");
+                } else {
+                    let _ = self.call_within(path, "Connect", left);
+                }
                 return;
             }
             std::thread::sleep(Duration::from_millis(100).min(deadline.saturating_duration_since(Instant::now())));
@@ -457,18 +431,13 @@ impl Bluez {
         let left = deadline
             .saturating_duration_since(Instant::now())
             .min(self.call_timeout);
-        // On the connection already open (no handshake to wait for), from
-        // another thread, waiting for the answer only until the deadline.
+        // On the connection already open, waiting for the answer only
+        // until the deadline.
         if left.is_zero() {
             self.send(&call.path, method);
             return;
         }
-        let (conn, path) = (self.conn.clone(), call.path.clone());
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(Bluez::call_on(&conn, &path, method).is_ok());
-        });
-        let _ = rx.recv_timeout(left);
+        let _ = self.call_within(&call.path, method, left);
     }
 }
 
@@ -549,23 +518,16 @@ impl Running {
     fn work(bluez: &Bluez, call: &Call, stage: &Mutex<Stage>, deadline: Instant) -> Result<&'static str, String> {
         // On this thread, so Stop stays responsive while BlueZ answers; a
         // Stop that came meanwhile wins below, before anything is sent.
-        // The call's connection is opened here too, before `Sent`: a Stop
-        // during a slow handshake then wins, with nothing sent.
-        let conn = bluez
-            .preflight(call, deadline)
-            .and_then(|()| bluez.in_time(deadline))
-            .and_then(|()| bluez.call_conn(deadline));
-        let conn = {
+        let checked = bluez.preflight(call, deadline).and_then(|()| bluez.in_time(deadline));
+        {
             let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
             if *st == Stage::Stopped {
                 return Err(STOPPED.into());
             }
-            let conn = conn?;
-            bluez.in_time(deadline)?;
+            checked?;
             *st = Stage::Sent;
-            conn
-        };
-        let r = bluez.apply_on(&conn, call, deadline);
+        }
+        let r = bluez.apply(call, deadline);
         let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
         if *st == Stage::Stopped {
             // Stopped while BlueZ worked. Undo only a call that succeeded:

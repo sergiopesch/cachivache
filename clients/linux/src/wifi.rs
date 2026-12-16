@@ -7,7 +7,8 @@
 //! Every change runs on a worker thread as a [`Pending`], so the session
 //! keeps reading the stop shortcut. Stopped before the change, nothing
 //! happens; stopped while or after it ran, it is undone (radio back to its
-//! old state, the joined network left, the left network joined again). A
+//! old state, the joined network left and the one it replaced rejoined,
+//! the left network joined again). A
 //! join that times out is undone too, since NetworkManager would otherwise
 //! finish it after the step reported failure.
 
@@ -85,7 +86,10 @@ impl Nmcli {
 pub struct Saved {
     pub name: String,
     pub uuid: String,
+    /// An active-connection object exists (it may still be activating).
     pub active: bool,
+    /// Fully up (`STATE` is `activated`).
+    pub connected: bool,
 }
 
 /// Split one `nmcli -t` line: fields end at an unescaped `:`; `\:` and
@@ -113,7 +117,7 @@ pub fn saved_wifi(listing: &str) -> Result<Vec<Saved>, String> {
     let mut saved = Vec::new();
     for l in listing.lines().filter(|l| !l.trim().is_empty()) {
         let f = terse_fields(l);
-        let [name, uuid, kind, active] = f.as_slice() else {
+        let [name, uuid, kind, active, state] = f.as_slice() else {
             return Err(format!("wifi_failed: unexpected nmcli line {l:?}"));
         };
         if kind != WIFI_TYPE {
@@ -131,12 +135,13 @@ pub fn saved_wifi(listing: &str) -> Result<Vec<Saved>, String> {
             name: name.clone(),
             uuid: uuid.clone(),
             active,
+            connected: active && state == "activated",
         });
     }
     Ok(saved)
 }
 
-const LISTING_ARGS: [&str; 5] = ["-t", "-f", "NAME,UUID,TYPE,ACTIVE", "connection", "show"];
+const LISTING_ARGS: [&str; 5] = ["-t", "-f", "NAME,UUID,TYPE,ACTIVE,STATE", "connection", "show"];
 
 fn words(s: &str) -> Vec<String> {
     s.to_lowercase()
@@ -177,6 +182,20 @@ pub fn pick_network<'a>(saved: &'a [Saved], query: &str) -> Result<&'a Saved, St
             ))),
         }
     };
+    // The literal name first, so "Office-Guest" can pick that profile even
+    // when "Office Guest" is saved too; then ignoring case; then words.
+    let literal = query.trim();
+    if let Some(r) = pick(saved.iter().filter(|s| s.name == literal).collect()) {
+        return r;
+    }
+    if let Some(r) = pick(
+        saved
+            .iter()
+            .filter(|s| s.name.to_lowercase() == literal.to_lowercase())
+            .collect(),
+    ) {
+        return r;
+    }
     if let Some(r) = pick(saved.iter().filter(|s| words(&s.name) == q).collect()) {
         return r;
     }
@@ -201,10 +220,10 @@ pub fn pick_network<'a>(saved: &'a [Saved], query: &str) -> Result<&'a Saved, St
 enum Plan {
     /// Already as asked: nothing to change.
     Nothing,
-    /// Run `apply`; on Stop (or a timed-out apply) run `undo`.
+    /// Run `apply`; on Stop (or a timed-out apply) run `undo`, in order.
     Change {
         apply: Vec<String>,
-        undo: Vec<String>,
+        undo: Vec<Vec<String>>,
         wait: Duration,
     },
 }
@@ -234,20 +253,29 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool) -> Result<Plan, String> {
             let word = |on: bool| if on { "on" } else { "off" };
             Ok(Plan::Change {
                 apply: args(&["radio", "wifi", word(*on)]),
-                undo: args(&["radio", "wifi", word(was_on)]),
+                undo: vec![args(&["radio", "wifi", word(was_on)])],
                 wait: QUICK,
             })
         }
         Wifi::Connect(name) => {
             let saved = saved_wifi(&nm(&LISTING_ARGS, QUICK)?)?;
             let net = pick_network(&saved, name)?;
-            if net.active {
+            if net.connected {
                 return Ok(Plan::Nothing);
             }
+            // Joining can drop the network in use first: on Stop, leave the
+            // new one and bring the old one back (it may not autoconnect).
+            let mut undo = vec![args(&["connection", "down", "uuid", &net.uuid])];
+            undo.extend(
+                saved
+                    .iter()
+                    .filter(|s| s.active && s.uuid != net.uuid)
+                    .map(|s| args(&["--wait", "0", "connection", "up", "uuid", &s.uuid])),
+            );
             let wait = JOIN_WAIT_S.to_string();
             Ok(Plan::Change {
                 apply: args(&["--wait", &wait, "connection", "up", "uuid", &net.uuid]),
-                undo: args(&["connection", "down", "uuid", &net.uuid]),
+                undo,
                 wait: JOIN,
             })
         }
@@ -267,10 +295,10 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool) -> Result<Plan, String> {
                     ));
                 }
             };
-            let wait = JOIN_WAIT_S.to_string();
             Ok(Plan::Change {
                 apply: args(&["connection", "down", "uuid", &net.uuid]),
-                undo: args(&["--wait", &wait, "connection", "up", "uuid", &net.uuid]),
+                // `--wait 0`: ask NetworkManager and return, so Stop is quick.
+                undo: vec![args(&["--wait", "0", "connection", "up", "uuid", &net.uuid])],
                 wait: QUICK,
             })
         }
@@ -339,14 +367,19 @@ impl WifiSwitch {
             // whatever it printed on stderr).
             let timed_out = result.as_ref().is_err_and(|f| f.timed_out || f.code == Some(3));
             let result = result.map_err(String::from);
+            let undo_all = || {
+                for step in &undo {
+                    let _ = nm.run(&refs(step), QUICK);
+                }
+            };
             if timed_out {
-                let _ = nm.run(&refs(&undo), JOIN);
+                undo_all();
             }
             let mut st = lock(&shared);
             if matches!(*st, State::Stopped) {
                 drop(st);
                 if !timed_out {
-                    let _ = nm.run(&refs(&undo), JOIN);
+                    undo_all();
                 }
                 return;
             }
@@ -399,12 +432,12 @@ mod tests {
     use std::time::Instant;
 
     const LISTING: &str = "\
-Home\\:5G:u-home:802-11-wireless:yes
-Wired connection 1:u-wired:802-3-ethernet:yes
-Office Guest:u-guest:802-11-wireless:no
-Office:u-office-eth:802-3-ethernet:no
-Office:u-office:802-11-wireless:no
-docker0:u-docker:bridge:yes
+Home\\:5G:u-home:802-11-wireless:yes:activated
+Wired connection 1:u-wired:802-3-ethernet:yes:activated
+Office Guest:u-guest:802-11-wireless:no:
+Office:u-office-eth:802-3-ethernet:no:
+Office:u-office:802-11-wireless:no:
+docker0:u-docker:bridge:yes:activated
 ";
 
     fn saved(name: &str, uuid: &str, active: bool) -> Saved {
@@ -412,6 +445,7 @@ docker0:u-docker:bridge:yes
             name: name.into(),
             uuid: uuid.into(),
             active,
+            connected: active,
         }
     }
 
@@ -463,7 +497,7 @@ docker0:u-docker:bridge:yes
              case \"$*\" in\n\
                *radio) echo {radio} ;;\n\
                *'connection show') cat '{listing}' ;;\n\
-               *'connection up'*) sleep {up_s}; [ {up_exit} -ne 0 ] && echo 'Error: Timeout expired (20 seconds)' >&2; exit {up_exit} ;;\n\
+               *'--wait 20 connection up'*) sleep {up_s}; [ {up_exit} -ne 0 ] && echo 'Error: Timeout expired (20 seconds)' >&2; exit {up_exit} ;;\n\
              esac",
             log = log.display(),
             listing = dir.join("listing").display()
@@ -548,7 +582,7 @@ docker0:u-docker:bridge:yes
         assert_eq!(sw.poll(), None, "a stopped join reports nothing");
         assert_eq!(
             calls(&log).last().map(String::as_str),
-            Some("connection down uuid u-office")
+            Some("--wait 0 connection up uuid u-home")
         );
 
         // Stopped while reading the networks: nothing is joined.
@@ -571,7 +605,7 @@ docker0:u-docker:bridge:yes
         assert!(err.contains("did not answer"), "{err}");
         assert_eq!(
             calls(&log).last().map(String::as_str),
-            Some("connection down uuid u-office")
+            Some("--wait 0 connection up uuid u-home")
         );
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
@@ -593,7 +627,49 @@ docker0:u-docker:bridge:yes
         assert!(t.elapsed() < Duration::from_secs(2), "Stop waited {:?}", t.elapsed());
         assert_eq!(
             calls(&log).last().map(String::as_str),
-            Some("connection down uuid u-office")
+            Some("--wait 0 connection up uuid u-home")
+        );
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[test]
+    fn a_literal_name_wins_over_a_lookalike() {
+        let s = vec![saved("Office-Guest", "a", false), saved("Office Guest", "b", false)];
+        assert_eq!(pick_network(&s, "Office-Guest").map(|n| &n.uuid[..]), Ok("a"));
+        assert_eq!(pick_network(&s, "office guest").map(|n| &n.uuid[..]), Ok("b"));
+        // Same literal name twice: still refused.
+        let dup = vec![saved("Lab", "a", false), saved("Lab", "b", false)];
+        assert!(pick_network(&dup, "Lab").unwrap_err().contains("several"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_join_still_activating_is_joined_and_stop_restores_the_network_it_replaced() {
+        use freefall_client_core::backend::Pending;
+        let (prog, log) = fake("restore", "enabled", "5", 0);
+        let listing = prog.parent().unwrap().join("listing");
+        // Office is mid-activation: not a no-op.
+        std::fs::write(
+            &listing,
+            LISTING.replace(
+                "Office:u-office:802-11-wireless:no:",
+                "Office:u-office:802-11-wireless:yes:activating",
+            ),
+        )
+        .unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !calls(&log).iter().any(|l| l.contains("connection up")) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sw.cancel();
+        let c = calls(&log);
+        let n = c.len();
+        assert_eq!(
+            &c[n - 2..],
+            ["connection down uuid u-office", "--wait 0 connection up uuid u-home"],
+            "{c:?}"
         );
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
@@ -601,7 +677,7 @@ docker0:u-docker:bridge:yes
     #[test]
     fn odd_listings_fail_instead_of_guessing() {
         // A localized or unknown ACTIVE value is never taken as "no".
-        let err = saved_wifi("Home:u:802-11-wireless:sí\n").unwrap_err();
+        let err = saved_wifi("Home:u:802-11-wireless:sí:activated\n").unwrap_err();
         assert!(err.contains("unexpected nmcli ACTIVE"), "{err}");
         assert!(saved_wifi("Home:802-11-wireless:yes\n").is_err(), "old field layout");
         // A wired profile with the same name never shadows the Wi-Fi one.
@@ -630,7 +706,7 @@ docker0:u-docker:bridge:yes
         assert!(err.contains("exit status: 3") && err.ends_with("(20 seconds)"), "{err}");
         assert_eq!(
             calls(&log).last().map(String::as_str),
-            Some("connection down uuid u-office"),
+            Some("--wait 0 connection up uuid u-home"),
             "nmcli's --wait ran out: the join is left again"
         );
         assert_eq!(std::fs::read_to_string(dir.join("locale")).unwrap().trim(), "C.UTF-8");
@@ -644,7 +720,7 @@ docker0:u-docker:bridge:yes
         let listing = prog.parent().unwrap().join("listing");
         std::fs::write(
             &listing,
-            LISTING.replace("u-guest:802-11-wireless:no", "u-guest:802-11-wireless:yes"),
+            LISTING.replace("u-guest:802-11-wireless:no:", "u-guest:802-11-wireless:yes:activated"),
         )
         .unwrap();
         let err = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Disconnect)).unwrap_err();

@@ -145,12 +145,51 @@ fn downmix(data: &[u8], channels: u16) -> Vec<i16> {
         .collect()
 }
 
-/// Linear interpolation from `from` Hz to `to` Hz. Enough for speech
-/// recognition, which band-limits again inside the model.
+/// Taps of the anti-alias filter (odd, so it has a centre).
+const TAPS: usize = 63;
+
+/// A windowed-sinc low-pass (Hann) at `cutoff` (a fraction of the input
+/// rate), so a downsampled signal has nothing above its new Nyquist
+/// frequency to fold back into the speech band.
+fn lowpass(samples: &[i16], cutoff: f64) -> Vec<f64> {
+    let half = (TAPS / 2) as isize;
+    let mut taps: Vec<f64> = (0..TAPS as isize)
+        .map(|i| {
+            let n = (i - half) as f64;
+            let sinc = if n == 0.0 {
+                2.0 * cutoff
+            } else {
+                (2.0 * std::f64::consts::PI * cutoff * n).sin() / (std::f64::consts::PI * n)
+            };
+            let hann = 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / (TAPS - 1) as f64).cos();
+            sinc * hann
+        })
+        .collect();
+    let gain: f64 = taps.iter().sum();
+    taps.iter_mut().for_each(|t| *t /= gain);
+    let last = samples.len() as isize - 1;
+    (0..samples.len() as isize)
+        .map(|j| {
+            taps.iter()
+                .enumerate()
+                .map(|(k, t)| t * f64::from(samples[(j + k as isize - half).clamp(0, last) as usize]))
+                .sum()
+        })
+        .collect()
+}
+
+/// From `from` Hz to `to` Hz: low-passed first when going down (no
+/// aliasing), then linearly interpolated.
 pub fn resample(samples: &[i16], from: u32, to: u32) -> Vec<i16> {
     if from == to || samples.is_empty() {
         return samples.to_vec();
     }
+    let input: Vec<f64> = if to < from {
+        // Just under the new Nyquist frequency.
+        lowpass(samples, 0.45 * f64::from(to) / f64::from(from))
+    } else {
+        samples.iter().map(|&s| f64::from(s)).collect()
+    };
     let out_len = (samples.len() as u64 * u64::from(to) / u64::from(from)) as usize;
     let step = f64::from(from) / f64::from(to);
     (0..out_len)
@@ -158,9 +197,9 @@ pub fn resample(samples: &[i16], from: u32, to: u32) -> Vec<i16> {
             let pos = i as f64 * step;
             let j = pos as usize;
             let frac = pos - j as f64;
-            let a = f64::from(samples[j]);
-            let b = f64::from(*samples.get(j + 1).unwrap_or(&samples[j]));
-            (a + (b - a) * frac).round() as i16
+            let a = input[j];
+            let b = *input.get(j + 1).unwrap_or(&input[j]);
+            (a + (b - a) * frac).round().clamp(-32768.0, 32767.0) as i16
         })
         .collect()
 }
@@ -281,6 +320,22 @@ mod tests {
         }
         assert_eq!(read_wav(&wav(24_000, 1, &[])).unwrap_err(), "WAV has no audio data");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn downsampling_filters_out_what_would_alias() {
+        let tone = |hz: f64| -> Vec<i16> {
+            (0..48_000)
+                .map(|i| ((i as f64 * hz * std::f64::consts::TAU / 48_000.0).sin() * 10_000.0) as i16)
+                .collect()
+        };
+        let rms = |s: &[i16]| (s.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>() / s.len() as f64).sqrt();
+        // 18 kHz is above 24 kHz's Nyquist (12 kHz): it would fold to 6 kHz.
+        let high = resample(&tone(18_000.0), 48_000, 24_000);
+        let speech = resample(&tone(1_000.0), 48_000, 24_000);
+        assert_eq!((high.len(), speech.len()), (24_000, 24_000));
+        assert!(rms(&high) < 100.0, "aliased energy {}", rms(&high));
+        assert!(rms(&speech) > 6_500.0, "speech band kept {}", rms(&speech));
     }
 
     #[test]

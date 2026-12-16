@@ -232,7 +232,7 @@ pub fn run_with_launcher(
             // The clock starts with the speech: transcription is part of
             // the request's time.
             let start = Instant::now();
-            if !send_speech(&mut c, pcm)? {
+            if !send_speech(&mut c, pcm, start + Duration::from_secs(a.seconds))? {
                 Ok(()) // the user's own stop, reported below
             } else {
                 match wait_for(&mut c, Duration::from_secs(a.seconds), || start.elapsed(), true) {
@@ -275,7 +275,8 @@ pub fn run_with_launcher(
 /// Send `pcm` and end the utterance, checking for the user's stop before
 /// each 100 ms frame and before the end: a stop means the brain never gets
 /// the end, so it never transcribes or starts anything. False when stopped.
-fn send_speech<T: Transport>(c: &mut Client<T>, pcm: &[u8]) -> Result<bool, String> {
+/// Past `deadline` (a slow brain) the utterance is not ended either.
+fn send_speech<T: Transport>(c: &mut Client<T>, pcm: &[u8], deadline: Instant) -> Result<bool, String> {
     for chunk in pcm.chunks(crate::voice::CHUNK_BYTES) {
         c.poll_user()?;
         if c.stopped() {
@@ -286,6 +287,9 @@ fn send_speech<T: Transport>(c: &mut Client<T>, pcm: &[u8]) -> Result<bool, Stri
     c.poll_user()?;
     if c.stopped() {
         return Ok(false);
+    }
+    if Instant::now() >= deadline {
+        return Err(TASK_TIMEOUT.into());
     }
     c.end_audio()?;
     Ok(true)
@@ -453,6 +457,28 @@ mod tests {
     }
 
     #[test]
+    fn speech_sent_past_the_deadline_is_never_ended() {
+        use crate::protocol::{encode, ev};
+        use crate::transport::{Incoming, mem_pair};
+        use serde_json::json;
+
+        let (transport, mut brain) = mem_pair();
+        let mut c = Client::new(ClientConfig::new("test"), transport, fakes::backends(None).0);
+        let created = json!({"session": "s_1", "brain": "test"});
+        brain
+            .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+            .unwrap();
+        c.start(Duration::from_secs(1)).unwrap();
+        let late = send_speech(&mut c, &[0; 4_800], Instant::now());
+        assert_eq!(late.unwrap_err(), TASK_TIMEOUT);
+        while let Some(m) = brain.recv(Duration::from_millis(50)).unwrap() {
+            if let Incoming::Text(t) = m {
+                assert!(!t.contains(ev::INPUT_AUDIO_END), "{t}");
+            }
+        }
+    }
+
+    #[test]
     fn a_stop_while_speech_is_sent_never_ends_the_utterance() {
         use crate::protocol::{encode, ev};
         use crate::safety::{UserEvent, UserEventKind};
@@ -478,7 +504,7 @@ mod tests {
             if polls == 2 { vec![esc(0.0), esc(0.1)] } else { vec![] }
         }));
         let pcm = vec![0u8; crate::voice::CHUNK_BYTES * 3];
-        assert!(!send_speech(&mut c, &pcm).unwrap());
+        assert!(!send_speech(&mut c, &pcm, Instant::now() + Duration::from_secs(9)).unwrap());
         assert!(c.stopped());
         let mut frames = 0;
         while let Some(m) = brain.recv(Duration::from_millis(50)).unwrap() {

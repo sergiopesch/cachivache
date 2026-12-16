@@ -195,6 +195,13 @@ impl Bluez {
         self
     }
 
+    /// Send `method` as a call does and return once the caller would go
+    /// on (tests: how long a stalled write holds the Stop lock).
+    #[doc(hidden)]
+    pub fn dispatch_for_test(&self, path: &str, method: &'static str, until: Instant) -> Result<(), String> {
+        self.dispatch(path, method, until).map(drop)
+    }
+
     /// Finish everything this soon after the request (tests).
     pub fn with_budget(mut self, budget: Duration) -> Bluez {
         self.budget = budget;
@@ -372,12 +379,15 @@ impl Bluez {
         }
     }
 
-    /// Send `method` to the device on the connection already open, on
-    /// this thread, so it is on its way to BlueZ before this returns (and
-    /// ahead of anything sent after); the answer arrives on the returned
-    /// channel, from a thread that listens for it until `until` and then
-    /// ends (releasing its hold on the connection). Err carries whether it
-    /// went unanswered in time.
+    /// Send `method` to the device on the connection already open. The
+    /// write is waited for up to [`WRITE_WAIT`], so it is normally on its
+    /// way to BlueZ before this returns (and ahead of anything sent after);
+    /// one still going then counts as sent. A write not done by `until` is
+    /// abandoned and the connection closed, so it can never reach BlueZ
+    /// after Stop's undo and watch are over. The answer arrives on the
+    /// returned channel, from a thread that listens for it until `until`
+    /// and then ends (releasing its hold on the connection). Err carries
+    /// whether it went unanswered in time.
     fn dispatch(&self, path: &str, method: &'static str, until: Instant) -> Result<mpsc::Receiver<Answer>, String> {
         use futures_lite::StreamExt;
         let msg = zbus::Message::method_call(path, method)
@@ -395,8 +405,23 @@ impl Bluez {
         std::thread::spawn(move || {
             // Listening before sending, so the answer cannot be missed.
             let mut incoming = zbus::MessageStream::from(conn.inner());
-            std::thread::sleep(stall);
-            let sent = conn.send(&msg).map_err(e);
+            let write = async {
+                if !stall.is_zero() {
+                    async_io::Timer::after(stall).await;
+                }
+                Some(conn.inner().send(&msg).await.map_err(e))
+            };
+            let late = async {
+                async_io::Timer::at(until).await;
+                None
+            };
+            let Some(sent) = zbus::block_on(futures_lite::future::or(write, late)) else {
+                // Not written by the deadline: drop it, and close the
+                // connection so a partly written call is never completed
+                // (the bus only delivers whole messages).
+                let _ = zbus::block_on(conn.inner().clone().close());
+                return;
+            };
             let failed = sent.is_err();
             let _ = wrote.send(sent);
             if failed {

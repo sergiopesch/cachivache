@@ -977,3 +977,35 @@ fn a_bus_that_stops_taking_writes_holds_stop_only_until_the_deadline() {
     running.cancel();
     assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
 }
+
+#[test]
+fn a_stalled_write_holds_its_caller_half_a_second_and_never_lands_late() {
+    // The caller (the worker, holding the Stop lock) goes on after 500 ms
+    // even with 10 s left. The write, stalled past its deadline, is
+    // dropped with the connection: BlueZ never gets it.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let bt = Bluez::at(&address).unwrap().with_write_stall(Duration::from_secs(2));
+    let path = "/org/bluez/hci0/dev_AA";
+    let start = std::time::Instant::now();
+    bt.dispatch_for_test(path, "Connect", start + Duration::from_secs(10))
+        .unwrap();
+    let held = start.elapsed();
+    assert!(
+        held >= Duration::from_millis(450) && held < Duration::from_millis(900),
+        "{held:?}"
+    );
+    std::thread::sleep(Duration::from_millis(2000)); // the first lands
+    assert_eq!(calls.lock().unwrap().len(), 1, "{:?}", calls.lock().unwrap());
+    // Stalled past its 1 s deadline: never sent, even once the stall ends.
+    let start = std::time::Instant::now();
+    bt.dispatch_for_test(path, "Connect", start + Duration::from_secs(1))
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(3000));
+    let got = calls.lock().unwrap().clone();
+    assert_eq!(got.len(), 1, "{got:?}");
+}

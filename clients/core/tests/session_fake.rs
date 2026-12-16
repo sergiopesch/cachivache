@@ -568,6 +568,38 @@ fn open_without_a_launcher_says_the_client_cannot() {
 }
 
 #[test]
+fn volume_is_planned_in_dry_run_refused_in_guide_and_posts_no_input() {
+    use freefall_client_core::lines::Volume;
+    let line = |l: &str, mode: &str| json!([{"cmd_id": "c1", "line": l, "frame_seq": 1, "mode": mode}]);
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    let r = command(&mut brain, &mut c, line("volume +10", "dry-run"));
+    assert_eq!(r[0]["observed"], json!({"via": "dry-run", "planned": ["volume +10"]}));
+    assert!(h.volume.borrow().is_empty());
+    let (mut c, mut brain, h) = session(Mode::Guide, true);
+    let r = command(&mut brain, &mut c, line("volume mute", "guide"));
+    assert!(r[0]["error"].as_str().unwrap().contains("guide"), "{r:?}");
+    assert!(h.volume.borrow().is_empty());
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    for l in ["volume 30", "volume -5", "volume mute"] {
+        let r = command(&mut brain, &mut c, line(l, "background"));
+        assert_eq!(r[0]["observed"], json!({"via": "launcher"}), "{l}");
+    }
+    assert_eq!(
+        *h.volume.borrow(),
+        vec![Volume::Set(30), Volume::Step(-5), Volume::Mute(true)]
+    );
+    assert!(h.posted.borrow().is_empty(), "no key or mouse events");
+    let r = command(&mut brain, &mut c, line("volume 130", "background"));
+    assert!(r[0]["error"].as_str().unwrap().starts_with("bad_command"), "{r:?}");
+    c.set_launcher(Box::new(freefall_client_core::backend::NoLauncher));
+    let r = command(&mut brain, &mut c, line("volume 30", "background"));
+    assert!(
+        r[0]["error"].as_str().unwrap().contains("cannot change the volume"),
+        "{r:?}"
+    );
+}
+
+#[test]
 fn client_state_never_names_another_app() {
     let (mut c, mut brain, _) = session(Mode::DryRun, true);
     let other = TargetBinding { pid: 7, start_time: 7 };

@@ -2336,8 +2336,9 @@ case "$*" in
     if [ -f "$D/drop_s" ]; then
       # Its output goes nowhere, so it never holds nmcli's pipes open.
       # `late_state`: the state the join shows then (default activating).
+      # `landed` records that it happened.
       st=$(cat "$D/late_state" 2>/dev/null || echo activating)
-      [ "$adapters" = 1 ] && (sleep "$(cat "$D/drop_s")"; all_down; up "$6" "$st") >/dev/null 2>&1 &
+      [ "$adapters" = 1 ] && (sleep "$(cat "$D/drop_s")"; all_down; up "$6" "$st"; : > "$D/landed") >/dev/null 2>&1 &
     else
       [ "$adapters" = 1 ] && all_down
       up "$6" activating
@@ -4052,12 +4053,19 @@ echo "$@" >> "$D/ends"
             listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0")
                 && listing.contains("u-office:802-11-wireless:no::")
         };
+        // The listing starts out as the rollback leaves it, so only a
+        // listing read after the join landed counts.
         let since = Instant::now();
-        let mut listing = std::fs::read_to_string(dir.join("listing")).unwrap();
-        while !rolled_back(&listing) && since.elapsed() < Duration::from_secs(10) {
+        let read = || {
+            let landed = dir.join("landed").exists();
+            (landed, std::fs::read_to_string(dir.join("listing")).unwrap())
+        };
+        let (mut landed, mut listing) = read();
+        while !(landed && rolled_back(&listing)) && since.elapsed() < Duration::from_secs(10) {
             std::thread::sleep(Duration::from_millis(20));
-            listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+            (landed, listing) = read();
         }
+        assert!(landed, "the late join never landed");
         assert!(rolled_back(&listing), "{listing}");
         let _ = std::fs::remove_dir_all(dir);
     }

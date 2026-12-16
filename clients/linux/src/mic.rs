@@ -7,7 +7,8 @@
 
 use std::io::Read;
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use freefall_client_core::voice;
@@ -22,7 +23,13 @@ pub fn pw_record() -> Command {
 /// Record from `source` (normally [`pw_record`]) for `length`, then stop it.
 /// Fails when it cannot start, exits early with an error, or gave no audio
 /// at all (no microphone, or PipeWire not running).
-pub fn record(mut source: Command, length: Duration) -> Result<Vec<u8>, String> {
+pub fn record(source: Command, length: Duration) -> Result<Vec<u8>, String> {
+    record_until(source, length, &AtomicBool::new(false))
+}
+
+/// [`record`], but also stops early once `done` is set (the speaker pressed
+/// Enter, or let go of the talk key).
+pub fn record_until(mut source: Command, length: Duration, done: &AtomicBool) -> Result<Vec<u8>, String> {
     let mut child = source
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -56,7 +63,13 @@ pub fn record(mut source: Command, length: Duration) -> Result<Vec<u8>, String> 
     // Wait for the length, or for the recorder to end by itself.
     let until = Instant::now() + length;
     // Ended by itself (not because it filled the cap): its exit says why.
-    let ended = rx.recv_timeout(until.saturating_duration_since(Instant::now()));
+    let ended = loop {
+        let left = until.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(left.min(Duration::from_millis(20))) {
+            Err(mpsc::RecvTimeoutError::Timeout) if !left.is_zero() && !done.load(Ordering::SeqCst) => continue,
+            other => break other,
+        }
+    };
     let status = if ended == Ok(false) { child.wait().ok() } else { None };
     let _ = child.kill(); // closes the microphone
     let _ = child.wait();
@@ -74,6 +87,20 @@ pub fn record(mut source: Command, length: Duration) -> Result<Vec<u8>, String> 
         return Err("microphone: no audio came in (is a microphone connected?)".into());
     }
     Ok(pcm)
+}
+
+/// A flag set when a line (Enter) arrives on stdin. The reading thread is
+/// left behind, blocked, if no line ever comes; the process exit ends it.
+pub fn enter_pressed() -> Arc<AtomicBool> {
+    let flag = Arc::new(AtomicBool::new(false));
+    let set = flag.clone();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        if std::io::stdin().read_line(&mut line).is_ok_and(|n| n > 0) {
+            set.store(true, Ordering::SeqCst);
+        }
+    });
+    flag
 }
 
 #[cfg(test)]
@@ -104,6 +131,28 @@ mod tests {
         let pcm = record(sh("head -c 9601 /dev/zero; exec sleep 30"), Duration::from_millis(300)).unwrap();
         assert!(start.elapsed() < Duration::from_secs(5), "stopped, not waited for");
         assert_eq!(pcm.len(), 9600, "whole samples only");
+    }
+
+    #[test]
+    fn stops_early_when_told() {
+        let done = Arc::new(AtomicBool::new(false));
+        let set = done.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            set.store(true, Ordering::SeqCst);
+        });
+        let start = Instant::now();
+        let pcm = record_until(
+            sh("head -c 4800 /dev/zero; exec sleep 30"),
+            Duration::from_secs(20),
+            &done,
+        )
+        .unwrap();
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "stopped at the signal, not the length"
+        );
+        assert_eq!(pcm.len(), 4800);
     }
 
     #[test]

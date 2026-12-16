@@ -153,8 +153,13 @@ pub fn main() -> i32 {
 /// session waits on the speaker. The microphone is open only meanwhile.
 fn listen(a: &mut Args) -> Result<(), String> {
     let Some(seconds) = a.listen else { return Ok(()) };
-    eprintln!("Listening for {seconds} s: say your request now.");
-    a.speech = Some(mic::record(mic::pw_record(), std::time::Duration::from_secs(seconds))?);
+    eprintln!("Listening: say your request, then press Enter (or wait {seconds} s).");
+    let done = mic::enter_pressed();
+    a.speech = Some(mic::record_until(
+        mic::pw_record(),
+        std::time::Duration::from_secs(seconds),
+        &done,
+    )?);
     eprintln!("Got it. Sending it to the brain.");
     Ok(())
 }

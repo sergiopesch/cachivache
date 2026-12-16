@@ -39,25 +39,29 @@ stage that shows all three.
 ## Decision
 
 1. **Display: typed cards on one stage window.** The brain sends card kinds plus data, never HTML
-   or pixels, on a separate loopback stage contract: its own endpoint (`/v1/stage`) and schema
+   or pixels, on a separate owner-only stage contract: its own endpoint (`/v1/stage`, on a Unix socket) and schema
    (`protocol/stage.v1.json`), versioned on its own. The shared `/v1/session` schema and the
    upstream Rust and Swift event lists stay untouched, so step A needs no `clients/core/` or `app/`
    change. The brain keeps one stage hub: any session (the voice client's included) publishes cards
    to it, and every connected stage receives them, so a card from a spoken request reaches the
    stage even though the voice client owns its own session socket. Card actions come back on the
    stage socket and are routed to the session that published the card.
-   - **Stage authentication.** The desktop app creates a fresh random token (256 bits) each time it
-     starts the brain and hands it to the brain and to the stage window through a 0600 file in
-     `$XDG_RUNTIME_DIR`, never in a URL or log. The stage page loads from a local custom URI scheme,
-     and the GTK host sends the token when it opens `/v1/stage`. The brain closes any stage
-     connection without the right token or with a browser origin, before publishing anything to
-     it. `/v1/session` keeps its existing origin restriction unchanged.
+   - **Stage authentication: owner-only, no TCP listener.** The stage contract is served on a
+     Unix socket in the private `~/.freefall/` directory (0700, owner checked), next to the existing
+     owner-only control socket (`socket_path()` in `src/freefall/server/__init__.py`), and the
+     brain also checks the peer's user id (`SO_PEERCRED`) on every connection. The GTK host, not
+     the web page, connects to it and bridges cards and actions into the WebKit view through a
+     script message handler; the page loads from a local custom URI scheme and has no network
+     access to the brain. A per-launch random token from the desktop app (0600 file in
+     `$XDG_RUNTIME_DIR`) is a second check, so only the stage this app started is subscribed.
+     Cards, confirmations included, are published only to connections that passed these checks,
+     and only those may send actions. `/v1/session` keeps its existing origin restriction.
    - **Action checks.** The brain accepts an action only if it names a card that is still live in
      the hub and an action id that card offered, and routes it only to the session that published
      that card; an action for a dismissed or unknown card, an action the card never offered, or
      one whose session has ended is rejected and logged without content.
-   - Step A ships offline rejection tests for each of these cases (no token, wrong token, browser
-     origin, unknown or dismissed card, action not offered, ended session).
+   - Step A ships offline rejection tests for each of these cases (another user's peer id, no token,
+     wrong token, unknown or dismissed card, action not offered, ended session).
    A prewarmed GTK 4 window from the desktop app hosts a WebKitGTK web view that renders the cards
    (one focus card, a rail of earlier cards, a status line with the live transcript). The web view
    is chosen for WebGL: the 3D avatar card needs three.js with Gaussian splats and glTF. Card kinds:

@@ -45,7 +45,8 @@ ThinkPad: E after D, F after E (ROADMAP rule).
 ## Done when
 
 - [ ] Steps A to F done and the demo run end to end on the ThinkPad, timings in the PR
-- [ ] Stage connections need the per-launch token from the desktop app and a non-browser origin;
+- [ ] Stage served only on an owner-only Unix socket in `~/.freefall/` with a peer user id check and
+      the per-launch token; the GTK host bridges it into the web view (no TCP listener);
       actions must name a live card, an action it offered and the publishing session; offline
       rejection tests for each case; `/v1/session` origin restriction unchanged
 - [ ] Every cloud step opt-in and named on its card; no checkout without a click

@@ -30,7 +30,9 @@ Then try a real request in place of the text: `Open Firefox`, `Set the volume to
 `Switch the audio to Speakers`, `Connect my headphones` or `Connect to Wi-Fi Office`.
 
 To run against your real desktop, drop `--fake`. The client then captures your screen (even in
-dry run) and a hosted model may receive screenshots and your request. On Wayland, install the
+dry run) and a hosted model may receive screenshots and your request. `--private NAME` limits
+capture to one app, but the model can still receive that app's accessibility text, including
+labels and field values (never password fields). On Wayland, install the
 PipeWire development headers and Clang, build with `--features pipewire`, and stop with the
 shortcut your desktop assigns (usually **Super+Esc**). On X11, press **Esc twice**. If no shortcut
 is available, press **Ctrl+C** in the client terminal. Details are in the

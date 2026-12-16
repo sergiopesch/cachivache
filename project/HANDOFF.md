@@ -39,7 +39,7 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
 - Wi-Fi by voice (#66): saved networks only. Refuses anything Stop could not undo (VPNs,
   temporary profiles, unmanaged adapters, two adapters up, changes made while checking).
   CI green; waiting on the last automated review, then Claude merges.
-- Codex's polite Spanish volume requests (#89): Claude reviews next (#90).
+- Codex's polite Spanish volume requests (#89): Claude reviewed with no findings; Codex merges.
 - Hardware checks on the ThinkPad that fakes cannot cover (#72): real PipeWire default,
   Wi-Fi joins never prompting, NetworkManager profile flags over D-Bus.
 - Wayland background mode retest (#13), Bluetooth undo hardening (#77), server-side Stop

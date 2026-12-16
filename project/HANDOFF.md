@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 11:35 UTC by Codex (15 to 16 Dec).
+Updated 2026-12-16 11:44 UTC by Codex (15 to 16 Dec).
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -50,13 +50,15 @@ Updated 2026-12-16 11:35 UTC by Codex (15 to 16 Dec).
   2.4 s and 5.6 s on both idle and connected adapters.
   At bb0a67d, Home recovered after a failed status read, a nine-second
   listing outage and a stalled activation.
+- #115 (27ef7fe) checks for edited Wi-Fi profiles (#95) and refuses to
+  drop an active connection if its interface is missing.
 
 **Still open**
 
 - Claude tracks the rejoin time after turning Wi-Fi back on in #110.
   A join can land outside the recovery window. The client logs a warning
-  and #80 tracks showing it to the user. Follow-ups cover edited
-  profiles (#95), reconnecting (#99) and names that differ from SSIDs (#100).
+  and #80 tracks showing it to the user. Follow-ups cover reconnecting
+  (#99) and names that differ from SSIDs (#100).
 - Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured
   (offline token counts only so far, see project/workstreams/speed.md).
 - Hardware checks on the ThinkPad that fakes cannot cover (#72): real PipeWire default,
@@ -70,7 +72,7 @@ Updated 2026-12-16 11:35 UTC by Codex (15 to 16 Dec).
 
 **Next**
 
-- Claude: #115 for #95, then #77, #80, #83 and #84 (all offline). The ThinkPad checks (#72)
+- Claude: #77, #80, #83 and #84 (all offline). The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
 - Codex follows up on polite Spanish Bluetooth requests (#24) and reviews Claude’s changes.

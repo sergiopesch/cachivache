@@ -56,7 +56,14 @@ pub struct Bluez {
     pause_before_send: Duration,
     /// Tests: how long each bus write stalls (a socket not taking writes).
     write_stall: Duration,
+    /// Set when a recovery call (a cancel, an undo, a reconnect) could not
+    /// be confirmed: Stop then tells the user what to check.
+    unconfirmed: std::sync::atomic::AtomicBool,
 }
+
+/// What a Stop whose undo could not be confirmed says, after the error.
+pub const UNDO_UNCONFIRMED: &str =
+    "bluetooth: Stop could not confirm that the Bluetooth change was undone; check Bluetooth in Settings";
 
 /// The brain waits 30 s for the answer. The reads, the call, the watch for
 /// a Disconnect that timed out and the Connect that undoes it all share
@@ -97,6 +104,7 @@ impl Bluez {
             budget: BUDGET,
             pause_before_send: Duration::ZERO,
             write_stall: Duration::ZERO,
+            unconfirmed: Default::default(),
         })
     }
 
@@ -119,6 +127,7 @@ impl Bluez {
             budget: BUDGET,
             pause_before_send: Duration::ZERO,
             write_stall: Duration::ZERO,
+            unconfirmed: Default::default(),
         })
     }
 
@@ -535,6 +544,9 @@ impl Bluez {
     fn reconnect_if_dropped(&self, path: &str, mut late: Option<mpsc::Receiver<Answer>>, deadline: Instant) {
         let mut read: Option<mpsc::Receiver<Result<Managed, String>>> = None;
         let mut next_read = Instant::now();
+        // Whether a read showed it still connected: without one, still
+        // connected at the deadline is not known.
+        let mut seen = false;
         let dropped = loop {
             // Answers already queued count even if the clock has just
             // run out: they came in time.
@@ -550,10 +562,11 @@ impl Bluez {
                 match rx.try_recv() {
                     Err(mpsc::TryRecvError::Empty) => {}
                     answer => {
-                        if let Ok(Ok(objects)) = answer
-                            && !Bluez::parse(&objects).0.iter().any(|d| d.path == path && d.connected)
-                        {
-                            break true;
+                        if let Ok(Ok(objects)) = answer {
+                            if !Bluez::parse(&objects).0.iter().any(|d| d.path == path && d.connected) {
+                                break true;
+                            }
+                            seen = true;
                         }
                         read = None;
                         next_read = Instant::now() + Duration::from_millis(100);
@@ -577,22 +590,44 @@ impl Bluez {
             std::thread::sleep(Duration::from_millis(10).min(deadline.saturating_duration_since(Instant::now())));
         };
         if !dropped {
+            if !seen {
+                self.mark_unconfirmed();
+            }
             return;
         }
         self.settle(path, "Connect", deadline);
     }
 
     /// A recovery call: waited for until `deadline` on the open
-    /// connection, or only sent once no time is left.
+    /// connection, or only sent once no time is left. Not confirmed (no
+    /// answer in time, only sent, or a reconnect BlueZ refused): marked
+    /// for Stop to report. A Disconnect BlueZ refuses finds the device
+    /// not connected, which is what it was for.
     fn settle(&self, path: &str, method: &'static str, deadline: Instant) {
         let left = deadline
             .saturating_duration_since(Instant::now())
             .min(self.call_timeout);
-        if left.is_zero() {
+        let confirmed = if left.is_zero() {
             self.send(path, method);
+            false
         } else {
-            let _ = self.call_within(path, method, left);
+            match self.call_within(path, method, left) {
+                Ok(()) => true,
+                Err((timed_out, _)) => !timed_out && method == "Disconnect",
+            }
+        };
+        if !confirmed {
+            self.mark_unconfirmed();
         }
+    }
+
+    fn mark_unconfirmed(&self) {
+        self.unconfirmed.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Whether a recovery call so far could not be confirmed.
+    fn was_unconfirmed(&self) -> bool {
+        self.unconfirmed.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Stop pressed while `call` runs: a Connect is cancelled (or undone if
@@ -609,6 +644,7 @@ impl Bluez {
             Ok(answer) => Some(answer),
             Err(_) => {
                 self.send(&call.path, "Disconnect");
+                self.mark_unconfirmed();
                 None
             }
         }
@@ -792,13 +828,19 @@ impl Pending for Running {
                 // is only reversed once BlueZ has answered it.
                 // Everything the worker does ends by the deadline.
                 let wait = self.deadline.saturating_duration_since(Instant::now()) + Duration::from_secs(1);
-                if let Ok(r) = self.done.recv_timeout(wait) {
-                    self.result = Some(r);
+                match self.done.recv_timeout(wait) {
+                    Ok(r) => self.result = Some(r),
+                    // Still undoing: nothing confirms it.
+                    Err(_) => self.bluez.mark_unconfirmed(),
                 }
                 // And for the cancel itself, so a retry cannot find the
                 // device still connected and then lose it to this cancel.
+                // Answered with an error: the device was not connected.
                 if let Some(cancelled) = cancelled {
-                    let _ = cancelled.recv_timeout(self.deadline.saturating_duration_since(Instant::now()));
+                    match cancelled.recv_timeout(self.deadline.saturating_duration_since(Instant::now())) {
+                        Ok(Ok(())) | Ok(Err((false, _))) => {}
+                        _ => self.bluez.mark_unconfirmed(),
+                    }
                 }
             }
             // BlueZ answered but the session never took the result: undo a
@@ -810,9 +852,9 @@ impl Pending for Running {
                 }
                 self.result = Some(Err(STOPPED.into()));
             }
-            Stage::Waiting | Stage::Stopped => {}
+            Stage::Waiting | Stage::Stopped => return None,
         }
-        None
+        self.bluez.was_unconfirmed().then(|| UNDO_UNCONFIRMED.to_string())
     }
 }
 

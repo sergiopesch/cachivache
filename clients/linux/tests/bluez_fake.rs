@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use freefall_linux::bluetooth_dbus::Bluez;
+use freefall_linux::bluetooth_dbus::{Bluez, UNDO_UNCONFIRMED};
 
 struct FakeDevice {
     alias: String,
@@ -216,6 +216,17 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
             device("Stranger's Buds", "audio-headphones", false),
         )
         .unwrap()
+        .serve_at(
+            "/org/bluez/hci0/dev_FF",
+            FakeDevice {
+                // Connected, but another client holds it once it drops:
+                // reconnecting is refused.
+                connected: AtomicBool::new(true),
+                busy: true,
+                ..device("Car Kit", "", true)
+            },
+        )
+        .unwrap()
         .build()
         .unwrap()
 }
@@ -232,7 +243,7 @@ fn connects_and_disconnects_only_paired_devices_and_never_pairs() {
 
     let (devices, powered) = bt.devices().unwrap();
     assert!(powered);
-    assert_eq!(devices.len(), 5);
+    assert_eq!(devices.len(), 6);
     assert_eq!(bt.set(true, "my headphones"), Ok("bluez-connect"));
     assert_eq!(bt.set(true, "Sony WH-1000XM5"), Ok("bluez-already-connected"));
     assert_eq!(bt.set(false, "sony"), Ok("bluez-disconnect"));
@@ -977,8 +988,47 @@ fn a_bus_that_stops_taking_writes_holds_stop_only_until_the_deadline() {
     let start = std::time::Instant::now();
     let mut running = Running::start(bt, true, "sony").unwrap();
     std::thread::sleep(Duration::from_millis(300));
-    running.cancel();
+    // The Connect was never written (abandoned, nothing changed): there
+    // is nothing to undo, and nothing to warn about.
+    assert_eq!(running.cancel(), None);
     assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_stop_whose_reconnect_is_refused_says_so() {
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    // Disconnect succeeded but the session never took the result; Stop
+    // reconnects. Refused (another client holds it): Stop says to check.
+    // The headphones' undo goes through: no note.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let answered = |running: &mut Running| {
+        let start = std::time::Instant::now();
+        while calls.lock().unwrap().is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(700)); // answered by now
+        running.cancel()
+    };
+    let mut running = Running::start(Bluez::at(&address).unwrap(), false, "car kit").unwrap();
+    assert_eq!(answered(&mut running).as_deref(), Some(UNDO_UNCONFIRMED));
+    let got = calls.lock().unwrap().clone();
+    assert_eq!(got, ["disconnect Car Kit", "connect Car Kit"], "{got:?}");
+    calls.lock().unwrap().clear();
+    let mut running = Running::start(Bluez::at(&address).unwrap(), true, "sony").unwrap();
+    assert_eq!(answered(&mut running), None);
+    let got = calls.lock().unwrap().clone();
+    assert_eq!(
+        got,
+        ["connect Sony WH-1000XM5", "disconnect Sony WH-1000XM5"],
+        "{got:?}"
+    );
 }
 
 #[test]

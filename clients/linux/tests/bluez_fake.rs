@@ -807,3 +807,30 @@ fn a_connect_without_time_for_its_whole_wait_is_never_sent() {
     assert!(err.contains("too slowly"), "{err}");
     assert!(calls.lock().unwrap().is_empty(), "{:?}", calls.lock().unwrap());
 }
+
+#[test]
+fn stop_just_before_a_call_that_runs_out_of_time_sends_nothing() {
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    // The worker holds the Stop lock from its last time check to the send.
+    // Here it pauses there until the call no longer fits: it is refused,
+    // and the Stop that came meanwhile must not cancel a call never sent
+    // (the Disconnect could end another client's connection).
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    // A 1 s call and 1 s reserve fit the 2.3 s budget at first; after the
+    // 500 ms pause only 1.8 s are left.
+    let bt = Bluez::at_with_timeout(&address, Duration::from_secs(1))
+        .unwrap()
+        .with_budget(Duration::from_millis(2300))
+        .with_pause_before_send(Duration::from_millis(500));
+    let mut running = Running::start(bt, true, "sony").unwrap();
+    std::thread::sleep(Duration::from_millis(150));
+    running.cancel();
+    std::thread::sleep(Duration::from_millis(300)); // anything sent lands
+    assert!(calls.lock().unwrap().is_empty(), "{:?}", calls.lock().unwrap());
+}

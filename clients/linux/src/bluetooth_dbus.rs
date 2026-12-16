@@ -51,6 +51,9 @@ pub struct Bluez {
     /// Everything, from the request to the last recovery call, ends this
     /// long after the request (see [`BUDGET`]).
     budget: Duration,
+    /// Tests: how long the worker pauses, holding the Stop lock, just
+    /// before its last time check.
+    pause_before_send: Duration,
 }
 
 /// The brain waits 30 s for the answer. The reads, the call, the watch for
@@ -85,6 +88,7 @@ impl Bluez {
             call_timeout: CALL_TIMEOUT,
             net_dir: Some(NET_DIR.into()),
             budget: BUDGET,
+            pause_before_send: Duration::ZERO,
         })
     }
 
@@ -105,6 +109,7 @@ impl Bluez {
             call_timeout: timeout,
             net_dir: None,
             budget: BUDGET,
+            pause_before_send: Duration::ZERO,
         })
     }
 
@@ -168,6 +173,13 @@ impl Bluez {
                 other => e(other),
             })?;
         reply.body().deserialize().map_err(e)
+    }
+
+    /// Pause the worker this long just before its last time check, holding
+    /// the Stop lock (tests: Stop arriving in that gap).
+    pub fn with_pause_before_send(mut self, pause: Duration) -> Bluez {
+        self.pause_before_send = pause;
+        self
     }
 
     /// Finish everything this soon after the request (tests).
@@ -333,11 +345,6 @@ impl Bluez {
         Ok(())
     }
 
-    /// Call `method` on the device on `conn` and wait for the answer.
-    fn call_on(conn: &Connection, path: &str, method: &str) -> zbus::Result<zbus::Message> {
-        conn.call_method(Some("org.bluez"), path, Some("org.bluez.Device1"), method, &())
-    }
-
     /// Send `method` to the device without waiting for the answer: a
     /// recovery call that must not hold the deadline. It goes on the open
     /// connection, after the call it follows, so BlueZ gets them in order.
@@ -352,38 +359,75 @@ impl Bluez {
         }
     }
 
-    /// Call `method` on the device on the connection already open (no
-    /// handshake to wait for), from another thread. The answer arrives on
-    /// the returned channel; Err carries whether it went unanswered in time.
-    fn start_call(&self, path: &str, method: &'static str) -> mpsc::Receiver<Answer> {
-        let (conn, path) = (self.conn.clone(), path.to_string());
+    /// Send `method` to the device on the connection already open, on
+    /// this thread, so it is on its way to BlueZ before this returns (and
+    /// ahead of anything sent after); the answer arrives on the returned
+    /// channel, from a thread that waits for it until BlueZ or the bus
+    /// answers. Err carries whether it went unanswered in time.
+    fn dispatch(&self, path: &str, method: &'static str) -> Result<mpsc::Receiver<Answer>, String> {
+        let msg = zbus::Message::method_call(path, method)
+            .and_then(|b| b.destination("org.bluez"))
+            .and_then(|b| b.interface("org.bluez.Device1"))
+            .and_then(|b| b.build(&()))
+            .map_err(e)?;
+        let serial = msg.primary_header().serial_num();
+        // Listening before sending, so the answer cannot be missed.
+        let incoming = zbus::blocking::MessageIterator::from(&self.conn);
+        self.conn.send(&msg).map_err(e)?;
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let r = Bluez::call_on(&conn, &path, method)
-                .map(|_| ())
-                .map_err(|err| (timed_out(&err), err.to_string()));
-            let _ = tx.send(r);
+            for m in incoming {
+                let Ok(m) = m else { continue };
+                if m.header().reply_serial() != Some(serial) {
+                    continue;
+                }
+                let r = match m.message_type() {
+                    zbus::message::Type::Error => {
+                        let err = zbus::Error::from(m);
+                        Err((timed_out(&err), err.to_string()))
+                    }
+                    _ => Ok(()),
+                };
+                let _ = tx.send(r);
+                return;
+            }
         });
-        rx
+        Ok(rx)
     }
 
-    /// As [`Bluez::start_call`], waiting for the answer for `wait` at most.
+    /// As [`Bluez::dispatch`], waiting for the answer for `wait` at most.
     fn call_within(&self, path: &str, method: &'static str, wait: Duration) -> Answer {
-        self.start_call(path, method)
-            .recv_timeout(wait)
-            .unwrap_or_else(|_| Err((true, "no answer in time".to_string())))
+        match self.dispatch(path, method) {
+            Ok(answer) => answer
+                .recv_timeout(wait)
+                .unwrap_or_else(|_| Err((true, "no answer in time".to_string()))),
+            Err(err) => Err((false, err)),
+        }
     }
 
+    /// Make `call`: refused with nothing sent when its whole wait and the
+    /// reserve no longer fit before `deadline`.
     pub fn apply(&self, call: &Call, deadline: Instant) -> Result<&'static str, String> {
-        let method = if call.connect { "Connect" } else { "Disconnect" };
         let window = self.call_window(deadline).ok_or(TOO_SLOW)?;
-        let answer = self.start_call(&call.path, method);
+        let answer = self.dispatch(&call.path, call.method())?;
+        self.finish(call, answer, window, deadline)
+    }
+
+    /// Wait for the answer to `call`, sent already, for `window`, and
+    /// clean up after a call that went unanswered.
+    fn finish(
+        &self,
+        call: &Call,
+        answer: mpsc::Receiver<Answer>,
+        window: Duration,
+        deadline: Instant,
+    ) -> Result<&'static str, String> {
+        let method = call.method();
         let (late, result) = match answer.recv_timeout(window) {
             Ok(result) => (None, result),
             // Still unanswered: a late answer may yet come, keep listening.
-            // The bus gives up on the call at the same time: take its own
-            // answer if it follows at once, so a refusal is never mistaken
-            // for a timeout.
+            // Take an answer that follows at once, so a refusal at the edge
+            // of the wait is never mistaken for a timeout.
             Err(_) => match answer.recv_timeout(SETTLE) {
                 Ok(result) => (None, result),
                 Err(_) => (Some(answer), Err((true, "no answer in time".to_string()))),
@@ -518,6 +562,12 @@ pub struct Call {
     connect: bool,
 }
 
+impl Call {
+    fn method(&self) -> &'static str {
+        if self.connect { "Connect" } else { "Disconnect" }
+    }
+}
+
 /// A `bluetooth` line in flight on its own thread, so the session keeps
 /// reading the stop shortcut while BlueZ works (up to `CALL_TIMEOUT`).
 ///
@@ -580,16 +630,23 @@ impl Running {
     fn work(bluez: &Bluez, call: &Call, stage: &Mutex<Stage>, deadline: Instant) -> Result<&'static str, String> {
         // On this thread, so Stop stays responsive while BlueZ answers; a
         // Stop that came meanwhile wins below, before anything is sent.
-        let checked = bluez.preflight(call, deadline).and_then(|()| bluez.in_time(deadline));
-        {
+        let checked = bluez.preflight(call, deadline);
+        let (answer, window) = {
             let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
             if *st == Stage::Stopped {
                 return Err(STOPPED.into());
             }
             checked?;
+            // The last time check and the send, under the lock: Stop sees
+            // `Sent` only for a call that is on its way to BlueZ, and any
+            // cancel it sends goes after it.
+            std::thread::sleep(bluez.pause_before_send);
+            let window = bluez.call_window(deadline).ok_or(TOO_SLOW)?;
+            let answer = bluez.dispatch(&call.path, call.method())?;
             *st = Stage::Sent;
-        }
-        let r = bluez.apply(call, deadline);
+            (answer, window)
+        };
+        let r = bluez.finish(call, answer, window, deadline);
         let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
         if *st == Stage::Stopped {
             // Stopped while BlueZ worked. Undo only a call that succeeded:

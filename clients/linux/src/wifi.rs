@@ -156,12 +156,22 @@ impl Nmcli {
     /// Whether the saved profile `uuid` was edited since it was applied on
     /// `device` (NetworkManager keeps the two apart while it is up): then a
     /// rejoin would join the edited network, not the one left.
-    fn edited_since_joined(&self, uuid: &str, device: &str) -> Result<bool, String> {
+    /// Ends by `deadline`, and at once on `stop` (nothing is sent).
+    fn edited_since_joined(
+        &self,
+        uuid: &str,
+        device: &str,
+        stop: &AtomicBool,
+        deadline: Instant,
+    ) -> Result<bool, String> {
         if let Some(file) = &self.edited_file {
             let text = std::fs::read_to_string(file).unwrap_or_default();
             return Ok(text.lines().any(|l| l.trim() == uuid));
         }
-        edited_since_joined_dbus(uuid, device)
+        let (uuid, device) = (uuid.to_string(), device.to_string());
+        within_or_stop(deadline, stop, move || {
+            edited_since_joined_dbus(&uuid, &device, deadline)
+        })
     }
 
     /// Whether a Wi-Fi rfkill switch is not soft-blocked. NetworkManager
@@ -989,8 +999,11 @@ fn profile_flags_dbus(uuid: &str) -> Result<u32, String> {
 /// The settings a rejoin depends on, as (setting, key) pairs. Secrets are
 /// never asked for: both reads below leave them out.
 #[cfg(target_os = "linux")]
-const REJOIN_KEYS: [(&str, &str); 7] = [
+const REJOIN_KEYS: [(&str, &str); 9] = [
     ("connection", "uuid"),
+    // The adapter the profile may use: Stop rejoins it on the one it left.
+    ("connection", "interface-name"),
+    ("802-11-wireless", "mac-address"),
     ("802-11-wireless", "ssid"),
     ("802-11-wireless", "mode"),
     ("802-11-wireless", "bssid"),
@@ -1002,7 +1015,7 @@ const REJOIN_KEYS: [(&str, &str); 7] = [
 /// Compare the saved profile (`Settings.Connection.GetSettings`) with what
 /// `device` has applied (`Device.GetAppliedConnection`), on [`REJOIN_KEYS`].
 #[cfg(target_os = "linux")]
-fn edited_since_joined_dbus(uuid: &str, device: &str) -> Result<bool, String> {
+fn edited_since_joined_dbus(uuid: &str, device: &str, deadline: Instant) -> Result<bool, String> {
     use zbus::zvariant::OwnedObjectPath;
     type Settings = NmSettings;
     let e = |err: zbus::Error| {
@@ -1010,7 +1023,7 @@ fn edited_since_joined_dbus(uuid: &str, device: &str) -> Result<bool, String> {
     };
     let conn = zbus::blocking::connection::Builder::system()
         .map_err(e)?
-        .method_timeout(QUICK)
+        .method_timeout(QUICK.min(deadline.saturating_duration_since(Instant::now())))
         .build()
         .map_err(e)?;
     let nm = "org.freedesktop.NetworkManager";
@@ -1156,6 +1169,32 @@ fn within<T: Send + 'static>(
         .unwrap_or_else(|_| Err(TOO_SLOW.into()))
 }
 
+/// [`within`], but also ending at once when `stop` is set.
+fn within_or_stop<T: Send + 'static>(
+    deadline: Instant,
+    stop: &AtomicBool,
+    read: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read());
+    });
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            return Err(STOPPED_EARLY.into());
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(TOO_SLOW.into());
+        }
+        match rx.recv_timeout(left.min(Duration::from_millis(20))) {
+            Ok(r) => return r,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(TOO_SLOW.into()),
+        }
+    }
+}
+
 /// One `GetAll` on NetworkManager holds the radio and the set of active
 /// connections at a single moment. A connection in that set that goes away
 /// before its details are read fails the check (something changed).
@@ -1287,7 +1326,7 @@ fn snapshot_dbus(_deadline: Instant) -> Result<(Vec<String>, UpSet), String> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn edited_since_joined_dbus(_uuid: &str, _device: &str) -> Result<bool, String> {
+fn edited_since_joined_dbus(_uuid: &str, _device: &str, _deadline: Instant) -> Result<bool, String> {
     Err("wifi_failed: NetworkManager is Linux only; nothing was changed".into())
 }
 
@@ -1305,6 +1344,8 @@ fn restorable(
     nm: &impl Fn(&[&str], Duration) -> Result<String, String>,
     saved: &[Saved],
     except: Option<&str>,
+    stop: &AtomicBool,
+    deadline: Instant,
 ) -> Result<(), String> {
     for s in saved.iter().filter(|s| s.is_up() && Some(s.uuid.as_str()) != except) {
         if nmcli.profile_flags(&s.uuid)? & GONE_WHEN_DOWN != 0 {
@@ -1313,7 +1354,7 @@ fn restorable(
                 s.name
             ));
         }
-        if !s.device.is_empty() && nmcli.edited_since_joined(&s.uuid, &s.device)? {
+        if !s.device.is_empty() && nmcli.edited_since_joined(&s.uuid, &s.device, stop, deadline)? {
             return Err(format!(
                 "wifi_failed: {:?} was edited in Settings since it connected, so Stop would join the edited network instead; reconnect it first. Nothing was changed",
                 s.name
@@ -1476,7 +1517,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                             .into(),
                     );
                 }
-                restorable(nmcli, &nm, &saved, None)?;
+                restorable(nmcli, &nm, &saved, None, stop, deadline)?;
                 let (managed, nm_unmanaged) = nmcli.wifi_devices(&nm)?;
                 let outside = || -> Result<(), String> {
                     match nmcli.kernel_wifi_up_outside(&managed, &nm_unmanaged)? {
@@ -1559,7 +1600,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                         .into(),
                 );
             };
-            restorable(nmcli, &nm, &saved, Some(&net.uuid))?;
+            restorable(nmcli, &nm, &saved, Some(&net.uuid), stop, deadline)?;
             let mut undo = rejoin(&saved, Some(&net.uuid), "0", QUICK, LATE_JOIN);
             if undo.is_empty() {
                 // Nothing to return to. An adapter the user disconnected
@@ -1622,7 +1663,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                     net.name
                 ));
             }
-            restorable(nmcli, &nm, std::slice::from_ref(net), None)?;
+            restorable(nmcli, &nm, std::slice::from_ref(net), None, stop, deadline)?;
             // Stop's rejoin lifts the adapter's autoconnect block, and a
             // late disconnect is told apart by the block it sets: an
             // adapter already blocked by hand is refused.
@@ -3437,6 +3478,27 @@ echo "$@" >> "$D/ends"
         assert_eq!(r, Err(TOO_SLOW.to_string()));
         assert!(start.elapsed() < Duration::from_millis(400), "{:?}", start.elapsed());
         assert_eq!(within(Instant::now() + QUICK, || Ok(7)), Ok(7));
+        // Stop ends the wait at once, long before the deadline.
+        let stop = AtomicBool::new(false);
+        let start = Instant::now();
+        std::thread::scope(|sc| {
+            sc.spawn(|| {
+                std::thread::sleep(Duration::from_millis(100));
+                stop.store(true, Ordering::SeqCst);
+            });
+            let r: Result<u8, String> = within_or_stop(start + QUICK, &stop, || {
+                std::thread::sleep(Duration::from_secs(2));
+                Ok(1)
+            });
+            assert_eq!(r, Err(STOPPED_EARLY.to_string()));
+        });
+        assert!(start.elapsed() < Duration::from_millis(1000));
+        let never = AtomicBool::new(false);
+        let r: Result<u8, String> = within_or_stop(Instant::now() + Duration::from_millis(100), &never, || {
+            std::thread::sleep(Duration::from_secs(1));
+            Ok(1)
+        });
+        assert_eq!(r, Err(TOO_SLOW.to_string()));
     }
 
     #[cfg(unix)]

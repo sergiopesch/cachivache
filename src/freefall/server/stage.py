@@ -144,7 +144,19 @@ def peer_uid(sock) -> int | None:
 
 
 class CaptureRefused(Exception):
-    """A connected stage did not confirm it hid its cards: no screen capture."""
+    """No screen capture while stage cards might be in it. `cause` says why,
+    for the user's message: "stage" (a window did not confirm it hid its
+    cards), "client" (the client cannot prove a frame was taken after) or
+    "frame" (no frame taken after the cards were hidden arrived in time)."""
+
+    def __init__(self, reason: str, cause: str = "stage"):
+        super().__init__(reason)
+        self.cause = cause
+
+
+# Kinds the stage shows one of at a time: a new answer replaces the last one,
+# so answers never pile up nor all come back after every capture.
+SINGLE_KINDS = frozenset({"answer"})
 
 
 @dataclass
@@ -216,6 +228,9 @@ class StageHub:
             if old is not None and old.owner is not owner:
                 raise ValueError("card id owned by another publisher")
             self.cards.pop(msg["id"], None)
+            if msg.get("kind") in SINGLE_KINDS:
+                for cid in [c for c, live in self.cards.items() if live.msg.get("kind") == msg["kind"]]:
+                    await self._dismiss_locked(cid)
             self.cards[msg["id"]] = _Live(msg, offered, owner, on_action, undo, card_undo=undo is not None)
             delivered = await self._broadcast(msg)
             if not delivered and not keep_undelivered:

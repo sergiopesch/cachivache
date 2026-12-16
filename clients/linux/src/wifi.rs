@@ -363,7 +363,11 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
         Step::Rejoin { uuid, device, wait_s } => {
             // The adapter may still be coming back (radio just turned on):
             // NetworkManager then refuses the activation at once, so retry
-            // until it is accepted, the profile is up, or time runs out.
+            // until it is accepted. `--wait 0` returns once it is accepted,
+            // not joined, so keep watching: done once the profile has been
+            // activated on its adapter for SETTLE; while it is activating,
+            // wait; if it falls back down (no association, no address), ask
+            // again. All until time runs out.
             let end = Instant::now() + *limit + QUICK + SETTLE;
             let mut up_since: Option<Instant> = None;
             loop {
@@ -371,44 +375,51 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
                 if left.is_zero() {
                     return;
                 }
-                let up = nm
+                let seen = nm
                     .run(&LISTING_ARGS, left.min(QUICK))
                     .and_then(|l| saved_wifi(&l))
                     .map(|saved| {
-                        // Up only if activated or activating on the adapter it
-                        // used: ACTIVE stays `yes` while it is deactivating.
+                        // On the adapter it used, if it had one. ACTIVE stays
+                        // `yes` while it is deactivating: not up.
                         saved
-                            .iter()
-                            .any(|s| &s.uuid == uuid && s.is_up() && (device.is_empty() || &s.device == device))
+                            .into_iter()
+                            .find(|s| &s.uuid == uuid && s.is_up() && (device.is_empty() || &s.device == device))
                     });
-                // NetworkManager may still be tearing it down for the
-                // change we just stopped: only trust "up" once it has
-                // stayed up for SETTLE.
                 // A read that failed proves nothing: `connection up` on a
                 // profile that is in fact up would bounce it. Read again.
-                if up.is_err() {
+                let Ok(seen) = seen else {
                     up_since = None;
                     std::thread::sleep(SETTLE_POLL.min(end.saturating_duration_since(Instant::now())));
                     continue;
-                }
-                if up == Ok(true) {
-                    let since = *up_since.get_or_insert_with(Instant::now);
-                    if since.elapsed() >= SETTLE || Instant::now() + SETTLE_POLL >= end {
-                        return;
+                };
+                match seen {
+                    // NetworkManager may still be tearing it down for the
+                    // change we just stopped: only trust "joined" once it
+                    // has stayed so for SETTLE.
+                    Some(s) if s.connected => {
+                        let since = *up_since.get_or_insert_with(Instant::now);
+                        if since.elapsed() >= SETTLE || Instant::now() + SETTLE_POLL >= end {
+                            return;
+                        }
                     }
-                    std::thread::sleep(SETTLE_POLL);
-                    continue;
+                    Some(_) => up_since = None, // activating: wait for it
+                    None => {
+                        up_since = None;
+                        let mut a = args(&["--wait", wait_s, "connection", "up", "uuid", uuid]);
+                        if !device.is_empty() {
+                            a.extend(args(&["ifname", device]));
+                        }
+                        let left = end.saturating_duration_since(Instant::now());
+                        if left.is_zero() {
+                            return;
+                        }
+                        if nm.run(&refs(&a), left).is_err() {
+                            std::thread::sleep(REJOIN_RETRY.min(end.saturating_duration_since(Instant::now())));
+                            continue;
+                        }
+                    }
                 }
-                up_since = None;
-                let mut a = args(&["--wait", wait_s, "connection", "up", "uuid", uuid]);
-                if !device.is_empty() {
-                    a.extend(args(&["ifname", device]));
-                }
-                let left = end.saturating_duration_since(Instant::now());
-                if left.is_zero() || nm.run(&refs(&a), left).is_ok() {
-                    return;
-                }
-                std::thread::sleep(REJOIN_RETRY.min(end.saturating_duration_since(Instant::now())));
+                std::thread::sleep(SETTLE_POLL.min(end.saturating_duration_since(Instant::now())));
             }
         }
     }
@@ -916,7 +927,15 @@ case "$*" in
     fi
     sleep $(cat "$D/rejoin_s" 2>/dev/null || echo 0)
     [ "$adapters" = 1 ] && all_down
-    up "$6" activated ;;
+    # `rejoin_fail`: how many more accepted joins fall back down (no
+    # association) shortly after nmcli returned.
+    n=$(cat "$D/rejoin_fail" 2>/dev/null || echo 0)
+    if [ "$n" -gt 0 ]; then
+      echo $((n - 1)) > "$D/rejoin_fail"; up "$6" activating
+      (sleep 0.3; down "$6") &
+    else
+      up "$6" activated
+    fi ;;
 esac
 echo "$@" >> "$D/ends"
 "#;
@@ -1540,6 +1559,33 @@ echo "$@" >> "$D/ends"
         undo_step(&Nmcli::with_program(&prog), &(step, QUICK));
         assert_eq!(changes(&log), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rejoin_that_falls_back_down_is_asked_for_again() {
+        // `--wait 0` returns once NetworkManager accepts the join; here the
+        // first one never associates. The rollback must notice and ask again.
+        let (prog, log) = fake("rejoinfail", "enabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        std::fs::write(dir.join("rejoin_fail"), "1").unwrap();
+        let step = Step::Rejoin {
+            uuid: "u-office".into(),
+            device: "wlp1s0".into(),
+            wait_s: "0",
+        };
+        undo_step(&Nmcli::with_program(&prog), &(step, QUICK));
+        let ups = changes(&log)
+            .iter()
+            .filter(|c| c.contains("connection up uuid u-office"))
+            .count();
+        assert_eq!(ups, 2);
+        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        assert!(
+            listing.contains("Office:u-office:802-11-wireless:yes:activated:wlp1s0"),
+            "{listing}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[cfg(unix)]

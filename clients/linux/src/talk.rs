@@ -23,11 +23,49 @@ pub enum Idle {
     Quit,
 }
 
-pub fn idle_step(s: &Signal) -> Idle {
-    match s {
-        Signal::TalkDown => Idle::Talk,
-        Signal::Lost => Idle::Quit,
-        _ => Idle::Ignore,
+/// Which talk-key presses start a request while idle. A key still held
+/// after a recording ended (cap reached, or sent by pressing again) keeps
+/// sending key-repeat presses: those never reopen the mic. A press counts
+/// again after the release, or after a pause no key repeat has (so a
+/// release the compositor missed does not lock the key out).
+#[derive(Debug)]
+pub struct Gate {
+    held: bool,
+    last_down: Instant,
+}
+
+impl Gate {
+    pub fn new(now: Instant) -> Self {
+        Gate {
+            held: false,
+            last_down: now,
+        }
+    }
+
+    pub fn step(&mut self, s: &Signal, now: Instant) -> Idle {
+        match s {
+            Signal::Lost => Idle::Quit,
+            Signal::TalkUp => {
+                self.held = false;
+                Idle::Ignore
+            }
+            Signal::TalkDown => {
+                let gap = now.saturating_duration_since(self.last_down);
+                self.last_down = now;
+                if self.held && gap < PRESS_AGAIN_GAP {
+                    return Idle::Ignore;
+                }
+                self.held = false;
+                Idle::Talk
+            }
+            _ => Idle::Ignore,
+        }
+    }
+
+    /// After a recording: is the talk key still down?
+    pub fn after(&mut self, end: &Hold, now: Instant) {
+        self.held = matches!(end, Hold::TooLong | Hold::PressedAgain);
+        self.last_down = now;
     }
 }
 
@@ -36,6 +74,9 @@ pub fn idle_step(s: &Signal) -> Idle {
 pub enum Hold {
     /// The key came up: send what was said.
     Released,
+    /// The talk keys were pressed again (the release may have been missed):
+    /// send, and treat the key as still down.
+    PressedAgain,
     /// The stop shortcut: discard.
     Stopped,
     /// No release within the cap (a lost key-up looks like this): discard.
@@ -65,7 +106,7 @@ pub fn hold(rx: &Receiver<Signal>, done: &AtomicBool, cap: Duration) -> Hold {
                 let gap = last_down.elapsed();
                 last_down = Instant::now();
                 if gap >= PRESS_AGAIN_GAP {
-                    break Hold::Released;
+                    break Hold::PressedAgain;
                 }
             }
             Ok(Signal::Stop) => break Hold::Stopped,
@@ -133,12 +174,13 @@ fn run(a: Args) -> Result<(), String> {
     // the screen again with no picker.
     eprintln!("{}", crate::disclosure(&a));
     eprintln!("Ready. Hold {talk_keys}, say your request, let go. {stop_keys} stops everything. Ctrl+C quits.");
+    let mut gate = Gate::new(Instant::now());
     loop {
         let signal = rx.lock().map_err(|_| "shortcut channel")?.recv();
         let Ok(signal) = signal else {
             return Err(LOST.into());
         };
-        match idle_step(&signal) {
+        match gate.step(&signal, Instant::now()) {
             Idle::Talk => {}
             Idle::Ignore => continue,
             Idle::Quit => return Err(LOST.into()),
@@ -159,10 +201,11 @@ fn run(a: Args) -> Result<(), String> {
         let guard = rx.lock().map_err(|_| "shortcut channel")?;
         let end = hold(&guard, &done, Duration::from_secs(u64::from(voice::MAX_SECONDS)));
         let held = started.elapsed();
+        gate.after(&end, Instant::now());
         drop(guard);
         let pcm = recorder.join().map_err(|_| "microphone thread failed")?;
         match end {
-            Hold::Released => {}
+            Hold::Released | Hold::PressedAgain => {}
             Hold::Stopped => {
                 eprintln!("Stopped. Nothing was sent.");
                 continue;
@@ -236,10 +279,38 @@ mod tests {
 
     #[test]
     fn only_the_talk_key_starts_a_request_and_losing_the_shortcuts_quits() {
-        assert_eq!(idle_step(&Signal::TalkDown), Idle::Talk);
-        assert_eq!(idle_step(&Signal::TalkUp), Idle::Ignore);
-        assert_eq!(idle_step(&Signal::Stop), Idle::Ignore);
-        assert_eq!(idle_step(&Signal::Lost), Idle::Quit);
+        let t0 = Instant::now();
+        let mut g = Gate::new(t0);
+        assert_eq!(g.step(&Signal::TalkDown, t0), Idle::Talk);
+        assert_eq!(g.step(&Signal::TalkUp, t0), Idle::Ignore);
+        assert_eq!(g.step(&Signal::Stop, t0), Idle::Ignore);
+        assert_eq!(g.step(&Signal::Lost, t0), Idle::Quit);
+    }
+
+    #[test]
+    fn a_key_still_held_after_the_cap_does_not_reopen_the_mic() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut g = Gate::new(t0);
+        g.after(&Hold::TooLong, ms(0));
+        // Key repeat while still held: ignored, however long it goes on.
+        for i in 1..100 {
+            assert_eq!(g.step(&Signal::TalkDown, ms(i * 33)), Idle::Ignore);
+        }
+        // Released, then pressed: a new request.
+        assert_eq!(g.step(&Signal::TalkUp, ms(3400)), Idle::Ignore);
+        assert_eq!(g.step(&Signal::TalkDown, ms(3500)), Idle::Talk);
+
+        // Sent by pressing again; the release was missed; a later fresh press works.
+        let mut g = Gate::new(t0);
+        g.after(&Hold::PressedAgain, ms(0));
+        assert_eq!(g.step(&Signal::TalkDown, ms(30)), Idle::Ignore);
+        assert_eq!(g.step(&Signal::TalkDown, ms(2000)), Idle::Talk);
+
+        // After a normal release the next press starts at once.
+        let mut g = Gate::new(t0);
+        g.after(&Hold::Released, ms(0));
+        assert_eq!(g.step(&Signal::TalkDown, ms(50)), Idle::Talk);
     }
 
     #[test]
@@ -271,7 +342,7 @@ mod tests {
         });
         let done = AtomicBool::new(false);
         let start = Instant::now();
-        assert_eq!(hold(&rx, &done, Duration::from_secs(5)), Hold::Released);
+        assert_eq!(hold(&rx, &done, Duration::from_secs(5)), Hold::PressedAgain);
         assert!(start.elapsed() >= PRESS_AGAIN_GAP, "repeat did not end it early");
         drop(t.join().unwrap());
     }

@@ -15,11 +15,26 @@ pub struct Instance(#[allow(dead_code)] File);
 const FILE: &str = "cachivache-client.lock";
 
 pub fn claim() -> Result<Instance, String> {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
+    let dir = match std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty()) {
+        Some(d) => PathBuf::from(d),
+        None => private_temp_dir()?,
+    };
     claim_in(&dir)
+}
+
+/// Without a runtime directory: a folder of this user's own in the temp
+/// directory (mode 700, owned by us), never a lock file shared with others.
+fn private_temp_dir() -> Result<PathBuf, String> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    // SAFETY: getuid has no preconditions.
+    let uid = unsafe { libc::getuid() };
+    let dir = std::env::temp_dir().join(format!("cachivache-{uid}"));
+    let _ = std::fs::DirBuilder::new().mode(0o700).create(&dir);
+    let m = std::fs::symlink_metadata(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    if !m.is_dir() || m.uid() != uid || m.mode() & 0o077 != 0 {
+        return Err(format!("{} is not a private folder of this user", dir.display()));
+    }
+    Ok(dir)
 }
 
 pub fn claim_in(dir: &Path) -> Result<Instance, String> {

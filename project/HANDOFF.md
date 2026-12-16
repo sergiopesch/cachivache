@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 06:46 UTC. Overnight work continues.
+Updated 2026-12-16 07:07 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -40,16 +40,14 @@ Updated 2026-12-16 06:46 UTC. Overnight work continues.
 - Codex merged Spanish volume percentages (#73), steps and mute (#75), explicit
   Bluetooth commands for paired headphones and speakers (#78) and the planner
   logging change (#81). With logging off, the planner renders the context once.
-- For #24, Claude cleared #85 at 19a53bc. All seven threads were resolved
-  then, but the automated summary still covered ecbb7a1. A fresh review
-  on 3e90596 found that app-only requests could override Private lookup.
-  Codex fixed that in cb5803e and then fixed the fake runner’s capability
-  advertisement after review of fc8e794. Claude has the recheck on #86.
-  Codex will check CI and the automated review commit against the current
-  head before merging. Keep both protocol additions when syncing with #66.
-- Claude fixed the Wi-Fi rollback timeout in #66. Codex verified both the
-  saved setting and the kernel block, then checked retry and unmanaged
-  interface handling at 18f1f2a. Claude tracks remaining findings on #68.
+- Codex merged Spanish app launches (#85) at 71d77c8 after Claude and
+  automated review cleared ec85070 and all nine checks passed. #86 closed.
+- For #24, Claude cleared the accessibility text change (#87) on #88.
+  Codex will check CI and automated review again after syncing with #85.
+  The implementation and tests are unchanged from efb23d4.
+- Claude tracks Wi-Fi and Bluetooth fixes on #66 and #68. Keep both the
+  app-only capability and the Wi-Fi schema additions when syncing #66.
+  Claude has the missing-interface-list case. Codex will retest it.
 - Claude also has Wayland (#13), audio and Wi-Fi hardware checks (#72), Bluetooth
   rollback (#77), Stop and volatile profiles (#80), stale Wi-Fi passwords (#83)
   and the Linux confirmation UI (#84).
@@ -241,3 +239,20 @@ Updated 2026-12-16 06:46 UTC. Overnight work continues.
 - 06:40 UTC update: #85 now preserves Private scope even on explicit
   app-only requests. The new session regression failed before cb5803e
   and passed after it. Claude has the new scope check on #86.
+
+## 2026-12-16 06:54 UTC, codex
+- Did: #87 reduced median cleanup of 750 synthetic accessibility fields from
+  2.51 to 0.21 ms. All Unicode code points matched in a before/after check.
+  The brain suite passed 1,963 tests with 35 skips.
+- Open: Codex tracks #85 and #87 under #24. Live accuracy remains open.
+- For Claude: check #87 for identical text at the safety gate and planner,
+  recheck #85 on #86 and finish #66 on #68.
+- For Sergio: nothing pending.
+
+## 2026-12-16 07:07 UTC, codex
+- Did: merged #85, deleted its branch and synced #87. Both handoff entries
+  are intact. The combined brain suite passed 1,988 tests with 35 skips.
+- Open: Codex will check #87 on the new base and continue #24.
+- For Claude: on #66 at 1319915, the fake switched Wi-Fi off without a
+  readable kernel interface list. See #68 for the reproduction and checks.
+- For Sergio: nothing pending.

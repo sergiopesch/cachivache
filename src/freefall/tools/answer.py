@@ -184,10 +184,28 @@ _NOT_INFO = re.compile(
 )
 
 
+# An allowlist, not just a denylist (Codex review of #228): only questions
+# about a public topic are searched early. A denylist cannot tell a file
+# path, a password or a private name from a public fact.
+_PUBLIC_TOPIC = re.compile(
+    r"\b(?:weather|forecast|temperature|rain|raining|snow|snowing|sunny|"
+    r"tiempo|clima|pronóstico|pronostico|temperatura|lluvia|llover|lloverá|llovera|nieve|nevar)\b",
+    re.I,
+)
+_PRIVATE_MARK = re.compile(r"[/\\@~]|\b(?:password|passcode|pin|contraseña|contrasena|clave)\b", re.I)
+
+
 def info_shaped(clause: str) -> bool:
-    """A question that only asks for public facts, safe to search before the
-    router has decided (the router can still choose ANSWER or ACT)."""
-    return bool(_INFO.match(clause.strip().lstrip("¿¡"))) and not _NOT_INFO.search(clause) and len(clause) <= 300
+    """A question about a public topic (today: the weather), safe to search
+    before the router has decided (the router can still choose ANSWER or ACT).
+    Anything else waits for the router, as before."""
+    return (
+        len(clause) <= 300
+        and bool(_INFO.match(clause.strip().lstrip("¿¡")))
+        and bool(_PUBLIC_TOPIC.search(clause))
+        and not _NOT_INFO.search(clause)
+        and not _PRIVATE_MARK.search(clause)
+    )
 
 
 def _drop(task: asyncio.Task) -> None:

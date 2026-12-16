@@ -412,9 +412,16 @@ def test_a_spoken_aside_never_reaches_the_answer_model_or_brave(monkeypatch, spo
     "clause,ok",
     [
         ("What's the weather in London?", True),
-        ("who won the last Formula One race?", True),
+        ("will it rain in Madrid tomorrow?", True),
         ("¿Qué tiempo hace en Madrid mañana?", True),
-        ("how many centimetres are 12 inches", True),
+        ("¿Cuál es la temperatura en Sevilla?", True),
+        # Not a known public topic: waits for the router (Codex review of #228).
+        ("who won the last Formula One race?", False),
+        ("how many centimetres are 12 inches", False),
+        ("What is inside /home/sergio/Documents/taxes.pdf?", False),
+        ("¿Cuál es nuestra contraseña de correo?", False),
+        ("what's the weather password?", False),
+        ("what is the weather at ~/notes", False),
         ("Open Firefox", False),
         ("what's on my screen?", False),
         ("what is this window", False),
@@ -467,7 +474,7 @@ def test_an_early_search_is_dropped_when_the_router_does_not_choose_search(reply
 
     async def go():
         out = await answers.answer(
-            "how many cm is a foot",
+            "what is the weather like in Leeds",
             FakeProvider(script=reply, first_token_s=0.05),
             "k",
             today=TODAY,
@@ -479,7 +486,7 @@ def test_an_early_search_is_dropped_when_the_router_does_not_choose_search(reply
         return out, pending
 
     out, pending = run(go())
-    assert calls == ["how many cm is a foot"]
+    assert calls == ["what is the weather like in Leeds"]
     assert all(t.cancelled() or t.done() for t in pending)
     assert (out is None) == (not reply.startswith("ANSWER"))
 

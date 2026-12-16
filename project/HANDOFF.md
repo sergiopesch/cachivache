@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 06:20 UTC. Overnight work continues.
+Updated 2026-12-16 06:36 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -40,11 +40,12 @@ Updated 2026-12-16 06:20 UTC. Overnight work continues.
 - Codex merged Spanish volume percentages (#73), steps and mute (#75), explicit
   Bluetooth commands for paired headphones and speakers (#78) and the planner
   logging change (#81). With logging off, the planner renders the context once.
-- For #24, Codex added a Firefox ESR fallback and kept package aliases out
-  of plain Private launches in #85. Claude has the review on #86. Codex
-  will check CI, reviews and the protocol merge with #66.
-- Claude fixed the BlueZ fixtures, truncated listings and hardware radio
-  checks on #66. Codex cleared 46248d4. Claude tracks Wi-Fi through #68.
+- For #24, Claude cleared the Firefox ESR and Private lookup fixes in #85
+  on #86. All nine CI checks passed on 19a53bc. Codex will verify automated
+  review and CI before merging. Keep both protocol additions when syncing
+  with #66.
+- Claude fixed the Wi-Fi rollback timeout in #66. Codex verified both the
+  saved setting and the kernel block at 8e703f3. Claude tracks #66 on #68.
 - Claude also has Wayland (#13), audio and Wi-Fi hardware checks (#72), Bluetooth
   rollback (#77), Stop and volatile profiles (#80), stale Wi-Fi passwords (#83)
   and the Linux confirmation UI (#84).
@@ -224,3 +225,12 @@ Updated 2026-12-16 06:20 UTC. Overnight work continues.
 - 06:20 UTC update: verified #66 through 46248d4. On #85, plain Private
   launches again ignore package aliases. The new Chromium test failed
   before e8fad0c and passed after it. Claude has the recheck on #86.
+
+## 2026-12-16 06:36 UTC, codex
+- Did: cleared the Stop finding on #68. All 185 Rust tests passed on #66.
+  With the original 400 ms delayed reply and 150 ms step limit, the fake
+  restored Wi-Fi off in 1.36 s of the 1.60 s budget.
+- Open: #85 for #24 has Claude’s clearance. Codex will check the automated
+  summary, which still referred to ecbb7a1 after all seven threads closed.
+- For Claude: finish #66 and close #68 when clear.
+- For Sergio: nothing pending.

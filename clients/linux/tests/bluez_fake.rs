@@ -834,3 +834,56 @@ fn stop_just_before_a_call_that_runs_out_of_time_sends_nothing() {
     std::thread::sleep(Duration::from_millis(300)); // anything sent lands
     assert!(calls.lock().unwrap().is_empty(), "{:?}", calls.lock().unwrap());
 }
+
+/// Headphones whose Disconnect is never answered.
+struct Silent;
+
+#[zbus::interface(name = "org.bluez.Device1")]
+impl Silent {
+    async fn disconnect(&self) {
+        std::future::pending::<()>().await;
+    }
+}
+
+#[test]
+fn a_call_bluez_never_answers_leaves_nothing_running_after_the_deadline() {
+    // The listener for the answer ends by the deadline, letting go of the
+    // connection: nothing stays connected to the bus once the request and
+    // its watch are over.
+    use zbus::blocking::fdo::DBusProxy;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let _bluez = zbus::blocking::connection::Builder::address(address.as_str())
+        .unwrap()
+        .name("org.bluez")
+        .unwrap()
+        .serve_at(
+            "/",
+            SlowObjects {
+                delay: Duration::ZERO,
+                connected: true,
+            },
+        )
+        .unwrap()
+        .serve_at("/org/bluez/hci0/dev_AA", Silent)
+        .unwrap()
+        .build()
+        .unwrap();
+    let watcher = zbus::blocking::connection::Builder::address(address.as_str())
+        .unwrap()
+        .build()
+        .unwrap();
+    let bus = DBusProxy::new(&watcher).unwrap();
+    let clients = || bus.list_names().unwrap().iter().filter(|n| n.starts_with(':')).count();
+    let before = clients();
+    let bt = Bluez::at_with_timeout(&address, Duration::from_millis(300))
+        .unwrap()
+        .with_budget(Duration::from_millis(800));
+    let err = bt.set(false, "sony").unwrap_err();
+    assert!(err.starts_with("bluetooth_failed: Disconnect"), "{err}");
+    drop(bt);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(clients(), before, "a listener kept the connection open");
+}

@@ -68,9 +68,6 @@ const BUDGET: Duration = Duration::from_secs(26);
 /// after timing out, and after a Connect for the Disconnect that cancels it.
 const RESERVE: Duration = Duration::from_secs(5);
 
-/// How long after our wait the bus's own answer to a call may still come.
-const SETTLE: Duration = Duration::from_millis(250);
-
 const TOO_SLOW: &str = "bluetooth_failed: Bluetooth is answering too slowly to finish in time; nothing was changed";
 
 const NET_DIR: &str = "/sys/class/net";
@@ -362,9 +359,11 @@ impl Bluez {
     /// Send `method` to the device on the connection already open, on
     /// this thread, so it is on its way to BlueZ before this returns (and
     /// ahead of anything sent after); the answer arrives on the returned
-    /// channel, from a thread that waits for it until BlueZ or the bus
-    /// answers. Err carries whether it went unanswered in time.
-    fn dispatch(&self, path: &str, method: &'static str) -> Result<mpsc::Receiver<Answer>, String> {
+    /// channel, from a thread that listens for it until `until` and then
+    /// ends (releasing its hold on the connection). Err carries whether it
+    /// went unanswered in time.
+    fn dispatch(&self, path: &str, method: &'static str, until: Instant) -> Result<mpsc::Receiver<Answer>, String> {
+        use futures_lite::StreamExt;
         let msg = zbus::Message::method_call(path, method)
             .and_then(|b| b.destination("org.bluez"))
             .and_then(|b| b.interface("org.bluez.Device1"))
@@ -372,32 +371,41 @@ impl Bluez {
             .map_err(e)?;
         let serial = msg.primary_header().serial_num();
         // Listening before sending, so the answer cannot be missed.
-        let incoming = zbus::blocking::MessageIterator::from(&self.conn);
+        let mut incoming = zbus::MessageStream::from(self.conn.inner());
         self.conn.send(&msg).map_err(e)?;
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            for m in incoming {
-                let Ok(m) = m else { continue };
-                if m.header().reply_serial() != Some(serial) {
-                    continue;
-                }
-                let r = match m.message_type() {
-                    zbus::message::Type::Error => {
-                        let err = zbus::Error::from(m);
-                        Err((timed_out(&err), err.to_string()))
+            let reply = async {
+                while let Some(m) = incoming.next().await {
+                    match m {
+                        Ok(m) if m.header().reply_serial() == Some(serial) => return Some(m),
+                        _ => {}
                     }
-                    _ => Ok(()),
-                };
-                let _ = tx.send(r);
+                }
+                None
+            };
+            let give_up = async {
+                async_io::Timer::at(until).await;
+                None
+            };
+            let Some(m) = zbus::block_on(futures_lite::future::or(reply, give_up)) else {
                 return;
-            }
+            };
+            let r = match m.message_type() {
+                zbus::message::Type::Error => {
+                    let err = zbus::Error::from(m);
+                    Err((timed_out(&err), err.to_string()))
+                }
+                _ => Ok(()),
+            };
+            let _ = tx.send(r);
         });
         Ok(rx)
     }
 
     /// As [`Bluez::dispatch`], waiting for the answer for `wait` at most.
     fn call_within(&self, path: &str, method: &'static str, wait: Duration) -> Answer {
-        match self.dispatch(path, method) {
+        match self.dispatch(path, method, Instant::now() + wait) {
             Ok(answer) => answer
                 .recv_timeout(wait)
                 .unwrap_or_else(|_| Err((true, "no answer in time".to_string()))),
@@ -409,7 +417,7 @@ impl Bluez {
     /// reserve no longer fit before `deadline`.
     pub fn apply(&self, call: &Call, deadline: Instant) -> Result<&'static str, String> {
         let window = self.call_window(deadline).ok_or(TOO_SLOW)?;
-        let answer = self.dispatch(&call.path, call.method())?;
+        let answer = self.dispatch(&call.path, call.method(), deadline)?;
         self.finish(call, answer, window, deadline)
     }
 
@@ -425,13 +433,9 @@ impl Bluez {
         let method = call.method();
         let (late, result) = match answer.recv_timeout(window) {
             Ok(result) => (None, result),
-            // Still unanswered: a late answer may yet come, keep listening.
-            // Take an answer that follows at once, so a refusal at the edge
-            // of the wait is never mistaken for a timeout.
-            Err(_) => match answer.recv_timeout(SETTLE) {
-                Ok(result) => (None, result),
-                Err(_) => (Some(answer), Err((true, "no answer in time".to_string()))),
-            },
+            // Still unanswered: a late answer may yet come (the listener
+            // runs until the deadline), keep it for the recovery watch.
+            Err(_) => (Some(answer), Err((true, "no answer in time".to_string()))),
         };
         if let Err((timed_out, err)) = result {
             if call.connect && timed_out {
@@ -642,7 +646,7 @@ impl Running {
             // cancel it sends goes after it.
             std::thread::sleep(bluez.pause_before_send);
             let window = bluez.call_window(deadline).ok_or(TOO_SLOW)?;
-            let answer = bluez.dispatch(&call.path, call.method())?;
+            let answer = bluez.dispatch(&call.path, call.method(), deadline)?;
             *st = Stage::Sent;
             (answer, window)
         };

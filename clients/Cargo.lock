@@ -465,6 +465,7 @@ version = "0.2.0"
 dependencies = [
  "async-io",
  "freefall-client-core",
+ "futures-lite",
  "jpeg-encoder",
  "pipewire",
  "serde",

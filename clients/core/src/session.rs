@@ -532,7 +532,10 @@ impl<T: Transport> Client<T> {
             // the action finished still cancels (and so undoes) it.
             match self.poll_user() {
                 Err(e) => {
+                    // The user's input was read but its NACK could not be
+                    // sent (brain gone): treat it as a takeover all the same.
                     running.cancel();
+                    self.taken_over = true;
                     return Err(e);
                 }
                 // A takeover NACKed this command: the brain has moved on,

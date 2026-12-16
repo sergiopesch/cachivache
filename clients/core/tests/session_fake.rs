@@ -799,6 +799,27 @@ fn a_takeover_during_an_output_switch_skips_the_rest_of_the_batch() {
 }
 
 #[test]
+fn a_takeover_whose_nack_cannot_be_sent_still_skips_the_rest_of_the_batch() {
+    // The brain is gone: the NACK fails, but the user took over all the same.
+    let (mut c, mut brain, h) = drive_session();
+    c.set_launcher(Box::new(h.launcher()));
+    h.output_hangs.set(true);
+    c.set_user_monitor(monitor(vec![vec![], vec![], vec![], vec![CLICK]]));
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [cmd("c1", "volume output \"headphones\""), cmd("c2", "click 10 10")]}),
+    );
+    drop(brain);
+    assert!(c.pump(T).is_err());
+    assert_eq!(h.output_cancels.get(), 1, "the pending switch is cancelled");
+    assert!(
+        h.posted.borrow().is_empty(),
+        "nothing posted after the takeover: {:?}",
+        h.posted.borrow()
+    );
+}
+
+#[test]
 fn wifi_is_planned_without_names_in_dry_run_refused_in_guide_and_posts_no_input() {
     use freefall_client_core::lines::Wifi;
     let line = |l: &str, mode: &str| json!([{"cmd_id": "c1", "line": l, "frame_seq": 1, "mode": mode}]);

@@ -56,6 +56,15 @@ stage that shows all three.
      `$XDG_RUNTIME_DIR`) is a second check, so only the stage this app started is subscribed.
      Cards, confirmations included, are published only to connections that passed these checks,
      and only those may send actions. `/v1/session` keeps its existing origin restriction.
+   - **Who may publish.** Only sessions tied to this desktop launch publish to the stage: the voice
+     client started by the app presents the same launch credential as a WebSocket handshake header
+     (no `/v1/session` schema change), and the brain marks only those sessions as stage
+     publishers. Cards from any other session are never shown; a test proves an unrelated session's
+     cards do not reach the stage.
+   - **Stage readiness.** The desktop app checks the stage socket separately from the brain port.
+     If it adopted a brain it did not start and that brain has no stage, voice keeps working,
+     answers fall back to notifications, and the status window says so with a restart option that
+     appears only for a brain the app started itself; it never stops a process it did not start.
    - **Action checks.** The brain accepts an action only if it names a card that is still live in
      the hub and an action id that card offered, and routes it only to the session that published
      that card; an action for a dismissed or unknown card, an action the card never offered, or
@@ -73,7 +82,9 @@ stage that shows all three.
    photos shared over GSConnect. Bluetooth is not a video route. A guided three-pose capture (front,
    side, back) with local framing, blur and light checks. The profile (chosen photos, body shape,
    avatar, sizes, region, budget) is stored encrypted under `~/.local/share/cachivache/profile/`
-   with its key in the GNOME keyring, and can be deleted from the profile card.
+   with its key in the GNOME keyring, and can be deleted from the profile card. Deleting it always
+   asks first on a confirm card (click or key), independent of the session's confirmation setting;
+   declining, or a stage that cannot show the prompt, leaves the profile intact.
 3. **Shops through data, not browsing.** A product-data API (Channel3: text, image and brand
    search, URL lookup, 150M+ products, 15,000+ retailers) first; Brave Search with `site:` per
    brand as discovery fallback; one plain request per chosen product page for its schema.org Product

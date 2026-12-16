@@ -6,7 +6,9 @@
 - Branch: one per step, `agent/<agent>/<topic>`
 - Paths in scope: `protocol/` (card schemas), `src/freefall/server/` and `src/freefall/tools/`
   (stage hub and card publisher on a separate `/v1/stage` endpoint; `/v1/session` and upstream
-  clients untouched), `clients/linux/desktop/` (stage window),
+  clients untouched), `tests/` (brain CI collects only `tests/`, so stage, hub and
+  profile tests live there), `clients/linux/src/` (the voice client sends the launch credential
+  header), `clients/linux/desktop/` (stage window),
   `src/freefall/stylist/`, `src/freefall/shop/`, `tryon/` (new), `gpu-worker/` (new, Codex),
   `scripts/linux/keys.sh` and `scripts/linux/with-keys.sh` (each provider step adds its key: Channel3
   in C, FASHN and Gemini in D, the GPU provider in E)
@@ -49,6 +51,11 @@ ThinkPad: E after D, F after E (ROADMAP rule).
       the per-launch token; the GTK host bridges it into the web view (no TCP listener);
       actions must name a live card, an action it offered and the publishing session; offline
       rejection tests for each case; `/v1/session` origin restriction unchanged
+- [ ] Only sessions from this desktop launch publish to the stage (an unrelated session's cards are
+      not shown, tested); stage readiness checked separately, with a notification fallback when an
+      adopted brain has no stage
+- [ ] Deleting the profile asks first by click or key regardless of the session confirm setting;
+      declining or being unable to prompt leaves it intact (tested)
 - [ ] Every cloud step opt-in and named on its card; no checkout without a click
 - [ ] Drapes, fit maps and baked cycles carry the profile body revision, live only in the encrypted
       local profile, and are invalidated on recapture or profile deletion (tested); the GPU worker

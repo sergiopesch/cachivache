@@ -273,6 +273,13 @@ def match(
                 and not _NETWORK_WORD.search(network.replace("_", " "))
             ):
                 network = _as_written(network, text)
+                if network and s.endswith(network):
+                    # Cleaning dropped the sentence's end: "Acme Inc." may be
+                    # the saved name. The client tries it as said first.
+                    said = re.sub(r",?\s+please[.!]*$", "", text.strip(), flags=re.I).rstrip()
+                    stop = re.search(r"[.!]+$", said)
+                    if stop and said[: stop.start()].endswith(network):
+                        network += stop.group(0)
                 if network:
                     return Intent("wifi", text="connect " + quote(network))
                 return None

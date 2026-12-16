@@ -442,6 +442,23 @@ pub fn pick_network<'a>(
     ) {
         return r;
     }
+    // A spoken request arrives with the sentence's own full stop ("join
+    // Home."): only when no saved name has it, the name without it.
+    let bare = literal.trim_end_matches(['.', '!']).trim_end();
+    if bare != literal && !bare.is_empty() {
+        if let Some(r) = pick(saved.iter().filter(|s| s.name == bare).collect(), true) {
+            return r;
+        }
+        if let Some(r) = pick(
+            saved
+                .iter()
+                .filter(|s| s.name.to_lowercase() == bare.to_lowercase())
+                .collect(),
+            true,
+        ) {
+            return r;
+        }
+    }
     // Never a name that only shares the words asked for ("Office" is not
     // "Office Guest"). The error lists the names to retry with.
     if hotspots.get() {
@@ -956,15 +973,16 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                         "wifi_failed: {dev} is in use outside NetworkManager and would not come back after Wi-Fi off; change it in Settings. Nothing was changed"
                     ));
                 }
-                // The radio itself may have been switched meanwhile (in
-                // Settings): then the undo would undo someone else's change.
+                // A network that came up during any read above is not left
+                // out of the rejoin.
+                still_as_planned(&nm, &saved)?;
+                // Last, the quickest read: the radio itself may have been
+                // switched meanwhile (in Settings), during the listing too;
+                // then the undo would undo someone else's change.
                 let again = nm(&["-t", "-f", "WIFI-HW,WIFI", "radio"], QUICK)?;
                 if terse_fields(again.trim()) != [hw.clone(), soft.clone()] {
                     return Err("wifi_failed: Wi-Fi changed while checking; nothing was changed".into());
                 }
-                // Last of all, so a network that came up during any read
-                // above is not left out of the rejoin.
-                still_as_planned(&nm, &saved)?;
                 undo.extend(rejoin(&saved, None, "5", REJOIN));
             }
             Ok(Plan::Change {
@@ -1350,6 +1368,25 @@ docker0:u-docker:bridge:yes:activated:docker0
     }
 
     #[test]
+    fn a_full_stop_is_part_of_the_name_when_a_saved_name_has_it() {
+        let any = |_: &Saved| Ok(true);
+        let both = vec![saved("Acme Inc.", "u-dot", false), saved("Acme Inc", "u-plain", false)];
+        assert_eq!(pick_network(&both, "Acme Inc.", any).map(|n| &n.uuid[..]), Ok("u-dot"));
+        assert_eq!(pick_network(&both, "Acme Inc", any).map(|n| &n.uuid[..]), Ok("u-plain"));
+        // Only the plain name saved: the sentence's full stop is dropped.
+        let plain = vec![saved("Acme Inc", "u-plain", false)];
+        assert_eq!(
+            pick_network(&plain, "Acme Inc.", any).map(|n| &n.uuid[..]),
+            Ok("u-plain")
+        );
+        assert_eq!(
+            pick_network(&plain, "acme inc!", any).map(|n| &n.uuid[..]),
+            Ok("u-plain")
+        );
+        assert!(pick_network(&plain, ".", any).is_err());
+    }
+
+    #[test]
     fn picks_a_saved_network_by_name_and_never_guesses() {
         let s = saved_wifi(LISTING).unwrap();
         assert_eq!(pick_network(&s, "office", any).map(|n| &n.name[..]), Ok("Office"));
@@ -1435,6 +1472,11 @@ case "$*" in
     n=$(cat "$D/list_fail" 2>/dev/null || echo 0)
     if [ "$n" -gt 0 ]; then
       echo $((n - 1)) > "$D/list_fail"; echo "Error: NetworkManager is busy" >&2; exit 8
+    fi
+    # `radio_off_on_listing`: Wi-Fi is turned off (in Settings) during the Nth listing.
+    if [ -f "$D/radio_off_on_listing" ]; then
+      k=$(($(cat "$D/radio_off_on_listing") - 1)); echo "$k" > "$D/radio_off_on_listing"
+      if [ "$k" -eq 0 ]; then rm "$D/radio_off_on_listing"; all_down; echo disabled > "$D/radio"; fi
     fi
     cat "$L" ;;
   'radio wifi off')
@@ -1603,8 +1645,8 @@ echo "$@" >> "$D/ends"
                     "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
                     format!("-g {SECRET_FLAGS} connection show uuid u-home"),
                     "-t -f DEVICE,TYPE,STATE device".into(),
-                    "-t -f WIFI-HW,WIFI radio".into(),
                     "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
+                    "-t -f WIFI-HW,WIFI radio".into(),
                     "radio wifi off".into()
                 ]
             )
@@ -2544,6 +2586,24 @@ echo "$@" >> "$D/ends"
         assert_ne!(none_up, LISTING);
         put(&dir.join("listing"), none_up).unwrap();
         std::fs::write(dir.join("up_on_devices"), "u-home").unwrap();
+        let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
+        assert!(r.unwrap_err().contains("changed while checking"));
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wifi_turned_off_elsewhere_during_the_last_listing_stops_wifi_off() {
+        let (prog, log) = fake("offlastlisting", "enabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        // Idle adapter: the listing looks the same after the radio goes off.
+        let idle = LISTING.replace(
+            "u-home:802-11-wireless:yes:activated:wlp1s0",
+            "u-home:802-11-wireless:no::",
+        );
+        put(&dir.join("listing"), idle).unwrap();
+        std::fs::write(dir.join("radio_off_on_listing"), "2").unwrap();
         let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
         assert!(r.unwrap_err().contains("changed while checking"));
         assert_eq!(changes(&log), Vec::<String>::new());

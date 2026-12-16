@@ -692,6 +692,8 @@ def test_bluetooth_is_linux_only():
         ("connect to the Office wi-fi", 'wifi connect "Office"'),
         ("connect to my home wifi network", 'wifi connect "home"'),
         ("connect to wifi Office Guest", 'wifi connect "Office Guest"'),
+        ("connect to Wi-Fi Acme Inc. please", 'wifi connect "Acme Inc."'),
+        ("Connect to wifi Office Guest.", 'wifi connect "Office Guest."'),
         ("connect to the Office wireless network", 'wifi connect "Office"'),
         ("connect to the O’Brien wi-fi", 'wifi connect "O’Brien"'),
         ("connect to the O'Brien wi-fi", 'wifi connect "O\'Brien"'),

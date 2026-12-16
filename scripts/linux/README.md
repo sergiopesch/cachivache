@@ -35,3 +35,16 @@ developer dashboard in Cachivache keys. Leave this field empty to keep
 the saved value or skip setup. Never enter a client secret here. The
 launcher loads the ID as `SPOTIFY_CLIENT_ID`. Saving it does not grant
 access to a Spotify account or start playback.
+
+### Sign-in (once)
+
+`spotify-signin.py` (desktop entry "Cachivache Spotify sign-in", from
+`cachivache-spotify.desktop.in`) signs in with OAuth Authorization Code and
+PKCE, so no client secret is needed. It opens Spotify's consent page in the
+browser, waits two minutes for one answer on `http://127.0.0.1:8796/callback`
+(loopback only; register that exact redirect URI in the dashboard), and
+saves the refresh token in the keyring as `SPOTIFY_REFRESH_TOKEN`. Scopes:
+playback state and control, currently playing, and `user-read-private` only
+to report whether the account has Premium. Tokens are never printed, logged
+or written to a file. `--status` says whether a sign-in is saved;
+`--sign-out` removes it.

@@ -1,0 +1,95 @@
+"""The Spotify sign-in helper (scripts/linux/spotify-signin.py), offline:
+no browser, no keyring, no network."""
+
+import base64
+import hashlib
+import importlib.util
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+PATH = Path(__file__).resolve().parents[1] / "scripts" / "linux" / "spotify-signin.py"
+
+
+@pytest.fixture
+def signin():
+    spec = importlib.util.spec_from_file_location("spotify_signin", PATH)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_pkce_challenge_is_the_s256_of_the_verifier(signin):
+    verifier, challenge = signin.pkce()
+    assert 43 <= len(verifier) <= 128
+    expected = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    assert challenge == expected
+
+
+def test_the_authorize_url_asks_for_playback_and_account_type_only(signin):
+    q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(signin.authorize_url("a" * 32, "ch", "st")).query))
+    assert q["redirect_uri"] == "http://127.0.0.1:8796/callback"
+    assert q["code_challenge_method"] == "S256" and q["response_type"] == "code" and q["state"] == "st"
+    assert set(q["scope"].split()) == {
+        "user-read-playback-state",
+        "user-modify-playback-state",
+        "user-read-currently-playing",
+        "user-read-private",
+    }
+    assert "client_secret" not in q
+
+
+def test_only_a_32_hex_client_id_is_used(signin, monkeypatch):
+    monkeypatch.setenv("CACHIVACHE_NO_KEYRING", "1")
+    for bad in ("", "abc", "g" * 32, "a" * 33):
+        monkeypatch.setenv("SPOTIFY_CLIENT_ID", bad)
+        assert signin.client_id() is None
+    monkeypatch.setenv("SPOTIFY_CLIENT_ID", "0123456789abcdef" * 2)
+    assert signin.client_id() == "0123456789abcdef" * 2
+
+
+def _callback(signin, query, state="good", port=None):
+    result = {}
+    port = port or signin.PORT
+    t = threading.Thread(target=lambda: result.update(zip(("code", "error"), signin.wait_for_code(state, 5))))
+    t.start()
+    for _ in range(100):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/callback?{query}", timeout=2) as r:
+                status = r.status
+            break
+        except urllib.error.HTTPError as e:
+            status = e.code
+            break
+        except urllib.error.URLError:
+            time.sleep(0.02)
+    t.join(10)
+    return status, result
+
+
+def test_the_callback_returns_the_code_only_with_the_right_state(signin, monkeypatch):
+    monkeypatch.setattr(signin, "PORT", 18796)
+    status, got = _callback(signin, "code=abc&state=good", port=18796)
+    assert status == 200 and got == {"code": "abc", "error": None}
+    status, got = _callback(signin, "code=abc&state=forged", port=18796)
+    assert status == 400 and got == {"code": None, "error": "state_mismatch"}
+    status, got = _callback(signin, "error=access_denied&state=good", port=18796)
+    assert status == 400 and got == {"code": None, "error": "access_denied"}
+
+
+def test_the_callback_listens_on_loopback_only(signin):
+    src = PATH.read_text()
+    assert 'HTTPServer(("127.0.0.1", PORT)' in src and "0.0.0.0" not in src
+
+
+def test_with_no_keyring_the_sign_in_does_nothing(signin, monkeypatch, capsys):
+    monkeypatch.setenv("CACHIVACHE_NO_KEYRING", "1")
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    assert signin.sign_in() == 2
+    assert "does nothing" in capsys.readouterr().out

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Cachivache Spotify sign-in
+Comment=Sign in to Spotify once so Cachivache can play music by name
+Exec="@SIGNIN@"
+Icon=audio-x-generic
+Terminal=false
+Categories=Utility;

@@ -41,7 +41,13 @@ fn header<R: std::io::Read + std::io::Seek>(r: &mut R, file_len: u64) -> Result<
     let file_len = riff_end;
     let mut format: Option<(u16, u32)> = None;
     let mut at: u64 = 12;
+    let mut chunks = 0;
     while at + 8 <= file_len {
+        // Real files have a handful of chunks before the audio.
+        chunks += 1;
+        if chunks > MAX_CHUNKS {
+            return Err("WAV has too many chunks before its audio".into());
+        }
         let mut head = [0u8; 8];
         r.read_exact(&mut head).map_err(io)?;
         let size = u64::from(u32::from_le_bytes(head[4..8].try_into().unwrap()));
@@ -162,6 +168,9 @@ fn downmix(data: &[u8], channels: u16) -> Vec<i16> {
         .collect()
 }
 
+/// Chunks read before giving up on finding the audio.
+const MAX_CHUNKS: usize = 1024;
+
 /// Taps of the anti-alias filter (odd, so it has a centre).
 const TAPS: usize = 63;
 
@@ -255,6 +264,24 @@ pub(crate) mod tests {
     fn fix_riff(bytes: &mut [u8]) {
         let n = bytes.len() as u32 - 8;
         bytes[4..8].copy_from_slice(&n.to_le_bytes());
+    }
+
+    #[test]
+    fn a_file_of_endless_tiny_chunks_is_refused_quickly() {
+        let build = |junk: usize| {
+            let mut bytes = wav(24_000, 1, &[]);
+            bytes.truncate(36); // RIFF and fmt only
+            for _ in 0..junk {
+                bytes.extend(*b"JUNK\0\0\0\0");
+            }
+            bytes.extend(*b"data\x02\0\0\0\x07\0");
+            fix_riff(&mut bytes);
+            bytes
+        };
+        // Just under the cap still reads; past it is refused.
+        assert_eq!(read_wav(&build(MAX_CHUNKS - 2)).unwrap().len(), 2);
+        let err = read_wav(&build(MAX_CHUNKS)).unwrap_err();
+        assert!(err.contains("too many chunks"), "{err}");
     }
 
     #[test]

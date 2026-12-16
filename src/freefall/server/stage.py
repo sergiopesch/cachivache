@@ -25,6 +25,7 @@ import stat
 import struct
 import sys
 from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -33,6 +34,7 @@ LAUNCH_HEADER = "X-Cachivache-Launch"
 MAX_LINE = 1 << 20
 HELLO_TIMEOUT_S = 5.0
 SEND_TIMEOUT_S = 2.0
+MASK_TIMEOUT_S = 1.0  # a stage must confirm it hid its cards within this
 
 KINDS = frozenset(
     {
@@ -141,6 +143,10 @@ def peer_uid(sock) -> int | None:
     return uid
 
 
+class CaptureRefused(Exception):
+    """A connected stage did not confirm it hid its cards: no screen capture."""
+
+
 @dataclass
 class _Live:
     msg: dict
@@ -155,6 +161,7 @@ class _Live:
 class _Stage:
     writer: asyncio.StreamWriter
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    acks: dict = field(default_factory=dict)  # mask seq -> future set on "masked"
 
 
 class StageHub:
@@ -167,6 +174,8 @@ class StageHub:
         # Orders card changes against a stage's replay-then-subscribe, so a
         # stage never misses a change made while it was catching up.
         self._order = asyncio.Lock()
+        self._masks = 0  # screen captures in progress: no card is shown or kept
+        self._mask_seq = 0
 
     @property
     def enabled(self) -> bool:
@@ -196,6 +205,8 @@ class StageHub:
         if undo is not None and "undo" not in offered:
             raise ValueError("an undo handler needs an undo action")
         async with self._order:
+            if self._masks:
+                return 0  # a capture is running: nothing new on screen, caller falls back
             old = self.cards.get(msg["id"])
             if old is not None and old.owner is not owner:
                 raise ValueError("card id owned by another publisher")
@@ -210,14 +221,44 @@ class StageHub:
         async with self._order:
             await self._dismiss_locked(card_id)
 
-    async def dismiss_all(self) -> int:
-        """Take every card off the stage (before a screen capture). Returns how
-        many cards were dismissed."""
+    @asynccontextmanager
+    async def masked(self, timeout: float = MASK_TIMEOUT_S):
+        """Hold the stage empty for a screen capture (ADR 0003 masking).
+
+        Every card is dropped and every connected stage is asked to hide its
+        window and clear its page; the block runs only once each one answered
+        "masked" in time. A stage that does not is dropped and CaptureRefused
+        is raised, so a capture never runs while a card may still be on screen.
+        Until the block ends no card is shown, kept or replayed."""
         async with self._order:
-            ids = list(self.cards)
-            for cid in ids:
-                await self._dismiss_locked(cid)
-            return len(ids)
+            self._masks += 1
+            self._mask_seq += 1
+            seq = self._mask_seq
+            self.cards.clear()
+            loop = asyncio.get_running_loop()
+            waits = {}
+            for stage in list(self.stages):
+                waits[stage] = stage.acks[seq] = loop.create_future()
+            await self._broadcast({"type": "mask", "v": 1, "seq": seq})
+        try:
+            if waits:
+                await asyncio.wait(list(waits.values()), timeout=timeout)
+            late = [stage for stage, fut in waits.items() if not fut.done()]
+            for stage, fut in waits.items():
+                stage.acks.pop(seq, None)
+                fut.cancel()
+            if late:
+                for stage in late:
+                    self._drop(stage)
+                log(f"refused a screen capture: {len(late)} stage(s) did not hide their cards")
+                raise CaptureRefused("the stage window did not confirm it hid its cards")
+            yield len(waits)  # stages that hid their cards (0: none connected)
+        finally:
+            self._masks -= 1
+
+    def _drop(self, stage: _Stage) -> None:
+        self.stages.discard(stage)
+        stage.writer.close()
 
     async def dismiss_revisions_except(self, current: str | None) -> None:
         """Drop every profile-derived card built for another profile revision.
@@ -317,6 +358,11 @@ class StageHub:
                     msg = json.loads(raw)
                 except ValueError:
                     continue
+                if isinstance(msg, dict) and msg.get("type") == "masked" and set(msg) == {"type", "seq"}:
+                    fut = stage.acks.get(msg["seq"]) if isinstance(msg["seq"], int) else None
+                    if fut is not None and not fut.done():
+                        fut.set_result(True)
+                    continue
                 if (
                     not isinstance(msg, dict)
                     or msg.get("type") != "card_action"
@@ -352,8 +398,7 @@ class StageHub:
                 await self._send(stage, msg)
                 delivered += 1
             except (ConnectionError, OSError, TimeoutError):
-                self.stages.discard(stage)
-                stage.writer.close()
+                self._drop(stage)
         return delivered
 
     async def serve(self, path: Path):

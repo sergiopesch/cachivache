@@ -1,6 +1,7 @@
 """One app, one task store and at most one acting turn at a time."""
 
 import asyncio
+import contextlib
 import json
 import math
 import struct
@@ -27,6 +28,7 @@ from ..config import split_spec
 from ..instant_linux import app_choice_es
 from ..platforms import PLATFORMS, resolve_platform  # `platform` in session.create (platforms.py)
 from ..capture.ring import FrameRing
+from .stage import CaptureRefused
 from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
 from ..decide import Question, get_decider
@@ -41,7 +43,7 @@ from .timing import ms, timed_turn
 HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
-STAGE_CLEAR_SETTLE_S = 0.1  # stage repaint after its cards are taken down
+STAGE_MASK_SETTLE_S = 0.05  # compositor frame after the stage confirmed it is hidden
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
@@ -966,17 +968,23 @@ class Session:
         await self.publish_tasks()
         await self.label("Listening")
 
-    async def _clear_stage_for_capture(self):
-        """Earlier answers on the stage must not reach the planner's screen
-        capture (ADR 0003): take every card down and plan only from a frame
-        taken after the window had time to repaint (as the answer notification
-        was closed before the next request)."""
+    @contextlib.asynccontextmanager
+    async def _stage_masked(self):
+        """Hold the stage window empty while the planner captures the screen
+        (ADR 0003): earlier answers must not reach its pixels or accessibility
+        text. Raises CaptureRefused when a stage did not confirm; frames taken
+        before the confirmation are dropped and planning waits for a new one."""
         view = self.stage or self.stage_view
-        if view is None or not await view.dismiss_all():
+        if view is None or not view.enabled:  # no stage this launch: nothing to hide
+            yield
             return
-        settled = self.clock.now() + STAGE_CLEAR_SETTLE_S
-        self.fresh_after = max(self.fresh_after or 0.0, settled)
-        await asyncio.sleep(STAGE_CLEAR_SETTLE_S)
+        async with view.masked() as hid:
+            if hid:
+                hidden = self.clock.now() + STAGE_MASK_SETTLE_S
+                await asyncio.sleep(STAGE_MASK_SETTLE_S)  # the compositor's next frame
+                self.ring.drop_through(hidden)
+                self.fresh_after = max(self.fresh_after or 0.0, hidden)
+            yield
 
     async def fresh(self):
         if self.fresh_after is not None:
@@ -991,13 +999,13 @@ class Session:
             await self.publish_tasks()
             await self.label("Thinking")
             async with asyncio.timeout(self.cfg.max_seconds if budget is None else max(0.0, budget)):
-                await self._clear_stage_for_capture()
-                await self.fresh()
-                self.planning = b
-                try:
-                    result = await b.run(request or t.title)
-                finally:
-                    self.planning = None
+                async with self._stage_masked():
+                    await self.fresh()
+                    self.planning = b
+                    try:
+                        result = await b.run(request or t.title)
+                    finally:
+                        self.planning = None
             if b.cfg.guide:
                 shown = "; ".join(b.confirmed)
                 self.guide_history.append((t.title[:300], shown[:600] or "(nothing)"))
@@ -1022,6 +1030,11 @@ class Session:
                 self.stopped.add(t.id)
                 log(f"task {t.id} {result.status}: {message}")
                 await self.emit("error", code=result.status, message=message)
+        except CaptureRefused:
+            message = "The cards window did not hide its cards, so the screen was not captured."
+            self.stopped.add(t.id)
+            self.tasks.note(message, t.id)
+            await self.emit("error", code="stage", message=message)
         except TimeoutError:
             message = "Task exceeded its time limit"
             self.stopped.add(t.id)

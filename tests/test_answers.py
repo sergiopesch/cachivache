@@ -580,12 +580,13 @@ def _frame_at(t, seq):
 
 def test_stage_cards_are_taken_down_before_the_planner_captures_the_screen(monkeypatch):
     """An answer left on the stage must not reach a hosted planner's frame
-    (ADR 0003): every card is dismissed first, and the plan waits for a frame
-    taken after the stage repainted. Applies to sessions that do not publish."""
+    (ADR 0003): the stage is masked and confirms, frames from before are
+    dropped and the plan waits for a newer one. Applies to sessions that do
+    not publish too."""
     from freefall.server.cards import answer_card
     from freefall.server.stage import StageHub
 
-    from test_stage import TOKEN
+    from test_stage import TOKEN, _answer_masks, _stage
 
     async def fake_answer(*a, **kw):
         return None  # an action: goes to the planner
@@ -595,28 +596,87 @@ def test_stage_cards_are_taken_down_before_the_planner_captures_the_screen(monke
 
     async def go():
         stage = StageHub(TOKEN)
-        await stage.publish(answer_card("earlier", answers.Outcome("answer", "private earlier answer")), owner=object())
-        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
-        async with _session(cfg, "dry-run") as (ws, s):
-            s.stage_view = stage  # not a publisher: the hub is only there to clear
-            real_fresh = s.fresh
+        owner = object()
+        with socket_dir() as tmp:
+            os.chmod(tmp, 0o700)
+            path = Path(tmp) / "stage.sock"
+            async with await stage.serve(path):
+                for cid, text in (("c_rail", "SECRET-RAIL-7f3"), ("c_focus", "SECRET-FOCUS-9b1")):
+                    out = answers.Outcome("answer", text)
+                    await stage.publish(answer_card("earlier", out, cid=cid), owner=owner)
+                reader, writer = await _stage(path)
+                window = []
+                confirming = asyncio.create_task(_answer_masks(reader, writer, window))
+                await asyncio.sleep(0.05)
+                cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+                try:
+                    async with _session(cfg, "dry-run") as (ws, s):
+                        s.stage_view = stage  # not a publisher: the hub is only there to mask
+                        real_fresh = s.fresh
 
-            async def fresh():
-                order.append(("fresh", dict(stage.cards), s.fresh_after))
-                await real_fresh()
+                        async def fresh():
+                            kept = [f.t for f in s.ring.latest(99)]
+                            order.append((dict(stage.cards), s.fresh_after, kept, list(window)))
+                            await real_fresh()
 
-            s.fresh = fresh
-            started = s.clock.now()
-            await _send(ws, "input.text.append", text="show me a dry run")
-            while not order:
-                await asyncio.sleep(0.01)
-            # The client's next frame, taken after the stage repainted.
-            await ws.send(_frame_at(order[0][2] + 0.05, seq=2))
-            seen = await _events(ws)
-            return seen, started
+                        s.fresh = fresh
+                        await _send(ws, "input.text.append", text="show me a dry run")
+                        while not order:
+                            await asyncio.sleep(0.01)
+                        # The client's next frame, taken after the stage hid.
+                        await ws.send(_frame_at(order[0][1] + 0.05, seq=2))
+                        return await _events(ws)
+                finally:
+                    confirming.cancel()
+                    writer.close()
 
-    seen, started = asyncio.run(go())
+    seen = asyncio.run(go())
     assert any(e["type"] == "computer.commands" for e in seen)
-    (step,) = order
-    assert step[1] == {}  # nothing left on the stage when the frame is chosen
-    assert step[2] is not None and step[2] >= started  # and only a later frame counts
+    ((cards, fresh_after, kept, window),) = order
+    assert cards == {}  # nothing left on the stage or for replay
+    assert window[-1]["type"] == "mask"  # the window was told to hide, and confirmed
+    assert fresh_after is not None and all(t > fresh_after for t in kept)  # pre-mask frames gone
+
+
+def test_without_the_stage_confirming_it_hid_its_cards_the_planner_never_captures(monkeypatch):
+    """A stage window that is connected but does not confirm the mask keeps
+    capture off: the request fails with a clear error and nothing is planned."""
+    from freefall.server.stage import StageHub
+
+    from test_stage import TOKEN, _next, _stage
+
+    async def fake_answer(*a, **kw):
+        return None  # an action: would go to the planner
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+    monkeypatch.setattr(StageHub, "masked", _short_mask(StageHub.masked))
+
+    async def go():
+        stage = StageHub(TOKEN)
+        with socket_dir() as tmp:
+            os.chmod(tmp, 0o700)
+            path = Path(tmp) / "stage.sock"
+            async with await stage.serve(path):
+                reader, writer = await _stage(path)  # never answers "masked"
+                assert (await _next(reader))["type"] == "ready"
+                await asyncio.sleep(0.05)
+                cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+                try:
+                    async with _session(cfg, "dry-run") as (ws, s):
+                        s.stage_view = stage
+                        await _send(ws, "input.text.append", text="show me a dry run")
+                        return await _events(ws, until=("done", "stopped", "failed"))
+                finally:
+                    writer.close()
+
+    seen = asyncio.run(go())
+    assert not any(e["type"] == "computer.commands" for e in seen)
+    errors = [e["data"] for e in seen if e["type"] == "error"]
+    assert errors and errors[0]["code"] == "stage"
+
+
+def _short_mask(masked):
+    def short(self, timeout=None):
+        return masked(self, timeout=0.2)
+
+    return short

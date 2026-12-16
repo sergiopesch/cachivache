@@ -113,6 +113,25 @@ class StageWindow:
         """A card, dismiss or rejected message from StageLink (main thread)."""
         self._apply(self.state.from_brain(msg))
 
+    def mask(self, done: Callable[[], None]) -> None:
+        """Hide the window and remove every card from the page (pixels and
+        accessibility tree), then call done(); not called if clearing fails,
+        so the brain refuses the capture instead (ADR 0003)."""
+        self._apply(self.state.mask())
+        if not self.state.loaded:
+            done()  # no renderer: the page never held a card
+            return
+
+        def finished(view, result, *_):
+            try:
+                view.evaluate_javascript_finish(result)
+            except GLib.Error as e:
+                print(f"stage: could not clear the page for a capture: {e.message}", file=sys.stderr)
+                return
+            done()
+
+        self.view.evaluate_javascript("window.cachivacheStage.clear(); true;", -1, None, None, None, finished, None)
+
     def clear(self) -> None:
         if self.state.loaded:
             self.view.evaluate_javascript(

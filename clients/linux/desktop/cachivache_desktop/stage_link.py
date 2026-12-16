@@ -109,10 +109,18 @@ class StageLink:
 
     def send_action(self, card: str, action: str) -> bool:
         """Send a click or key on a card. False when the stage is not connected."""
+        return self._send({"type": "card_action", "card": card, "action": action})
+
+    def send_masked(self, seq: int) -> bool:
+        """Confirm a mask: sent only once the window is hidden and the page
+        holds no card (ADR 0003). Until then the brain captures nothing."""
+        return self._send({"type": "masked", "seq": seq})
+
+    def _send(self, msg: dict) -> bool:
         sock = self._sock
         if sock is None or not self.ready:
             return False
-        line = json.dumps({"type": "card_action", "card": card, "action": action}).encode() + b"\n"
+        line = json.dumps(msg).encode() + b"\n"
         try:
             with self._send_lock:
                 sock.sendall(line)
@@ -166,7 +174,7 @@ class StageLink:
                     msg = json.loads(raw)
                 except ValueError:
                     continue
-                if isinstance(msg, dict) and msg.get("type") in ("card", "dismiss", "rejected"):
+                if isinstance(msg, dict) and msg.get("type") in ("card", "dismiss", "rejected", "mask"):
                     self.on_message(msg)
             return accepted
         except OSError:

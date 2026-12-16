@@ -99,4 +99,11 @@ upstream client reads it.
   the same token in `X-Cachivache-Launch`; the session schema is unchanged.
 - Cards carry a kind plus data, never HTML or pixels. Actions come back as
   `card_action` and are accepted only for a live card and an action it offered.
-- Tests: `tests/test_stage.py` (schema examples, auth, routing, rejections).
+- Masking (ADR 0003): before the planner captures the screen the brain sends
+  `mask` with a sequence number. The stage hides its window, removes every card
+  from the page (and so from the accessibility tree), then answers `masked` with
+  the same number. Until every connected stage has answered, capture stays off;
+  a stage that does not answer in time is dropped and that capture is refused.
+  While masked, no card is sent or stored, and only frames taken after the
+  answer are used.
+- Tests: `tests/test_stage.py` (schema examples, auth, routing, rejections, masking).

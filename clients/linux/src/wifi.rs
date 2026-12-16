@@ -3009,6 +3009,50 @@ echo "$@" >> "$D/ends"
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[test]
+    fn a_stop_whose_wait_for_the_rollback_runs_out_says_so() {
+        use freefall_client_core::backend::Pending;
+        // The worker never finishes within Stop's wait: nothing confirms the
+        // change was undone. Stopped while still finding the network (no
+        // change sent yet) stays quiet only once the worker is done.
+        let make = |state| WifiSwitch {
+            state: Arc::new(Mutex::new(state)),
+            stop: Arc::new(AtomicBool::new(false)),
+            finished: crate::tool::Finished::default(),
+            nm: Nmcli::with_program(std::path::Path::new("/nonexistent/nmcli")),
+            deadline: Instant::now(),
+            note: Arc::new(Mutex::new(None)),
+        };
+        let mut sw = make(State::Applying);
+        assert_eq!(sw.cancel().as_deref(), Some(UNDO_UNCONFIRMED));
+        let mut sw = make(State::Applying);
+        *sw.note.lock().unwrap() = Some(UNCONFIRMED.to_string());
+        assert_eq!(sw.cancel().as_deref(), Some(UNCONFIRMED));
+        std::mem::forget(sw);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_late_join_whose_rollback_is_refused_names_the_rollback() {
+        use freefall_client_core::backend::Pending;
+        // nmcli gives up at 0.3 s, NetworkManager shows the join at 3 s,
+        // and every rejoin of Home is refused: Office is visibly up and
+        // Home down, so the note is that the undo is unconfirmed, not that
+        // NetworkManager may still join later.
+        let (prog, _log) = fake("laterefused", "enabled", "0.3", 3);
+        let dir = prog.parent().unwrap().to_path_buf();
+        std::fs::write(dir.join("drop_s"), "3.0").unwrap();
+        std::fs::write(dir.join("refuse"), "999").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !matches!(*lock(&sw.state), State::Done(..)) {
+            assert!(start.elapsed() < Duration::from_secs(90), "never finished");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(sw.cancel().as_deref(), Some(UNDO_UNCONFIRMED));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_stop_whose_undo_cannot_be_checked_says_so() {

@@ -167,7 +167,9 @@ stage that shows all three.
 7. **Speed.** Fan out every independent step, stream each result as a card, cache per person
    (avatar), per product and size (garment estimate), and per product, size and an opaque
    profile body revision (drape, fit map and baked cycle), so a recapture never shows a drape made
-   for the old body. Every body-dependent artefact lives only in the encrypted local profile; it is
+   for the old body. The catwalk bake has its own key: every participating product and size, the
+   walk clip and the body revision, so changing any garment in the outfit, its size or the motion
+   never replays an old walk. Every body-dependent artefact lives only in the encrypted local profile; it is
    invalidated when the profile is replaced or deleted, and the GPU worker retains nothing after a
    job. Every profile-derived request (GPU jobs, and hosted studio portrait and image try-on
    calls) carries the profile revision it was started for; the orchestrator drops a late result

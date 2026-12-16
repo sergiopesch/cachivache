@@ -523,8 +523,17 @@ fn a_call_that_could_not_answer_in_time_is_never_sent() {
     let _bluez = fake_bluez(&address, true, &calls);
     assert_eq!(Bluez::at(&address).unwrap().set(true, "sony"), Ok("bluez-connect"));
     let late = || Bluez::at(&address).unwrap().with_budget(Duration::ZERO);
+    // No time at all: refused before even reading BlueZ.
     assert!(late().set(false, "sony").unwrap_err().contains("too slowly"));
-    let mut running = Running::start(late(), false, "sony").unwrap();
+    let err = Running::start(late(), false, "sony").err().unwrap();
+    assert!(err.contains("too slowly"), "{err}");
+    // Just enough for the reads, not for the call: refused after them.
+    let mut running = Running::start(
+        Bluez::at(&address).unwrap().with_budget(Duration::from_secs(4)),
+        false,
+        "sony",
+    )
+    .unwrap();
     let start = std::time::Instant::now();
     let r = loop {
         if let Some(r) = running.poll() {
@@ -535,6 +544,75 @@ fn a_call_that_could_not_answer_in_time_is_never_sent() {
     };
     assert!(r.unwrap_err().contains("too slowly"));
     assert_eq!(*calls.lock().unwrap(), ["connect Sony WH-1000XM5"]);
+}
+
+/// A BlueZ whose object list takes `delay` to answer, with one connected
+/// pair of headphones and no device methods at all.
+struct SlowObjects {
+    delay: Duration,
+}
+
+type Objects = std::collections::HashMap<
+    zbus::zvariant::OwnedObjectPath,
+    std::collections::HashMap<String, std::collections::HashMap<String, zbus::zvariant::OwnedValue>>,
+>;
+
+#[zbus::interface(name = "org.freedesktop.DBus.ObjectManager")]
+impl SlowObjects {
+    async fn get_managed_objects(&self) -> Objects {
+        use zbus::zvariant::{OwnedObjectPath, OwnedValue, Str};
+        async_io::Timer::after(self.delay).await;
+        let s = |v: &str| OwnedValue::from(Str::from(v.to_string()));
+        let device = [
+            ("Alias".to_string(), s("Sony WH-1000XM5")),
+            ("Name".to_string(), s("Sony WH-1000XM5")),
+            ("Icon".to_string(), s("audio-headphones")),
+            ("Paired".to_string(), OwnedValue::from(true)),
+            ("Connected".to_string(), OwnedValue::from(true)),
+        ];
+        let adapter = [("Powered".to_string(), OwnedValue::from(true))];
+        [
+            (
+                OwnedObjectPath::try_from("/org/bluez/hci0").unwrap(),
+                [("org.bluez.Adapter1".to_string(), adapter.into())].into(),
+            ),
+            (
+                OwnedObjectPath::try_from("/org/bluez/hci0/dev_AA").unwrap(),
+                [("org.bluez.Device1".to_string(), device.into())].into(),
+            ),
+        ]
+        .into()
+    }
+}
+
+#[test]
+fn slow_reads_before_a_disconnect_end_by_the_deadline() {
+    // Each read of BlueZ's objects takes 250 ms. The lookup and the sharing
+    // check before a Disconnect are both cut to the 300 ms budget, so the
+    // answer comes by then and nothing is sent.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let _bluez = zbus::blocking::connection::Builder::address(address.as_str())
+        .unwrap()
+        .name("org.bluez")
+        .unwrap()
+        .serve_at(
+            "/",
+            SlowObjects {
+                delay: Duration::from_millis(250),
+            },
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    let bt = Bluez::at(&address).unwrap().with_budget(Duration::from_millis(300));
+    let start = std::time::Instant::now();
+    let err = bt.set(false, "sony").unwrap_err();
+    let took = start.elapsed();
+    assert!(!err.contains("Disconnect"), "nothing may be sent: {err}");
+    assert!(took < Duration::from_millis(300 + 150), "took {took:?}");
 }
 
 #[test]

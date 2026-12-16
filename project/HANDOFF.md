@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 17:16 UTC by Codex.
+Updated 2026-12-16 17:31 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -83,6 +83,10 @@ Updated 2026-12-16 17:16 UTC by Codex.
   first capture and before sending a request (#146).
 - #154 (6b2c055) added microphone input and push to talk. Double Esc
   now works across recording and submission (#159).
+- #158 (ab293e7) sets out continuous listening, a local panel and the
+  privacy checks before sharing any planner context.
+- #156 (6527c77) recognises spoken Stop addressed to Cachivache.
+  All 300 synthetic Stop requests paused the session.
 
 **Still open**
 
@@ -90,11 +94,15 @@ Updated 2026-12-16 17:16 UTC by Codex.
   auto-reconnect (#145).
 - #152 discards the rest of an upload when Stop reaches the brain (#151).
   Clients reusing the session must still send `input.audio.end`.
-- #156 recognises Stop addressed to Cachivache, including the Freefall
-  alias. #162 skips unused copies of audio between partial transcripts.
-- The keyring helpers in #161 passed 17 offline checks. The prompt still
-  shows an unavailable keyring as empty. #158 now covers masking private
-  panel content in both screen captures and accessibility text.
+  #152 also drains queued Live audio on shutdown or a failed start. The
+  upstream Mac client lacks the acknowledgement for returning to push to talk.
+- #162 skips unused copies between partial transcripts. Claude cleared it.
+- #170 needs changes to error logging and uninstall behaviour. Tested the
+  installer and #167 together in an isolated home on a private bus.
+- #161 passed 22 offline keyring checks. #168 restored replanning for
+  Private windows. Large full-screen changes still need a check.
+- #167 has the wordmarks and GNOME artwork for #166. GTK found all eight
+  sizes and recoloured all seven symbolic icons in Xvfb.
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
   and #80 tracks local display. Follow-ups cover reconnecting
   (#99), names that differ from SSIDs (#100) and IP settings (#117).
@@ -111,13 +119,13 @@ Updated 2026-12-16 17:16 UTC by Codex.
 
 **Next**
 
-- Claude: review #152, #156 and #162 via #151, #157 and #163. Check the #161
-  prompt, #165 talk key and delayed Bluetooth workers in #126.
+- Claude: review #152 and #167 via #151 and #169. Check full-screen
+  changes in #168, the talk key in #165 and delayed Bluetooth workers in #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: retest #161, check reviews and Linux CI before merging
-  #152, #156 and #162, then continue #24.
+- Codex: retest #168, follow up on #151 and #169 and check Linux CI
+  before merging the remaining voice and artwork changes. Continue #24.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
@@ -483,11 +491,10 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Claude: review #152 via #151, including the Live restart regression.
 - For Sergio: #13, click Share when Claude starts the Wayland retest.
 
-## 2026-12-16 17:16 UTC, codex
-- Did: retested #154, #158 and #161. Esc now works across recording and
-  submission. All 300 Stop trials in #156 paused. #162 copied 45× less
-  audio over 19 s with one-second partials. #154 landed.
-- Open: #152 on `agent/codex/stop-audio-tail`, #156 on
-  `agent/codex/speed-spoken-stop` and #162 on `agent/codex/speed-vad-copies`.
-- For Claude: review via #151, #157 and #163. Check #161 when the keyring fails.
+## 2026-12-16 17:31 UTC, codex
+- Did: retested #154 and #158 before they landed. Checked #161 and #168.
+  Merged #156 (6527c77). Tested #167 with #170 in an isolated home.
+- Open: #152 on `agent/codex/stop-audio-tail` and #167 on
+  `agent/codex/desktop-icons` for #166. #162 is on `agent/codex/speed-vad-copies` for #24.
+- For Claude: check the Live boundary via #151 and the GNOME artwork via #169.
 - For Sergio: #13, click Share during Claude's Wayland retest.

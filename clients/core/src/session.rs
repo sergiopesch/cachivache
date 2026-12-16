@@ -541,8 +541,16 @@ impl<T: Transport> Client<T> {
                 let running = self.launcher.audio_output(device)?;
                 return self.finish(running);
             }
+            // Read around the change: the brain shows "45% -> 35%" and
+            // offers Undo (set back to `before`) only when both are known.
+            let before = self.launcher.volume_level();
             let via = self.launcher.volume(change)?;
-            return Ok(json!({ "via": via }));
+            let mut observed = json!({ "via": via });
+            if let (Some(b), Some(a)) = (before, self.launcher.volume_level()) {
+                observed["before"] = b.to_json();
+                observed["after"] = a.to_json();
+            }
+            return Ok(observed);
         }
         if let Line::Media { op } = &line {
             // Music acts on the whole computer: never from a Private session

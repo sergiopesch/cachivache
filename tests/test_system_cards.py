@@ -1,0 +1,110 @@
+"""System actions as stage cards with Undo (#223): a volume change shows
+from -> to, and Undo puts the level back through the same gate and client
+path as any line. Offline: real stage hub on a private socket, a fake
+stage window, a fake Linux client that reports levels."""
+
+import asyncio
+import os
+from pathlib import Path
+
+from test_server import client, send, until
+from test_stage import TOKEN, _next, _stage
+from ws_test_server import socket_dir
+
+from freefall.server.cards import undo_volume_lines, volume_card
+from freefall.server.dispatch import volume_change
+from freefall.server.stage import StageHub
+
+
+def test_volume_change_reads_only_well_formed_levels():
+    ok = {"percent": 45, "muted": False}
+    assert volume_change({"before": ok, "after": {"percent": 35, "muted": False}}) == (
+        ok,
+        {"percent": 35, "muted": False},
+    )
+    for bad in (
+        {},
+        {"before": ok},
+        {"before": ok, "after": {"percent": "35", "muted": False}},
+        {"before": ok, "after": {"percent": True, "muted": False}},
+        {"before": ok, "after": {"percent": 900, "muted": False}},
+        {"before": ok, "after": {"percent": 35}},
+    ):
+        assert volume_change(bad) is None, bad
+
+
+def test_undo_lines_put_back_the_level_and_mute_state():
+    a, b = {"percent": 45, "muted": False}, {"percent": 35, "muted": False}
+    assert undo_volume_lines(a, b) == ["volume 45"]
+    assert undo_volume_lines(a, {"percent": 45, "muted": True}) == ["volume unmute"]
+    assert undo_volume_lines({"percent": 30, "muted": True}, {"percent": 30, "muted": False}) == ["volume mute"]
+    assert undo_volume_lines(a, a) == []  # nothing changed: no card
+    assert undo_volume_lines({"percent": 120, "muted": False}, b) == ["volume 100"]  # lines stop at 100
+    card = volume_card(a, b, cid="c_v")
+    assert card["data"]["from"] == "45%" and card["data"]["to"] == "35%"
+    assert [x["id"] for x in card["actions"]] == ["undo"]
+
+
+def test_turning_the_volume_down_shows_a_card_and_undo_restores_it():
+    async def run():
+        hub = StageHub(TOKEN)
+        with socket_dir() as tmp:
+            os.chmod(tmp, 0o700)
+            path = Path(tmp) / "stage.sock"
+            async with await hub.serve(path):
+                reader, writer = await _stage(path)
+                assert (await _next(reader))["type"] == "ready"
+                async with client("background", platform="linux") as (ws, s):
+                    s.stage = hub  # as if the handshake carried this launch's token
+                    await send(ws, "input.text.append", text="turn the volume down")
+                    cmd = (await until(ws, "computer.commands"))["cmds"][0]
+                    assert cmd["line"] == "volume -10"
+                    level = {"before": {"percent": 45, "muted": False}, "after": {"percent": 35, "muted": False}}
+                    await send(
+                        ws,
+                        "computer.command.results",
+                        results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True, observed={"via": "wpctl", **level})],
+                    )
+                    card = await _next(reader)
+                    assert card["type"] == "card" and card["kind"] == "system"
+                    assert (card["data"]["from"], card["data"]["to"]) == ("45%", "35%")
+                    await until(ws, "task.updated", state="done")
+                    # Undo from the window: the old level goes back through the client.
+                    undo = asyncio.create_task(hub.action(card["id"], "undo"))
+                    back = (await until(ws, "computer.commands"))["cmds"][0]
+                    assert back["line"] == "volume 45"
+                    await send(ws, "computer.command.results", results=[dict(cmd_id=back["cmd_id"], at=2, ok=True)])
+                    assert await undo is None
+                    # The Undo button is gone everywhere, and a second click is refused.
+                    updated = await _next(reader)
+                    assert updated["id"] == card["id"] and updated["actions"] == []
+                    assert await hub.action(card["id"], "undo") == "not_offered"
+                writer.close()
+
+    asyncio.run(run())
+
+
+def test_a_dry_run_or_an_unknown_level_shows_no_undo_card():
+    async def run():
+        hub = StageHub(TOKEN)
+        with socket_dir() as tmp:
+            os.chmod(tmp, 0o700)
+            path = Path(tmp) / "stage.sock"
+            async with await hub.serve(path):
+                reader, writer = await _stage(path)
+                assert (await _next(reader))["type"] == "ready"
+                async with client("background", platform="linux") as (ws, s):
+                    s.stage = hub
+                    await send(ws, "input.text.append", text="turn the volume down")
+                    cmd = (await until(ws, "computer.commands"))["cmds"][0]
+                    await send(
+                        ws,
+                        "computer.command.results",
+                        results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True, observed={"via": "wpctl"})],
+                    )
+                    await until(ws, "task.updated", state="done")
+                    await asyncio.sleep(0.05)
+                    assert hub.cards == {}
+                writer.close()
+
+    asyncio.run(run())

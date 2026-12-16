@@ -1155,3 +1155,22 @@ fn every_session_advertises_acquisition_stamps() {
             .contains(&json!("capture.after_ts"))
     );
 }
+
+#[test]
+fn a_volume_change_reports_the_level_before_and_after_for_undo() {
+    use freefall_client_core::backend::VolumeLevel;
+    let (mut c, mut brain, h) = session(Mode::Background, false);
+    let cmd = |id: &str, l: &str| json!({"cmd_id": id, "line": l, "frame_seq": 1, "mode": "background"});
+    h.level.set(Some(VolumeLevel {
+        percent: 45,
+        muted: false,
+    }));
+    let r = command(&mut brain, &mut c, json!([cmd("c1", "volume -10")]));
+    assert_eq!(r[0]["ok"], json!(true), "{r:?}");
+    assert_eq!(r[0]["observed"]["before"], json!({"percent": 45, "muted": false}));
+    assert_eq!(r[0]["observed"]["after"], json!({"percent": 35, "muted": false}));
+    // Unknown level: the change still runs, with no before/after (no Undo).
+    h.level.set(None);
+    let r = command(&mut brain, &mut c, json!([cmd("c2", "volume 20")]));
+    assert_eq!(r[0]["observed"], json!({"via": "launcher"}), "{r:?}");
+}

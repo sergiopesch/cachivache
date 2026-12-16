@@ -992,3 +992,25 @@ def test_late_results_without_an_undo_warning_stay_quiet(ok, error):
             assert s.tasks.notes(stopped["task_id"]) == []
 
     asyncio.run(run())
+
+
+def test_media_lines_reach_only_clients_that_advertise_music():
+    from freefall.brain.prompt import _LINUX_APP_PROMPT, MEDIA_HINT
+    from freefall.server.dispatch import WireSink
+
+    # The static Linux prompt never offers media: only the per-session hint does.
+    assert "media play" not in _LINUX_APP_PROMPT
+    s = Session(Config())
+    try:
+        s.mode = "background"
+        s.capabilities = ["open.app_only"]
+        res = asyncio.run(WireSink(s).execute(parse_line("media play"), None))
+        assert res.error and "cannot control music" in res.error
+        s.platform, s.mode, s.local = "linux", "background", False
+        b = s.brain(None, None, planning=True)
+        assert MEDIA_HINT not in b.hints
+        s.capabilities = ["open.app_only", "media.mpris"]
+        b = s.brain(None, None, planning=True)
+        assert MEDIA_HINT in b.hints
+    finally:
+        s.tasks.close()

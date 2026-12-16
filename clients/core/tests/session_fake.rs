@@ -970,21 +970,25 @@ fn wifi_is_planned_without_names_in_dry_run_refused_in_guide_and_posts_no_input(
 }
 
 #[test]
-fn media_is_planned_in_dry_run_refused_in_guide_and_posts_no_input() {
+fn media_runs_full_screen_only_planned_in_dry_run_and_posts_no_input() {
     use freefall_client_core::lines::Media;
     let line = |l: &str, mode: &str| json!([{"cmd_id": "c1", "line": l, "frame_seq": 1, "mode": mode}]);
     let uri = "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M";
+    // Private (bound to FixtureApp): refused before the launcher, in every mode.
+    for (mode, name) in [(Mode::DryRun, "dry-run"), (Mode::Background, "background")] {
+        let (mut c, mut brain, h) = session(mode, true);
+        let r = command(&mut brain, &mut c, line("media play", name));
+        assert!(r[0]["error"].as_str().unwrap().contains("full-screen"), "{r:?}");
+        assert!(h.media.borrow().is_empty());
+    }
     let (mut c, mut brain, h) = session(Mode::DryRun, false);
     let r = command(&mut brain, &mut c, line(&format!("media open \"{uri}\""), "dry-run"));
     assert_eq!(r[0]["observed"], json!({"via": "dry-run", "planned": ["media open"]}));
     assert!(h.media.borrow().is_empty());
-    let (mut c, mut brain, h) = session(Mode::Guide, true);
-    let r = command(&mut brain, &mut c, line("media play", "guide"));
-    assert!(r[0]["error"].as_str().unwrap().contains("guide"), "{r:?}");
-    assert!(h.media.borrow().is_empty());
-    let (mut c, mut brain, h) = session(Mode::Background, true);
+    let (mut c, mut brain, h) = drive_session();
+    c.set_launcher(Box::new(h.launcher()));
     for l in ["media play", "media next", &format!("media open \"{uri}\"")] {
-        let r = command(&mut brain, &mut c, line(l, "background"));
+        let r = command(&mut brain, &mut c, json!([cmd("c1", l)]));
         assert_eq!(r[0]["observed"], json!({"via": "launcher"}), "{l}");
     }
     assert_eq!(
@@ -993,7 +997,7 @@ fn media_is_planned_in_dry_run_refused_in_guide_and_posts_no_input() {
     );
     assert!(h.posted.borrow().is_empty(), "no key or mouse events");
     c.set_launcher(Box::new(freefall_client_core::backend::NoLauncher));
-    let r = command(&mut brain, &mut c, line("media pause", "background"));
+    let r = command(&mut brain, &mut c, json!([cmd("c1", "media pause")]));
     assert!(
         r[0]["error"].as_str().unwrap().contains("cannot control music"),
         "{r:?}"

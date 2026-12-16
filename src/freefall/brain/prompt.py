@@ -147,12 +147,6 @@ if "wifi" in VERBS and "wifi" in MUTATING:
     )
     LINUX_BACKGROUND_HINT += " Use wifi only when the user asks to change Wi-Fi."
 
-if "media" in VERBS and "media" in MUTATING:
-    _LINUX_COMMANDS += (
-        "media play | media pause | media next | media previous  (the music app, Spotify; only on request)\n"
-    )
-    LINUX_BACKGROUND_HINT += " For music use media lines, never click through the music app."
-
 _LINUX_APP_PROMPT = _TEMPLATE.format(
     os_name="Linux",
     modifier="ctrl",
@@ -160,6 +154,13 @@ _LINUX_APP_PROMPT = _TEMPLATE.format(
     + _LINUX_MENU_KEYS,
     draw=DRAW_SECTION,
 ).replace("wait MS ", _LINUX_COMMANDS + "wait MS ", 1)
+
+# Only for clients that advertise `media.mpris` (full-screen Linux): the
+# static command list leaves `media` out, so other sessions never plan it.
+MEDIA_HINT = (
+    "Music: media play | media pause | media next | media previous drive the music app (Spotify) directly; "
+    "use them only when the user asks for music, never click through the music app."
+)
 
 # Background mode acts inside one app at a time without the user's focus or
 # pointer. Said every turn, because a model's habit is Spotlight first.

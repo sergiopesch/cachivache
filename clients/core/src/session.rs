@@ -501,6 +501,11 @@ impl<T: Transport> Client<T> {
             return Ok(json!({ "via": via }));
         }
         if let Line::Media { op } = &line {
+            // Music acts on the whole computer: never from a Private session
+            // bound to one app, whatever the brain sends.
+            if matches!(self.cfg.scope, CaptureScope::Private { .. }) {
+                return Err("bad_command: music control needs a full-screen session".into());
+            }
             if self.cfg.mode == Mode::DryRun {
                 return Ok(json!({ "via": "dry-run", "planned": [op.to_string()] }));
             }

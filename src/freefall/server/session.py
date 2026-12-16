@@ -21,7 +21,7 @@ from ..audio.local_speech import LocalSpeechError
 from ..audio.stt import AudioTooLong, MissingSTTKey, make_stt, voice_stays_local
 from ..audio.utterance import clean_transcript, heard_speech, is_stop
 from ..brain import BrainConfig
-from ..brain.prompt import BACKGROUND_HINT, LINUX_BACKGROUND_HINT
+from ..brain.prompt import BACKGROUND_HINT, LINUX_BACKGROUND_HINT, MEDIA_HINT
 from ..commands import PIXELS
 from ..config import split_spec
 from ..instant_linux import app_choice_es
@@ -737,6 +737,8 @@ class Session:
                 b.hints.append(BACKGROUND_HINT)
             elif platform == "linux":
                 b.hints.append("Mode: background. " + LINUX_BACKGROUND_HINT)
+        if planning and not self.local and self.mode != "guide" and "media.mpris" in self.capabilities:
+            b.hints.append(MEDIA_HINT)
         if planning and self.draw_notes:
             b.hints.extend(self.draw_notes)
             self.draw_notes = []

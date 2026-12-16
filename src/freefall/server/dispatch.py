@@ -219,6 +219,9 @@ class WireSink(Executor):
         if self.scripted and cmd.verb in SYSTEM_VERBS and s.mode != "dry-run":
             # The fixture exception covers one app; these act outside it.
             return ExecResult(cmd, error="dry_run_only")
+        if cmd.verb == "media" and "media.mpris" not in s.capabilities:
+            # Only full-screen Linux clients that say they drive music get it.
+            return ExecResult(cmd, error="bad_command: this client cannot control music")
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:
             # The brain refuses these first; this holds even if a caller skips it.
             return ExecResult(cmd, error="guide_mode: Guide never acts")

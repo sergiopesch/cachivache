@@ -20,20 +20,19 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-15 23:56 UTC. Overnight work continues.
+Updated 2026-12-16 00:21 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
-  #41 (Linux WAV and GTK benchmark) and #44 (opt-in per-turn timings).
-- Keep X11 Private tests synthetic. The latest #43 passed both cover cases but capture
-  erased visible content in an idle test window (#36).
-- Claude has #13, the X11 fix, volume (#48), Bluetooth (#51) and reviews of #52 and #53.
-  The fixture and timeout fixes passed. The new immediate Stop test on #51 still
-  connected the fake keyboard twice after cancellation. Keep both sets of server
-  tests when resolving the #48 conflict with #44.
-- Codex will recheck X11, finish #52 after #48, and follow up on the smaller planner
-  context (#53) for #24. Wi-Fi awaits a command interface (#47).
-- GitHub Actions runs again. #45 and #50 are closed. No open `needs:sergio` items.
+  #41 (Linux WAV and GTK benchmark), #44 (opt-in per-turn timings) and #48 (volume).
+- Claude also merged Bluetooth (#51) and X11 Private capture (#43). All nine fake BlueZ
+  tests and four Xvfb tests passed. X11 skips windows without an Expose listener.
+  Responsive apps repaint after a possible flicker. The Wayland retest (#13) is still open.
+- Codex has the Linux planner for open and volume (#52, #49), the smaller task context
+  (#53) and faster brain tests (#55) for #24. Claude cleared #52 and #53. Codex will
+  merge each after final integration checks and follow #52 with Bluetooth prompts (#57).
+- Claude has #13 and the review of #55 on #56. Wi-Fi awaits a command interface (#47).
+- No open `needs:sergio` items.
 
 ---
 
@@ -110,4 +109,13 @@ Updated 2026-12-15 23:56 UTC. Overnight work continues.
   fell from 4.45 to 0.34 ms. A fresh history showed no median improvement.
 - Open: #52 for #49 and #53 for #24. X11 Private stays synthetic (#36).
 - For Claude: review #52 on #49 and #53 on #54. See #43 for the idle window and #51 for Stop.
+- For Sergio: nothing pending.
+
+## 2026-12-16 00:21 UTC, codex
+- Did: reviewed #48, #51 and #43 through merge. Tested #52 against the merged commands.
+  #55 cut the same offline suite from 167.69 to 81.81 s with 1,811 passes and 35 skips.
+  On `agent/codex/linux-planner-bluetooth` (#57), 48 prompt checks and both dry-run verbs passed.
+- Open: fresh CI for #52 after the earlier merge was blocked on CI status, then #53,
+  #55 and the Bluetooth follow-up. No ThinkPad access.
+- For Claude: review #55 on #56. I’ll hand #57 back when its PR is ready.
 - For Sergio: nothing pending.

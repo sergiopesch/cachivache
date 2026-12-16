@@ -920,3 +920,75 @@ def test_a_model_run_task_asking_for_wifi_still_asks():
             await asyncio.wait_for(s.job, 3)
 
     asyncio.run(run())
+
+
+UNDO_WARNING = "wifi: Stop could not confirm that the Wi-Fi change was undone; check Wi-Fi in Settings"
+
+
+@pytest.mark.parametrize("scope,reason", [("escape", "stopped"), ("user-input", "interrupted")])
+def test_stop_warning_follows_the_original_task(scope, reason):
+    async def run():
+        async with client(platform="linux") as (ws, s):
+            await send(ws, "input.text.append", text="turn off the wifi")
+            key = (await until(ws, "computer.commands"))["cmds"][0]["cmd_id"]
+            await send(ws, "computer.input.nack", scope=scope, cmd_ids=[key], released=[])
+            stopped = await until(ws, "task.updated", state="stopped")
+            assert not s.pending and s.current is None
+            await ws.send(frame(18))
+            await send(ws, "input.text.append", text="volume up")
+            newer = (await until(ws, "computer.commands"))["cmds"][0]
+            error = f"bad_command: {reason} by the user; {UNDO_WARNING}"
+            result = dict(cmd_id=key, ok=False, error=error, at=1)
+            await send(ws, "computer.command.results", results=[dict(result, cmd_id="unknown"), result, result])
+            updated = await until(ws, "task.updated", task_id=stopped["task_id"], state="stopped", notes=[UNDO_WARNING])
+            assert newer["cmd_id"] in s.pending
+            await ack(ws, newer)
+            done = await until(ws, "task.updated", state="done")
+            assert UNDO_WARNING not in done["notes"]
+            assert s.tasks.notes(updated["task_id"]) == [UNDO_WARNING]
+
+    asyncio.run(run())
+
+
+def test_live_stop_warning_after_escape_does_not_reopen_live():
+    from freefall.live.base import LiveEvent
+
+    async def run():
+        async with client(platform="linux") as (ws, s):
+            await send(ws, "live.start", provider="fake:fixture", speak=True)
+            await until(ws, "live.state", on=True)
+            await s.live.backend.q.put(LiveEvent("tool_call", call_id="test", name="act", args={"lines": ["wifi off"]}))
+            key = (await until(ws, "computer.commands"))["cmds"][0]["cmd_id"]
+            await send(ws, "computer.input.nack", scope="escape", cmd_ids=[key], released=[])
+            await until(ws, "live.state", on=False)
+            error = f"bad_command: stopped by the user; {UNDO_WARNING}"
+            await send(ws, "computer.command.results", results=[dict(cmd_id=key, ok=False, error=error, at=1)])
+            assert (await until(ws, "say"))["text"] == UNDO_WARNING
+            assert s.live is None and not s.pending and not s.tasks.list()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "ok,error",
+    [
+        (False, "bad_command: stopped by the user"),
+        (False, "wifi_failed: interrupted by the user; other error"),
+        (True, "bad_command: interrupted by the user; ignored"),
+    ],
+)
+def test_late_results_without_an_undo_warning_stay_quiet(ok, error):
+    async def run():
+        async with client(platform="linux") as (ws, s):
+            await send(ws, "input.text.append", text="turn off the wifi")
+            key = (await until(ws, "computer.commands"))["cmds"][0]["cmd_id"]
+            await send(ws, "computer.input.nack", scope="escape", cmd_ids=[key], released=[])
+            stopped = await until(ws, "task.updated", state="stopped")
+            await send(ws, "computer.command.results", results=[dict(cmd_id=key, ok=ok, error=error, at=1)])
+            await send(ws, "live.start", provider="fake:fixture")
+            async with asyncio.timeout(3):
+                event = json.loads(await ws.recv())
+                assert event["type"] == "live.state"
+            assert s.tasks.notes(stopped["task_id"]) == []
+
+    asyncio.run(run())

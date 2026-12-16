@@ -268,8 +268,87 @@ def test_small_changes_never_trigger_needs_replan():
     assert brain._small_change(f)
     f.meta["changed_rect"] = [0, 0, 400, 300]
     assert not brain._small_change(f)
+    f.meta["changed_rect"] = "junk"
+    assert not brain._small_change(f)
+    # No region and nothing to compare with: the change counts.
     del f.meta["changed_rect"]
     assert not brain._small_change(f)
+
+
+def _jpeg(w=640, h=360, box=None):
+    from io import BytesIO
+
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", (w, h), (240, 240, 240))
+    if box:
+        ImageDraw.Draw(img).rectangle(box, fill=(20, 20, 20))
+    out = BytesIO()
+    img.save(out, "JPEG", quality=80)
+    return Frame(out.getvalue(), w, h, 0.0)
+
+
+def _light_dialog(w, h, k, dialog=True):
+    from io import BytesIO
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = Image.new("RGB", (w, h), "white")
+    d = ImageDraw.Draw(img)
+    if not dialog:
+        out = BytesIO()
+        img.save(out, "JPEG", quality=80)
+        return Frame(out.getvalue(), w, h, 0.0)
+    d.rounded_rectangle([340 * k, 198 * k, 940 * k, 522 * k], radius=18 * k, fill="#f6f6f6", outline="#ccc")
+    try:
+        font, small = ImageFont.load_default(size=18 * k), ImageFont.load_default(size=15 * k)
+    except TypeError:
+        font = small = ImageFont.load_default()
+    d.text((380 * k, 245 * k), "Save changes?", fill="#222", font=font)
+    d.text((710 * k, 465 * k), "Cancel         Save", fill="#222", font=small)
+    out = BytesIO()
+    img.save(out, "JPEG", quality=80)
+    return Frame(out.getvalue(), w, h, 0.0)
+
+
+def test_a_client_without_regions_gets_the_change_measured_from_the_pixels():
+    # The Rust clients send no changed_rect and, full screen, no window count
+    # (16 Dec ThinkPad test). A caret-sized change is small; a dialog-sized
+    # one or a whole new screen at the same size still asks needs_replan.
+    from freefall.brain.loop import changed_rect
+
+    brain, *_ = make(['done "x"\n'])
+    base = _jpeg()
+    assert changed_rect(base, _jpeg()) == []
+    assert brain._small_change(_jpeg(), base)
+    assert brain._small_change(_jpeg(box=(100, 100, 108, 116)), base)  # a caret
+    dialog = _jpeg(box=(200, 120, 440, 240))
+    rect = changed_rect(base, dialog)
+    assert rect and rect[2] >= 230 and rect[3] >= 110
+    assert not brain._small_change(dialog, base)
+    assert not brain._small_change(_jpeg(box=(0, 0, 639, 359)), base)
+    # Private captures keep the window count check and the same measurement.
+    for fr in (base, dialog):
+        fr.meta["windows"] = 1
+    assert not brain._small_change(dialog, base)
+    # A light confirmation dialog at higher resolutions (Codex recheck).
+    for w, h in ((1280, 720), (1600, 900), (1920, 1080), (2560, 1440)):
+        k = w / 1920
+        plain, light = _light_dialog(w, h, k, dialog=False), _light_dialog(w, h, k)
+        assert changed_rect(plain, _light_dialog(w, h, k, dialog=False)) == []
+        assert not brain._small_change(light, plain), (w, h)
+        assert brain._small_change(_jpeg(w, h, box=(100, 100, 100 + 8 * k, 100 + 16 * k)), _jpeg(w, h)), (w, h)
+    # Undecodable frames count as a large change.
+    assert not brain._small_change(Frame(b"junk", 640, 360, 1.0), base)
+
+
+def test_only_a_real_takeover_is_reported_as_the_user_interrupting():
+    brain, *_ = make(['done "x"\n'])
+    for reason, said in (("needs_replan", False), ("command rejected", False), ("user key", True)):
+        brain.feedback.clear()
+        brain.interrupt(reason)
+        assert brain._interrupt_reason == reason
+        assert brain._interrupt_reason.startswith("user") is said
 
 
 def test_a_new_window_is_never_a_small_change():

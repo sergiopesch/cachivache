@@ -289,7 +289,9 @@ def match(
                     # the saved name. The client tries it as said first.
                     said = re.sub(r",?\s+please[.!]*$", "", text.strip(), flags=re.I).rstrip()
                     stop = re.search(r"[.!]+$", said)
-                    if stop and said[: stop.start()].endswith(network):
+                    if stop:
+                        if not said[: stop.start()].endswith(network):
+                            return None  # "Studio !": unclear, the planner asks
                         network += stop.group(0)
                         if len(network) > MAX_DEVICE_CHARS:
                             return None

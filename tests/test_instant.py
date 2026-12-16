@@ -793,3 +793,7 @@ def test_a_restored_full_stop_keeps_the_instant_name_cap():
     name = "A" * instant.MAX_DEVICE_CHARS
     assert instant.match(f"connect to wifi {name}", platform="linux") is not None
     assert instant.match(f"connect to wifi {name}.", platform="linux") is None
+
+
+def test_punctuation_apart_from_a_wifi_name_goes_to_the_planner():
+    assert instant.match("connect to Wi-Fi Studio ! please", platform="linux") is None

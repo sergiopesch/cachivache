@@ -1342,12 +1342,20 @@ impl WifiSwitch {
             // from outside.
             if result.is_ok() && apply == args(&["radio", "wifi", "off"]) {
                 let by = apply_started + apply_wait.max(MIN_APPLY);
-                let off =
-                    || matches!(nm.saved_wifi_setting(), Ok(false)) && matches!(nm.wifi_switch_unblocked(), Ok(false));
-                while !off() && !stopping.load(Ordering::SeqCst) && Instant::now() < by {
-                    std::thread::sleep(Duration::from_millis(20).min(by.saturating_duration_since(Instant::now())));
+                // NetworkManager's own view (its state file can live
+                // elsewhere) and the kernel's switches.
+                let off = || {
+                    let left = by.saturating_duration_since(Instant::now()).clamp(MIN_APPLY, QUICK);
+                    let radio = nm.run_until(&["-t", "-f", "WIFI-HW,WIFI", "radio"], left, Some(&stopping));
+                    matches!(&radio, Ok(r) if terse_fields(r.trim()).get(1).map(String::as_str) == Some("disabled"))
+                        && matches!(nm.wifi_switch_unblocked(), Ok(false))
+                };
+                let mut done = off();
+                while !done && !stopping.load(Ordering::SeqCst) && Instant::now() < by {
+                    std::thread::sleep(SETTLE_POLL.min(by.saturating_duration_since(Instant::now())));
+                    done = off();
                 }
-                if !off() && !stopping.load(Ordering::SeqCst) {
+                if !done && !stopping.load(Ordering::SeqCst) {
                     result = Err(crate::tool::Failure {
                         code: None,
                         timed_out: false,
@@ -1772,7 +1780,8 @@ echo "$@" >> "$D/ends"
                     "-t -f DEVICE,TYPE,STATE device".into(),
                     "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
                     "__snapshot".into(),
-                    "radio wifi off".into()
+                    "radio wifi off".into(),
+                    "-t -f WIFI-HW,WIFI radio".into()
                 ]
             )
         );

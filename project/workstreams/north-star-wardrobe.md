@@ -57,6 +57,9 @@ shots by per-view silhouette overlap; F and D use a same-camera, separate-critic
 Codex is checking synthetic front, side and back silhouettes for #227 and #180
 on `agent/codex/body-silhouettes`. This measures geometry only.
 
+Codex is checking millimetre panels and parametric seams for #227 and #181
+on `agent/codex/shirt-pattern` with synthetic size estimates.
+
 E and F start now as feasibility spikes (synthetic data, cloud GPU, no ThinkPad, nothing in the
 product calls them). Their stage implementation starts when the previous stage works on the
 ThinkPad: E after D, F after E (ROADMAP rule).

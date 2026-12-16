@@ -2055,9 +2055,15 @@ impl WifiSwitch {
             if undone {
                 (pending, back) = undo_verified(&nm, &undo, joined.as_deref(), deadline, pending, &landed);
             }
+            // The undo's watch stops early to keep time for another retry:
+            // one more look by the deadline can still see it all back.
+            if !pending && !back && (undone || unconfirmed) {
+                back = restored(&nm, &undo, joined.as_deref(), deadline) == Some(true);
+            }
+            // Seen to land and rolled back: whether the old state came back
+            // is `not_back` below, not a late change.
             if unconfirmed && !pending {
-                back = back || restored(&nm, &undo, joined.as_deref(), deadline) == Some(true);
-                unconfirmed = !back;
+                unconfirmed = !undone && !back;
             }
             // Rolled back (a failure, or Stop while applying) but the old
             // state never shows back: the old network out of range, say.
@@ -2129,15 +2135,17 @@ impl Pending for WifiSwitch {
     }
 
     fn cancel(&mut self) -> Option<String> {
-        let (stopped, undo) = {
+        // `applying`: a change may have been sent (Finding only reads).
+        let (stopped, applying, undo) = {
             let mut st = lock(&self.state);
             match std::mem::replace(&mut *st, State::Stopped) {
-                State::Finding | State::Applying => (true, None),
+                State::Finding => (true, false, None),
+                State::Applying => (true, true, None),
                 // Finished, but the session never took the result: undo it.
-                State::Done(_, undo) => (false, undo),
+                State::Done(_, undo) => (false, false, undo),
                 other => {
                     *st = other;
-                    (false, None)
+                    (false, false, None)
                 }
             }
         };
@@ -2159,9 +2167,14 @@ impl Pending for WifiSwitch {
             self.stop.store(true, Ordering::SeqCst);
             // Do not return (and let the client exit) before the undo has
             // run: a killed join could otherwise still land.
-            self.finished
+            let done = self
+                .finished
                 .wait(self.deadline.saturating_duration_since(Instant::now()) + EXIT_SLACK);
             note = self.note.lock().unwrap_or_else(|e| e.into_inner()).take();
+            // Still undoing when the wait ran out: nothing confirms it.
+            if applying && !done && note.is_none() {
+                note = Some(UNDO_UNCONFIRMED.to_string());
+            }
         }
         note
     }
@@ -2995,6 +3008,53 @@ echo "$@" >> "$D/ends"
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(sw.cancel(), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_stop_whose_wait_for_the_rollback_runs_out_says_so() {
+        use freefall_client_core::backend::Pending;
+        // The worker never finishes within Stop's wait: nothing confirms the
+        // change was undone. Stopped while still finding the network (no
+        // change sent yet) stays quiet.
+        let make = |state| WifiSwitch {
+            state: Arc::new(Mutex::new(state)),
+            stop: Arc::new(AtomicBool::new(false)),
+            finished: crate::tool::Finished::default(),
+            nm: Nmcli::with_program(std::path::Path::new("/nonexistent/nmcli")),
+            deadline: Instant::now(),
+            note: Arc::new(Mutex::new(None)),
+        };
+        let mut sw = make(State::Applying);
+        assert_eq!(sw.cancel().as_deref(), Some(UNDO_UNCONFIRMED));
+        // Still finding: nothing was sent, so nothing to warn about.
+        let mut sw = make(State::Finding);
+        assert_eq!(sw.cancel(), None);
+        let mut sw = make(State::Applying);
+        *sw.note.lock().unwrap() = Some(UNCONFIRMED.to_string());
+        assert_eq!(sw.cancel().as_deref(), Some(UNCONFIRMED));
+        std::mem::forget(sw);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_late_join_whose_rollback_is_refused_names_the_rollback() {
+        use freefall_client_core::backend::Pending;
+        // nmcli gives up at 0.3 s, NetworkManager shows the join at 3 s,
+        // and every rejoin of Home is refused: Office is visibly up and
+        // Home down, so the note is that the undo is unconfirmed, not that
+        // NetworkManager may still join later.
+        let (prog, _log) = fake("laterefused", "enabled", "0.3", 3);
+        let dir = prog.parent().unwrap().to_path_buf();
+        std::fs::write(dir.join("drop_s"), "3.0").unwrap();
+        std::fs::write(dir.join("refuse"), "999").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !matches!(*lock(&sw.state), State::Done(..)) {
+            assert!(start.elapsed() < Duration::from_secs(90), "never finished");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(sw.cancel().as_deref(), Some(UNDO_UNCONFIRMED));
         let _ = std::fs::remove_dir_all(dir);
     }
 

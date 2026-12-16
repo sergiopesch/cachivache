@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use freefall_client_core::backend::OpenScope;
 use freefall_client_core::fakes::{self, FakeHandles};
 use freefall_client_core::media;
 use freefall_client_core::privacy::{AxNode, CaptureScope, TargetBinding};
@@ -338,7 +339,10 @@ fn linux_advertises_app_only_and_keeps_plain_open_unchanged() {
     command(&mut brain, &mut c, json!([app, cmd("c2", r#"open "Spotify.desktop""#)]));
     assert_eq!(
         *h.opened.borrow(),
-        vec![("Spotify".into(), true), ("Spotify.desktop".into(), false)]
+        vec![
+            ("Spotify".into(), OpenScope::AppOnly),
+            ("Spotify.desktop".into(), OpenScope::Normal)
+        ]
     );
 }
 
@@ -586,7 +590,10 @@ fn open_is_planned_in_dry_run_and_never_leaves_the_target() {
     let r = command(&mut brain, &mut c, open("fixtureapp.exe", "background"));
     assert_eq!(r[0]["observed"], json!({"via": "launcher"}));
     // Private mode: the launcher may only open the app, never a folder.
-    assert_eq!(*h.opened.borrow(), vec![("fixtureapp.exe".to_string(), true)]);
+    assert_eq!(
+        *h.opened.borrow(),
+        vec![("fixtureapp.exe".to_string(), OpenScope::Private)]
+    );
     assert!(h.posted.borrow().is_empty());
 }
 

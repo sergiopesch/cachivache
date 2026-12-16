@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::backend::{AxAction, Backends, Launcher, NoLauncher};
+use crate::backend::{AxAction, Backends, Launcher, NoLauncher, OpenScope};
 use crate::lines::{self, Line, Volume};
 use crate::media::{self, MediaKind};
 use crate::plan::{self, Mapping};
@@ -543,8 +543,14 @@ impl<T: Transport> Client<T> {
         if self.cfg.mode == Mode::DryRun {
             return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
         }
-        let private = matches!(self.cfg.scope, CaptureScope::Private { .. });
-        let via = self.launcher.open(name, private || app_only)?;
+        let scope = if app_only {
+            OpenScope::AppOnly
+        } else if matches!(self.cfg.scope, CaptureScope::Private { .. }) {
+            OpenScope::Private
+        } else {
+            OpenScope::Normal
+        };
+        let via = self.launcher.open(name, scope)?;
         Ok(json!({ "via": via }))
     }
 

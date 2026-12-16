@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input, Launcher};
+use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input, Launcher, OpenScope};
 use crate::plan::{Held, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode};
@@ -178,7 +178,7 @@ impl ProcessProbe for FakeProbe {
 /// Records `open` names; never starts anything.
 #[derive(Default)]
 pub struct FakeLauncher {
-    pub opened: Rc<RefCell<Vec<(String, bool)>>>,
+    pub opened: Rc<RefCell<Vec<(String, OpenScope)>>>,
     pub volume: Rc<RefCell<Vec<crate::lines::Volume>>>,
     pub bluetooth: Rc<RefCell<Vec<(bool, String)>>>,
     /// Set: a `bluetooth` call never finishes on its own.
@@ -206,8 +206,8 @@ impl crate::backend::Pending for FakeRunning {
 }
 
 impl Launcher for FakeLauncher {
-    fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String> {
-        self.opened.borrow_mut().push((name.to_string(), apps_only));
+    fn open(&self, name: &str, scope: OpenScope) -> Result<&'static str, String> {
+        self.opened.borrow_mut().push((name.to_string(), scope));
         Ok("launcher")
     }
 
@@ -260,8 +260,8 @@ pub struct FakeHandles {
     pub released: Rc<RefCell<Vec<Vec<String>>>>,
     pub fail_after: Rc<RefCell<Option<usize>>>,
     pub alive: Rc<RefCell<HashMap<u32, u64>>>,
-    /// Names the session asked the launcher to open, in order, with `apps_only`.
-    pub opened: Rc<RefCell<Vec<(String, bool)>>>,
+    /// Names the session asked the launcher to open, in order, with the lookup scope.
+    pub opened: Rc<RefCell<Vec<(String, OpenScope)>>>,
     /// Volume changes the session asked the launcher for, in order.
     pub volume: Rc<RefCell<Vec<crate::lines::Volume>>>,
     /// Bluetooth connects (true) and disconnects, with the device named.

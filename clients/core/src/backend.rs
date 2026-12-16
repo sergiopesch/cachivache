@@ -78,14 +78,24 @@ pub trait Input {
     }
 }
 
+/// How to resolve a name after the session checks the target.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OpenScope {
+    /// Ordinary app and folder names.
+    Normal,
+    /// Ordinary app names only, even when a folder shares the target name.
+    Private,
+    /// An explicit app-only request can also use package aliases.
+    AppOnly,
+}
+
 /// System actions that post no input events: opens an app or a folder by
 /// the name the model wrote (`open "Files"`), and sets the volume. Called
 /// only outside dry-run, after the mode and Private-mode checks.
 pub trait Launcher {
     /// Launch or bring forward `name`. Returns how it was done (for `via`).
-    /// `apps_only` is set in Private mode: the name passed the target check
-    /// as an app, so it must never resolve to a folder (or anything else).
-    fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String>;
+    /// Only `OpenScope::Normal` may resolve to a folder.
+    fn open(&self, name: &str, scope: OpenScope) -> Result<&'static str, String>;
 
     /// Change the default audio output's volume (`volume` lines other than
     /// `volume output`). Called
@@ -135,7 +145,7 @@ impl Pending for Done {
 pub struct NoLauncher;
 
 impl Launcher for NoLauncher {
-    fn open(&self, _name: &str, _apps_only: bool) -> Result<&'static str, String> {
+    fn open(&self, _name: &str, _scope: OpenScope) -> Result<&'static str, String> {
         Err("bad_command: this client cannot open apps or folders yet".into())
     }
 }

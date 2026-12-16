@@ -221,3 +221,147 @@ def test_link_needs_the_v1_ready_and_retries_after_a_silent_peer(private_dir, mo
         link.stop()
     finally:
         fake.close()
+
+
+# -- stage page helpers (stage_page.py, no GTK) --------------------------------
+
+from cachivache_desktop import stage_page  # noqa: E402
+
+
+def test_page_loads_only_listed_local_files(tmp_path):
+    (tmp_path / "index.html").write_text("<p>")
+    (tmp_path / "secret.txt").write_text("no")
+    assert stage_page.asset("/index.html", tmp_path) == (b"<p>", "text/html")
+    for bad in ("/secret.txt", "/../index.html", "/stage/../../etc/passwd", "", "/cards.js"):
+        assert stage_page.asset(bad, tmp_path) is None  # cards.js listed but absent here
+    # The shipped page and bridge exist.
+    assert stage_page.asset("/index.html") is not None and stage_page.asset("/stage.js") is not None
+
+
+def test_view_never_navigates_away():
+    assert stage_page.allowed_navigation(stage_page.START_URI)
+    for uri in ("https://example.com/", "file:///etc/passwd", "cachivache-stage://other/x", "about:blank"):
+        assert not stage_page.allowed_navigation(uri)
+
+
+@pytest.mark.parametrize(
+    "raw,ok",
+    [
+        ('{"type":"loaded"}', True),
+        ('{"type":"empty"}', True),
+        ('{"type":"shown"}', True),
+        ('{"type":"card_action","card":"c_1","action":"undo"}', True),
+        ('{"type":"painted","card":"c_1","state":"ready"}', True),
+        ('{"type":"card_action","card":"c_1","action":"rm -rf"}', False),
+        ('{"type":"card_action","card":"c_1","action":"undo","extra":1}', False),
+        ('{"type":"painted","card":"c_1","state":"done"}', False),
+        ('{"type":"loaded","x":1}', False),
+        ('{"type":"navigate","url":"https://x"}', False),
+        ("not json", False),
+        ("[1]", False),
+    ],
+)
+def test_page_messages_are_checked(raw, ok):
+    assert (stage_page.page_message(raw) is not None) is ok
+
+
+def test_receive_script_is_a_plain_json_call():
+    js = stage_page.receive_script({"type": "card", "title": "</script><script>alert(1)</script> "})
+    assert js.startswith("window.cachivacheStage && window.cachivacheStage.receive({")
+    assert "</script>" in js and "\\u2028" in js  # data only, escaped; no HTML parsing here
+
+
+# -- stage window decisions (PageState, no GTK) ---------------------------------
+
+
+class _Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def _card(cid):
+    return {"type": "card", "v": 1, "id": cid, "kind": "info", "state": "ready", "title": "T",
+            "data": {}, "actions": [], "private": False}  # fmt: skip
+
+
+def test_missing_renderer_never_makes_the_page_usable():
+    st = stage_page.PageState(_Clock())
+    assert st.from_brain(_card("c_1")) == []  # queued, nothing shown
+    # The page without cards.js never posts "loaded": no effect ever starts the link.
+    for raw in ('{"type":"painted","card":"c_1","state":"ready"}', '{"type":"empty"}',
+                '{"type":"card_action","card":"c_1","action":"undo"}'):  # fmt: skip
+        assert st.from_page(raw) == []
+    assert not st.loaded
+
+
+def test_loaded_flushes_queued_messages_without_showing_the_window_then_starts_the_link():
+    st = stage_page.PageState(_Clock())
+    st.from_brain(_card("c_1"))
+    st.from_brain({"type": "dismiss", "id": "c_0"})
+    effects = st.from_page('{"type":"loaded"}')
+    assert [e[0] for e in effects] == ["run", "run", "page"] and effects[-1] == ("page", True)
+    assert st.from_page('{"type":"loaded"}') == []  # once
+
+
+def test_a_late_empty_cannot_hide_a_newer_card():
+    clock = _Clock()
+    st = stage_page.PageState(clock)
+    st.from_page('{"type":"loaded"}')
+    # dismiss A (the last card) then card B reach the page before its callbacks run
+    assert st.from_brain({"type": "dismiss", "id": "c_a"}) == [("run", {"type": "dismiss", "id": "c_a"})]
+    assert st.from_brain(_card("c_b")) == [("run", _card("c_b"))]  # the host does not present by itself
+    clock.t = 0.25
+    window = []
+    for raw in ('{"type":"empty"}', '{"type":"shown"}'):  # page order, no animation frame needed
+        window += [e for e in st.from_page(raw) if e[0] in ("present", "hide")]
+    assert window == [("hide",), ("present",)]  # ends visible
+
+
+def test_painted_reports_card_to_paint_time_once():
+    clock = _Clock()
+    st = stage_page.PageState(clock)
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("c_1"))
+    clock.t = 0.04
+    assert st.from_page('{"type":"painted","card":"c_1","state":"ready"}') == [("painted", "c_1", "ready", 0.04)]
+    assert st.from_page('{"type":"painted","card":"c_1","state":"ready"}') == []  # timing only, once
+
+
+def test_a_failed_page_stops_counting_as_a_stage_until_it_loads_again():
+    st = stage_page.PageState(_Clock())
+    assert st.gone() == [("hide",)]  # never loaded: nothing to stop
+    st.from_page('{"type":"loaded"}')
+    assert st.gone() == [("hide",), ("page", False)]
+    assert st.from_page('{"type":"card_action","card":"c_1","action":"undo"}') == []
+    assert st.from_brain(_card("c_2")) == []  # queued for the reload
+    assert st.from_page('{"type":"loaded"}')[-1] == ("page", True)
+
+
+def test_checked_clicks_are_forwarded():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    assert st.from_page('{"type":"card_action","card":"c_1","action":"undo"}') == [("action", "c_1", "undo")]
+    assert st.from_page('{"type":"card_action","card":"c_1","action":"no way"}') == []
+
+
+def test_first_card_and_replacement_show_without_animation_frames():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("c_1"))
+    assert st.from_page('{"type":"shown"}') == [("present",)]  # first card, no paint needed
+    st.from_brain({"type": "dismiss", "id": "c_1"})
+    assert st.from_page('{"type":"empty"}') == [("hide",)]
+    st.from_brain(_card("c_2"))
+    assert st.from_page('{"type":"shown"}') == [("present",)]  # replacement
+
+
+def test_dismissed_cards_leave_no_arrival_times_behind():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    for i in range(50):
+        st.from_brain(_card(f"c_{i}"))
+        st.from_brain({"type": "dismiss", "id": f"c_{i}"})
+    assert st.arrived == {}

@@ -1,0 +1,7 @@
+:root { color-scheme: light dark; background: transparent; }
+body { margin: 0; font-family: system-ui, sans-serif; }
+#stage { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 18px; padding: 18px; }
+#focus:empty::after { content: ""; }
+#rail { display: grid; gap: 12px; align-content: start; max-height: calc(100vh - 36px); overflow: auto; }
+#rail > div { transform: scale(0.92); transform-origin: top left; opacity: 0.85; }
+@media (max-width: 760px) { #stage { grid-template-columns: 100%; } #rail { max-height: none; } }

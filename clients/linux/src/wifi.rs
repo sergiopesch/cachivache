@@ -943,6 +943,12 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                         "wifi_failed: {dev} is in use outside NetworkManager and would not come back after Wi-Fi off; change it in Settings. Nothing was changed"
                     ));
                 }
+                // The radio itself may have been switched meanwhile (in
+                // Settings): then the undo would undo someone else's change.
+                let again = nm(&["-t", "-f", "WIFI-HW,WIFI", "radio"], QUICK)?;
+                if terse_fields(again.trim()) != [hw.clone(), soft.clone()] {
+                    return Err("wifi_failed: Wi-Fi changed while checking; nothing was changed".into());
+                }
                 undo.extend(rejoin(&saved, None, "5", REJOIN));
             }
             Ok(Plan::Change {
@@ -1374,7 +1380,10 @@ case "$*" in
   *radio) echo "$(cat "$D/hw" 2>/dev/null || echo enabled):$(cat "$D/radio" 2>/dev/null || echo @RADIO@)" ;;
   networking) cat "$D/networking" 2>/dev/null || echo enabled ;;
   *'DEVICE,TYPE device') cat "$D/devices" 2>/dev/null || printf 'enp2s0:ethernet\nwlp1s0:wifi\nlo:loopback\n' ;;
-  *'DEVICE,TYPE,STATE device') cat "$D/device_states" 2>/dev/null || printf 'enp2s0:ethernet:connected\nwlp1s0:wifi:connected\nlo:loopback:unmanaged\n' ;;
+  *'DEVICE,TYPE,STATE device')
+    # `radio_off_on_devices`: Wi-Fi is turned off (in Settings) during this read.
+    if [ -f "$D/radio_off_on_devices" ]; then rm "$D/radio_off_on_devices"; all_down; echo disabled > "$D/radio"; fi
+    cat "$D/device_states" 2>/dev/null || printf 'enp2s0:ethernet:connected\nwlp1s0:wifi:connected\nlo:loopback:unmanaged\n' ;;
   *'GENERAL.AUTOCONNECT device show'*) cat "$D/autoconnect" 2>/dev/null || echo yes ;;
   *'connection show')
     # `list_fail`: how many more listings fail (NetworkManager busy).
@@ -1545,6 +1554,7 @@ echo "$@" >> "$D/ends"
                     format!("-g {SECRET_FLAGS} connection show uuid u-home"),
                     "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
                     "-t -f DEVICE,TYPE,STATE device".into(),
+                    "-t -f WIFI-HW,WIFI radio".into(),
                     "radio wifi off".into()
                 ]
             )
@@ -2456,6 +2466,18 @@ echo "$@" >> "$D/ends"
         .unwrap();
         let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
         assert!(r.unwrap_err().contains("in use outside NetworkManager"));
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wifi_turned_off_elsewhere_while_checking_stops_wifi_off() {
+        let (prog, log) = fake("offelsewhere", "enabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        std::fs::write(dir.join("radio_off_on_devices"), "").unwrap();
+        let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
+        assert!(r.unwrap_err().contains("changed while checking"));
         assert_eq!(changes(&log), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(dir);
     }

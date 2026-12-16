@@ -73,13 +73,13 @@ pub fn pick<'a>(devices: &'a [Device], asked: &str) -> Result<&'a Device, String
     if let Some(r) = exact(&asked) {
         return r;
     }
-    // A transcript can curl a straight apostrophe. Only fall back when
+    // Mirror the parser’s smart quotes only as a fallback, when
     // BlueZ has no device by the literal name, even among unpaired devices.
-    if asked.contains(['‘', '’'])
+    if asked.contains(['‘', '’', '“', '”', '„'])
         && !devices
             .iter()
             .any(|d| !d.paired && (norm(&d.alias) == asked || norm(&d.name) == asked))
-        && let Some(r) = exact(&asked.replace(['‘', '’'], "'"))
+        && let Some(r) = exact(&asked.replace(['‘', '’'], "'").replace(['“', '”', '„'], "\""))
     {
         return r;
     }
@@ -199,6 +199,19 @@ mod tests {
         devices[2].paired = true;
         assert_eq!(pick(&devices, "Jo’s Buds").unwrap().alias, "Jo’s Buds");
         assert_eq!(pick(&devices, "Jo's Buds").unwrap().alias, "Jo's Buds");
+    }
+
+    #[test]
+    fn smart_quotes_fall_back_together_after_a_literal_miss() {
+        let straight = r#"Jo's "Buds""#;
+        let curly = "Jo’s “Buds”";
+        let mut devices = vec![dev(straight, "", true)];
+        assert_eq!(pick(&devices, curly).unwrap().alias, straight);
+        assert_eq!(pick(&devices, "Jo‘s „Buds”").unwrap().alias, straight);
+        devices.push(dev(curly, "", false));
+        assert!(pick(&devices, curly).unwrap_err().starts_with("unknown_device"));
+        devices[1].paired = true;
+        assert_eq!(pick(&devices, curly).unwrap().alias, curly);
     }
 
     #[test]

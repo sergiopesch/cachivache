@@ -797,3 +797,9 @@ def test_a_restored_full_stop_keeps_the_instant_name_cap():
 
 def test_punctuation_apart_from_a_wifi_name_goes_to_the_planner():
     assert instant.match("connect to Wi-Fi Studio ! please", platform="linux") is None
+
+
+def test_a_network_word_after_a_leading_wifi_goes_to_the_planner():
+    # "Network 42" and "42" could both be saved: the planner asks.
+    assert instant.match("connect to Wi-Fi Network 42", platform="linux") is None
+    assert instant.match("connect to wifi network Office", platform="linux") is None

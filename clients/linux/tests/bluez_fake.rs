@@ -510,6 +510,34 @@ fn the_sharing_check_runs_off_the_session_thread() {
 }
 
 #[test]
+fn a_call_that_could_not_answer_in_time_is_never_sent() {
+    // Slow reads before the call leave it no time to answer before the
+    // brain gives up: refuse with nothing sent, rather than disconnect late.
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    assert_eq!(Bluez::at(&address).unwrap().set(true, "sony"), Ok("bluez-connect"));
+    let late = || Bluez::at(&address).unwrap().with_send_by(Duration::ZERO);
+    assert!(late().set(false, "sony").unwrap_err().contains("too slowly"));
+    let mut running = Running::start(late(), false, "sony").unwrap();
+    let start = std::time::Instant::now();
+    let r = loop {
+        if let Some(r) = running.poll() {
+            break r;
+        }
+        assert!(start.elapsed() < Duration::from_secs(3), "never answered");
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    assert!(r.unwrap_err().contains("too slowly"));
+    assert_eq!(*calls.lock().unwrap(), ["connect Sony WH-1000XM5"]);
+}
+
+#[test]
 fn a_disconnect_that_times_out_is_reconnected_when_it_lands_late() {
     // BlueZ tears profiles down before answering: a Disconnect we gave up on
     // must not leave the headphones off after we reported failure.

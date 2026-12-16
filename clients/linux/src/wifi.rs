@@ -1102,13 +1102,17 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                     );
                 }
                 restorable(nmcli, &nm, &saved, None)?;
-                // Right before the change: an interface brought up by hand
-                // in the meantime is caught too.
-                if let Some(dev) = nmcli.unmanaged_wifi_up(&nm)? {
-                    return Err(format!(
-                        "wifi_failed: {dev} is in use outside NetworkManager and would not come back after Wi-Fi off; change it in Settings. Nothing was changed"
-                    ));
-                }
+                let unmanaged = |nmcli: &Nmcli| -> Result<(), String> {
+                    match nmcli.unmanaged_wifi_up(&nm)? {
+                        Some(dev) => Err(format!(
+                            "wifi_failed: {dev} is in use outside NetworkManager and would not come back after Wi-Fi off; change it in Settings. Nothing was changed"
+                        )),
+                        None => Ok(()),
+                    }
+                };
+                // An interface brought up by hand, checked before the final
+                // reads (anything they would catch) and again after them.
+                unmanaged(nmcli)?;
                 // A network that came up during any read above would be left
                 // out of the rejoin, and a radio switched in Settings would
                 // be switched back by Stop: the final listing (every refusal
@@ -1120,6 +1124,10 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                 if radio != [hw.clone(), soft.clone()] || up != planned {
                     return Err("wifi_failed: Wi-Fi changed while checking; nothing was changed".into());
                 }
+                // Again right before the change, after the slower
+                // NetworkManager reads: a monitor-mode capture started
+                // meanwhile is closed by rfkill and never reopened.
+                unmanaged(nmcli)?;
                 undo.extend(rejoin(&saved, None, "5", REJOIN));
             }
             Ok(Plan::Change {
@@ -1628,6 +1636,8 @@ case "$*" in
     if [ -f "$D/up_on_snapshot" ]; then up "$(cat "$D/up_on_snapshot")" activated; rm "$D/up_on_snapshot"; fi
     # `line_on_snapshot`: this listing line is added just before the snapshot.
     if [ -f "$D/line_on_snapshot" ]; then cat "$D/line_on_snapshot" >> "$L"; rm "$D/line_on_snapshot"; fi
+    # `up_iface_on_snapshot`: this interface (outside NetworkManager) comes up with the snapshot.
+    if [ -f "$D/up_iface_on_snapshot" ]; then i=$(cat "$D/up_iface_on_snapshot"); mkdir -p "$D/net/$i/phy80211"; echo 0x1003 > "$D/net/$i/flags"; rm "$D/up_iface_on_snapshot"; fi
     # `device_on_snapshot`: the active profile moves to this interface just before the snapshot.
     if [ -f "$D/device_on_snapshot" ]; then sed -i "s/:activated:wlp1s0\$/:activated:$(cat "$D/device_on_snapshot")/" "$L"; rm "$D/device_on_snapshot"; fi
     echo "$(cat "$D/hw" 2>/dev/null || echo enabled):$(cat "$D/radio" 2>/dev/null || echo @RADIO@)"
@@ -1822,6 +1832,7 @@ echo "$@" >> "$D/ends"
                     "-t -f DEVICE,TYPE,STATE device".into(),
                     "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
                     "__snapshot".into(),
+                    "-t -f DEVICE,TYPE,STATE device".into(),
                     "radio wifi off".into(),
                     "-t -f WIFI-HW,WIFI radio".into()
                 ]
@@ -2732,6 +2743,18 @@ echo "$@" >> "$D/ends"
             "wlp1s0:wifi:connected\nwlx00c0ca:wifi:unmanaged\n",
         )
         .unwrap();
+        let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
+        assert!(r.unwrap_err().contains("in use outside NetworkManager"));
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unmanaged_interface_brought_up_during_the_snapshot_stops_wifi_off() {
+        let (prog, log) = fake("unmanagedsnapshot", "enabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        std::fs::write(dir.join("up_iface_on_snapshot"), "wlx00c0ca").unwrap();
         let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
         assert!(r.unwrap_err().contains("in use outside NetworkManager"));
         assert_eq!(changes(&log), Vec::<String>::new());

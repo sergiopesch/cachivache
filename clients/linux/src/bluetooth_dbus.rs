@@ -43,7 +43,17 @@ pub struct Bluez {
     /// Bluetooth network session shows up as `bnepN`. None on a private
     /// bus (tests): the host's interfaces are not that fake BlueZ's.
     net_dir: Option<std::path::PathBuf>,
+    /// The latest moment after the request (see [`SEND_BY`]) at which the
+    /// Connect or Disconnect may still be sent.
+    send_by: Duration,
 }
+
+/// The brain waits 30 s for the answer. The reads before the call (the
+/// lookup and the sharing check) can each take up to `CALL_TIMEOUT`, and
+/// the call itself as long again: send it only while it can still answer
+/// in time (2 s spare), otherwise refuse with nothing changed, rather than
+/// let a late Disconnect land after the brain reported no answer.
+const SEND_BY: Duration = Duration::from_secs(30 - 15 - 2);
 
 const NET_DIR: &str = "/sys/class/net";
 
@@ -58,6 +68,7 @@ impl Bluez {
         Ok(Bluez {
             conn,
             net_dir: Some(NET_DIR.into()),
+            send_by: SEND_BY,
         })
     }
 
@@ -73,7 +84,11 @@ impl Bluez {
             .method_timeout(timeout)
             .build()
             .map_err(e)?;
-        Ok(Bluez { conn, net_dir: None })
+        Ok(Bluez {
+            conn,
+            net_dir: None,
+            send_by: SEND_BY,
+        })
     }
 
     fn managed(&self) -> Result<Managed, String> {
@@ -95,6 +110,22 @@ impl Bluez {
                 other => e(other),
             })?;
         reply.body().deserialize().map_err(e)
+    }
+
+    /// Send the call only this soon after the request (tests).
+    pub fn with_send_by(mut self, send_by: Duration) -> Bluez {
+        self.send_by = send_by;
+        self
+    }
+
+    /// Refuse when the reads so far leave the call no time to answer.
+    fn in_time(&self, started: std::time::Instant) -> Result<(), String> {
+        if started.elapsed() > self.send_by {
+            return Err(
+                "bluetooth_failed: Bluetooth is answering too slowly to finish in time; nothing was changed".into(),
+            );
+        }
+        Ok(())
     }
 
     /// Read network interfaces from `dir` instead of `/sys/class/net` (tests).
@@ -188,10 +219,12 @@ impl Bluez {
 
     /// Connect or disconnect the paired device `asked` names, waiting for it.
     pub fn set(&self, connect: bool, asked: &str) -> Result<&'static str, String> {
+        let started = std::time::Instant::now();
         match self.plan(connect, asked)? {
             Plan::Nothing(via) => Ok(via),
             Plan::Call(call) => {
                 self.preflight(&call)?;
+                self.in_time(started)?;
                 self.apply(&call)
             }
         }
@@ -347,6 +380,7 @@ impl Running {
     /// Plan now (errors such as an unknown device come back at once), then
     /// make the call on a thread.
     pub fn start(bluez: Bluez, connect: bool, asked: &str) -> Result<Running, String> {
+        let started = std::time::Instant::now();
         let bluez = Arc::new(bluez);
         let stage = Arc::new(Mutex::new(Stage::Waiting));
         let (tx, done) = mpsc::channel();
@@ -355,7 +389,7 @@ impl Running {
             Plan::Call(call) => {
                 let (b, c, st) = (bluez.clone(), call.clone(), stage.clone());
                 std::thread::spawn(move || {
-                    let _ = tx.send(Running::work(&b, &c, &st));
+                    let _ = tx.send(Running::work(&b, &c, &st, started));
                 });
                 (Some(call), None)
             }
@@ -369,10 +403,15 @@ impl Running {
         })
     }
 
-    fn work(bluez: &Bluez, call: &Call, stage: &Mutex<Stage>) -> Result<&'static str, String> {
+    fn work(
+        bluez: &Bluez,
+        call: &Call,
+        stage: &Mutex<Stage>,
+        started: std::time::Instant,
+    ) -> Result<&'static str, String> {
         // On this thread, so Stop stays responsive while BlueZ answers; a
         // Stop that came meanwhile wins below, before anything is sent.
-        let checked = bluez.preflight(call);
+        let checked = bluez.preflight(call).and_then(|()| bluez.in_time(started));
         {
             let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
             if *st == Stage::Stopped {

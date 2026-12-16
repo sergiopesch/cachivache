@@ -124,7 +124,10 @@ _WIFI_RADIO = re.compile(
 _WIFI_LEAVE = re.compile(rf"^disconnect\s+(?:from\s+)?(?:the\s+|my\s+)?{_WIFI_WORD}$", re.I)
 _WIFI_JOIN = re.compile(
     rf"^connect\s+to\s+(?:the\s+|my\s+)?(?:(.+?)\s+(?:{_WIFI_WORD}(?:\s+network)?|wireless\s+network)"
-    rf"|{_WIFI_WORD}(?:\s+network)?\s+(.+))$",
+    # "Wi-Fi Network 42" could be "Network 42" or "42": no optional
+    # "network" after a leading Wi-Fi, so the name keeps it and the
+    # network-word check sends it to the planner.
+    rf"|{_WIFI_WORD}\s+(.+))$",
     re.I,
 )
 _PRONOUNS = {"it", "this", "that", "them"}

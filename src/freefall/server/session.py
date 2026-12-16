@@ -846,14 +846,24 @@ class Session:
             log(f"task {t.id} answer tier skipped: {redact(type(exc).__name__)}")
             return await self.plan(b, t)
         today = time.strftime("%A %d %B %Y, %H:%M %Z")
+        started = time.monotonic()
         try:
             # None only before a decision (ACT, unclear, router failed); after
             # SEARCH, answer() never hands the request to the planner.
             why: list[str] = []
-            out = await answers.answer(t.title, provider, self.cfg.api_key("brave"), today=today, why=why)
+            # One deadline for the whole request: routing and search count
+            # against the same task limit as the planner that may follow.
+            async with asyncio.timeout(self.cfg.max_seconds):
+                out = await answers.answer(t.title, provider, self.cfg.api_key("brave"), today=today, why=why)
         except Exception as exc:
-            why = str(exc) if isinstance(exc, SearchError) else redact(type(exc).__name__)
-            message = f"Web search failed: {why}"[:300]
+            reason = (
+                "the task time limit was reached"
+                if isinstance(exc, TimeoutError)
+                else str(exc)
+                if isinstance(exc, SearchError)
+                else redact(type(exc).__name__)
+            )
+            message = f"Web search failed: {reason}"[:300]
             log(f"task {t.id} answer: {message}")
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
@@ -861,7 +871,7 @@ class Session:
             return await self._answer_finished(t)
         if out is None:
             log(f"task {t.id} to the planner: {'; '.join(why) or 'no route'}")
-            return await self.plan(b, t)
+            return await self.plan(b, t, budget=self.cfg.max_seconds - (time.monotonic() - started))
         timing = " ".join(f"{k}={v:.0f}ms" for k, v in out.ms.items())
         # The query is the user's words: log only its size.
         log(f"task {t.id} {out.kind}: {timing}" + (f" query_chars={len(out.query)}" if out.query else ""))
@@ -892,11 +902,13 @@ class Session:
                 raise ValueError("waiting for a fresh frame")
             self.fresh_after = None
 
-    async def plan(self, b, t):
+    async def plan(self, b, t, budget=None):
+        """budget: seconds left of the task limit (the answer tier may have
+        used some of it already); default the whole limit."""
         try:
             await self.publish_tasks()
             await self.label("Thinking")
-            async with asyncio.timeout(self.cfg.max_seconds):
+            async with asyncio.timeout(self.cfg.max_seconds if budget is None else max(0.0, budget)):
                 await self.fresh()
                 self.planning = b
                 try:

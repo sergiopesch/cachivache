@@ -256,3 +256,21 @@ def test_session_reports_a_search_failure(monkeypatch):
     errors = [e["data"] for e in seen if e["type"] == "error"]
     assert errors and errors[0]["code"] == "search" and "HTTP 429" in errors[0]["message"]
     assert not any(e["type"] == "computer.commands" for e in seen)
+
+
+def test_the_answer_tier_counts_against_the_task_limit(monkeypatch):
+    async def slow_answer(*a, **kw):
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(answers, "answer", slow_answer)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router", max_seconds=0.2)
+        async with _session(cfg, "dry-run") as (ws, s):
+            await _send(ws, "input.text.append", text="weather")
+            return await _events(ws)
+
+    seen = asyncio.run(go())
+    errors = [e["data"] for e in seen if e["type"] == "error"]
+    assert errors and "time limit" in errors[0]["message"]
+    assert not any(e["type"] == "computer.commands" for e in seen)

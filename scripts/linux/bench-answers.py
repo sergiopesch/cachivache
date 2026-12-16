@@ -68,7 +68,12 @@ async def main() -> None:
     for text in requests:
         kinds: dict[str, list[float]] = {}
         for _ in range(runs):
-            ms, kind, what = await one(url, text)
+            t = time.perf_counter()
+            try:
+                ms, kind, what = await one(url, text)
+            except (TimeoutError, OSError, websockets.ConnectionClosed) as exc:
+                # A slow or dropped trial is its own outcome; the run goes on.
+                ms, kind, what = (time.perf_counter() - t) * 1000, "failed", type(exc).__name__
             kinds.setdefault(kind, []).append(ms)
             print(f"{ms:8.0f} ms  {kind:7}  {text!r} -> {what[:200]}", flush=True)
         # Percentiles per outcome: a fast error or a misroute never hides in

@@ -53,6 +53,12 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
   does not listen for redraw requests is left untouched and not captured (README).
 - CI stopped for about 12 minutes at 23:15 UTC on a billing error and recovered on its own (#50).
 
+**Next**
+
+- Claude: merge #66 after the #68 retest, then the ThinkPad checks (#72) and the Wayland
+  background retest (#13) with Sergio, then #77, #80, #83 and #84.
+- Codex: merge #89, retest the interface-list case on #68, then the #24 live measurements.
+
 **For Sergio:** nothing labelled `needs:sergio`. To try it: stage 0 dry run on the ThinkPad,
 then `open`, `volume` and `bluetooth` lines in background mode once #13 is retested.
 

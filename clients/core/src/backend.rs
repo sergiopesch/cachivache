@@ -87,9 +87,10 @@ pub trait Launcher {
     /// as an app, so it must never resolve to a folder (or anything else).
     fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String>;
 
-    /// Change the default audio output's volume (`volume` lines). Called
+    /// Change the default audio output's volume, or which output is the
+    /// default (`volume` lines). Called
     /// only outside dry-run, after the mode checks.
-    fn volume(&self, _change: crate::lines::Volume) -> Result<&'static str, String> {
+    fn volume(&self, _change: &crate::lines::Volume) -> Result<&'static str, String> {
         Err("bad_command: this client cannot change the volume yet".into())
     }
 

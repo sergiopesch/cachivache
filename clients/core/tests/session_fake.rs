@@ -574,19 +574,29 @@ fn volume_is_planned_in_dry_run_refused_in_guide_and_posts_no_input() {
     let (mut c, mut brain, h) = session(Mode::DryRun, false);
     let r = command(&mut brain, &mut c, line("volume +10", "dry-run"));
     assert_eq!(r[0]["observed"], json!({"via": "dry-run", "planned": ["volume +10"]}));
+    let r = command(&mut brain, &mut c, line("volume output \"WH-1000XM4\"", "dry-run"));
+    assert_eq!(
+        r[0]["observed"],
+        json!({"via": "dry-run", "planned": ["volume output"]})
+    );
     assert!(h.volume.borrow().is_empty());
     let (mut c, mut brain, h) = session(Mode::Guide, true);
     let r = command(&mut brain, &mut c, line("volume mute", "guide"));
     assert!(r[0]["error"].as_str().unwrap().contains("guide"), "{r:?}");
     assert!(h.volume.borrow().is_empty());
     let (mut c, mut brain, h) = session(Mode::Background, true);
-    for l in ["volume 30", "volume -5", "volume mute"] {
+    for l in ["volume 30", "volume -5", "volume mute", "volume output \"TV\""] {
         let r = command(&mut brain, &mut c, line(l, "background"));
         assert_eq!(r[0]["observed"], json!({"via": "launcher"}), "{l}");
     }
     assert_eq!(
         *h.volume.borrow(),
-        vec![Volume::Set(30), Volume::Step(-5), Volume::Mute(true)]
+        vec![
+            Volume::Set(30),
+            Volume::Step(-5),
+            Volume::Mute(true),
+            Volume::Output("TV".into())
+        ]
     );
     assert!(h.posted.borrow().is_empty(), "no key or mouse events");
     let r = command(&mut brain, &mut c, line("volume 130", "background"));

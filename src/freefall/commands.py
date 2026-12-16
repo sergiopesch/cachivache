@@ -125,11 +125,13 @@ MAX_POINT_CHARS = 200
 MAX_OPEN_CHARS = 200
 # `volume 30` (percent), `volume +10` / `volume -10` (a step), `volume mute`,
 # `volume unmute`: the default output, on clients that have it (Linux).
+# `volume output "Device"` makes another output (by name or kind) the default.
 MAX_DEVICE_CHARS = 100
 # `bluetooth connect "Device"` / `bluetooth disconnect "Device"`: an already
 # paired device, by name or kind ("headphones"). The client never pairs.
 _BLUETOOTH = re.compile(r"^(connect|disconnect)\s+(.+)$", re.I | re.S)
 _VOLUME = re.compile(r"^(?:(mute|unmute)|([+-])?(\d{1,3})\s*%?)$", re.I)
+_VOLUME_OUTPUT = re.compile(r"^output\s+(.+)$", re.I | re.S)
 MAX_LABEL_CHARS = 120
 MAX_ELEMENT_ID = 100_000
 _ELEMENT = re.compile(r"#(\d{1,6})\b(.*)$", re.S)
@@ -550,9 +552,17 @@ def parse_line(
         return Command("bluetooth", {"op": op, "device": device}, f"bluetooth {op} {quote(device)}", index)
 
     if verb == "volume":
+        om = _VOLUME_OUTPUT.match(rest.strip())
+        if om:
+            if _unterminated_quote(om.group(1)):
+                return bad('volume output needs a quoted device name: volume output "Name"')
+            device = _unquote(om.group(1).strip())
+            if not (device.strip() and len(device) <= MAX_DEVICE_CHARS and device.isprintable()):
+                return bad(f"volume output needs a device name (1-{MAX_DEVICE_CHARS} printable chars)")
+            return Command("volume", {"op": "output", "device": device}, f"volume output {quote(device)}", index)
         vm = _VOLUME.match(rest.strip())
         if not vm:
-            return bad("volume needs a percent 0-100, a step +N or -N, mute or unmute")
+            return bad('volume needs a percent 0-100, a step +N or -N, mute, unmute or output "Device"')
         if vm.group(1):
             op = vm.group(1).lower()
             return Command("volume", {"op": op}, f"volume {op}", index)

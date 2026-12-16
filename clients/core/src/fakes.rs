@@ -208,8 +208,8 @@ impl Launcher for FakeLauncher {
         Ok("launcher")
     }
 
-    fn volume(&self, change: crate::lines::Volume) -> Result<&'static str, String> {
-        self.volume.borrow_mut().push(change);
+    fn volume(&self, change: &crate::lines::Volume) -> Result<&'static str, String> {
+        self.volume.borrow_mut().push(change.clone());
         Ok("launcher")
     }
 

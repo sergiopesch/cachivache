@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::backend::{AxAction, Backends, Launcher, NoLauncher};
-use crate::lines::{self, Line};
+use crate::lines::{self, Line, Volume};
 use crate::media::{self, MediaKind};
 use crate::plan::{self, Mapping};
 use crate::privacy::{self, CaptureScope, FrameGuard, TargetBinding};
@@ -404,9 +404,14 @@ impl<T: Transport> Client<T> {
         if let Line::Open { target } = &line {
             return self.open(target);
         }
-        if let Line::Volume { change } = line {
+        if let Line::Volume { change } = &line {
             if self.cfg.mode == Mode::DryRun {
-                return Ok(json!({ "via": "dry-run", "planned": [change.to_string()] }));
+                // Like `bluetooth`, the plan leaves the device name out.
+                let planned = match change {
+                    Volume::Output(_) => "volume output".to_string(),
+                    other => other.to_string(),
+                };
+                return Ok(json!({ "via": "dry-run", "planned": [planned] }));
             }
             let via = self.launcher.volume(change)?;
             return Ok(json!({ "via": via }));

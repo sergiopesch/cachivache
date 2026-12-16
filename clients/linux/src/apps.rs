@@ -356,7 +356,7 @@ pub struct GioLauncher {
 }
 
 impl freefall_client_core::backend::Launcher for GioLauncher {
-    fn volume(&self, change: freefall_client_core::lines::Volume) -> Result<&'static str, String> {
+    fn volume(&self, change: &freefall_client_core::lines::Volume) -> Result<&'static str, String> {
         self.audio.apply(change)
     }
 

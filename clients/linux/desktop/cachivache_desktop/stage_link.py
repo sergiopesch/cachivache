@@ -47,14 +47,14 @@ class LaunchToken:
         if not os.path.isdir(self.directory) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise PermissionError(f"{self.directory} must be a private directory of this user (0700)")
         self.value = secrets.token_hex(32)
-        self.path = self.directory / "launch-token"
-        tmp = self.directory / f".launch-token.{os.getpid()}.tmp"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        # One file per launch, so overlapping launches never share or delete
+        # each other's token. O_EXCL: never reuse or follow an existing path.
+        self.path = self.directory / f"launch-{os.getpid()}-{secrets.token_hex(8)}.token"
+        fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
             os.write(fd, self.value.encode())
         finally:
             os.close(fd)
-        os.replace(tmp, self.path)
 
     def env(self) -> dict[str, str]:
         return {TOKEN_ENV: str(self.path)}
@@ -78,6 +78,7 @@ class StageLink:
     """
 
     RETRY_S = (0.2, 0.5, 1.0, 2.0)
+    HANDSHAKE_TIMEOUT_S = 2.0  # connect plus the brain's ready answer
 
     def __init__(self, path: Path, token: str, on_message: OnMessage, on_ready: OnReady):
         self.path = path
@@ -136,7 +137,7 @@ class StageLink:
         """One connection: True if the brain accepted this launch's token."""
         try:
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            sock.settimeout(2.0)
+            sock.settimeout(self.HANDSHAKE_TIMEOUT_S)
             sock.connect(str(self.path))
         except OSError:
             return False
@@ -145,8 +146,18 @@ class StageLink:
         try:
             hello = {"type": "hello", "v": 1, "token": self.token}
             sock.sendall(json.dumps(hello).encode() + b"\n")
-            sock.settimeout(None)
             reader = sock.makefile("rb")
+            # The first line must be the v1 ready answer, within the handshake
+            # timeout; anything else (another version, silence) ends this try.
+            try:
+                first = json.loads(reader.readline(MAX_LINE + 1))
+            except (ValueError, TimeoutError):
+                return False
+            if first != {"type": "ready", "v": 1}:
+                return False
+            accepted = True
+            sock.settimeout(None)
+            self._set_ready(True)
             while not self._stop.is_set():
                 raw = reader.readline(MAX_LINE + 1)
                 if not raw or len(raw) > MAX_LINE:
@@ -155,12 +166,7 @@ class StageLink:
                     msg = json.loads(raw)
                 except ValueError:
                     continue
-                if not isinstance(msg, dict):
-                    continue
-                if msg.get("type") == "ready" and not accepted:
-                    accepted = True
-                    self._set_ready(True)
-                elif accepted and msg.get("type") in ("card", "dismiss", "rejected"):
+                if isinstance(msg, dict) and msg.get("type") in ("card", "dismiss", "rejected"):
                     self.on_message(msg)
             return accepted
         except OSError:

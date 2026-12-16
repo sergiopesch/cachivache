@@ -32,8 +32,11 @@ def test_launch_token_is_private_readable_by_the_brain_and_removed(tmp_path):
     assert t.path.stat().st_mode & 0o777 == 0o600
     assert read_token(t.path) == t.value  # the brain's own reader accepts it
     assert t.env() == {TOKEN_ENV: str(t.path)}
-    assert LaunchToken(d).value != t.value  # fresh each launch
+    other = LaunchToken(d)  # an overlapping launch
+    assert other.value != t.value and other.path != t.path
     t.remove()
+    assert read_token(other.path) == other.value  # first launch's cleanup leaves it
+    other.remove()
     t.remove()  # idempotent
     assert not t.path.exists()
 
@@ -173,3 +176,48 @@ def test_supervisor_gives_the_launch_env_to_brain_and_client_only(tmp_path):
     assert sup.services["client"].extra_env == {TOKEN_ENV: "/run/x/launch-token"}
     assert sup.services["whisper"].extra_env == {}
     assert Supervisor(cfg, lambda *a: None, lambda *a: None).services["brain"].extra_env == {}
+
+
+class _FakeStage:
+    """A Unix socket that answers each connection with a scripted first line
+    (None: says nothing), then the next script entry for the next connection."""
+
+    def __init__(self, path, replies):
+        import socket as _socket
+
+        self.replies = list(replies)
+        self.srv = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+        self.srv.bind(str(path))
+        self.srv.listen()
+        self.conns = []
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while self.replies:
+            try:
+                conn, _ = self.srv.accept()
+            except OSError:
+                return
+            self.conns.append(conn)
+            conn.recv(4096)  # the hello
+            reply = self.replies.pop(0)
+            if reply is not None:
+                conn.sendall(reply)
+
+    def close(self):
+        for c in self.conns:
+            c.close()
+        self.srv.close()
+
+
+def test_link_needs_the_v1_ready_and_retries_after_a_silent_peer(private_dir, monkeypatch):
+    monkeypatch.setattr(StageLink, "HANDSHAKE_TIMEOUT_S", 0.3)
+    path = Path(private_dir) / "fake.sock"
+    fake = _FakeStage(path, [b'{"type":"ready","v":2}\n', None, b'{"type":"ready","v":1}\n'])
+    try:
+        link, msgs, ready = _link(path, os.urandom(32).hex())
+        assert ready.get(timeout=5) is True  # only on the third, compatible answer
+        assert not fake.replies and len(fake.conns) == 3
+        link.stop()
+    finally:
+        fake.close()

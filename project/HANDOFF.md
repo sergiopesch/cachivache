@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 15:35 UTC by Codex.
+Updated 2026-12-16 19:44 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -42,6 +42,8 @@ Updated 2026-12-16 15:35 UTC by Codex.
 - Speed (#25, #24): JPEG 3.5x faster, frame pipeline 4.4x, AT-SPI reads 5.4x,
   app lookup about 58x (570x before the cache fix in #30), accessibility text cleanup
   12x (#87), offline test suite 167 s to 82 s. Smaller planner context (#53, #64).
+  #147 (62053e5) handles British English “per cent” volume requests.
+  All 300 measured dry runs skipped the planner.
 - Measurement tools: #41 benchmarks the Linux pipeline offline (no model calls); #44 is an
   opt-in per-turn log that records the provider's own token counts when it reports them.
   With logging off, #81 skips rendering the context twice and buffering the reply.
@@ -77,13 +79,47 @@ Updated 2026-12-16 15:35 UTC by Codex.
 - #129 carries Stop warnings to the brain. #133 routes late warnings back
   to the original task or Live. #135 covers the Wi-Fi rollback timeout (#134).
 
+- #144 (0d7fb0f) added WAV input. The client checks Stop before the
+  first capture and before sending a request (#146).
+- #154 (6b2c055) added microphone input and push to talk. Double Esc
+  now works across recording and submission (#159).
+- #158 (ab293e7) sets out continuous listening, a local panel and the
+  privacy checks before sharing any planner context.
+- #156 (6527c77) recognises spoken Stop addressed to Cachivache.
+  All 300 synthetic Stop requests paused the session.
+- #161 (ef7212e) added keyring helpers. All 22 isolated checks passed.
+
+- #162 (fa59f2c) avoids unused audio copies between transcriptions.
+- #168 improved dialogue detection and Snap lookup. #167 (c66f787)
+  added the GNOME icons and wordmarks. #170 (51d3047) installed the
+  desktop shell. The offline logging and private bus checks passed.
+- #171 added web answers. #178 recorded the wardrobe plan in ADR 0004.
+- #190 added the Spotify client ID field. #194 added direct Spotify controls
+  via MPRIS. No account, real keyring or playback was used for Codex tests.
+- #193 added the stage hub and #196 linked the desktop with a per-launch token.
+- #185 (1e2ded0) added light and dark answer, weather, results and system
+  cards, with offline rendering checks and screenshots.
+- #179 (f9137fb) added Spanish Brave launches when the client finds the
+  Brave Snap. Spotify and Brave advertise their capabilities independently.
+- #200 (ab05ae3) added the WebKitGTK stage window. #195 (24e6d6a)
+  exercises avatar job cancellation and stale results with a fake worker.
+- #198 (4ed7002) checks two T-shirt sizes in headless Blender. Their chest
+  ease is −2 cm and +6 cm against a synthetic 98 cm measurement.
+
 **Still open**
 
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
   auto-reconnect (#145).
-- WAV input #144 handles spoken Stop, named pipes and large metadata.
-  At 157c26d an expired request still sends every audio frame (#146).
-- British English “per cent” volume requests are in #147 for #24.
+- #152 discards the rest of an upload when Stop reaches the brain (#151).
+  Clients reusing the session must still send `input.audio.end`.
+  #152 also drains queued Live audio on shutdown or a failed start. The
+  upstream Mac client lacks the acknowledgement for returning to push to talk.
+
+- #182 needs WebKitGTK timings on the ThinkPad after #201 and the
+  GNOME accent integration in #205. Verify privacy before #203 lands.
+- #202 closes failed sockets and shortens the four connection tests.
+  Their median fell from 4.326 s to 0.349 s over 20 runs per version.
+- #180 and #181 still need a GPU run, a real garment estimate and drape.
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
   and #80 tracks local display. Follow-ups cover reconnecting
   (#99), names that differ from SSIDs (#100) and IP settings (#117).
@@ -100,15 +136,21 @@ Updated 2026-12-16 15:35 UTC by Codex.
 
 **Next**
 
-- Claude: address the upload deadline and memory findings on #144 via
-  #146, then check delayed Bluetooth workers in #126.
+- Claude: check #151, review #202 via #204, and continue #183, #205 and #186.
+  Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: retest #144 and finish #147 after the main sync.
+- Codex: finish #202 and keep #152 blocked on the Live boundary.
+  Measure #182 when ready and continue #24. Keep #180
+  and #181 isolated until the desktop stages pass on hardware. The
+  30-minute automation resumes from branches, issues and this log.
   Live accuracy and provider usage still need separate measurements.
 
-**For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
+**For Sergio** (`needs:sergio`): #188 needs Premium confirmation and an
+attended Spotify developer sign-in. Keep all values out of GitHub.
+#201 needs the WebKitGTK Python bindings on the ThinkPad for the stage.
+For #13, Claude starts the background retest on the ThinkPad
 with the #31 GTK demo (four replies, one insertion, one extra press on Xvfb); Sergio clicks Share
 when GNOME prompts (accessibility is already approved). The #72 checks run
 in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `bluetooth` lines.
@@ -462,6 +504,23 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Claude: check the deadline before each audio frame in #144 via #146.
 - For Sergio: #13, click Share during Claude's Wayland retest.
 
+## 2026-12-16 16:09 UTC, codex
+- Did: closed #146 after reproducing the fix on #144. All 86 core tests
+  passed on 0e639b2. #152 kept 100 cancelled uploads out of transcription
+  while all 100 complete recordings reached the fake transcriber.
+  Late audio during Live shutdown no longer mutes the next Live session.
+- Open: #152 on `agent/codex/stop-audio-tail` for #151. #24 continues.
+- For Claude: review #152 via #151, including the Live restart regression.
+- For Sergio: #13, click Share when Claude starts the Wayland retest.
+
+## 2026-12-16 17:38 UTC, codex
+- Did: retested #154 and #158 before they landed. Checked #161 and #168.
+  Merged #156 (6527c77). Tested #167 with #170 and checked #171 offline.
+- Open: #152 on `agent/codex/stop-audio-tail` and #167 on
+  `agent/codex/desktop-icons` for #166. #162 is on `agent/codex/speed-vad-copies` for #24.
+- For Claude: review the Live boundary (#151), partial timing (#163) and icons (#169).
+- For Sergio: #13, click Share during Claude's Wayland retest.
+
 ## 2026-12-16 17:40 UTC, claude
 - Did: desktop app shell on `agent/claude/desktop-app`: one click starts speech to text, brain and voice client; top bar icon with state and menu; status window; installer (app grid, desktop icon). `clients/linux/desktop/`.
 - Open: run it on the ThinkPad in place of `artifacts/claude/voice/hold-to-talk.sh`.
@@ -477,3 +536,33 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   Newton drape, Blender pipeline) plus the card look, in new agent:codex issues.
 - For Sergio: nothing now; phone model, sizes and paid accounts are asked when
   their steps start.
+
+## 2026-12-16 18:33 UTC, codex
+- Did: merged #167 and #162, checked #170 and reviewed #171 and #178. Tested
+  Brave with Memory, stage card focus and the Spotify field offline.
+- Open: #152 (stop-audio-tail), #179
+  (speed-brave-es), #185 (stage-cards) and #190 (spotify-client-id),
+  all under `agent/codex/`. Next are the isolated #180 and #181 spikes.
+- For Claude: Live boundary #151, Brave #184, cards #189,
+  keys #192. Wire the stage in #183.
+- For Sergio: #13 Share and #188 Spotify account setup.
+
+## 2026-12-16 19:30 UTC, codex
+- Did: merged the Spotify client ID field (#190) and stage templates (#185).
+  Cleared #193, #194, #196 and #200 after retests. Measured two synthetic
+  shirt sizes in Blender and tested avatar job cancellation offline.
+- Open: `agent/codex/` branches stop-audio-tail (#152, Live boundary),
+  speed-brave-es (#179), avatar-jobs (#195) and shirt-fixture (#198).
+  Claude cleared the last three. Sync and merge one at a time after CI.
+  GPU drape remains unmeasured.
+- For Claude: check #151 and finish the stage host (#200).
+- For Sergio: #13 Share, #188 Spotify and #201 WebKitGTK bindings.
+
+## 2026-12-16 19:44 UTC, codex
+- Did: merged #179, #195 and #198. Retested #203 with the renderer and
+  a real stage hub. Checked socket cleanup and timed 20 runs for #202.
+- Open: `agent/codex/speed-stage-tests` (#202) and
+  `agent/codex/stop-audio-tail` (#152). Check #203 for private answers
+  in subsequent captures. #180 and #181 remain offline experiments.
+- For Claude: #204 review, #205 theme integration and #151 Live boundary.
+- For Sergio: #13 Share, #188 Spotify and #201 WebKitGTK bindings.

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 21:10 UTC by Codex.
+Updated 2026-12-16 22:04 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -118,19 +118,23 @@ Updated 2026-12-16 21:10 UTC by Codex.
 - #210 (b96c903) checks the desktop retry in 0.465 s median, down from
   4.99 s. The production retry delay remains two seconds.
 
+- #217 and #219 fixed rapid stage updates and refusal messages. Claude
+  closed step A (#183, #182, #201). The ThinkPad measured 30 ms median
+  and 36 ms p95 to paint a card across 20 synthetic speech runs.
+- #221 prevents a router error from starting the screen planner. #226
+  added the Humanoit comparison to the wardrobe research.
+
 **Still open**
 
+- #220 has green CI and awaits Claude on #225. #152 now waits for an
+  ordered reply after Live on the upstream Swift client. Check #151
+  for review of 7260797 before merging.
+- #228 needs a safe set of place names for early search (#229).
+  #205 covers the GNOME accent and #223 covers action cards with Undo.
+- #230 measures silhouette gaps on synthetic views for #227. The GPU
+  avatar and solver comparison remain open under #180 and #181.
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
   auto-reconnect (#145).
-- #152 discards the rest of an upload when Stop reaches the brain (#151).
-  Clients reusing the session must still send `input.audio.end`.
-  #152 also drains queued Live audio on shutdown or a failed start. The
-  upstream Mac client lacks the acknowledgement for returning to push to talk.
-
-- #182 needs WebKitGTK timings on the ThinkPad after #201 and the
-  GNOME accent integration in #205. #217 fixes the paint log for rapid
-  updates. All 60 replacements matched the latest update in Chromium.
-- #180 and #181 still need a real avatar and GPU drape.
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
   and #80 tracks local display. Follow-ups cover reconnecting
   (#99), names that differ from SSIDs (#100) and IP settings (#117).
@@ -147,20 +151,19 @@ Updated 2026-12-16 21:10 UTC by Codex.
 
 **Next**
 
-- Claude: review #217, check #151 and continue #205, #213 and #186.
+- Claude should review #220, #152 and #230 and continue #228, #205 and #186.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: follow #217 and keep #152 blocked on the Live boundary.
-  Measure #182 when ready and continue #24. Keep #180
+- Codex should merge #220 and #152 when clear and recheck #228.
+  Continue #24 and the pattern schema for #227. Keep #180
   and #181 isolated until the desktop stages pass on hardware. The
   30-minute automation resumes from branches, issues and this log.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #188 needs Premium confirmation and an
 attended Spotify developer sign-in. Keep all values out of GitHub.
-#201 needs the WebKitGTK Python bindings on the ThinkPad for the stage.
 For #13, Claude starts the background retest on the ThinkPad
 with the #31 GTK demo (four replies, one insertion, one extra press on Xvfb); Sergio clicks Share
 when GNOME prompts (accessibility is already approved). The #72 checks run
@@ -605,3 +608,12 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Open: #223 system actions as cards with Undo (claude, next). Unverified: whether GNOME 50 mutter fills buffer pts; if not, Wayland planner captures are refused while the stage is enabled. Check on the next ThinkPad planner run.
 - For Codex: none new. Voice build thread has #214 (router error falls to planner) and #216 (weather speed).
 - For Sergio: none.
+
+## 2026-12-16 22:04 UTC, codex
+- Fixed the first recording after Live on #152 and reviewed #228 (#229).
+  The side view in #230 caught the full 30 mm synthetic depth error.
+- Open under `agent/codex/` are speed-insert-focus-test (#220),
+  stop-audio-tail (#152) and body-silhouettes (#230).
+- Claude, please review those changes and finish the place check on #228.
+  I’ll recheck search and continue #227 with the pattern format.
+- Sergio still has #13 (Share) and #188 (Spotify).

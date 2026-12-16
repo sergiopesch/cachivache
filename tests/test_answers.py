@@ -79,11 +79,6 @@ def test_actions_and_failures_go_to_the_planner():
     for script in ("ACT\n", "something odd\n"):
         out = run(answers.answer("open Firefox", FakeProvider(script=script), "k", today=TODAY, search=search))
         assert out is None
-    # No Brave key: a search request falls back to the planner, nothing is sent.
-    assert (
-        run(answers.answer("weather", FakeProvider(script="SEARCH weather\n"), None, today=TODAY, search=search))
-        is None
-    )
 
     class Broken:
         async def stream(self, *a, **k):
@@ -92,7 +87,34 @@ def test_actions_and_failures_go_to_the_planner():
 
     assert run(answers.answer("weather", Broken(), "k", today=TODAY, search=search)) is None
     slow = FakeProvider(script="SEARCH weather\n", first_token_s=1.0)
-    assert run(answers.answer("weather", slow, "k", today=TODAY, search=search, timeout_s=0.05)) is None
+    assert run(answers.answer("weather", slow, "k", today=TODAY, search=search, route_timeout_s=0.05)) is None
+
+
+def test_after_search_is_chosen_nothing_goes_to_the_planner():
+    async def slow_search(query, key):
+        await asyncio.sleep(1)
+
+    with pytest.raises(web.SearchError, match="no Brave Search key"):
+        run(answers.answer("weather", FakeProvider(script="SEARCH weather\n"), None, today=TODAY))
+    with pytest.raises(web.SearchError, match="in time"):
+        run(
+            answers.answer(
+                "weather",
+                FakeProvider(script="SEARCH weather\n"),
+                "k",
+                today=TODAY,
+                search=slow_search,
+                answer_timeout_s=0.05,
+            )
+        )
+
+    async def search(query, key):
+        return WEATHER
+
+    # The answer call fails or says nothing: the result titles are shown instead.
+    empty = FakeProvider(script=["SEARCH weather London\n", ""])
+    out = run(answers.answer("weather", empty, "k", today=TODAY, search=search))
+    assert out.kind == "search" and "London weather" in out.text
 
 
 def test_a_direct_answer_needs_no_search():
@@ -157,6 +179,31 @@ def test_session_falls_back_to_the_planner_for_actions(monkeypatch):
 
     seen = asyncio.run(go())
     assert any(e["type"] == "computer.commands" for e in seen)
+
+
+def test_session_reports_an_unexpected_answer_failure_without_planning(monkeypatch):
+    async def fake_answer(*a, **kw):
+        raise RuntimeError("boom with secret-ish text")
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            await _send(ws, "input.text.append", text="weather")
+            return await _events(ws)
+
+    seen = asyncio.run(go())
+    errors = [e["data"] for e in seen if e["type"] == "error"]
+    assert errors and errors[0]["code"] == "search" and "RuntimeError" in errors[0]["message"]
+    assert "secret-ish" not in errors[0]["message"]
+    assert not any(e["type"] == "computer.commands" for e in seen)
+
+
+def test_answers_cannot_be_turned_on_by_a_cloned_repo_config():
+    from freefall.config import CWD_CONFIG_UNTRUSTED
+
+    assert "answers" in CWD_CONFIG_UNTRUSTED
 
 
 def test_session_reports_a_search_failure(monkeypatch):

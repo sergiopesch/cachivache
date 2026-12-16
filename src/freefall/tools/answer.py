@@ -8,9 +8,9 @@ routes the request:
   ACT             do something on the computer, or needs the screen
 
 SEARCH runs Brave Search and a second short call writes the answer from the
-results only. ACT, an unclear reply, a timeout or a model error returns None
-and the caller runs the vision planner as before. A Brave failure raises
-web.SearchError. No screenshot is sent here.
+results only. ACT, an unclear reply, or a router timeout or error returns
+None and the caller runs the vision planner as before. After SEARCH nothing
+falls back to the planner (see answer()). No screenshot is sent here.
 """
 
 from __future__ import annotations
@@ -41,7 +41,8 @@ Today is {today}."""
 
 ANSWER_PROMPT = """Answer the user's request from these web search results only. The answer is shown
 on screen, so lead with the fact asked for (a number, a name, a time), in at most two short
-sentences, in the user's language. If the results do not answer it, say so in one sentence.
+sentences, in the user's language. Use metric units first (°C, km, kg). If the results do not
+answer it, say so in one sentence.
 Do not mention the search or the results. Today is {today}.
 
 Results:
@@ -83,6 +84,12 @@ def results_text(results: list[web.Result]) -> str:
     return "\n".join(f"[{i}] {r.title}\n{r.url}\n{r.snippet}" for i, r in enumerate(results, 1))
 
 
+def results_answer(query: str, results: list[web.Result]) -> str:
+    """Shown when the results came back but no answer could be written."""
+    top = "; ".join(r.title for r in results[:3] if r.title)
+    return f"Top results for “{query}”: {top}" if top else f"No web results for “{query}”."
+
+
 async def answer(
     request: str,
     provider,
@@ -90,34 +97,52 @@ async def answer(
     *,
     today: str,
     search=web.search,
-    timeout_s: float = 8.0,
+    route_timeout_s: float = 4.0,
+    answer_timeout_s: float = 6.0,
+    why: list[str] | None = None,
 ) -> Outcome | None:
-    """None: hand the request to the planner (ACT, unclear, or anything failed)."""
+    """None: not a question, hand it to the planner (ACT, unclear reply, or the
+    router failed). Once the router chose SEARCH the request never goes to the
+    planner: a missing key or a failed search raises web.SearchError, and a
+    failed answer shows the result titles instead."""
     ms: dict[str, float] = {}
+    t0 = perf_counter()
     try:
-        async with asyncio.timeout(timeout_s):
-            t0 = perf_counter()
+        async with asyncio.timeout(route_timeout_s):
             reply = await _complete(provider, ROUTE_PROMPT.format(today=today), request, 120)
-            ms["route"] = (perf_counter() - t0) * 1000
-            kind, text = route(reply)
-            if kind == "answer":
-                return Outcome("answer", text, ms=ms)
-            if kind != "search" or not brave_key:
-                return None
-            t1 = perf_counter()
+    except Exception as exc:
+        # Timeout or model error before any decision: the planner takes it.
+        if why is not None:
+            why.append(f"router {type(exc).__name__} after {(perf_counter() - t0) * 1000:.0f}ms")
+        return None
+    ms["route"] = (perf_counter() - t0) * 1000
+    kind, text = route(reply)
+    if kind == "answer":
+        return Outcome("answer", text, ms=ms)
+    if kind != "search":
+        if why is not None:
+            first = reply.strip().split(None, 1)[0][:12] if reply.strip() else "(empty)"
+            why.append(f"router said {first!r} after {ms['route']:.0f}ms")
+        return None
+    if not brave_key:
+        raise web.SearchError("no Brave Search key (save BRAVE_SEARCH_API_KEY with the Cachivache keys window)")
+    t1 = perf_counter()
+    try:
+        async with asyncio.timeout(answer_timeout_s):
             results = await search(text, brave_key)
-            ms["search"] = (perf_counter() - t1) * 1000
-            if not results:
-                return Outcome("search", f"No web results for “{text}”.", text, [], ms)
-            t2 = perf_counter()
+    except TimeoutError:
+        raise web.SearchError("Brave Search did not answer in time") from None
+    ms["search"] = (perf_counter() - t1) * 1000
+    if not results:
+        return Outcome("search", f"No web results for “{text}”.", text, [], ms)
+    t2 = perf_counter()
+    said = ""
+    try:
+        async with asyncio.timeout(answer_timeout_s):
             said = await _complete(
                 provider, ANSWER_PROMPT.format(today=today, results=results_text(results)), request, 200
             )
-            ms["answer"] = (perf_counter() - t2) * 1000
-            if not said:
-                return None
-            return Outcome("search", said[:600], text, results, ms)
-    except web.SearchError:
-        raise  # the caller says why; driving a browser instead is what this replaces
     except Exception:
-        return None  # timeout or model error: the planner takes the request
+        said = ""
+    ms["answer"] = (perf_counter() - t2) * 1000
+    return Outcome("search", said[:600] or results_answer(text, results), text, results, ms)

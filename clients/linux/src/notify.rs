@@ -25,9 +25,10 @@ pub fn from_output(lines: &[String]) -> Option<(String, String)> {
     Some((heard, body))
 }
 
-/// Pop up `body` under `title`. Errors are returned for the caller to print.
+/// Pop up `body` under `title`; returns the notification id (for [`close`]).
+/// Errors are returned for the caller to print.
 #[cfg(target_os = "linux")]
-pub fn show(title: &str, body: &str) -> Result<(), String> {
+pub fn show(title: &str, body: &str) -> Result<u32, String> {
     use std::collections::HashMap;
     use zbus::zvariant::Value;
 
@@ -36,28 +37,50 @@ pub fn show(title: &str, body: &str) -> Result<(), String> {
     hints.insert("desktop-entry", Value::from(crate::portal_dbus::APP_ID));
     // Plain text: the server must not read markup from a web snippet.
     let body = body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    conn.call_method(
-        Some("org.freedesktop.Notifications"),
-        "/org/freedesktop/Notifications",
-        Some("org.freedesktop.Notifications"),
-        "Notify",
-        &(
-            "Cachivache",
-            0u32,
-            "",
-            title,
-            body.as_str(),
-            Vec::<&str>::new(),
-            hints,
-            15_000i32,
-        ),
-    )
-    .map_err(|e| format!("notification: {e}"))?;
-    Ok(())
+    let reply = conn
+        .call_method(
+            Some("org.freedesktop.Notifications"),
+            "/org/freedesktop/Notifications",
+            Some("org.freedesktop.Notifications"),
+            "Notify",
+            &(
+                "Cachivache",
+                0u32,
+                "",
+                title,
+                body.as_str(),
+                Vec::<&str>::new(),
+                hints,
+                8_000i32,
+            ),
+        )
+        .map_err(|e| format!("notification: {e}"))?;
+    reply
+        .body()
+        .deserialize::<u32>()
+        .map_err(|e| format!("notification: {e}"))
+}
+
+/// Take an earlier answer off the screen before the next request, so its
+/// text is never in a frame sent to a hosted planner. Best effort.
+#[cfg(target_os = "linux")]
+pub fn close(id: u32) {
+    if let Ok(conn) = zbus::blocking::Connection::session() {
+        let _ = conn.call_method(
+            Some("org.freedesktop.Notifications"),
+            "/org/freedesktop/Notifications",
+            Some("org.freedesktop.Notifications"),
+            "CloseNotification",
+            &(id,),
+        );
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn show(_title: &str, _body: &str) -> Result<(), String> {
+pub fn close(_id: u32) {}
+
+#[cfg(not(target_os = "linux"))]
+pub fn show(_title: &str, _body: &str) -> Result<u32, String> {
     Err("notifications are Linux only".into())
 }
 

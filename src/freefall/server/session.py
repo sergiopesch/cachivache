@@ -836,28 +836,36 @@ class Session:
         await self.label("Thinking")
         try:
             provider = get_provider(self.cfg.answers, self.cfg)
-            today = time.strftime("%A %d %B %Y, %H:%M %Z")
-            out = await answers.answer(t.title, provider, self.cfg.api_key("brave"), today=today)
-        except SearchError as exc:
-            message = f"Web search failed: {exc}"[:300]
+        except Exception as exc:
+            log(f"task {t.id} answer tier skipped: {redact(type(exc).__name__)}")
+            return await self.plan(b, t)
+        today = time.strftime("%A %d %B %Y, %H:%M %Z")
+        try:
+            # None only before a decision (ACT, unclear, router failed); after
+            # SEARCH, answer() never hands the request to the planner.
+            why: list[str] = []
+            out = await answers.answer(t.title, provider, self.cfg.api_key("brave"), today=today, why=why)
+        except Exception as exc:
+            why = str(exc) if isinstance(exc, SearchError) else redact(type(exc).__name__)
+            message = f"Web search failed: {why}"[:300]
             log(f"task {t.id} answer: {message}")
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
             await self.emit("error", code="search", message=message)
             return await self._answer_finished(t)
-        except Exception as exc:
-            log(f"task {t.id} answer tier skipped: {redact(type(exc).__name__)}")
-            out = None
         if out is None:
+            log(f"task {t.id} to the planner: {'; '.join(why) or 'no route'}")
             return await self.plan(b, t)
         timing = " ".join(f"{k}={v:.0f}ms" for k, v in out.ms.items())
-        log(f"task {t.id} {out.kind}: {timing}" + (f" query={out.query!r}" if out.query else ""))
+        # The query is the user's words: log only its size.
+        log(f"task {t.id} {out.kind}: {timing}" + (f" query_chars={len(out.query)}" if out.query else ""))
         if self.telemetry:
             self.telemetry.event(
                 "answer", task_id=t.id, kind=out.kind, **{f"{k}_ms": round(v) for k, v in out.ms.items()}
             )
         await self.emit("say", text=out.text)
-        note = out.text if not out.sources else f"{out.text} (source: {out.sources[0].url})"
+        links = " ".join(r.url for r in out.sources[:3])
+        note = f"{out.text} (search results: {links})" if links else out.text
         self.tasks.note(note[:800], t.id)
         self.remember(t, out.text)
         await self._answer_finished(t)

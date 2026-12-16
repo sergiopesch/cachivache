@@ -177,6 +177,8 @@ fn run(a: Args) -> Result<(), String> {
     eprintln!("{}", crate::disclosure(&a));
     eprintln!("Ready. Hold {talk_keys}, say your request, let go. {stop_keys} stops everything. Ctrl+C quits.");
     let mut gate = Gate::new(Instant::now());
+    // The answer notification on screen, closed when the next request starts.
+    let mut shown: Option<u32> = None;
     loop {
         let signal = rx.lock().map_err(|_| "shortcut channel")?.recv();
         let Ok(signal) = signal else {
@@ -186,6 +188,9 @@ fn run(a: Args) -> Result<(), String> {
             Idle::Talk => {}
             Idle::Ignore => continue,
             Idle::Quit => return Err(LOST.into()),
+        }
+        if let Some(id) = shown.take() {
+            crate::notify::close(id);
         }
         eprintln!("Listening… let go (or press {talk_keys} again) to send.");
         let done = Arc::new(AtomicBool::new(false));
@@ -268,16 +273,23 @@ fn run(a: Args) -> Result<(), String> {
                 printed.push(line);
             },
         );
-        // Answers (a question looked up on the web) show as a desktop
-        // notification: nothing is spoken back.
-        if let Some((title, body)) = crate::notify::from_output(&printed) {
-            if let Err(e) = crate::notify::show(&title, &body) {
-                eprintln!("(could not show the answer as a notification: {e})");
+        // Answers (a question looked up on the web) and search failures show
+        // as a desktop notification: nothing is spoken back.
+        let mut popup = crate::notify::from_output(&printed);
+        match &result {
+            Ok(()) => eprintln!("✓ done ({:.1} s)", t0.elapsed().as_secs_f64()),
+            Err(e) => {
+                eprintln!("✗ {e}");
+                if e.starts_with("Web search failed") {
+                    popup = Some(("Cachivache".into(), e.clone()));
+                }
             }
         }
-        match result {
-            Ok(()) => eprintln!("✓ done ({:.1} s)", t0.elapsed().as_secs_f64()),
-            Err(e) => eprintln!("✗ {e}"),
+        if let Some((title, body)) = popup {
+            match crate::notify::show(&title, &body) {
+                Ok(id) => shown = Some(id),
+                Err(e) => eprintln!("(could not show the answer as a notification: {e})"),
+            }
         }
         if lost.load(Ordering::SeqCst) {
             return Err(LOST.into());

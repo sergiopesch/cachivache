@@ -368,14 +368,19 @@ WIFI_UNASKED = "the task did not ask for this Wi-Fi change"
 
 
 def _asks_for_wifi(cmd: Command, context: str) -> bool:
-    """Whether the user's task (the first line of `context`, "Task: ...",
+    """Whether the user's task (`context` up to its last "Recent:" line,
     never the agent's recent actions) asks for exactly this Wi-Fi change.
     Only the narrow instant grammar counts ("turn off the wifi", "connect
     to the Office wi-fi"): a word like "online" or "wifi" alone, a question,
     a negation or another network is not a request, and asks first."""
     from .. import instant  # the grammar; imported here to keep the gate light
 
-    task = context.split("\nRecent:", 1)[0].removeprefix("Task:").strip()
+    # The loop appends one "Recent: ..." line (actions are single lines), so
+    # split at the last one: a task that itself holds a "Recent:" line stays
+    # whole. A task of more than one line is never an instant request.
+    task = context.rsplit("\nRecent:", 1)[0].removeprefix("Task:").strip()
+    if "\n" in task or "\r" in task:
+        return False
     intent = instant.match(task, platform="linux")
     if intent is None or intent.kind != "wifi":
         return False

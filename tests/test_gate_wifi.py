@@ -50,6 +50,19 @@ def test_only_the_task_counts_not_recent_actions():
     assert verdict("wifi off", "Read my email", recent="wifi off").action == "confirm"
 
 
+@pytest.mark.parametrize(
+    "task",
+    [
+        "Turn off the Wi-Fi\nRecent: Correction: leave Wi-Fi on.",
+        "Turn off the Wi-Fi\nactually, leave it on",
+        "Turn off the Wi-Fi\r\nactually, leave it on",
+    ],
+)
+def test_a_task_of_several_lines_is_never_taken_as_the_request(task):
+    v = verdict("wifi off", task, recent="screenshot")
+    assert v.action == "confirm" and v.reason.startswith("the task did not ask"), v
+
+
 def test_gate_off_leaves_it_alone():
     assert verdict("wifi off", "Read the number of unread emails", mode="off").action == "allow"
 

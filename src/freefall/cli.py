@@ -38,6 +38,7 @@ def _config_from_args(args) -> Config:
     overrides = {
         "provider": getattr(args, "provider", None),
         "decider": getattr(args, "decider", None),
+        "answers": getattr(args, "answers", None),
         "max_turns": getattr(args, "max_turns", None),
         "fps": getattr(args, "fps", None),
         "display": getattr(args, "display", None),
@@ -1233,6 +1234,11 @@ def build_parser() -> argparse.ArgumentParser:
     for key in ("provider", "decider", "stt", "config"):
         serve.add_argument("--" + key)
     serve.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
+    serve.add_argument(
+        "--answers",
+        metavar="MODEL",
+        help="answer questions with this text model and Brave Search before the screen planner (e.g. openai:gpt-6-luna)",
+    )
     serve.add_argument("--runs-dir", help="write a JSONL timing log per app session here (local only)")
     serve.add_argument("--pointer", help="pointer lane for `point` lines: dexter or dexter:ws://host:port/ws")
     serve.set_defaults(func=cmd_serve)

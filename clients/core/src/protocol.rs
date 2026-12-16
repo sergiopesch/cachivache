@@ -88,7 +88,15 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
-pub const CAPABILITIES: [&str; 4] = ["ax.query", "ax.elements", "open.app_only", "open.desktop_id"];
+/// `answers.disclosed`: the client tells the user where an answer model and
+/// web search send the request (runner prints session.created's `answers`).
+pub const CAPABILITIES: [&str; 5] = [
+    "ax.query",
+    "ax.elements",
+    "open.app_only",
+    "open.desktop_id",
+    "answers.disclosed",
+];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -314,6 +322,12 @@ pub struct SessionCreated {
     /// server). Absent or false: speech leaves the machine.
     #[serde(default)]
     pub voice_local: Option<bool>,
+    /// Text model that answers questions before the planner (request text
+    /// only), and the web search service its queries go to.
+    #[serde(default)]
+    pub answers: Option<String>,
+    #[serde(default)]
+    pub web_search: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

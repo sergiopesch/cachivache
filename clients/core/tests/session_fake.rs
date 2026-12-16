@@ -709,6 +709,35 @@ fn escape_twice_cancels_an_output_switch_still_running() {
 }
 
 #[test]
+fn a_stop_read_while_an_output_switch_finished_still_cancels_it() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    c.capture_once().unwrap();
+    while !brain.idle() {}
+    // The switch is already done when the session first looks, but the
+    // shortcut was pressed: Stop wins and the switch is undone.
+    c.set_user_monitor(monitor(vec![vec![], vec![esc(1.0), esc(1.2)]]));
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [{"cmd_id": "c1", "line": "volume output \"headphones\"", "frame_seq": 1, "mode": "background"}]}),
+    );
+    c.pump(T).unwrap();
+    assert_eq!(
+        brain.expect("computer.input.nack"),
+        json!({"scope": "escape", "cmd_ids": ["c1"], "released": []})
+    );
+    let r = brain.expect("computer.command.results")["results"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(r[0]["error"].as_str().unwrap().contains("stopped by the user"), "{r:?}");
+    assert_eq!(
+        h.output_cancels.get(),
+        1,
+        "the finished switch is cancelled, not accepted"
+    );
+}
+
+#[test]
 fn wifi_is_planned_without_names_in_dry_run_refused_in_guide_and_posts_no_input() {
     use freefall_client_core::lines::Wifi;
     let line = |l: &str, mode: &str| json!([{"cmd_id": "c1", "line": l, "frame_seq": 1, "mode": mode}]);

@@ -2,6 +2,7 @@
 //! joining or leaving a *saved* Wi-Fi connection by name. Never creates a
 //! connection, scans for new networks or asks for a password, so a network
 //! the user never joined in GNOME's settings cannot be reached from here.
+//! Hotspot (access point, ad-hoc, mesh) profiles are never joined.
 //! Plain std, so it also builds in the Windows cross-check.
 //!
 //! Every change runs on a worker thread as a [`Pending`], so the session
@@ -161,7 +162,15 @@ fn words(s: &str) -> Vec<String> {
 /// The saved network `query` names: the whole name, then the one name that
 /// contains every word of it. Anything unclear fails and lists the saved
 /// networks (at most ten), so the model can retry with an exact name.
-pub fn pick_network<'a>(saved: &'a [Saved], query: &str) -> Result<&'a Saved, String> {
+///
+/// `is_client` says whether a profile joins networks (a hotspot profile
+/// would start an access point instead): profiles it rejects never match.
+pub fn pick_network<'a>(
+    saved: &'a [Saved],
+    query: &str,
+    is_client: impl Fn(&Saved) -> Result<bool, String>,
+) -> Result<&'a Saved, String> {
+    let hotspots = std::cell::Cell::new(false);
     let listed = || {
         let mut names: Vec<String> = saved.iter().take(MAX_LISTED).map(|s| format!("{:?}", s.name)).collect();
         if saved.len() > MAX_LISTED {
@@ -177,7 +186,15 @@ pub fn pick_network<'a>(saved: &'a [Saved], query: &str) -> Result<&'a Saved, St
         return Err(format!("wifi_failed: name a saved network: {}", listed()));
     }
     let pick = |found: Vec<&'a Saved>| -> Option<Result<&'a Saved, String>> {
-        match found.as_slice() {
+        let mut joinable = Vec::new();
+        for s in found {
+            match is_client(s) {
+                Ok(true) => joinable.push(s),
+                Ok(false) => hotspots.set(true),
+                Err(e) => return Some(Err(e)),
+            }
+        }
+        match joinable.as_slice() {
             [] => None,
             [one] => Some(Ok(*one)),
             many => Some(Err(format!(
@@ -189,8 +206,12 @@ pub fn pick_network<'a>(saved: &'a [Saved], query: &str) -> Result<&'a Saved, St
             ))),
         }
     };
-    // The literal name first, so "Office-Guest" can pick that profile even
-    // when "Office Guest" is saved too; then ignoring case; then words.
+    // The literal name first, spaces and all, so "Office-Guest" or
+    // "Office " can pick that profile even when "Office Guest" or "Office"
+    // is saved too; then trimmed; then ignoring case; then words.
+    if let Some(r) = pick(saved.iter().filter(|s| s.name == query).collect()) {
+        return r;
+    }
     let literal = query.trim();
     if let Some(r) = pick(saved.iter().filter(|s| s.name == literal).collect()) {
         return r;
@@ -215,6 +236,12 @@ pub fn pick_network<'a>(saved: &'a [Saved], query: &str) -> Result<&'a Saved, St
         .collect();
     if let Some(r) = pick(all_words) {
         return r;
+    }
+    if hotspots.get() {
+        return Err(format!(
+            "wifi_failed: {query:?} only matches hotspot profiles, which share this computer's connection instead of joining a network; saved: {}",
+            listed()
+        ));
     }
     Err(format!(
         "wifi_failed: no saved Wi-Fi network matches {query:?} (new networks are joined in Settings); saved: {}",
@@ -256,6 +283,20 @@ fn rejoin(saved: &[Saved], except: Option<&str>, wait_s: &str, limit: Duration) 
         .collect()
 }
 
+/// Whether the profile joins networks (`infrastructure`, nmcli's default
+/// when unset) rather than running a hotspot (`ap`), ad-hoc or mesh one.
+fn joins_networks(nm: &impl Fn(&[&str], Duration) -> Result<String, String>, uuid: &str) -> Result<bool, String> {
+    let mode = nm(
+        &["-g", "802-11-wireless.mode", "connection", "show", "uuid", uuid],
+        QUICK,
+    )?;
+    match mode.trim() {
+        "" | "infrastructure" => Ok(true),
+        "ap" | "adhoc" | "mesh" => Ok(false),
+        other => Err(format!("wifi_failed: unexpected Wi-Fi mode {other:?}")),
+    }
+}
+
 /// Read the state `op` depends on and decide what to run.
 fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool) -> Result<Plan, String> {
     let nm = |args: &[&str], wait| nm.run_until(args, wait, Some(stop)).map_err(String::from);
@@ -287,7 +328,7 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool) -> Result<Plan, String> {
         }
         Wifi::Connect(name) => {
             let saved = saved_wifi(&nm(&LISTING_ARGS, QUICK)?)?;
-            let net = pick_network(&saved, name)?;
+            let net = pick_network(&saved, name, |s| joins_networks(&nm, &s.uuid))?;
             if net.connected {
                 return Ok(Plan::Nothing);
             }
@@ -348,12 +389,16 @@ fn observe(nm: &Nmcli, uuid: &str, deadline: Instant, stop: &AtomicBool) -> Resu
     }
 }
 
+type Undo = Vec<(Vec<String>, Duration)>;
+
 enum State {
     /// Reading the radio or the saved networks: nothing changed yet.
     Finding,
     /// The change is running.
     Applying,
-    Done(Result<&'static str, String>),
+    /// The outcome, and the undo of a change that succeeded: kept until
+    /// the session takes the result, so a Stop read first still undoes it.
+    Done(Result<&'static str, String>, Option<Undo>),
     Taken,
     /// The user stopped: the worker changes nothing, or undoes the change.
     Stopped,
@@ -365,6 +410,8 @@ pub struct WifiSwitch {
     /// Set on Stop: kills the running nmcli call at once.
     stop: Arc<AtomicBool>,
     finished: crate::tool::Finished,
+    /// Runs the kept undo when Stop arrives after the change finished.
+    nm: Nmcli,
 }
 
 fn lock(m: &Mutex<State>) -> MutexGuard<'_, State> {
@@ -373,6 +420,7 @@ fn lock(m: &Mutex<State>) -> MutexGuard<'_, State> {
 
 impl WifiSwitch {
     pub fn start(nm: Nmcli, op: Wifi) -> Self {
+        let undo_nm = nm.clone();
         let state = Arc::new(Mutex::new(State::Finding));
         let shared = state.clone();
         let stop = Arc::new(AtomicBool::new(false));
@@ -393,7 +441,7 @@ impl WifiSwitch {
                 }
                 match planned {
                     Ok(Plan::Nothing) => {
-                        *st = State::Done(Ok("nmcli"));
+                        *st = State::Done(Ok("nmcli"), None);
                         return;
                     }
                     Ok(Plan::Observe { uuid }) => {
@@ -401,7 +449,7 @@ impl WifiSwitch {
                         let r = observe(&nm, &uuid, deadline, &stopping);
                         let mut st = lock(&shared);
                         if !matches!(*st, State::Stopped) {
-                            *st = State::Done(r);
+                            *st = State::Done(r, None);
                         }
                         return;
                     }
@@ -410,7 +458,7 @@ impl WifiSwitch {
                         (apply, wait, undo)
                     }
                     Err(e) => {
-                        *st = State::Done(Err(e));
+                        *st = State::Done(Err(e), None);
                         return;
                     }
                 }
@@ -441,9 +489,17 @@ impl WifiSwitch {
                 }
                 return;
             }
-            *st = State::Done(result.map(|_| "nmcli").map_err(String::from));
+            *st = match result {
+                Ok(_) => State::Done(Ok("nmcli"), Some(undo)),
+                Err(e) => State::Done(Err(e.into()), None),
+            };
         });
-        WifiSwitch { state, stop, finished }
+        WifiSwitch {
+            state,
+            stop,
+            finished,
+            nm: undo_nm,
+        }
     }
 }
 
@@ -451,7 +507,7 @@ impl Pending for WifiSwitch {
     fn poll(&mut self) -> Option<Result<&'static str, String>> {
         let mut st = lock(&self.state);
         match std::mem::replace(&mut *st, State::Taken) {
-            State::Done(r) => Some(r),
+            State::Done(r, _) => Some(r),
             other => {
                 *st = other;
                 None
@@ -460,14 +516,21 @@ impl Pending for WifiSwitch {
     }
 
     fn cancel(&mut self) {
-        let stopped = {
+        let (stopped, undo) = {
             let mut st = lock(&self.state);
-            let running = matches!(*st, State::Finding | State::Applying);
-            if running {
-                *st = State::Stopped;
+            match std::mem::replace(&mut *st, State::Stopped) {
+                State::Finding | State::Applying => (true, None),
+                // Finished, but the session never took the result: undo it.
+                State::Done(_, undo) => (false, undo),
+                other => {
+                    *st = other;
+                    (false, None)
+                }
             }
-            running
         };
+        for (step, w) in undo.iter().flatten() {
+            let _ = self.nm.run(&refs(step), *w);
+        }
         if stopped {
             self.stop.store(true, Ordering::SeqCst);
             // Do not return (and let the client exit) before the undo has
@@ -495,8 +558,13 @@ Wired connection 1:u-wired:802-3-ethernet:yes:activated
 Office Guest:u-guest:802-11-wireless:no:
 Office:u-office-eth:802-3-ethernet:no:
 Office:u-office:802-11-wireless:no:
+Phone:u-phone:802-11-wireless:no:
 docker0:u-docker:bridge:yes:activated
 ";
+
+    fn any(_: &Saved) -> Result<bool, String> {
+        Ok(true)
+    }
 
     fn saved(name: &str, uuid: &str, active: bool) -> Saved {
         Saved {
@@ -515,7 +583,8 @@ docker0:u-docker:bridge:yes:activated
             vec![
                 saved("Home:5G", "u-home", true),
                 saved("Office Guest", "u-guest", false),
-                saved("Office", "u-office", false)
+                saved("Office", "u-office", false),
+                saved("Phone", "u-phone", false)
             ]
         );
     }
@@ -523,21 +592,25 @@ docker0:u-docker:bridge:yes:activated
     #[test]
     fn picks_a_saved_network_by_name_and_never_guesses() {
         let s = saved_wifi(LISTING).unwrap();
-        assert_eq!(pick_network(&s, "office").map(|n| &n.name[..]), Ok("Office"));
+        assert_eq!(pick_network(&s, "office", any).map(|n| &n.name[..]), Ok("Office"));
         assert_eq!(
-            pick_network(&s, "Office guest").map(|n| &n.name[..]),
+            pick_network(&s, "Office guest", any).map(|n| &n.name[..]),
             Ok("Office Guest")
         );
-        assert_eq!(pick_network(&s, "guest").map(|n| &n.name[..]), Ok("Office Guest"));
-        assert_eq!(pick_network(&s, "home 5g").map(|n| &n.name[..]), Ok("Home:5G"));
-        let err = pick_network(&s, "cafe").unwrap_err();
+        assert_eq!(pick_network(&s, "guest", any).map(|n| &n.name[..]), Ok("Office Guest"));
+        assert_eq!(pick_network(&s, "home 5g", any).map(|n| &n.name[..]), Ok("Home:5G"));
+        let err = pick_network(&s, "cafe", any).unwrap_err();
         assert!(
             err.contains("no saved Wi-Fi network matches") && err.contains("\"Office\""),
             "{err}"
         );
-        assert!(pick_network(&[], "x").unwrap_err().contains("no saved Wi-Fi networks"));
+        assert!(
+            pick_network(&[], "x", any)
+                .unwrap_err()
+                .contains("no saved Wi-Fi networks")
+        );
         let two = vec![saved("Lab North", "a", false), saved("Lab South", "b", false)];
-        assert!(pick_network(&two, "lab").unwrap_err().contains("several"));
+        assert!(pick_network(&two, "lab", any).unwrap_err().contains("several"));
     }
 
     /// A fake nmcli: logs calls, prints `LISTING` and the radio state from
@@ -553,6 +626,7 @@ docker0:u-docker:bridge:yes:activated
         let body = format!(
             "echo \"$@\" >> '{log}'\n\
              case \"$*\" in\n\
+               *'802-11-wireless.mode'*) [ \"$6\" = u-phone ] && echo ap || echo infrastructure ;;\n\
                *radio) echo {radio} ;;\n\
                *'connection show') cat '{listing}' ;;\n\
                'radio wifi off') sleep {up_s} ;;\n\
@@ -565,6 +639,14 @@ docker0:u-docker:bridge:yes:activated
         std::fs::write(&prog, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
         (prog, log)
+    }
+
+    /// Replace the fake's listing in one step: a reader never sees it empty.
+    #[cfg(unix)]
+    fn put(listing: &std::path::Path, text: String) -> std::io::Result<()> {
+        let tmp = listing.with_extension("new");
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(tmp, listing)
     }
 
     #[cfg(unix)]
@@ -619,7 +701,7 @@ docker0:u-docker:bridge:yes:activated
         );
         // Already joined: nothing to change.
         let (r, c) = run(Wifi::Connect("Home 5G".into()));
-        assert_eq!((r, c.len()), (Ok("nmcli"), 1));
+        assert_eq!((r, c.len()), (Ok("nmcli"), 2), "listing and mode only");
         let (r, c) = run(Wifi::Disconnect);
         assert_eq!(r, Ok("nmcli"));
         assert_eq!(c.last().map(String::as_str), Some("connection down uuid u-home"));
@@ -701,11 +783,11 @@ docker0:u-docker:bridge:yes:activated
     #[test]
     fn a_literal_name_wins_over_a_lookalike() {
         let s = vec![saved("Office-Guest", "a", false), saved("Office Guest", "b", false)];
-        assert_eq!(pick_network(&s, "Office-Guest").map(|n| &n.uuid[..]), Ok("a"));
-        assert_eq!(pick_network(&s, "office guest").map(|n| &n.uuid[..]), Ok("b"));
+        assert_eq!(pick_network(&s, "Office-Guest", any).map(|n| &n.uuid[..]), Ok("a"));
+        assert_eq!(pick_network(&s, "office guest", any).map(|n| &n.uuid[..]), Ok("b"));
         // Same literal name twice: still refused.
         let dup = vec![saved("Lab", "a", false), saved("Lab", "b", false)];
-        assert!(pick_network(&dup, "Lab").unwrap_err().contains("several"));
+        assert!(pick_network(&dup, "Lab", any).unwrap_err().contains("several"));
     }
 
     #[cfg(unix)]
@@ -714,7 +796,7 @@ docker0:u-docker:bridge:yes:activated
         use freefall_client_core::backend::Pending;
         let (prog, log) = fake("observe", "enabled", "0", 0);
         let listing = prog.parent().unwrap().join("listing");
-        std::fs::write(
+        put(
             &listing,
             LISTING.replace(
                 "Office:u-office:802-11-wireless:no:",
@@ -729,7 +811,7 @@ docker0:u-docker:bridge:yes:activated
             std::thread::sleep(Duration::from_millis(5));
         }
         // It finishes on its own: reported as done.
-        std::fs::write(
+        put(
             &listing,
             LISTING.replace(
                 "Office:u-office:802-11-wireless:no:",
@@ -739,7 +821,7 @@ docker0:u-docker:bridge:yes:activated
         .unwrap();
         assert_eq!(wait_done(sw), Ok("nmcli"));
         // Stopped while watching: nothing is changed either way.
-        std::fs::write(
+        put(
             &listing,
             LISTING.replace(
                 "Office:u-office:802-11-wireless:no:",
@@ -752,7 +834,7 @@ docker0:u-docker:bridge:yes:activated
         sw.cancel();
         assert_eq!(sw.poll(), None);
         let c = calls(&log);
-        assert!(c.iter().all(|l| l.ends_with("connection show")), "{c:?}");
+        assert!(c.iter().all(|l| l.contains("connection show")), "only reads: {c:?}");
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 
@@ -800,7 +882,7 @@ docker0:u-docker:bridge:yes:activated
         assert!(saved_wifi("Home:802-11-wireless:yes\n").is_err(), "old field layout");
         // A wired profile with the same name never shadows the Wi-Fi one.
         let s = saved_wifi(LISTING).unwrap();
-        assert_eq!(pick_network(&s, "Office").map(|n| &n.uuid[..]), Ok("u-office"));
+        assert_eq!(pick_network(&s, "Office", any).map(|n| &n.uuid[..]), Ok("u-office"));
     }
 
     #[cfg(unix)]
@@ -836,7 +918,7 @@ docker0:u-docker:bridge:yes:activated
     fn disconnect_refuses_when_several_wifi_networks_are_active() {
         let (prog, log) = fake("multi", "enabled", "0", 0);
         let listing = prog.parent().unwrap().join("listing");
-        std::fs::write(
+        put(
             &listing,
             LISTING.replace("u-guest:802-11-wireless:no:", "u-guest:802-11-wireless:yes:activated"),
         )
@@ -875,5 +957,74 @@ docker0:u-docker:bridge:yes:activated
         // its limit, still stay within the 26 s budget (the brain waits 30 s).
         assert!(QUICK + JOIN + QUICK + QUICK <= BUDGET);
         assert!(BUDGET < Duration::from_secs(30));
+    }
+
+    #[test]
+    fn exact_names_keep_their_spaces_and_hotspots_never_match() {
+        let s = vec![saved("Office", "a", false), saved("Office ", "b", false)];
+        assert_eq!(pick_network(&s, "Office ", any).map(|n| &n.uuid[..]), Ok("b"));
+        assert_eq!(pick_network(&s, "Office", any).map(|n| &n.uuid[..]), Ok("a"));
+        let s = vec![saved("Office", "ap", false), saved("Office WiFi", "client", false)];
+        let client = |n: &Saved| Ok(n.uuid != "ap");
+        // The hotspot named exactly "Office" is skipped for the network.
+        assert_eq!(pick_network(&s, "office", client).map(|n| &n.uuid[..]), Ok("client"));
+        let only = vec![saved("Phone", "ap", false)];
+        let err = pick_network(&only, "phone", client).unwrap_err();
+        assert!(err.contains("only matches hotspot"), "{err}");
+        let broken = |_: &Saved| Err("wifi_failed: nmcli timed out".to_string());
+        assert!(pick_network(&only, "phone", broken).unwrap_err().contains("timed out"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn joining_a_hotspot_profile_is_refused_before_any_change() {
+        let (prog, log) = fake("hotspot", "enabled", "0", 0);
+        let r = wait_done(WifiSwitch::start(
+            Nmcli::with_program(&prog),
+            Wifi::Connect("Phone".into()),
+        ));
+        assert!(r.unwrap_err().contains("only matches hotspot"));
+        let c = calls(&log);
+        assert!(c.iter().all(|l| l.contains("connection show")), "only reads: {c:?}");
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_after_the_join_finished_but_before_it_was_taken_undoes_it() {
+        let (prog, log) = fake("late", "enabled", "0", 0);
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !matches!(*lock(&sw.state), State::Done(..)) {
+            assert!(start.elapsed() < Duration::from_secs(10), "never finished");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sw.cancel();
+        assert_eq!(sw.poll(), None, "a cancelled result is never reported");
+        let c = calls(&log);
+        let tail: Vec<&str> = c.iter().rev().take(3).rev().map(String::as_str).collect();
+        assert_eq!(
+            tail,
+            vec![
+                "--wait 14 connection up uuid u-office",
+                "connection down uuid u-office",
+                "--wait 0 connection up uuid u-home"
+            ]
+        );
+        // Taken first, the result stands and a late cancel changes nothing.
+        let _ = std::fs::remove_file(&log);
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        let r = loop {
+            if let Some(r) = sw.poll() {
+                break r;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "never finished");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        sw.cancel();
+        assert_eq!(r, Ok("nmcli"));
+        assert!(calls(&log).iter().all(|l| !l.contains("down")));
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 }

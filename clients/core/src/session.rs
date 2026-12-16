@@ -522,9 +522,8 @@ impl<T: Transport> Client<T> {
     /// it never lands afterwards.
     fn finish(&mut self, mut running: Box<dyn crate::backend::Pending>) -> Result<Value, String> {
         loop {
-            if let Some(done) = running.poll() {
-                return done.map(|via| json!({ "via": via }));
-            }
+            // Read the shortcut before taking a result: a Stop queued while
+            // the action finished still cancels (and so undoes) it.
             if let Err(e) = self.poll_user() {
                 running.cancel();
                 return Err(e);
@@ -532,6 +531,9 @@ impl<T: Transport> Client<T> {
             if self.stopped {
                 running.cancel();
                 return Err("bad_command: stopped by the user".into());
+            }
+            if let Some(done) = running.poll() {
+                return done.map(|via| json!({ "via": via }));
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }

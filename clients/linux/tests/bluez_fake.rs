@@ -1238,3 +1238,40 @@ fn stop_after_a_disconnect_the_bus_timed_out_warns() {
     let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
     assert!(devices.iter().any(|d| d.alias == "Desk Radio" && d.connected));
 }
+
+#[test]
+fn a_cancel_that_fails_once_is_forgiven_when_the_timeout_cleanup_lands() {
+    // Stop's cancel gets a transient error and the Connect then goes
+    // unanswered; the worker's own cancel is confirmed: no note.
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let bt = Bluez::at_with_timeout(&address, Duration::from_millis(120))
+        .unwrap()
+        .with_budget(Duration::from_secs(1));
+    let mut running = Running::start(bt, true, "hall speaker").unwrap();
+    let until = std::time::Instant::now() + Duration::from_secs(2);
+    while calls.lock().unwrap().is_empty() {
+        assert!(std::time::Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(running.cancel(), None);
+    let got = calls.lock().unwrap().clone();
+    assert_eq!(
+        got,
+        [
+            "connect Hall Speaker",
+            "disconnect Hall Speaker",
+            "disconnect Hall Speaker"
+        ],
+        "{got:?}"
+    );
+    std::thread::sleep(Duration::from_millis(400)); // past the slow Connect
+    let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
+    assert!(devices.iter().any(|d| d.alias == "Hall Speaker" && !d.connected));
+}

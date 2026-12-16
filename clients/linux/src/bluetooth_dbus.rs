@@ -489,18 +489,20 @@ impl Bluez {
     pub fn apply(&self, call: &Call, deadline: Instant) -> Result<&'static str, String> {
         let window = self.call_window(deadline).ok_or(TOO_SLOW)?;
         let answer = self.dispatch(&call.path, call.method(), deadline)?;
-        self.finish(call, answer, window, deadline)
+        self.finish(call, answer, window, deadline).0
     }
 
     /// Wait for the answer to `call`, sent already, for `window`, and
-    /// clean up after a call that went unanswered.
+    /// clean up after a call that went unanswered. Also says whether an
+    /// unanswered Connect was cancelled: that cancel's own outcome (marked
+    /// if not confirmed) then stands for any undo.
     fn finish(
         &self,
         call: &Call,
         answer: mpsc::Receiver<Answer>,
         window: Duration,
         deadline: Instant,
-    ) -> Result<&'static str, String> {
+    ) -> (Result<&'static str, String>, bool) {
         let method = call.method();
         let (late, result) = match answer.recv_timeout(window) {
             Ok(result) => (None, result),
@@ -518,19 +520,24 @@ impl Bluez {
                 // Waited for (until the deadline), so a retry cannot find
                 // the device connected and then lose it to this cancel.
                 self.settle(&call.path, "Disconnect", deadline);
+                return (Err(format!("bluetooth_failed: {method} {:?}: {err}", call.alias)), true);
             } else if timed_out {
                 // BlueZ starts tearing profiles down before it answers, so a
                 // Disconnect we gave up on may still land after we report
                 // failure (or Stop). Watch for it and reconnect if it does.
                 self.reconnect_if_dropped(&call.path, late, deadline);
             }
-            return Err(format!("bluetooth_failed: {method} {:?}: {err}", call.alias));
+            return (
+                Err(format!("bluetooth_failed: {method} {:?}: {err}", call.alias)),
+                false,
+            );
         }
-        Ok(if call.connect {
+        let done = if call.connect {
             "bluez-connect"
         } else {
             "bluez-disconnect"
-        })
+        };
+        (Ok(done), false)
     }
 
     /// After a Disconnect timed out: watch for the device to drop until
@@ -810,7 +817,7 @@ impl Running {
             *st = Stage::Sent;
             (answer, window)
         };
-        let r = bluez.finish(call, answer, window, deadline);
+        let (r, cancelled) = bluez.finish(call, answer, window, deadline);
         let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
         if *st == Stage::Stopped {
             // Stopped while BlueZ worked. Undo only a call that succeeded:
@@ -818,6 +825,9 @@ impl Running {
             // client's connection, and a timed-out one was cancelled already.
             if r.is_ok() {
                 bluez.undo(call, deadline);
+                *st = Stage::Undone;
+            } else if cancelled {
+                // An unanswered Connect, already cancelled and waited for.
                 *st = Stage::Undone;
             }
             return Err(STOPPED.into());

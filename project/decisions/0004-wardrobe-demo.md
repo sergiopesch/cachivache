@@ -68,7 +68,12 @@ stage that shows all three.
    - **Action checks.** The brain accepts an action only if it names a card that is still live in
      the hub and an action id that card offered, and routes it only to the session that published
      that card; an action for a dismissed or unknown card, an action the card never offered, or
-     one whose session has ended is rejected and logged without content.
+     one whose session has ended is rejected and logged without content. Exception: Undo and
+     Dismiss belong to the card, not the session. The voice client's session ends when its request
+     is done, so the hub keeps each reversible action's undo record with its card and runs Undo
+     itself through the same gated path (dry run, safety gate, Stop) for as long as the card is
+     live. Confirmations still need their live session; a test clicks Undo after the voice request
+     has returned.
    - Step A ships offline rejection tests for each of these cases (another user's peer id, no token,
      wrong token, unknown or dismissed card, action not offered, ended session).
    A prewarmed GTK 4 window from the desktop app hosts a WebKitGTK web view that renders the cards
@@ -85,7 +90,9 @@ stage that shows all three.
    picture"; the camera card shows a live preview and a pose outline, and the shutter fires by
    itself when a local pose check sees him in the right position and still (a short countdown is
    shown, not spoken); "again" retakes. The USB webcam route allows this; GSConnect sharing needs a
-   tap on the phone, so it stays a fallback only. The frames are not literally stitched: cloud
+   tap on the phone, so it stays a fallback only. An armed shutter (waiting for a pose or counting down) is a
+   pending action: the existing Stop shortcut disarms it through the desktop app even after the
+   voice request has returned, and a test stops during the countdown and checks no photo exists. The frames are not literally stitched: cloud
    models reconstruct from them. Background removal and a studio portrait come from an image
    model, the body shape and the Gaussian avatar from the GPU worker, all from the same three
    frames, and the result is shown as a spinnable studio view.

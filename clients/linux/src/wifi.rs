@@ -537,6 +537,10 @@ enum Plan {
         apply: Vec<String>,
         wait: Duration,
         undo: Undo,
+        /// The profile `apply` joins, if it is a join: Stop then lets
+        /// nmcli run until NetworkManager shows that join (see
+        /// [`await_shown`]).
+        joins: Option<String>,
     },
 }
 
@@ -783,6 +787,23 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
                 std::thread::sleep(SETTLE_POLL.min(end.saturating_duration_since(Instant::now())));
             }
         }
+    }
+}
+
+/// After Stop during a join: wait (at most QUICK) until NetworkManager
+/// shows the joined profile as active, or nmcli has ended (`ended`), so the
+/// undo acts on a join NetworkManager has taken on, not one still on its
+/// way.
+fn await_shown(nm: &Nmcli, uuid: &str, ended: &AtomicBool) {
+    let end = Instant::now() + QUICK;
+    while Instant::now() < end && !ended.load(Ordering::SeqCst) {
+        let left = end.saturating_duration_since(Instant::now());
+        if let Ok(saved) = nm.run(&LISTING_ARGS, left).and_then(|l| saved_wifi(&l)) {
+            if saved.iter().any(|s| s.uuid == uuid && s.is_up()) {
+                return;
+            }
+        }
+        std::thread::sleep(SETTLE_POLL.min(end.saturating_duration_since(Instant::now())));
     }
 }
 
@@ -1205,6 +1226,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                 apply: args(&["radio", "wifi", word(*on)]),
                 wait: QUICK,
                 undo,
+                joins: None,
             })
         }
         Wifi::Connect(name) => {
@@ -1289,6 +1311,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                 ]),
                 wait: JOIN,
                 undo,
+                joins: Some(net.uuid.clone()),
             })
         }
         Wifi::Disconnect => {
@@ -1323,6 +1346,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                 apply: args(&["device", "disconnect", &net.device]),
                 wait: QUICK,
                 undo: rejoin(&saved, None, "0", QUICK, Duration::ZERO),
+                joins: None,
             })
         }
     }
@@ -1391,7 +1415,7 @@ impl WifiSwitch {
         std::thread::spawn(move || {
             let _guard = guard;
             let planned = plan(&nm, &op, &stopping, deadline);
-            let (apply, wait, undo) = {
+            let (apply, wait, undo, joins) = {
                 let mut st = lock(&shared);
                 if matches!(*st, State::Stopped) {
                     return;
@@ -1410,9 +1434,14 @@ impl WifiSwitch {
                         }
                         return;
                     }
-                    Ok(Plan::Change { apply, wait, undo }) => {
+                    Ok(Plan::Change {
+                        apply,
+                        wait,
+                        undo,
+                        joins,
+                    }) => {
                         *st = State::Applying;
-                        (apply, wait, undo)
+                        (apply, wait, undo, joins)
                     }
                     Err(e) => {
                         *st = State::Done(Err(e), None);
@@ -1434,10 +1463,34 @@ impl WifiSwitch {
                 }
                 return;
             }
-            // Stop kills this call at once; the undo below then runs.
+            // Stop kills this call at once; the undo below then runs. A join
+            // is killed only once NetworkManager shows it (or nmcli ended,
+            // or QUICK passed): a request NetworkManager has received but
+            // not acted on yet could still land after the undo, while one
+            // it shows is one the undo can see and reverse.
             let apply_wait = nm.apply_cap.map_or(apply_wait, |c| c.min(apply_wait));
             let apply_started = Instant::now();
-            let mut result = nm.run_until(&refs(&apply), apply_wait, Some(&stopping));
+            let kill = Arc::new(AtomicBool::new(false));
+            let ended = Arc::new(AtomicBool::new(false));
+            let watcher = joins.map(|uuid| {
+                let (nm, stopping, kill, ended) = (nm.clone(), stopping.clone(), kill.clone(), ended.clone());
+                std::thread::spawn(move || {
+                    while !stopping.load(Ordering::SeqCst) {
+                        if ended.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    await_shown(&nm, &uuid, &ended);
+                    kill.store(true, Ordering::SeqCst);
+                })
+            });
+            let stop_apply: &AtomicBool = if watcher.is_some() { &kill } else { &stopping };
+            let mut result = nm.run_until(&refs(&apply), apply_wait, Some(stop_apply));
+            ended.store(true, Ordering::SeqCst);
+            if let Some(w) = watcher {
+                let _ = w.join();
+            }
             // nmcli exits 0 even when NetworkManager could not lift the
             // kernel block (it only logs that): "on" counts once the radio
             // reads enabled, within the same apply time.
@@ -2709,7 +2762,7 @@ echo "$@" >> "$D/ends"
         // Idle adapter (autoconnect on). NetworkManager accepted the join
         // but shows it only later, after Stop's first look (1.4 s: after
         // the old one-second watch).
-        for delay in ["0.5", "1.4"] {
+        for delay in ["0.5", "1.4", "2.4"] {
             let (prog, _log) = fake(&format!("latejoin{delay}"), "enabled", "5", 0);
             let dir = prog.parent().unwrap();
             let idle = LISTING.replace(
@@ -3295,26 +3348,28 @@ echo "$@" >> "$D/ends"
     #[test]
     fn a_join_networkmanager_carries_out_after_stop_is_still_undone() {
         use freefall_client_core::backend::Pending;
-        let (prog, log) = fake("laterjoin", "enabled", "5", 0);
-        let dir = prog.parent().unwrap().to_path_buf();
-        // NetworkManager switches 1.2 s after the join was sent, after Stop
-        // killed nmcli and after the old network had looked settled.
-        std::fs::write(dir.join("drop_s"), "1.2").unwrap();
-        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
-        let start = Instant::now();
-        while !applied(&log) {
-            assert!(start.elapsed() < Duration::from_secs(5));
-            std::thread::sleep(Duration::from_millis(5));
+        // NetworkManager switches only this long after the join was sent,
+        // after Stop: nmcli is killed only once it shows the join.
+        for delay in ["1.2", "2.4"] {
+            let (prog, log) = fake(&format!("laterjoin{delay}"), "enabled", "5", 0);
+            let dir = prog.parent().unwrap().to_path_buf();
+            std::fs::write(dir.join("drop_s"), delay).unwrap();
+            let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+            let start = Instant::now();
+            while !applied(&log) {
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            sw.cancel();
+            std::thread::sleep(Duration::from_millis(600));
+            let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+            assert!(
+                listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
+                "{delay}: {listing}"
+            );
+            assert!(listing.contains("u-office:802-11-wireless:no::"), "{delay}: {listing}");
+            let _ = std::fs::remove_dir_all(dir);
         }
-        sw.cancel();
-        std::thread::sleep(Duration::from_millis(600));
-        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
-        assert!(
-            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
-            "{listing}"
-        );
-        assert!(listing.contains("u-office:802-11-wireless:no::"), "{listing}");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[cfg(unix)]

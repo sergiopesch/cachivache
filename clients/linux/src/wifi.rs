@@ -6,17 +6,18 @@
 //!
 //! Every change runs on a worker thread as a [`Pending`], so the session
 //! keeps reading the stop shortcut. Stopped before the change, nothing
-//! happens; stopped while or after it ran, it is undone (radio back to its
-//! old state, the joined network left and the one it replaced rejoined,
-//! the left network joined again). A
-//! join that times out is undone too, since NetworkManager would otherwise
-//! finish it after the step reported failure.
+//! happens. Stopped while or after it ran, or failed after it was sent
+//! (a timeout, a join that failed after NetworkManager dropped the old
+//! network), it is undone: the radio back to its old state and the network
+//! that was in use rejoined, a joined network left. A join NetworkManager
+//! was already running on its own is only watched, never taken over. The
+//! whole line, undo included, fits in 26 s, inside the brain's 30 s wait.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use freefall_client_core::backend::Pending;
 use freefall_client_core::lines::Wifi;
@@ -25,8 +26,14 @@ const WIFI_TYPE: &str = "802-11-wireless";
 /// Listing and the radio answer at once.
 const QUICK: Duration = Duration::from_secs(3);
 /// `nmcli --wait` for activation, and our own hard limit a little past it.
-const JOIN_WAIT_S: u64 = 20;
-const JOIN: Duration = Duration::from_secs(JOIN_WAIT_S + 5);
+const JOIN_WAIT_S: u64 = 14;
+const JOIN: Duration = Duration::from_secs(JOIN_WAIT_S + 3);
+/// Rejoining after the radio comes back needs the device up first.
+const REJOIN: Duration = Duration::from_secs(7);
+/// The whole line, undo included, stays under the brain's 30 s wait for a
+/// command result (`WireSink.execute`).
+const BUDGET: Duration = Duration::from_secs(26);
+const OBSERVE_EVERY: Duration = Duration::from_millis(300);
 const MAX_LISTED: usize = 10;
 /// How long Stop waits for a rollback to finish before the client may exit.
 const ROLLBACK_WAIT: Duration = Duration::from_secs(5);
@@ -220,11 +227,15 @@ pub fn pick_network<'a>(saved: &'a [Saved], query: &str) -> Result<&'a Saved, St
 enum Plan {
     /// Already as asked: nothing to change.
     Nothing,
-    /// Run `apply`; on Stop (or a timed-out apply) run `undo`, in order.
+    /// NetworkManager is already joining this profile on its own: wait for
+    /// it to finish, but never take it over (Stop leaves it alone).
+    Observe { uuid: String },
+    /// Run `apply`. If it fails, times out or the user stops it, run every
+    /// `undo` step, in order (each with its own limit).
     Change {
         apply: Vec<String>,
-        undo: Vec<Vec<String>>,
         wait: Duration,
+        undo: Vec<(Vec<String>, Duration)>,
     },
 }
 
@@ -234,6 +245,15 @@ fn refs(v: &[String]) -> Vec<&str> {
 
 fn args(a: &[&str]) -> Vec<String> {
     a.iter().map(|s| s.to_string()).collect()
+}
+
+/// Bring back profiles that were in use: ask NetworkManager and return.
+fn rejoin(saved: &[Saved], except: Option<&str>, wait_s: &str, limit: Duration) -> Vec<(Vec<String>, Duration)> {
+    saved
+        .iter()
+        .filter(|s| s.active && Some(s.uuid.as_str()) != except)
+        .map(|s| (args(&["--wait", wait_s, "connection", "up", "uuid", &s.uuid]), limit))
+        .collect()
 }
 
 /// Read the state `op` depends on and decide what to run.
@@ -251,10 +271,18 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool) -> Result<Plan, String> {
                 return Ok(Plan::Nothing);
             }
             let word = |on: bool| if on { "on" } else { "off" };
+            let mut undo = vec![(args(&["radio", "wifi", word(was_on)]), QUICK)];
+            if !*on {
+                // Turning the radio off drops the network in use, which may
+                // not autoconnect: Stop turns the radio on and rejoins it
+                // (a short wait, since the device needs a moment).
+                let saved = saved_wifi(&nm(&LISTING_ARGS, QUICK)?)?;
+                undo.extend(rejoin(&saved, None, "5", REJOIN));
+            }
             Ok(Plan::Change {
                 apply: args(&["radio", "wifi", word(*on)]),
-                undo: vec![args(&["radio", "wifi", word(was_on)])],
                 wait: QUICK,
+                undo,
             })
         }
         Wifi::Connect(name) => {
@@ -263,20 +291,18 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool) -> Result<Plan, String> {
             if net.connected {
                 return Ok(Plan::Nothing);
             }
-            // Joining can drop the network in use first: on Stop, leave the
-            // new one and bring the old one back (it may not autoconnect).
-            let mut undo = vec![args(&["connection", "down", "uuid", &net.uuid])];
-            undo.extend(
-                saved
-                    .iter()
-                    .filter(|s| s.active && s.uuid != net.uuid)
-                    .map(|s| args(&["--wait", "0", "connection", "up", "uuid", &s.uuid])),
-            );
+            if net.active {
+                return Ok(Plan::Observe { uuid: net.uuid.clone() });
+            }
+            // Joining can drop the network in use first: if the join fails
+            // or is stopped, leave the new one and bring the old one back.
+            let mut undo = vec![(args(&["connection", "down", "uuid", &net.uuid]), QUICK)];
+            undo.extend(rejoin(&saved, Some(&net.uuid), "0", QUICK));
             let wait = JOIN_WAIT_S.to_string();
             Ok(Plan::Change {
                 apply: args(&["--wait", &wait, "connection", "up", "uuid", &net.uuid]),
-                undo,
                 wait: JOIN,
+                undo,
             })
         }
         Wifi::Disconnect => {
@@ -297,11 +323,28 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool) -> Result<Plan, String> {
             };
             Ok(Plan::Change {
                 apply: args(&["connection", "down", "uuid", &net.uuid]),
-                // `--wait 0`: ask NetworkManager and return, so Stop is quick.
-                undo: vec![args(&["--wait", "0", "connection", "up", "uuid", &net.uuid])],
                 wait: QUICK,
+                undo: rejoin(&saved, None, "0", QUICK),
             })
         }
+    }
+}
+
+/// Wait until NetworkManager's own join of `uuid` is `activated`, fails, or
+/// `deadline` passes. Never changes anything.
+fn observe(nm: &Nmcli, uuid: &str, deadline: Instant, stop: &AtomicBool) -> Result<&'static str, String> {
+    loop {
+        let listing = nm.run_until(&LISTING_ARGS, QUICK, Some(stop)).map_err(String::from)?;
+        let saved = saved_wifi(&listing)?;
+        match saved.iter().find(|s| s.uuid == uuid) {
+            Some(s) if s.connected => return Ok("nmcli"),
+            Some(s) if s.active => {}
+            _ => return Err("wifi_failed: the network did not connect".into()),
+        }
+        if Instant::now() + OBSERVE_EVERY >= deadline {
+            return Err("wifi_failed: the network is still connecting".into());
+        }
+        std::thread::sleep(OBSERVE_EVERY);
     }
 }
 
@@ -338,8 +381,12 @@ impl WifiSwitch {
         let guard = finished.guard();
         std::thread::spawn(move || {
             let _guard = guard;
+            // One budget for the whole line, undo included, so the result
+            // always reaches the brain before it gives up waiting.
+            let deadline = Instant::now() + BUDGET;
+            let left = |cap: Duration| cap.min(deadline.saturating_duration_since(Instant::now()));
             let planned = plan(&nm, &op, &stopping);
-            let (apply, undo, wait) = {
+            let (apply, wait, undo) = {
                 let mut st = lock(&shared);
                 if matches!(*st, State::Stopped) {
                     return;
@@ -349,9 +396,18 @@ impl WifiSwitch {
                         *st = State::Done(Ok("nmcli"));
                         return;
                     }
-                    Ok(Plan::Change { apply, undo, wait }) => {
+                    Ok(Plan::Observe { uuid }) => {
+                        drop(st);
+                        let r = observe(&nm, &uuid, deadline, &stopping);
+                        let mut st = lock(&shared);
+                        if !matches!(*st, State::Stopped) {
+                            *st = State::Done(r);
+                        }
+                        return;
+                    }
+                    Ok(Plan::Change { apply, wait, undo }) => {
                         *st = State::Applying;
-                        (apply, undo, wait)
+                        (apply, wait, undo)
                     }
                     Err(e) => {
                         *st = State::Done(Err(e));
@@ -359,31 +415,33 @@ impl WifiSwitch {
                     }
                 }
             };
+            // Keep time for the undo steps after the change.
+            let reserve: Duration = undo.iter().map(|(_, w)| *w).sum();
+            let apply_wait = wait.min(deadline.saturating_duration_since(Instant::now() + reserve));
             // Stop kills this call at once; the undo below then runs.
-            let result = nm.run_until(&refs(&apply), wait, Some(&stopping));
-            // A killed call can still be finished by NetworkManager: put
-            // things back before reporting, so nothing lands after a failure.
-            // Our watchdog, or nmcli's own `--wait` running out (exit 3,
-            // whatever it printed on stderr).
-            let timed_out = result.as_ref().is_err_and(|f| f.timed_out || f.code == Some(3));
-            let result = result.map_err(String::from);
+            let result = nm.run_until(&refs(&apply), apply_wait, Some(&stopping));
+            // Any failure after the change was sent (a timeout, nmcli's own
+            // `--wait` running out, a failed join that already dropped the
+            // old network) is undone before it is reported: NetworkManager
+            // could still finish a killed call, and the user stays online.
+            let failed = result.is_err();
             let undo_all = || {
-                for step in &undo {
-                    let _ = nm.run(&refs(step), QUICK);
+                for (step, w) in &undo {
+                    let _ = nm.run(&refs(step), left(*w));
                 }
             };
-            if timed_out {
+            if failed && !stopping.load(Ordering::SeqCst) {
                 undo_all();
             }
             let mut st = lock(&shared);
             if matches!(*st, State::Stopped) {
                 drop(st);
-                if !timed_out {
+                if !failed || stopping.load(Ordering::SeqCst) {
                     undo_all();
                 }
                 return;
             }
-            *st = State::Done(result.map(|_| "nmcli"));
+            *st = State::Done(result.map(|_| "nmcli").map_err(String::from));
         });
         WifiSwitch { state, stop, finished }
     }
@@ -497,7 +555,8 @@ docker0:u-docker:bridge:yes:activated
              case \"$*\" in\n\
                *radio) echo {radio} ;;\n\
                *'connection show') cat '{listing}' ;;\n\
-               *'--wait 20 connection up'*) sleep {up_s}; [ {up_exit} -ne 0 ] && echo 'Error: Timeout expired (20 seconds)' >&2; exit {up_exit} ;;\n\
+               'radio wifi off') sleep {up_s} ;;\n\
+               *'--wait 14 connection up'*) sleep {up_s}; [ {up_exit} -ne 0 ] && echo 'Error: Timeout expired (14 seconds)' >&2; exit {up_exit} ;;\n\
              esac",
             log = log.display(),
             listing = dir.join("listing").display()
@@ -541,7 +600,14 @@ docker0:u-docker:bridge:yes:activated
         };
         assert_eq!(
             run(Wifi::Radio(false)),
-            (Ok("nmcli"), vec!["-t -f WIFI radio".into(), "radio wifi off".into()])
+            (
+                Ok("nmcli"),
+                vec![
+                    "-t -f WIFI radio".into(),
+                    "-t -f NAME,UUID,TYPE,ACTIVE,STATE connection show".into(),
+                    "radio wifi off".into()
+                ]
+            )
         );
         // Already on: nothing to change.
         assert_eq!(run(Wifi::Radio(true)), (Ok("nmcli"), vec!["-t -f WIFI radio".into()]));
@@ -549,7 +615,7 @@ docker0:u-docker:bridge:yes:activated
         assert_eq!(r, Ok("nmcli"));
         assert_eq!(
             c.last().map(String::as_str),
-            Some("--wait 20 connection up uuid u-office")
+            Some("--wait 14 connection up uuid u-office")
         );
         // Already joined: nothing to change.
         let (r, c) = run(Wifi::Connect("Home 5G".into()));
@@ -644,11 +710,35 @@ docker0:u-docker:bridge:yes:activated
 
     #[cfg(unix)]
     #[test]
-    fn a_join_still_activating_is_joined_and_stop_restores_the_network_it_replaced() {
+    fn a_join_networkmanager_already_runs_is_watched_never_taken_over() {
         use freefall_client_core::backend::Pending;
-        let (prog, log) = fake("restore", "enabled", "5", 0);
+        let (prog, log) = fake("observe", "enabled", "0", 0);
         let listing = prog.parent().unwrap().join("listing");
-        // Office is mid-activation: not a no-op.
+        std::fs::write(
+            &listing,
+            LISTING.replace(
+                "Office:u-office:802-11-wireless:no:",
+                "Office:u-office:802-11-wireless:yes:activating",
+            ),
+        )
+        .unwrap();
+        let sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while calls(&log).len() < 3 {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // It finishes on its own: reported as done.
+        std::fs::write(
+            &listing,
+            LISTING.replace(
+                "Office:u-office:802-11-wireless:no:",
+                "Office:u-office:802-11-wireless:yes:activated",
+            ),
+        )
+        .unwrap();
+        assert_eq!(wait_done(sw), Ok("nmcli"));
+        // Stopped while watching: nothing is changed either way.
         std::fs::write(
             &listing,
             LISTING.replace(
@@ -658,6 +748,20 @@ docker0:u-docker:bridge:yes:activated
         )
         .unwrap();
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        std::thread::sleep(Duration::from_millis(400));
+        sw.cancel();
+        assert_eq!(sw.poll(), None);
+        let c = calls(&log);
+        assert!(c.iter().all(|l| l.ends_with("connection show")), "{c:?}");
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stopped_or_failed_join_restores_the_network_it_replaced() {
+        use freefall_client_core::backend::Pending;
+        let (prog, log) = fake("restore", "enabled", "5", 0);
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
         let start = Instant::now();
         while !calls(&log).iter().any(|l| l.contains("connection up")) {
             assert!(start.elapsed() < Duration::from_secs(5));
@@ -665,9 +769,23 @@ docker0:u-docker:bridge:yes:activated
         }
         sw.cancel();
         let c = calls(&log);
-        let n = c.len();
         assert_eq!(
-            &c[n - 2..],
+            &c[c.len() - 2..],
+            ["connection down uuid u-office", "--wait 0 connection up uuid u-home"],
+            "{c:?}"
+        );
+        // A join that fails (wrong password: exit 4) after NetworkManager
+        // dropped the old network brings the old one back too.
+        let (prog, log) = fake("failed", "enabled", "0", 4);
+        let err = wait_done(WifiSwitch::start(
+            Nmcli::with_program(&prog),
+            Wifi::Connect("Office".into()),
+        ))
+        .unwrap_err();
+        assert!(err.contains("exit status: 4"), "{err}");
+        let c = calls(&log);
+        assert_eq!(
+            &c[c.len() - 2..],
             ["connection down uuid u-office", "--wait 0 connection up uuid u-home"],
             "{c:?}"
         );
@@ -703,7 +821,7 @@ docker0:u-docker:bridge:yes:activated
         ))
         .unwrap_err();
         // nmcli explains on stderr; the decision uses the exit code.
-        assert!(err.contains("exit status: 3") && err.ends_with("(20 seconds)"), "{err}");
+        assert!(err.contains("exit status: 3") && err.ends_with("(14 seconds)"), "{err}");
         assert_eq!(
             calls(&log).last().map(String::as_str),
             Some("--wait 0 connection up uuid u-home"),
@@ -731,23 +849,31 @@ docker0:u-docker:bridge:yes:activated
 
     #[cfg(unix)]
     #[test]
-    fn a_stop_after_turning_the_radio_off_turns_it_back_on() {
-        let (prog, log) = fake("radio", "enabled", "0", 0);
+    fn a_stop_after_turning_the_radio_off_turns_it_on_and_rejoins() {
+        use freefall_client_core::backend::Pending;
+        // `radio wifi off` takes a moment here, so Stop lands during it.
+        let (prog, log) = fake("radio", "enabled", "5", 0);
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false));
         let start = Instant::now();
-        // Cancel once the change was sent (the fake answers at once, so the
-        // switch may already be done: then nothing is undone and that is right).
         while !calls(&log).iter().any(|l| l == "radio wifi off") {
             assert!(start.elapsed() < Duration::from_secs(5));
             std::thread::sleep(Duration::from_millis(1));
         }
         sw.cancel();
-        std::thread::sleep(Duration::from_millis(300));
         let c = calls(&log);
-        match sw.poll() {
-            None => assert_eq!(c.last().map(String::as_str), Some("radio wifi on"), "{c:?}"),
-            Some(r) => assert_eq!((r, c.last().map(String::as_str)), (Ok("nmcli"), Some("radio wifi off"))),
-        }
+        assert_eq!(
+            &c[c.len() - 2..],
+            ["radio wifi on", "--wait 5 connection up uuid u-home"],
+            "{c:?}"
+        );
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[test]
+    fn the_whole_line_fits_the_brains_wait() {
+        // Discovery, the join and the undo of one replaced network, each at
+        // its limit, still stay within the 26 s budget (the brain waits 30 s).
+        assert!(QUICK + JOIN + QUICK + QUICK <= BUDGET);
+        assert!(BUDGET < Duration::from_secs(30));
     }
 }

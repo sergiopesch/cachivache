@@ -58,6 +58,8 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [ ] Codex (`agent/codex/speed-spoken-stop`, #24) is measuring whether
+      spoken Stop requests addressed to Cachivache avoid a planner call.
 - [x] Codex (`agent/codex/speed-per-cent`, #24) added British English
       volume percentages. “Set the volume to thirty per cent” reached the
       Linux dry-run client in 1.41 ms median and 2.39 ms p95, down from

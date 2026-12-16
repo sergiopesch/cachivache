@@ -542,17 +542,27 @@ fn keep_down(nm: &Nmcli, limit: Duration, up: impl Fn(&[Saved]) -> bool, take_do
 
 /// Wait (until `end`) for NetworkManager to report the Wi-Fi radio `want`.
 fn await_radio(nm: &Nmcli, want: &str, end: Instant) -> bool {
+    await_radio_until(nm, want, end, None)
+}
+
+/// As `await_radio`, but Stop (`stop` set) ends the wait at once, the read
+/// in flight included, and counts as not reached.
+fn await_radio_until(nm: &Nmcli, want: &str, end: Instant, stop: Option<&AtomicBool>) -> bool {
+    let stopped = || stop.is_some_and(|s| s.load(Ordering::SeqCst));
     loop {
         let left = end.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        if left.is_zero() || stopped() {
             return false;
         }
-        if let Ok(out) = nm.run(&["-t", "-f", "WIFI-HW,WIFI", "radio"], left.min(QUICK))
+        if let Ok(out) = nm.run_until(&["-t", "-f", "WIFI-HW,WIFI", "radio"], left.min(QUICK), stop)
             && terse_fields(out.trim()).get(1).map(String::as_str) == Some(want)
         {
             return true;
         }
-        std::thread::sleep(SETTLE_POLL.min(end.saturating_duration_since(Instant::now())));
+        let pause_end = Instant::now() + SETTLE_POLL.min(end.saturating_duration_since(Instant::now()));
+        while !stopped() && Instant::now() < pause_end {
+            std::thread::sleep(Duration::from_millis(10).min(pause_end.saturating_duration_since(Instant::now())));
+        }
     }
 }
 
@@ -1199,7 +1209,8 @@ impl WifiSwitch {
             // reads enabled, within the same apply time.
             if result.is_ok() && apply == args(&["radio", "wifi", "on"]) {
                 let by = apply_started + apply_wait.max(MIN_APPLY);
-                if !await_radio(&nm, "enabled", by) {
+                // Stop cuts this wait short; the undo below keeps its own.
+                if !await_radio_until(&nm, "enabled", by, Some(&stopping)) {
                     result = Err(crate::tool::Failure {
                         code: None,
                         timed_out: false,
@@ -2568,6 +2579,34 @@ echo "$@" >> "$D/ends"
             std::fs::read_to_string(dir.join("radio")).unwrap_or_default().trim(),
             "disabled"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_while_waiting_for_wifi_on_skips_to_the_undo() {
+        let (prog, log) = fake("onnoopstop", "disabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        std::fs::write(dir.join("on_noop"), "").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(true));
+        // Past the "on", into the wait for the radio to read enabled.
+        let start = Instant::now();
+        while !changes(&log).contains(&"radio wifi on".to_string()) {
+            assert!(start.elapsed() < Duration::from_secs(5), "never applied");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        let t = Instant::now();
+        sw.cancel();
+        let took = t.elapsed();
+        // Only the undo's own wait (QUICK, the radio never reads enabled
+        // here) remains, not the rest of the apply-side wait on top.
+        assert!(took < QUICK + Duration::from_millis(1500), "cancel took {took:?}");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("radio")).unwrap_or_default().trim(),
+            "disabled"
+        );
+        assert_eq!(changes(&log), ["radio wifi on", "radio wifi off"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 

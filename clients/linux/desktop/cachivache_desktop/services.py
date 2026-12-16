@@ -56,6 +56,7 @@ class Service:
             self._redact = {"stdout": Redactor(keep_transcripts), "stderr": Redactor(keep_transcripts)}
         self.pid_path = state_dir() / f"{cfg.name}.pid"
         self.adopted_pgid: int | None = None  # ours from an earlier run of the app
+        self._reaper: threading.Thread | None = None
 
     # -- state ------------------------------------------------------------
     def _set(self, state: str, detail: str = "") -> None:
@@ -137,7 +138,8 @@ class Service:
         self._write_pid(self.proc.pid)
         for stream, pipe in (("stdout", self.proc.stdout), ("stderr", self.proc.stderr)):
             threading.Thread(target=self._pump, args=(stream, pipe), daemon=True).start()
-        threading.Thread(target=self._reap, args=(self.proc,), daemon=True).start()
+        self._reaper = threading.Thread(target=self._reap, args=(self.proc,), daemon=True)
+        self._reaper.start()
         if self.cfg.port is None:
             self._set("running")
             return True
@@ -231,6 +233,10 @@ class Service:
                 break
             except subprocess.TimeoutExpired:
                 continue
+        # Return only once the exit is recorded (state "stopped", proc cleared).
+        reaper = self._reaper
+        if reaper is not None and reaper is not threading.current_thread():
+            reaper.join(2.0)
 
 
 def _start_time(pid: int) -> str | None:

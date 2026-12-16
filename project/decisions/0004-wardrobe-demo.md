@@ -33,7 +33,8 @@ He speaks; cachivache never answers by voice, it only acts and shows. In order:
 
 The basics run on the fastest path; the best models and most of the budget go to the clothing part
 (4K try-on hero shots, premium image refinement, the physics drape). Direct integrations for step 1
-(Spotify, Brave, other tools) belong to the build thread; this ADR covers steps 2 and 3 and the
+(Spotify, Brave, other tools) belong to the build thread. Sergio is comfortable with his images
+going to cloud providers (18:30), with accuracy as the priority; this ADR covers steps 2 and 3 and the
 stage that shows all three.
 
 ## Decision
@@ -93,9 +94,9 @@ stage that shows all three.
    tap on the phone, so it stays a fallback only. An armed shutter (waiting for a pose or counting down) is a
    pending action: the existing Stop shortcut disarms it through the desktop app even after the
    voice request has returned, and a test stops during the countdown and checks no photo exists. The frames are not literally stitched: cloud
-   models reconstruct from them. Background removal and a studio portrait come from an image
-   model, the body shape and the Gaussian avatar from the GPU worker, all from the same three
-   frames, and the result is shown as a spinnable studio view.
+   models reconstruct from them. The studio view is his real pixels: a matting model cuts him out
+   and he is placed on white, and the body shape and the Gaussian avatar come from the GPU worker,
+   all from the same three frames.
    **Likeness is the acceptance bar:** skin tone, hair (colour, texture, line), face and build must
    read as him. The avatar card shows his captured front frame next to the render, and an avatar
    that fails his eye is rebuilt, never silently kept. No beautifying or skin smoothing by default. The profile (chosen photos, body shape,
@@ -109,20 +110,34 @@ stage that shows all three.
    data. Everything becomes one normalised product record (brand, price, sizes in stock, images,
    composition, size chart, URL). A rules filter (size, budget, season) then one vision-and-text
    ranking call build three outfits with reasons. No checkout; opening the product page is allowed.
-4. **Avatar: three artefacts, built once, cached.** A studio portrait from an image model (Gemini
-   3.1 Flash Image or GPT-Image-2.5) as the base for image try-on; a parametric body from Meta SAM
-   3D Body (Momentum Human Rig) as collider and measurements; a Gaussian avatar from LHM (Apache 2.0)
-   for the spinnable 360 view. Until the 3D path exists, the image model makes front, three-quarter
-   and back views as a 2D turntable.
+4. **Avatar: three artefacts, built once, cached.**
+   - **Studio view, unaltered (Sergio, 18:30: "make sure my images are not altered").** A matting
+     model removes the background and he is composited onto white; no generative repainting.
+     Inside the matte every pixel is identical to the capture, checked automatically against the
+     original (only the edge of the matte may differ). The three shots appear as a studio
+     front, side and back set; this is also the base for image try-on.
+   - **Body shape:** Meta SAM 3D Body (Momentum Human Rig) as collider and measurements.
+   - **3D avatar:** a Gaussian avatar from LHM (Apache 2.0) for the spinnable view and the walk.
+     This one is a reconstruction, not his pixels, and the card says so; likeness is its bar.
+   - Until the 3D path exists, the studio set itself is the turntable (real views, no generation).
 5. **Try-on in two layers, labelled as such on the card.**
    - Layer 1, image try-on, for the look in seconds: a provider interface with FASHN (v1.6, Max)
-     first and Gemini 3.1 Flash Image second. Vertex `virtual-try-on-001` is not used (retires
+     first and Gemini 3.1 Flash Image second. To keep him unaltered, the result is composited back
+     onto his original studio pixels outside the garment's region, so only the garment area is
+     generated; face, hair, skin and background stay his real pixels (checked like the studio
+     view). Items: jacket, T-shirt, jeans, shoes (shoes through FASHN Max, which lists them). Vertex `virtual-try-on-001` is not used (retires
      2027-01-20).
    - Layer 2, physics try-on, for drape and fit: product images to an estimated sewing pattern plus
      fabric parameters (Image2Garment-style), graded to the chosen size from the size chart, draped
      on his body mesh with NVIDIA Newton's cloth solver (VBD) on a cloud GPU, baked as a short cycle
      with a fit map, rendered with the product texture and optionally refined by an image model that
      keeps the simulated shape. The stage plays it back; spinning is local.
+   - **Finale: the catwalk.** The avatar walks a short loop (about 5 to 8 s) in the chosen outfit:
+     a walk motion clip drives the LHM avatar (SMPL-X motion), the garments are simulated frame by
+     frame along the walk on the GPU worker and baked, and the stage plays it back with a slow
+     orbit. It is computed in the background as soon as he picks an outfit, so it is ready when he
+     asks. First version: one simulated top (T-shirt or jacket) plus jeans; shoes are rigid; true
+     layering (jacket over T-shirt) is research grade and comes later.
    - Blender is the offline workshop (pattern clean-up, UVs, fabric presets, reference renders, test
      fixtures), not the runtime: its cloth solver runs on the CPU.
    - Live video try-on (Decart Lucy VTON, hosted, 720p) is a later stretch spike, not part of the
@@ -150,9 +165,11 @@ stage that shows all three.
    whose revision is no longer current (recapture or deletion while it ran) instead of saving or
    showing it. A recapture or deletion also tells every connected stage to dismiss and drop
    cards built from the old revision (portrait, try-on, drape, avatar), including cards in the
-   rail, so nothing from the old body stays visible or can be reopened. Targets with a saved profile, from the end of
-   his sentence: product cards under 5 s, first try-on under 20 s, first physics turntable under
-   90 s. Measured as median and p95 over 20 runs per AGENTS.md.
+   rail, so nothing from the old body stays visible or can be reopened. Targets (unmeasured), from the end of his sentence: studio set on white
+   within 2 s of the last shot; 3D avatar within 30 s with a warm GPU; product cards under 5 s;
+   first try-on under 20 s (FASHN states 5 to 17 s); first drape under 90 s; catwalk ready by the
+   time he asks for it, because it is prepared in the background. The demo itself stays short
+   (about two minutes) because each step's slow work overlaps his next sentence. Measured as median and p95 over 20 runs per AGENTS.md.
 
 ## Ownership and order
 

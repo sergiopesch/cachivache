@@ -58,8 +58,12 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
-- [ ] Codex (`agent/codex/speed-element-text`, #24) is measuring accessibility table
-      preparation with identical text for the planner and safety gate.
+- [x] Codex (`agent/codex/speed-element-text`, #24) skips per-character cleanup
+      for printable accessibility text. With 150 synthetic English and Spanish
+      controls, cleanup took 0.21 ms median and 0.41 ms p95, down from 2.51
+      and 3.99 ms. Parsing the entire table took 0.48 and 0.86 ms, down from
+      2.97 and 4.58 ms (200 runs per version). All parsed fields, planner
+      lines and decision text matched. This measures new tables only.
 - [x] Port `freefall bench live` to Linux (WAV from a file or a Linux TTS instead of `say`,
       AT-SPI instead of AX) so we have one end to end number per stage. Done in #41.
 - [x] A per-turn timing log in the brain: STT, planner, model call (with tokens in and out),

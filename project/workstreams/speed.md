@@ -126,8 +126,9 @@ time instead of adding the stage durations.
 
 Codex measured #53 and #64 for #24 on `agent/codex/speed-token-baseline`. Across 30
 single-utterance requests, the median user message fell from 167 to 135 tokens with
-`o200k_base`. The same Linux CLI system message added 650 tokens in every case,
-so the median for both messages fell from 817 to 785 (3.9%).
+`o200k_base`. The Linux test fixture used the CLI default drawing instructions, a three-turn
+limit and no accessibility table. The system message added 860 tokens in every case.
+For this fixture, the median for both messages fell from 1,027 to 995 (3.1%).
 
 Each cell gives the median and nearest-rank p95 for the user message alone.
 

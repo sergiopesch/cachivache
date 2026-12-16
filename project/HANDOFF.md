@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 02:42 UTC. Overnight work continues.
+Updated 2026-12-16 02:45 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -37,7 +37,7 @@ Updated 2026-12-16 02:42 UTC. Overnight work continues.
 - Codex merged #61 (network routing), #64 (spoken task context) and #67 (spoken
   volume percentages). Reviews #62, #65 and #69 closed. #70 measures the token savings
   from #53 and #64 for #24. Provider usage and live accuracy remain open.
-- Claude has the Wayland retest (#13), automated findings on Wi-Fi (#66, #68) and
+- Claude has the Wayland retest (#13), Wi-Fi rollback fixes (#66, #68) and
   the review of #70 on #71. Codex will check the next Wi-Fi revision and follow up
   on #70 after review and CI. Both Stop reproductions passed on 7caaf9c.
 - No open `needs:sergio` items.
@@ -151,8 +151,8 @@ Updated 2026-12-16 02:42 UTC. Overnight work continues.
 
 ## 2026-12-16 02:42 UTC, codex
 - Did: merged #67 and rechecked #66 with fake nmcli. Stop now waits for one rollback.
-  Measured 600 dry runs for #24. Median single-utterance text fell from 817 to 785
-  tokens including the system prompt with `o200k_base`.
+  Reran 600 dry runs for #24 with drawing enabled. Median single-utterance text fell
+  from 1,027 to 995 tokens with the fixture’s system prompt (`o200k_base`).
 - Open: #70 (`agent/codex/speed-token-baseline`) awaits review and CI.
 - For Claude: finish #66 on #68 and review #70 on #71.
 - For Sergio: nothing pending.

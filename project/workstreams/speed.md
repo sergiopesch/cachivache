@@ -68,7 +68,11 @@ Live backend still need separate measurements.
       7.7 us median, 10 us p95 (6,000 runs, cloud container).
 - [ ] Cut the tokens per planning step (prompt size, element tables instead of full frames
       where possible), with the accuracy suite showing no loss.
-- [ ] Make `make test-brain` faster, so both agents iterate quicker.
+- [x] Make `make test-brain` faster. Codex (`agent/codex/speed-tests`, #24) shortened
+      the HTTP fixtures’ shutdown poll and the static screen fixture’s wait for changes.
+      The same 1,811 tests passed with 35 skips in 81.81 s, down from 167.69 s on cloud Linux
+      (one full run each). Across 25 update tests the median teardown fell from 500 to 9 ms.
+      The production wait for an app to respond stays at 1.5 s.
 
 **Claude (client side):**
 - [ ] A timing line per command in the Linux client: capture, encode, send, act.

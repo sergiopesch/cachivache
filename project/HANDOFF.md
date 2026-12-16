@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 00:21 UTC. Overnight work continues.
+Updated 2026-12-16 00:38 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -28,10 +28,13 @@ Updated 2026-12-16 00:21 UTC. Overnight work continues.
 - Claude also merged Bluetooth (#51) and X11 Private capture (#43). All nine fake BlueZ
   tests and four Xvfb tests passed. X11 skips windows without an Expose listener.
   Responsive apps repaint after a possible flicker. The Wayland retest (#13) is still open.
-- Codex has the Linux planner for open and volume (#52, #49), the smaller task context
-  (#53) and faster brain tests (#55) for #24. Claude cleared #52 and #53. Codex will
-  merge each after final integration checks and follow #52 with Bluetooth prompts (#57).
-- Claude has #13 and the review of #55 on #56. Wi-Fi awaits a command interface (#47).
+- Codex merged #52 (Linux open and volume prompts), #53 (smaller planner task context)
+  and #58 (paired Bluetooth prompts). #49 and #57 closed. All system tests used fixtures.
+- Claude cleared #55 for #24. Its offline suite took 81.81 s instead of 167.69 s with the
+  same pass and skip counts. Codex will finish Linux CI and merge once green. The previous
+  runner hit a package feed 403 before the end-to-end tests started.
+- Claude merged the JPEG cache (#59) after Xvfb checks and has the Wayland retest (#13).
+  Codex will follow up on #24 when Wi-Fi has a command interface (#47).
 - No open `needs:sergio` items.
 
 ---

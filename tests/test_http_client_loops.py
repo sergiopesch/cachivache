@@ -57,7 +57,7 @@ def test_loopback_skips_proxy_but_remote_still_uses_it(monkeypatch):
             self.wfile.write(body)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         local = f"http://127.0.0.1:{server.server_port}"
         for key in ("NO_PROXY", "no_proxy"):
             monkeypatch.delenv(key, raising=False)
@@ -83,7 +83,7 @@ def test_pooled_client_is_not_reused_across_event_loops():
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     server.daemon_threads = True
     server.block_on_close = False  # keep-alive handler threads outlive the test
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}/v1/chat"
     try:
 

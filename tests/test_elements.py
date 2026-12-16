@@ -223,7 +223,10 @@ async def client(
     mode="background", target="FixtureApp", decider="local", script=None, monkeypatch=None, modes=None, platform=None
 ):
     """`platform`: the client's OS in session.create; None leaves it out (the brain's own OS)."""
-    hub = Hub(Config(provider="fake", decider=decider, stt="fake:search"))
+    # This client sends a static screen. The stale-target test sends its
+    # replacement before the ack. Keep the real settle path, with a short
+    # wait for a frame change that the fixture never schedules after an ack.
+    hub = Hub(Config(provider="fake", decider=decider, stt="fake:search", app_response_timeout_s=0.12))
     with socket_dir() as tmp:
         async with ws_connection(hub.websocket, tmp + "/ws") as ws:
             create = dict(mode=mode, modes=modes or ["dry-run", "background", "drive", mode])

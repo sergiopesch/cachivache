@@ -826,6 +826,78 @@ fn await_shown(nm: &Nmcli, uuid: &str, ended: &AtomicBool) -> Option<bool> {
     looked.then_some(false)
 }
 
+/// Whether one listing (and the radio, when an undo step sets it) shows
+/// the state `undo` restores: `joined` (if any) not up, every network to
+/// rejoin activated on its adapter, every network to leave down, the radio
+/// as it was. None: no answer. Every read ends by `by` (None once it has
+/// passed), so a check never eats into the time kept for the undo.
+fn restored(nm: &Nmcli, undo: &Undo, joined: Option<&str>, by: Instant) -> Option<bool> {
+    let left = || Some(by.saturating_duration_since(Instant::now())).filter(|d| !d.is_zero());
+    let saved = nm
+        .run(&LISTING_ARGS, left()?.min(QUICK))
+        .and_then(|l| saved_wifi(&l))
+        .ok()?;
+    let joined_up = joined.is_some_and(|u| saved.iter().any(|s| s.uuid == u && s.is_up()));
+    let radio = if undo.iter().any(|(s, _)| matches!(s, Step::RadioOn | Step::RadioOff)) {
+        let r = nm
+            .run(&["-t", "-f", "WIFI-HW,WIFI", "radio"], left()?.min(QUICK))
+            .ok()?;
+        terse_fields(r.trim()).get(1).cloned()
+    } else {
+        None
+    };
+    let steps_hold = undo.iter().all(|(step, _)| match step {
+        // Activated, not only activating: a rejoin can still fail.
+        Step::Rejoin { uuid, device, .. } => saved
+            .iter()
+            .any(|s| &s.uuid == uuid && s.connected && (device.is_empty() || &s.device == device)),
+        Step::Leave { uuid } => !saved.iter().any(|s| &s.uuid == uuid && s.active),
+        Step::RadioOn => radio.as_deref() == Some("enabled"),
+        Step::RadioOff => radio.as_deref() == Some("disabled"),
+    });
+    Some(!joined_up && steps_hold)
+}
+
+/// Run `undo`, then check until `until` that it holds, running it again
+/// whenever a read shows otherwise (a read that fails is tried again).
+/// While `pending` (a change sent but not yet seen to land, per `landed`)
+/// the watch goes on even when all is back. Returns whether it is still
+/// pending at the end.
+fn undo_verified(
+    nm: &Nmcli,
+    undo: &Undo,
+    joined: Option<&str>,
+    until: Instant,
+    mut pending: bool,
+    landed: &dyn Fn(Instant) -> Option<bool>,
+) -> bool {
+    let undo_all = || {
+        for step in undo {
+            undo_step(nm, step);
+        }
+    };
+    undo_all();
+    while Instant::now() < until {
+        if pending && landed(until) == Some(true) {
+            pending = false;
+        }
+        match restored(nm, undo, joined, until) {
+            Some(false) => {
+                // Look once more before the undo hides it: the change may
+                // have landed between the two reads.
+                if pending && landed(until) == Some(true) {
+                    pending = false;
+                }
+                undo_all();
+            }
+            Some(true) if !pending => break,
+            _ => {}
+        }
+        std::thread::sleep(SETTLE_POLL.min(until.saturating_duration_since(Instant::now())));
+    }
+    pending
+}
+
 /// Bring back profiles that were in use, each on its own adapter.
 fn rejoin(saved: &[Saved], except: Option<&str>, wait_s: &'static str, limit: Duration, watch: Duration) -> Undo {
     saved
@@ -1675,52 +1747,13 @@ impl WifiSwitch {
             // `--wait` running out, a failed join that already dropped the
             // old network) is undone before it is reported: NetworkManager
             // could still finish a killed call, and the user stays online.
-            // The rollback runs at most once, here, whichever of the
-            // failure or a Stop (before or during it) asks for it.
-            let undo_all = || {
-                for step in &undo {
-                    undo_step(&nm, step);
-                }
-            };
+            // The rollback runs here, whichever of the failure or a Stop
+            // (before or during it) asks for it, and is checked and redone
+            // until it holds.
             // Nothing was sent when Stop came before nmcli started (or it
             // could not run): then there is nothing to undo either.
             let sent = !matches!(&result, Err(f) if !f.started);
             let undone = sent && (result.is_err() || stopping.load(Ordering::SeqCst));
-            // Whether one listing shows the state the undo restores: the
-            // join (if any) not up, every network to rejoin up on its
-            // adapter, every network to leave down. None: no listing.
-            // Every read ends by `by` (None once it has passed), so a check
-            // never eats into the time kept for the undo.
-            let restored = |by: Instant| -> Option<bool> {
-                let left = || Some(by.saturating_duration_since(Instant::now())).filter(|d| !d.is_zero());
-                let saved = nm
-                    .run(&LISTING_ARGS, left()?.min(QUICK))
-                    .and_then(|l| saved_wifi(&l))
-                    .ok()?;
-                let up = |uuid: &str, device: &str| {
-                    saved
-                        .iter()
-                        .any(|s| s.uuid == uuid && s.is_up() && (device.is_empty() || s.device == device))
-                };
-                let joined_up = joined.as_deref().is_some_and(|u| up(u, ""));
-                // NetworkManager's radio setting, read only when an undo
-                // step puts it back.
-                let radio = if undo.iter().any(|(s, _)| matches!(s, Step::RadioOn | Step::RadioOff)) {
-                    let r = nm
-                        .run(&["-t", "-f", "WIFI-HW,WIFI", "radio"], left()?.min(QUICK))
-                        .ok()?;
-                    terse_fields(r.trim()).get(1).cloned()
-                } else {
-                    None
-                };
-                let steps_hold = undo.iter().all(|(step, _)| match step {
-                    Step::Rejoin { uuid, device, .. } => up(uuid, device),
-                    Step::Leave { uuid } => !saved.iter().any(|s| &s.uuid == uuid && s.active),
-                    Step::RadioOn => radio.as_deref() == Some("enabled"),
-                    Step::RadioOff => radio.as_deref() == Some("disabled"),
-                });
-                Some(!joined_up && steps_hold)
-            };
             // Whether the sent change itself is seen to have landed, by its
             // own mark, never by a network that merely went down (which can
             // happen on its own): the join active, even if failing; the radio at the asked
@@ -1755,52 +1788,24 @@ impl WifiSwitch {
             // no longer pending: the undo below reverses it like any other.
             // Only in time left over before the undo's own reserve.
             let until = deadline.checked_sub(reserve).unwrap_or_else(Instant::now);
-            // Landed is not the same as put back: the watch below still
-            // runs until a read shows everything back, and redoes the undo
-            // if it is not.
-            let watch = unconfirmed;
+            // Landed is not the same as put back: the watch still runs
+            // until a read shows everything back, and redoes the undo if
+            // it is not.
             let mut pending = unconfirmed;
             if unconfirmed && other_change && landed(until) == Some(true) {
                 pending = false;
             }
             if undone {
-                undo_all();
+                pending = undo_verified(&nm, &undo, joined.as_deref(), until, pending, &landed);
             }
-            // Keep recovering while the line still has time for one more
-            // full undo: anything found changed (a network we put back gone
-            // again, whatever the join looks like by then) is put back each
-            // time, and the watch goes on until the pending change itself
-            // is seen to land. Then one read must show everything back.
-            // Once it has landed, the watch ends only when a read shows
-            // everything back: a read that fails is tried again, in time.
-            if watch {
-                while Instant::now() < until {
-                    if pending && landed(until) == Some(true) {
-                        pending = false;
-                    }
-                    match restored(until) {
-                        Some(false) => {
-                            // Look once more before the undo hides it: the
-                            // change may have landed between the two reads.
-                            if pending && landed(until) == Some(true) {
-                                pending = false;
-                            }
-                            undo_all();
-                        }
-                        Some(true) if !pending => break,
-                        _ => {}
-                    }
-                    std::thread::sleep(SETTLE_POLL.min(until.saturating_duration_since(Instant::now())));
-                }
-                if !pending {
-                    unconfirmed = restored(deadline) != Some(true);
-                }
+            if unconfirmed && !pending {
+                unconfirmed = restored(&nm, &undo, joined.as_deref(), deadline) != Some(true);
             }
             let mut st = lock(&shared);
             if matches!(*st, State::Stopped) {
                 drop(st);
                 if sent && !undone {
-                    undo_all();
+                    undo_verified(&nm, &undo, None, until, false, &|_| None);
                 }
                 if unconfirmed {
                     // Stop has no result to carry this (#80): the client log.
@@ -1855,8 +1860,11 @@ impl Pending for WifiSwitch {
                 }
             }
         };
-        for step in undo.iter().flatten() {
-            undo_step(&self.nm, step);
+        if let Some(undo) = undo {
+            // Keep the undo's own time: verified and redone until then.
+            let reserve: Duration = undo.iter().map(step_cost).sum();
+            let until = self.deadline.checked_sub(reserve).unwrap_or_else(Instant::now);
+            undo_verified(&self.nm, &undo, None, until, false, &|_| None);
         }
         if stopped {
             self.stop.store(true, Ordering::SeqCst);
@@ -2131,7 +2139,11 @@ case "$*" in
     # `rejoin_fail`: how many more accepted joins fall back down (no
     # association) shortly after nmcli returned.
     n=$(cat "$D/rejoin_fail" 2>/dev/null || echo 0)
-    if [ "$n" -gt 0 ]; then
+    # `rejoin_hang_s`: this join (once) stays activating that long, then fails.
+    if [ -f "$D/rejoin_hang_s" ]; then
+      h=$(cat "$D/rejoin_hang_s"); rm "$D/rejoin_hang_s"; up "$6" activating
+      (sleep "$h"; down "$6") >/dev/null 2>&1 &
+    elif [ "$n" -gt 0 ]; then
       echo $((n - 1)) > "$D/rejoin_fail"; up "$6" activating
       (sleep 0.3; down "$6") &
     else
@@ -3952,6 +3964,53 @@ echo "$@" >> "$D/ends"
             "{listing}"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Disconnect, let it finish, then Stop before the result is taken.
+    #[cfg(unix)]
+    fn stop_after_a_finished_disconnect(tag: &str, knobs: &[(&str, &str)]) -> String {
+        use freefall_client_core::backend::Pending;
+        let (prog, log) = fake(tag, "enabled", "0", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        for (k, v) in knobs {
+            std::fs::write(dir.join(k), v).unwrap();
+        }
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Disconnect);
+        let start = Instant::now();
+        while !log.with_file_name("ends").exists() || !calls(&log).iter().any(|c| c.starts_with("device disconnect")) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(600));
+        sw.cancel();
+        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+        listing
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_after_a_finished_disconnect_retries_the_rejoin_once_listings_work_again() {
+        // Listings fail for 9 s after the disconnect: the first rejoin's
+        // own window passes, the check redoes it afterwards.
+        let listing =
+            stop_after_a_finished_disconnect("stopafterdone", &[("disconnect_s", "0.1"), ("list_fail_s", "9")]);
+        assert!(
+            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
+            "{listing}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rejoin_stuck_activating_then_failing_is_asked_again() {
+        // Home's first rejoin stays activating for 8 s, past its own
+        // window, then fails: activating is not back, so it is asked again.
+        let listing = stop_after_a_finished_disconnect("rejoinhang", &[("rejoin_hang_s", "8")]);
+        assert!(
+            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
+            "{listing}"
+        );
     }
 
     #[cfg(unix)]

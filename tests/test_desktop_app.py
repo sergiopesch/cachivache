@@ -117,6 +117,17 @@ def test_error_lines_lose_what_was_said_too():
     assert redact("stderr", line, True) == line
 
 
+def test_speech_that_runs_on_after_heard_stays_out_of_the_logs():
+    # Codex's cases: a quoted error and a plain transcript that both continue.
+    r = Redactor(False)
+    out = [r(x) for x in ('✗ speech: Heard "first line', 'SECOND_PRIVATE_LINE". Dry run only', "✗ next error")]
+    assert "SECOND_PRIVATE_LINE" not in "".join(out) and "first" not in out[0]
+    assert out[2] == "✗ next error"
+    r = Redactor(False)
+    out = [r(x) for x in ("heard: first line", "SECOND_PRIVATE_LINE and more", "Ready. Hold Super+T to talk again.")]
+    assert out == ["heard: <2 words, not kept>", "<3 words, not kept>", "Ready. Hold Super+T to talk again."]
+
+
 def test_a_quote_that_spans_lines_is_taken_out_on_every_line():
     r = Redactor(False)
     out = [r(x) for x in ('✗ the model said "turn the', "volume up and", 'open spotify" and stopped', "Ready. Hold X")]

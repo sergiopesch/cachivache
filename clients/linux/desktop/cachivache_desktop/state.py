@@ -201,27 +201,43 @@ def _words(text: str) -> str:
     return f"<{len(text.split())} words, not kept>"
 
 
+# Lines that start a new message: they end a transcript that ran on.
+_NEW_MESSAGE = ("✗", "✓", "stopped:", "heard:", "say:", "portal:", "Using ", "=== ")
+
+
 class Redactor:
-    """Takes transcripts out of one stream's lines, across line breaks."""
+    """Takes transcripts out of one stream's lines, across line breaks.
+
+    After "heard" or an opening quote, every following line is treated as
+    more of what was said until the quote closes or a line starts a new
+    message (a status line, ✓, ✗, ...).
+    """
 
     def __init__(self, keep_transcripts: bool = False):
         self.keep = keep_transcripts
         self.open_quote = ""  # closing mark of a quote left open on an earlier line
+        self.run_on = False  # text after "heard" may continue on the next lines
 
     def __call__(self, line: str) -> str:
         if self.keep:
             return line
-        if self.open_quote:
+        if line.startswith(SAFE_PREFIXES) or line.startswith(_NEW_MESSAGE):
+            self.open_quote, self.run_on = "", False
+            if line.startswith(SAFE_PREFIXES):
+                return line
+        elif self.open_quote:
             end = line.find(self.open_quote)
             if end < 0:
                 return _words(line)
             self.open_quote = ""
             return _words(line[:end]) + line[end] + self(line[end + 1 :])
-        if line.startswith(SAFE_PREFIXES):
-            return line
+        elif self.run_on:
+            return _words(line)
         m = _HEARD.search(line)
         if m:
-            # Everything after "heard" may be speech, quoted or not.
+            # Everything after "heard" may be speech, quoted or not, and may
+            # run on to the next lines.
+            self.run_on = True
             return line[: m.end()] + _words(line[m.end() :])
         line = _QUOTED.sub(lambda q: q[0][0] + _words(q[0][1:-1]) + q[0][-1], line)
         for opening, closing in (('"', '"'), ("“", "”"), ("«", "»")):

@@ -550,6 +550,8 @@ fn a_call_that_could_not_answer_in_time_is_never_sent() {
 /// pair of headphones and no device methods at all.
 struct SlowObjects {
     delay: Duration,
+    /// Whether the headphones show as connected.
+    connected: bool,
 }
 
 type Objects = std::collections::HashMap<
@@ -568,7 +570,7 @@ impl SlowObjects {
             ("Name".to_string(), s("Sony WH-1000XM5")),
             ("Icon".to_string(), s("audio-headphones")),
             ("Paired".to_string(), OwnedValue::from(true)),
-            ("Connected".to_string(), OwnedValue::from(true)),
+            ("Connected".to_string(), OwnedValue::from(self.connected)),
         ];
         let adapter = [("Powered".to_string(), OwnedValue::from(true))];
         [
@@ -602,6 +604,7 @@ fn slow_reads_before_a_disconnect_end_by_the_deadline() {
             "/",
             SlowObjects {
                 delay: Duration::from_millis(250),
+                connected: true,
             },
         )
         .unwrap()
@@ -685,6 +688,7 @@ fn a_disconnect_without_time_for_its_whole_wait_and_recovery_is_never_sent() {
             "/",
             SlowObjects {
                 delay: Duration::from_millis(400),
+                connected: true,
             },
         )
         .unwrap()
@@ -764,4 +768,42 @@ fn one_device(
         disconnects: AtomicU32::new(0),
         calls: calls.clone(),
     }
+}
+
+#[test]
+fn a_connect_without_time_for_its_whole_wait_is_never_sent() {
+    // A shorter wait than the bus's could miss a late refusal (another
+    // client's attempt in progress) and cancel that client's connection.
+    // Two slow reads leave 7.2 s of the 8 s budget, less than the 4 s call
+    // plus the 4 s reserve: refused, nothing sent.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = zbus::blocking::connection::Builder::address(address.as_str())
+        .unwrap()
+        .name("org.bluez")
+        .unwrap()
+        .serve_at(
+            "/",
+            SlowObjects {
+                delay: Duration::from_millis(400),
+                connected: false,
+            },
+        )
+        .unwrap()
+        .serve_at(
+            "/org/bluez/hci0/dev_AA",
+            one_device(&calls, Some(Duration::from_millis(3500)), None),
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    let bt = Bluez::at_with_timeout(&address, Duration::from_secs(4))
+        .unwrap()
+        .with_budget(Duration::from_secs(8));
+    let err = bt.set(true, "sony").unwrap_err();
+    assert!(err.contains("too slowly"), "{err}");
+    assert!(calls.lock().unwrap().is_empty(), "{:?}", calls.lock().unwrap());
 }

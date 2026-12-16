@@ -68,12 +68,20 @@ Live backend still need separate measurements.
       Bluetooth and network requests. “Wi Fi”, “hot spot” and network words separated by
       punctuation in names such as “Home-WiFi” and “office_VPN” stay with the planner (#47).
       A Bluetooth device that uses a whole network word in its name also goes to the planner.
+      Codex (`agent/codex/speed-spoken-volume`, #67) added English percentages from
+      zero to one hundred. “Set volume to thirty percent” reached the dry-run client in
+      1.13 ms median and 1.91 ms p95, down from 1.95 and 4.36 ms with the fake planner
+      (100 runs each). Number words require “percent” so “volume one” stays with the planner.
       Volume done: "set volume to 30", "louder", "mute" go from text to a checked line in
       7.7 us median, 10 us p95 (6,000 runs, cloud container). Open, Bluetooth (#51, #61)
       and output selection (#60) are instant too, and Wi-Fi now has a typed `wifi` line and
       instant phrases.
 - [ ] Cut the tokens per planning step (prompt size, element tables instead of full frames
       where possible), with the accuracy suite showing no loss.
+      #53 removed the duplicate active task title. Codex (`agent/codex/speed-voice-context`,
+      #24) also skips the transcript line when the only utterance matches the task exactly.
+      A sample CLI voice prompt fell from 646 to 540 characters. With a correction, it stayed
+      at 672. These are user message lengths. Model token counts and live accuracy remain open.
 - [x] Make `make test-brain` faster. Codex (`agent/codex/speed-tests`, #24) shortened
       the HTTP fixtures’ shutdown poll and the static screen fixture’s wait for changes.
       The same 1,811 tests passed with 35 skips in 81.81 s, down from 167.69 s on cloud Linux

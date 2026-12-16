@@ -464,6 +464,12 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
     [
         ("set volume to 30", "volume 30"),
         ("volume 45 percent", "volume 45"),
+        ("set volume to zero percent", "volume 0"),
+        ("Please set the volume to thirteen percent.", "volume 13"),
+        ("volume thirty percent", "volume 30"),
+        ("volume forty-two percent", "volume 42"),
+        ("set the volume to ninety nine percent", "volume 99"),
+        ("volume one hundred percent", "volume 100"),
         ("set the volume to 100%", "volume 100"),
         ("volume 0", "volume 0"),
         ("volume up", "volume +10"),
@@ -496,6 +502,12 @@ def test_volume_phrases_are_instant_on_linux(text, line):
     [
         "mute the call in zoom",
         "volume 150",
+        "volume one",
+        "volume one hundred and one percent",
+        "volume two hundred percent",
+        "volume twenty zero percent",
+        "volume thirty point five percent",
+        "set volume to thirty percent and mute",
         "set volume to 30 and open spotify",
         "turn it up",
         "volume",
@@ -511,6 +523,7 @@ def test_volume_tasks_and_out_of_range_go_to_the_model(text):
 
 def test_volume_is_linux_only():
     for platform in ("macos", "windows"):
+        assert instant.match("volume thirty percent", platform=platform) is None
         assert instant.match("mute", platform=platform) is None
         assert instant.match("set volume to 30", platform=platform) is None
         assert instant.match("switch the audio to headphones", platform=platform) is None

@@ -198,14 +198,22 @@ class StageHub:
 
     async def dismiss(self, card_id: str) -> None:
         async with self._order:
-            if self.cards.pop(card_id, None) is not None:
-                await self._broadcast({"type": "dismiss", "id": card_id})
+            await self._dismiss_locked(card_id)
 
     async def dismiss_revisions_except(self, current: str | None) -> None:
-        """Drop every profile-derived card built for another profile revision."""
-        stale = [cid for cid, live in self.cards.items() if "revision" in live.msg and live.msg["revision"] != current]
-        for cid in stale:
-            await self.dismiss(cid)
+        """Drop every profile-derived card built for another profile revision.
+        Decided and removed under one lock, so a card just replaced with the
+        current revision is never dismissed."""
+        async with self._order:
+            stale = [
+                cid for cid, live in self.cards.items() if "revision" in live.msg and live.msg["revision"] != current
+            ]
+            for cid in stale:
+                await self._dismiss_locked(cid)
+
+    async def _dismiss_locked(self, card_id: str) -> None:
+        if self.cards.pop(card_id, None) is not None:
+            await self._broadcast({"type": "dismiss", "id": card_id})
 
     def owner_ended(self, owner) -> None:
         """A publishing session closed: its cards stay, session-routed actions stop working."""

@@ -382,3 +382,19 @@ def test_racing_publishers_cannot_both_claim_a_new_card_id():
         assert hub.cards["c_new"].owner is a
 
     asyncio.run(run())
+
+
+def test_revision_cleanup_never_dismisses_a_card_just_moved_to_the_current_revision():
+    async def run():
+        hub = StageHub(TOKEN)
+        o = Owner()
+        await hub.publish(card("c_try", kind="tryon", revision="old"), owner=o)
+        async with hub._order:
+            update = asyncio.create_task(hub.publish(card("c_try", kind="tryon", revision="current"), owner=o))
+            await asyncio.sleep(0)
+            cleanup = asyncio.create_task(hub.dismiss_revisions_except("current"))
+            await asyncio.sleep(0)
+        await asyncio.gather(update, cleanup)
+        assert hub.cards["c_try"].msg["revision"] == "current"
+
+    asyncio.run(run())

@@ -394,6 +394,10 @@ pub struct GioLauncher {
 }
 
 impl freefall_client_core::backend::Launcher for GioLauncher {
+    fn supports_brave_snap(&self) -> bool {
+        true
+    }
+
     fn supports_desktop_id(&self) -> bool {
         true
     }
@@ -540,6 +544,7 @@ mod tests {
     fn gio_supports_app_only_launches() {
         use freefall_client_core::backend::Launcher;
         assert!(GioLauncher::default().supports_app_only());
+        assert!(GioLauncher::default().supports_brave_snap());
     }
 
     #[test]

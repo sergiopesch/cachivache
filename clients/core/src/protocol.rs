@@ -88,7 +88,13 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
-pub const CAPABILITIES: [&str; 4] = ["ax.query", "ax.elements", "open.app_only", "open.desktop_id"];
+pub const CAPABILITIES: [&str; 5] = [
+    "ax.query",
+    "ax.elements",
+    "open.app_only",
+    "open.desktop_id",
+    "open.brave_snap",
+];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]

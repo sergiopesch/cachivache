@@ -176,7 +176,7 @@ def test_open_is_a_gated_command():
     assert deny.action == "deny"
 
 
-@pytest.mark.parametrize("name", ["Spotify", "Firefox", "Google Chrome", "Chromium", "Thunderbird", "VLC", "Brave"])
+@pytest.mark.parametrize("name", ["Spotify", "Firefox", "Google Chrome", "Chromium", "Thunderbird", "VLC"])
 @pytest.mark.parametrize("prefix", ["Abre", "Por favor, abre", "POR FAVOR ABRE"])
 def test_spanish_app_launch_uses_an_app_only_open_on_linux(name, prefix):
     text = f"{prefix} {name}."
@@ -189,6 +189,25 @@ def test_spanish_app_launch_uses_an_app_only_open_on_linux(name, prefix):
     assert instant.match(text, platform="linux", supports_app_only=True, guide=True) is None
     for platform in ("macos", "windows"):
         assert instant.match(text, platform=platform, supports_app_only=True) is None
+
+
+@pytest.mark.parametrize(
+    "text,name",
+    [
+        ("Abre Brave.", "Brave"),
+        ("Por favor, abre Brave", "Brave"),
+        ("POR FAVOR ABRE BRAVE", "BRAVE"),
+        ("abre Brave (brave_brave.desktop)", "Brave (brave_brave.desktop)"),
+    ],
+)
+def test_spanish_brave_requires_wrapped_snap_support(text, name):
+    opts = dict(platform="linux", supports_app_only=True, supports_desktop_id=True)
+    assert instant.match(text, **opts) is None
+    opts["supports_brave_snap"] = True
+    assert instant.match(text, **opts) == instant.Intent("open", text=name, app_only=True, remember_outcome=True)
+    assert instant.match(text, **opts, private_target="Brave") is None
+    assert instant.match(text, **opts, guide=True) is None
+    assert instant.match(text, platform="linux", supports_brave_snap=True) is None
 
 
 def test_exact_spanish_app_choice_is_full_screen_and_app_only():

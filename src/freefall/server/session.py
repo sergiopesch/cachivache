@@ -799,6 +799,7 @@ class Session:
                 guide=(mode or self.mode) == "guide",
                 private_target=self.target_app if self.private_capture else None,
                 supports_app_only="open.app_only" in self.capabilities,
+                supports_brave_snap="open.brave_snap" in self.capabilities,
                 supports_desktop_id="open.desktop_id" in self.capabilities,
             )
             if intent is not None:

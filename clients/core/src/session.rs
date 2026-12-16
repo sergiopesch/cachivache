@@ -157,6 +157,9 @@ impl<T: Transport> Client<T> {
             if target_app.is_none() && self.launcher.supports_desktop_id() {
                 capabilities.push(CAPABILITIES[3].to_string());
             }
+            if target_app.is_none() && self.launcher.supports_brave_snap() {
+                capabilities.push(CAPABILITIES[4].to_string());
+            }
         }
         let create = SessionCreate {
             client: self.cfg.client_name.clone(),

@@ -167,7 +167,12 @@ fn run(a: Args) -> Result<(), String> {
         return Err("--push-to-talk takes no request of its own (no --text, --wav, --listen or --fake)".into());
     }
     let _instance = crate::instance::claim()?;
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, shortcuts) = std::sync::mpsc::channel();
+    // Every stop reaches the standby session (#239) the moment GNOME sends
+    // it, even while this loop is busy (joining the recorder, waiting for
+    // the screen chooser): it is counted here, before it is queued.
+    let stops = crate::standby::Stops::default();
+    let rx = crate::standby::forward(shortcuts, stops.clone());
     let (stop_keys, talk_keys) = crate::portal_dbus::start_shortcuts(tx, true)
         .map_err(|e| format!("push to talk needs GNOME's global shortcuts: {e}"))?;
     // GNOME describes triggers as "Press <Super>t"; the prompts say the verb.
@@ -175,6 +180,18 @@ fn run(a: Args) -> Result<(), String> {
     let talk_keys = keys(&talk_keys.unwrap_or_default());
     let stop_keys = keys(&stop_keys);
     let rx = Arc::new(Mutex::new(rx));
+    // Between requests a capture-free standby session keeps card Undo
+    // working (#239).
+    let quit = Arc::new(AtomicBool::new(false));
+    let _quit_standby = crate::standby::QuitOnDrop(quit.clone());
+    let _standby = crate::standby::spawn(
+        a.brain.clone(),
+        a.mode,
+        a.private.is_some(),
+        freefall_client_core::transport::launch_token_from_env(),
+        stops.clone(),
+        quit,
+    );
     // Said before any request: with a saved restore token GNOME may share
     // the screen again with no picker.
     eprintln!("{}", crate::disclosure(&a));

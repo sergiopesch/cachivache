@@ -239,6 +239,10 @@ class LiveAgent:
         speak: bool = False,
     ):
         self.s = session
+        # cachivache: the stage mask this agent holds while it streams
+        # (session.live_start/live_stop); owned per agent, so a replacement's
+        # mask is never closed by the old agent's cleanup.
+        self.stage_mask = None
         self.backend = backend
         self.resolver = resolver
         self.decider = decider
@@ -326,7 +330,7 @@ class LiveAgent:
             if f is None:
                 f = ring.newest()
                 idle = getattr(self.backend, "idle_s", 0.0)
-                if f is not None and prev is not None and idle > self.keepalive_s:
+                if f is not None and prev is not None and idle > self.keepalive_s and self._allowed(f):
                     await self.backend.send_frame(f)  # keeps the 120 s idle timer away
                 continue
             # Wait out the gap, but wake early when the user starts talking.
@@ -334,6 +338,9 @@ class LiveAgent:
                 await asyncio.sleep(min(wait, 0.1))
             f = ring.newest()
             last_seq = f.seq
+            if not self._allowed(f):
+                self.metrics.frames_skipped += 1
+                continue  # grabbed before the stage hid its cards (cachivache)
             try:
                 with Image.open(BytesIO(f.jpeg)) as im:
                     img = im.convert("RGB")
@@ -351,6 +358,10 @@ class LiveAgent:
                 self.metrics.frames_sent += 1
                 last_sent = time.monotonic()
                 prev = img
+
+    def _allowed(self, f: Frame) -> bool:
+        allowed = getattr(self.s, "frame_allowed", None)
+        return allowed is None or allowed(f)
 
     def _crop(self, f: Frame, img: Image.Image, box) -> tuple[Frame, str]:
         x0, y0, x1, y1 = box
@@ -587,7 +598,8 @@ class LiveAgent:
             # look at a frame taken after the last action
             await self.s.ring.wait_for(lambda f: f.t > self.last_act_t + 0.15, timeout=1.2)
         frame = self.s.ring.newest()
-        if frame is None:
+        if frame is None or not self._allowed(frame):
+            # cachivache: no frame grabbed after the stage hid its cards yet.
             return {"ok": False, "error": "no screen frame"}
         q = Question(name="check", kind="predicate", instructions=question or "Is the task done?")
         answers = await asyncio.wait_for(self.decider.decide([q], images=[frame]), 8)

@@ -25,6 +25,7 @@ import stat
 import struct
 import sys
 from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -33,6 +34,7 @@ LAUNCH_HEADER = "X-Cachivache-Launch"
 MAX_LINE = 1 << 20
 HELLO_TIMEOUT_S = 5.0
 SEND_TIMEOUT_S = 2.0
+MASK_TIMEOUT_S = 1.0  # a stage must confirm it hid its cards within this
 
 KINDS = frozenset(
     {
@@ -141,6 +143,10 @@ def peer_uid(sock) -> int | None:
     return uid
 
 
+class CaptureRefused(Exception):
+    """A connected stage did not confirm it hid its cards: no screen capture."""
+
+
 @dataclass
 class _Live:
     msg: dict
@@ -155,6 +161,7 @@ class _Live:
 class _Stage:
     writer: asyncio.StreamWriter
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    acks: dict = field(default_factory=dict)  # mask seq -> future set on "masked"
 
 
 class StageHub:
@@ -167,6 +174,15 @@ class StageHub:
         # Orders card changes against a stage's replay-then-subscribe, so a
         # stage never misses a change made while it was catching up.
         self._order = asyncio.Lock()
+        self._masks = 0  # screen captures in progress: cards are kept but not shown
+        self._mask_seq = 0
+        # Answers being put on screen (card or notification fallback): a
+        # capture waits for them, and they wait for a capture to end.
+        self._showing = 0
+        self._changed = asyncio.Event()
+        # A stage was dropped without confirming it hid its cards: its window
+        # may still show them, so no capture until a stage confirms a mask.
+        self.suspect = False
 
     @property
     def enabled(self) -> bool:
@@ -182,11 +198,15 @@ class StageHub:
 
     # Brain side
 
-    async def publish(self, card: dict, *, owner, on_action: ActionHandler | None = None, undo=None) -> int:
+    async def publish(
+        self, card: dict, *, owner, on_action: ActionHandler | None = None, undo=None, keep_undelivered=True
+    ) -> int:
         """Show or update a card. A card id belongs to the owner that first published it.
         Returns how many connected stages received it now (0: nobody saw it yet,
-        so the caller should fall back; the card still replays to a stage that
-        connects later)."""
+        so the caller should fall back). An undelivered card still replays to a
+        stage that connects later, unless keep_undelivered is False: then it is
+        dropped under the same lock, so a caller that fell back to a notification
+        never sees it again as a late duplicate card."""
         msg = card_message(card)
         offered = frozenset(a["id"] for a in msg["actions"]) | {"dismiss"}
         if undo is not None and "undo" not in offered:
@@ -197,11 +217,102 @@ class StageHub:
                 raise ValueError("card id owned by another publisher")
             self.cards.pop(msg["id"], None)
             self.cards[msg["id"]] = _Live(msg, offered, owner, on_action, undo, card_undo=undo is not None)
-            return await self._broadcast(msg)
+            delivered = await self._broadcast(msg)
+            if not delivered and not keep_undelivered:
+                del self.cards[msg["id"]]
+            return delivered
 
     async def dismiss(self, card_id: str) -> None:
         async with self._order:
             await self._dismiss_locked(card_id)
+
+    @asynccontextmanager
+    async def masked(self, timeout: float = MASK_TIMEOUT_S):
+        """Hold the stage empty for a screen capture (ADR 0003 masking).
+
+        Every connected stage is asked to hide its window and clear its page; the block runs only once each one answered
+        "masked" in time. A stage that does not is dropped and CaptureRefused
+        is raised, so a capture never runs while a card may still be on screen.
+        Until the block ends no card is shown or replayed; live cards (and
+        their Undo) stay in the hub and are shown again when it ends. A card
+        published meanwhile counts as not delivered."""
+        waits = {}
+        seq = None
+        counted = False
+        try:
+            while True:
+                async with self._order:
+                    if not self._showing:
+                        # Counted first and undone in finally, even if a Stop
+                        # or the task deadline cancels the broadcast itself.
+                        self._masks += 1
+                        counted = True
+                        break
+                    self._changed.clear()
+                await self._changed.wait()  # an answer is going on screen first
+            async with self._order:
+                self._mask_seq += 1
+                seq = self._mask_seq
+                loop = asyncio.get_running_loop()
+                for stage in list(self.stages):
+                    waits[stage] = stage.acks[seq] = loop.create_future()
+                await self._broadcast({"type": "mask", "v": 1, "seq": seq})
+            if waits:
+                await asyncio.wait(list(waits.values()), timeout=timeout)
+            late = [stage for stage, fut in waits.items() if not fut.done()]
+            if late:
+                for stage in late:
+                    self._drop(stage)
+                log(f"refused a screen capture: {len(late)} stage(s) did not hide their cards")
+                raise CaptureRefused("the stage window did not confirm it hid its cards")
+            if waits:
+                self.suspect = False  # a stage window confirmed it is empty
+            elif self.suspect:
+                log("refused a screen capture: a stage window was lost before it hid its cards")
+                raise CaptureRefused("a stage window was lost before it confirmed it hid its cards")
+            yield len(waits)  # stages that hid their cards (0: none connected)
+        finally:
+            for stage, fut in waits.items():
+                stage.acks.pop(seq, None)
+                fut.cancel()
+            if counted:
+                self._masks -= 1  # before any await: a cancel here cannot leak it
+                self._changed.set()
+            if not self._masks:
+                async with self._order:
+                    if not self._masks:
+                        # Capture over: live cards (and their Undo) come back.
+                        for live in list(self.cards.values()):
+                            await self._broadcast(live.msg)
+
+    @asynccontextmanager
+    async def showing(self):
+        """Put an answer on screen (a card, or its notification fallback) only
+        while no capture runs: waits for every mask to end, and a capture that
+        starts meanwhile waits for the block to finish."""
+        counted = False
+        try:
+            while True:
+                async with self._order:
+                    if not self._masks:
+                        self._showing += 1
+                        counted = True
+                        break
+                    self._changed.clear()
+                await self._changed.wait()
+            yield
+        finally:
+            if counted:
+                self._showing -= 1
+                self._changed.set()
+
+    def _drop(self, stage: _Stage) -> None:
+        """Drop a stage that failed to take a message or confirm a mask. Its
+        window may be stalled with cards on it: captures stay refused until a
+        stage confirms a mask."""
+        self.stages.discard(stage)
+        stage.writer.close()
+        self.suspect = True
 
     async def dismiss_revisions_except(self, current: str | None) -> None:
         """Drop every profile-derived card built for another profile revision.
@@ -286,8 +397,9 @@ class StageHub:
             stage = _Stage(writer)
             async with self._order:
                 await self._send(stage, {"type": "ready", "v": 1})
-                for live in list(self.cards.values()):
-                    await self._send(stage, live.msg)
+                if not self._masks:  # while masked, cards come back at the end
+                    for live in list(self.cards.values()):
+                        await self._send(stage, live.msg)
                 self.stages.add(stage)
             while True:
                 try:
@@ -300,6 +412,11 @@ class StageHub:
                 try:
                     msg = json.loads(raw)
                 except ValueError:
+                    continue
+                if isinstance(msg, dict) and msg.get("type") == "masked" and set(msg) == {"type", "seq"}:
+                    fut = stage.acks.get(msg["seq"]) if isinstance(msg["seq"], int) else None
+                    if fut is not None and not fut.done():
+                        fut.set_result(True)
                     continue
                 if (
                     not isinstance(msg, dict)
@@ -318,6 +435,10 @@ class StageHub:
             if stage is not None:
                 self.stages.discard(stage)
             writer.close()
+            try:
+                await writer.wait_closed()  # no pending-task warning at teardown
+            except (ConnectionError, OSError):
+                pass
 
     async def _send(self, stage: _Stage, msg: dict) -> None:
         data = json.dumps(msg, allow_nan=False, separators=(",", ":")).encode() + b"\n"
@@ -326,14 +447,15 @@ class StageHub:
             await asyncio.wait_for(stage.writer.drain(), SEND_TIMEOUT_S)
 
     async def _broadcast(self, msg: dict) -> int:
+        if self._masks and msg.get("type") == "card":
+            return 0  # hidden for a screen capture: kept, shown when it ends
         delivered = 0
         for stage in list(self.stages):
             try:
                 await self._send(stage, msg)
                 delivered += 1
             except (ConnectionError, OSError, TimeoutError):
-                self.stages.discard(stage)
-                stage.writer.close()
+                self._drop(stage)
         return delivered
 
     async def serve(self, path: Path):

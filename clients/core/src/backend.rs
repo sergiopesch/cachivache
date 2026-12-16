@@ -26,6 +26,24 @@ pub trait Capture {
     /// Windows: Windows.Graphics.Capture (per window in Private mode).
     /// Linux: X11 per-window capture, or the ScreenCast portal on Wayland.
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String>;
+    /// When the pixels of the last grabbed frame were acquired. A stream
+    /// that hands out a buffered frame says when the source produced it, or
+    /// that it cannot tell: then the frame carries no freshness proof.
+    fn last_acquired(&self) -> Acquired {
+        Acquired::DuringGrab
+    }
+}
+
+/// When a grabbed frame's pixels were acquired (`Capture::last_acquired`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Acquired {
+    /// Read from the screen during `grab`: its start is the acquisition time.
+    DuringGrab,
+    /// Produced by the source at this instant (the source's own timestamp,
+    /// not when the copy was made or delivered).
+    At(std::time::Instant),
+    /// A buffered frame of unknown age: no proof it is newer than anything.
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq)]

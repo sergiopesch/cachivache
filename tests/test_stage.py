@@ -484,3 +484,166 @@ def test_undo_claim_does_not_touch_a_card_replaced_meanwhile():
         assert undone == [] and hub.cards["c_vol"].msg["title"] == "replaced"
 
     asyncio.run(run())
+
+
+def test_an_undelivered_card_can_be_dropped_so_it_never_replays_later():
+    async def t(hub, path):
+        owner = Owner()
+        assert await hub.publish(card("c_gone"), owner=owner, keep_undelivered=False) == 0
+        assert "c_gone" not in hub.cards  # nothing accumulates while no window is up
+        assert await hub.publish(card("c_kept"), owner=owner) == 0
+        reader, writer = await _stage(path)
+        assert (await _next(reader))["type"] == "ready"
+        assert (await _next(reader))["id"] == "c_kept"  # only the kept card replays
+        await asyncio.sleep(0.05)
+        assert await hub.publish(card("c_seen"), owner=owner, keep_undelivered=False) == 1
+        assert (await _next(reader))["id"] == "c_seen"
+        assert "c_seen" in hub.cards  # a delivered card stays for later replays
+        writer.close()
+
+    _with_stage(t)
+
+
+async def _answer_masks(reader, writer, seen):
+    """A stage that hides on request: records what it got, confirms each mask."""
+    while (msg := await _next(reader, timeout=5)) is not None:
+        seen.append(msg)
+        if msg["type"] == "mask":
+            writer.write(json.dumps({"type": "masked", "seq": msg["seq"]}).encode() + b"\n")
+            await writer.drain()
+
+
+def test_a_mask_hides_every_card_until_the_capture_ends_then_shows_them_again():
+    async def t(hub, path):
+        owner = Owner()
+        undone = []
+
+        async def undo():
+            undone.append(True)
+
+        # A distinctive answer in the rail and another, with Undo, in focus.
+        await hub.publish(card("c_rail", data={"text": "SECRET-RAIL-7f3"}), owner=owner)
+        await hub.publish(
+            card("c_focus", data={"text": "SECRET-FOCUS-9b1"}, actions=[{"id": "undo", "label": "Undo"}]),
+            owner=owner,
+            undo=undo,
+        )
+        reader, writer = await _stage(path)
+        seen = []
+        task = asyncio.create_task(_answer_masks(reader, writer, seen))
+        try:
+            await _masked_then_shown_again(hub, path, owner, seen)
+            assert await hub.action("c_focus", "undo") is None and undone == [True]  # Undo survived
+        finally:
+            task.cancel()
+            writer.close()
+
+    _with_stage(t)
+
+
+async def _masked_then_shown_again(hub, path, owner, seen):
+    await asyncio.sleep(0.1)
+    async with hub.masked():
+        assert seen[-1]["type"] == "mask" and seen[-1]["v"] == 1
+        sent = len(seen)
+        # Nothing reaches a window while masked: not a new card, not a replay.
+        assert await hub.publish(card("c_during"), owner=owner) == 0
+        assert await hub.publish(card("c_gone"), owner=owner, keep_undelivered=False) == 0
+        late_reader, late_writer = await _stage(path)
+        assert await _next(late_reader) == {"type": "ready", "v": 1}
+        with pytest.raises(asyncio.TimeoutError):
+            await _next(late_reader, timeout=0.2)
+        late_writer.close()
+        await asyncio.sleep(0.05)
+        assert len(seen) == sent
+        assert set(hub.cards) == {"c_rail", "c_focus", "c_during"}  # kept, not dropped
+    await asyncio.sleep(0.1)
+    # The capture is over: live cards come back, in order.
+    assert [m["id"] for m in seen[sent:]] == ["c_rail", "c_focus", "c_during"]
+    assert await hub.publish(card("c_after"), owner=owner) == 1
+
+
+def test_a_stage_that_does_not_confirm_the_mask_refuses_the_capture():
+    from freefall.server.stage import CaptureRefused
+
+    async def t(hub, path):
+        await hub.publish(card("c_1", data={"text": "SECRET"}), owner=Owner())
+        reader, writer = await _stage(path)  # never answers "masked"
+        assert (await _next(reader))["type"] == "ready"
+        await asyncio.sleep(0.05)
+        ran = False
+        with pytest.raises(CaptureRefused):
+            async with hub.masked(timeout=0.2):
+                ran = True
+        assert not ran and not hub.stages  # dropped: it reconnects and clears itself
+        # A wrong sequence number does not count as a confirmation either.
+        reader, writer = await _stage(path)
+        assert (await _next(reader))["type"] == "ready"
+        await asyncio.sleep(0.05)
+
+        async def wrong():
+            while (msg := await _next(reader))["type"] != "mask":
+                pass  # the replayed card first
+            writer.write(json.dumps({"type": "masked", "seq": msg["seq"] + 1}).encode() + b"\n")
+            await writer.drain()
+
+        answer = asyncio.create_task(wrong())
+        with pytest.raises(CaptureRefused):
+            async with hub.masked(timeout=0.3):
+                pass
+        await answer
+        writer.close()
+
+    _with_stage(t)
+
+
+def test_with_no_stage_connected_a_capture_needs_no_confirmation():
+    async def t(hub, path):
+        await hub.publish(card("c_1"), owner=Owner())
+        async with hub.masked(timeout=0.1) as hid:
+            assert hid == 0 and "c_1" in hub.cards  # kept for when a window connects
+
+    _with_stage(t)
+
+
+class _StuckWriter(_DeadWriter):
+    def write(self, data):
+        pass
+
+    async def drain(self):
+        await asyncio.Event().wait()  # a stage that stopped reading
+
+
+@pytest.mark.parametrize("stuck", ["broadcast", "ack"])
+def test_a_cancelled_capture_never_leaves_the_stage_masked(stuck):
+    """Stop or the task deadline can cancel a capture while the mask is being
+    sent or confirmed: the stage must not stay masked for every later card."""
+
+    async def t(hub, path):
+        owner = Owner()
+        reader, writer = await _stage(path)
+        assert (await _next(reader))["type"] == "ready"
+        await asyncio.sleep(0.05)
+        if stuck == "broadcast":
+            (only,) = hub.stages
+            only.writer = _StuckWriter()
+
+        async def capture():
+            async with hub.masked(timeout=30):
+                pass
+
+        task = asyncio.create_task(capture())
+        await asyncio.sleep(0.1)
+        assert hub._masks == 1 and not task.done()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        assert hub._masks == 0
+        hub.stages.clear()
+        reader, writer = await _stage(path)
+        assert (await _next(reader))["type"] == "ready"
+        await asyncio.sleep(0.05)
+        assert await hub.publish(card("c_after"), owner=owner) == 1
+        assert (await _next(reader))["id"] == "c_after"
+        writer.close()
+
+    _with_stage(t)

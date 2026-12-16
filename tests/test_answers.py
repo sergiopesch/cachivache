@@ -3,6 +3,8 @@ the screen planner. Offline: fake provider, stubbed search, no network."""
 
 import asyncio
 import json
+import os
+from pathlib import Path
 
 import pytest
 
@@ -478,3 +480,228 @@ def test_a_broken_answer_model_still_keeps_spoken_asides_from_the_planner(monkey
     assert [c for p in providers for c in getattr(p, "calls", [])] == []
     errors = [e["data"] for e in seen if e["type"] == "error"]
     assert errors and errors[0]["code"] == "unclear"
+
+
+SUMMARY = "Grey all afternoon, around twelve degrees."  # in no snippet or title
+
+
+def _stage_session_answer(monkeypatch, connect_window):
+    """A launch-tied session answers through a real stage hub, with or without
+    a stage window on the socket. Returns the session events, the stage's
+    lines and the lines a window that connects afterwards gets on replay."""
+    from freefall.server.stage import StageHub
+
+    from test_stage import TOKEN, _next, _stage
+
+    async def fake_answer(request, provider, key, **kw):
+        return answers.Outcome("search", SUMMARY, "weather London", WEATHER, {"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def read_all(reader):
+        lines = []
+        try:
+            while True:
+                lines.append(await _next(reader, timeout=0.3))
+        except asyncio.TimeoutError:
+            return lines
+
+    async def go():
+        stage = StageHub(TOKEN)
+        with socket_dir() as tmp:
+            os.chmod(tmp, 0o700)
+            path = Path(tmp) / "stage.sock"
+            async with await stage.serve(path):
+                window = None
+                if connect_window:
+                    window = await _stage(path)
+                    assert (await _next(window[0]))["type"] == "ready"
+                cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+                async with _session(cfg, "dry-run") as (ws, s):
+                    s.stage = stage  # as if the handshake carried this launch's token
+                    await _send(ws, "input.text.append", text="what's the weather in London")
+                    seen = await _events(ws)
+                shown = await read_all(window[0]) if window else []
+                late = await _stage(path)
+                replay = await read_all(late[0])
+                for _, w in [p for p in (window, late) if p]:
+                    w.close()
+                return seen, shown, replay
+
+    return asyncio.run(go())
+
+
+def test_a_launch_tied_session_shows_the_answer_as_a_card_not_a_say_line(monkeypatch):
+    seen, shown, _ = _stage_session_answer(monkeypatch, connect_window=True)
+    assert [e for e in seen if e["type"] == "say"] == []  # no notification as well
+    (card,) = shown
+    assert card["kind"] == "answer" and card["title"] == "what's the weather in London"
+    # The answer itself is on the card, not only the sources it came from.
+    assert card["data"]["text"] == SUMMARY and card["data"]["sources"]
+    assert all(SUMMARY not in r.snippet and SUMMARY not in r.title for r in WEATHER)
+    assert seen[-1]["data"]["state"] == "done"
+
+
+def test_with_no_stage_window_connected_the_answer_falls_back_to_say_and_never_replays(monkeypatch):
+    seen, shown, replay = _stage_session_answer(monkeypatch, connect_window=False)
+    assert [e["data"]["text"] for e in seen if e["type"] == "say"] == [SUMMARY]
+    # A window that connects later does not get the same answer again as a card.
+    assert replay == [{"type": "ready", "v": 1}]
+
+
+def test_answer_cards_validate_against_the_stage_schema():
+    from jsonschema import Draft202012Validator
+
+    from freefall.server.cards import answer_card
+    from freefall.server.stage import card_message
+
+    spec = json.loads((Path(__file__).resolve().parents[1] / "protocol" / "stage.v1.json").read_text())
+    v = Draft202012Validator(spec)
+    long = answers.Outcome("answer", "x" * 5000, "", [web.Result("t" * 500, "https://a.example/x", "s" * 900)] * 9)
+    for out in (
+        answers.Outcome("search", "12°C", "weather London", WEATHER),
+        answers.Outcome("answer", "30.48 cm"),
+        answers.Outcome("search", "No web results.", "zzz", []),
+        long,
+    ):
+        msg = card_message(answer_card("q" * 400, out))
+        assert not list(v.iter_errors(msg))
+        assert len(msg["title"]) <= 200 and len(msg["data"]["text"]) <= 1200
+    assert len(answer_card("q", long)["data"]["sources"]) == 5
+    bad = answers.Outcome("answer", "x", "", [web.Result("t", "javascript:alert(1)", "")])
+    assert answer_card("q", bad)["data"]["sources"] == []
+
+
+def _frame_at(t, seq):
+    from test_firstrun import HEADER
+
+    return HEADER.pack(1, t, seq) + _frame()[HEADER.size :]
+
+
+def _masked_plan(monkeypatch, late_frame_only=False, capabilities=("answers.disclosed", "capture.after_ts")):
+    """An action request goes to the planner while a confirming stage window
+    shows two earlier answers. Returns the session events and what the
+    planner's frame choice saw: hub cards, the boundary, the frames kept and
+    what the window received."""
+    from freefall.server.cards import answer_card
+    from freefall.server.stage import StageHub
+
+    from test_stage import TOKEN, _answer_masks, _stage
+
+    async def fake_answer(*a, **kw):
+        return None  # an action: goes to the planner
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+    monkeypatch.setattr(StageHub, "masked", _short_mask(StageHub.masked))
+    monkeypatch.setattr("freefall.server.session.STAGE_FRAME_TIMEOUT_S", 0.5)
+    order = []
+
+    async def go():
+        stage = StageHub(TOKEN)
+        owner = object()
+        with socket_dir() as tmp:
+            os.chmod(tmp, 0o700)
+            path = Path(tmp) / "stage.sock"
+            async with await stage.serve(path):
+                for cid, text in (("c_rail", "SECRET-RAIL-7f3"), ("c_focus", "SECRET-FOCUS-9b1")):
+                    out = answers.Outcome("answer", text)
+                    await stage.publish(answer_card("earlier", out, cid=cid), owner=owner)
+                reader, writer = await _stage(path)
+                window = []
+                confirming = asyncio.create_task(_answer_masks(reader, writer, window))
+                await asyncio.sleep(0.05)
+                cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+                try:
+                    async with _session(cfg, "dry-run", capabilities=capabilities) as (ws, s):
+                        s.stage_view = stage  # not a publisher: the hub is only there to mask
+                        real_fresh = s.fresh
+
+                        async def fresh():
+                            boundary = s.capture_after
+                            # A frame grabbed before the boundary but delivered after it.
+                            await ws.send(_frame_at(s.clock.now(), seq=2))
+                            await _send(ws, "media.frame.meta", seq=2, after_brain_ts=boundary - 0.001)
+                            if not late_frame_only:
+                                await ws.send(_frame_at(s.clock.now(), seq=3))
+                                await _send(ws, "media.frame.meta", seq=3, after_brain_ts=boundary)
+                            await real_fresh()
+                            kept = [f.seq for f in s.ring.latest(99)]
+                            order.append((dict(stage.cards), boundary, kept, list(window)))
+
+                        s.fresh = fresh
+                        await _send(ws, "input.text.append", text="show me a dry run")
+                        return await _events(ws, until=("done", "stopped", "failed"))
+                finally:
+                    confirming.cancel()
+                    writer.close()
+
+    return asyncio.run(go()), order
+
+
+def test_stage_cards_are_taken_down_before_the_planner_captures_the_screen(monkeypatch):
+    """An answer left on the stage must not reach a hosted planner's frame
+    (ADR 0003): the stage is masked and confirms, and only a frame whose grab
+    started after a brain event past that point is used. Sessions that do not
+    publish are masked too."""
+    seen, order = _masked_plan(monkeypatch)
+    assert any(e["type"] == "computer.commands" for e in seen)
+    ((cards, boundary, kept, window),) = order
+    assert set(cards) == {"c_rail", "c_focus"}  # kept in the hub, not on screen
+    assert window[-1]["type"] == "mask"  # the last thing the window got: hide, and it confirmed
+    assert boundary is not None and kept == [3]  # the late pre-boundary frame and older ones are gone
+
+
+def test_a_frame_grabbed_before_the_cards_were_hidden_never_reaches_the_planner(monkeypatch):
+    seen, order = _masked_plan(monkeypatch, late_frame_only=True)
+    assert order == [] and not any(e["type"] == "computer.commands" for e in seen)
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["stage"]
+
+
+def test_a_client_without_acquisition_stamps_cannot_be_captured_while_cards_hide(monkeypatch):
+    seen, order = _masked_plan(monkeypatch, capabilities=("answers.disclosed",))
+    assert order == [] and not any(e["type"] == "computer.commands" for e in seen)
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["stage"]
+
+
+def test_without_the_stage_confirming_it_hid_its_cards_the_planner_never_captures(monkeypatch):
+    """A stage window that is connected but does not confirm the mask keeps
+    capture off: the request fails with a clear error and nothing is planned."""
+    from freefall.server.stage import StageHub
+
+    from test_stage import TOKEN, _next, _stage
+
+    async def fake_answer(*a, **kw):
+        return None  # an action: would go to the planner
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+    monkeypatch.setattr(StageHub, "masked", _short_mask(StageHub.masked))
+
+    async def go():
+        stage = StageHub(TOKEN)
+        with socket_dir() as tmp:
+            os.chmod(tmp, 0o700)
+            path = Path(tmp) / "stage.sock"
+            async with await stage.serve(path):
+                reader, writer = await _stage(path)  # never answers "masked"
+                assert (await _next(reader))["type"] == "ready"
+                await asyncio.sleep(0.05)
+                cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+                try:
+                    async with _session(cfg, "dry-run") as (ws, s):
+                        s.stage_view = stage
+                        await _send(ws, "input.text.append", text="show me a dry run")
+                        return await _events(ws, until=("done", "stopped", "failed"))
+                finally:
+                    writer.close()
+
+    seen = asyncio.run(go())
+    assert not any(e["type"] == "computer.commands" for e in seen)
+    errors = [e["data"] for e in seen if e["type"] == "error"]
+    assert errors and errors[0]["code"] == "stage"
+
+
+def _short_mask(masked):
+    def short(self, timeout=None):
+        return masked(self, timeout=0.2)
+
+    return short

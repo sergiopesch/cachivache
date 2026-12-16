@@ -29,6 +29,14 @@ class FrameRing:
                 self.changes += 1
         return frame
 
+    def drop_before_seq(self, seq: int) -> None:
+        """Forget every frame older than seq (cachivache: frames grabbed
+        before the stage hid its cards never reach a planner)."""
+        with self._lock:
+            kept = [f for f in self._frames if f.seq >= seq]
+            self._frames.clear()
+            self._frames.extend(kept)
+
     def latest(self, n: int = 1) -> list[Frame]:
         with self._lock:
             return list(self._frames)[-n:] if n > 0 else []

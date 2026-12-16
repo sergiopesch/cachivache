@@ -90,7 +90,7 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
 /// `answers.disclosed`: the client tells the user where an answer model and
 /// web search send the request (runner prints session.created's `answers`).
-pub const CAPABILITIES: [&str; 7] = [
+pub const CAPABILITIES: [&str; 8] = [
     "ax.query",
     "ax.elements",
     "open.app_only",
@@ -98,6 +98,7 @@ pub const CAPABILITIES: [&str; 7] = [
     "answers.disclosed",
     "media.mpris",
     "open.brave_snap",
+    "capture.after_ts",
 ];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -209,6 +210,11 @@ pub struct FrameMeta {
     pub region: Option<[f64; 4]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub windows: Option<u32>,
+    /// The newest brain event `ts` this client had received when it started
+    /// the grab (`capture.after_ts`): the brain's proof that the pixels were
+    /// acquired after something it did, such as hiding the stage window.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after_brain_ts: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -426,11 +432,16 @@ pub enum BrainEvent {
 
 impl BrainEvent {
     pub fn parse(text: &str) -> Result<BrainEvent, String> {
+        Self::parse_with_ts(text).map(|(event, _)| event)
+    }
+
+    /// The event and its envelope `ts` (brain clock).
+    pub fn parse_with_ts(text: &str) -> Result<(BrainEvent, f64), String> {
         let env: Envelope = serde_json::from_str(text).map_err(|e| format!("bad envelope: {e}"))?;
         fn data<T: serde::de::DeserializeOwned>(env: &Envelope) -> Result<T, String> {
             serde_json::from_value(env.data.clone()).map_err(|e| format!("bad {} data: {e}", env.kind))
         }
-        Ok(match env.kind.as_str() {
+        let event = match env.kind.as_str() {
             ev::SESSION_CREATED => BrainEvent::SessionCreated(data(&env)?),
             ev::LABEL_UPDATED => BrainEvent::Label(data(&env)?),
             ev::COMMANDS => BrainEvent::Commands(data(&env)?),
@@ -441,7 +452,8 @@ impl BrainEvent {
             ev::TASK_UPDATED => BrainEvent::TaskUpdated(data(&env)?),
             other if BRAIN_TO_CLIENT.contains(&other) => BrainEvent::Other(other.to_string()),
             other => return Err(format!("unknown event {other}")),
-        })
+        };
+        Ok((event, env.ts))
     }
 }
 

@@ -142,6 +142,15 @@ class CachivacheApp(BaseApp):
         GLib.idle_add(self._stage_ready, ready)
 
     def _stage_msg(self, msg: dict) -> bool:
+        if msg.get("type") == "mask":
+            seq, link = msg.get("seq"), self.stage
+            if not isinstance(seq, int) or link is None:
+                return False
+            if self.stage_window is None:
+                link.send_masked(seq)  # nothing on screen to hide
+            else:
+                self.stage_window.mask(lambda: link.send_masked(seq))
+            return False
         if self.stage_window is not None:
             self.stage_window.show(msg)
         return False

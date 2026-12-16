@@ -26,6 +26,7 @@ use freefall_client_core::lines::Wifi;
 const WIFI_TYPE: &str = "802-11-wireless";
 /// Listing and the radio answer at once.
 const QUICK: Duration = Duration::from_secs(3);
+const STOPPED_EARLY: &str = "wifi_failed: stopped before the change was sent; nothing was changed";
 const TOO_SLOW: &str = "wifi_failed: NetworkManager is too slow to answer; nothing was changed";
 /// `nmcli --wait` for activation, and our own hard limit a little past it.
 const JOIN_WAIT_S: u64 = 14;
@@ -798,7 +799,9 @@ fn await_shown(nm: &Nmcli, uuid: &str, ended: &AtomicBool) {
     let end = Instant::now() + QUICK;
     while Instant::now() < end && !ended.load(Ordering::SeqCst) {
         let left = end.saturating_duration_since(Instant::now());
-        if let Ok(saved) = nm.run(&LISTING_ARGS, left).and_then(|l| saved_wifi(&l)) {
+        // Cut short as soon as nmcli ends: the undo must not wait on it.
+        let read = nm.run_until(&LISTING_ARGS, left, Some(ended)).map_err(String::from);
+        if let Ok(saved) = read.and_then(|l| saved_wifi(&l)) {
             if saved.iter().any(|s| s.uuid == uuid && s.is_up()) {
                 return;
             }
@@ -1500,7 +1503,18 @@ impl WifiSwitch {
                 })
             });
             let stop_apply: &AtomicBool = if watcher.is_some() { &kill } else { &stopping };
-            let mut result = nm.run_until(&refs(&apply), apply_wait, Some(stop_apply));
+            // A Stop that came before the join was sent keeps it from
+            // starting at all (the watcher only defers killing a running one).
+            let mut result = if stopping.load(Ordering::SeqCst) {
+                Err(crate::tool::Failure {
+                    code: None,
+                    timed_out: false,
+                    started: false,
+                    message: STOPPED_EARLY.into(),
+                })
+            } else {
+                nm.run_until(&refs(&apply), apply_wait, Some(stop_apply))
+            };
             ended.store(true, Ordering::SeqCst);
             if let Some(w) = watcher {
                 let _ = w.join();

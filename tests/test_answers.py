@@ -3,6 +3,7 @@ the screen planner. Offline: fake provider, stubbed search, no network."""
 
 import asyncio
 import json
+from pathlib import Path
 
 import pytest
 
@@ -478,3 +479,68 @@ def test_a_broken_answer_model_still_keeps_spoken_asides_from_the_planner(monkey
     assert [c for p in providers for c in getattr(p, "calls", [])] == []
     errors = [e["data"] for e in seen if e["type"] == "error"]
     assert errors and errors[0]["code"] == "unclear"
+
+
+def _stage_session_answer(monkeypatch, delivered):
+    """A launch-tied session answers; the stage has `delivered` windows."""
+    from freefall.server.stage import StageHub
+
+    async def fake_answer(request, provider, key, **kw):
+        return answers.Outcome("search", "12°C and cloudy.", "weather London", WEATHER, {"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+    stage = StageHub("a" * 64)
+    published = []
+
+    async def publish(card, *, owner, on_action=None, undo=None):
+        published.append(card)
+        return delivered
+
+    monkeypatch.setattr(stage, "publish", publish)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            s.stage = stage  # as if the handshake carried this launch's token
+            await _send(ws, "input.text.append", text="what's the weather in London")
+            return await _events(ws)
+
+    return asyncio.run(go()), published
+
+
+def test_a_launch_tied_session_shows_the_answer_as_a_card_not_a_say_line(monkeypatch):
+    seen, published = _stage_session_answer(monkeypatch, delivered=1)
+    assert [e for e in seen if e["type"] == "say"] == []  # no notification as well
+    (card,) = published
+    assert card["kind"] == "results" and card["title"] == "what's the weather in London"
+    assert card["data"]["text"] == "12°C and cloudy." and card["data"]["items"]
+    assert seen[-1]["data"]["state"] == "done"
+
+
+def test_with_no_stage_window_connected_the_answer_falls_back_to_say(monkeypatch):
+    seen, published = _stage_session_answer(monkeypatch, delivered=0)
+    assert len(published) == 1  # kept for replay when a window connects
+    assert [e["data"]["text"] for e in seen if e["type"] == "say"] == ["12°C and cloudy."]
+
+
+def test_answer_cards_validate_against_the_stage_schema():
+    from jsonschema import Draft202012Validator
+
+    from freefall.server.cards import answer_card
+    from freefall.server.stage import card_message
+
+    spec = json.loads((Path(__file__).resolve().parents[1] / "protocol" / "stage.v1.json").read_text())
+    v = Draft202012Validator(spec)
+    long = answers.Outcome("answer", "x" * 5000, "", [web.Result("t" * 500, "https://a.example/x", "s" * 900)] * 9)
+    for out in (
+        answers.Outcome("search", "12°C", "weather London", WEATHER),
+        answers.Outcome("answer", "30.48 cm"),
+        answers.Outcome("search", "No web results.", "zzz", []),
+        long,
+    ):
+        msg = card_message(answer_card("q" * 400, out))
+        assert not list(v.iter_errors(msg))
+        assert len(msg["title"]) <= 200 and len(msg["data"]["text"]) <= 1200
+    assert len(answer_card("q", long)["data"]["sources"]) == 5
+    bad = answers.Outcome("answer", "x", "", [web.Result("t", "javascript:alert(1)", "")])
+    assert answer_card("q", bad)["data"]["sources"] == []

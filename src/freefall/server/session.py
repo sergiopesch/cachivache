@@ -283,6 +283,17 @@ class Session:
             return False
         return await self.stage.publish(card, owner=self, on_action=on_action, undo=undo) > 0
 
+    async def _show_answer_card(self, request, out) -> bool:
+        if self.stage is None:
+            return False
+        from .cards import answer_card
+
+        try:
+            return await self.show_card(answer_card(request, out))
+        except ValueError as exc:  # a card the hub refused: fall back, log no content
+            log(f"answer card refused: {exc}")
+            return False
+
     async def emit_media(self, kind, payload):
         """Binary frame to the client (kind 3 = agent voice, PCM16 24 kHz)."""
         if self.ws is not None and payload:
@@ -927,7 +938,11 @@ class Session:
             self.telemetry.event(
                 "answer", task_id=t.id, kind=out.kind, **{f"{k}_ms": round(v) for k, v in out.ms.items()}
             )
-        await self.emit("say", text=out.text)
+        # On the stage when this session came from the desktop launch and a
+        # stage window is connected; otherwise the say line (the client
+        # shows it as a notification). Never both.
+        if not await self._show_answer_card(t.title, out):
+            await self.emit("say", text=out.text)
         links = " ".join(r.url for r in out.sources[:3])
         note = f"{out.text} (search results: {links})" if links else out.text
         self.tasks.note(note[:800], t.id)

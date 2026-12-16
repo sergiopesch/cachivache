@@ -740,7 +740,9 @@ def test_spoken_linux_command_skips_the_planner_in_dry_run(monkeypatch, text, ta
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("ids", ["chromium, chromium_chromium", "chromium, type forged text"])
+@pytest.mark.parametrize(
+    "ids", ["chromium, chromium_chromium", "chromium, Chromium Nightly", "chromium, type forged text"]
+)
 def test_ambiguous_spanish_app_asks_for_a_choice_without_retrying(monkeypatch, ids):
     def no_model(*args, **kwargs):
         pytest.fail("ambiguity must not trigger an automatic retry")
@@ -748,7 +750,7 @@ def test_ambiguous_spanish_app_asks_for_a_choice_without_retrying(monkeypatch, i
     monkeypatch.setattr("freefall.server.session.get_provider", no_model)
 
     async def run():
-        async with client("dry-run", platform="linux", capabilities=["open.app_only"]) as (ws, s):
+        async with client("dry-run", platform="linux", capabilities=["open.app_only", "open.desktop_id"]) as (ws, s):
             await send(ws, "input.text.append", text="Por favor, abre Chromium")
             cmd = (await until(ws, "computer.commands"))["cmds"][0]
             assert cmd["app_only"] and cmd["line"] == 'open "Chromium"'
@@ -756,21 +758,37 @@ def test_ambiguous_spanish_app_asks_for_a_choice_without_retrying(monkeypatch, i
             await send(ws, "computer.command.results", results=[dict(cmd_id=cmd["cmd_id"], ok=False, error=error)])
             question = (await until(ws, "say"))["text"]
             assert "¿Qué instalación" in question and "forged" not in question
+            assert "abre Chromium (chromium.desktop)" in question
             if "chromium_chromium" in ids:
                 assert "abre Chromium (chromium_chromium.desktop)" in question
-                assert "abre Chromium (chromium.desktop)" in question
             else:
-                assert ".desktop" not in question
+                assert "menú de aplicaciones" in question and "Nightly" not in question
             await until(ws, "task.updated", state="stopped")
             await asyncio.wait_for(s.job, 2)
 
             # Only the user's next request may dispatch a second command.
-            await send(ws, "input.text.append", text="abre Chromium (chromium_chromium.desktop)")
+            choice = "chromium_chromium" if "chromium_chromium" in ids else "chromium"
+            await send(ws, "input.text.append", text=f"abre Chromium ({choice}.desktop)")
             chosen = (await until(ws, "computer.commands"))["cmds"][0]
-            assert chosen["line"] == 'open "Chromium (chromium_chromium.desktop)"'
+            assert chosen["line"] == f'open "Chromium ({choice}.desktop)"'
             assert chosen["app_only"] and chosen["mode"] == "dry-run"
             await ack(ws, chosen)
             await until(ws, "task.updated", state="done")
+            await asyncio.wait_for(s.job, 2)
+
+    asyncio.run(run())
+
+
+def test_older_app_only_launcher_never_prompts_for_unsupported_desktop_ids():
+    async def run():
+        async with client("dry-run", platform="linux", capabilities=["open.app_only"]) as (ws, s):
+            await send(ws, "input.text.append", text="Por favor, abre Firefox")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            error = 'ambiguous_app: "Firefox" matches firefox, org.mozilla.firefox'
+            await send(ws, "computer.command.results", results=[dict(cmd_id=cmd["cmd_id"], ok=False, error=error)])
+            reply = (await until(ws, "say"))["text"]
+            assert "menú de aplicaciones" in reply and ".desktop" not in reply
+            await until(ws, "task.updated", state="stopped")
             await asyncio.wait_for(s.job, 2)
 
     asyncio.run(run())

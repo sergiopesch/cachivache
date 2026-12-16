@@ -177,6 +177,7 @@ def match(
     guide: bool = False,
     private_target: str | None = None,
     supports_app_only: bool = False,
+    supports_desktop_id: bool = False,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
 
@@ -195,7 +196,11 @@ def match(
     rest = rest.strip()
 
     if resolve_platform(platform) == "linux":
-        if supports_app_only and not guide and (app := spanish_app(s, allow_choice=private_target is None)):
+        if (
+            supports_app_only
+            and not guide
+            and (app := spanish_app(s, allow_choice=supports_desktop_id and private_target is None))
+        ):
             # Private capture checks the target before resolving aliases.
             if private_target is not None and private_target.strip().lower() != app.lower():
                 return None

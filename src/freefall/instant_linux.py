@@ -23,13 +23,20 @@ def spanish_app(text: str, *, allow_choice: bool) -> str | None:
     return None
 
 
-def app_choice_es(name: str, error: str) -> str:
+def app_choice_es(name: str, error: str, *, exact: bool) -> str:
     """Ask for a fresh request. Only display plain desktop IDs from the client."""
-    question = f"¿Qué instalación de {name} quieres abrir?"
-    ids = error.removeprefix(f'ambiguous_app: "{name}" matches ')
-    if len(ids) <= 160 and re.fullmatch(rf"{_DESKTOP_ID}(?:, {_DESKTOP_ID})+", ids):
-        choices = " o ".join(f"«abre {name} ({item}.desktop)»" for item in ids.split(", "))
-        question += f" Escribe {choices}."
+    fallback = "Elige la instalación en el menú de aplicaciones del sistema."
+    prefix = f'ambiguous_app: "{name}" matches '
+    if not exact or not error.startswith(prefix):
+        return f"Hay varias instalaciones de {name}. {fallback}"
+    ids = error.removeprefix(prefix).split(", ")
+    usable = [item for item in ids if len(item) <= 160 and re.fullmatch(_DESKTOP_ID, item)][:6]
+    if not usable:
+        return f"Hay varias instalaciones de {name}. {fallback}"
+    choices = " o ".join(f"«abre {name} ({item}.desktop)»" for item in usable)
+    question = f"¿Qué instalación de {name} quieres abrir? Escribe {choices}."
+    if len(usable) < len(ids):
+        question += " Para otras opciones, usa el menú de aplicaciones del sistema."
     return question
 
 

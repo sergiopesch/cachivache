@@ -384,6 +384,10 @@ pub struct GioLauncher {
 }
 
 impl freefall_client_core::backend::Launcher for GioLauncher {
+    fn supports_desktop_id(&self) -> bool {
+        true
+    }
+
     fn supports_app_only(&self) -> bool {
         true
     }

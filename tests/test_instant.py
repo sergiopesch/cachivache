@@ -190,7 +190,8 @@ def test_spanish_app_launch_uses_an_app_only_open_on_linux(name, prefix):
 
 def test_exact_spanish_app_choice_is_full_screen_and_app_only():
     text = "abre Firefox (org.mozilla.firefox.desktop)"
-    opts = dict(platform="linux", supports_app_only=True)
+    assert instant.match(text, platform="linux", supports_app_only=True) is None
+    opts = dict(platform="linux", supports_app_only=True, supports_desktop_id=True)
     assert instant.match(text, **opts) == instant.Intent(
         "open", text="Firefox (org.mozilla.firefox.desktop)", app_only=True
     )
@@ -232,7 +233,7 @@ def test_exact_spanish_app_choice_is_full_screen_and_app_only():
     ],
 )
 def test_other_spanish_open_requests_stay_with_the_planner(text):
-    assert instant.match(text, platform="linux", supports_app_only=True) is None
+    assert instant.match(text, platform="linux", supports_app_only=True, supports_desktop_id=True) is None
 
 
 def test_pointer_maps_through_region_or_display():

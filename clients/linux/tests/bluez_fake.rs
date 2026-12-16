@@ -665,3 +665,60 @@ fn a_disconnect_that_times_out_ends_by_the_deadline() {
     assert!(err.starts_with("bluetooth_failed: Disconnect"), "{err}");
     assert!(took < Duration::from_millis(350 + 150), "took {took:?}");
 }
+
+#[test]
+fn a_late_disconnect_answer_is_undone_even_while_reads_are_slow() {
+    // The Disconnect answers after its wait ran out but well before the
+    // deadline, while every read of BlueZ's objects is slow and stale (it
+    // still shows the headphones connected). The late success alone must
+    // bring the reconnect, within the deadline.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = zbus::blocking::connection::Builder::address(address.as_str())
+        .unwrap()
+        .name("org.bluez")
+        .unwrap()
+        .serve_at(
+            "/",
+            SlowObjects {
+                delay: Duration::from_millis(400),
+            },
+        )
+        .unwrap()
+        .serve_at(
+            "/org/bluez/hci0/dev_AA",
+            FakeDevice {
+                alias: "Sony WH-1000XM5".into(),
+                icon: "audio-headphones".into(),
+                paired: true,
+                connected: AtomicBool::new(true),
+                slow: None,
+                busy: false,
+                slow_disconnect: Some(Duration::from_millis(3500)),
+                disconnects: AtomicU32::new(0),
+                calls: calls.clone(),
+            },
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    // Calls time out after 4 s, with 4 s kept in reserve. Two 400 ms reads
+    // leave 7.2 s of the 8 s budget: the Disconnect is waited for 3.2 s,
+    // answers at 3.5 s (inside its own 4 s timeout), and the deadline is
+    // still 3.7 s away.
+    let bt = Bluez::at_with_timeout(&address, Duration::from_secs(4))
+        .unwrap()
+        .with_budget(Duration::from_secs(8));
+    let start = std::time::Instant::now();
+    let err = bt.set(false, "sony").unwrap_err();
+    let took = start.elapsed();
+    assert!(err.starts_with("bluetooth_failed: Disconnect"), "{err}");
+    assert!(took < Duration::from_millis(8000 + 150), "took {took:?}");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        ["disconnect Sony WH-1000XM5", "connect Sony WH-1000XM5"]
+    );
+}

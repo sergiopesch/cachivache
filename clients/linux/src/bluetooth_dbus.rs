@@ -37,10 +37,11 @@ fn timed_out(err: &zbus::Error) -> bool {
     }
 }
 
+/// A call's answer: Err carries whether it went unanswered in time.
+type Answer = Result<(), (bool, String)>;
+
 pub struct Bluez {
     conn: Connection,
-    /// The bus to open a connection with a shorter timeout on: None for
-    /// the system bus.
     /// The longest any one call may take.
     call_timeout: Duration,
     /// The kernel's network interfaces (`/sys/class/net`), where a
@@ -244,7 +245,11 @@ impl Bluez {
 
     /// As [`Bluez::devices`], read by `deadline` if one is given.
     fn devices_by(&self, deadline: Option<Instant>) -> Result<(Vec<Device>, bool), String> {
-        let objects = self.managed(deadline)?;
+        Ok(Bluez::parse(&self.managed(deadline)?))
+    }
+
+    /// The devices in BlueZ's `objects`, and whether any adapter is powered.
+    fn parse(objects: &Managed) -> (Vec<Device>, bool) {
         let s = |p: &HashMap<String, OwnedValue>, k: &str| {
             p.get(k)
                 .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
@@ -271,7 +276,7 @@ impl Bluez {
             })
             .collect();
         devices.sort_by(|x, y| x.path.cmp(&y.path));
-        Ok((devices, powered))
+        (devices, powered)
     }
 
     /// Connect or disconnect the paired device `asked` names, waiting for it.
@@ -346,9 +351,9 @@ impl Bluez {
     }
 
     /// Call `method` on the device on the connection already open (no
-    /// handshake to wait for), from another thread, waiting for the answer
-    /// for `wait` at most. Err carries whether it went unanswered in time.
-    fn call_within(&self, path: &str, method: &'static str, wait: Duration) -> Result<(), (bool, String)> {
+    /// handshake to wait for), from another thread. The answer arrives on
+    /// the returned channel; Err carries whether it went unanswered in time.
+    fn start_call(&self, path: &str, method: &'static str) -> mpsc::Receiver<Answer> {
         let (conn, path) = (self.conn.clone(), path.to_string());
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -357,14 +362,26 @@ impl Bluez {
                 .map_err(|err| (timed_out(&err), err.to_string()));
             let _ = tx.send(r);
         });
-        rx.recv_timeout(wait)
+        rx
+    }
+
+    /// As [`Bluez::start_call`], waiting for the answer for `wait` at most.
+    fn call_within(&self, path: &str, method: &'static str, wait: Duration) -> Answer {
+        self.start_call(path, method)
+            .recv_timeout(wait)
             .unwrap_or_else(|_| Err((true, "no answer in time".to_string())))
     }
 
     pub fn apply(&self, call: &Call, deadline: Instant) -> Result<&'static str, String> {
         let method = if call.connect { "Connect" } else { "Disconnect" };
         let window = self.call_window(deadline).ok_or(TOO_SLOW)?;
-        if let Err((timed_out, err)) = self.call_within(&call.path, method, window) {
+        let answer = self.start_call(&call.path, method);
+        let (late, result) = match answer.recv_timeout(window) {
+            Ok(result) => (None, result),
+            // Still unanswered: a late answer may yet come, keep listening.
+            Err(_) => (Some(answer), Err((true, "no answer in time".to_string()))),
+        };
+        if let Err((timed_out, err)) = result {
             if call.connect && timed_out {
                 // Our Connect may still be in progress inside BlueZ and would
                 // connect after we reported failure (or after Stop). BlueZ
@@ -376,7 +393,7 @@ impl Bluez {
                 // BlueZ starts tearing profiles down before it answers, so a
                 // Disconnect we gave up on may still land after we report
                 // failure (or Stop). Watch for it and reconnect if it does.
-                self.reconnect_if_dropped(&call.path, deadline);
+                self.reconnect_if_dropped(&call.path, late, deadline);
             }
             return Err(format!("bluetooth_failed: {method} {:?}: {err}", call.alias));
         }
@@ -388,29 +405,65 @@ impl Bluez {
     }
 
     /// After a Disconnect timed out: watch for the device to drop until
-    /// `deadline`, each read cut short, then send Connect without waiting
-    /// for it. Still connected by then: the Disconnect did not land, and
-    /// nothing is done.
-    fn reconnect_if_dropped(&self, path: &str, deadline: Instant) {
-        while Instant::now() < deadline {
-            // A slow BlueZ may answer any read up to the deadline.
-            let connected = self
-                .devices_by(Some(deadline))
-                .map(|(devices, _)| devices.iter().any(|d| d.path == path && d.connected));
-            if connected == Ok(false) {
-                // Waited for (until the deadline), so the request answers
-                // only once the device is back, or out of time.
-                let left = deadline
-                    .saturating_duration_since(Instant::now())
-                    .min(self.call_timeout);
-                if left.is_zero() {
-                    self.send(path, "Connect");
-                } else {
-                    let _ = self.call_within(path, "Connect", left);
-                }
-                return;
+    /// `deadline`, then reconnect it, waiting for BlueZ until the deadline
+    /// (or sending Connect without waiting once no time is left). The drop
+    /// shows either in a read of BlueZ's objects or in a late success of
+    /// the Disconnect itself (`late`), whichever comes first: a slow read
+    /// must not hide an answer that came in time to undo it. Still
+    /// connected by the deadline: the Disconnect did not land, and nothing
+    /// is done.
+    fn reconnect_if_dropped(&self, path: &str, mut late: Option<mpsc::Receiver<Answer>>, deadline: Instant) {
+        let mut read: Option<mpsc::Receiver<Result<Managed, String>>> = None;
+        let mut next_read = Instant::now();
+        let dropped = loop {
+            let now = Instant::now();
+            if now >= deadline {
+                break false;
             }
-            std::thread::sleep(Duration::from_millis(100).min(deadline.saturating_duration_since(Instant::now())));
+            if let Some(rx) = &late {
+                match rx.try_recv() {
+                    Ok(Ok(())) => break true,
+                    Err(mpsc::TryRecvError::Empty) => {}
+                    // Refused or timed out after all: only the reads can tell.
+                    _ => late = None,
+                }
+            }
+            if read.is_none() && now >= next_read {
+                // One read at a time, on the open connection; a slow BlueZ
+                // may hold it up to the deadline.
+                let conn = self.conn.clone();
+                let (tx, rx) = mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(Bluez::read_objects(&conn));
+                });
+                read = Some(rx);
+            }
+            if let Some(rx) = &read {
+                match rx.try_recv() {
+                    Err(mpsc::TryRecvError::Empty) => {}
+                    answer => {
+                        if let Ok(Ok(objects)) = answer
+                            && !Bluez::parse(&objects).0.iter().any(|d| d.path == path && d.connected)
+                        {
+                            break true;
+                        }
+                        read = None;
+                        next_read = Instant::now() + Duration::from_millis(100);
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10).min(deadline.saturating_duration_since(Instant::now())));
+        };
+        if !dropped {
+            return;
+        }
+        let left = deadline
+            .saturating_duration_since(Instant::now())
+            .min(self.call_timeout);
+        if left.is_zero() {
+            self.send(path, "Connect");
+        } else {
+            let _ = self.call_within(path, "Connect", left);
         }
     }
 

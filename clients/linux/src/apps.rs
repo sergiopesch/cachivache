@@ -377,6 +377,10 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         }
     }
 
+    fn audio_output(&self, device: &str) -> Result<Box<dyn freefall_client_core::backend::Pending>, String> {
+        Ok(Box::new(crate::audio::OutputSwitch::start(self.audio.clone(), device)))
+    }
+
     fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String> {
         let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("no HOME")?;
         let data_home = std::env::var("XDG_DATA_HOME").ok();

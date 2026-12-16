@@ -681,3 +681,29 @@ fn escape_twice_cancels_a_bluetooth_call_still_running() {
     assert_eq!(h.bluetooth_cancels.get(), 1, "the pending connect is cancelled");
     assert_eq!(*h.bluetooth.borrow(), vec![(true, "headphones".to_string())]);
 }
+
+#[test]
+fn escape_twice_cancels_an_output_switch_still_running() {
+    use freefall_client_core::lines::Volume;
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    c.capture_once().unwrap();
+    while !brain.idle() {}
+    h.output_hangs.set(true);
+    c.set_user_monitor(monitor(vec![vec![], vec![], vec![], vec![esc(1.0), esc(1.2)]]));
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [{"cmd_id": "c1", "line": "volume output \"headphones\"", "frame_seq": 1, "mode": "background"}]}),
+    );
+    c.pump(T).unwrap();
+    assert_eq!(
+        brain.expect("computer.input.nack"),
+        json!({"scope": "escape", "cmd_ids": ["c1"], "released": []})
+    );
+    let r = brain.expect("computer.command.results")["results"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(r[0]["error"].as_str().unwrap().contains("stopped by the user"), "{r:?}");
+    assert_eq!(h.output_cancels.get(), 1, "the pending switch is cancelled");
+    assert_eq!(*h.volume.borrow(), vec![Volume::Output("headphones".into())]);
+}

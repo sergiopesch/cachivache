@@ -72,27 +72,12 @@ impl Wpctl {
         self
     }
 
+    /// A level or mute change. `Output` goes through [`OutputSwitch`].
     pub fn apply(&self, change: &Volume) -> Result<&'static str, String> {
         match wpctl_args(change) {
             Some(args) => self.run(&args).map(|_| "wpctl"),
-            None => match change {
-                Volume::Output(name) => self.set_output(name),
-                _ => unreachable!("only an output change has no direct wpctl call"),
-            },
+            None => Err("bad_command: volume output runs as a background switch".into()),
         }
-    }
-
-    /// `wpctl status`, pick the sink `name` means, `wpctl set-default` it.
-    fn set_output(&self, name: &str) -> Result<&'static str, String> {
-        let status = self.run(&["status".into()])?;
-        let sinks = audio_sinks(&status);
-        let id = pick_sink(&sinks, name, |id| {
-            // Only kinds need this: is the sink a Bluetooth one?
-            self.run(&["inspect".into(), id.to_string().into()])
-                .is_ok_and(|out| out.contains("node.name = \"bluez_output"))
-        })?;
-        self.run(&["set-default".into(), id.to_string().into()])?;
-        Ok("wpctl")
     }
 
     /// Run `wpctl args`, returning what it printed. Killed and reaped after
@@ -142,6 +127,107 @@ impl Wpctl {
                 Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             }
         }
+    }
+}
+
+/// Where a `volume output` switch is. Behind a mutex shared with the worker.
+enum Switch {
+    /// Reading `wpctl status` / `inspect`: nothing changed yet.
+    Finding,
+    /// `wpctl set-default` is running.
+    Applying,
+    Done(Result<&'static str, String>),
+    Taken,
+    /// The user stopped: the worker switches nothing, or switches back.
+    Stopped,
+}
+
+/// A `volume output` switch on a worker thread, so the session keeps
+/// reading the stop shortcut while `wpctl` lists and inspects the sinks.
+/// Cancelled before `set-default`, nothing changes; cancelled while or
+/// after it ran, the previous default output is restored.
+pub struct OutputSwitch {
+    state: std::sync::Arc<std::sync::Mutex<Switch>>,
+}
+
+impl OutputSwitch {
+    pub fn start(wpctl: Wpctl, device: &str) -> Self {
+        let state = std::sync::Arc::new(std::sync::Mutex::new(Switch::Finding));
+        let shared = state.clone();
+        let device = device.to_string();
+        std::thread::spawn(move || {
+            let lock = || shared.lock().unwrap_or_else(|e| e.into_inner());
+            let found = wpctl.run(&["status".into()]).and_then(|status| {
+                let sinks = audio_sinks(&status);
+                let previous = sinks.iter().find(|s| s.default).map(|s| s.id);
+                let id = pick_sink(&sinks, &device, |id| {
+                    // Only kinds need this: is the sink a Bluetooth one?
+                    wpctl
+                        .run(&["inspect".into(), id.to_string().into()])
+                        .is_ok_and(|out| out.contains("node.name = \"bluez_output"))
+                })?;
+                Ok((id, previous))
+            });
+            let (id, previous) = {
+                let mut st = lock();
+                if matches!(*st, Switch::Stopped) {
+                    return;
+                }
+                match found {
+                    Ok(v) => {
+                        *st = Switch::Applying;
+                        v
+                    }
+                    Err(e) => {
+                        *st = Switch::Done(Err(e));
+                        return;
+                    }
+                }
+            };
+            let result = wpctl.run(&["set-default".into(), id.to_string().into()]);
+            let mut st = lock();
+            if matches!(*st, Switch::Stopped) {
+                drop(st);
+                if let (Ok(_), Some(prev)) = (&result, previous) {
+                    if prev != id {
+                        let _ = wpctl.run(&["set-default".into(), prev.to_string().into()]);
+                    }
+                }
+                return;
+            }
+            *st = Switch::Done(result.map(|_| "wpctl"));
+        });
+        OutputSwitch { state }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Switch> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl freefall_client_core::backend::Pending for OutputSwitch {
+    fn poll(&mut self) -> Option<Result<&'static str, String>> {
+        let mut st = self.lock();
+        match std::mem::replace(&mut *st, Switch::Taken) {
+            Switch::Done(r) => Some(r),
+            other => {
+                *st = other;
+                None
+            }
+        }
+    }
+
+    fn cancel(&mut self) {
+        let mut st = self.lock();
+        if matches!(*st, Switch::Finding | Switch::Applying) {
+            *st = Switch::Stopped;
+        }
+    }
+}
+
+impl Drop for OutputSwitch {
+    fn drop(&mut self) {
+        freefall_client_core::backend::Pending::cancel(self);
     }
 }
 
@@ -243,13 +329,6 @@ pub fn pick_sink(sinks: &[Sink], query: &str, bluetooth: impl Fn(u32) -> bool) -
     if sinks.is_empty() {
         return Err("volume_failed: wpctl lists no audio outputs".into());
     }
-    let q: Vec<String> = words(query)
-        .into_iter()
-        .filter(|w| !FILLER.contains(&w.as_str()))
-        .collect();
-    if q.is_empty() {
-        return Err(format!("volume_failed: name an output: {}", names()));
-    }
     let one = |found: Vec<&Sink>| -> Option<Result<u32, String>> {
         match found.as_slice() {
             [] => None,
@@ -263,6 +342,15 @@ pub fn pick_sink(sinks: &[Sink], query: &str, bluetooth: impl Fn(u32) -> bool) -
             ))),
         }
     };
+    // The whole name first, filler words and all ("USB Audio" over "USB").
+    let full = words(query);
+    if let Some(r) = one(sinks.iter().filter(|s| words(&s.name) == full).collect()) {
+        return r;
+    }
+    let q: Vec<String> = full.into_iter().filter(|w| !FILLER.contains(&w.as_str())).collect();
+    if q.is_empty() {
+        return Err(format!("volume_failed: name an output: {}", names()));
+    }
     // A kind on its own. Bluetooth first: "headphones" means the paired
     // headphones even when the laptop's jack is called "Speaker + Headphones".
     let all_in = |kind: &[&str]| q.iter().all(|w| kind.contains(&w.as_str()));
@@ -452,21 +540,28 @@ Settings
         let err = pick_sink(&two, "headphones", |_| true).unwrap_err();
         assert!(err.contains("matches several outputs"), "{err}");
         assert!(pick_sink(&[], "tv", bt).unwrap_err().contains("no audio outputs"));
+        // A whole name wins over a shorter one, filler words and all.
+        let usb = vec![sink(1, "USB", false), sink(2, "USB Audio", false)];
+        assert_eq!(pick_sink(&usb, "USB Audio", |_| false), Ok(2));
+        assert_eq!(pick_sink(&usb, "the USB", |_| false), Ok(1));
     }
 
+    /// A fake wpctl that logs its calls, prints `STATUS`, says sink 91 is
+    /// Bluetooth, and sleeps `status_s` / `set_s` seconds in those calls.
     #[cfg(unix)]
-    #[test]
-    fn output_sets_the_matching_sink_as_default_through_wpctl() {
+    fn fake_wpctl(tag: &str, status_s: &str, set_s: &str) -> (std::path::PathBuf, std::path::PathBuf) {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("freefall-wpctl-out-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freefall-wpctl-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("status"), STATUS).unwrap();
         let log = dir.join("calls");
         let body = format!(
             "echo \"$@\" >> '{log}'\n\
              case \"$1\" in\n\
-               status) cat '{status}' ;;\n\
+               status) sleep {status_s}; cat '{status}' ;;\n\
                inspect) [ \"$2\" = 91 ] && echo '  * node.name = \"bluez_output.AA_BB.1\"' || echo '  * node.name = \"alsa_output.x\"' ;;\n\
+               set-default) sleep {set_s} ;;\n\
              esac",
             log = log.display(),
             status = dir.join("status").display()
@@ -474,17 +569,82 @@ Settings
         let prog = dir.join("wpctl");
         std::fs::write(&prog, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (prog, log)
+    }
+
+    #[cfg(unix)]
+    fn wait_done(mut sw: OutputSwitch) -> Result<&'static str, String> {
+        use freefall_client_core::backend::Pending;
+        let start = Instant::now();
+        loop {
+            if let Some(r) = sw.poll() {
+                return r;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "switch never finished");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[cfg(unix)]
+    fn calls(log: &std::path::Path) -> String {
+        std::fs::read_to_string(log).unwrap_or_default()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn output_sets_the_matching_sink_as_default_through_wpctl() {
+        let (prog, log) = fake_wpctl("out", "0", "0");
         let w = Wpctl::with_program(&prog);
-        assert_eq!(w.apply(&Volume::Output("headphones".into())), Ok("wpctl"));
-        let calls = std::fs::read_to_string(&log).unwrap();
-        assert_eq!(calls.lines().next(), Some("status"));
-        assert_eq!(calls.lines().last(), Some("set-default 91"), "{calls}");
+        assert_eq!(wait_done(OutputSwitch::start(w.clone(), "headphones")), Ok("wpctl"));
+        let c = calls(&log);
+        assert_eq!(c.lines().next(), Some("status"));
+        assert_eq!(c.lines().last(), Some("set-default 91"), "{c}");
         std::fs::remove_file(&log).unwrap();
         // No match: nothing is changed.
-        let err = w.apply(&Volume::Output("kitchen".into())).unwrap_err();
+        let err = wait_done(OutputSwitch::start(w.clone(), "kitchen")).unwrap_err();
         assert!(err.contains("no output matches"), "{err}");
-        let calls = std::fs::read_to_string(&log).unwrap();
-        assert!(!calls.contains("set-default"), "{calls}");
-        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!calls(&log).contains("set-default"), "{}", calls(&log));
+        assert!(
+            w.apply(&Volume::Output("tv".into())).is_err(),
+            "only the switch sets outputs"
+        );
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_while_finding_the_output_switches_nothing() {
+        use freefall_client_core::backend::Pending;
+        let (prog, log) = fake_wpctl("stop-find", "0.3", "0");
+        let mut sw = OutputSwitch::start(Wpctl::with_program(&prog), "headphones");
+        std::thread::sleep(Duration::from_millis(50));
+        sw.cancel();
+        std::thread::sleep(Duration::from_millis(800));
+        assert_eq!(sw.poll(), None, "a stopped switch reports nothing");
+        assert!(!calls(&log).contains("set-default"), "{}", calls(&log));
+        // Dropped without a poll or cancel: the same.
+        std::fs::remove_file(&log).unwrap();
+        drop(OutputSwitch::start(Wpctl::with_program(&prog), "headphones"));
+        std::thread::sleep(Duration::from_millis(800));
+        assert!(!calls(&log).contains("set-default"), "{}", calls(&log));
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_while_switching_restores_the_previous_output() {
+        use freefall_client_core::backend::Pending;
+        let (prog, log) = fake_wpctl("stop-apply", "0", "0.3");
+        let mut sw = OutputSwitch::start(Wpctl::with_program(&prog), "headphones");
+        let start = Instant::now();
+        while !calls(&log).contains("set-default 91") {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sw.cancel();
+        std::thread::sleep(Duration::from_millis(1200));
+        let c = calls(&log);
+        assert_eq!(c.lines().last(), Some("set-default 58"), "back to the old default: {c}");
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 }

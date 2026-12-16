@@ -184,6 +184,9 @@ pub struct FakeLauncher {
     /// Set: a `bluetooth` call never finishes on its own.
     pub bluetooth_hangs: Rc<std::cell::Cell<bool>>,
     pub bluetooth_cancels: Rc<std::cell::Cell<u32>>,
+    /// Set: a `volume output` switch never finishes on its own.
+    pub output_hangs: Rc<std::cell::Cell<bool>>,
+    pub output_cancels: Rc<std::cell::Cell<u32>>,
 }
 
 /// A fake `bluetooth` call: done at once, or hanging until cancelled.
@@ -220,6 +223,16 @@ impl Launcher for FakeLauncher {
             cancels: self.bluetooth_cancels.clone(),
         }))
     }
+
+    fn audio_output(&self, device: &str) -> Result<Box<dyn crate::backend::Pending>, String> {
+        self.volume
+            .borrow_mut()
+            .push(crate::lines::Volume::Output(device.to_string()));
+        Ok(Box::new(FakeRunning {
+            hangs: self.output_hangs.get(),
+            cancels: self.output_cancels.clone(),
+        }))
+    }
 }
 
 impl FakeHandles {
@@ -231,6 +244,8 @@ impl FakeHandles {
             bluetooth: self.bluetooth.clone(),
             bluetooth_hangs: self.bluetooth_hangs.clone(),
             bluetooth_cancels: self.bluetooth_cancels.clone(),
+            output_hangs: self.output_hangs.clone(),
+            output_cancels: self.output_cancels.clone(),
         }
     }
 }
@@ -253,6 +268,8 @@ pub struct FakeHandles {
     pub bluetooth: Rc<RefCell<Vec<(bool, String)>>>,
     pub bluetooth_hangs: Rc<std::cell::Cell<bool>>,
     pub bluetooth_cancels: Rc<std::cell::Cell<u32>>,
+    pub output_hangs: Rc<std::cell::Cell<bool>>,
+    pub output_cancels: Rc<std::cell::Cell<u32>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -277,6 +294,8 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         bluetooth: Default::default(),
         bluetooth_hangs: Default::default(),
         bluetooth_cancels: Default::default(),
+        output_hangs: Default::default(),
+        output_cancels: Default::default(),
         grabs: capture.grabs.clone(),
         tree: ax.tree.clone(),
         acted: ax.acted.clone(),

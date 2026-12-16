@@ -87,8 +87,8 @@ pub trait Launcher {
     /// as an app, so it must never resolve to a folder (or anything else).
     fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String>;
 
-    /// Change the default audio output's volume, or which output is the
-    /// default (`volume` lines). Called
+    /// Change the default audio output's volume (`volume` lines other than
+    /// `volume output`). Called
     /// only outside dry-run, after the mode checks.
     fn volume(&self, _change: &crate::lines::Volume) -> Result<&'static str, String> {
         Err("bad_command: this client cannot change the volume yet".into())
@@ -101,6 +101,13 @@ pub trait Launcher {
     /// polls it and keeps reading the stop shortcut meanwhile.
     fn bluetooth(&self, _connect: bool, _device: &str) -> Result<Box<dyn Pending>, String> {
         Err("bad_command: this client cannot use Bluetooth yet".into())
+    }
+
+    /// Make the output `device` names the default (`volume output` lines).
+    /// Finding it takes several calls, so it runs in the background like
+    /// `bluetooth`; cancelled, it never switches (or switches back).
+    fn audio_output(&self, _device: &str) -> Result<Box<dyn Pending>, String> {
+        Err("bad_command: this client cannot choose the audio output yet".into())
     }
 }
 

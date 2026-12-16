@@ -38,13 +38,19 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
 
 - Wi-Fi by voice (#66): saved networks only. Refuses anything Stop could not undo (VPNs,
   temporary profiles, unmanaged adapters, two adapters up, changes made while checking).
-  CI green; waiting on the last automated review, then Claude merges.
+  Latest fixes: Stop no longer waits out the Wi-Fi-on check, and the active-network re-read
+  runs last. Codex retests the unreadable interface list case on #68 (now refused in
+  a7b6f6f); Claude merges after that retest, green CI and a clean review.
 - Codex's polite Spanish volume requests (#89): Claude reviewed with no findings; Codex merges.
+- Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured
+  (offline token counts only so far, see project/workstreams/speed.md).
 - Hardware checks on the ThinkPad that fakes cannot cover (#72): real PipeWire default,
   Wi-Fi joins never prompting, NetworkManager profile flags over D-Bus.
 - Wayland background mode retest (#13), Bluetooth undo hardening (#77), server-side Stop
   (#80), stale Wi-Fi passwords (#83), a confirmation prompt instead of a refusal (#84).
-- Known trade-off: X11 Private mode blanks the first frame of a window briefly (#43).
+- Known trade-off (#43): X11 Private mode blacks out the target window on screen until the
+  app repaints, and captures nothing until then. A frozen app can stay black. A window that
+  does not listen for redraw requests is left untouched and not captured (README).
 - CI stopped for about 12 minutes at 23:15 UTC on a billing error and recovered on its own (#50).
 
 **For Sergio:** nothing labelled `needs:sergio`. To try it: stage 0 dry run on the ThinkPad,

@@ -268,8 +268,22 @@ def test_small_changes_never_trigger_needs_replan():
     assert brain._small_change(f)
     f.meta["changed_rect"] = [0, 0, 400, 300]
     assert not brain._small_change(f)
-    del f.meta["changed_rect"]
+    f.meta["changed_rect"] = "junk"
     assert not brain._small_change(f)
+    # A client that reports no region (the Rust clients): an unknown change
+    # does not cut the planner off mid-reply (16 Dec ThinkPad test: the
+    # user's own terminal changing interrupted every turn).
+    del f.meta["changed_rect"]
+    assert brain._small_change(f)
+
+
+def test_only_a_real_takeover_is_reported_as_the_user_interrupting():
+    brain, *_ = make(['done "x"\n'])
+    for reason, said in (("needs_replan", False), ("command rejected", False), ("user key", True)):
+        brain.feedback.clear()
+        brain.interrupt(reason)
+        assert brain._interrupt_reason == reason
+        assert brain._interrupt_reason.startswith("user") is said
 
 
 def test_a_new_window_is_never_a_small_change():

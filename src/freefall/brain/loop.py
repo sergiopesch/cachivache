@@ -308,6 +308,7 @@ class Brain:
 
     def interrupt(self, reason: str = "user input") -> None:
         """Called from the input monitor (any thread) when the user takes over."""
+        self._interrupt_reason = reason
         self.interrupted.set()
         self._log("interrupt", reason=reason)
 
@@ -1257,6 +1258,12 @@ class Brain:
         ):
             return False
         rect = f.meta.get("changed_rect")
+        if rect is None:
+            # The client cannot say what changed (the Linux client reports no
+            # region): a full-screen capture also shows the user's own
+            # terminal and clock, so an unknown change is no reason to cut
+            # the planner off mid-reply.
+            return True
         if not isinstance(rect, list):
             return False
         if not rect:
@@ -1387,7 +1394,10 @@ class Brain:
                 while self.user_idle and self.user_idle() < 1.5 and not self.killswitch.stopped:
                     await asyncio.sleep(0.1)
                 self.interrupted.clear()
-                self.feedback.append("The user interrupted; re-check the screen before acting.")
+                # Only a real takeover is the user's doing; a stale plan or a
+                # rejected command already left its own feedback.
+                if getattr(self, "_interrupt_reason", "user input").startswith("user"):
+                    self.feedback.append("The user interrupted; re-check the screen before acting.")
             turn += 1
             early = None
             if (

@@ -146,6 +146,9 @@ impl<T: Transport> Client<T> {
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
         }
+        if self.cfg.platform.as_deref() == Some("linux") {
+            capabilities.push(CAPABILITIES[2].to_string());
+        }
         let create = SessionCreate {
             client: self.cfg.client_name.clone(),
             displays: self.b.capture.displays(),
@@ -402,7 +405,7 @@ impl<T: Transport> Client<T> {
             return Ok(json!({ "via": "hid-events", "released": released }));
         }
         if let Line::Open { target } = &line {
-            return self.open(target);
+            return self.open(target, c.app_only == Some(true));
         }
         if let Line::Volume { change } = &line {
             if self.cfg.mode == Mode::DryRun {
@@ -530,7 +533,7 @@ impl<T: Transport> Client<T> {
         }
     }
 
-    fn open(&self, name: &str) -> Result<Value, String> {
+    fn open(&self, name: &str, app_only: bool) -> Result<Value, String> {
         let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
         if let CaptureScope::Private { name: target, .. } = &self.cfg.scope
             && app(name) != app(target)
@@ -541,7 +544,7 @@ impl<T: Transport> Client<T> {
             return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
         }
         let private = matches!(self.cfg.scope, CaptureScope::Private { .. });
-        let via = self.launcher.open(name, private)?;
+        let via = self.launcher.open(name, private || app_only)?;
         Ok(json!({ "via": via }))
     }
 

@@ -34,12 +34,8 @@ pub enum Target {
     Folder(PathBuf),
 }
 
-fn unquote(s: &str) -> &str {
-    s.trim().trim_matches('"').trim()
-}
-
 fn norm(s: &str) -> String {
-    let s = unquote(s);
+    let s = s.trim().trim_matches('"').trim();
     let s = s.strip_suffix(".desktop").unwrap_or(s);
     s.to_lowercase()
 }
@@ -142,16 +138,16 @@ pub fn folders(home: &Path, user_dirs: &[(String, PathBuf)]) -> Vec<(String, Pat
     out
 }
 
-/// A `.desktop` suffix asks for an application only. Bare names retain
-/// folder priority (for example, Music). Refuse ambiguous app names.
+/// Resolve `query` to one app or folder. Exact names win; an app and a folder
+/// with the same name go to the folder only when the query names the folder
+/// itself ("Downloads"), never by accident. Two different apps answering to the
+/// same name are refused rather than guessed.
 pub fn resolve(query: &str, apps: &[App], folders: &[(String, PathBuf)]) -> Result<Target, String> {
     let q = norm(query);
     if q.is_empty() {
         return Err("bad_command: open needs a name".into());
     }
-    if !unquote(query).ends_with(".desktop")
-        && let Some((_, p)) = folders.iter().find(|(n, _)| *n == q)
-    {
+    if let Some((_, p)) = folders.iter().find(|(n, _)| *n == q) {
         return Ok(Target::Folder(p.clone()));
     }
     let mut hits: Vec<&App> = apps.iter().filter(|a| a.names.contains(&q)).collect();
@@ -172,7 +168,7 @@ pub fn resolve(query: &str, apps: &[App], folders: &[(String, PathBuf)]) -> Resu
     }
 }
 
-/// [`resolve`] for a session's scope: with `apps_only` (Private mode) folders
+/// [`resolve`] for a session's scope: with `apps_only` (explicit or Private) folders
 /// are not candidates, so an app and a folder sharing a name ("Music") open
 /// the app, never a file manager.
 pub fn resolve_scoped(
@@ -488,25 +484,27 @@ mod tests {
     }
 
     #[test]
-    fn desktop_queries_never_select_a_same_named_xdg_folder() {
+    fn app_only_queries_exclude_xdg_folders_without_reserving_a_suffix() {
         let home = Path::new("/home/u");
-        let dirs = parse_user_dirs(r#"XDG_MUSIC_DIR="$HOME/Spotify""#, home);
-        let f = folders(home, &dirs);
         let spotify = app(
             "com.spotify.Client",
             "[Desktop Entry]\nType=Application\nName=Spotify\n",
         );
         let apps = [spotify.clone()];
-        assert_eq!(
-            resolve("Spotify", &apps, &f).unwrap(),
-            Target::Folder(home.join("Spotify"))
-        );
-        assert_eq!(resolve("Spotify.desktop", &apps, &f).unwrap(), Target::App(spotify));
-        assert!(
-            resolve("Spotify.desktop", &[], &f)
-                .unwrap_err()
-                .starts_with("unknown_app")
-        );
+        for name in ["Spotify", "Spotify.desktop"] {
+            let path = home.join(name);
+            let f = folders(home, &[("music".into(), path.clone())]);
+            assert_eq!(resolve_scoped(name, &apps, &f, false).unwrap(), Target::Folder(path));
+            assert_eq!(
+                resolve_scoped("Spotify", &apps, &f, true).unwrap(),
+                Target::App(spotify.clone())
+            );
+            assert!(
+                resolve_scoped("Spotify", &[], &f, true)
+                    .unwrap_err()
+                    .starts_with("unknown_app")
+            );
+        }
     }
 
     #[test]

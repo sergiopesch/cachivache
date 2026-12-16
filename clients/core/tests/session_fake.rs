@@ -287,7 +287,14 @@ fn session_create_carries_the_platform() {
         fakes::backends(None).0,
     );
     c.start(Duration::from_secs(1)).unwrap();
-    assert_eq!(brain.expect("session.create")["platform"], json!("windows"));
+    let create = brain.expect("session.create");
+    assert_eq!(create["platform"], json!("windows"));
+    assert!(
+        !create["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("open.app_only"))
+    );
     let (_, mut brain2) = {
         let (client_end, brain_end) = mem_pair();
         let mut b = Brain(brain_end);
@@ -304,6 +311,34 @@ fn session_create_carries_the_platform() {
         brain2.expect("session.create").get("platform"),
         None,
         "absent means macos"
+    );
+}
+
+#[test]
+fn linux_advertises_app_only_and_keeps_plain_open_unchanged() {
+    let (client_end, brain_end) = mem_pair();
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+    let (backends, h) = fakes::backends(None);
+    let mut cfg = ClientConfig::new("freefall-linux/0.2");
+    cfg.mode = Mode::Drive;
+    cfg.drive_consent = true;
+    let mut c = Client::new(cfg, client_end, backends);
+    c.set_launcher(Box::new(h.launcher()));
+    c.start(T).unwrap();
+    let create = brain.expect("session.create");
+    assert!(
+        create["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("open.app_only"))
+    );
+    let mut app = cmd("c1", r#"open "Spotify""#);
+    app["app_only"] = json!(true);
+    command(&mut brain, &mut c, json!([app, cmd("c2", r#"open "Spotify.desktop""#)]));
+    assert_eq!(
+        *h.opened.borrow(),
+        vec![("Spotify".into(), true), ("Spotify.desktop".into(), false)]
     );
 }
 

@@ -88,7 +88,7 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
-pub const CAPABILITIES: [&str; 2] = ["ax.query", "ax.elements"];
+pub const CAPABILITIES: [&str; 3] = ["ax.query", "ax.elements", "open.app_only"];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -337,6 +337,8 @@ pub struct ElementRef {
 pub struct WireCommand {
     pub cmd_id: String,
     pub line: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_only: Option<bool>,
     #[serde(default)]
     pub seq: Option<u32>,
     #[serde(default)]

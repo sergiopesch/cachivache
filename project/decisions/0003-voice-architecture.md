@@ -54,7 +54,11 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
      in spoken order: a later clause starts only after every earlier one has succeeded, whatever
      tier handles it, so "download the file, then turn off Wi-Fi" never disconnects first. If an
      earlier clause fails, is unclear or waits for a confirmation, the later ones do not run and are
-     shown on the panel. Every rules dispatch goes through the existing gated path
+     shown on the panel. Conditions are resolved before anything runs: a condition or correction
+     anywhere in the utterance ("open Spotify and play jazz, only if the meeting has ended") is
+     attached to every clause it could cover, and those clauses run only once it is known to be
+     true. If the condition is false, unknown, or its scope is ambiguous, none of the covered
+     clauses run and the panel asks. Every rules dispatch goes through the existing gated path
      (`Session.run_instant()`: dry run, safety gate, Stop), never straight to a system tool. The addressee check is local (a heuristic today, a
      small classifier later) and runs on every utterance, rules matches included, because "turn the
      volume down" can be said to another person. It must accept every command form the rules

@@ -24,7 +24,8 @@ option; its spoken-replies step is dropped by ADR 0003.
 - [ ] Result panel (local, loopback only, prewarmed): transcript line, status, results, undo,
       "did you mean" chips, click-or-key confirmations
 - [ ] Nothing dispatched before the utterance ends; a test checks that a later condition or
-      correction ("... only if the meeting has ended") causes no earlier dispatch
+      correction ("... only if the meeting has ended") causes no earlier dispatch, and that no
+      clause it covers runs after the pause when the condition is false or unknown
 - [ ] Router input, and any cloud risk check Sergio opts into, holds only the accepted clause
       and permitted context; a synthetic mixed-utterance test (private aside, then a search)
       inspects every outbound payload, router and safety gate

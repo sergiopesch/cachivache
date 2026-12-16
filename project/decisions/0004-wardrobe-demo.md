@@ -58,14 +58,19 @@ ask; frames stay local unless he picked a cloud step. Facts were checked on 2026
    - Blender is the offline workshop (pattern clean-up, UVs, fabric presets, reference renders, test
      fixtures), not the runtime: its cloth solver runs on the CPU.
    - Live video try-on (Decart Lucy VTON, hosted, 720p) is a later stretch spike, not part of the
-     demo.
+     demo and not a prerequisite for the 3D avatar or physics steps (roadmap stage 6 moves off the
+     chain; demo order 3, 4, 5, 5b, 7).
+   - The body collider (MHR from SAM 3D Body) and the Gaussian avatar (SMPL-X based, LHM) are
+     aligned through Meta's MHR to SMPL-X conversion, so a draped garment sits on the avatar that is
+     shown; this alignment is part of the step E to F handoff.
 6. **Where things run.** Laptop: voice, router, capture, orchestrator, profile, stage (the 780M only
    renders). Hosted APIs: shop data, vision and ranking, studio portrait, image try-on. A cloud GPU
    worker that scales to zero, with a job API and no data retention: body shape, avatar, garment
    estimate, drape, render. The worker is woken when the router picks the wardrobe tool, so its cold
    start overlaps the shop search. Every cloud step is opt-in and named on its card.
 7. **Speed.** Fan out every independent step, stream each result as a card, cache per person
-   (avatar) and per product and size (garment, drape). Targets with a saved profile, from the end of
+   (avatar), per product and size (garment estimate), and per product, size and body revision
+   (drape and fit map), so a recapture never shows a drape made for the old body. Targets with a saved profile, from the end of
    his sentence: product cards under 5 s, first try-on under 20 s, first physics turntable under
    90 s. Measured as median and p95 over 20 runs per AGENTS.md.
 
@@ -73,7 +78,7 @@ ask; frames stay local unless he picked a cloud step. Facts were checked on 2026
 
 | Step | What | Owner |
 | --- | --- | --- |
-| A | card schema, stage window, today's answers and actions as cards | Claude; card look and motion by Codex |
+| A | card schema, brain-side card publisher (`Session.emit()`), stage window, today's answers and actions as cards | Claude; card look and motion by Codex |
 | B | capture, profile, style read | Claude |
 | C | shop providers, product record, ranking, product and outfit cards | Claude |
 | D | image try-on providers, studio portrait, try-on and compare cards: first 2D demo end to end | Claude |

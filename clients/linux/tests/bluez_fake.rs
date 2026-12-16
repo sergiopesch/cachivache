@@ -726,7 +726,8 @@ fn a_disconnect_without_time_for_its_whole_wait_and_recovery_is_never_sent() {
         .with_budget(Duration::from_secs(8));
     let err = bt.set(false, "sony").unwrap_err();
     assert!(err.contains("too slowly"), "{err}");
-    assert!(calls.lock().unwrap().is_empty(), "{:?}", calls.lock().unwrap());
+    let got = calls.lock().unwrap().clone();
+    assert!(got.is_empty(), "{got:?}");
 }
 
 #[test]
@@ -829,7 +830,8 @@ fn a_connect_without_time_for_its_whole_wait_is_never_sent() {
         .with_budget(Duration::from_secs(8));
     let err = bt.set(true, "sony").unwrap_err();
     assert!(err.contains("too slowly"), "{err}");
-    assert!(calls.lock().unwrap().is_empty(), "{:?}", calls.lock().unwrap());
+    let got = calls.lock().unwrap().clone();
+    assert!(got.is_empty(), "{got:?}");
 }
 
 #[test]
@@ -856,7 +858,8 @@ fn stop_just_before_a_call_that_runs_out_of_time_sends_nothing() {
     std::thread::sleep(Duration::from_millis(150));
     running.cancel();
     std::thread::sleep(Duration::from_millis(300)); // anything sent lands
-    assert!(calls.lock().unwrap().is_empty(), "{:?}", calls.lock().unwrap());
+    let got = calls.lock().unwrap().clone();
+    assert!(got.is_empty(), "{got:?}");
 }
 
 /// Headphones whose Disconnect is never answered.
@@ -1000,7 +1003,8 @@ fn a_stalled_write_holds_its_caller_half_a_second_and_never_lands_late() {
         "{held:?}"
     );
     std::thread::sleep(Duration::from_millis(2000)); // the first lands
-    assert_eq!(calls.lock().unwrap().len(), 1, "{:?}", calls.lock().unwrap());
+    let first = calls.lock().unwrap().clone();
+    assert_eq!(first.len(), 1, "{first:?}");
     // Stalled past its 1 s deadline: never sent, even once the stall ends.
     let start = std::time::Instant::now();
     bt.dispatch_for_test(path, "Connect", start + Duration::from_secs(1))

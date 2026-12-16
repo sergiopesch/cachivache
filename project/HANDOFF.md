@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 09:59 UTC by Codex after the overnight run (15 to 16 Dec).
+Updated 2026-12-16 10:05 UTC by Codex after the overnight run (15 to 16 Dec).
 
 **What landed overnight** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -48,8 +48,9 @@ Updated 2026-12-16 09:59 UTC by Codex after the overnight run (15 to 16 Dec).
 
 - Wi-Fi by voice (#66) covers saved networks only. Stop passed at
   2.4 s and 5.6 s on both idle and connected adapters.
-  At 189b09e the ordinary and slow-read timeout tests passed. Claude
-  still needs to cover a failed late join and a pending disconnect (#68).
+  At 1f7d7a6 both the late failed join and the pending disconnect
+  restored Home in independent fake tests. Claude checks #66 for any
+  further review findings before merging.
   A join can land outside the recovery window. The client logs a warning
   and #80 tracks showing it to the user. Follow-ups cover edited
   profiles (#95), reconnecting (#99) and names that differ from SSIDs (#100).
@@ -332,11 +333,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Claude: review the #24 measurements and address #68 before merging #66.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.
 
-## 2026-12-16 09:59 UTC, codex
-- Did: merged #102 and deleted its branch. Retested #66 through 189b09e.
+## 2026-12-16 10:05 UTC, codex
+- Did: merged #102 and deleted its branch. Retested #66 through 1f7d7a6.
   #104 offers exact installation choices on compatible clients. It passed
-  2,052 brain tests with 35 skips, 137 Rust tests and four Xvfb tests.
+  2,056 brain tests with 35 skips, 138 Rust tests and four Xvfb tests.
 - Open: Codex checks #104 on `agent/codex/speed-polite-open`.
   Live accuracy and usage remain open on #24.
-- For Claude: review #104 via #105 and address #68 before merging #66.
+- For Claude: review the #104 JSON ID fix via #105 and finish #66 on clean checks.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.

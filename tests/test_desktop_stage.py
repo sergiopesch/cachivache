@@ -1,0 +1,223 @@
+"""The desktop app's stage link (clients/linux/desktop/cachivache_desktop/stage_link.py)
+against the brain's real stage hub, offline: launch token file, readiness only
+for this launch's token, cards and actions both ways, supervisor env."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import queue
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "clients" / "linux" / "desktop"))
+
+from cachivache_desktop.config import parse  # noqa: E402
+from cachivache_desktop.services import Supervisor  # noqa: E402
+from cachivache_desktop.stage_link import TOKEN_ENV, LaunchToken, StageLink  # noqa: E402
+
+from freefall.server.stage import StageHub, read_token  # noqa: E402
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="Linux desktop app")
+
+
+def test_launch_token_is_private_readable_by_the_brain_and_removed(tmp_path):
+    d = tmp_path / "rt"
+    t = LaunchToken(d)
+    assert d.stat().st_mode & 0o777 == 0o700
+    assert t.path.stat().st_mode & 0o777 == 0o600
+    assert read_token(t.path) == t.value  # the brain's own reader accepts it
+    assert t.env() == {TOKEN_ENV: str(t.path)}
+    other = LaunchToken(d)  # an overlapping launch
+    assert other.value != t.value and other.path != t.path
+    t.remove()
+    assert read_token(other.path) == other.value  # first launch's cleanup leaves it
+    other.remove()
+    t.remove()  # idempotent
+    assert not t.path.exists()
+
+
+def test_launch_token_refuses_a_shared_directory(tmp_path):
+    d = tmp_path / "rt"
+    d.mkdir(mode=0o755)
+    d.chmod(0o755)
+    with pytest.raises(PermissionError):
+        LaunchToken(d)
+
+
+class _Brain:
+    """A StageHub served on a private socket from its own event loop thread."""
+
+    def __init__(self, token, directory):
+        self.hub = StageHub(token)
+        self.path = Path(directory) / "stage.sock"
+        self.loop = asyncio.new_event_loop()
+        self._started = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+        assert self._started.wait(5)
+
+    def _run(self):
+        asyncio.set_event_loop(self.loop)
+
+        async def main():
+            self.server = await self.hub.serve(self.path)
+            self._started.set()
+            await asyncio.Event().wait()
+
+        try:
+            self.loop.run_until_complete(main())
+        except RuntimeError:
+            pass
+
+    def call(self, coro):
+        return asyncio.run_coroutine_threadsafe(coro, self.loop).result(5)
+
+    def close(self):
+        self.loop.call_soon_threadsafe(self.server.close)
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(5)
+
+
+@pytest.fixture
+def private_dir():
+    import tempfile
+
+    with tempfile.TemporaryDirectory(dir="/tmp") as d:
+        os.chmod(d, 0o700)
+        yield d
+
+
+def _link(path, token):
+    msgs, ready = queue.Queue(), queue.Queue()
+    link = StageLink(path, token, msgs.put, ready.put)
+    link.start()
+    return link, msgs, ready
+
+
+def test_link_gets_ready_cards_and_sends_actions(private_dir):
+    token = os.urandom(32).hex()
+    brain = _Brain(token, private_dir)
+    clicked = []
+
+    async def on_action(action):
+        clicked.append(action)
+
+    try:
+        brain.call(
+            brain.hub.publish(
+                {
+                    "id": "c_1",
+                    "kind": "info",
+                    "state": "ready",
+                    "title": "Weather",
+                    "data": {"text": "14 C"},
+                    "actions": [{"id": "open", "label": "Open"}],
+                    "private": False,
+                },
+                owner=object(),
+                on_action=on_action,
+            )
+        )
+        link, msgs, ready = _link(brain.path, token)
+        assert ready.get(timeout=5) is True
+        msg = msgs.get(timeout=5)
+        assert msg["type"] == "card" and msg["id"] == "c_1"
+        assert link.send_action("c_1", "open")
+        assert link.send_action("c_1", "pay")
+        rejected = msgs.get(timeout=5)
+        assert rejected == {"type": "rejected", "card": "c_1", "reason": "not_offered"}
+        assert clicked == ["open"]
+        link.stop()
+        assert ready.get(timeout=5) is False
+    finally:
+        brain.close()
+
+
+def test_a_brain_with_another_launch_token_never_counts_as_ready(private_dir):
+    brain = _Brain(os.urandom(32).hex(), private_dir)  # left over from an earlier launch
+    try:
+        link, msgs, ready = _link(brain.path, os.urandom(32).hex())
+        with pytest.raises(queue.Empty):
+            ready.get(timeout=1.5)
+        assert not link.ready and not link.send_action("c_1", "open")
+        link.stop()
+    finally:
+        brain.close()
+
+
+def test_no_brain_stage_means_not_ready_and_no_crash(private_dir):
+    link, msgs, ready = _link(Path(private_dir) / "missing.sock", os.urandom(32).hex())
+    with pytest.raises(queue.Empty):
+        ready.get(timeout=1)
+    link.stop()
+
+
+CONFIG = """
+[services.brain]
+command = ["true"]
+port = 1
+[services.client]
+command = ["true"]
+[services.whisper]
+command = ["true"]
+port = 2
+"""
+
+
+def test_supervisor_gives_the_launch_env_to_brain_and_client_only(tmp_path):
+    cfg = parse(CONFIG)
+    sup = Supervisor(cfg, lambda *a: None, lambda *a: None, {TOKEN_ENV: "/run/x/launch-token"})
+    assert sup.services["brain"].extra_env == {TOKEN_ENV: "/run/x/launch-token"}
+    assert sup.services["client"].extra_env == {TOKEN_ENV: "/run/x/launch-token"}
+    assert sup.services["whisper"].extra_env == {}
+    assert Supervisor(cfg, lambda *a: None, lambda *a: None).services["brain"].extra_env == {}
+
+
+class _FakeStage:
+    """A Unix socket that answers each connection with a scripted first line
+    (None: says nothing), then the next script entry for the next connection."""
+
+    def __init__(self, path, replies):
+        import socket as _socket
+
+        self.replies = list(replies)
+        self.srv = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+        self.srv.bind(str(path))
+        self.srv.listen()
+        self.conns = []
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while self.replies:
+            try:
+                conn, _ = self.srv.accept()
+            except OSError:
+                return
+            self.conns.append(conn)
+            conn.recv(4096)  # the hello
+            reply = self.replies.pop(0)
+            if reply is not None:
+                conn.sendall(reply)
+
+    def close(self):
+        for c in self.conns:
+            c.close()
+        self.srv.close()
+
+
+def test_link_needs_the_v1_ready_and_retries_after_a_silent_peer(private_dir, monkeypatch):
+    monkeypatch.setattr(StageLink, "HANDSHAKE_TIMEOUT_S", 0.3)
+    path = Path(private_dir) / "fake.sock"
+    fake = _FakeStage(path, [b'{"type":"ready","v":2}\n', None, b'{"type":"ready","v":1}\n'])
+    try:
+        link, msgs, ready = _link(path, os.urandom(32).hex())
+        assert ready.get(timeout=5) is True  # only on the third, compatible answer
+        assert not fake.replies and len(fake.conns) == 3
+        link.stop()
+    finally:
+        fake.close()

@@ -155,6 +155,13 @@ _LINUX_APP_PROMPT = _TEMPLATE.format(
     draw=DRAW_SECTION,
 ).replace("wait MS ", _LINUX_COMMANDS + "wait MS ", 1)
 
+# Only for clients that advertise `media.mpris` (full-screen Linux): the
+# static command list leaves `media` out, so other sessions never plan it.
+MEDIA_HINT = (
+    "Music: media play | media pause | media next | media previous drive the music app (Spotify) directly; "
+    "use them only when the user asks for music, never click through the music app."
+)
+
 # Background mode acts inside one app at a time without the user's focus or
 # pointer. Said every turn, because a model's habit is Spotlight first.
 BACKGROUND_HINT = (

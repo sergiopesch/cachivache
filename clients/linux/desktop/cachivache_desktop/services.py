@@ -35,8 +35,18 @@ def port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.2) -> bool:
 
 
 class Service:
-    def __init__(self, cfg: ServiceConfig, log_dir: Path, keep_transcripts: bool, on_line: OnLine, on_state: OnState):
+    def __init__(
+        self,
+        cfg: ServiceConfig,
+        log_dir: Path,
+        keep_transcripts: bool,
+        on_line: OnLine,
+        on_state: OnState,
+        extra_env: dict[str, str] | None = None,
+    ):
         self.cfg = cfg
+        # Set by the app, not the config file: the per-launch stage token path.
+        self.extra_env = dict(extra_env or {})
         self.log_path = log_dir / f"{cfg.name}.log"
         self.keep_transcripts = keep_transcripts
         self.on_line = on_line
@@ -119,7 +129,7 @@ class Service:
             return False
         self._set("starting")
         self._open_log()
-        env = {**os.environ, **self.cfg.env, "PYTHONUNBUFFERED": "1"}
+        env = {**os.environ, **self.cfg.env, **self.extra_env, "PYTHONUNBUFFERED": "1"}
         try:
             self.proc = subprocess.Popen(
                 self.cfg.command,
@@ -265,11 +275,22 @@ class Supervisor:
     CLIENT_RETRIES = 3  # per minute
     _ATTEMPTS = ("whisper", "brain", "client")
 
-    def __init__(self, config: AppConfig, on_line: OnLine, on_state: OnState):
+    # Services that get the launch env: the brain serves the stage with it,
+    # the voice client presents it so its answers may show as cards.
+    LAUNCH_ENV_FOR = ("brain", "client")
+
+    def __init__(self, config: AppConfig, on_line: OnLine, on_state: OnState, launch_env: dict[str, str] | None = None):
         self.config = config
         self._on_state_outer = on_state
         self.services = {
-            s.name: Service(s, config.log_dir, config.keep_transcripts, on_line, self._on_state)
+            s.name: Service(
+                s,
+                config.log_dir,
+                config.keep_transcripts,
+                on_line,
+                self._on_state,
+                launch_env if s.name in self.LAUNCH_ENV_FOR else None,
+            )
             for s in config.services
         }
         self._lock = threading.Lock()

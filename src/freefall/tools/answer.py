@@ -68,7 +68,11 @@ async def _complete(provider, system: str, user: str, max_tokens: int) -> str:
     return "".join(parts).strip()
 
 
-_BREAK = re.compile(r"(?<=[.!?;])\s+|,?\s+\b(?:anyway|anyways|so anyway|right so|ok so|okay so)\b[,\s]*", re.I)
+_BREAK = re.compile(
+    r"(?<!\bSt\.)(?<!\bDr\.)(?<!\bMr\.)(?<!\bMs\.)(?<!\bvs\.)(?<!\bNo\.)(?<!\bMrs\.)(?<!\bSra\.)(?<!\bSr\.)(?<!\b\w\.)"
+    r"(?<=[.!?;])\s+|,?\s+\b(?:anyway|anyways|so anyway|right so|ok so|okay so)\b[,\s]*",
+    re.I,
+)
 
 
 _REQUEST = re.compile(
@@ -76,14 +80,21 @@ _REQUEST = re.compile(
     r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|did|can|"
     r"could|would|should|tell|show|find|search|look|open|close|play|pause|resume|skip|next|mute|unmute|"
     r"set|turn|give|convert|check|launch|start|stop|connect|disconnect|put|go|take|make|translate|"
-    r"calculate|i want|i'd like|id like|i need|let's|lets)\b",
+    r"calculate|i want|i'd like|id like|i need|let's|lets|"
+    # Spanish (Sergio speaks both): question words and common imperatives.
+    r"qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cuánto|cuanto|cuánta|cuanta|cómo|como|"
+    r"por qué|dime|dame|muéstrame|muestrame|enséñame|enseñame|busca|buscar|abre|abrir|cierra|pon|"
+    r"ponme|sube|baja|reproduce|toca|para|pausa|silencia|conecta|desconecta|convierte|calcula|traduce|"
+    r"quiero|necesito|puedes|podrías|podrias)\b",
     re.I,
 )
 # A clause that qualifies or corrects another (a condition, an exception, a
 # change of mind) is never an aside to drop: speech with one asks for a repeat.
 _QUALIFIER = re.compile(
     r"^(?:(?:um|uh|and|oh)[,\s]+)*(?:if|only|unless|but|except|after|before|once|until|as long as|"
-    r"provided|actually|no|not|nope|wait|instead|rather|then|also|sorry|i mean|scratch that|never mind)\b",
+    r"provided|actually|no|not|nope|wait|instead|rather|then|also|sorry|i mean|scratch that|never mind|"
+    r"si|solo si|sólo si|a menos que|pero|excepto|salvo|después|antes|cuando|hasta|bueno no|perdón|"
+    r"mejor|en realidad|espera|olvídalo|olvidalo|luego|también|tambien)\b",
     re.I,
 )
 

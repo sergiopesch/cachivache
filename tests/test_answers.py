@@ -295,6 +295,13 @@ def test_the_answer_tier_counts_against_the_task_limit(monkeypatch):
         ("Play some jazz. Actually, no.", None),
         ("Turn the volume down.", "Turn the volume down."),
         ("Open the calculator please.", "Open the calculator please."),
+        ("Open St. Louis Public Library.", "Open St. Louis Public Library."),
+        (
+            "Estaba pensando en la cena. Dime la previsión de lluvia para mañana.",
+            "Dime la previsión de lluvia para mañana.",
+        ),
+        ("¿Qué tiempo hace en Madrid?", "¿Qué tiempo hace en Madrid?"),
+        ("Abre la calculadora. Solo si ha terminado la reunión.", None),
     ],
 )
 def test_only_the_one_spoken_request_clause_is_kept(text, clause):

@@ -69,8 +69,11 @@ ask; frames stay local unless he picked a cloud step. Facts were checked on 2026
    estimate, drape, render. The worker is woken when the router picks the wardrobe tool, so its cold
    start overlaps the shop search. Every cloud step is opt-in and named on its card.
 7. **Speed.** Fan out every independent step, stream each result as a card, cache per person
-   (avatar), per product and size (garment estimate), and per product, size and body revision
-   (drape and fit map), so a recapture never shows a drape made for the old body. Targets with a saved profile, from the end of
+   (avatar), per product and size (garment estimate), and per product, size and an opaque
+   profile body revision (drape, fit map and baked cycle), so a recapture never shows a drape made
+   for the old body. Every body-dependent artefact lives only in the encrypted local profile; it is
+   invalidated when the profile is replaced or deleted, and the GPU worker retains nothing after a
+   job. Targets with a saved profile, from the end of
    his sentence: product cards under 5 s, first try-on under 20 s, first physics turntable under
    90 s. Measured as median and p95 over 20 runs per AGENTS.md.
 

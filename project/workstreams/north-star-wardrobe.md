@@ -23,11 +23,14 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 | C | Channel3 spike, Brave site search, product-page data, product record, ranking, cards | Claude | three brands in parallel, first cards under 5 s |
 | D | try-on providers (FASHN, Gemini), studio portrait, try-on and compare cards, 2D turntable | Claude | first 2D demo end to end, first try-on under 20 s |
 | E | GPU worker, SAM 3D Body, LHM avatar aligned to the body (MHR to SMPL-X conversion), Avatar 3D card viewer | Codex | avatar spins at 60 fps in the stage on the 780M; body collider and avatar share one aligned rig |
-| F | garment estimate, Newton drape, fit map, baked cycle, render, Blender pipeline | Codex | one T-shirt draped on his body under 90 s and rendered on the actual avatar through a full rotation without clipping; cached by product, size and body revision |
+| F | garment estimate, Newton drape, fit map, baked cycle, render, Blender pipeline | Codex | one T-shirt draped on his body under 90 s and rendered on the actual avatar through a full rotation without clipping; garment estimate cached by product and size; drape, fit map and baked cycle keyed by an opaque profile body revision |
 | G | Decart Lucy VTON live mirror spike (stretch, not a prerequisite for E or F) | Codex, later | garment on live video at 720p, cost per minute known |
 
 ## Done when
 
 - [ ] Steps A to F done and the demo run end to end on the ThinkPad, timings in the PR
 - [ ] Every cloud step opt-in and named on its card; no checkout without a click
+- [ ] Drapes, fit maps and baked cycles carry the profile body revision, live only in the encrypted
+      local profile, and are invalidated on recapture or profile deletion (tested); the GPU worker
+      keeps nothing after a job
 - [ ] Tests offline (fake providers, synthetic images)

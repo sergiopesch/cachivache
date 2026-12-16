@@ -163,6 +163,23 @@ Live backend still need separate measurements.
 - [ ] Each item above has a merged PR with before and after numbers.
 - [ ] `project/MACHINE.md` has a speed baseline from the ThinkPad and the latest numbers.
 
+## Linux instant command benchmark
+
+After `make venv`, run `.venv/bin/python tests/test_instant_bench.py` (#24).
+It times five requests for app launch, volume, audio output, Bluetooth and Wi-Fi
+from sending text to receiving the first checked command on a local WebSocket.
+Each request alternates between a named fake planner and normal routing, with
+five warm-ups and 100 measured runs per route. The script reports the median
+and nearest-rank p95 in milliseconds.
+
+Both routes use synthetic frames and the real safety gate in dry-run mode.
+The scripted planner and fake decider add no simulated delay. Each sample
+requires an explicit `allow` for the same command ID, the expected line and
+mode, and the right planner call count (one planned, zero instant). The Spanish app
+request also checks the instant command's app-only flag. Pytest runs one pair
+per request without timing limits. These checks measure local dispatch only.
+They exclude speech, model latency, model accuracy and device actions.
+
 ## Wi-Fi dry runs
 
 Codex measured #66 at `0c53437` for #24 on `agent/codex/speed-wifi-baseline`.

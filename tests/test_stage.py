@@ -303,7 +303,7 @@ async def _session_cards(headers, monkeypatch):
 
 def test_only_sessions_with_the_launch_credential_publish(monkeypatch):
     published, stage = asyncio.run(_session_cards({LAUNCH_HEADER: TOKEN}, monkeypatch))
-    assert published and "c_0" in stage.cards
+    assert not published and "c_0" in stage.cards  # accepted, but no stage connected to see it
     published, stage = asyncio.run(_session_cards({}, monkeypatch))
     assert not published and not stage.cards
     published, stage = asyncio.run(_session_cards({LAUNCH_HEADER: "0" * 64}, monkeypatch))
@@ -312,7 +312,7 @@ def test_only_sessions_with_the_launch_credential_publish(monkeypatch):
 
 def test_cards_outlive_their_session_but_its_actions_do_not(monkeypatch):
     published, stage = asyncio.run(_session_cards({LAUNCH_HEADER: TOKEN}, monkeypatch))
-    assert published
+    assert "c_0" in stage.cards
     live = stage.cards["c_0"]
     assert live.owner is None and live.on_action is None  # session closed with the socket
 
@@ -378,7 +378,7 @@ def test_racing_publishers_cannot_both_claim_a_new_card_id():
             second = asyncio.create_task(hub.publish(card("c_new"), owner=b, on_action=b.on_action))
             await asyncio.sleep(0)
         results = await asyncio.gather(first, second, return_exceptions=True)
-        assert results[0] is None and isinstance(results[1], ValueError)
+        assert results[0] == 0 and isinstance(results[1], ValueError)
         assert hub.cards["c_new"].owner is a
 
     asyncio.run(run())
@@ -396,5 +396,86 @@ def test_revision_cleanup_never_dismisses_a_card_just_moved_to_the_current_revis
             await asyncio.sleep(0)
         await asyncio.gather(update, cleanup)
         assert hub.cards["c_try"].msg["revision"] == "current"
+
+    asyncio.run(run())
+
+
+class _DeadWriter:
+    def write(self, data):
+        raise ConnectionResetError
+
+    async def drain(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def test_publish_reports_delivery_so_callers_can_fall_back():
+    async def t(hub, path):
+        owner = Owner()
+        assert await hub.publish(card("c_0"), owner=owner) == 0  # nobody connected
+        reader, writer = await _stage(path)
+        assert (await _next(reader))["type"] == "ready"
+        assert (await _next(reader))["id"] == "c_0"  # replayed later
+        await asyncio.sleep(0.05)
+        assert await hub.publish(card("c_1"), owner=owner) == 1
+        (only,) = hub.stages
+        only.writer = _DeadWriter()  # the last stage's writer fails
+        assert await hub.publish(card("c_2"), owner=owner) == 0
+        assert not hub.stages
+        writer.close()
+
+    _with_stage(t)
+
+
+def test_claimed_undo_disappears_from_connected_and_replayed_stages():
+    async def t(hub, path):
+        owner, undone = Owner(), []
+
+        async def undo():
+            undone.append(1)
+
+        a_reader, a_writer = await _stage(path)
+        b_reader, b_writer = await _stage(path)
+        for r in (a_reader, b_reader):
+            assert (await _next(r))["type"] == "ready"
+        await asyncio.sleep(0.05)
+        actions = [{"id": "open", "label": "Open"}, {"id": "undo", "label": "Undo"}]
+        await hub.publish(card("c_vol", kind="system", actions=actions), owner=owner, undo=undo)
+        for r in (a_reader, b_reader):
+            assert [a["id"] for a in (await _next(r))["actions"]] == ["open", "undo"]
+        assert await hub.action("c_vol", "undo") is None
+        for r in (a_reader, b_reader):
+            msg = await _next(r)
+            assert msg["id"] == "c_vol" and [a["id"] for a in msg["actions"]] == ["open"] and valid(msg)
+        c_reader, c_writer = await _stage(path)
+        assert (await _next(c_reader))["type"] == "ready"
+        assert [a["id"] for a in (await _next(c_reader))["actions"]] == ["open"]
+        assert undone == [1]
+        for w in (a_writer, b_writer, c_writer):
+            w.close()
+
+    _with_stage(t)
+
+
+def test_undo_claim_does_not_touch_a_card_replaced_meanwhile():
+    async def run():
+        hub = StageHub(TOKEN)
+        owner, undone = Owner(), []
+
+        async def undo():
+            undone.append(1)
+
+        actions = [{"id": "undo", "label": "Undo"}]
+        await hub.publish(card("c_vol", kind="system", actions=actions), owner=owner, undo=undo)
+        async with hub._order:
+            click = asyncio.create_task(hub.action("c_vol", "undo"))
+            await asyncio.sleep(0)
+            hub.cards["c_vol"] = hub.cards["c_vol"].__class__(
+                card_message(card("c_vol", title="replaced")), frozenset({"dismiss"}), owner, None, None
+            )
+        assert await click == "not_offered"
+        assert undone == [] and hub.cards["c_vol"].msg["title"] == "replaced"
 
     asyncio.run(run())

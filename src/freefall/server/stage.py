@@ -182,8 +182,11 @@ class StageHub:
 
     # Brain side
 
-    async def publish(self, card: dict, *, owner, on_action: ActionHandler | None = None, undo=None) -> None:
-        """Show or update a card. A card id belongs to the owner that first published it."""
+    async def publish(self, card: dict, *, owner, on_action: ActionHandler | None = None, undo=None) -> int:
+        """Show or update a card. A card id belongs to the owner that first published it.
+        Returns how many connected stages received it now (0: nobody saw it yet,
+        so the caller should fall back; the card still replays to a stage that
+        connects later)."""
         msg = card_message(card)
         offered = frozenset(a["id"] for a in msg["actions"]) | {"dismiss"}
         if undo is not None and "undo" not in offered:
@@ -194,7 +197,7 @@ class StageHub:
                 raise ValueError("card id owned by another publisher")
             self.cards.pop(msg["id"], None)
             self.cards[msg["id"]] = _Live(msg, offered, owner, on_action, undo, card_undo=undo is not None)
-            await self._broadcast(msg)
+            return await self._broadcast(msg)
 
     async def dismiss(self, card_id: str) -> None:
         async with self._order:
@@ -236,9 +239,16 @@ class StageHub:
             return None
         if action_id == "undo" and live.card_undo:
             # Claimed before it runs: a second click, even mid-undo, is refused
-            # and never falls through to the session's own action handler.
-            undo, live.undo = live.undo, None
-            live.offered = live.offered - {"undo"}
+            # and never falls through to the session's own action handler. The
+            # stored card loses its Undo button and every stage is told, so
+            # neither a connected nor a reconnecting window offers it again.
+            async with self._order:
+                if self.cards.get(card_id) is not live or live.undo is None:
+                    return "not_offered"  # replaced or already claimed meanwhile
+                undo, live.undo = live.undo, None
+                live.offered = live.offered - {"undo"}
+                live.msg = {**live.msg, "actions": [a for a in live.msg["actions"] if a["id"] != "undo"]}
+                await self._broadcast(live.msg)
             try:
                 await undo()
             except Exception as exc:  # the stage only learns that it failed
@@ -315,13 +325,16 @@ class StageHub:
             stage.writer.write(data)
             await asyncio.wait_for(stage.writer.drain(), SEND_TIMEOUT_S)
 
-    async def _broadcast(self, msg: dict) -> None:
+    async def _broadcast(self, msg: dict) -> int:
+        delivered = 0
         for stage in list(self.stages):
             try:
                 await self._send(stage, msg)
+                delivered += 1
             except (ConnectionError, OSError, TimeoutError):
                 self.stages.discard(stage)
                 stage.writer.close()
+        return delivered
 
     async def serve(self, path: Path):
         """Start the Unix socket server (caller owns the context). Path's directory is 0700."""

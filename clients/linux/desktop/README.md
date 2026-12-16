@@ -36,6 +36,10 @@ clients/linux/desktop/install.sh --uninstall
   with an optional loopback port. A port that is already answering is used as
   it is and left running on Quit. `install.sh` reads `CACHIVACHE_BRAIN_ARGS`,
   `CACHIVACHE_BRAIN_PORT` and `CACHIVACHE_WHISPER_{SERVER,MODEL,PORT}` for the first write.
+- **Safe by default**: local Whisper is required (the installer stops without
+  it), the client runs `--mode dry-run` unless `CACHIVACHE_MODE=background`, and
+  the brain's per-turn run logs (which include what was said) are off unless
+  `CACHIVACHE_RUNS_DIR` is set.
 - **App id** `io.github.sergiopesch.Cachivache`: the same id the voice client
   registers with GNOME's portals, so the stop and talk shortcuts GNOME saved
   stay with the app. The installer keeps a previous entry it did not write as

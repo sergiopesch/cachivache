@@ -11,6 +11,10 @@
 # first write come from the environment:
 #   CACHIVACHE_BRAIN_PORT   (8792)   CACHIVACHE_BRAIN_ARGS  (planner flags, e.g. "--provider openai:gpt-6.1-terra")
 #   CACHIVACHE_WHISPER_SERVER, CACHIVACHE_WHISPER_MODEL, CACHIVACHE_WHISPER_PORT (8178)
+#       local speech to text is required: voice never leaves the machine by default
+#   CACHIVACHE_MODE         (dry-run)  "background" lets requests act for real
+#   CACHIVACHE_RUNS_DIR     (unset)    per-turn timing logs from the brain; they
+#                                      include what was said, so they are opt-in
 set -euo pipefail
 
 APP_ID=io.github.sergiopesch.Cachivache
@@ -160,35 +164,43 @@ if [ ! -f "$cfg" ] || [ "$force_config" = 1 ]; then
   wport=${CACHIVACHE_WHISPER_PORT:-8178}
   wserver=${CACHIVACHE_WHISPER_SERVER:-$(command -v whisper-server || true)}
   wmodel=${CACHIVACHE_WHISPER_MODEL:-}
+  mode=${CACHIVACHE_MODE:-dry-run}
+  case "$mode" in dry-run|background|guide) ;; *) echo "CACHIVACHE_MODE must be dry-run, background or guide" >&2; exit 2 ;; esac
+  # Speech is transcribed on this machine; without a local Whisper the
+  # client would refuse every recording, so stop here instead.
+  if [ -z "$wserver" ] || [ ! -x "$wserver" ] || [ -z "$wmodel" ] || [ ! -f "$wmodel" ]; then
+    echo "Local speech to text is needed: set CACHIVACHE_WHISPER_SERVER (whisper.cpp's whisper-server)" >&2
+    echo "and CACHIVACHE_WHISPER_MODEL (a ggml model file), then run this again." >&2
+    exit 1
+  fi
   q() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }
   list() { local out="" a; for a in "$@"; do out+="${out:+, }$(q "$a")"; done; printf '[%s]' "$out"; }
   brain=()
   [ -x "$checkout/scripts/linux/with-keys.sh" ] && brain+=("$checkout/scripts/linux/with-keys.sh")
   brain+=("$checkout/.venv/bin/freefall" serve --port "$port")
-  stt=()
-  if [ -n "$wserver" ] && [ -n "$wmodel" ]; then stt=(--stt whisper-local); fi
   # shellcheck disable=SC2206  # split the planner flags on purpose
   extra=(${CACHIVACHE_BRAIN_ARGS:-})
-  brain+=("${stt[@]}" "${extra[@]}" --runs-dir "$state/cachivache/runs")
+  brain+=(--stt whisper-local "${extra[@]}")
+  [ -n "${CACHIVACHE_RUNS_DIR:-}" ] && brain+=(--runs-dir "$CACHIVACHE_RUNS_DIR")
   {
     echo "# Cachivache desktop app settings (clients/linux/desktop/README.md)."
     echo "# Written by install.sh once; edit freely. Each service is a plain command."
     echo "log_dir = $(q "$state/cachivache/logs")"
     echo "keep_transcripts = false  # true writes what you said into client.log"
-    if [ -n "${stt[*]}" ]; then
-      echo
-      echo "[services.whisper]"
-      echo "port = $wport"
-      echo "command = $(list "$wserver" --host 127.0.0.1 --port "$wport" --inference-path /v1/audio/transcriptions -l auto -t 8 -m "$wmodel")"
-    fi
+    echo
+    echo "[services.whisper]"
+    echo "port = $wport"
+    echo "command = $(list "$wserver" --host 127.0.0.1 --port "$wport" --inference-path /v1/audio/transcriptions -l auto -t 8 -m "$wmodel")"
     echo
     echo "[services.brain]"
     echo "port = $port"
     echo "cwd = $(q "$checkout")"
     echo "command = $(list "${brain[@]}")"
+    echo "env = { FREEFALL_WHISPER_LOCAL_BASE_URL = $(q "http://127.0.0.1:$wport/v1") }"
     echo
     echo "[services.client]"
-    echo "command = $(list "$checkout/clients/target/release/freefall-linux" --push-to-talk --brain "ws://127.0.0.1:$port/v1/session" --mode background --seconds 30)"
+    echo "command = $(list "$checkout/clients/target/release/freefall-linux" --push-to-talk --brain "ws://127.0.0.1:$port/v1/session" --mode "$mode" --seconds 30)"
+    echo "# --mode dry-run plans without acting; background acts (volume, apps, Bluetooth, Wi-Fi)."
     if [ -x "$checkout/scripts/linux/keys.sh" ]; then
       echo
       echo "[keys]"

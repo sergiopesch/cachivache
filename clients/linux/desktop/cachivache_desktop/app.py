@@ -256,7 +256,7 @@ class CachivacheApp(BaseApp):
 
         def run():
             if self.supervisor:
-                self.supervisor.stop()
+                self.supervisor.shutdown()
             GLib.idle_add(self._finish_quit)
 
         threading.Thread(target=run, daemon=True).start()

@@ -150,22 +150,20 @@ class Service:
         return False
 
     def _write_pid(self, pid: int) -> None:
+        # pid plus its start time names the process even after a wrapper
+        # execs into the real program (cmdline changes, start time does not).
         try:
             self.pid_path.parent.mkdir(parents=True, exist_ok=True)
-            self.pid_path.write_text(f"{pid}\n{chr(0).join(self.cfg.command)}\n", encoding="utf-8")
+            self.pid_path.write_text(f"{pid} {_start_time(pid)}\n", encoding="utf-8")
         except OSError:
             pass
 
     def _earlier_run(self) -> int | None:
-        """The process group this app started last time, if it still runs the same command."""
+        """The process group this app started last time, if it is still that process."""
         try:
-            pid_text, cmd = self.pid_path.read_text(encoding="utf-8").split("\n", 1)
+            pid_text, started = self.pid_path.read_text(encoding="utf-8").split()
             pid = int(pid_text)
-            if cmd.rstrip("\n") != chr(0).join(self.cfg.command):
-                return None
-            with open(f"/proc/{pid}/cmdline", "rb") as f:
-                running = f.read().decode("utf-8", "replace").rstrip("\0")
-            if running != chr(0).join(self.cfg.command) or os.getpgid(pid) != pid:
+            if started == "None" or _start_time(pid) != started or os.getpgid(pid) != pid:
                 return None
             return pid
         except (OSError, ValueError):
@@ -230,6 +228,16 @@ class Service:
                 continue
 
 
+def _start_time(pid: int) -> str | None:
+    """Clock ticks since boot when `pid` started (field 22 of /proc/pid/stat)."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
+            stat = f.read()
+        return stat.rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
 def _group_alive(pgid: int) -> bool:
     try:
         os.killpg(pgid, 0)
@@ -257,6 +265,7 @@ class Supervisor:
         self._client_restarts: list[float] = []
         self.paused = False
         self.running = False
+        self.closed = False  # set by shutdown(): nothing starts again
 
     def _on_state(self, name: str, state: str, detail: str) -> None:
         self._on_state_outer(name, state, detail)
@@ -267,12 +276,15 @@ class Supervisor:
                 threading.Timer(2.0, self._restart_client).start()
 
     def _restart_client(self) -> None:
-        if self.running and not self.paused and "client" in self.services:
-            self.services["client"].start()
+        with self._lock:
+            if self.running and not self.paused and not self.closed and "client" in self.services:
+                self.services["client"].start()
 
     def start(self) -> bool:
         """Start every service in order; stop at the first that fails."""
         with self._lock:
+            if self.closed:
+                return False
             self.running = True
             for name in self._ATTEMPTS:
                 svc = self.services.get(name)
@@ -291,17 +303,29 @@ class Supervisor:
         self.paused = False
         if not self.running:
             return self.start()
-        return self.services["client"].start()
+        with self._lock:
+            return not self.closed and self.services["client"].start()
+
+    def _stop_all(self) -> None:
+        self.running = False
+        for name in reversed(self._ATTEMPTS):
+            svc = self.services.get(name)
+            if svc is not None:
+                svc.stop()
 
     def stop(self) -> None:
         with self._lock:
-            self.running = False
-            for name in reversed(self._ATTEMPTS):
-                svc = self.services.get(name)
-                if svc is not None:
-                    svc.stop()
+            self._stop_all()
+
+    def shutdown(self) -> None:
+        """Stop everything for good (Quit): later starts and retries do nothing."""
+        self.closed = True
+        self.stop()
 
     def restart(self) -> bool:
-        self.stop()
-        self._client_restarts.clear()
+        with self._lock:
+            if self.closed:
+                return False
+            self._stop_all()
+            self._client_restarts.clear()
         return self.start()

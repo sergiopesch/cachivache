@@ -21,7 +21,15 @@ from cachivache_desktop import APP_ID  # noqa: E402
 from cachivache_desktop import menu as menu_mod  # noqa: E402
 from cachivache_desktop.config import ConfigError, parse  # noqa: E402
 from cachivache_desktop.services import Service, Supervisor, port_open  # noqa: E402
-from cachivache_desktop.state import Phase, Redactor, Status, apply_client_line, icon_name, redact  # noqa: E402
+from cachivache_desktop.state import (  # noqa: E402
+    Phase,
+    Redactor,
+    Status,
+    apply_client_line,
+    describe_turn,
+    icon_name,
+    redact,
+)
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="Linux desktop app")
 
@@ -74,6 +82,21 @@ def test_failures_stops_and_slips_are_told_apart():
     feed(s, ("stderr", "Listening…"), ("stdout", "heard: connect my headphones"), ("stderr", "✗ no paired device"))
     t = s.last_turn()
     assert (t.heard, t.ok, t.detail) == ("connect my headphones", False, "no paired device")
+
+
+def test_a_stopped_request_shows_as_stopped_not_done():
+    # runner.rs prints "stopped: ..." and returns Ok, so talk.rs still says "✓ done".
+    s = feed(
+        Status(),
+        ("stderr", READY),
+        ("stderr", "Listening…"),
+        ("stdout", "heard: turn off the wifi"),
+        ("stdout", "stopped: Esc pressed twice"),
+        ("stderr", "✓ done (0.5 s)"),
+    )
+    t = s.last_turn()
+    assert (t.ok, t.stopped, t.detail, len(s.turns)) == (False, True, "Stopped", 1)
+    assert describe_turn(t).startswith("■")
 
 
 def test_logs_keep_no_transcripts_unless_asked():
@@ -232,7 +255,13 @@ def test_a_service_already_running_is_used_and_left_alone(tmp_path, monkeypatch)
 def test_a_brain_left_by_an_earlier_run_is_adopted_and_stopped(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     port = _free_port()
+    # Like with-keys.sh + the venv's console script: a wrapper that execs an
+    # interpreter, so the process's command line is not the configured one.
+    wrapper = tmp_path / "with-keys.sh"
+    wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+    wrapper.chmod(0o755)
     cfg = _cfg(tmp_path, port).services[0]
+    cfg.command = [str(wrapper), *FAKE[1:], "server", str(port)]
     first = Service(cfg, tmp_path / "logs", False, lambda *a: None, lambda *a: None)
     assert first.start()
     first.proc = None  # the app died without stopping it
@@ -257,3 +286,15 @@ def test_a_crashing_client_is_retried_then_reported(tmp_path, monkeypatch):
         assert failures() == 2
     finally:
         sup.stop()
+
+
+def test_quit_wins_over_a_restart_and_a_pending_retry(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    port = _free_port()
+    sup = Supervisor(_cfg(tmp_path, port), lambda *a: None, lambda *a: None)
+    assert sup.start()
+    sup.shutdown()
+    assert not sup.restart() and not sup.start() and not sup.resume()
+    sup._restart_client()
+    assert not port_open(port)
+    assert all(not s.alive() for s in sup.services.values())

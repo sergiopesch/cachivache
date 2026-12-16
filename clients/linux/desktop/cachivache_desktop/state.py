@@ -52,6 +52,7 @@ class Turn:
     detail: str = ""
     seconds: float | None = None
     at: float = field(default_factory=time.time)
+    stopped: bool = False  # Stop (key or spoken) ended it; the client still says "done"
 
 
 @dataclass
@@ -126,7 +127,11 @@ def apply_client_line(status: Status, stream: str, line: str) -> bool:
             return True
         m = _DONE.match(line)
         if m:
-            _finish(status, ok=True, seconds=float(m["s"]))
+            t = status.last_turn()
+            if t is not None and t.ok is None and t.stopped:
+                _finish(status, ok=False, detail="Stopped", seconds=float(m["s"]))
+            else:
+                _finish(status, ok=True, seconds=float(m["s"]))
             status.phase, status.detail = Phase.IDLE, ""
             return True
         if line.startswith("✗"):
@@ -140,6 +145,9 @@ def apply_client_line(status: Status, stream: str, line: str) -> bool:
         turn = _open_turn(status)
         turn.heard = line[len("heard: ") :].strip()
         status.phase = Phase.WORKING
+        return True
+    if line.startswith("stopped:"):
+        _open_turn(status).stopped = True
         return True
     if status.phase == Phase.HEARING:
         status.phase = Phase.WORKING
@@ -238,6 +246,6 @@ def describe_turn(t: Turn, width: int = 48) -> str:
     text = t.heard or ("…" if t.ok is None else "(nothing heard)")
     if len(text) > width:
         text = text[: width - 1] + "…"
-    mark = {None: "…", True: "✓", False: "✗"}[t.ok]
+    mark = "■" if t.stopped and t.ok is False else {None: "…", True: "✓", False: "✗"}[t.ok]
     secs = f" {t.seconds:.1f} s" if t.seconds is not None else ""
     return f"{mark} “{text}”{secs}"

@@ -1,6 +1,9 @@
 """Instant commands: a small English grammar matched before any model call.
 
     open <app or folder>       -> open "<name>"
+    set volume to N | volume N [percent] -> volume N        (Linux)
+    volume up|down | turn the volume up|down | louder | quieter -> volume +10 | volume -10
+    mute | unmute [the sound]  -> volume mute | volume unmute
     scroll up|down [N]         -> scroll X Y 0 DY   (N notches of 3 lines, default 3)
     scroll down a [full] page | page down | scroll up 2 pages | half a page
                                -> scroll X Y 0 DY   (a page is 85% of the frame height)
@@ -58,6 +61,14 @@ _PAGE_SCROLL = re.compile(
     re.I,
 )
 _PAGE_KEY = re.compile(r"^page\s+(up|down)$", re.I)
+VOLUME_STEP = 10
+_VOLUME_SET = re.compile(r"^(?:set\s+)?(?:the\s+)?volume\s+(?:to\s+)?(\d{1,3})\s*(?:%|percent)?$", re.I)
+_VOLUME_STEP = re.compile(
+    r"^(?:(?:turn|put)\s+(?:the\s+)?volume\s+(up|down)|(?:turn|put)\s+(up|down)\s+the\s+volume"
+    r"|(raise|lower)\s+the\s+volume|volume\s+(up|down)|(louder|quieter|softer))$",
+    re.I,
+)
+_MUTE = re.compile(r"^(mute|unmute)(?:\s+(?:the\s+)?(?:sound|audio|volume|speakers?))?$", re.I)
 _ANOTHER_PAGE = re.compile(r"^(?:another|one\s+more|next)\s+(?:full\s+)?(?:page|screen)$|^another(?:\s+one)?$", re.I)
 _TAB = re.compile(r"^(?:(?:go|switch)\s+to\s+)?(?:the\s+)?(next|previous|prev)\s+tab$", re.I)
 _ZOOM = re.compile(r"^zoom\s+(in|out)$", re.I)
@@ -75,7 +86,7 @@ class InstantError(ValueError):
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # open | scroll | press | click | type | repeat
+    kind: str  # open | volume | scroll | press | click | type | repeat
     text: str = ""  # open: the name; type: the text
     keys: tuple[str, ...] = ()
     dx: int = 0
@@ -124,6 +135,20 @@ def match(
     verb, _, rest = s.partition(" ")
     verb = verb.lower()
     rest = rest.strip()
+
+    # Volume: Linux clients only (the others have no `volume` line yet).
+    if resolve_platform(platform) == "linux":
+        m = _VOLUME_SET.match(low)
+        if m and int(m.group(1)) <= 100:
+            return Intent("volume", text=str(int(m.group(1))))
+        m = _VOLUME_STEP.match(low)
+        if m:
+            word = next(g for g in m.groups() if g)
+            up = word in {"up", "raise", "louder"}
+            return Intent("volume", text=f"+{VOLUME_STEP}" if up else f"-{VOLUME_STEP}")
+        m = _MUTE.match(low)
+        if m:
+            return Intent("volume", text=m.group(1))
 
     if verb == "type" and rest:
         q = _quoted(rest)
@@ -263,6 +288,8 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
         return ["type " + quote(intent.text)]
     if k == "open":
         return ["open " + quote(intent.text)]
+    if k == "volume":
+        return ["volume " + intent.text]
     if k == "click":
         if pointer is None:
             raise InstantError(

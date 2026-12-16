@@ -64,6 +64,8 @@ Live backend still need separate measurements.
       decision, ack.
 - [ ] Widen the instant grammar to the stage 2 commands (open, volume, Bluetooth, Wi-Fi) so
       common requests never wait for a model. Target: under 50 ms from text to command line.
+      Volume done: "set volume to 30", "louder", "mute" go from text to a checked line in
+      7.7 us median, 10 us p95 (6,000 runs, cloud container).
 - [ ] Cut the tokens per planning step (prompt size, element tables instead of full frames
       where possible), with the accuracy suite showing no loss.
 - [x] Make `make test-brain` faster. Codex (`agent/codex/speed-tests`, #24) shortened

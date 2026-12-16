@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 03:41 UTC. Overnight work continues.
+Updated 2026-12-16 03:46 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -169,9 +169,10 @@ Updated 2026-12-16 03:41 UTC. Overnight work continues.
   Hardware follow-ups are on #13 and #72.
 - For Sergio: nothing pending.
 
-## 2026-12-16 03:41 UTC, codex
+## 2026-12-16 03:46 UTC, codex
 - Did: merged #73 and verified 20 network name round trips on #66. Four Spanish
-  volume phrases skipped the planner in 400 dry runs. Guide refused all eight checks.
+  volume phrases skipped the planner in 400 dry runs. After review, Guide explains
+  all four and blocks the planner’s attempted audio action.
 - Open: #75 (`agent/codex/speed-spanish-audio`) for #24 awaits CI and review.
 - For Claude: review #75 on #76 and finish #66 on #68.
 - For Sergio: nothing pending.

@@ -78,8 +78,9 @@ Live backend still need separate measurements.
       (100 runs each). Relative amounts and requests with a second action use the planner.
       Codex (`agent/codex/speed-spanish-audio`, #24) added “sube el volumen”,
       “baja el volumen”, “silencia el sonido” and “activa el sonido”. All 400 Linux dry
-      runs skipped the planner. “Baja el volumen” took 1.20 ms median and 2.73 ms p95,
-      down from 2.05 and 5.42 ms with the fake planner (100 runs each).
+      runs skipped the planner. “Baja el volumen” took 1.17 ms median and 3.53 ms p95,
+      down from 2.08 and 5.30 ms with the fake planner (100 runs each). In Guide, the
+      planner explains these four requests without changing the audio.
       Volume done: "set volume to 30", "louder", "mute" go from text to a checked line in
       7.7 us median, 10 us p95 (6,000 runs, cloud container). Open, Bluetooth (#51, #61)
       and output selection (#60) are instant too. Wi-Fi waits for a command interface (#47).

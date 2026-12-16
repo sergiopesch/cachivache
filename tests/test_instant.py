@@ -194,6 +194,7 @@ def test_spanish_app_launch_uses_an_app_only_open_on_linux(name):
         "abre eso",
         "abre una pestaña",
         "abre Documentos",
+        "por favor, abre Spotify",
         "abre ~/Firefox",
         "abre Firefox.desktop",
         "abre Firefox en privado",
@@ -523,6 +524,12 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
         ("baja el volumen", "volume -10"),
         ("silencia el sonido", "volume mute"),
         ("Activa el sonido.", "volume unmute"),
+        ("Por favor, sube el volumen.", "volume +10"),
+        ("por favor baja el volumen", "volume -10"),
+        ("Silencia el sonido, por favor.", "volume mute"),
+        ("activa el sonido por favor", "volume unmute"),
+        ("Por favor, ajusta el volumen al 0%", "volume 0"),
+        ("Pon el volumen al treinta por ciento, por favor.", "volume 30"),
         ("volume up", "volume +10"),
         ("turn the volume down", "volume -10"),
         ("turn up the volume", "volume +10"),
@@ -575,6 +582,14 @@ def test_volume_phrases_are_instant_on_linux(text, line):
         "activa el sonido de la tele",
         "activa el sonido y sube el volumen",
         "¿sube el volumen?",
+        "por favor, no subas el volumen",
+        "baja el volumen, por favor?",
+        "por favor, sube el volumen y abre Firefox",
+        "por favor, pon el volumen al 101%",
+        "sube el volumen un 30%, por favor",
+        "silencia el micrófono, por favor",
+        "por favor, mute",
+        "por favor, conecta mis auriculares bluetooth",
         "más alto",
         "silencia",
         "volume one",
@@ -594,6 +609,22 @@ def test_volume_phrases_are_instant_on_linux(text, line):
 )
 def test_volume_tasks_and_out_of_range_go_to_the_model(text):
     assert instant.match(text, platform="linux") is None
+
+
+@pytest.mark.parametrize("text", ["por favor, baja el volumen", "pon el volumen al 30%, por favor"])
+def test_polite_spanish_volume_keeps_the_planner_in_guide_and_off_linux(text):
+    assert instant.match(text, platform="linux", guide=True) is None
+    for platform in ("macos", "windows"):
+        assert instant.match(text, platform=platform) is None
+
+
+def test_por_favor_is_preserved_in_other_commands():
+    for text, expected in [
+        ("type gracias por favor", 'type "gracias por favor"'),
+        ("connect Altavoz por favor", 'bluetooth connect "Altavoz por favor"'),
+    ]:
+        intent = instant.match(text, platform="linux")
+        assert intent is not None and instant.plan(intent, 640, 400) == [expected]
 
 
 def test_volume_is_linux_only():

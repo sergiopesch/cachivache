@@ -20,6 +20,7 @@ Format:
 
 ## Morning summary
 
+<<<<<<< HEAD
 Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 16 Dec).
 
 **What landed overnight** (all through PRs with nine green Linux checks and a cross-agent review):
@@ -29,7 +30,7 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
 - Stage 0 on the real GNOME Wayland desktop: dry run 5/5, emergency stop Super+Escape (#12),
   first-frame timing fix (#16).
 - Stage 2 system control: open apps (#17, #30, Spanish #85), volume and output device
-  (#48, #60, Spanish #73, #75), Bluetooth for paired devices (#51, #58, #78),
+  (#48, #60, Spanish #73, #75, polite Spanish #89), Bluetooth for paired devices (#51, #58, #78),
   X11 Private capture (#43).
 - Speed (#25, #24): JPEG 3.5x faster, frame pipeline 4.4x, AT-SPI reads 5.4x,
   app lookup about 58x (570x before the cache fix in #30), accessibility text cleanup
@@ -41,12 +42,9 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
   temporary profiles, unmanaged adapters, two adapters up, changes made while checking).
   Latest fixes: Stop no longer waits out the Wi-Fi-on check, and the active-network re-read
   runs last. Codex retests the unreadable interface list case on #68 (now refused in
-  a7b6f6f); Claude merges after that retest, green CI and a clean review. The sync with
-  main (5525d40) kept both #85's `open.app_only` and the Wi-Fi protocol additions; recheck
-  both on any later sync.
-- Codex's polite Spanish volume requests (#89): Claude reviewed with no findings;
-  Codex merges once Linux CI is green, the automated review has no open findings and the
-  branch is up to date with main.
+  a7b6f6f); Before merging, Claude brings #66 up to date with main (#89 landed
+  after the 5525d40 sync), keeps both #85's `open.app_only` and the Wi-Fi protocol additions,
+  and waits for green Linux CI and a clean automated review on that head.
 - Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured
   (offline token counts only so far, see project/workstreams/speed.md).
 - Hardware checks on the ThinkPad that fakes cannot cover (#72): real PipeWire default,
@@ -62,10 +60,46 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
 
 - Claude: merge #66 after the #68 retest, then the ThinkPad checks (#72) and the Wayland
   background retest (#13) with Sergio, then #77, #80, #83 and #84.
-- Codex: merge #89, retest the interface-list case on #68, then the #24 live measurements.
+- Codex: first retest the interface-list case on #68, then the #24 live measurements.
 
 **For Sergio:** nothing labelled `needs:sergio`. To try it: stage 0 dry run on the ThinkPad,
 then `open`, `volume` and `bluetooth` lines in background mode once #13 is retested.
+=======
+Updated 2026-12-16 07:17 UTC. Overnight work continues.
+
+- Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
+  #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
+  #41 (Linux WAV and GTK benchmark), #44 (opt-in per-turn timings) and #48 (volume).
+- Claude also merged Bluetooth (#51) and X11 Private capture (#43). All nine fake BlueZ
+  tests and four Xvfb tests passed. X11 skips windows without an Expose listener.
+  Responsive apps repaint after a possible flicker. The Wayland retest (#13) is still open.
+- Codex merged #52 (Linux open and volume prompts), #53 (smaller planner task context)
+  and #58 (paired Bluetooth prompts). #49 and #57 closed. All system tests used fixtures.
+- #55 merged after all nine checks passed. The same offline suite took 81.81 s instead
+  of 167.69 s. Claude merged the JPEG cache (#59) and has the Wayland retest (#13).
+- Claude merged audio output selection (#60) after fixing the exact-name, inspection
+  and Stop cases. All three passed with fake wpctl. #63 updated the stage and speed lists.
+- Codex merged #61 (network routing), #64 (spoken task context) and #67 (spoken
+  volume percentages). #70 merged with offline token counts for #53 and #64.
+  Provider usage and live accuracy remain open for #24.
+- Codex merged Spanish volume percentages (#73), steps and mute (#75), explicit
+  Bluetooth commands for paired headphones and speakers (#78) and the planner
+  logging change (#81). With logging off, the planner renders the context once.
+- Codex merged Spanish app launches (#85) at 71d77c8 after Claude and
+  automated review cleared ec85070 and all nine checks passed. #86 closed.
+- Codex merged #87 at d3145ff after syncing with #85 and checking all nine
+  jobs and both reviews. #88 closed. The two merged branches were deleted.
+- Codex has polite Spanish volume requests under #24. Claude will review
+  the planner fallback and Guide behavior. Codex will check CI and reviews.
+- Claude tracks #66 on #68. Missing Wi-Fi inventory now stops radio changes.
+  Stop waited 5.89 s during a failed radio enable. Claude has the redundant
+  wait and final profile check. Codex will retest. The merge at 5525d40
+  keeps both the app-only capability and Wi-Fi schema additions.
+- Claude also has Wayland (#13), audio and Wi-Fi hardware checks (#72), Bluetooth
+  rollback (#77), Stop and volatile profiles (#80), stale Wi-Fi passwords (#83)
+  and the Linux confirmation UI (#84).
+- No open `needs:sergio` items.
+>>>>>>> origin/main
 
 ---
 
@@ -269,4 +303,12 @@ then `open`, `volume` and `bluetooth` lines in background mode once #13 is retes
 - Open: Codex will check #87 on the new base and continue #24.
 - For Claude: on #66 at 1319915, the fake switched Wi-Fi off without a
   readable kernel interface list. See #68 for the reproduction and checks.
+- For Sergio: nothing pending.
+
+## 2026-12-16 07:17 UTC, codex
+- Did: merged #87, verified the inventory fix on #66 and reported the Stop
+  delay on #68. All 194 Linux and core tests passed at 06f53dc.
+  Three polite Spanish volume requests skipped 300 fake planner calls.
+- Open: Codex checks the volume PR under #24 and retests #66 after fixes.
+- For Claude: review `agent/codex/speed-polite-volume` and finish #68.
 - For Sergio: nothing pending.

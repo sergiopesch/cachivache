@@ -1,0 +1,65 @@
+"""Time a matting model on real photos and save the studio images to look at.
+
+    python -m freefall.studio.bench --model models/matting/modnet.onnx \
+        --preset modnet --runs 20 --out artifacts/claude/studio photo1.jpg ...
+
+Prints median and p95 for the model and for the whole cut-out, plus the
+check (solid, edge, coverage) per photo. Runs on the laptop's CPU only; no
+photo leaves the machine. Delete the outputs after looking (AGENTS.md).
+"""
+
+from __future__ import annotations
+
+import argparse
+import statistics
+import time
+from pathlib import Path
+
+from PIL import Image, ImageOps
+
+from .cutout import studio
+from .onnx_matter import PRESETS, OnnxMatter
+
+
+def p95(xs: list[float]) -> float:
+    xs = sorted(xs)
+    return xs[min(len(xs) - 1, round(0.95 * (len(xs) - 1)))]
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--model", required=True)
+    ap.add_argument("--preset", required=True, choices=sorted(PRESETS))
+    ap.add_argument("--runs", type=int, default=20)
+    ap.add_argument("--threads", type=int, default=None)
+    ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("photos", nargs="+", type=Path)
+    a = ap.parse_args(argv)
+
+    t = time.perf_counter()
+    matter = OnnxMatter.load(a.model, a.preset, a.threads)
+    print(f"load {(time.perf_counter() - t) * 1000:.0f} ms")
+    for photo in a.photos:
+        capture = ImageOps.exif_transpose(Image.open(photo)).convert("RGB")
+        model_ms, total_ms = [], []
+        for _ in range(a.runs):
+            t0 = time.perf_counter()
+            matter.alpha(capture.copy())
+            t1 = time.perf_counter()
+            out, check = studio(capture, matter)
+            t2 = time.perf_counter()
+            model_ms.append((t1 - t0) * 1000)
+            total_ms.append((t2 - t1) * 1000)
+        print(
+            f"{photo.name} {capture.width}x{capture.height}: model median {statistics.median(model_ms):.0f} ms"
+            f" p95 {p95(model_ms):.0f} ms; cut-out with check median {statistics.median(total_ms):.0f} ms"
+            f" p95 {p95(total_ms):.0f} ms; solid {check.solid} edge {check.edge} coverage {check.coverage:.1%}"
+        )
+        if a.out:
+            a.out.mkdir(parents=True, exist_ok=True)
+            out.save(a.out / f"{photo.stem}-{a.preset}.png")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -52,6 +52,8 @@ MAX_MEMORY_CHARS = 2000
 
 
 UNCLEAR_TITLE = "(unclear speech, nothing sent)"
+# The answer router failed before deciding (#214): nothing was planned.
+ROUTE_FAILED = "I couldn't tell what to do with that, so I did nothing. Please say it again."
 
 
 class LiveStartError(ValueError):
@@ -924,13 +926,20 @@ class Session:
         today = time.strftime("%A %d %B %Y, %H:%M %Z")
         started = time.monotonic()
         try:
-            # None only before a decision (ACT, unclear, router failed); after
+            # None only after an ACT or unrecognised route; after
             # SEARCH, answer() never hands the request to the planner.
             why: list[str] = []
             # One deadline for the whole request: routing and search count
             # against the same task limit as the planner that may follow.
             async with asyncio.timeout(self.cfg.max_seconds):
                 out = await answers.answer(request, provider, self.cfg.api_key("brave"), today=today, why=why)
+        except answers.RouteError as exc:
+            # The router never decided: no planner run on its own (#214).
+            log(f"task {t.id} not planned: {exc}")
+            self.stopped.add(t.id)
+            self.tasks.note(ROUTE_FAILED, t.id)
+            await self.emit("error", code="unclear", message=ROUTE_FAILED)
+            return await self._answer_finished(t)
         except Exception as exc:
             reason = (
                 "the task time limit was reached"

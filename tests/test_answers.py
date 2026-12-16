@@ -80,7 +80,7 @@ def test_a_question_is_searched_and_answered_from_the_results_only():
     assert set(out.ms) == {"route", "search", "answer"}
 
 
-def test_actions_and_failures_go_to_the_planner():
+def test_actions_and_unrecognised_routes_go_to_the_planner():
     async def search(query, key):
         raise AssertionError("no search for an action")
 
@@ -93,9 +93,12 @@ def test_actions_and_failures_go_to_the_planner():
             raise RuntimeError("HTTP 500")
             yield ""
 
-    assert run(answers.answer("weather", Broken(), "k", today=TODAY, search=search)) is None
+    # A router call that fails before deciding is reported, never planned (#214).
+    with pytest.raises(answers.RouteError, match="router RuntimeError"):
+        run(answers.answer("weather", Broken(), "k", today=TODAY, search=search))
     slow = FakeProvider(script="SEARCH weather\n", first_token_s=1.0)
-    assert run(answers.answer("weather", slow, "k", today=TODAY, search=search, route_timeout_s=0.05)) is None
+    with pytest.raises(answers.RouteError, match="router TimeoutError"):
+        run(answers.answer("weather", slow, "k", today=TODAY, search=search, route_timeout_s=0.05))
 
 
 def test_after_search_is_chosen_nothing_goes_to_the_planner():
@@ -215,6 +218,44 @@ def test_session_falls_back_to_the_planner_for_actions(monkeypatch):
 
     seen = asyncio.run(go())
     assert any(e["type"] == "computer.commands" for e in seen)
+
+
+@pytest.mark.parametrize("spoken", [False, True])
+def test_a_failed_router_call_never_starts_a_planner_run(monkeypatch, spoken):
+    from freefall.providers.base import ProviderError
+
+    class Broken:
+        async def stream(self, *a, **k):
+            raise ProviderError("garbled transcript refused")
+            yield ""
+
+    import freefall.server.session as session_mod
+
+    real = session_mod.get_provider
+    monkeypatch.setattr(
+        session_mod, "get_provider", lambda spec, cfg: Broken() if spec == "fake:router" else real(spec, cfg)
+    )
+    planned = []
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            original = s.plan
+
+            async def plan(*a, **kw):
+                planned.append(a)
+                return await original(*a, **kw)
+
+            s.plan = plan
+            await s.start("what's the weather in London?", user=True, stt_ms=5 if spoken else None)
+            return await _events(ws)
+
+    seen = asyncio.run(go())
+    errors = [e["data"] for e in seen if e["type"] == "error"]
+    assert errors == [{"code": "unclear", "message": session_mod.ROUTE_FAILED}]
+    assert "garbled" not in errors[0]["message"]
+    assert planned == [] and not any(e["type"] == "computer.commands" for e in seen)
+    assert [e for e in seen if e["type"] == "task.updated"][-1]["data"]["state"] == "stopped"
 
 
 def test_session_reports_an_unexpected_answer_failure_without_planning(monkeypatch):

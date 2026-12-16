@@ -288,13 +288,17 @@ def _jpeg(w=640, h=360, box=None):
     return Frame(out.getvalue(), w, h, 0.0)
 
 
-def _light_dialog(w, h, k):
+def _light_dialog(w, h, k, dialog=True):
     from io import BytesIO
 
     from PIL import Image, ImageDraw, ImageFont
 
     img = Image.new("RGB", (w, h), "white")
     d = ImageDraw.Draw(img)
+    if not dialog:
+        out = BytesIO()
+        img.save(out, "JPEG", quality=80)
+        return Frame(out.getvalue(), w, h, 0.0)
     d.rounded_rectangle([340 * k, 198 * k, 940 * k, 522 * k], radius=18 * k, fill="#f6f6f6", outline="#ccc")
     try:
         font, small = ImageFont.load_default(size=18 * k), ImageFont.load_default(size=15 * k)
@@ -330,9 +334,10 @@ def test_a_client_without_regions_gets_the_change_measured_from_the_pixels():
     # A light confirmation dialog at higher resolutions (Codex recheck).
     for w, h in ((1280, 720), (1600, 900), (1920, 1080), (2560, 1440)):
         k = w / 1920
-        plain, light = _jpeg(w, h), _light_dialog(w, h, k)
+        plain, light = _light_dialog(w, h, k, dialog=False), _light_dialog(w, h, k)
+        assert changed_rect(plain, _light_dialog(w, h, k, dialog=False)) == []
         assert not brain._small_change(light, plain), (w, h)
-        assert brain._small_change(_jpeg(w, h, box=(100, 100, 100 + 8 * k, 100 + 16 * k)), plain), (w, h)
+        assert brain._small_change(_jpeg(w, h, box=(100, 100, 100 + 8 * k, 100 + 16 * k)), _jpeg(w, h)), (w, h)
     # Undecodable frames count as a large change.
     assert not brain._small_change(Frame(b"junk", 640, 360, 1.0), base)
 

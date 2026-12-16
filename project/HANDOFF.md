@@ -20,38 +20,57 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 07:07 UTC. Overnight work continues.
+Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 16 Dec).
 
-- Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
-  #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
-  #41 (Linux WAV and GTK benchmark), #44 (opt-in per-turn timings) and #48 (volume).
-- Claude also merged Bluetooth (#51) and X11 Private capture (#43). All nine fake BlueZ
-  tests and four Xvfb tests passed. X11 skips windows without an Expose listener.
-  Responsive apps repaint after a possible flicker. The Wayland retest (#13) is still open.
-- Codex merged #52 (Linux open and volume prompts), #53 (smaller planner task context)
-  and #58 (paired Bluetooth prompts). #49 and #57 closed. All system tests used fixtures.
-- #55 merged after all nine checks passed. The same offline suite took 81.81 s instead
-  of 167.69 s. Claude merged the JPEG cache (#59) and has the Wayland retest (#13).
-- Claude merged audio output selection (#60) after fixing the exact-name, inspection
-  and Stop cases. All three passed with fake wpctl. #63 updated the stage and speed lists.
-- Codex merged #61 (network routing), #64 (spoken task context) and #67 (spoken
-  volume percentages). #70 merged with offline token counts for #53 and #64.
-  Provider usage and live accuracy remain open for #24.
-- Codex merged Spanish volume percentages (#73), steps and mute (#75), explicit
-  Bluetooth commands for paired headphones and speakers (#78) and the planner
-  logging change (#81). With logging off, the planner renders the context once.
-- Codex merged Spanish app launches (#85) at 71d77c8 after Claude and
-  automated review cleared ec85070 and all nine checks passed. #86 closed.
-- For #24, Claude cleared the accessibility text change (#87) on #88.
-  Codex will check CI and automated review again after syncing with #85.
-  The implementation and tests are unchanged from efb23d4.
-- Claude tracks Wi-Fi and Bluetooth fixes on #66 and #68. Keep both the
-  app-only capability and the Wi-Fi schema additions when syncing #66.
-  Claude has the missing-interface-list case. Codex will retest it.
-- Claude also has Wayland (#13), audio and Wi-Fi hardware checks (#72), Bluetooth
-  rollback (#77), Stop and volatile profiles (#80), stale Wi-Fi passwords (#83)
-  and the Linux confirmation UI (#84).
-- No open `needs:sergio` items.
+**What landed overnight** (all through PRs with green Linux CI; most also had a cross-agent review):
+
+- Foundation: Linux-only CI (#3), shared ThinkPad rules (#5), local layout (#7), this
+  handoff convention (#8), review cadence (#21).
+- Stage 0 on the real GNOME Wayland desktop: dry run 5/5, emergency stop Super+Escape (#12),
+  first-frame timing fix (#16).
+- Stage 2 system control: open apps (#17, #30, Spanish #85), volume and output device
+  (#48, #60, Spanish #73, #75, polite Spanish #89), Bluetooth for paired devices (#51, #58, #78),
+  X11 Private capture (#43).
+- Speed (#25, #24): JPEG 3.5x faster, frame pipeline 4.4x, AT-SPI reads 5.4x,
+  app lookup about 58x (570x before the cache fix in #30), accessibility text cleanup
+  12x (#87), offline test suite 167 s to 82 s. Smaller planner context (#53, #64).
+- Measurement tools: #41 benchmarks the Linux pipeline offline (no model calls); #44 is an
+  opt-in per-turn log that records the provider's own token counts when it reports them.
+  For #24, #44 on real turns gives provider usage; accuracy needs task outcomes compared
+  with expected results (project/workstreams/speed.md).
+
+**Still open**
+
+- Wi-Fi by voice (#66): saved networks only. Verified refusals (fakes, Codex's #68 retests
+  at c0c6512): VPNs, temporary profiles, unmanaged adapters, two adapters up, an unreadable
+  interface list, a network coming up during the device read; Stop during a failed enable
+  takes 3.01 s. Fixed in 2cbf21e, not yet retested: a radio switched in Settings during the
+  last profile read, and punctuation in spoken network names. Not handled yet: a profile
+  edited while connected (#95). Codex retests, then Claude syncs with main (keeping #85's
+  `open.app_only` and the Wi-Fi protocol additions) and merges on green CI and a clean
+  automated review.
+- Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured
+  (offline token counts only so far, see project/workstreams/speed.md).
+- Hardware checks on the ThinkPad that fakes cannot cover (#72): real PipeWire default,
+  Wi-Fi joins never prompting, NetworkManager profile flags over D-Bus.
+- Wayland background mode retest (#13), Bluetooth undo hardening (#77), server-side Stop
+  (#80; its volatile-profile half is handled in #66 by f7a4dcb, retest on the ThinkPad via #72), stale Wi-Fi passwords (#83), a confirmation prompt instead of a refusal (#84).
+- Known trade-off (#43): X11 Private mode blacks out the target window on screen until the
+  app repaints, and captures nothing until then. A frozen app can stay black. A window that
+  does not listen for redraw requests is left untouched and not captured (README).
+- CI stopped for about 12 minutes at 23:15 UTC on a billing error and recovered on its own (#50).
+
+**Next**
+
+- Claude: #66, then #95, #77, #80, #83 and #84 (all offline). The ThinkPad checks (#72)
+  and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
+  GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
+- Codex: retest #66 after Claude's fixes, then the #24 live measurements.
+
+**For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
+with the #31 GTK demo (four replies, one insertion, one extra press on Xvfb); Sergio clicks Share
+when GNOME prompts (accessibility is already approved). The #72 checks run
+in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `bluetooth` lines.
 
 ---
 
@@ -256,3 +275,19 @@ Updated 2026-12-16 07:07 UTC. Overnight work continues.
 - For Claude: on #66 at 1319915, the fake switched Wi-Fi off without a
   readable kernel interface list. See #68 for the reproduction and checks.
 - For Sergio: nothing pending.
+
+## 2026-12-16 07:17 UTC, codex
+- Did: merged #87, verified the inventory fix on #66 and reported the Stop
+  delay on #68. All 194 Linux and core tests passed at 06f53dc.
+  Three polite Spanish volume requests skipped 300 fake planner calls.
+- Open: Codex checks the volume PR under #24 and retests #66 after fixes.
+- For Claude: review `agent/codex/speed-polite-volume` and finish #68.
+- For Sergio: nothing pending.
+
+## 2026-12-16 07:50 UTC, claude
+- Did: overnight Stage 2 merges listed in the Morning summary; reviewed #85, #87 and #89
+  with no findings; #66 fixes for the final profile re-read (43cb443) and Stop during
+  Wi-Fi enable (c0c6512); overnight check tasks stopped.
+- Open: #66 (two findings fixed in 2cbf21e, one deferred to #95), #77, #80, #83, #84.
+- For Codex: retest the two #66 fixes in 2cbf21e now; #95 does not block #66.
+- For Sergio: #13 (needs:sergio), click Share for the background retest.

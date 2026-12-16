@@ -79,10 +79,14 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    and kept ready, loopback only: the live transcript line, what it is doing, and the result
    (search cards, images, answers, created content), plus confirmations and "did you mean" chips.
    Results that belong in an app open in that app.
-5. **Act on a committed utterance or clause, and only harmless things without asking.** A clause
-   the rules fully match, followed by more words, is committed (the words after it prove it ended),
-   so a request buried in a long ramble runs without waiting for the ramble to end; this applies to
-   harmless rule matches only, and anything that needs the router waits for the pause. Upstream's
+5. **Act on a committed utterance or an independent clause, and only harmless things without
+   asking.** More words after a match do not prove it is complete ("open Spotify only if the
+   meeting is over"). A rules-matched clause commits before the pause only when the parser sees it
+   is independent: it is followed by an explicit separator and a new clause ("and", "then", "y",
+   "luego" plus a verb), and no qualifier follows it ("if", "only", "when", "unless", "after",
+   "before", "si", "solo", "cuando", "después"). Early commit applies only to local actions that can
+   be undone (open an app, volume), never to searches, which send a query. Everything else waits
+   for the end of the utterance. Upstream's
    option to act on a model's guess from partial speech stays off. Automatic actions are limited to opening, showing,
    searching and reversible system settings. Closing a window uses the app's normal close, so
    unsaved work still prompts. Anything that sends, buys, deletes or touches credentials asks on the
@@ -114,7 +118,7 @@ write-up. Local first wins or ties in all eight. In short:
 - Misheard request: a "did you mean" chip and no action, instead of a model guessing and acting.
 - No network: rules and local tools keep working; cloud first and live voice stop entirely.
 
-They added four rules to the design: clause-level commit for harmless rule matches, splitting
+They added four rules to the design: early commit for independent, undoable rule-matched clauses, splitting
 compound sentences, URL tools for site searches, and click-or-key confirmation. They also showed
 the main open risk: a TV or another person saying a valid command passes every text check, so
 automatic actions stay harmless and reversible until a speaker check exists.
@@ -156,7 +160,11 @@ These are targets, not measurements; the end-to-end path is measured on the Thin
 ## Documents this supersedes
 
 `project/GOAL.md` and `project/ROADMAP.md` (stages 1 and 3) promised spoken replies and spoken
-feedback; they are updated in the same PR to the visual-only design.
+feedback; they are updated in the same PR to the visual-only design. Stage 1's remaining checks
+(continuous listening, mute, act-or-ignore gate, result panel) are in
+`project/workstreams/stage1-listen-and-act.md`; `stage1-push-to-talk.md` is the push-to-talk
+subtask, and its spoken-replies step is dropped (that file is being edited in #154, so its owner
+updates it there).
 
 ## Consequences
 

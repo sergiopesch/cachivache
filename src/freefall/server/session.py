@@ -526,9 +526,13 @@ class Session:
                             {k: d[k] for k in ("display", "scale", "changed_rect", "region", "windows") if k in d}
                         )
             case "input.audio.end":
-                if self.audio_cancelled or self._draining_live:
+                if self.audio_cancelled:
                     self.audio_cancelled = False
                     self._draining_live = False
+                    return
+                if self._draining_live:
+                    self._draining_live = False
+                    await self.emit("error", code="audio", message="Live ended. Nothing was sent. Please speak again.")
                     return
                 if self.audio_overflow:
                     self.audio_overflow = False
@@ -992,6 +996,11 @@ class Session:
 
         if self.live is not None or self.guard_tripped():
             return
+        # Some clients start streaming before the handshake. Even if
+        # startup fails, those frames must never become push to talk.
+        self._draining_live = True
+        self.audio.clear()
+        self.audio_overflow = False
         cfg = self.cfg
         if provider is not None and not isinstance(provider, str):
             raise ValueError("invalid live provider")
@@ -1035,8 +1044,6 @@ class Session:
         self.live = agent
         self._closing_live = None
         self._draining_live = False
-        self.audio.clear()
-        self.audio_overflow = False
         await self.emit("live.state", on=True, provider=backend.name, fps=backend.max_fps, audio_rate=24000)
         await self.label("Listening")
 

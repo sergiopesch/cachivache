@@ -393,6 +393,9 @@ def test_escape_drops_queued_live_audio_until_client_boundary(boundary):
         await s.receive(json.dumps({"type": boundary, "data": {}}))
         try:
             assert not s.audio and s.transcription is None
+            if boundary == "input.audio.end":
+                assert s.emit.await_args.kwargs["code"] == "audio"
+                assert "Please speak again" in s.emit.await_args.kwargs["message"]
             await s.receive(audio)
             if boundary == "live.start":
                 assert s.live.audio_q.get_nowait() == pcm
@@ -871,8 +874,17 @@ def test_live_missing_key_keeps_session_available_for_retry(monkeypatch, capsys)
             assert event.args == ("live.state",) and event.kwargs["on"] is False
             assert event.kwargs["provider"] == spec
             assert "GEMINI_API_KEY" in event.kwargs["error"]
+            # The client may have queued mic audio before learning that
+            # startup failed. Stop must not latch a phantom push to talk.
+            pcm = tone(0.04)
+            audio = bytes([2]) + bytes(12) + pcm
+            await s.receive(audio)
+            assert not s.audio
+            await s.call("stop")
             await s.receive(json.dumps({"type": "live.start", "data": {}}))
             assert s.live is not None
+            await s.receive(audio)
+            assert s.live.audio_q.get_nowait() == pcm
         finally:
             await s.close()
 

@@ -953,3 +953,27 @@ fn stop_while_connecting_returns_only_once_the_cancel_has_finished() {
         ["connect Sony WH-1000XM5", "disconnect Sony WH-1000XM5"]
     );
 }
+
+#[test]
+fn a_bus_that_stops_taking_writes_holds_stop_only_until_the_deadline() {
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    // Every write to the bus stalls far past the deadline. The worker
+    // gives up waiting for its write (it counts as sent), so Stop gets the
+    // lock at once and everything returns by the deadline, not the stall.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let bt = Bluez::at_with_timeout(&address, Duration::from_secs(1))
+        .unwrap()
+        .with_budget(Duration::from_millis(2500))
+        .with_write_stall(Duration::from_secs(60));
+    let start = std::time::Instant::now();
+    let mut running = Running::start(bt, true, "sony").unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    running.cancel();
+    assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+}

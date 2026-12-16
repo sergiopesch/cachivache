@@ -54,6 +54,8 @@ pub struct Bluez {
     /// Tests: how long the worker pauses, holding the Stop lock, just
     /// before its last time check.
     pause_before_send: Duration,
+    /// Tests: how long each bus write stalls (a socket not taking writes).
+    write_stall: Duration,
 }
 
 /// The brain waits 30 s for the answer. The reads, the call, the watch for
@@ -72,6 +74,11 @@ const TOO_SLOW: &str = "bluetooth_failed: Bluetooth is answering too slowly to f
 
 const NET_DIR: &str = "/sys/class/net";
 
+/// The longest a call's write to the bus may hold its caller (the worker
+/// holds the Stop lock meanwhile). A write still going then counts as sent:
+/// it may yet reach BlueZ, so Stop undoes it like any other.
+const WRITE_WAIT: Duration = Duration::from_millis(500);
+
 impl Bluez {
     /// The system bus, where BlueZ lives.
     pub fn system() -> Result<Bluez, String> {
@@ -86,6 +93,7 @@ impl Bluez {
             net_dir: Some(NET_DIR.into()),
             budget: BUDGET,
             pause_before_send: Duration::ZERO,
+            write_stall: Duration::ZERO,
         })
     }
 
@@ -107,6 +115,7 @@ impl Bluez {
             net_dir: None,
             budget: BUDGET,
             pause_before_send: Duration::ZERO,
+            write_stall: Duration::ZERO,
         })
     }
 
@@ -176,6 +185,13 @@ impl Bluez {
     /// the Stop lock (tests: Stop arriving in that gap).
     pub fn with_pause_before_send(mut self, pause: Duration) -> Bluez {
         self.pause_before_send = pause;
+        self
+    }
+
+    /// Stall every bus write this long (tests: a bus socket that stopped
+    /// taking writes).
+    pub fn with_write_stall(mut self, stall: Duration) -> Bluez {
+        self.write_stall = stall;
         self
     }
 
@@ -370,11 +386,22 @@ impl Bluez {
             .and_then(|b| b.build(&()))
             .map_err(e)?;
         let serial = msg.primary_header().serial_num();
-        // Listening before sending, so the answer cannot be missed.
-        let mut incoming = zbus::MessageStream::from(self.conn.inner());
-        self.conn.send(&msg).map_err(e)?;
+        let conn = self.conn.clone();
+        let stall = self.write_stall;
         let (tx, rx) = mpsc::channel();
+        let (wrote, written) = mpsc::channel();
+        // The write too is on the helper: a bus that stopped taking writes
+        // holds the caller (and the Stop lock) for WRITE_WAIT at most.
         std::thread::spawn(move || {
+            // Listening before sending, so the answer cannot be missed.
+            let mut incoming = zbus::MessageStream::from(conn.inner());
+            std::thread::sleep(stall);
+            let sent = conn.send(&msg).map_err(e);
+            let failed = sent.is_err();
+            let _ = wrote.send(sent);
+            if failed {
+                return;
+            }
             let reply = async {
                 while let Some(m) = incoming.next().await {
                     match m {
@@ -400,7 +427,13 @@ impl Bluez {
             };
             let _ = tx.send(r);
         });
-        Ok(rx)
+        let wait = WRITE_WAIT.min(until.saturating_duration_since(Instant::now()));
+        match written.recv_timeout(wait) {
+            Ok(Err(err)) => Err(err),
+            // Still writing: it may yet land, so it counts as sent.
+            Ok(Ok(())) | Err(mpsc::RecvTimeoutError::Timeout) => Ok(rx),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err("bluetooth_failed: the call ended".into()),
+        }
     }
 
     /// As [`Bluez::dispatch`], waiting for the answer for `wait` at most.

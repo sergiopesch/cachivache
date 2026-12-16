@@ -40,12 +40,18 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
      - `screen` or `dressing` with enough confidence: the vision planner.
      - `not sure`, or any route below its threshold: ask Sergio a short clarifying question
        ("did you mean ...?") and act on nothing. Vision is never the fallback for uncertainty.
+     - The router call has a hard deadline (1.5 s including connect, to tune from measurements).
+       On timeout, HTTP error or no connection, the assistant says locally that it could not
+       understand the request in time, asks him to repeat or rephrase, and acts on nothing.
    - **Tier 2, planner:** `gpt-6.1-terra` (escalate to `gpt-6.2-sol` on failure) for screen and
      camera work only.
 2. **Cloud is opt-in per step.** Keeping speech to text local does not keep the transcript local:
    the router posts text, and the planner posts screen or camera frames. Each hosted step (router,
-   text answers, planner, escalation, cloud speech) runs only when Sergio has picked a cloud model
-   for that step and the UI shows it, as the safety rules require. With cloud off, the fallback is
+   text answers, planner, escalation, cloud speech, and the safety gate's own risk check) runs only
+   when Sergio has picked a cloud model for that step and the UI shows it, as the safety rules
+   require. Today `Config.decider` defaults to `openai:gpt-6-luna` and `SafetyGate.risk()` sends the
+   action, context and frame to it; voice requests use the local risk checker unless Sergio
+   separately selects a hosted one. With cloud off, the fallback is
    rules plus a spoken "I can only do system commands offline right now", and a local planner where
    one is configured.
 3. **Acknowledge at once:** a short local sound at key release; spoken replies stream sentence by
@@ -78,8 +84,9 @@ frame, which must be measured end to end on the ThinkPad.
 
 1. A voice benchmark with per-stage median and p95 for both endpoints above. Repeat runs use
    synthetic audio (local text to speech) and text labels only. Accuracy on Sergio's own voice is
-   measured live during a hardware session: recordings exist only for that session and are deleted
-   at its end; only the transcripts, scores and timings are kept. No key needed.
+   measured live during a hardware session: recordings and transcripts exist only for that session
+   and are scored during it; only scores and timings are kept by default. Keeping transcripts is a
+   separate choice for Sergio. No key needed.
 2. Instant acknowledgement sound and local text to speech, chosen by time to first audio.
 3. Router tier: a `route` question set in `src/freefall/decide/`, called from the session when
    `instant.match` misses on the final text; clarify path for `not sure`; offline tests with the
@@ -94,8 +101,10 @@ frame, which must be measured end to end on the ThinkPad.
 - Everyday commands stay local and work offline; the target is under 0.3 s from key release.
 - The router adds about 0.2 s plus network, only for final transcripts the rules miss, and only
   when Sergio has turned that cloud step on.
-- Audio and camera frames stay on the laptop by default (privacy rules unchanged); no recordings
-  or personal request labels are kept by default.
+- Audio and camera frames stay on the laptop by default (privacy rules unchanged); no recordings,
+  transcripts or personal request labels are kept by default.
+- Implementing this changes a default outside the voice code: the risk check for voice requests
+  becomes local unless a hosted checker is picked. That change gets its own PR on the safety gate.
 - Needs from Sergio: an OpenAI API key and his choice of which steps may use it; a hardware
   session where he speaks the test requests live.
 - Vendor latency claims are not trusted until reproduced on the ThinkPad from his network.

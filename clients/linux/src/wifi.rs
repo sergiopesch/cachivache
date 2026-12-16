@@ -523,13 +523,12 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
                 // off; otherwise only the new profile is left.
                 let auto = nm(&["-g", "GENERAL.AUTOCONNECT", "device", "show", adapter], QUICK)?;
                 match auto.trim() {
-                    // `device disconnect` fails on an adapter already idle
-                    // (a join that failed), so autoconnect is also set off
-                    // explicitly.
-                    "no" => undo.extend([
-                        run_step(&["device", "disconnect", adapter], QUICK),
-                        run_step(&["device", "set", adapter, "autoconnect", "no"], QUICK),
-                    ]),
+                    // `device disconnect` restores the same temporary block
+                    // (the next manual join lifts it). `device set ...
+                    // autoconnect no` would add a lasting one, so it is not
+                    // used; after a join that failed on its own the adapter
+                    // is left as NetworkManager leaves any failed join.
+                    "no" => undo.push(run_step(&["device", "disconnect", adapter], QUICK)),
                     "yes" => undo.push(run_step(&["connection", "down", "uuid", &net.uuid], QUICK)),
                     other => return Err(format!("wifi_failed: unexpected adapter autoconnect {other:?}")),
                 }
@@ -1560,11 +1559,8 @@ echo "$@" >> "$D/ends"
         }
         sw.cancel();
         let c = changes(&log);
-        assert_eq!(
-            &c[c.len() - 2..],
-            ["device disconnect wlp1s0", "device set wlp1s0 autoconnect no"],
-            "{c:?}"
-        );
+        assert_eq!(c.last().map(String::as_str), Some("device disconnect wlp1s0"), "{c:?}");
+        assert!(c.iter().all(|l| !l.contains("autoconnect")), "no lasting block: {c:?}");
         let _ = std::fs::remove_dir_all(dir);
     }
 

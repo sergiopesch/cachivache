@@ -283,6 +283,21 @@ def _unterminated_quote(text: str) -> bool:
     return True
 
 
+_RAW_WIFI_CONNECT = re.compile(r"\bwifi\s+connect\s+(.+?)[\s`]*$", re.I | re.S)
+
+
+def _raw_wifi_name(line: str) -> str | None:
+    """The quoted network name as written: only its delimiters are made
+    plain, so a name with typographic quotes (O’Brien) stays exact."""
+    m = _RAW_WIFI_CONNECT.search(line.strip())
+    if not m:
+        return None
+    raw = m.group(1).strip()
+    if len(raw) < 2:
+        return raw
+    return raw[0].translate(_SMART) + raw[1:-1] + raw[-1].translate(_SMART)
+
+
 def _clean(line: str) -> str:
     s = line.translate(_SMART).strip()
     s = _PREFIX.sub("", s, count=1)
@@ -566,7 +581,7 @@ def parse_line(
             return Command("wifi", {"op": op}, f"wifi {op}", index)
         if _unterminated_quote(wm.group(2)):
             return bad('wifi connect needs a quoted network name: wifi connect "Name"')
-        network = _unquote(wm.group(2).strip())
+        network = _unquote(_raw_wifi_name(line) or wm.group(2).strip())
         if not (network.strip() and len(network) <= MAX_DEVICE_CHARS and network.isprintable()):
             return bad(f"wifi connect needs a network name (1-{MAX_DEVICE_CHARS} printable chars)")
         return Command("wifi", {"op": "connect", "network": network}, f"wifi connect {quote(network)}", index)

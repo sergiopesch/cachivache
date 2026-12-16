@@ -129,6 +129,10 @@ def test_wifi_lines():
         ("wifi disconnect", {"op": "disconnect"}, "wifi disconnect"),
         ('wifi connect "Home 5G"', {"op": "connect", "network": "Home 5G"}, 'wifi connect "Home 5G"'),
         ("wifi connect Office", {"op": "connect", "network": "Office"}, 'wifi connect "Office"'),
+        # Typographic punctuation inside the name is kept: profiles match it exactly.
+        ('wifi connect "O’Brien"', {"op": "connect", "network": "O’Brien"}, 'wifi connect "O’Brien"'),
+        ("wifi connect “O’Brien”", {"op": "connect", "network": "O’Brien"}, 'wifi connect "O’Brien"'),
+        ('- wifi connect "Café 5G"`', {"op": "connect", "network": "Café 5G"}, 'wifi connect "Café 5G"'),
     ]:
         cmd = parse_line(line)
         assert isinstance(cmd, Command) and (cmd.verb, cmd.args, cmd.raw) == ("wifi", args, raw), line

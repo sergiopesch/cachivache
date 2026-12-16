@@ -32,6 +32,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is checking warm card paint timing for step A (#182) on
+`agent/codex/stage-paint-timing`.
+
 | Step | What | Owner | Done when |
 | --- | --- | --- | --- |
 | A | stage contract (`/v1/stage`, `protocol/stage.v1.json`), stage hub that routes cards from any session (the voice client's included) to the stage, stage window, answers and actions as cards | Claude (look: Codex) | a spoken weather question shows an Info card on the ThinkPad, timed |

@@ -452,6 +452,40 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         }
     }
 
+    fn supports_exact_devices(&self) -> bool {
+        true
+    }
+
+    fn bluetooth_exact(
+        &self,
+        connect: bool,
+        alias: &str,
+    ) -> Result<Box<dyn freefall_client_core::backend::Pending>, String> {
+        #[cfg(target_os = "linux")]
+        {
+            use crate::bluetooth_dbus::{Bluez, Running};
+            Ok(Box::new(Running::start_matching(
+                Bluez::system()?,
+                connect,
+                alias,
+                true,
+            )?))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (connect, alias);
+            Err("bad_command: Bluetooth needs Linux".into())
+        }
+    }
+
+    fn audio_output_exact(&self, name: &str) -> Result<Box<dyn freefall_client_core::backend::Pending>, String> {
+        Ok(Box::new(crate::audio::OutputSwitch::start_matching(
+            self.audio.clone(),
+            name,
+            true,
+        )))
+    }
+
     fn wifi(
         &self,
         op: &freefall_client_core::lines::Wifi,

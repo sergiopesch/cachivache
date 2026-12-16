@@ -325,28 +325,32 @@ class Session:
             log(f"answer card refused: {exc}")
             return False
 
-    def can_run_undo(self) -> bool:
+    def can_run_undo(self, undo=None) -> bool:
         """A card's Undo may run here: a Linux client of this launch that acts
-        (not dry-run, not the brain's own local capture) and is free now."""
+        (not dry-run, not the brain's own local capture) and is free now, and
+        can name the device exactly when the Undo needs that."""
         return (
             self.stage is not None
+            and (not getattr(undo, "exact", False) or "system.exact" in self.capabilities)
             and not self.local
             and self.platform == "linux"
             and self.mode != "dry-run"
             and not self.turn_busy()
         )
 
-    async def start_undo(self, lines, task) -> asyncio.Task:
+    async def start_undo(self, lines, task, exact=False) -> asyncio.Task:
         """Run a card's Undo lines as this session's job, like Insert: Stop
         cancels it, and it never runs beside another task (busy: ValueError,
         nothing sent). The job's result is True only when every line was
         allowed and acknowledged. System lines need no screen frame."""
         self.idle()
+        if exact and "system.exact" not in self.capabilities:
+            raise ValueError("this client cannot name a device exactly")
 
         async def run():
             try:
                 b = self.brain()
-                await b.raw(lines, task=task)
+                await b.raw(lines, task=task, exact=exact)
                 failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
                 return not failed and len(b.timings) == len(lines)
             finally:
@@ -356,16 +360,27 @@ class Session:
         return self.job
 
     @staticmethod
-    def _undo(lines, task):
+    def _undo(lines, task, exact=False):
         """The card keeps only the lines, never this session: Undo runs on
-        whichever client session is live when it is clicked."""
+        whichever client session is live when it is clicked. exact: the lines
+        name a device or output that must match exactly (system.exact)."""
         lines = list(lines)
-        return lambda session: session.start_undo(lines, task)
 
-    async def _show_system_card(self, card, undo_lines, task, what) -> bool:
+        def undo(session):
+            return session.start_undo(lines, task, exact=exact)
+
+        undo.exact = exact
+        return undo
+
+    async def _show_system_card(self, card, undo_lines, task, what, exact=False) -> bool:
         if self.stage is None:
             return False
-        undo = self._undo(undo_lines, task) if undo_lines else None
+        if exact and "system.exact" not in self.capabilities:
+            # An older client would re-resolve the name loosely and could
+            # change a similar device: show the change with no Undo.
+            undo_lines = None
+            card = {**card, "actions": [a for a in card["actions"] if a["id"] != "undo"]}
+        undo = self._undo(undo_lines, task, exact) if undo_lines else None
         try:
             return await self.show_card(card, undo=undo, keep_undelivered=False)
         except ValueError as exc:
@@ -378,14 +393,16 @@ class Session:
         from .cards import bluetooth_card, undo_bluetooth_line
 
         return await self._show_system_card(
-            bluetooth_card(op, device), [undo_bluetooth_line(op, device)], "Undo Bluetooth", "bluetooth"
+            bluetooth_card(op, device), [undo_bluetooth_line(op, device)], "Undo Bluetooth", "bluetooth", exact=True
         )
 
     async def _show_output_card(self, frm, to) -> bool:
         """A switch of the sound output with Undo (switch back by full name)."""
         from .cards import output_card, undo_output_line
 
-        return await self._show_system_card(output_card(frm, to), [undo_output_line(frm)], "Undo output", "output")
+        return await self._show_system_card(
+            output_card(frm, to), [undo_output_line(frm)], "Undo output", "output", exact=True
+        )
 
     async def _show_volume_card(self, before, after) -> bool:
         """The change on the stage with Undo, which puts the level back through

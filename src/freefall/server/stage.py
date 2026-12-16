@@ -392,7 +392,7 @@ class StageHub:
             async with self._order:
                 if self.cards.get(card_id) is not live or live.undo is None:
                     return "not_offered"  # replaced or already claimed meanwhile
-                runner = self._runner()
+                runner = self._runner(live.undo)
                 if runner is None:
                     # Nothing changed: the button stays. "busy": a request is
                     # running on every client; Stop it or wait.
@@ -427,10 +427,10 @@ class StageHub:
             return "failed"
         return None
 
-    def _runner(self):
+    def _runner(self, undo):
         """The live client session to run an Undo now: a standby session
         first (it exists for this), else the newest request session."""
-        ready = [s for s in self.clients if getattr(s, "can_run_undo", lambda: False)()]
+        ready = [s for s in self.clients if getattr(s, "can_run_undo", lambda _u: False)(undo)]
         standby = [s for s in ready if getattr(s, "standby", False)]
         return (standby or ready or [None])[-1]
 

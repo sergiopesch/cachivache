@@ -96,10 +96,13 @@ async def _stage_hub():
                 writer.close()
 
 
+EXACT = ["system.exact"]
+
+
 @asynccontextmanager
-async def _client(hub, mode="background"):
+async def _client(hub, mode="background", capabilities=EXACT):
     """A request session of this launch (as the voice client opens one)."""
-    async with client(mode, platform="linux") as (ws, s):
+    async with client(mode, platform="linux", capabilities=capabilities) as (ws, s):
         s.stage = hub  # as if the handshake carried this launch's token
         hub.attach(s)
         try:
@@ -121,6 +124,7 @@ async def _standby(hub, mode="background"):
                 modes=["dry-run", "background", "drive"],
                 platform="linux",
                 standby=True,
+                capabilities=EXACT,
             )
             await until(ws, "session.created", brain="freefall/0.2")
             s = next(iter(server.sessions))
@@ -303,15 +307,16 @@ def test_switching_the_output_replaces_the_volume_card_with_a_switch_back_undo()
         assert await hub.action(out["id"], "undo") is None
         back = (await until(ws, "computer.commands"))["cmds"][0]
         assert back["line"] == 'volume output "Ryzen HD Audio Controller Speaker"'
+        assert back["exact"] is True  # the client matches the full name only
         await send(ws, "computer.command.results", results=[dict(cmd_id=back["cmd_id"], at=4, ok=True)])
         assert await asyncio.wait_for(s.job, 2) is True
 
     _with_volume_card(t)
 
 
-def _bluetooth(observed, test):
+def _bluetooth(observed, test, capabilities=EXACT):
     async def run():
-        async with _stage_hub() as (hub, reader), _client(hub) as (ws, s):
+        async with _stage_hub() as (hub, reader), _client(hub, capabilities=capabilities) as (ws, s):
             await send(ws, "input.text.append", text="connect my headphones")
             cmd = (await until(ws, "computer.commands"))["cmds"][0]
             assert cmd["line"].startswith("bluetooth connect")
@@ -335,6 +340,7 @@ def test_connecting_bluetooth_shows_a_card_whose_undo_disconnects_the_exact_devi
         assert await hub.action(card["id"], "undo") is None
         back = (await until(ws, "computer.commands"))["cmds"][0]
         assert back["line"] == 'bluetooth disconnect "Sony WH-1000XM5"'
+        assert back["exact"] is True  # never "Sony WH-1000XM5 Pro" if this one went away
         await send(ws, "computer.command.results", results=[dict(cmd_id=back["cmd_id"], at=2, ok=True)])
         assert await asyncio.wait_for(s.job, 2) is True
 
@@ -367,5 +373,37 @@ def test_a_standby_session_only_answers_commands_and_is_preferred_for_undo():
                 assert back["line"] == "volume 45"
                 await send(ws2, "computer.command.results", results=[dict(cmd_id=back["cmd_id"], at=2, ok=True)])
                 assert await asyncio.wait_for(s2.job, 2) is True
+
+    asyncio.run(run())
+
+
+def test_a_client_that_cannot_name_devices_exactly_gets_no_bluetooth_undo():
+    """An older client re-resolves names loosely ("Studio" -> "Studio Pro")."""
+
+    async def t(hub, reader, ws, s, cmd):
+        card = await _next(reader)
+        assert card["title"] == "Bluetooth · Sony WH-1000XM5" and card["actions"] == []
+
+    _bluetooth({"via": "bluez-connect", "device": "Sony WH-1000XM5"}, t, capabilities=[])
+
+
+def test_an_exact_undo_never_runs_on_a_client_without_exact_names():
+    async def run():
+        async with _stage_hub() as (hub, reader):
+            async with _client(hub) as (ws, s):
+                await send(ws, "input.text.append", text="connect my headphones")
+                cmd = (await until(ws, "computer.commands"))["cmds"][0]
+                observed = {"via": "bluez-connect", "device": "Sony WH-1000XM5"}
+                await send(
+                    ws,
+                    "computer.command.results",
+                    results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True, observed=observed)],
+                )
+                card = await _next(reader)
+                await until(ws, "task.updated", state="done")
+                await asyncio.wait_for(s.job, 2)
+            async with _client(hub, capabilities=[]) as (ws2, s2):
+                assert await hub.action(card["id"], "undo") == "no_client"
+                assert "undo" in hub.cards[card["id"]].offered
 
     asyncio.run(run())

@@ -47,7 +47,7 @@ class Owner:
 class Runner:
     """A live client session of this launch that can run a card's Undo."""
 
-    def can_run_undo(self):
+    def can_run_undo(self, undo=None):
         return True
 
     def turn_busy(self):

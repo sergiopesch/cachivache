@@ -1208,3 +1208,31 @@ fn esc_twice_while_the_level_is_read_stops_the_volume_change() {
     );
     assert!(h.volume.borrow().is_empty(), "the change must not run");
 }
+
+#[test]
+fn an_exact_line_names_the_device_exactly_and_only_then() {
+    let (mut c, mut brain, h) = session(Mode::Background, false);
+    let cmd = |id: &str, l: &str, exact: bool| {
+        let mut v = json!({"cmd_id": id, "line": l, "frame_seq": 1, "mode": "background"});
+        if exact {
+            v["exact"] = json!(true);
+        }
+        v
+    };
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            cmd("c1", r#"bluetooth disconnect "Studio Pro""#, true),
+            cmd("c2", r#"volume output "Ryzen Speaker""#, true),
+            cmd("c3", r#"bluetooth connect "headphones""#, false),
+        ]),
+    );
+    assert!(r.iter().all(|x| x["ok"] == json!(true)), "{r:?}");
+    // Only the exact lines took the exact path; the user's words did not.
+    assert_eq!(
+        *h.exact.borrow(),
+        vec!["Studio Pro".to_string(), "Ryzen Speaker".to_string()]
+    );
+    assert_eq!(h.bluetooth.borrow().len(), 2);
+}

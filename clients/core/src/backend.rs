@@ -130,6 +130,11 @@ pub trait Launcher {
         false
     }
 
+    /// Opt in only when `bluetooth_exact` and `audio_output_exact` work.
+    fn supports_exact_devices(&self) -> bool {
+        false
+    }
+
     fn supports_brave_snap(&self) -> bool {
         false
     }
@@ -182,6 +187,17 @@ pub trait Launcher {
     /// `bluetooth`; cancelled, it never switches (or switches back).
     fn audio_output(&self, _device: &str) -> Result<Box<dyn Pending>, String> {
         Err("bad_command: this client cannot choose the audio output yet".into())
+    }
+
+    /// `bluetooth` for the one paired device whose alias is exactly
+    /// `alias` (a card's Undo): never a kind, word or partial match.
+    fn bluetooth_exact(&self, _connect: bool, _alias: &str) -> Result<Box<dyn Pending>, String> {
+        Err("bad_command: this client cannot name an exact Bluetooth device".into())
+    }
+
+    /// `audio_output` for the one output named exactly `name`.
+    fn audio_output_exact(&self, _name: &str) -> Result<Box<dyn Pending>, String> {
+        Err("bad_command: this client cannot name an exact audio output".into())
     }
 
     /// Wi-Fi on or off, or join or leave a saved network (`wifi` lines).

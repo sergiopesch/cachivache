@@ -276,6 +276,7 @@ class WireSink(Executor):
     volume_change = None  # (before, after) levels of the last volume line, when the client knew them
     bluetooth_change = None  # (op, device alias) of the last bluetooth line that changed a device
     output_change = None  # (from, to) output names of the last `volume output` switch
+    exact = False  # a card's Undo: devices and outputs are named exactly (system.exact)
 
     def __init__(self, session, scripted=False):
         super().__init__(DryRunBackend(), session.clock)
@@ -321,6 +322,8 @@ class WireSink(Executor):
         )
         if cmd.verb == "open" and self.app_only:
             item["app_only"] = True
+        if self.exact and (cmd.verb == "bluetooth" or cmd.verb == "volume" and cmd.args.get("op") == "output"):
+            item["exact"] = True
         if point := target(cmd, frame):
             item["target"] = point
         if cmd.verb == "copy":
@@ -564,7 +567,7 @@ class SessionBrain(Brain):
         await self.report_updates()
         return result
 
-    async def raw(self, lines, task="Direct commands"):
+    async def raw(self, lines, task="Direct commands", exact=False):
         """Run `lines` through the gate and the client. `task` is what the
         gate reads as the user's request: the user's own words for an
         instant command, else "Direct commands" (an MCP or Live batch, which
@@ -583,6 +586,7 @@ class SessionBrain(Brain):
         if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
             raise ValueError("invalid command batch")
         self.task = task
+        self.executor.exact = exact
         try:
             for i, cmd in enumerate(commands, 1):
                 t = self.clock.now()

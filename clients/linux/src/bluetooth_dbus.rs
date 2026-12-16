@@ -336,7 +336,7 @@ impl Bluez {
     /// Connect or disconnect the paired device `asked` names, waiting for it.
     pub fn set(&self, connect: bool, asked: &str) -> Result<&'static str, String> {
         let deadline = Instant::now() + self.budget;
-        match self.plan(connect, asked, deadline)? {
+        match self.plan(connect, asked, false, deadline)? {
             Plan::Nothing(via) => Ok(via),
             Plan::Call(call) => {
                 self.preflight(&call, deadline)?;
@@ -348,9 +348,14 @@ impl Bluez {
 
     /// Pick the device and decide what to call (a quick read of BlueZ's
     /// objects); `apply` then makes the call, which can take seconds.
-    pub fn plan(&self, connect: bool, asked: &str, deadline: Instant) -> Result<Plan, String> {
+    /// `exact`: `asked` is the exact alias of one device (a card's Undo).
+    pub fn plan(&self, connect: bool, asked: &str, exact: bool, deadline: Instant) -> Result<Plan, String> {
         let (devices, powered) = self.devices_by(Some(deadline))?;
-        let device = bluetooth::pick(&devices, asked)?;
+        let device = if exact {
+            bluetooth::pick_exact(&devices, asked)?
+        } else {
+            bluetooth::pick(&devices, asked)?
+        };
         if device.connected == connect {
             return Ok(Plan::Nothing(if connect {
                 "bluez-already-connected"
@@ -777,11 +782,16 @@ impl Running {
     /// Plan now (errors such as an unknown device come back at once), then
     /// make the call on a thread.
     pub fn start(bluez: Bluez, connect: bool, asked: &str) -> Result<Running, String> {
+        Running::start_matching(bluez, connect, asked, false)
+    }
+
+    /// `start`, naming the device by its exact alias when `exact`.
+    pub fn start_matching(bluez: Bluez, connect: bool, asked: &str, exact: bool) -> Result<Running, String> {
         let deadline = Instant::now() + bluez.budget;
         let bluez = Arc::new(bluez);
         let stage = Arc::new(Mutex::new(Stage::Waiting));
         let (tx, done) = mpsc::channel();
-        let (call, result) = match bluez.plan(connect, asked, deadline)? {
+        let (call, result) = match bluez.plan(connect, asked, exact, deadline)? {
             Plan::Nothing(via) => (None, Some(Ok(via))),
             Plan::Call(call) => {
                 let (b, c, st) = (bluez.clone(), call.clone(), stage.clone());

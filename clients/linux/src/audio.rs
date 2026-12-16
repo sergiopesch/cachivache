@@ -144,6 +144,12 @@ pub struct OutputSwitch {
 
 impl OutputSwitch {
     pub fn start(wpctl: Wpctl, device: &str) -> Self {
+        OutputSwitch::start_matching(wpctl, device, false)
+    }
+
+    /// `start`; `exact`: `device` is the full name of one output (a card's
+    /// Undo), never matched by kind or words.
+    pub fn start_matching(wpctl: Wpctl, device: &str, exact: bool) -> Self {
         let undo = wpctl.clone();
         let state = std::sync::Arc::new(std::sync::Mutex::new(Switch::Finding));
         let shared = state.clone();
@@ -156,12 +162,16 @@ impl OutputSwitch {
             let found = wpctl.run(&["status".into()]).and_then(|status| {
                 let sinks = audio_sinks(&status);
                 let previous = sinks.iter().find(|s| s.default).map(|s| s.id);
-                let id = pick_sink(&sinks, &device, |id| {
-                    // Only kinds need this: is the sink a Bluetooth one?
-                    let out = wpctl.run(&["inspect".into(), id.to_string().into()])?;
-                    is_bluetooth_node(&out)
-                        .ok_or_else(|| format!("volume_failed: wpctl inspect {id} shows no node.name"))
-                })?;
+                let id = if exact {
+                    pick_sink_exact(&sinks, &device)
+                } else {
+                    pick_sink(&sinks, &device, |id| {
+                        // Only kinds need this: is the sink a Bluetooth one?
+                        let out = wpctl.run(&["inspect".into(), id.to_string().into()])?;
+                        is_bluetooth_node(&out)
+                            .ok_or_else(|| format!("volume_failed: wpctl inspect {id} shows no node.name"))
+                    })
+                }?;
                 // Stop must be able to undo the switch: with no current
                 // default to return to, fail before changing anything.
                 let previous = previous
@@ -370,6 +380,16 @@ pub fn is_bluetooth_node(inspect: &str) -> Option<bool> {
 /// sink is a Bluetooth one (asked only for kinds); if it cannot tell for
 /// any sink, the kind fails rather than guess. Anything unclear fails and
 /// lists the outputs, so the model can retry with an exact name.
+/// The one output named exactly `name`: no kind, word or case fallback.
+pub fn pick_sink_exact(sinks: &[Sink], name: &str) -> Result<u32, String> {
+    let found: Vec<&Sink> = sinks.iter().filter(|s| s.name == name).collect();
+    match found.as_slice() {
+        [s] => Ok(s.id),
+        [] => Err(format!("volume_failed: no output is named exactly {name:?}")),
+        many => Err(format!("volume_failed: {} outputs are named {name:?}", many.len())),
+    }
+}
+
 pub fn pick_sink(sinks: &[Sink], query: &str, bluetooth: impl Fn(u32) -> Result<bool, String>) -> Result<u32, String> {
     let names = || {
         sinks
@@ -750,6 +770,27 @@ Settings
         assert!(!calls(&bad_log).contains("set-default"), "{}", calls(&bad_log));
         let _ = std::fs::remove_dir_all(bad.parent().unwrap());
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[test]
+    fn an_exact_output_pick_never_falls_back_to_a_similar_name() {
+        let sink = |id, name: &str| Sink {
+            id,
+            name: name.into(),
+            default: false,
+        };
+        let sinks = vec![sink(1, "Studio Pro"), sink(2, "Speakers")];
+        // "Studio" went away: the fuzzy pick takes Studio Pro, the exact one refuses.
+        assert_eq!(pick_sink(&sinks, "Studio", |_| Ok(false)), Ok(1));
+        assert!(
+            pick_sink_exact(&sinks, "Studio")
+                .unwrap_err()
+                .contains("no output is named exactly")
+        );
+        assert!(pick_sink_exact(&sinks, "studio pro").is_err(), "case counts");
+        assert_eq!(pick_sink_exact(&sinks, "Studio Pro"), Ok(1));
+        let twins = vec![sink(1, "USB"), sink(2, "USB")];
+        assert!(pick_sink_exact(&twins, "USB").is_err());
     }
 
     #[cfg(unix)]

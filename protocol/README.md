@@ -152,7 +152,11 @@ upstream client reads it.
   `volume output "<from>"`. A `bluetooth` result with `via` `bluez-connect` or
   `bluez-disconnect` carries `device`, the alias of the device it changed: the
   card names it and Undo sends the opposite line for that exact alias, never
-  the user's words ("headphones").
+  the user's words ("headphones"). These two Undos go out with `exact: true`
+  and only to clients advertising `system.exact`, which then match the alias
+  or output name exactly (no kind, word, case or partial fallback, so a
+  similar device left after the original went away is never changed). Cards
+  from a client without it show the change with no Undo.
 - Undo belongs to the card, not the session that published it. When clicked,
   the hub runs it on the newest live client session of this launch that acts
   (Linux, not dry-run, idle), as that session's job: Stop cancels it. System

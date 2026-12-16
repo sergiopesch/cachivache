@@ -522,7 +522,7 @@ fn a_call_that_could_not_answer_in_time_is_never_sent() {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let _bluez = fake_bluez(&address, true, &calls);
     assert_eq!(Bluez::at(&address).unwrap().set(true, "sony"), Ok("bluez-connect"));
-    let late = || Bluez::at(&address).unwrap().with_send_by(Duration::ZERO);
+    let late = || Bluez::at(&address).unwrap().with_budget(Duration::ZERO);
     assert!(late().set(false, "sony").unwrap_err().contains("too slowly"));
     let mut running = Running::start(late(), false, "sony").unwrap();
     let start = std::time::Instant::now();
@@ -562,4 +562,28 @@ fn a_disconnect_that_times_out_is_reconnected_when_it_lands_late() {
             "connect Sony WH-1000XM5"
         ]
     );
+}
+
+#[test]
+fn a_disconnect_that_times_out_ends_by_the_deadline() {
+    // The call, the watch for a late Disconnect and the reconnect share one
+    // deadline: the answer always comes in time for the brain's wait, even
+    // when the Disconnect lands only after the watch has ended.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    assert_eq!(Bluez::at(&address).unwrap().set(true, "sony"), Ok("bluez-connect"));
+    // Calls give up after 150 ms; the Disconnect lands at 400 ms, after
+    // the 350 ms budget.
+    let bt = Bluez::at_with_timeout(&address, Duration::from_millis(150))
+        .unwrap()
+        .with_budget(Duration::from_millis(350));
+    let start = std::time::Instant::now();
+    let err = bt.set(false, "sony").unwrap_err();
+    let took = start.elapsed();
+    assert!(err.starts_with("bluetooth_failed: Disconnect"), "{err}");
+    assert!(took < Duration::from_millis(350 + 150), "took {took:?}");
 }

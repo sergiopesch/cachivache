@@ -72,8 +72,11 @@ def audio_request_es(text: str) -> str:
 
 # Only absolute percentages. "Sube el volumen un 30%" is relative, and
 # "volumen uno" could refer to a book. Leave both to the planner.
-_VOLUME_SET_ES = re.compile(
-    r"(?:(?:pon|ajusta) el )?volumen al (?:([0-9]{1,3})(?: *%| por ciento)|([a-záéíóú]+(?: y [a-z]+)?) por ciento)"
+_PERCENT_ES = r"(?:([0-9]{1,3})(?: *%| por ciento)|([a-záéíóú]+(?: y [a-z]+)?) por ciento)"
+_VOLUME_SET_ES = re.compile(r"(?:(?:pon|ajusta) el )?volumen al " + _PERCENT_ES)
+# Require an explicit verb for “a un 30%”. Avoid accepting “a un un por ciento”.
+_VOLUME_TARGET_ES = re.compile(
+    r"(?:establece el volumen al |(?:pon|ajusta|establece) el volumen a un (?!uno? ))" + _PERCENT_ES
 )
 
 
@@ -97,9 +100,9 @@ def _volume_words_es() -> dict[str, int]:
 _VOLUME_WORDS_ES = _volume_words_es()
 
 
-def spanish_volume(text: str) -> int | None:
+def spanish_volume(text: str, *, target: bool = False) -> int | None:
     """Match a lowercased Spanish request to set an absolute volume."""
-    match = _VOLUME_SET_ES.fullmatch(text)
+    match = (_VOLUME_TARGET_ES if target else _VOLUME_SET_ES).fullmatch(text)
     if not match:
         return None
     digits, words = match.groups()

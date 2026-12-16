@@ -154,6 +154,7 @@ class Intent:
     scale: float = 1.0  # repeat: 1 = again, 0.5 = a little more
     app_only: bool = False  # open: never select a same-named folder
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
+    remember_outcome: bool = False  # preserve planner follow-ups for newly instant requests
 
 
 def _wifi_name_ok(network: str) -> bool:
@@ -240,6 +241,8 @@ def match(
         level = spanish_volume(audio_es)
         if level is not None:
             return Intent("volume", text=str(level))
+        if not guide and (level := spanish_volume(audio_es, target=True)) is not None:
+            return Intent("volume", text=str(level), remember_outcome=True)
         m = _VOLUME_STEP.match(low)
         if m:
             word = next(g for g in m.groups() if g)

@@ -536,6 +536,11 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
         ("set the volume to 100%", "volume 100"),
         ("volume 0", "volume 0"),
         ("volumen al 0%", "volume 0"),
+        ("Pon el volumen a un 30%", "volume 30"),
+        ("Establece el volumen al 30%", "volume 30"),
+        ("Ajusta el volumen a un treinta por ciento, por favor.", "volume 30"),
+        ("Por favor, establece el volumen a un 0 %.", "volume 0"),
+        ("establece el volumen al cien por ciento", "volume 100"),
         ("Pon el volumen al 30 %.", "volume 30"),
         ("ajusta el volumen al 100 por ciento", "volume 100"),
         ("pon el volumen al uno por ciento", "volume 1"),
@@ -586,6 +591,18 @@ def test_volume_phrases_are_instant_on_linux(text, line):
         "mute the call in zoom",
         "volume 150",
         "pon el volumen al 101%",
+        "pon el volumen a un 101%",
+        "ajusta el volumen a un treinta",
+        "establece el volumen al 1,5%",
+        "pon el volumen a un un por ciento",
+        "volumen a un 30%",
+        "ajusta el volumen un 30%",
+        "sube el volumen a un 30%",
+        "baja el volumen a un 30%",
+        "no establezcas el volumen al 30%",
+        "¿establece el volumen al 30%?",
+        "pon el volumen a un 30% en Spotify",
+        "establece el volumen al 30% y abre Firefox",
         "volumen al menos diez por ciento",
         "volumen al 1,5%",
         "volumen al 30por ciento",
@@ -635,8 +652,16 @@ def test_volume_tasks_and_out_of_range_go_to_the_model(text):
     assert instant.match(text, platform="linux") is None
 
 
-@pytest.mark.parametrize("text", ["por favor, baja el volumen", "pon el volumen al 30%, por favor"])
-def test_polite_spanish_volume_keeps_the_planner_in_guide_and_off_linux(text):
+@pytest.mark.parametrize(
+    "text",
+    [
+        "por favor, baja el volumen",
+        "pon el volumen al 30%, por favor",
+        "pon el volumen a un 30%",
+        "establece el volumen al 30%",
+    ],
+)
+def test_spanish_volume_variants_keep_the_planner_in_guide_and_off_linux(text):
     assert instant.match(text, platform="linux", guide=True) is None
     for platform in ("macos", "windows"):
         assert instant.match(text, platform=platform) is None

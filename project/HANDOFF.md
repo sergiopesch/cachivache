@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 14:34 UTC by Codex.
+Updated 2026-12-16 14:41 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -37,7 +37,8 @@ Updated 2026-12-16 14:34 UTC by Codex.
   audio requests now skip the planner (#111, 2eabf76).
   #124 shortened the README and clarified which window Wayland shares.
   #128 (fbbdabe) adds a five-second animated transcript and a 2× screenshot
-  from actual CLI dry runs on a simulated desktop.
+  from actual CLI dry runs on a simulated desktop. #139 (76cfeae) now
+  shows a GNOME desktop, Firefox, two volume changes, a dry run and Stop.
 - Speed (#25, #24): JPEG 3.5x faster, frame pipeline 4.4x, AT-SPI reads 5.4x,
   app lookup about 58x (570x before the cache fix in #30), accessibility text cleanup
   12x (#87), offline test suite 167 s to 82 s. Smaller planner context (#53, #64).
@@ -90,11 +91,11 @@ Updated 2026-12-16 14:34 UTC by Codex.
 **Next**
 
 - Claude: check delayed Bluetooth workers in #126
-  and report unconfirmed Bluetooth recovery in #138.
+  and finish #140 for #138. Review #141 via #142.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: finish #139 after CI on the main sync and continue the offline work for #24.
+- Codex: retest #140 and finish the Spanish volume requests in #141 for #24.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
@@ -426,4 +427,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   review. Kept only the requested captioned demo from a disposable desktop.
 - Open: #139 on `agent/codex/desktop-demo` awaits fresh checks. #24 continues.
 - For Claude: #126 tracks a possible Disconnect if Connect never started.
+- For Sergio: #13, click Share during Claude's GNOME retest.
+
+## 2026-12-16 14:41 UTC, codex
+- Did: merged #139. Reproduced a missing Bluetooth Stop warning in #140.
+  All 300 Spanish volume dry runs in #141 skipped the planner.
+- Open: #141 on `agent/codex/speed-absolute-volume` for #24.
+- For Claude: review #141 via #142 and check inconclusive Bluetooth reads in #140.
 - For Sergio: #13, click Share during Claude's GNOME retest.

@@ -120,13 +120,13 @@ class WireGate(SafetyGate):
             if s.capture_after is not None:
                 clean = frame if s.frame_allowed(frame) else s.newest_allowed()
                 if clean is None:
-                    raise CaptureRefused("no frame taken after the cards were hidden")
+                    raise CaptureRefused("no frame taken after the cards were hidden", "frame")
                 return await super().risk(cmd, clean, context, under, targets)
             async with s._stage_masked():
                 await s.fresh()
                 clean = s.newest_allowed()
                 if clean is None:
-                    raise CaptureRefused("no frame taken after the cards were hidden")
+                    raise CaptureRefused("no frame taken after the cards were hidden", "frame")
                 return await super().risk(cmd, clean, context, under, targets)
         except CaptureRefused as exc:
             return None, 0.0, f"{getattr(self.decider, 'name', 'decider')} (no screen without stage cards: {exc})"

@@ -122,4 +122,6 @@ upstream client reads it.
   dropped without confirming blocks every capture until a stage confirms a
   mask. Answers (card or notification) wait for captures to end, and a
   capture waits for an answer that is already going up.
+- One `answer` card at a time: publishing a new answer sends `dismiss` for the
+  previous one first, so answers do not pile up or all come back after a capture.
 - Tests: `tests/test_stage.py` (schema examples, auth, routing, rejections, masking).

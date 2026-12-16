@@ -647,3 +647,27 @@ def test_a_cancelled_capture_never_leaves_the_stage_masked(stuck):
         writer.close()
 
     _with_stage(t)
+
+
+def test_a_new_answer_replaces_the_last_one_so_answers_never_pile_up():
+    """Answers have no dismiss of their own: one answer card at a time, so a
+    mask re-shows only the latest answer, not every answer since launch."""
+
+    async def t(hub, path):
+        reader, writer = await _stage(path)
+        assert (await _next(reader))["type"] == "ready"
+        a, b = Owner(), Owner()
+        await hub.publish(card("c_a1", kind="answer", data={"text": "14 C", "sources": []}), owner=a)
+        await hub.publish(card("c_info"), owner=a)
+        await hub.publish(card("c_a2", kind="answer", data={"text": "9 C", "sources": []}), owner=b)
+        got = [await _next(reader) for _ in range(4)]
+        assert [(m["type"], m["id"]) for m in got] == [
+            ("card", "c_a1"),
+            ("card", "c_info"),
+            ("dismiss", "c_a1"),
+            ("card", "c_a2"),
+        ]
+        assert set(hub.cards) == {"c_info", "c_a2"}
+        writer.close()
+
+    _with_stage(t)

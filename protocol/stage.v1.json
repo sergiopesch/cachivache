@@ -114,7 +114,7 @@
   ,
     "Mask": {
       "x-direction": "brain-to-stage",
-      "description": "Take every card off the stage before a screen capture: hide the window and remove all cards from the page (pixels and accessibility tree). No card is sent until the capture is over.",
+      "description": "Take every card off the stage before a screen capture: hide the window and remove all cards from the page (pixels and accessibility tree). No card is sent until the capture is over; then the live cards are sent again.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "v", "seq"],

@@ -633,8 +633,8 @@ def test_stage_cards_are_taken_down_before_the_planner_captures_the_screen(monke
     seen = asyncio.run(go())
     assert any(e["type"] == "computer.commands" for e in seen)
     ((cards, fresh_after, kept, window),) = order
-    assert cards == {}  # nothing left on the stage or for replay
-    assert window[-1]["type"] == "mask"  # the window was told to hide, and confirmed
+    assert set(cards) == {"c_rail", "c_focus"}  # kept in the hub, not on screen
+    assert window[-1]["type"] == "mask"  # the last thing the window got: hide, and it confirmed
     assert fresh_after is not None and all(t > fresh_after for t in kept)  # pre-mask frames gone
 
 

@@ -104,6 +104,7 @@ upstream client reads it.
   from the page (and so from the accessibility tree), then answers `masked` with
   the same number. Until every connected stage has answered, capture stays off;
   a stage that does not answer in time is dropped and that capture is refused.
-  While masked, no card is sent or stored, and only frames taken after the
-  answer are used.
+  While masked no card is sent or replayed; live cards stay in the brain and
+  are sent again when the capture ends. Only frames taken after the answer
+  are used.
 - Tests: `tests/test_stage.py` (schema examples, auth, routing, rejections, masking).

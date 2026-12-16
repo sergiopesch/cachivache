@@ -2055,15 +2055,15 @@ impl WifiSwitch {
             if undone {
                 (pending, back) = undo_verified(&nm, &undo, joined.as_deref(), deadline, pending, &landed);
             }
+            // The undo's watch stops early to keep time for another retry:
+            // one more look by the deadline can still see it all back.
+            if !pending && !back && (undone || unconfirmed) {
+                back = restored(&nm, &undo, joined.as_deref(), deadline) == Some(true);
+            }
+            // Seen to land and rolled back: whether the old state came back
+            // is `not_back` below, not a late change.
             if unconfirmed && !pending {
-                if undone {
-                    // Seen to land and rolled back: whether the old state
-                    // came back is `not_back` below, not a late change.
-                    unconfirmed = false;
-                } else {
-                    back = restored(&nm, &undo, joined.as_deref(), deadline) == Some(true);
-                    unconfirmed = !back;
-                }
+                unconfirmed = !undone && !back;
             }
             // Rolled back (a failure, or Stop while applying) but the old
             // state never shows back: the old network out of range, say.

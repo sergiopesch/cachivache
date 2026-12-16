@@ -316,6 +316,7 @@ const REPAINT_WAIT: Duration = Duration::from_millis(1000);
 
 pub struct X11Capture {
     log: crate::capture_log::CaptureLog,
+    jpeg: pixels::JpegCache,
     x: X11,
     probe: ProcProbe,
     /// Private mode: the only app instance frames may be built from.
@@ -348,6 +349,7 @@ impl X11Capture {
         }
         Ok(X11Capture {
             log: Default::default(),
+            jpeg: Default::default(),
             x,
             probe: ProcProbe,
             target,
@@ -691,10 +693,11 @@ impl Capture for X11Capture {
                 pixels::MAX_FRAME_WIDTH,
             )?
         };
+        let (width, height) = (canvas.width, canvas.height);
         let frame = Frame {
-            jpeg: canvas.jpeg(pixels::JPEG_QUALITY)?,
-            width: canvas.width,
-            height: canvas.height,
+            jpeg: self.jpeg.encode(canvas, pixels::JPEG_QUALITY)?,
+            width,
+            height,
             owner,
         };
         self.log.report("X11", display, [w, h], &frame);

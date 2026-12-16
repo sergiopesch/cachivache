@@ -89,8 +89,8 @@ def test_every_phase_has_a_named_tray_icon():
     assert names <= shipped
 
 
-def test_settings_parse_and_reject_mistakes(monkeypatch):
-    monkeypatch.setenv("HOME", "/home/me")
+def test_settings_parse_and_reject_mistakes(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
     cfg = parse(
         """
 log_dir = "~/logs"
@@ -104,8 +104,8 @@ command = ["~/keys.sh"]
 """
     )
     assert [s.name for s in cfg.services] == ["brain", "client"]
-    assert cfg.services[0].command[0] == "/home/me/bin/freefall"
-    assert str(cfg.log_dir) == "/home/me/logs" and cfg.keys_command == ["/home/me/keys.sh"]
+    assert cfg.services[0].command[0] == str(tmp_path / "bin/freefall")
+    assert cfg.log_dir == tmp_path / "logs" and cfg.keys_command == [str(tmp_path / "keys.sh")]
     assert cfg.keep_transcripts is False
     for bad in (
         "[services.brain]\ncommand=['x']",  # no client

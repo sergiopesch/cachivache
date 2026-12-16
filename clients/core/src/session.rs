@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::backend::{AxAction, Backends, Launcher, NoLauncher, OpenScope};
+use crate::backend::{Acquired, AxAction, Backends, Launcher, NoLauncher, OpenScope};
 use crate::lines::{self, Line, Volume};
 use crate::media::{self, MediaKind};
 use crate::plan::{self, Mapping};
@@ -276,8 +276,13 @@ impl<T: Transport> Client<T> {
         let frame = self.b.capture.grab(display, &plan)?;
         // The newest brain event read before the pixels were acquired: the
         // grab's start, or earlier for a buffered stream frame (Wayland).
-        let acquired = self.b.capture.last_acquired().map_or(t, |a| a.min(t));
-        let after_brain_ts = self.brain_ts_before(acquired);
+        let after_brain_ts = match self.b.capture.last_acquired() {
+            Acquired::DuringGrab => self.brain_ts_before(t),
+            Acquired::At(a) => self.brain_ts_before(a.min(t)),
+            // Pixels of unknown age: the brain treats the frame as older
+            // than any boundary (no hosted model sees it while masked).
+            Acquired::Unknown => None,
+        };
         self.timings.grab_ms.push(timing::ms(t));
         if poll_after_grab {
             self.poll_user()?;

@@ -101,9 +101,75 @@ pub fn wait_for<T>(latest: impl Fn() -> Option<T>, wait: std::time::Duration) ->
     }
 }
 
+/// A buffer timestamp older than this is not trusted as a production time.
+pub const MAX_BUFFER_AGE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// When the compositor produced a stream buffer, as an `Instant`, from its
+/// PipeWire header `pts` (nanoseconds on CLOCK_MONOTONIC, the clock `Instant`
+/// uses on Linux). Read `now` before `now_ns`, so a delay between the two
+/// reads only makes the buffer look older (fails closed). None when the
+/// timestamp is missing (0), in the future, or older than `MAX_BUFFER_AGE`:
+/// another clock, or a value that cannot be trusted, so the frame's age is
+/// unknown and it proves nothing about freshness.
+pub fn produced_at(pts_ns: i64, now_ns: i64, now: std::time::Instant) -> Option<std::time::Instant> {
+    if pts_ns <= 0 || pts_ns > now_ns {
+        return None;
+    }
+    let age = std::time::Duration::from_nanos((now_ns - pts_ns) as u64);
+    if age > MAX_BUFFER_AGE {
+        return None;
+    }
+    now.checked_sub(age)
+}
+
+/// CLOCK_MONOTONIC now, in nanoseconds.
+#[cfg(target_os = "linux")]
+pub fn monotonic_ns() -> i64 {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: a valid pointer to a timespec; CLOCK_MONOTONIC always exists on Linux.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+    ts.tv_sec * 1_000_000_000 + ts.tv_nsec
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_buffer_timestamp_maps_to_when_its_pixels_were_produced() {
+        use std::time::{Duration, Instant};
+        let now = Instant::now();
+        let now_ns = 50_000_000_000;
+        // 30 ms old: produced 30 ms before now, however late it was copied.
+        assert_eq!(
+            produced_at(now_ns - 30_000_000, now_ns, now),
+            now.checked_sub(Duration::from_millis(30))
+        );
+        assert_eq!(produced_at(now_ns, now_ns, now), Some(now));
+        // `now` read first, then a 20 ms stall before `now_ns`: the buffer
+        // looks 20 ms older than it is, never newer.
+        let stalled = produced_at(now_ns - 30_000_000, now_ns + 20_000_000, now).unwrap();
+        assert_eq!(now.duration_since(stalled), Duration::from_millis(50));
+        // Missing, from the future or another clock, or too old: unknown age.
+        assert_eq!(produced_at(0, now_ns, now), None);
+        assert_eq!(produced_at(-5, now_ns, now), None);
+        assert_eq!(produced_at(now_ns + 1, now_ns, now), None);
+        assert_eq!(produced_at(1_765_900_000_000_000_000, now_ns, now), None); // realtime
+        assert_eq!(produced_at(now_ns - 11_000_000_000, now_ns, now), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_monotonic_clock_matches_instant() {
+        let a = monotonic_ns();
+        let t = std::time::Instant::now();
+        let b = monotonic_ns();
+        // Read in pw.rs's order (Instant, then CLOCK_MONOTONIC): a pts taken
+        // before `t` maps to no later than `t`.
+        let p = produced_at(a, b, t).unwrap();
+        assert!(p <= t);
+        assert!(t.duration_since(p) <= std::time::Duration::from_nanos((b - a) as u64));
+    }
 
     #[test]
     fn waits_for_the_first_frame_then_gives_up() {

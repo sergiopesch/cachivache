@@ -41,8 +41,11 @@ desk_entry=$desk/$APP_ID.desktop
 
 say() { printf '%s\n' "$*"; }
 
+manifest=$data/cachivache/installed.txt # every file this installer wrote, for --uninstall
+ours() { [ -f "$1" ] && grep -q '^X-Cachivache-App=true' "$1"; }
+
 backup() { # keep a file we did not write, once
-  if [ -e "$1" ] && ! grep -q '^X-Cachivache-App=true' "$1" 2>/dev/null; then
+  if [ -e "$1" ] && ! ours "$1" && [ ! -e "$1.before-app" ]; then
     cp -p "$1" "$1.before-app"
     say "kept the old $(basename "$1") as $1.before-app"
   fi
@@ -50,11 +53,20 @@ backup() { # keep a file we did not write, once
 
 if [ "$uninstall" = 1 ]; then
   if [ -x "$app_dir/cachivache-app" ]; then "$app_dir/cachivache-app" --quit 2>/dev/null || true; fi
-  for f in "$entry" "$desk_entry" "$config/autostart/$APP_ID.desktop"; do
-    if [ -f "$f" ] && grep -q '^X-Cachivache-App=true\|Name=Cachivache' "$f"; then rm -f "$f"; say "removed $f"; fi
+  # Only what the manifest lists; an app entry only if it still carries our mark.
+  if [ -f "$manifest" ]; then
+    while IFS= read -r f; do
+      case "$f" in
+        *.desktop) ours "$f" && rm -f "$f" && say "removed $f" ;;
+        *) [ -f "$f" ] && rm -f "$f" ;;
+      esac
+    done < "$manifest"
+    rm -f "$manifest"
+  fi
+  ours "$config/autostart/$APP_ID.desktop" && rm -f "$config/autostart/$APP_ID.desktop"
+  for f in "$entry" "$desk_entry"; do
+    if [ -f "$f.before-app" ] && [ ! -e "$f" ]; then mv "$f.before-app" "$f"; say "restored the previous $f"; fi
   done
-  if [ -f "$entry.before-app" ]; then mv "$entry.before-app" "$entry"; say "restored the previous $entry"; fi
-  find "$icons" -name "$APP_ID*" -delete 2>/dev/null || true
   rm -rf "$app_dir"
   say "Cachivache app removed (settings in $config/cachivache and logs in $state/cachivache kept)."
   exit 0
@@ -81,12 +93,20 @@ find "$app_dir.new" -name __pycache__ -prune -exec rm -rf {} +
 rm -rf "$app_dir" && mv "$app_dir.new" "$app_dir"
 launcher=$app_dir/cachivache-app
 
-# 2. Icons into the user's theme.
-mkdir -p "$icons"
-(cd "$src_icons/hicolor" && find . -name "$APP_ID*" -type f) | while read -r f; do
+# 2. Icons into the user's theme: only the files the chosen set ships.
+mkdir -p "$icons" "$(dirname "$manifest")"
+old_manifest=$(cat "$manifest" 2>/dev/null || true)
+: > "$manifest.new"
+while IFS= read -r f; do
+  f=${f#./}
   mkdir -p "$icons/$(dirname "$f")"
   cp "$src_icons/hicolor/$f" "$icons/$f"
-done
+  echo "$icons/$f" >> "$manifest.new"
+done < <(cd "$src_icons/hicolor" && find . -type f \( -name "$APP_ID.*" -o -name "$APP_ID-*" \))
+# Icons an earlier install wrote that this set no longer ships.
+while IFS= read -r f; do
+  case "$f" in "$icons"/*) grep -qxF "$f" "$manifest.new" || rm -f "$f" ;; esac
+done <<< "$old_manifest"
 touch "$icons" 2>/dev/null || true
 
 # 3. The app entry. Its id is the one the client registers with GNOME's
@@ -116,6 +136,7 @@ Name=Quit Cachivache
 Exec="$exe" --quit
 ENTRY
 mv "$entry.tmp" "$entry"
+echo "$entry" >> "$manifest.new"
 command -v update-desktop-database >/dev/null && update-desktop-database -q "$(dirname "$entry")" 2>/dev/null || true
 say "app entry: $entry"
 
@@ -125,8 +146,11 @@ if [ "$desktop_icon" = 1 ] && [ -d "$desk" ]; then
   cp "$entry" "$desk_entry"
   chmod +x "$desk_entry"
   gio set "$desk_entry" metadata::trusted true 2>/dev/null || true
+  echo "$desk_entry" >> "$manifest.new"
   say "desktop icon: $desk_entry"
 fi
+
+mv "$manifest.new" "$manifest"
 
 # 5. Settings, written once.
 cfg=$config/cachivache/app.toml

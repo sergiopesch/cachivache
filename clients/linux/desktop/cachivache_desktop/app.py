@@ -51,7 +51,7 @@ def autostart_entry(launcher: str) -> str:
         "[Desktop Entry]\nType=Application\nName=Cachivache\n"
         "Comment=Start Cachivache in the top bar at login\n"
         f'Exec="{exe}" --background\nIcon={APP_ID}\nTerminal=false\n'
-        "X-GNOME-Autostart-enabled=true\nNoDisplay=true\n"
+        "X-GNOME-Autostart-enabled=true\nNoDisplay=true\nX-Cachivache-App=true\n"
     )
 
 

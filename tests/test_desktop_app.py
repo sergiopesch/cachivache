@@ -21,7 +21,7 @@ from cachivache_desktop import APP_ID  # noqa: E402
 from cachivache_desktop import menu as menu_mod  # noqa: E402
 from cachivache_desktop.config import ConfigError, parse  # noqa: E402
 from cachivache_desktop.services import Service, Supervisor, port_open  # noqa: E402
-from cachivache_desktop.state import Phase, Status, apply_client_line, icon_name, redact  # noqa: E402
+from cachivache_desktop.state import Phase, Redactor, Status, apply_client_line, icon_name, redact  # noqa: E402
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="Linux desktop app")
 
@@ -80,6 +80,29 @@ def test_logs_keep_no_transcripts_unless_asked():
     assert redact("stdout", "heard: open the door please", False) == "heard: <4 words, not kept>"
     assert redact("stdout", "heard: open the door", True) == "heard: open the door"
     assert redact("stderr", "✓ done (0.4 s)", False) == "✓ done (0.4 s)"
+    assert redact("stderr", READY, False) == READY
+
+
+def test_error_lines_lose_what_was_said_too():
+    # The brain's audio error (session.py) as the client prints it.
+    line = '✗ speech: Heard "abre firefox por favor". This demo planner cannot act on it'
+    assert "firefox" not in redact("stderr", line, False)
+    assert redact("stderr", "✗ no paired device called “Sony headphones”", False) == (
+        "✗ no paired device called “<2 words, not kept>”"
+    )
+    assert "abre" not in redact("stderr", "error: heard abre la puerta", False)
+    assert redact("stderr", line, True) == line
+
+
+def test_a_quote_that_spans_lines_is_taken_out_on_every_line():
+    r = Redactor(False)
+    out = [r(x) for x in ('✗ the model said "turn the', "volume up and", 'open spotify" and stopped', "Ready. Hold X")]
+    assert out == [
+        '✗ the model said "<2 words, not kept>',
+        "<3 words, not kept>",
+        '<2 words, not kept>" and stopped',
+        "Ready. Hold X",
+    ]
 
 
 def test_every_phase_has_a_named_tray_icon():

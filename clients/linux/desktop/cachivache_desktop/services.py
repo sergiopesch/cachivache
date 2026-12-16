@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .config import AppConfig, ServiceConfig, state_dir
-from .state import redact
+from .state import Redactor
 
 LOG_LIMIT = 5 * 1024 * 1024  # a log past this is started afresh
 
@@ -48,6 +48,7 @@ class Service:
         self.last_error = ""
         self._log_lock = threading.Lock()
         self._log = None
+        self._redact = {"stdout": Redactor(keep_transcripts), "stderr": Redactor(keep_transcripts)}
         self.pid_path = state_dir() / f"{cfg.name}.pid"
         self.adopted_pgid: int | None = None  # ours from an earlier run of the app
 
@@ -81,7 +82,7 @@ class Service:
         with self._log_lock:
             if self._log:
                 tag = "" if stream == "stdout" else "! "
-                self._log.write(f"{time.strftime('%H:%M:%S')} {tag}{redact(stream, line, self.keep_transcripts)}\n")
+                self._log.write(f"{time.strftime('%H:%M:%S')} {tag}{self._redact[stream](line)}\n")
 
     def _close_log(self) -> None:
         with self._log_lock:

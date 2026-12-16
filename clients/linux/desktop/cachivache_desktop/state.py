@@ -172,12 +172,66 @@ def _finish(status: Status, ok: bool, detail: str = "", seconds: float | None = 
     t.ok, t.detail, t.seconds = ok, detail, seconds
 
 
-def redact(stream: str, line: str, keep_transcripts: bool) -> str:
-    """What goes into the log file: no transcripts unless asked (ADR 0003)."""
-    if keep_transcripts or stream != "stdout" or not line.startswith("heard: "):
+# Status lines the client prints that never carry what was said. They are
+# logged as they are; every other line has its quoted text and anything after
+# "heard" taken out (ADR 0003: no transcripts kept).
+SAFE_PREFIXES = (
+    "Ready. Hold ",
+    "Listening…",
+    "Listening...",
+    "Stopped. Nothing was sent.",
+    "(too short",
+    "✓ done (",
+    "Got it.",
+    "exited with code ",
+)
+_QUOTED = re.compile(r'"[^"]*"|“[^”]*”|«[^»]*»')
+_HEARD = re.compile(r"(?i)\bheard\b\s*:?\s*")
+
+
+def _words(text: str) -> str:
+    return f"<{len(text.split())} words, not kept>"
+
+
+class Redactor:
+    """Takes transcripts out of one stream's lines, across line breaks."""
+
+    def __init__(self, keep_transcripts: bool = False):
+        self.keep = keep_transcripts
+        self.open_quote = ""  # closing mark of a quote left open on an earlier line
+
+    def __call__(self, line: str) -> str:
+        if self.keep:
+            return line
+        if self.open_quote:
+            end = line.find(self.open_quote)
+            if end < 0:
+                return _words(line)
+            self.open_quote = ""
+            return _words(line[:end]) + line[end] + self(line[end + 1 :])
+        if line.startswith(SAFE_PREFIXES):
+            return line
+        m = _HEARD.search(line)
+        if m:
+            # Everything after "heard" may be speech, quoted or not.
+            return line[: m.end()] + _words(line[m.end() :])
+        line = _QUOTED.sub(lambda q: q[0][0] + _words(q[0][1:-1]) + q[0][-1], line)
+        for opening, closing in (('"', '"'), ("“", "”"), ("«", "»")):
+            i = line.rfind(opening)
+            if opening == closing:
+                unclosed = line.count(opening) % 2 == 1
+            else:
+                unclosed = i >= 0 and closing not in line[i + 1 :]
+            if unclosed:
+                # A quote that goes on past this line: the rest is speech too.
+                self.open_quote = closing
+                return line[: i + 1] + _words(line[i + 1 :])
         return line
-    words = len(line[len("heard: ") :].split())
-    return f"heard: <{words} words, not kept>"
+
+
+def redact(stream: str, line: str, keep_transcripts: bool) -> str:
+    """One line on its own (see `Redactor` for text that spans lines)."""
+    return Redactor(keep_transcripts)(line)
 
 
 def describe_turn(t: Turn, width: int = 48) -> str:

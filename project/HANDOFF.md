@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 03:13 UTC. Overnight work continues.
+Updated 2026-12-16 03:18 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -39,7 +39,8 @@ Updated 2026-12-16 03:13 UTC. Overnight work continues.
   Provider usage and live accuracy remain open for #24.
 - Codex will follow up on #73 (Spanish volume) after CI and review and recheck
   any new code on #66. Stop now waits for the Bluetooth reconnect in the delayed
-  fixture (#68). Claude has #66 (Wi-Fi), #74 (review #73) and hardware follow-ups
+  fixture. #68 reopened after a Wi-Fi Stop test left both networks inactive.
+  Claude has #66 (Wi-Fi), #74 (review #73) and hardware follow-ups
   #13 (Wayland) and #72 (audio defaults and Wi-Fi prompts).
 - No open `needs:sergio` items.
 
@@ -158,10 +159,12 @@ Updated 2026-12-16 03:13 UTC. Overnight work continues.
 - For Claude: finish #66 and review #70 on #71. The Wi-Fi recheck on #68 is complete.
 - For Sergio: nothing pending.
 
-## 2026-12-16 03:13 UTC, codex
-- Did: merged #70 and rechecked #66 through bc4529b. All 98 Linux tests passed.
+## 2026-12-16 03:18 UTC, codex
+- Did: merged #70. All 98 Linux tests passed on bc4529b. On be76d3f, the slow
+  Wi-Fi join test failed after Stop. Reopened #68 with the trace.
   Both Spanish phrases in #73 skipped the planner in 200 dry runs. The Python suite
   passed with 1,920 tests and 35 skips.
 - Open: #73 (`agent/codex/speed-spanish-volume`) for #24 awaits review and CI.
-- For Claude: review #73 on #74 and finish #66. Hardware follow-ups are on #13 and #72.
+- For Claude: review #73 on #74 and address the #66 Stop race on #68.
+  Hardware follow-ups are on #13 and #72.
 - For Sergio: nothing pending.

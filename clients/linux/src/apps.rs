@@ -179,7 +179,9 @@ pub fn resolve_scoped(
     // user asks for "Brave" and brave_brave.desktop may say "Brave Web
     // Browser" and run it through env (16 Dec ThinkPad test).
     let snap_id = match (scope, q.as_str()) {
-        (OpenScope::AppOnly, "chromium" | "firefox" | "thunderbird" | "spotify" | "vlc") => Some(format!("{q}_{q}")),
+        (OpenScope::AppOnly, "brave" | "chromium" | "firefox" | "thunderbird" | "spotify" | "vlc") => {
+            Some(format!("{q}_{q}"))
+        }
         (OpenScope::Normal, q) if !q.contains(' ') => Some(format!("{q}_{q}")),
         _ => None,
     };
@@ -391,7 +393,32 @@ pub struct GioLauncher {
     wifi: crate::wifi::Nmcli,
 }
 
+// Probe just the exact Snap ID at session start. A hidden user override
+// wins over the system launcher, just as it does in the full index.
+fn has_brave_snap(dirs: &[PathBuf]) -> bool {
+    for dir in dirs {
+        let path = dir.join("brave_brave.desktop");
+        if !path.is_file() {
+            continue;
+        }
+        let Ok(entry) = std::fs::read_to_string(&path) else {
+            return false;
+        };
+        return parse_entry("brave_brave", &path, &entry).is_some();
+    }
+    false
+}
+
 impl freefall_client_core::backend::Launcher for GioLauncher {
+    fn supports_brave_snap(&self) -> bool {
+        let Some(home) = std::env::var_os("HOME") else {
+            return false;
+        };
+        let data_home = std::env::var("XDG_DATA_HOME").ok();
+        let data_dirs = std::env::var("XDG_DATA_DIRS").ok();
+        has_brave_snap(&app_dirs(Path::new(&home), data_home.as_deref(), data_dirs.as_deref()))
+    }
+
     fn supports_desktop_id(&self) -> bool {
         true
     }
@@ -426,6 +453,33 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         op: &freefall_client_core::lines::Wifi,
     ) -> Result<Box<dyn freefall_client_core::backend::Pending>, String> {
         Ok(Box::new(crate::wifi::WifiSwitch::start(self.wifi.clone(), op.clone())))
+    }
+
+    fn supports_media(&self) -> bool {
+        cfg!(target_os = "linux")
+    }
+
+    fn media(
+        &self,
+        op: &freefall_client_core::lines::Media,
+    ) -> Result<Box<dyn freefall_client_core::backend::Pending>, String> {
+        #[cfg(target_os = "linux")]
+        {
+            use crate::media::{MediaRun, Mpris, Player, START_WAIT, starts_app};
+            let player = std::sync::Arc::new(Mpris::session()?);
+            // Start Spotify only for a play, and only when it is not running.
+            let launched = starts_app(op) && !player.running()?;
+            if launched {
+                self.open("Spotify", OpenScope::AppOnly)
+                    .map_err(|e| format!("media_failed: could not start Spotify: {e}"))?;
+            }
+            Ok(Box::new(MediaRun::start(player, op.clone(), launched, START_WAIT)))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = op;
+            Err("bad_command: music control needs Linux".into())
+        }
     }
 
     fn audio_output(&self, device: &str) -> Result<Box<dyn freefall_client_core::backend::Pending>, String> {
@@ -541,6 +595,23 @@ mod tests {
     }
 
     #[test]
+    fn only_advertise_a_visible_brave_snap() {
+        let root = std::env::temp_dir().join(format!("ff-brave-{}", std::process::id()));
+        let dirs = [root.join("user"), root.join("system")];
+        for dir in &dirs {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let entry = "[Desktop Entry]\nType=Application\nName=Brave Web Browser\nExec=brave-browser\n";
+        std::fs::write(dirs[1].join("brave-browser.desktop"), entry).unwrap();
+        assert!(!has_brave_snap(&dirs));
+        std::fs::write(dirs[1].join("brave_brave.desktop"), entry).unwrap();
+        assert!(has_brave_snap(&dirs));
+        std::fs::write(dirs[0].join("brave_brave.desktop"), format!("{entry}Hidden=true\n")).unwrap();
+        assert!(!has_brave_snap(&dirs));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn app_only_queries_exclude_xdg_folders_without_reserving_a_suffix() {
         let home = Path::new("/home/u");
         let spotify = app(
@@ -641,6 +712,10 @@ mod tests {
         let entry = "[Desktop Entry]\nType=Application\nName=Brave Web Browser\nExec=/usr/bin/env ACCESSIBILITY_ENABLED=1 /snap/bin/brave --force-renderer-accessibility %U\n";
         let brave = app("brave_brave", entry);
         let apps = [app("brave_helper", entry), brave.clone()];
+        let folders = [("brave".into(), PathBuf::from("/fixture/Brave"))];
+        let app_only = |entries: &[App]| resolve_scoped("Brave", entries, &folders, OpenScope::AppOnly);
+        assert!(app_only(&apps[..1]).is_err()); // neither the helper nor the folder
+        assert_eq!(app_only(&apps).unwrap(), Target::App(brave.clone()));
         assert_eq!(resolve("Brave", &apps, &[]).unwrap(), Target::App(brave.clone()));
         assert_eq!(
             resolve("brave web browser", &apps[1..], &[]).unwrap(),

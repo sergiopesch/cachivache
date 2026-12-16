@@ -1,0 +1,367 @@
+"""The desktop app's stage link (clients/linux/desktop/cachivache_desktop/stage_link.py)
+against the brain's real stage hub, offline: launch token file, readiness only
+for this launch's token, cards and actions both ways, supervisor env."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import queue
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "clients" / "linux" / "desktop"))
+
+from cachivache_desktop.config import parse  # noqa: E402
+from cachivache_desktop.services import Supervisor  # noqa: E402
+from cachivache_desktop.stage_link import TOKEN_ENV, LaunchToken, StageLink  # noqa: E402
+
+from freefall.server.stage import StageHub, read_token  # noqa: E402
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="Linux desktop app")
+
+
+def test_launch_token_is_private_readable_by_the_brain_and_removed(tmp_path):
+    d = tmp_path / "rt"
+    t = LaunchToken(d)
+    assert d.stat().st_mode & 0o777 == 0o700
+    assert t.path.stat().st_mode & 0o777 == 0o600
+    assert read_token(t.path) == t.value  # the brain's own reader accepts it
+    assert t.env() == {TOKEN_ENV: str(t.path)}
+    other = LaunchToken(d)  # an overlapping launch
+    assert other.value != t.value and other.path != t.path
+    t.remove()
+    assert read_token(other.path) == other.value  # first launch's cleanup leaves it
+    other.remove()
+    t.remove()  # idempotent
+    assert not t.path.exists()
+
+
+def test_launch_token_refuses_a_shared_directory(tmp_path):
+    d = tmp_path / "rt"
+    d.mkdir(mode=0o755)
+    d.chmod(0o755)
+    with pytest.raises(PermissionError):
+        LaunchToken(d)
+
+
+class _Brain:
+    """A StageHub served on a private socket from its own event loop thread."""
+
+    def __init__(self, token, directory):
+        self.hub = StageHub(token)
+        self.path = Path(directory) / "stage.sock"
+        self.loop = asyncio.new_event_loop()
+        self._started = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+        assert self._started.wait(5)
+
+    def _run(self):
+        asyncio.set_event_loop(self.loop)
+
+        async def main():
+            self.server = await self.hub.serve(self.path)
+            self._started.set()
+            await asyncio.Event().wait()
+
+        try:
+            self.loop.run_until_complete(main())
+        except RuntimeError:
+            pass
+
+    def call(self, coro):
+        return asyncio.run_coroutine_threadsafe(coro, self.loop).result(5)
+
+    def close(self):
+        self.loop.call_soon_threadsafe(self.server.close)
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(5)
+
+
+@pytest.fixture
+def private_dir():
+    import tempfile
+
+    with tempfile.TemporaryDirectory(dir="/tmp") as d:
+        os.chmod(d, 0o700)
+        yield d
+
+
+def _link(path, token):
+    msgs, ready = queue.Queue(), queue.Queue()
+    link = StageLink(path, token, msgs.put, ready.put)
+    link.start()
+    return link, msgs, ready
+
+
+def test_link_gets_ready_cards_and_sends_actions(private_dir):
+    token = os.urandom(32).hex()
+    brain = _Brain(token, private_dir)
+    clicked = []
+
+    async def on_action(action):
+        clicked.append(action)
+
+    try:
+        brain.call(
+            brain.hub.publish(
+                {
+                    "id": "c_1",
+                    "kind": "info",
+                    "state": "ready",
+                    "title": "Weather",
+                    "data": {"text": "14 C"},
+                    "actions": [{"id": "open", "label": "Open"}],
+                    "private": False,
+                },
+                owner=object(),
+                on_action=on_action,
+            )
+        )
+        link, msgs, ready = _link(brain.path, token)
+        assert ready.get(timeout=5) is True
+        msg = msgs.get(timeout=5)
+        assert msg["type"] == "card" and msg["id"] == "c_1"
+        assert link.send_action("c_1", "open")
+        assert link.send_action("c_1", "pay")
+        rejected = msgs.get(timeout=5)
+        assert rejected == {"type": "rejected", "card": "c_1", "reason": "not_offered"}
+        assert clicked == ["open"]
+        link.stop()
+        assert ready.get(timeout=5) is False
+    finally:
+        brain.close()
+
+
+def test_a_brain_with_another_launch_token_never_counts_as_ready(private_dir):
+    brain = _Brain(os.urandom(32).hex(), private_dir)  # left over from an earlier launch
+    try:
+        link, msgs, ready = _link(brain.path, os.urandom(32).hex())
+        with pytest.raises(queue.Empty):
+            ready.get(timeout=1.5)
+        assert not link.ready and not link.send_action("c_1", "open")
+        link.stop()
+    finally:
+        brain.close()
+
+
+def test_no_brain_stage_means_not_ready_and_no_crash(private_dir):
+    link, msgs, ready = _link(Path(private_dir) / "missing.sock", os.urandom(32).hex())
+    with pytest.raises(queue.Empty):
+        ready.get(timeout=1)
+    link.stop()
+
+
+CONFIG = """
+[services.brain]
+command = ["true"]
+port = 1
+[services.client]
+command = ["true"]
+[services.whisper]
+command = ["true"]
+port = 2
+"""
+
+
+def test_supervisor_gives_the_launch_env_to_brain_and_client_only(tmp_path):
+    cfg = parse(CONFIG)
+    sup = Supervisor(cfg, lambda *a: None, lambda *a: None, {TOKEN_ENV: "/run/x/launch-token"})
+    assert sup.services["brain"].extra_env == {TOKEN_ENV: "/run/x/launch-token"}
+    assert sup.services["client"].extra_env == {TOKEN_ENV: "/run/x/launch-token"}
+    assert sup.services["whisper"].extra_env == {}
+    assert Supervisor(cfg, lambda *a: None, lambda *a: None).services["brain"].extra_env == {}
+
+
+class _FakeStage:
+    """A Unix socket that answers each connection with a scripted first line
+    (None: says nothing), then the next script entry for the next connection."""
+
+    def __init__(self, path, replies):
+        import socket as _socket
+
+        self.replies = list(replies)
+        self.srv = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+        self.srv.bind(str(path))
+        self.srv.listen()
+        self.conns = []
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while self.replies:
+            try:
+                conn, _ = self.srv.accept()
+            except OSError:
+                return
+            self.conns.append(conn)
+            conn.recv(4096)  # the hello
+            reply = self.replies.pop(0)
+            if reply is not None:
+                conn.sendall(reply)
+
+    def close(self):
+        for c in self.conns:
+            c.close()
+        self.srv.close()
+
+
+def test_link_needs_the_v1_ready_and_retries_after_a_silent_peer(private_dir, monkeypatch):
+    monkeypatch.setattr(StageLink, "HANDSHAKE_TIMEOUT_S", 0.3)
+    path = Path(private_dir) / "fake.sock"
+    fake = _FakeStage(path, [b'{"type":"ready","v":2}\n', None, b'{"type":"ready","v":1}\n'])
+    try:
+        link, msgs, ready = _link(path, os.urandom(32).hex())
+        assert ready.get(timeout=5) is True  # only on the third, compatible answer
+        assert not fake.replies and len(fake.conns) == 3
+        link.stop()
+    finally:
+        fake.close()
+
+
+# -- stage page helpers (stage_page.py, no GTK) --------------------------------
+
+from cachivache_desktop import stage_page  # noqa: E402
+
+
+def test_page_loads_only_listed_local_files(tmp_path):
+    (tmp_path / "index.html").write_text("<p>")
+    (tmp_path / "secret.txt").write_text("no")
+    assert stage_page.asset("/index.html", tmp_path) == (b"<p>", "text/html")
+    for bad in ("/secret.txt", "/../index.html", "/stage/../../etc/passwd", "", "/cards.js"):
+        assert stage_page.asset(bad, tmp_path) is None  # cards.js listed but absent here
+    # The shipped page and bridge exist.
+    assert stage_page.asset("/index.html") is not None and stage_page.asset("/stage.js") is not None
+
+
+def test_view_never_navigates_away():
+    assert stage_page.allowed_navigation(stage_page.START_URI)
+    for uri in ("https://example.com/", "file:///etc/passwd", "cachivache-stage://other/x", "about:blank"):
+        assert not stage_page.allowed_navigation(uri)
+
+
+@pytest.mark.parametrize(
+    "raw,ok",
+    [
+        ('{"type":"loaded"}', True),
+        ('{"type":"empty"}', True),
+        ('{"type":"shown"}', True),
+        ('{"type":"card_action","card":"c_1","action":"undo"}', True),
+        ('{"type":"painted","card":"c_1","state":"ready"}', True),
+        ('{"type":"card_action","card":"c_1","action":"rm -rf"}', False),
+        ('{"type":"card_action","card":"c_1","action":"undo","extra":1}', False),
+        ('{"type":"painted","card":"c_1","state":"done"}', False),
+        ('{"type":"loaded","x":1}', False),
+        ('{"type":"navigate","url":"https://x"}', False),
+        ("not json", False),
+        ("[1]", False),
+    ],
+)
+def test_page_messages_are_checked(raw, ok):
+    assert (stage_page.page_message(raw) is not None) is ok
+
+
+def test_receive_script_is_a_plain_json_call():
+    js = stage_page.receive_script({"type": "card", "title": "</script><script>alert(1)</script> "})
+    assert js.startswith("window.cachivacheStage && window.cachivacheStage.receive({")
+    assert "</script>" in js and "\\u2028" in js  # data only, escaped; no HTML parsing here
+
+
+# -- stage window decisions (PageState, no GTK) ---------------------------------
+
+
+class _Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def _card(cid):
+    return {"type": "card", "v": 1, "id": cid, "kind": "info", "state": "ready", "title": "T",
+            "data": {}, "actions": [], "private": False}  # fmt: skip
+
+
+def test_missing_renderer_never_makes_the_page_usable():
+    st = stage_page.PageState(_Clock())
+    assert st.from_brain(_card("c_1")) == []  # queued, nothing shown
+    # The page without cards.js never posts "loaded": no effect ever starts the link.
+    for raw in ('{"type":"painted","card":"c_1","state":"ready"}', '{"type":"empty"}',
+                '{"type":"card_action","card":"c_1","action":"undo"}'):  # fmt: skip
+        assert st.from_page(raw) == []
+    assert not st.loaded
+
+
+def test_loaded_flushes_queued_messages_without_showing_the_window_then_starts_the_link():
+    st = stage_page.PageState(_Clock())
+    st.from_brain(_card("c_1"))
+    st.from_brain({"type": "dismiss", "id": "c_0"})
+    effects = st.from_page('{"type":"loaded"}')
+    assert [e[0] for e in effects] == ["run", "run", "page"] and effects[-1] == ("page", True)
+    assert st.from_page('{"type":"loaded"}') == []  # once
+
+
+def test_a_late_empty_cannot_hide_a_newer_card():
+    clock = _Clock()
+    st = stage_page.PageState(clock)
+    st.from_page('{"type":"loaded"}')
+    # dismiss A (the last card) then card B reach the page before its callbacks run
+    assert st.from_brain({"type": "dismiss", "id": "c_a"}) == [("run", {"type": "dismiss", "id": "c_a"})]
+    assert st.from_brain(_card("c_b")) == [("run", _card("c_b"))]  # the host does not present by itself
+    clock.t = 0.25
+    window = []
+    for raw in ('{"type":"empty"}', '{"type":"shown"}'):  # page order, no animation frame needed
+        window += [e for e in st.from_page(raw) if e[0] in ("present", "hide")]
+    assert window == [("hide",), ("present",)]  # ends visible
+
+
+def test_painted_reports_card_to_paint_time_once():
+    clock = _Clock()
+    st = stage_page.PageState(clock)
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("c_1"))
+    clock.t = 0.04
+    assert st.from_page('{"type":"painted","card":"c_1","state":"ready"}') == [("painted", "c_1", "ready", 0.04)]
+    assert st.from_page('{"type":"painted","card":"c_1","state":"ready"}') == []  # timing only, once
+
+
+def test_a_failed_page_stops_counting_as_a_stage_until_it_loads_again():
+    st = stage_page.PageState(_Clock())
+    assert st.gone() == [("hide",)]  # never loaded: nothing to stop
+    st.from_page('{"type":"loaded"}')
+    assert st.gone() == [("hide",), ("page", False)]
+    assert st.from_page('{"type":"card_action","card":"c_1","action":"undo"}') == []
+    assert st.from_brain(_card("c_2")) == []  # queued for the reload
+    assert st.from_page('{"type":"loaded"}')[-1] == ("page", True)
+
+
+def test_checked_clicks_are_forwarded():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    assert st.from_page('{"type":"card_action","card":"c_1","action":"undo"}') == [("action", "c_1", "undo")]
+    assert st.from_page('{"type":"card_action","card":"c_1","action":"no way"}') == []
+
+
+def test_first_card_and_replacement_show_without_animation_frames():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("c_1"))
+    assert st.from_page('{"type":"shown"}') == [("present",)]  # first card, no paint needed
+    st.from_brain({"type": "dismiss", "id": "c_1"})
+    assert st.from_page('{"type":"empty"}') == [("hide",)]
+    st.from_brain(_card("c_2"))
+    assert st.from_page('{"type":"shown"}') == [("present",)]  # replacement
+
+
+def test_dismissed_cards_leave_no_arrival_times_behind():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    for i in range(50):
+        st.from_brain(_card(f"c_{i}"))
+        st.from_brain({"type": "dismiss", "id": f"c_{i}"})
+    assert st.arrived == {}

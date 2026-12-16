@@ -157,6 +157,13 @@ impl<T: Transport> Client<T> {
             if target_app.is_none() && self.launcher.supports_desktop_id() {
                 capabilities.push(CAPABILITIES[3].to_string());
             }
+            if target_app.is_none() && self.launcher.supports_brave_snap() {
+                capabilities.push(CAPABILITIES[6].to_string());
+            }
+        }
+        // Music is a whole-computer action: full-screen sessions only.
+        if self.cfg.platform.as_deref() == Some("linux") && target_app.is_none() && self.launcher.supports_media() {
+            capabilities.push(CAPABILITIES[5].to_string());
         }
         let create = SessionCreate {
             client: self.cfg.client_name.clone(),
@@ -495,6 +502,18 @@ impl<T: Transport> Client<T> {
             }
             let via = self.launcher.volume(change)?;
             return Ok(json!({ "via": via }));
+        }
+        if let Line::Media { op } = &line {
+            // Music acts on the whole computer: never from a Private session
+            // bound to one app, whatever the brain sends.
+            if matches!(self.cfg.scope, CaptureScope::Private { .. }) {
+                return Err("bad_command: music control needs a full-screen session".into());
+            }
+            if self.cfg.mode == Mode::DryRun {
+                return Ok(json!({ "via": "dry-run", "planned": [op.to_string()] }));
+            }
+            let running = self.launcher.media(op)?;
+            return self.finish(running);
         }
         if let Line::Wifi { op } = &line {
             if self.cfg.mode == Mode::DryRun {

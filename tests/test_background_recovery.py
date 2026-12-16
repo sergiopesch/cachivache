@@ -365,18 +365,26 @@ def test_copy_grammar():
 
 
 @pytest.mark.parametrize("memory,ok", [(True, True), (True, False), (False, True)])
-@pytest.mark.parametrize("text", ["Establece el volumen al 30%", "Set volume to thirty per cent"])
-def test_volume_target_keeps_follow_up_context_only_with_memory(monkeypatch, memory, ok, text):
+@pytest.mark.parametrize(
+    "text,line,follow_up",
+    [
+        ("Establece el volumen al 30%", "volume 30", "¿Qué volumen te pedí?"),
+        ("Set volume to thirty per cent", "volume 30", "¿Qué volumen te pedí?"),
+        ("Abre Brave", 'open "Brave"', "¿Qué te pedí que abrieras?"),
+    ],
+)
+def test_instant_keeps_follow_up_context_only_with_memory(monkeypatch, memory, ok, text, line, follow_up):
     seen = []
     planner(monkeypatch, [['done "ok"']], seen)
 
     async def run():
-        async with client("dry-run", platform="linux") as (ws, s):
+        caps = ["open.app_only", "open.brave_snap"] if text == "Abre Brave" else []
+        async with client("dry-run", platform="linux", capabilities=caps) as (ws, s):
             if memory:
                 await send(ws, "memory.set", text="Use Spanish")
             await send(ws, "input.text.append", text=text)
             (cmd,) = (await until(ws, "computer.commands"))["cmds"]
-            assert cmd["line"] == "volume 30" and not seen
+            assert cmd["line"] == line and not seen
             assert not s.history
             if ok:
                 await ack(ws, cmd)
@@ -384,11 +392,11 @@ def test_volume_target_keeps_follow_up_context_only_with_memory(monkeypatch, mem
                 await refuse(ws, cmd, "volume_failed: no output")
             await until(ws, "computer.label.updated", label="Listening")
             if memory:
-                outcome = "dry run: volume 30 acknowledged" if ok else "not finished"
+                outcome = f"dry run: {line} acknowledged" if ok else "not finished"
                 assert s.history == [(text, outcome, True)]
             else:
                 assert not s._history
-            await run_tasks(ws, s, ["¿Qué volumen te pedí?"])
+            await run_tasks(ws, s, [follow_up])
             assert len(seen) == 1
             assert (text in seen[0][1]) == memory
 

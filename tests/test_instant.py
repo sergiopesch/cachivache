@@ -191,6 +191,36 @@ def test_spanish_app_launch_uses_an_app_only_open_on_linux(name, prefix):
         assert instant.match(text, platform=platform, supports_app_only=True) is None
 
 
+@pytest.mark.parametrize(
+    "text,name",
+    [
+        ("Abre Brave.", "Brave"),
+        ("Por favor, abre Brave", "Brave"),
+        ("POR FAVOR ABRE BRAVE", "BRAVE"),
+        ("abre Brave (brave_brave.desktop)", "Brave (brave_brave.desktop)"),
+    ],
+)
+def test_spanish_brave_requires_wrapped_snap_support(text, name):
+    opts = dict(platform="linux", supports_app_only=True, supports_desktop_id=True)
+    assert instant.match(text, **opts) is None
+    opts["supports_brave_snap"] = True
+    assert instant.match(text, **opts) == instant.Intent("open", text=name, app_only=True, remember_outcome=True)
+    assert instant.match(text, **opts, private_target="Brave") is None
+    assert instant.match(text, **opts, guide=True) is None
+    assert instant.match(text, platform="linux", supports_brave_snap=True) is None
+
+
+@pytest.mark.parametrize("desktop_id", ["brave-browser", "com.brave.Browser", "brave_helper", "Brave_Brave"])
+def test_unprobed_brave_desktop_id_stays_with_planner(desktop_id):
+    text = f"Abre Brave ({desktop_id}.desktop)"
+    assert (
+        instant.match(
+            text, platform="linux", supports_app_only=True, supports_desktop_id=True, supports_brave_snap=True
+        )
+        is None
+    )
+
+
 def test_exact_spanish_app_choice_is_full_screen_and_app_only():
     text = "abre Firefox (org.mozilla.firefox.desktop)"
     assert instant.match(text, platform="linux", supports_app_only=True) is None
@@ -210,6 +240,9 @@ def test_exact_spanish_app_choice_is_full_screen_and_app_only():
         "abre eso",
         "abre una pestaña",
         "abre Documentos",
+        "abre Brave Search",
+        "abre Brave en privado",
+        "abre Brave y busca el tiempo",
         "por favor, abre Documentos",
         "por favor, abre Spotify y reproduce música",
         "por favor, abre Firefox en privado",
@@ -926,3 +959,37 @@ def test_timing_words_after_connect_to_wifi_go_to_the_planner(text):
     # A reconnect with no network named: never join a saved network
     # called "now" or "again" without asking.
     assert instant.match(text, platform="linux") is None
+
+
+@pytest.mark.parametrize(
+    "text,op",
+    [
+        ("play some music", "play"),
+        ("Play music on Spotify.", "play"),
+        ("turn on some music", "play"),
+        ("pause the music", "pause"),
+        ("stop the music, please", "pause"),
+        ("next song", "next"),
+        ("skip this track", "next"),
+        ("previous song", "previous"),
+        ("pon música", "play"),
+        ("Por favor, pon algo de música", "play"),
+        ("pausa la música", "pause"),
+        ("pasa la canción", "next"),
+        ("canción anterior", "previous"),
+    ],
+)
+def test_music_requests_are_instant_media_lines_on_linux(text, op):
+    intent = instant.match(text, platform="linux", supports_media=True)
+    assert intent == instant.Intent("media", text=op)
+    assert instant.match(text, platform="linux") is None  # older clients: the planner
+    assert instant.match(text, platform="linux", supports_media=True, guide=True) is None
+    assert instant.match(text, platform="linux", supports_media=True, private_target="Firefox") is None
+
+
+@pytest.mark.parametrize(
+    "text", ["stop", "pause", "next", "skip", "pause the video", "play the next level", "stop the build"]
+)
+def test_bare_or_unrelated_words_never_drive_music(text):
+    intent = instant.match(text, platform="linux", supports_media=True)
+    assert intent is None or intent.kind != "media"

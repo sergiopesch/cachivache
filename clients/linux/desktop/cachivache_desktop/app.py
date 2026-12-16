@@ -34,6 +34,7 @@ from . import APP_ID  # noqa: E402
 from . import menu as menu_mod  # noqa: E402
 from .config import LABELS, AppConfig, ConfigError, load  # noqa: E402
 from .services import Supervisor  # noqa: E402
+from .stage_link import LaunchToken, StageLink, stage_socket  # noqa: E402
 from .state import Phase, Status, apply_client_line, icon_name  # noqa: E402
 from .tray import Tray  # noqa: E402
 
@@ -65,6 +66,11 @@ class CachivacheApp(BaseApp):
         self.window = None
         self.tray: Tray | None = None
         self.supervisor: Supervisor | None = None
+        self.launch: LaunchToken | None = None
+        self.stage: StageLink | None = None
+        self.stage_ready = False
+        self.stage_window = None
+        self.stage_port: int | None = None
         self.quitting = False
         self.started = False
         self.launcher = os.environ.get("CACHIVACHE_LAUNCHER") or str(Path(sys.argv[0]).resolve())
@@ -80,7 +86,26 @@ class CachivacheApp(BaseApp):
         icons = Path(__file__).resolve().parent.parent / "icons"
         self.tray = Tray(APP_ID, "Cachivache", self.do, lambda: self.do("show"), str(icons) if icons.is_dir() else "")
         if self.config is not None:
-            self.supervisor = Supervisor(self.config, self._line_from_thread, self._state_from_thread)
+            try:
+                self.launch = LaunchToken()
+            except (OSError, RuntimeError) as e:
+                # No stage this launch: answers stay as notifications.
+                print(f"stage off: {e}", file=sys.stderr)
+            launch_env = self.launch.env() if self.launch else None
+            self.supervisor = Supervisor(self.config, self._line_from_thread, self._state_from_thread, launch_env)
+            brain = next((s for s in self.config.services if s.name == "brain"), None)
+            # The stage needs a GTK app (not tray-only), WebKitGTK 6.0, a launch
+            # token and a brain port. The link to the brain starts only once
+            # the page has loaded with its renderer: until then the brain sees
+            # no stage and answers fall back to notifications.
+            if Adw is not None and self.launch is not None and brain is not None and brain.port is not None:
+                self.stage_port = brain.port
+                try:
+                    from . import stage_window
+
+                    self.stage_window = stage_window.create(self, self._stage_action, self._stage_page)
+                except (ValueError, ImportError) as e:
+                    print(f"stage off: {e}", file=sys.stderr)
             for svc in self.config.services:
                 self.status.services[svc.name] = "stopped"
         else:
@@ -109,6 +134,48 @@ class CachivacheApp(BaseApp):
 
     def _state_from_thread(self, service: str, state: str, detail: str) -> None:
         GLib.idle_add(self._service_state, service, state, detail)
+
+    def _stage_msg_from_thread(self, msg: dict) -> None:
+        GLib.idle_add(self._stage_msg, msg)
+
+    def _stage_ready_from_thread(self, ready: bool) -> None:
+        GLib.idle_add(self._stage_ready, ready)
+
+    def _stage_msg(self, msg: dict) -> bool:
+        if self.stage_window is not None:
+            self.stage_window.show(msg)
+        return False
+
+    def _stage_page(self, loaded: bool) -> None:
+        """The page confirmed it can render (True) or went away (False)."""
+        if loaded and self.stage is None and not self.quitting:
+            self.stage = StageLink(
+                stage_socket(self.stage_port),
+                self.launch.value,
+                self._stage_msg_from_thread,
+                self._stage_ready_from_thread,
+            )
+            self.stage.start()
+        elif not loaded and self.stage is not None:
+            link, self.stage = self.stage, None
+            # Off the main loop: stop() joins the worker. The brain then sees
+            # no stage and answers fall back until the page loads again.
+            threading.Thread(target=link.stop, daemon=True).start()
+
+    def _stage_action(self, card: str, action: str) -> None:
+        # Checked again by the brain's hub: live card, offered action.
+        if self.stage is not None:
+            self.stage.send_action(card, action)
+
+    def _stage_ready(self, ready: bool) -> bool:
+        # Ready only after the brain accepted this launch's token; an adopted
+        # brain without a stage, or one from an earlier launch, never is, and
+        # answers stay as notifications.
+        self.stage_ready = ready
+        if not ready and self.stage_window is not None:
+            self.stage_window.clear()  # the brain replays live cards on reconnect
+        self.refresh()
+        return False
 
     def _client_line(self, stream: str, line: str) -> bool:
         if apply_client_line(self.status, stream, line):
@@ -255,8 +322,12 @@ class CachivacheApp(BaseApp):
             self.window.set_visible(False)
 
         def run():
+            if self.stage:
+                self.stage.stop()
             if self.supervisor:
                 self.supervisor.shutdown()
+            if self.launch:
+                self.launch.remove()
             GLib.idle_add(self._finish_quit)
 
         threading.Thread(target=run, daemon=True).start()

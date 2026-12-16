@@ -188,6 +188,7 @@ pub struct FakeLauncher {
     pub output_hangs: Rc<std::cell::Cell<bool>>,
     pub output_cancels: Rc<std::cell::Cell<u32>>,
     pub wifi: Rc<RefCell<Vec<crate::lines::Wifi>>>,
+    pub media: Rc<RefCell<Vec<crate::lines::Media>>>,
     /// What a cancelled `bluetooth` call reports (an unconfirmed undo).
     pub bluetooth_stop_note: Rc<RefCell<Option<String>>>,
 }
@@ -211,6 +212,10 @@ impl crate::backend::Pending for FakeRunning {
 }
 
 impl Launcher for FakeLauncher {
+    fn supports_brave_snap(&self) -> bool {
+        true
+    }
+
     fn supports_desktop_id(&self) -> bool {
         true
     }
@@ -253,6 +258,15 @@ impl Launcher for FakeLauncher {
         self.wifi.borrow_mut().push(op.clone());
         Ok(Box::new(crate::backend::Done(Some(Ok("launcher")))))
     }
+
+    fn supports_media(&self) -> bool {
+        true
+    }
+
+    fn media(&self, op: &crate::lines::Media) -> Result<Box<dyn crate::backend::Pending>, String> {
+        self.media.borrow_mut().push(op.clone());
+        Ok(Box::new(crate::backend::Done(Some(Ok("launcher")))))
+    }
 }
 
 impl FakeHandles {
@@ -267,6 +281,7 @@ impl FakeHandles {
             output_hangs: self.output_hangs.clone(),
             output_cancels: self.output_cancels.clone(),
             wifi: self.wifi.clone(),
+            media: self.media.clone(),
             bluetooth_stop_note: self.bluetooth_stop_note.clone(),
         }
     }
@@ -294,6 +309,8 @@ pub struct FakeHandles {
     pub output_cancels: Rc<std::cell::Cell<u32>>,
     /// Wi-Fi changes the session asked the launcher for, in order.
     pub wifi: Rc<RefCell<Vec<crate::lines::Wifi>>>,
+    /// Music commands the session asked the launcher for, in order.
+    pub media: Rc<RefCell<Vec<crate::lines::Media>>>,
     /// What a cancelled `bluetooth` call reports (an unconfirmed undo).
     pub bluetooth_stop_note: Rc<RefCell<Option<String>>>,
 }
@@ -323,6 +340,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         output_hangs: Default::default(),
         output_cancels: Default::default(),
         wifi: Default::default(),
+        media: Default::default(),
         bluetooth_stop_note: Default::default(),
         grabs: capture.grabs.clone(),
         tree: ax.tree.clone(),

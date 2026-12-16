@@ -1,16 +1,19 @@
 import asyncio
+from unittest.mock import patch
 
 import pytest
 
 from freefall.act.executor import Executor
 from freefall.act.quartz import DryRunBackend
 from freefall.brain import Brain, BrainConfig, timing_table
+from freefall.brain.prompt import build_context
 from freefall.capture.ring import FrameRing
 from freefall.clock import SessionClock
 from freefall.decide.fake import FakeDecider
 from freefall.providers.fake import FakeProvider
 from freefall.safety.gate import SafetyGate
 from freefall.safety.killswitch import KillSwitch
+from freefall.telemetry import Telemetry
 from freefall.types import DisplayGeometry, Frame
 
 DISPLAY = DisplayGeometry(1, 0, 0, 1512, 982, 2.0)
@@ -36,6 +39,17 @@ def make(script, decider=None, delay=0.0, **cfg):
         printer=lambda msg: None,
     )
     return brain, provider, backend, decider
+
+
+@pytest.mark.parametrize("disabled_logger", [False, True])
+def test_without_run_logging_only_the_model_context_is_rendered(tmp_path, disabled_logger):
+    brain, provider, _, _ = make('done "ok"\n')
+    if disabled_logger:
+        brain.telemetry = Telemetry(tmp_path, brain.clock, enabled=False)
+    with patch("freefall.brain.loop.build_context", wraps=build_context) as render:
+        assert asyncio.run(brain.run("find the jacket")).status == "done"
+    assert len(provider.calls) == render.call_count == 1
+    assert not list(tmp_path.iterdir())
 
 
 def test_commands_dispatch_while_model_is_still_streaming():

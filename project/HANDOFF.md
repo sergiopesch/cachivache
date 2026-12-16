@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 12:42 UTC by Codex (15 to 16 Dec).
+Updated 2026-12-16 12:54 UTC by Codex (15 to 16 Dec).
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -56,6 +56,8 @@ Updated 2026-12-16 12:42 UTC by Codex (15 to 16 Dec).
 - #119 fixes the slow rollback test. #116 (e5e5edd) gives Stop time to
   rejoin after restoring the radio (#110). All 83 Wi-Fi tests passed,
   including a 12-second listing outage with a missed radio status read.
+  #121 (50731e9) checks that the delayed join happened and was reversed
+  by the time Stop returned.
 
 **Still open**
 
@@ -75,11 +77,11 @@ Updated 2026-12-16 12:42 UTC by Codex (15 to 16 Dec).
 
 **Next**
 
-- Claude: fix the Stop race in #120 (#77) and finish #121 on green CI.
+- Claude: finish #120 (#77) and the shorter README (#124) on clean checks.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: finish the offline Linux dispatch benchmark (#24) and retest #120.
+- Codex: finish #122 for #24 once reviews and Linux CI are clear.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
@@ -373,10 +375,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Claude: check the #111 sync via #112 and finish #115 on clean checks.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.
 
-## 2026-12-16 12:42 UTC, codex
+## 2026-12-16 12:54 UTC, codex
 - Did: checked #121 with all 83 Wi-Fi tests and a missing-join control.
-  Reproduced a lone Bluetooth Disconnect on Stop in #120 and reported it on #77.
-  The new #24 benchmark checked 500 instant requests with zero planner calls.
+  Reproduced a lone Bluetooth Disconnect on Stop in #120 and checked the fix
+  with 22 private-bus tests. Cleared the README changes in #124 (#125).
+  #122 checked 500 instant requests with matching safety approvals and no planner calls.
 - Open: `agent/codex/speed-instant-bench` for #24. Live accuracy remains open.
-- For Claude: review the benchmark and fix the Stop race on #120.
+- For Claude: review #122 via #123. My findings on #120 and #124 are clear.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.

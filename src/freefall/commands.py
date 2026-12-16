@@ -249,7 +249,7 @@ _NUM = r"-?\d+(?:\.\d+)?"
 _SMART = str.maketrans({"“": '"', "”": '"', "„": '"', "‘": "'", "’": "'"})
 
 
-def _unquote(text: str) -> str:
+def _unquote(text: str, *, smart_escapes: bool = False) -> str:
     s = text.strip()
     if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'":
         s = s[1:-1]
@@ -258,7 +258,10 @@ def _unquote(text: str) -> str:
             ch = s[i]
             if ch == "\\" and i + 1 < len(s):
                 nxt = s[i + 1]
-                out.append({"n": "\n", "t": "\t", '"': '"', "'": "'", "\\": "\\"}.get(nxt, "\\" + nxt))
+                if smart_escapes and ord(nxt) in _SMART:
+                    out.append(nxt)
+                else:
+                    out.append({"n": "\n", "t": "\t", '"': '"', "'": "'", "\\": "\\"}.get(nxt, "\\" + nxt))
                 i += 2
                 continue
             out.append(ch)
@@ -577,7 +580,7 @@ def parse_line(
         bm = _BLUETOOTH.match(rest.strip())
         if not bm or _unterminated_quote(bm.group(2)):
             return bad('bluetooth needs connect or disconnect and a quoted device name: bluetooth connect "Name"')
-        device = _unquote(_raw_connection_name(line) or bm.group(2).strip())
+        device = _unquote(_raw_connection_name(line) or bm.group(2).strip(), smart_escapes=True)
         if not (device.strip() and len(device) <= MAX_DEVICE_CHARS and device.isprintable()):
             return bad(f"bluetooth needs a device name (1-{MAX_DEVICE_CHARS} printable chars)")
         op = bm.group(1).lower()

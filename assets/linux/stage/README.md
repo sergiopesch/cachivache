@@ -1,0 +1,37 @@
+# Cachivache stage cards
+
+Codex owns the first four card templates on `agent/codex/stage-cards` (#182).
+Claude owns the stage window, schema and action bridge (#183). The examples
+use synthetic data and the same renderer as the stage.
+
+## Host
+
+Load `cards.css` and `cards.js` as local resources. Call
+`renderCard(container, card)` with a validated v1 card. Use one container per
+card and reuse it for updates. The host sets `color-scheme`, `--accent-bg-color`
+and `--accent-fg-color`. It owns the stage layout, schema validation, screenshot
+masking and transport. The renderer marks private articles with
+`data-private="true"`. The marker alone does not hide them.
+
+Listen for a bubbling `card_action` event. Check its `detail` against the
+current card and allowed actions before forwarding it to the brain’s
+stage hub. The hub handles Dismiss and card-owned Undo, and routes other
+actions to the publishing session.
+The renderer never opens URLs or requests remote images.
+
+## Offline preview
+
+From the repository root run `python3 -m http.server 8799 --bind 127.0.0.1`.
+Visit `http://127.0.0.1:8799/assets/linux/stage/preview.html` in a local browser.
+Stop the server after the check. The sample sheet shows the four real templates
+together so that the two themes are easy to compare.
+
+- Append `?test` to check actions, updates, keyboard focus, inert source text,
+  private markers, pending and error states and viewport overflow.
+- Append `?measure` for timings in milliseconds. Keep the tab visible with the entire first card in view.
+  Each template fills the same pending slot, with five warm-ups and 30
+  measured updates. The interval ends two animation frames after the call
+  starts. This estimates a paint opportunity. Measure presentation on the
+  ThinkPad separately with the integrated WebKitGTK stage.
+- Capture the plain page at 1,110 CSS pixels wide, full height, once per
+  colour scheme, with reduced motion enabled. The data is fictional.

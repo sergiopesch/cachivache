@@ -298,7 +298,8 @@ fn a_spoken_request_from_a_wav_runs_like_a_typed_one() {
     a.cloud_speech = true;
     let out = freefall_client_core::runner::run("freefall-test/0.1", &a, fakes::backends(None).0);
     // Silence starts nothing, and the reason comes back at once.
-    let silent: Vec<u8> = [&wav[..40], &32_000u32.to_le_bytes()[..], &[0u8; 32_000][..]].concat();
+    let mut silent: Vec<u8> = [&wav[..40], &32_000u32.to_le_bytes()[..], &[0u8; 32_000][..]].concat();
+    silent[4..8].copy_from_slice(&(36u32 + 32_000).to_le_bytes());
     std::fs::write(&path, silent).unwrap();
     let started = Instant::now();
     let quiet = freefall_client_core::runner::run("freefall-test/0.1", &a, fakes::backends(None).0);

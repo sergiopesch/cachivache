@@ -33,6 +33,12 @@ fn header<R: std::io::Read + std::io::Seek>(r: &mut R, file_len: u64) -> Result<
     if &riff[0..4] != b"RIFF" || &riff[8..12] != b"WAVE" {
         return Err("not a WAV file".into());
     }
+    // Chunks live inside the RIFF container: bytes after it are not audio.
+    let riff_end = 8 + u64::from(u32::from_le_bytes(riff[4..8].try_into().unwrap()));
+    if riff_end > file_len {
+        return Err("WAV is cut short".into());
+    }
+    let file_len = riff_end;
     let mut format: Option<(u16, u32)> = None;
     let mut at: u64 = 12;
     while at + 8 <= file_len {
@@ -232,6 +238,12 @@ mod tests {
         out
     }
 
+    /// Set the RIFF size to the bytes after it, after editing a test file.
+    fn fix_riff(bytes: &mut [u8]) {
+        let n = bytes.len() as u32 - 8;
+        bytes[4..8].copy_from_slice(&n.to_le_bytes());
+    }
+
     #[test]
     fn a_24k_mono_wav_passes_through_unchanged() {
         let samples: Vec<i16> = (0..2400).map(|i| (i % 300) as i16 * 100).collect();
@@ -252,6 +264,7 @@ mod tests {
         let mut bytes = wav(24_000, 1, &[9, 8, 7]);
         let junk = [b"JUNK".as_slice(), &(70_000u32).to_le_bytes(), &vec![0u8; 70_000]].concat();
         bytes.splice(36..36, junk);
+        fix_riff(&mut bytes);
         assert_eq!(read_wav(&bytes).unwrap(), to_bytes(&[9, 8, 7]));
     }
 
@@ -261,6 +274,7 @@ mod tests {
         // Insert an odd-sized LIST chunk (padded) after fmt.
         let list = [b"LIST".as_slice(), &3u32.to_le_bytes(), b"abc\0"].concat();
         bytes.splice(36..36, list);
+        fix_riff(&mut bytes);
         assert_eq!(read_wav(&bytes).unwrap(), to_bytes(&[5, 6, 7]));
     }
 
@@ -272,8 +286,9 @@ mod tests {
         assert_eq!(read_wav(&eight_bit).unwrap_err(), "WAV must be 16-bit PCM");
         let long = wav(8_000, 1, &vec![0; 8_000 * 121]);
         assert_eq!(read_wav(&long).unwrap_err(), "WAV is longer than 120 s");
-        let header_only = &wav(24_000, 1, &[])[..36];
-        assert_eq!(read_wav(header_only).unwrap_err(), "WAV has no audio data");
+        let mut header_only = wav(24_000, 1, &[])[..36].to_vec();
+        fix_riff(&mut header_only);
+        assert_eq!(read_wav(&header_only).unwrap_err(), "WAV has no audio data");
         // Declares more audio than it holds: the end of the request is missing.
         let full = wav(24_000, 1, &[1, 2, 3, 4]);
         assert_eq!(read_wav(&full[..full.len() - 2]).unwrap_err(), "WAV is cut short");
@@ -281,7 +296,17 @@ mod tests {
         let mut odd = wav(24_000, 2, &[1, 2, 3, 4]);
         odd.truncate(odd.len() - 2);
         odd[40..44].copy_from_slice(&6u32.to_le_bytes());
+        fix_riff(&mut odd);
         assert_eq!(read_wav(&odd).unwrap_err(), "WAV ends partway through a sample");
+        // A data chunk running past the RIFF container into trailing bytes.
+        let mut past = wav(24_000, 1, &[1, 2]);
+        past[40..44].copy_from_slice(&8u32.to_le_bytes());
+        past.extend_from_slice(&[0; 4]);
+        assert_eq!(read_wav(&past).unwrap_err(), "WAV is cut short");
+        // Trailing bytes after a well-formed container are ignored.
+        let mut trailing = wav(24_000, 1, &[1, 2]);
+        trailing.extend_from_slice(&[7; 6]);
+        assert_eq!(read_wav(&trailing).unwrap(), to_bytes(&[1, 2]));
     }
 
     #[test]
@@ -294,6 +319,7 @@ mod tests {
         // A header claiming three minutes is refused without reading them.
         let mut long = wav(8_000, 1, &[]);
         long[40..44].copy_from_slice(&(8_000u32 * 2 * 180).to_le_bytes());
+        long[4..8].copy_from_slice(&(36u32 + 8_000 * 2 * 180).to_le_bytes());
         std::fs::write(&path, &long).unwrap();
         let f = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
         f.set_len(44 + 8_000 * 2 * 180).unwrap(); // sparse: nothing to read

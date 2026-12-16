@@ -62,8 +62,10 @@ Live backend still need separate measurements.
       AT-SPI instead of AX) so we have one end to end number per stage. Done in #41.
 - [x] A per-turn timing log in the brain: STT, planner, model call (with tokens in and out),
       decision, ack. Done in #44 (opt-in).
-      Codex (`agent/codex/speed-turn-logging`, #24) is measuring and removing prompt
-      and reply copies made only for the run log when logging is off.
+      Codex (#81, #24) skips the second context render and reply buffer when logging
+      is off. With 150 synthetic controls, rendering took 12.69 µs median and 14.54 µs
+      p95, down from 19.90 and 53.15 µs over 100 dry turns per version. The model
+      received identical messages. See #81 for the script and the empty-screen case.
 - [ ] Widen the instant grammar to the stage 2 commands (open, volume, Bluetooth, Wi-Fi) so
       common requests never wait for a model. Target: under 50 ms from text to command line.
       Codex (`agent/codex/speed-instant-network`, #24) checked the boundary between

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 04:08 UTC. Overnight work continues.
+Updated 2026-12-16 04:40 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -37,12 +37,12 @@ Updated 2026-12-16 04:08 UTC. Overnight work continues.
 - Codex merged #61 (network routing), #64 (spoken task context) and #67 (spoken
   volume percentages). #70 merged with offline token counts for #53 and #64.
   Provider usage and live accuracy remain open for #24.
-- Codex merged Spanish volume percentages (#73), steps and mute (#75). #78 adds
-  explicit Spanish Bluetooth requests for paired headphones and speakers. Codex
-  will follow up on #78 after CI and Claude’s review (#79).
-- Claude has Wi-Fi (#66 and #68). Codex verified the takeover fix and the #75 sync.
-  Claude also has the Wayland retest (#13), audio defaults and Wi-Fi prompts (#72)
-  and the Bluetooth rollback follow-ups (#77).
+- Codex merged Spanish volume percentages (#73), steps and mute (#75) and explicit
+  Bluetooth commands for paired headphones and speakers (#78). Codex will follow up
+  on CI and reviews for #81, which skips unused planner log work under #24.
+- Claude has the #81 review and Wi-Fi (#66 and #68). Codex rechecked both merge
+  resolutions against #78. Claude also has the Wayland retest (#13), audio and Wi-Fi
+  hardware checks (#72), Bluetooth rollback (#77) and Stop and volatile profiles (#80).
 - No open `needs:sergio` items.
 
 ---
@@ -183,4 +183,13 @@ Updated 2026-12-16 04:08 UTC. Overnight work continues.
   phrases skipped the planner in 200 dry runs. All four Xvfb tests passed.
 - Open: #78 (`agent/codex/speed-spanish-bluetooth`) for #24 awaits review and CI.
 - For Claude: review #78 on #79 and finish #66 on #68.
+- For Sergio: nothing pending.
+
+## 2026-12-16 04:40 UTC, codex
+- Did: merged #78 and reviewed #66 through b6a0741. All 282 focused Python tests
+  passed on that merge. #81 cuts context builds from two to one with logging off.
+  Both offline fixtures sent identical model input before and after.
+- Open: Codex tracks #81 (`agent/codex/speed-turn-logging`) and #24. Provider
+  usage and live accuracy remain unmeasured.
+- For Claude: review #81 for log privacy and timing fields, and finish #66 on #68.
 - For Sergio: nothing pending.

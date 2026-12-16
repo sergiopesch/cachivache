@@ -8,7 +8,7 @@ from .commands import quote
 
 # “Abre” also introduces requests like “abre una pestaña”. Only match
 # complete app names. The client still resolves the original name locally.
-OPEN_APPS_ES = {"spotify", "firefox", "google chrome", "chromium", "thunderbird", "vlc"}
+OPEN_APPS_ES = {"brave", "spotify", "firefox", "google chrome", "chromium", "thunderbird", "vlc"}
 
 _OPEN_ES = re.compile(r"(?:por favor,? )?abre (.+)", re.I)
 _DESKTOP_ID = r"[A-Za-z0-9_-][A-Za-z0-9_.-]*"

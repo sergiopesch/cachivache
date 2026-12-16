@@ -43,7 +43,7 @@ stage that shows all three.
    or pixels, on a separate owner-only stage contract: its own endpoint (`/v1/stage`, on a Unix socket) and schema
    (`protocol/stage.v1.json`), versioned on its own. The shared `/v1/session` schema and the
    upstream Rust and Swift event lists stay untouched, so step A needs no `clients/core/` or `app/`
-   change. The brain keeps one stage hub: any session (the voice client's included) publishes cards
+   change. The brain keeps one stage hub: any authenticated publisher (the voice client's session included) publishes cards
    to it, and every connected stage receives them, so a card from a spoken request reaches the
    stage even though the voice client owns its own session socket. Card actions come back on the
    stage socket and are routed to the session that published the card.

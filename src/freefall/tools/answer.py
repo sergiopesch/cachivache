@@ -50,6 +50,12 @@ Results:
 {results}"""
 
 
+class RouteError(Exception):
+    """The router call itself failed (timeout, provider error) before any
+    decision. Not a reason to start the screen planner (#214): garbled speech
+    is a common cause, and the planner would capture the screen for it."""
+
+
 @dataclass
 class Outcome:
     kind: str  # "search" | "answer"
@@ -173,8 +179,8 @@ async def answer(
     answer_timeout_s: float = 6.0,
     why: list[str] | None = None,
 ) -> Outcome | None:
-    """None: not a question, hand it to the planner (ACT, unclear reply, or the
-    router failed). Once the router chose SEARCH the request never goes to the
+    """None: not a question, hand it to the planner (ACT or an unrecognised
+    reply). A failed router call raises RouteError. Once the router chose SEARCH the request never goes to the
     planner: a missing key or a failed search raises web.SearchError, and a
     failed answer shows the result titles instead."""
     ms: dict[str, float] = {}
@@ -183,10 +189,8 @@ async def answer(
         async with asyncio.timeout(route_timeout_s):
             reply = await _complete(provider, ROUTE_PROMPT.format(today=today), request, 120)
     except Exception as exc:
-        # Timeout or model error before any decision: the planner takes it.
-        if why is not None:
-            why.append(f"router {type(exc).__name__} after {(perf_counter() - t0) * 1000:.0f}ms")
-        return None
+        # Timeout or model error before any decision: report it, never plan.
+        raise RouteError(f"router {type(exc).__name__} after {(perf_counter() - t0) * 1000:.0f}ms") from None
     ms["route"] = (perf_counter() - t0) * 1000
     kind, text = route(reply)
     if kind == "answer":

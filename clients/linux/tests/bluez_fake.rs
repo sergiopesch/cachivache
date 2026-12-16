@@ -265,8 +265,67 @@ fn stop_while_connecting_cancels_the_connect() {
     std::thread::sleep(Duration::from_millis(1000));
     let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
     assert!(!devices.iter().find(|d| d.alias == "MX Keys").unwrap().connected);
-    assert_eq!(*calls.lock().unwrap(), ["connect MX Keys", "disconnect MX Keys"]);
+    // Disconnect at Stop (cancels the pending Connect), and again once
+    // Connect has answered.
+    assert_eq!(
+        *calls.lock().unwrap(),
+        ["connect MX Keys", "disconnect MX Keys", "disconnect MX Keys"]
+    );
+    assert_eq!(running.poll(), Some(Err("bad_command: stopped by the user".into())));
     // Already as asked: done at once, nothing called.
     let mut done = Running::start(Bluez::at(&address).unwrap(), false, "keyboard").unwrap();
     assert_eq!(done.poll(), Some(Ok("bluez-already-disconnected")));
+}
+
+#[test]
+fn stop_at_once_never_leaves_the_device_connected() {
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    for _ in 0..5 {
+        let mut running = Running::start(Bluez::at(&address).unwrap(), true, "keyboard").unwrap();
+        running.cancel(); // no delay: before or just after the worker dispatches
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let outcome = loop {
+            if let Some(r) = running.poll() {
+                break r;
+            }
+            assert!(std::time::Instant::now() < deadline, "the worker never ended");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(outcome, Err("bad_command: stopped by the user".into()));
+        std::thread::sleep(Duration::from_millis(900)); // any slow Connect ends
+        let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
+        assert!(!devices.iter().find(|d| d.alias == "MX Keys").unwrap().connected);
+        let calls = std::mem::take(&mut *calls.lock().unwrap());
+        // Zero calls if stopped before dispatch; otherwise every Connect is
+        // followed by a Disconnect.
+        let connects = calls.iter().filter(|c| c.starts_with("connect")).count();
+        assert!(connects <= 1, "{calls:?}");
+        if connects == 1 {
+            assert_eq!(calls.last().unwrap(), "disconnect MX Keys", "{calls:?}");
+        }
+    }
+}
+
+#[test]
+fn dropping_a_running_call_stops_it() {
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let running = Running::start(Bluez::at(&address).unwrap(), true, "keyboard").unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    drop(running);
+    std::thread::sleep(Duration::from_millis(1200));
+    let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
+    assert!(!devices.iter().find(|d| d.alias == "MX Keys").unwrap().connected);
 }

@@ -3,7 +3,7 @@
 //! `bluetooth::pick` chose. Never pairs, trusts or powers the adapter on.
 
 use std::collections::HashMap;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use zbus::blocking::Connection;
@@ -201,25 +201,42 @@ pub struct Call {
 
 /// A `bluetooth` line in flight on its own thread, so the session keeps
 /// reading the stop shortcut while BlueZ works (up to `CALL_TIMEOUT`).
+///
+/// Stop and the call are ordered through `stage`: a Stop before the worker
+/// dispatches suppresses the call; a Stop after it sends Disconnect at once
+/// (BlueZ cancels a pending Connect) and the worker sends it again once
+/// Connect has answered, so a Connect that lands after Stop (or after our
+/// Disconnect overtook it) is undone. Dropping a running call stops it.
 pub struct Running {
     bluez: Arc<Bluez>,
     call: Option<Call>,
+    stage: Arc<Mutex<Stage>>,
     done: mpsc::Receiver<Result<&'static str, String>>,
     result: Option<Result<&'static str, String>>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Stage {
+    Waiting,
+    Sent,
+    Stopped,
+}
+
+const STOPPED: &str = "bad_command: stopped by the user";
 
 impl Running {
     /// Plan now (errors such as an unknown device come back at once), then
     /// make the call on a thread.
     pub fn start(bluez: Bluez, connect: bool, asked: &str) -> Result<Running, String> {
         let bluez = Arc::new(bluez);
+        let stage = Arc::new(Mutex::new(Stage::Waiting));
         let (tx, done) = mpsc::channel();
         let (call, result) = match bluez.plan(connect, asked)? {
             Plan::Nothing(via) => (None, Some(Ok(via))),
             Plan::Call(call) => {
-                let (b, c) = (bluez.clone(), call.clone());
+                let (b, c, st) = (bluez.clone(), call.clone(), stage.clone());
                 std::thread::spawn(move || {
-                    let _ = tx.send(b.apply(&c));
+                    let _ = tx.send(Running::work(&b, &c, &st));
                 });
                 (Some(call), None)
             }
@@ -227,27 +244,61 @@ impl Running {
         Ok(Running {
             bluez,
             call,
+            stage,
             done,
             result,
         })
+    }
+
+    fn work(bluez: &Bluez, call: &Call, stage: &Mutex<Stage>) -> Result<&'static str, String> {
+        {
+            let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
+            if *st == Stage::Stopped {
+                return Err(STOPPED.into());
+            }
+            *st = Stage::Sent;
+        }
+        let r = bluez.apply(call);
+        if *stage.lock().unwrap_or_else(|p| p.into_inner()) == Stage::Stopped {
+            // Stopped while BlueZ worked: undo, now that Connect has answered.
+            bluez.cancel(call);
+            return Err(STOPPED.into());
+        }
+        r
     }
 }
 
 impl Pending for Running {
     fn poll(&mut self) -> Option<Result<&'static str, String>> {
-        if let Some(r) = self.result.take() {
-            return Some(r);
-        }
-        match self.done.try_recv() {
+        let r = self.result.take().or_else(|| match self.done.try_recv() {
             Ok(r) => Some(r),
             Err(mpsc::TryRecvError::Empty) => None,
             Err(mpsc::TryRecvError::Disconnected) => Some(Err("bluetooth_failed: the call ended".into())),
+        });
+        if r.is_some() {
+            self.call = None; // finished: nothing left to stop
         }
+        r
     }
 
     fn cancel(&mut self) {
-        if let Some(call) = self.call.take() {
+        let Some(call) = self.call.take() else {
+            return;
+        };
+        let was = std::mem::replace(
+            &mut *self.stage.lock().unwrap_or_else(|p| p.into_inner()),
+            Stage::Stopped,
+        );
+        if was == Stage::Sent {
+            // Cancel a pending Connect now; the worker repeats it once
+            // Connect answers, in case this overtook it.
             self.bluez.cancel(&call);
         }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.cancel();
     }
 }

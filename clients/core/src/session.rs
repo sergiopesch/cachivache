@@ -423,7 +423,10 @@ impl<T: Transport> Client<T> {
                 if let Some(done) = running.poll() {
                     return done.map(|via| json!({ "via": via }));
                 }
-                self.poll_user()?;
+                if let Err(e) = self.poll_user() {
+                    running.cancel();
+                    return Err(e);
+                }
                 if self.stopped {
                     running.cancel();
                     return Err("bad_command: stopped by the user".into());

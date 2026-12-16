@@ -50,7 +50,7 @@ pub const APP_ID: &str = "io.github.sergiopesch.Cachivache";
 /// come before any other portal call on the connection. Best effort: an older
 /// portal lacks the interface and keeps guessing the id as before.
 fn register_app_id(conn: &Connection) {
-    ensure_desktop_entry();
+    check_desktop_entry();
     let options: HashMap<&str, Value> = HashMap::new();
     if let Err(err) = conn.call_method(
         Some(DESTINATION),
@@ -63,35 +63,92 @@ fn register_app_id(conn: &Connection) {
     }
 }
 
-/// The Registry only accepts an app id with a matching desktop entry. A
-/// hidden one is written to the user's applications folder if none is
-/// there yet (never overwritten: the user may have edited it).
-fn ensure_desktop_entry() {
-    let Some(dir) = std::env::var_os("XDG_DATA_HOME")
+/// Where the desktop entry for [`APP_ID`] lives.
+fn desktop_entry_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("XDG_DATA_HOME")
         .filter(|p| !p.is_empty())
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")))
-        .map(|d| d.join("applications"))
-    else {
-        return;
-    };
-    let path = dir.join(format!("{APP_ID}.desktop"));
-    if path.exists() {
-        return;
-    }
-    let exe = std::env::current_exe()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| "freefall-linux".into());
-    let _ = std::fs::create_dir_all(&dir);
-    let _ = std::fs::write(&path, desktop_entry(&exe));
+        .map(|d| d.join("applications").join(format!("{APP_ID}.desktop")))
 }
+
+/// The Registry only accepts an app id with a matching desktop entry whose
+/// program exists. Running the client never writes one (a dry run from a
+/// temporary build would leave a launcher pointing nowhere); it only says
+/// how to fix a missing or stale one.
+fn check_desktop_entry() {
+    let Some(path) = desktop_entry_path() else { return };
+    let problem = match std::fs::read_to_string(&path) {
+        Err(_) => "is missing",
+        Ok(text) => match entry_exec(&text) {
+            Some(exe) if std::path::Path::new(&exe).exists() => return,
+            _ => "points to a program that no longer exists",
+        },
+    };
+    eprintln!(
+        "portal: the desktop entry {} {problem}, so GNOME may not keep the stop and talk shortcuts. \
+         Run this client once with --install-desktop-entry to fix it.",
+        path.display()
+    );
+}
+
+/// `--install-desktop-entry`: write (or repair) the hidden entry for this
+/// program. An AppImage names its stable `$APPIMAGE` path, not the
+/// temporary mount it runs from. An entry the user wrote is left alone.
+pub fn install_desktop_entry() -> Result<String, String> {
+    let path = desktop_entry_path().ok_or("no HOME or XDG_DATA_HOME")?;
+    if let Ok(old) = std::fs::read_to_string(&path)
+        && !old.contains(GENERATED)
+    {
+        return Err(format!(
+            "{} was not written by this client; edit it by hand",
+            path.display()
+        ));
+    }
+    let exe = std::env::var_os("APPIMAGE")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute() && p.exists())
+        .or_else(|| std::env::current_exe().ok())
+        .ok_or("cannot tell where this program is")?;
+    let exe = exe.display().to_string();
+    if exe.chars().any(char::is_control) {
+        return Err("this program's path has control characters".into());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&path, desktop_entry(&exe)).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(format!("wrote {} (runs {exe})", path.display()))
+}
+
+/// Marks an entry this client wrote, so `--install-desktop-entry` may repair it.
+const GENERATED: &str = "X-Cachivache-Generated=true";
 
 pub fn desktop_entry(exe: &str) -> String {
     // Exec is quoted per the Desktop Entry spec; the entry is hidden from menus.
     let exe = exe.replace('\\', "\\\\").replace('"', "\\\"");
     format!(
-        "[Desktop Entry]\nType=Application\nName=Cachivache\nComment=Voice assistant for this computer\nExec=\"{exe}\"\nNoDisplay=true\nTerminal=true\n"
+        "[Desktop Entry]\nType=Application\nName=Cachivache\nComment=Voice assistant for this computer\nExec=\"{exe}\"\nNoDisplay=true\nTerminal=true\n{GENERATED}\n"
     )
+}
+
+/// The program an entry's `Exec=` runs (first word, quotes undone).
+pub fn entry_exec(text: &str) -> Option<String> {
+    let line = text.lines().find_map(|l| l.strip_prefix("Exec="))?.trim();
+    if let Some(rest) = line.strip_prefix('"') {
+        let mut out = String::new();
+        let mut chars = rest.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => out.push(chars.next()?),
+                '"' => return Some(out),
+                c => out.push(c),
+            }
+        }
+        None
+    } else {
+        line.split_whitespace().next().map(str::to_string)
+    }
 }
 
 /// A portal method call itself (not the user's answer) must not hang.
@@ -729,9 +786,14 @@ mod restore {
     /// gets no new token starts from the picker next time instead of
     /// replaying a spent one.
     pub fn claim_in(dir: &Path) -> Option<String> {
-        let path = dir.join(FILE);
-        let t = std::fs::read_to_string(&path).ok();
-        let _ = std::fs::remove_file(&path);
+        // Rename first: of two runs claiming at once, only one rename wins,
+        // and a replacement saved later is never the file we delete.
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mine = dir.join(format!(".{FILE}.claim.{}.{n}", std::process::id()));
+        std::fs::rename(dir.join(FILE), &mine).ok()?;
+        let t = std::fs::read_to_string(&mine).ok();
+        let _ = std::fs::remove_file(&mine);
         let t = t?;
         let t = t.trim();
         valid(t).then(|| t.to_string())
@@ -806,6 +868,46 @@ mod restore {
             assert_eq!(ids[1].1, "Super+T");
             assert_eq!(ids[0].1, "");
             assert!(!crate::monitor::still_bound(&ids, true));
+        }
+
+        #[test]
+        fn only_one_of_many_simultaneous_claims_gets_the_token() {
+            let d = scratch("race");
+            for _ in 0..50 {
+                save_in(&d, "tok-123");
+                let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
+                let wins: usize = (0..4)
+                    .map(|_| {
+                        let (b, d) = (barrier.clone(), d.clone());
+                        std::thread::spawn(move || {
+                            b.wait();
+                            claim_in(&d).is_some()
+                        })
+                    })
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .map(|h| usize::from(h.join().unwrap()))
+                    .sum();
+                assert_eq!(wins, 1);
+            }
+            let left: Vec<_> = std::fs::read_dir(&d).unwrap().collect();
+            assert!(left.is_empty(), "claim files are cleaned up: {left:?}");
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
+        fn a_desktop_entry_says_which_program_it_runs() {
+            let e = crate::portal_dbus::desktop_entry("/opt/my \"apps\"/freefall-linux");
+            assert_eq!(
+                crate::portal_dbus::entry_exec(&e).as_deref(),
+                Some("/opt/my \"apps\"/freefall-linux")
+            );
+            assert!(e.contains("X-Cachivache-Generated=true"));
+            assert_eq!(
+                crate::portal_dbus::entry_exec("[Desktop Entry]\nExec=/usr/bin/x --flag\n").as_deref(),
+                Some("/usr/bin/x")
+            );
+            assert_eq!(crate::portal_dbus::entry_exec("[Desktop Entry]\n"), None);
         }
 
         #[test]

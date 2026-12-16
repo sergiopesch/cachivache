@@ -146,5 +146,5 @@ The offline dry runs used 15 English and 15 Spanish requests per row, one queued
 a fixed synthetic frame and a fake provider. The comparison checked the exact text sent
 to the provider on both sides of each change. Only duplicate lines or titles disappeared.
 All corrections, queued titles and switched task titles stayed intact. The script and
-revisions are in the measurement PR. These counts exclude images and chat formatting.
+revisions are in [#70](https://github.com/sergiopesch/cachivache/pull/70). These counts exclude images and chat formatting.
 They measure prompt size. They cannot establish billed usage or live model accuracy.

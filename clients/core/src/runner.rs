@@ -220,7 +220,7 @@ pub fn run_with_launcher(
         }
         output("voice: sent to the brain's speech-to-text service, which is not on this computer".into());
     }
-    c.capture_once()?;
+    first_frame(&mut c)?;
     let outcome = match (&a.text, &speech) {
         (None, None) => Ok(()), // a connection check
         (Some(text), _) => {
@@ -301,6 +301,14 @@ fn send_speech<T: Transport>(c: &mut Client<T>, pcm: &[u8], deadline: Option<Ins
     }
     c.end_audio()?;
     Ok(true)
+}
+
+/// The first screen frame, unless a Stop came in while the request was
+/// being read: a Stop pressed before anything is shared shares nothing.
+fn first_frame<T: Transport>(c: &mut Client<T>) -> Result<(), String> {
+    c.poll_user()?;
+    c.capture_once()?;
+    Ok(())
 }
 
 /// Answer the brain until the task ends. `Ok` when it is done or the user
@@ -496,6 +504,47 @@ mod tests {
             }
         }
         assert!(ended);
+    }
+
+    #[test]
+    fn a_stop_pressed_before_the_first_frame_shares_no_frame() {
+        use crate::protocol::{encode, ev};
+        use crate::safety::{UserEvent, UserEventKind};
+        use crate::transport::{Incoming, mem_pair};
+        use serde_json::json;
+
+        for stop in [false, true] {
+            let (transport, mut brain) = mem_pair();
+            let mut c = Client::new(ClientConfig::new("test"), transport, fakes::backends(None).0);
+            let created = json!({"session": "s_1", "brain": "test"});
+            brain
+                .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+                .unwrap();
+            c.start(Duration::from_secs(1)).unwrap();
+            let mut first = true;
+            c.set_user_monitor(Box::new(move || {
+                let esc = |t| UserEvent {
+                    kind: UserEventKind::KeyDown { escape: true },
+                    tag: 0,
+                    t,
+                };
+                let queued = if stop && first {
+                    vec![esc(0.0), esc(0.1)]
+                } else {
+                    vec![]
+                };
+                first = false;
+                queued
+            }));
+            first_frame(&mut c).unwrap();
+            let mut frames = 0;
+            while let Some(m) = brain.recv(Duration::from_millis(50)).unwrap() {
+                if let Incoming::Binary(_) = m {
+                    frames += 1;
+                }
+            }
+            assert_eq!(frames, usize::from(!stop), "stop={stop}");
+        }
     }
 
     #[test]

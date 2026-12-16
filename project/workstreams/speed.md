@@ -58,6 +58,10 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [x] Codex (`agent/codex/speed-insert-focus-test`, #24, #220) checks private
+      Insert with focus reports at 1.199 and 1.200 seconds after a command.
+      The test median / p95 fell from 1.30 / 1.37 s to 0.04 / 0.05 s across
+      20 runs per version. The production safety delay remains 1.2 seconds.
 - [x] Codex (`agent/codex/speed-client-retry-test`, #24, #210) checks the
       scheduled retry directly and waits for both client processes to exit.
       Over 20 runs per version the test median / p95 fell from 4.99 / 5.04 s

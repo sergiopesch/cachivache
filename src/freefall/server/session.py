@@ -840,18 +840,10 @@ class Session:
         from ..tools import answer as answers
         from ..tools.web import SearchError
 
-        await self.publish_tasks()
-        await self.label("Thinking")
-        try:
-            provider = get_provider(self.cfg.answers, self.cfg)
-        except Exception as exc:
-            log(f"task {t.id} answer tier skipped: {redact(type(exc).__name__)}")
-            return await self.plan(b, t)
-        today = time.strftime("%A %d %B %Y, %H:%M %Z")
-        started = time.monotonic()
         # Speech can carry asides around the request: only the one clause
-        # that reads as a request goes to any hosted model, here and in a
-        # planner fallback. Unclear speech asks for a repeat (#173).
+        # that reads as a request goes to any hosted model, in the answer
+        # tier and in every planner fallback. Unclear speech asks for a
+        # repeat and sends nothing (#173).
         request = answers.spoken_clause(t.title) if spoken else t.title
         if request is None:
             message = (
@@ -867,7 +859,15 @@ class Session:
             # read the title: keep only the request there too.
             self.tasks.retitle(t.id, request)
             t.title = request
-            await self.publish_tasks()
+        await self.publish_tasks()
+        await self.label("Thinking")
+        try:
+            provider = get_provider(self.cfg.answers, self.cfg)
+        except Exception as exc:
+            log(f"task {t.id} answer tier skipped: {redact(type(exc).__name__)}")
+            return await self.plan(b, t, request=request)
+        today = time.strftime("%A %d %B %Y, %H:%M %Z")
+        started = time.monotonic()
         try:
             # None only before a decision (ACT, unclear, router failed); after
             # SEARCH, answer() never hands the request to the planner.

@@ -373,3 +373,44 @@ def test_a_spoken_aside_stays_out_of_the_planner_fallback_and_unclear_speech_sen
     assert router.calls == [] and planned == ["Open the calculator please."]
     errors = [e["data"] for e in seen if e["type"] == "error"]
     assert errors and errors[0]["code"] == "unclear"
+
+
+def test_a_broken_answer_model_still_keeps_spoken_asides_from_the_planner(monkeypatch):
+    import freefall.server.session as session_mod
+
+    planned, providers = [], []
+    real = session_mod.get_provider
+
+    def get_provider(spec, cfg):
+        if spec == "fake:router":
+            raise ValueError("no answer model")
+        p = real(spec, cfg)
+        providers.append(p)
+        return p
+
+    monkeypatch.setattr(session_mod, "get_provider", get_provider)
+
+    async def go(text):
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            original = s.plan
+
+            async def plan(b, t, budget=None, request=None):
+                planned.append(request)
+                return await original(b, t, budget=budget, request=request)
+
+            s.plan = plan
+            await s.start(text, user=True, stt_ms=5)
+            return await _events(ws)
+
+    seen = asyncio.run(go("PRIVATE_ASIDE. Open the calculator please."))
+    assert planned == ["Open the calculator please."]
+    sent = [str(m.content) for p in providers for c in getattr(p, "calls", []) for m in c["messages"]]
+    assert sent and [m for m in sent if "PRIVATE_ASIDE" in m] == []
+    assert all("PRIVATE_ASIDE" not in str(e["data"]) for e in seen if e["type"] == "task.updated")
+    providers.clear()
+    seen = asyncio.run(go("PRIVATE_ASIDE. ANOTHER_ASIDE."))
+    assert planned == ["Open the calculator please."]
+    assert [c for p in providers for c in getattr(p, "calls", [])] == []
+    errors = [e["data"] for e in seen if e["type"] == "error"]
+    assert errors and errors[0]["code"] == "unclear"

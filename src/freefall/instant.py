@@ -1,8 +1,9 @@
-"""Instant commands: a small English grammar matched before any model call.
+"""Instant commands: a small grammar matched before any model call.
 
     open <app or folder>       -> open "<name>"
     set volume to N | volume N [percent] -> volume N        (Linux)
     set volume to thirty percent | volume forty-five percent -> volume N  (Linux)
+    pon el volumen al treinta por ciento | volumen al 30% -> volume 30 (Linux)
     volume up|down | turn the volume up|down | louder | quieter -> volume +10 | volume -10
     mute | unmute [the sound]  -> volume mute | volume unmute
     switch the audio to X | play the sound through X -> volume output "X"   (Linux)
@@ -90,7 +91,32 @@ def _volume_words() -> dict[str, int]:
     return levels
 
 
+# Only absolute percentages. "Sube el volumen un 30%" is relative, and
+# "volumen uno" could refer to a book. Leave both to the planner.
+_VOLUME_SET_ES = re.compile(
+    r"(?:(?:pon|ajusta) el )?volumen al (?:([0-9]{1,3})(?: *%| por ciento)|([a-záéíóú]+(?: y [a-z]+)?) por ciento)"
+)
+
+
+def _volume_words_es() -> dict[str, int]:
+    small = (
+        "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince "
+        "dieciséis diecisiete dieciocho diecinueve veinte veintiuno veintidós veintitrés veinticuatro "
+        "veinticinco veintiséis veintisiete veintiocho veintinueve"
+    ).split()
+    levels = {word: n for n, word in enumerate(small)}
+    levels.update({"un": 1, "veintiún": 21, "cien": 100})
+    tens = "treinta cuarenta cincuenta sesenta setenta ochenta noventa".split()
+    for n, ten in enumerate(tens, start=3):
+        levels[ten] = n * 10
+        levels[f"{ten} y un"] = n * 10 + 1
+        for i, unit in enumerate(small[1:10], start=1):
+            levels[f"{ten} y {unit}"] = n * 10 + i
+    return levels
+
+
 _VOLUME_WORDS = _volume_words()
+_VOLUME_WORDS_ES = _volume_words_es()
 _VOLUME_STEP = re.compile(
     r"^(?:(?:turn|put)\s+(?:the\s+)?volume\s+(up|down)|(?:turn|put)\s+(up|down)\s+the\s+volume"
     r"|(raise|lower)\s+the\s+volume|volume\s+(up|down)|(louder|quieter|softer))$",
@@ -183,6 +209,12 @@ def match(
         if m:
             digits, words = m.groups()
             level = int(digits) if digits else _VOLUME_WORDS.get(words.replace("-", " "))
+            if level is not None and level <= 100:
+                return Intent("volume", text=str(level))
+        m = _VOLUME_SET_ES.fullmatch(low)
+        if m:
+            digits, words = m.groups()
+            level = int(digits) if digits else _VOLUME_WORDS_ES.get(words)
             if level is not None and level <= 100:
                 return Intent("volume", text=str(level))
         m = _VOLUME_STEP.match(low)

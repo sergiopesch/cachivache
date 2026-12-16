@@ -925,14 +925,24 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                 // Turning the radio off drops the network in use, which may
                 // not autoconnect: Stop turns the radio on and rejoins it
                 // (a short wait, since the device needs a moment).
+                let saved = saved_for_change(&nm(&LISTING_ARGS, QUICK)?)?;
+                // Each adapter's network is rejoined in turn after the radio
+                // comes back, and two rejoins do not fit the undo's time.
+                if saved.iter().filter(|s| s.is_up()).count() > 1 {
+                    return Err(
+                        "wifi_failed: more than one Wi-Fi adapter is connected, and Stop could not bring both back in time; turn Wi-Fi off in Settings. Nothing was changed"
+                            .into(),
+                    );
+                }
+                restorable(nmcli, &nm, &saved, None)?;
+                still_as_planned(&nm, &saved)?;
+                // Last, right before the change: an interface brought up by
+                // hand in the meantime is caught too.
                 if let Some(dev) = nmcli.unmanaged_wifi_up(&nm)? {
                     return Err(format!(
                         "wifi_failed: {dev} is in use outside NetworkManager and would not come back after Wi-Fi off; change it in Settings. Nothing was changed"
                     ));
                 }
-                let saved = saved_for_change(&nm(&LISTING_ARGS, QUICK)?)?;
-                restorable(nmcli, &nm, &saved, None)?;
-                still_as_planned(&nm, &saved)?;
                 undo.extend(rejoin(&saved, None, "5", REJOIN));
             }
             Ok(Plan::Change {
@@ -1355,6 +1365,8 @@ case "$*" in
     # property is "0 (none)". `flags_fail`: the read fails (an older
     # nmcli that does not know a property).
     [ -f "$D/flags_fail" ] && { echo "Error: invalid field" >&2; exit 2; }
+    # `device_states_on_flags`: becomes the device list during this read.
+    if [ -f "$D/device_states_on_flags" ]; then mv "$D/device_states_on_flags" "$D/device_states"; fi
     for f in $(echo "$2" | tr ',' ' '); do
       v=$(grep "^$6 $f " "$D/flags" 2>/dev/null | cut -d' ' -f3-)
       echo "${v:-0 (none)}"
@@ -1529,10 +1541,10 @@ echo "$@" >> "$D/ends"
                 vec![
                     "networking".into(),
                     "-t -f WIFI-HW,WIFI radio".into(),
-                    "-t -f DEVICE,TYPE,STATE device".into(),
                     "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
                     format!("-g {SECRET_FLAGS} connection show uuid u-home"),
                     "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
+                    "-t -f DEVICE,TYPE,STATE device".into(),
                     "radio wifi off".into()
                 ]
             )
@@ -1958,7 +1970,7 @@ echo "$@" >> "$D/ends"
             .collect();
         put(&prog.parent().unwrap().join("listing"), many).unwrap();
         let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
-        assert!(r.unwrap_err().contains("nothing was changed"));
+        assert!(r.unwrap_err().to_lowercase().contains("nothing was changed"));
         assert!(calls(&log).iter().all(|l| l != "radio wifi off"));
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
@@ -2427,6 +2439,41 @@ echo "$@" >> "$D/ends"
         undo_step(&Nmcli::with_program(&prog), &(Step::RadioOn, QUICK));
         assert_eq!(std::fs::read_to_string(dir.join("radio")).unwrap().trim(), "enabled");
         assert_eq!(changes(&log), ["radio wifi on", "radio wifi on"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unmanaged_interface_brought_up_while_checking_stops_wifi_off() {
+        let (prog, log) = fake("unmanagedlate", "enabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        std::fs::create_dir_all(dir.join("net/wlx00c0ca")).unwrap();
+        std::fs::write(dir.join("net/wlx00c0ca/flags"), "0x1003\n").unwrap();
+        std::fs::write(
+            dir.join("device_states_on_flags"),
+            "wlp1s0:wifi:connected\nwlx00c0ca:wifi:unmanaged\n",
+        )
+        .unwrap();
+        let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
+        assert!(r.unwrap_err().contains("in use outside NetworkManager"));
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wifi_off_with_two_adapters_connected_is_refused_up_front() {
+        let (prog, log) = fake("twoup", "enabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        let two = LISTING.replace(
+            "u-office:802-11-wireless:no::",
+            "u-office:802-11-wireless:yes:activated:wlp2s0",
+        );
+        assert_ne!(two, LISTING);
+        put(&dir.join("listing"), two).unwrap();
+        let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
+        assert!(r.unwrap_err().contains("more than one Wi-Fi adapter is connected"));
+        assert_eq!(changes(&log), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(dir);
     }
 

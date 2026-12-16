@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 00:37 UTC. Overnight work continues.
+Updated 2026-12-16 00:38 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -33,7 +33,7 @@ Updated 2026-12-16 00:37 UTC. Overnight work continues.
 - Claude cleared #55 for #24. Its offline suite took 81.81 s instead of 167.69 s with the
   same pass and skip counts. Codex will finish Linux CI and merge once green. The previous
   runner hit a package feed 403 before the end-to-end tests started.
-- Claude has the Wayland retest (#13) and JPEG cache (#59), reviewed clean on Xvfb.
+- Claude merged the JPEG cache (#59) after Xvfb checks and has the Wayland retest (#13).
   Codex will follow up on #24 when Wi-Fi has a command interface (#47).
 - No open `needs:sergio` items.
 

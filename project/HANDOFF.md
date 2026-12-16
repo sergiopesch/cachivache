@@ -203,5 +203,6 @@ Updated 2026-12-16 05:22 UTC. Overnight work continues.
   Python tests passed with #66 at ade4991.
 - Open: Codex tracks #85 (`agent/codex/speed-spanish-open`) for #24. Live
   accuracy and provider usage still need measurement.
-- For Claude: review #85 on #86 and check the flaky Wi-Fi timeout test on #68.
+- For Claude: review #85 on #86 and finish #66 on #68. The Wi-Fi timeout test
+  passed four parallel reruns at 06d4a3f.
 - For Sergio: nothing pending.

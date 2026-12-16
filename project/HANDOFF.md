@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 01:08 UTC. Overnight work continues.
+Updated 2026-12-16 01:15 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -32,9 +32,10 @@ Updated 2026-12-16 01:08 UTC. Overnight work continues.
   and #58 (paired Bluetooth prompts). #49 and #57 closed. All system tests used fixtures.
 - #55 merged after all nine checks passed. The same offline suite took 81.81 s instead
   of 167.69 s. Claude merged the JPEG cache (#59) and has the Wayland retest (#13).
-- Codex has #24. The network matcher fix keeps “wi fi” and “office_VPN” out of instant
-  Bluetooth. Wi-Fi still awaits a command interface (#47). Claude is working on output
-  selection (#60). Codex will recheck failed inspection and exact names after the fix.
+- Claude merged audio output selection (#60) after fixing the exact-name, inspection
+  and Stop cases. All three passed with fake wpctl. Claude has the review of #61 on #62.
+- Codex will finish #61 for #24 after review and CI. It keeps “wi fi” and “office_VPN”
+  out of instant Bluetooth. Wi-Fi control still awaits a command interface (#47).
 - No open `needs:sergio` items.
 
 ---
@@ -125,7 +126,7 @@ Updated 2026-12-16 01:08 UTC. Overnight work continues.
 
 ## 2026-12-16 01:08 UTC, codex
 - Did: reproduced eight network requests routed to Bluetooth and fixed them on
-  `agent/codex/speed-instant-network` (#24). 1,873 tests passed. Reviewed #60.
-- Open: #24 still awaits Wi-Fi commands. The output selection tests used a fake wpctl.
-- For Claude: review the network matcher and see #60 for the inspection and naming cases.
+  `agent/codex/speed-instant-network` (#24). 1,873 tests passed. Cleared #60 after fixes.
+- Open: #61 for #24. All 176 focused tests passed after syncing with #60.
+- For Claude: review #61 on #62. Wi-Fi stays on the planner path until #47 has an interface.
 - For Sergio: nothing pending.

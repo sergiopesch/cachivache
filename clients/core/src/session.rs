@@ -64,6 +64,7 @@ pub struct Client<T: Transport> {
     ids: u64,
     pub session: Option<String>,
     seq: u32,
+    audio_seq: u32,
     frames: VecDeque<(u32, Mapping)>,
     guard: FrameGuard,
     tables: VecDeque<(String, Vec<AxElement>)>,
@@ -100,6 +101,7 @@ impl<T: Transport> Client<T> {
             ids: 0,
             session: None,
             seq: 0,
+            audio_seq: 0,
             frames: VecDeque::new(),
             guard,
             tables: VecDeque::new(),
@@ -183,6 +185,33 @@ impl<T: Transport> Client<T> {
 
     pub fn send_text(&mut self, text: &str) -> Result<(), String> {
         self.send(ev::INPUT_TEXT_APPEND, &json!({ "text": text }))
+    }
+
+    /// Send speech (PCM16 mono 24 kHz, see [`crate::voice`]) in 100 ms
+    /// media frames. The brain holds it until [`Client::end_audio`].
+    pub fn send_audio(&mut self, pcm: &[u8]) -> Result<(), String> {
+        if pcm.len() % 2 != 0 {
+            return Err("audio must be whole PCM16 samples".into());
+        }
+        if self.stopped {
+            return Ok(());
+        }
+        for chunk in pcm.chunks(crate::voice::CHUNK_BYTES) {
+            // Its own count: screen frames' `seq` keeps meaning frames.
+            self.audio_seq = self.audio_seq.wrapping_add(1);
+            let frame = media::encode(MediaKind::AudioIn, self.now(), self.audio_seq, chunk);
+            self.t.send_binary(frame)?;
+        }
+        Ok(())
+    }
+
+    /// The end of an utterance: the brain transcribes what it was sent and
+    /// starts the request.
+    pub fn end_audio(&mut self) -> Result<(), String> {
+        if self.stopped {
+            return Ok(());
+        }
+        self.send(ev::INPUT_AUDIO_END, &json!({}))
     }
 
     /// Capture and send one frame if the scope allows it, then the target's

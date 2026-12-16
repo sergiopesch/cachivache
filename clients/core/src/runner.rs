@@ -1,14 +1,15 @@
 //! The command line both client binaries share.
 //!
 //! ```text
-//! freefall-windows --fake [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
+//! freefall-windows --fake [--brain ws://127.0.0.1:8765/v1/session] [--text "..." | --wav FILE]
 //!                  [--mode dry-run|background|drive] [--private NAME] [--seconds N]
 //! ```
 //!
 //! Dry-run is the default. `--fake` uses the fake backends (fixture frame,
 //! scripted accessibility tree, input recorder): nothing on this machine is
 //! captured or touched. Without `--fake` the OS backends are used once they
-//! exist. A headless client denies every confirmation.
+//! exist. A headless client denies every confirmation. `--wav` sends a
+//! recorded request (16-bit PCM WAV) as speech, as push to talk would.
 
 use std::time::{Duration, Instant};
 
@@ -23,6 +24,8 @@ use crate::transport::{Transport, WsTransport};
 pub struct Args {
     pub brain: String,
     pub text: Option<String>,
+    /// A spoken request: a 16-bit PCM WAV file, sent as push to talk.
+    pub wav: Option<String>,
     pub mode: Mode,
     pub private: Option<String>,
     pub fake: bool,
@@ -33,6 +36,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut a = Args {
         brain: DEFAULT_BRAIN_URL.into(),
         text: None,
+        wav: None,
         mode: Mode::DryRun,
         private: None,
         fake: false,
@@ -44,6 +48,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         match flag.as_str() {
             "--brain" => a.brain = value()?,
             "--text" => a.text = Some(value()?),
+            "--wav" => a.wav = Some(value()?),
             "--mode" => a.mode = Mode::parse(&value()?).ok_or("mode is dry-run, background, guide or drive")?,
             "--private" => a.private = Some(value()?),
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
@@ -66,11 +71,13 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     if a.text.as_ref().is_some_and(|text| text.trim().is_empty()) {
         return Err("--text needs a non-empty request".into());
     }
+    if a.text.is_some() && a.wav.is_some() {
+        return Err("--text and --wav are two requests: give one".into());
+    }
     Ok(a)
 }
 
-pub const USAGE: &str =
-    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N]";
+pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT | --wav FILE] [--mode dry-run|background|guide] [--private NAME] [--seconds N]";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
@@ -174,7 +181,15 @@ pub fn run_with_launcher(
     mut output: impl FnMut(String),
 ) -> Result<(), String> {
     // Don't submit a task the client would abandon at once.
-    if a.text.is_some() && a.seconds == 0 {
+    // Read the recording before connecting: a bad file costs no session.
+    let speech = match &a.wav {
+        Some(path) => {
+            let bytes = std::fs::read(path).map_err(|e| format!("--wav {path}: {e}"))?;
+            Some(crate::voice::read_wav(&bytes).map_err(|e| format!("--wav {path}: {e}"))?)
+        }
+        None => None,
+    };
+    if (a.text.is_some() || speech.is_some()) && a.seconds == 0 {
         return Err(TASK_TIMEOUT.into());
     }
     let mut cfg = ClientConfig::new(client_name);
@@ -193,11 +208,19 @@ pub fn run_with_launcher(
     let created = c.start(Duration::from_secs(5))?;
     output(format!("session {} with {}", created.session, created.brain));
     c.capture_once()?;
-    let outcome = match &a.text {
-        None => Ok(()), // a connection check
-        Some(text) => {
+    let outcome = match (&a.text, &speech) {
+        (None, None) => Ok(()), // a connection check
+        (Some(text), _) => {
             c.send_text(text)?;
             let start = Instant::now();
+            wait_for_task(&mut c, Duration::from_secs(a.seconds), || start.elapsed())
+        }
+        (None, Some(pcm)) => {
+            // The clock starts with the speech: transcription is part of
+            // the request's time.
+            let start = Instant::now();
+            c.send_audio(pcm)?;
+            c.end_audio()?;
             wait_for_task(&mut c, Duration::from_secs(a.seconds), || start.elapsed())
         }
     };
@@ -319,6 +342,46 @@ mod tests {
         check(&["stopped"], 2, Err("task stopped".into()), 1);
         check(&["active"], 1, Err(TASK_TIMEOUT.into()), 1);
         check(&["active", "done"], 2, Ok(()), 2);
+    }
+
+    #[test]
+    fn a_wav_request_is_sent_as_speech_in_100_ms_frames() {
+        use crate::media::{self, MediaKind};
+        use crate::protocol::{encode, ev};
+        use crate::transport::{Incoming, mem_pair};
+        use serde_json::json;
+
+        let a = parse_args(&s(&["--fake", "--wav", "hi.wav"])).unwrap();
+        assert_eq!((a.wav.as_deref(), a.text.as_deref()), (Some("hi.wav"), None));
+        assert!(parse_args(&s(&["--text", "hi", "--wav", "hi.wav"])).is_err());
+
+        let (transport, mut brain) = mem_pair();
+        let mut c = Client::new(ClientConfig::new("test"), transport, fakes::backends(None).0);
+        let created = json!({"session": "s_1", "brain": "test"});
+        brain
+            .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+            .unwrap();
+        c.start(Duration::from_secs(1)).unwrap();
+        // 250 ms of audio: frames of 100, 100 and 50 ms, then the end.
+        let pcm = vec![1u8; crate::voice::CHUNK_BYTES * 5 / 2];
+        assert!(c.send_audio(&pcm[1..]).is_err(), "half a sample is refused");
+        c.send_audio(&pcm).unwrap();
+        c.end_audio().unwrap();
+        let mut frames = Vec::new();
+        let mut ended = false;
+        while let Some(m) = brain.recv(Duration::from_millis(50)).unwrap() {
+            match m {
+                Incoming::Binary(b) => {
+                    let (kind, _, seq, payload) = media::decode(&b).unwrap();
+                    assert_eq!(kind, MediaKind::AudioIn);
+                    frames.push((seq, payload.len()));
+                }
+                Incoming::Text(t) if t.contains(ev::INPUT_AUDIO_END) => ended = true,
+                _ => {}
+            }
+        }
+        assert_eq!(frames, [(1, 4_800), (2, 4_800), (3, 2_400)]);
+        assert!(ended);
     }
 
     #[test]

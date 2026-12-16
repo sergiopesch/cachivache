@@ -311,6 +311,9 @@ fn xvfb_end_to_end() {
 
 /// Where the idle-window test puts its windows: clear of the GTK fixtures.
 const IDLE_RECT: [i16; 4] = [880, 480, 300, 200];
+/// The holder that never listens for Expose: clear of every other window,
+/// since the tests run side by side.
+const DEAF_RECT: [i16; 4] = [40, 560, 200, 150];
 
 /// Run as a child process by `an_idle_covered_window_never_shows_the_app_over_it`:
 /// one window with no background (like an idle app whose pixmap was never
@@ -325,14 +328,15 @@ fn idle_window_holder() {
     }
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{
-        AtomEnum, ConfigureWindowAux, ConnectionExt as _, CoordMode, CreateGCAux, CreateWindowAux, Point, PropMode,
-        Rectangle, WindowClass,
+        AtomEnum, ConfigureWindowAux, ConnectionExt as _, CoordMode, CreateGCAux, CreateWindowAux, EventMask, Point,
+        PropMode, Rectangle, WindowClass,
     };
     use x11rb::wrapper::ConnectionExt as _;
+    let deaf = std::env::var("FREEFALL_IDLE_DEAF").as_deref() == Ok("1");
     let (c, screen) = x11rb::connect(None).unwrap();
     let root = c.setup().roots[screen].root;
     let w = c.generate_id().unwrap();
-    let [x, y, mut width, mut height] = IDLE_RECT;
+    let [x, y, mut width, mut height] = if deaf { DEAF_RECT } else { IDLE_RECT };
     c.create_window(
         0,
         w,
@@ -344,7 +348,13 @@ fn idle_window_holder() {
         0,
         WindowClass::INPUT_OUTPUT,
         0,
-        &CreateWindowAux::new(),
+        // Listens for Expose like any toolkit (it never answers, which is
+        // what the idle test needs), unless asked to be deaf to it.
+        &if deaf {
+            CreateWindowAux::new()
+        } else {
+            CreateWindowAux::new().event_mask(EventMask::EXPOSURE)
+        },
     )
     .unwrap();
     let pid_atom = c.intern_atom(false, b"_NET_WM_PID").unwrap().reply().unwrap().atom;
@@ -360,6 +370,18 @@ fn idle_window_holder() {
     c.create_gc(gc, w, &CreateGCAux::new().foreground(0x2050c0)).unwrap();
     c.map_window(w).unwrap();
     c.sync().unwrap();
+    if deaf {
+        // Drawn once and never again.
+        std::thread::sleep(Duration::from_millis(100));
+        let all = Rectangle {
+            x: 0,
+            y: 0,
+            width: width as u16,
+            height: height as u16,
+        };
+        c.poly_fill_rectangle(w, gc, &[all]).unwrap();
+        c.sync().unwrap();
+    }
     println!("ready");
     let rect = |x, y, width, height| Rectangle { x, y, width, height };
     let mut line = String::new();
@@ -544,5 +566,64 @@ fn idle_covered_case(uncover_before_capture: bool) {
         "every pixel is the app's own blue"
     );
     drop(tell);
+    let _ = holder.wait();
+}
+
+#[test]
+fn a_window_nobody_repaints_is_never_blanked_or_captured() {
+    if !enabled() {
+        return;
+    }
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat};
+
+    let mut holder = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "idle_window_holder", "--nocapture", "--test-threads=1"])
+        .env("FREEFALL_IDLE_HOLDER", "1")
+        .env("FREEFALL_IDLE_DEAF", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut out = BufReader::new(holder.stdout.take().unwrap());
+    let mut line = String::new();
+    while !line.contains("ready") {
+        line.clear();
+        assert!(out.read_line(&mut line).unwrap() > 0, "the holder exited");
+    }
+    let target = TargetBinding {
+        pid: holder.id(),
+        start_time: ProcProbe.start_time(holder.id()).unwrap(),
+    };
+    let (c, screen) = x11rb::connect(None).unwrap();
+    let root = c.setup().roots[screen].root;
+    let [x, y, _, _] = DEAF_RECT;
+    let pixel = || {
+        let img = c
+            .get_image(ImageFormat::Z_PIXMAP, root, x + 20, y + 20, 1, 1, !0)
+            .unwrap()
+            .reply()
+            .unwrap();
+        img.data[..3].to_vec()
+    };
+    let blue = pixel();
+    assert_eq!(blue, [0xc0, 0x50, 0x20], "the holder painted itself blue (BGR)");
+
+    let mut private = X11Capture::new(X11::connect().unwrap(), Some(target)).unwrap();
+    let deadline = Instant::now() + Duration::from_millis(800);
+    while Instant::now() < deadline {
+        let windows = private.windows();
+        let listed = windows.iter().find(|w| w.owner == target).expect("listed");
+        assert!(!listed.on_screen, "a window nobody repaints is never captured");
+        let plan = freefall_client_core::privacy::CapturePlan {
+            region: listed.rect,
+            keep: Some(vec![listed.rect]),
+            windows: Some(1),
+        };
+        assert!(private.grab_canvas(1, &plan).is_err(), "no frame of it");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(pixel(), blue, "the user's screen is unchanged");
+    drop(holder.stdin.take());
     let _ = holder.wait();
 }

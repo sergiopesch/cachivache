@@ -382,11 +382,24 @@ impl X11Capture {
             // until it repaints. So the whole client area is painted black
             // before anything is read, and the app is asked to repaint. The
             // user sees black there until the app redraws, which an app that
-            // handles Expose (every toolkit) does at once; one that ignores
-            // Expose stays black and is never captured.
+            // handles Expose (every toolkit) does at once.
+            //
+            // A window no client listens to Expose on would stay black: leave
+            // it alone, unredirected and unpainted, so it is never captured
+            // and the user's screen never changes.
+            if !self.listens_for_expose(w.id)? {
+                continue;
+            }
             self.redirect_trusted(w.frame, w.id, client)?;
         }
         Ok(())
+    }
+
+    /// Does any client select Exposure on `window` (the repaint request
+    /// that `redirect_trusted` relies on)? A window that vanished: no.
+    fn listens_for_expose(&self, window: Window) -> Result<bool, String> {
+        let attrs = self.x.conn.get_window_attributes(window).map_err(e)?.reply();
+        Ok(attrs.is_ok_and(|a| a.all_event_masks.contains(EventMask::EXPOSURE)))
     }
 
     /// `track_target` for one frame.

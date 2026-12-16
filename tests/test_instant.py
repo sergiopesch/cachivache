@@ -13,7 +13,7 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from freefall import instant
+from freefall import instant, instant_linux
 from freefall.commands import Command, Rejected, parse_line
 from freefall.config import Config
 from freefall.safety.gate import SafetyGate
@@ -752,8 +752,8 @@ def test_unclear_wifi_requests_go_to_the_model(text):
 
 def test_wifi_names_keep_their_apostrophes_or_go_to_the_model():
     # A saved network is matched exactly, so O’Brien must not become O'Brien.
-    assert instant._as_written("O'Brien", "connect to the O’Brien wifi") == "O’Brien"
-    assert instant._as_written("O'Brien", "O’Brien or O'Brien") is None
+    assert instant_linux.as_written("O'Brien", "connect to the O’Brien wifi") == "O’Brien"
+    assert instant_linux.as_written("O'Brien", "O’Brien or O'Brien") is None
 
 
 def test_wifi_is_linux_only():

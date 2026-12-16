@@ -43,12 +43,14 @@ from dataclasses import dataclass
 
 from .act.keys import parse_combo
 from .instant_linux import (
+    PLANNER,
     OPEN_APPS_ES,
     VOLUME_ACTIONS_ES,
     VOLUME_STEP,
     spanish_bluetooth,
     spanish_volume,
     volume_request_es,
+    wifi_request,
 )
 from .platforms import resolve_platform
 from .commands import MAX_TYPE_CHARS, quote
@@ -114,24 +116,6 @@ _BLUETOOTH = re.compile(r"^(connect|disconnect)\s+(?:(?:to|from)\s+)?(?:(?:my|th
 # Leave network requests to the planner. Speech can split "Wi Fi" or
 # "hot spot", and network names often join words with punctuation.
 _NETWORK_WORD = re.compile(r"\b(?:wi[ .-]*fi|hot[ .-]*spot|internet|network|vpn|server|ethernet|lan|ssh)\b", re.I)
-_WIFI_WORD = r"wi[\s-]?fi"
-_WIFI_RADIO = re.compile(
-    rf"^(?:(?:turn|switch)\s+(on|off)\s+(?:the\s+|my\s+)?{_WIFI_WORD}"
-    rf"|(?:turn|switch)\s+(?:the\s+|my\s+)?{_WIFI_WORD}\s+(on|off)"
-    rf"|{_WIFI_WORD}\s+(on|off)|(enable|disable)\s+(?:the\s+|my\s+)?{_WIFI_WORD})$",
-    re.I,
-)
-_WIFI_LEAVE = re.compile(rf"^disconnect\s+(?:from\s+)?(?:the\s+|my\s+)?{_WIFI_WORD}$", re.I)
-_WIFI_JOIN = re.compile(
-    # The article is kept apart: before a trailing "Wi-Fi" it may be part
-    # of the name ("The Office"), so such a join goes to the planner.
-    rf"^connect\s+to\s+(?:(?P<art>the|my)\s+)?(?:(.+?)\s+(?:{_WIFI_WORD}(?:\s+network)?|wireless\s+network)"
-    # "Wi-Fi Network 42" could be "Network 42" or "42": no optional
-    # "network" after a leading Wi-Fi, so the name keeps it and the
-    # network-word check sends it to the planner.
-    rf"|{_WIFI_WORD}\s+(.+))$",
-    re.I,
-)
 _PRONOUNS = {"it", "this", "that", "them"}
 MAX_DEVICE_CHARS = 40
 _OUTPUT = re.compile(
@@ -171,14 +155,19 @@ class Intent:
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
 
 
-def _as_written(name: str, text: str) -> str | None:
-    """`name` (found in the cleaned text) with its apostrophes as `text` has
-    them, since a saved network is matched exactly: O’Brien is not O'Brien.
-    None when that is unclear."""
-    if "’" not in text:
-        return name
-    found = set(re.findall(re.escape(name).replace("'", "['’]"), text))
-    return found.pop() if len(found) == 1 else None
+def _wifi_name_ok(network: str) -> bool:
+    """The checks every spoken device name gets, plus no network words."""
+    return bool(
+        network
+        and len(network) <= MAX_DEVICE_CHARS
+        and len(network.split()) <= 4
+        and _OPEN_NAME.match(network)
+        and not _TASKY.search(network)
+        and network.lower() not in _PRONOUNS
+        and not _ARTICLE.match(network)
+        and not re.search(r"\bbluetooth\b", network, re.I)
+        and not _NETWORK_WORD.search(network.replace("_", " "))
+    )
 
 
 def _clean(text: str) -> str:
@@ -267,46 +256,12 @@ def match(
                 return Intent("volume", text="output " + quote(device))
         # Wi-Fi before Bluetooth: "connect to the office wi-fi" is a network.
         # In Guide the planner explains the steps instead (Guide never acts).
-        m = None if guide else _WIFI_RADIO.match(low)
-        if m:
-            word = next(g for g in m.groups() if g)
-            return Intent("wifi", text="on" if word in {"on", "enable"} else "off")
-        if not guide and _WIFI_LEAVE.match(low):
-            return Intent("wifi", text="disconnect")
-        m = None if guide else _WIFI_JOIN.match(s)
-        if m and m.group("art") and m.group(2):
-            return None  # "The Office Wi-Fi": "The Office" or "Office"?
-        if m:
-            network = (m.group(2) or m.group(3) or "").strip()
-            if (
-                network
-                and len(network) <= MAX_DEVICE_CHARS
-                and len(network.split()) <= 4
-                and _OPEN_NAME.match(network)
-                and not _TASKY.search(network)
-                and network.lower() not in _PRONOUNS
-                and not _ARTICLE.match(network)
-                and not re.search(r"\bbluetooth\b", network, re.I)
-                and not _NETWORK_WORD.search(network.replace("_", " "))
-            ):
-                plain = network
-                network = _as_written(network, text)
-                if network and s.endswith(plain) and re.search(r"[^\s,.!]\s+please[.!]*$", text.strip(), re.I):
-                    return None  # "Office Please": a name, or politeness? The planner asks.
-                if network and s.endswith(plain):
-                    # Cleaning dropped the sentence's end: "Acme Inc." may be
-                    # the saved name. The client tries it as said first.
-                    said = re.sub(r",?\s+please[.!]*$", "", text.strip(), flags=re.I).rstrip()
-                    stop = re.search(r"[.!]+$", said)
-                    if stop:
-                        if not said[: stop.start()].endswith(network):
-                            return None  # "Studio !": unclear, the planner asks
-                        network += stop.group(0)
-                        if len(network) > MAX_DEVICE_CHARS:
-                            return None
-                if network:
-                    return Intent("wifi", text="connect " + quote(network))
+        if not guide:
+            wifi = wifi_request(s, low, text, name_ok=_wifi_name_ok, max_chars=MAX_DEVICE_CHARS)
+            if wifi is PLANNER:
                 return None
+            if wifi:
+                return Intent("wifi", text=wifi)
         if not guide and (audio := spanish_bluetooth(low)):
             operation, device = audio
             return Intent("bluetooth", text=device, keys=(operation,))

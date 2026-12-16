@@ -65,6 +65,9 @@ pub struct Nmcli {
     /// NetworkManager's state file, which keeps the Wi-Fi setting it
     /// saves (`WirelessEnabled`) apart from blocks it does not own.
     state_file: PathBuf,
+    /// Where to find the running NetworkManager (`/proc`), whose
+    /// `--state-file` option moves that file. None (tests): `state_file`.
+    proc_dir: Option<PathBuf>,
     /// The kernel's network interfaces (`/sys/class/net`).
     net_dir: PathBuf,
     /// The kernel's rfkill switches (`/sys/class/rfkill`).
@@ -83,6 +86,7 @@ impl Default for Nmcli {
             program: "nmcli".into(),
             apply_cap: None,
             state_file: "/var/lib/NetworkManager/NetworkManager.state".into(),
+            proc_dir: Some("/proc".into()),
             net_dir: "/sys/class/net".into(),
             rfkill: "/sys/class/rfkill".into(),
             profile_flags_file: None,
@@ -101,6 +105,7 @@ impl Nmcli {
             program,
             apply_cap: None,
             state_file: dir.join("NetworkManager.state"),
+            proc_dir: None,
             net_dir: dir.join("net"),
             rfkill: dir.join("rfkill"),
             profile_flags_file: Some(dir.join("profile_flags")),
@@ -258,7 +263,11 @@ impl Nmcli {
     /// outside switch blocks it (airplane mode), and turning it off itself
     /// also sets the kernel rfkill block, so only this tells them apart.
     fn saved_wifi_setting(&self) -> Result<bool, String> {
-        let text = match std::fs::read_to_string(&self.state_file) {
+        let state_file = match &self.proc_dir {
+            Some(proc) => daemon_state_file(proc, &self.state_file)?,
+            None => self.state_file.clone(),
+        };
+        let text = match std::fs::read_to_string(&state_file) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(true),
             // Standard installs keep NetworkManager's state directory
@@ -881,6 +890,63 @@ fn profile_flags_dbus(uuid: &str) -> Result<u32, String> {
         .deserialize()
         .map_err(e)?;
     u32::try_from(value).map_err(|err| e(err.into()))
+}
+
+/// The state file the running NetworkManager uses: its `--state-file`
+/// option, else `default`. Read from its command line in `proc`. Exactly
+/// one NetworkManager process must be found; otherwise (none visible, such
+/// as with `hidepid`, or several) the file cannot be known: refuse, since a
+/// stale default file could make an outside block look like its own "off".
+fn daemon_state_file(proc: &std::path::Path, default: &std::path::Path) -> Result<PathBuf, String> {
+    let unknown = |why: &str| {
+        format!(
+            "wifi_failed: could not tell which state file NetworkManager uses ({why}), so Stop could not restore its Wi-Fi setting; turn Wi-Fi on in Settings. Nothing was changed"
+        )
+    };
+    let entries = std::fs::read_dir(proc).map_err(|e| unknown(&e.to_string()))?;
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if !name.to_string_lossy().bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        // A process that exits meanwhile is simply skipped.
+        let Ok(comm) = std::fs::read_to_string(entry.path().join("comm")) else {
+            continue;
+        };
+        if comm.trim_end() != "NetworkManager" {
+            continue;
+        }
+        let Ok(cmdline) = std::fs::read(entry.path().join("cmdline")) else {
+            return Err(unknown("its command line is unreadable"));
+        };
+        found.push(cmdline);
+    }
+    let [cmdline] = found.as_slice() else {
+        return Err(unknown(if found.is_empty() {
+            "no NetworkManager process is visible"
+        } else {
+            "more than one NetworkManager process"
+        }));
+    };
+    let args: Vec<String> = cmdline
+        .split(|b| *b == 0)
+        .filter(|a| !a.is_empty())
+        .map(|a| String::from_utf8_lossy(a).into_owned())
+        .collect();
+    let mut file = None;
+    for (i, a) in args.iter().enumerate() {
+        if let Some(v) = a.strip_prefix("--state-file=") {
+            file = Some(v.to_string());
+        } else if a == "--state-file" {
+            file = Some(
+                args.get(i + 1)
+                    .cloned()
+                    .ok_or_else(|| unknown("--state-file without a value"))?,
+            );
+        }
+    }
+    Ok(file.map_or_else(|| default.to_path_buf(), PathBuf::from))
 }
 
 /// Run `read` on its own thread and give up once `deadline` passes, so a
@@ -3052,6 +3118,50 @@ echo "$@" >> "$D/ends"
         assert!(r.unwrap_err().contains("VPN"));
         assert_eq!(changes(&log), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_state_file_is_the_one_the_running_networkmanager_uses() {
+        let proc = std::env::temp_dir().join(format!("ff-proc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&proc);
+        let ps = |pid: &str, comm: &str, args: &[&str]| {
+            let d = proc.join(pid);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("comm"), format!("{comm}\n")).unwrap();
+            std::fs::write(d.join("cmdline"), args.join("\0") + "\0").unwrap();
+        };
+        let default = std::path::Path::new("/var/lib/NetworkManager/NetworkManager.state");
+        std::fs::create_dir_all(proc.join("self")).unwrap();
+        ps("1", "systemd", &["/sbin/init"]);
+        // None visible (hidepid): unknown, refuse.
+        assert!(
+            daemon_state_file(&proc, default)
+                .unwrap_err()
+                .contains("no NetworkManager")
+        );
+        ps("812", "NetworkManager", &["/usr/sbin/NetworkManager", "--no-daemon"]);
+        assert_eq!(daemon_state_file(&proc, default).unwrap(), default);
+        ps(
+            "812",
+            "NetworkManager",
+            &["/usr/sbin/NetworkManager", "--state-file=/run/nm.state"],
+        );
+        assert_eq!(
+            daemon_state_file(&proc, default).unwrap(),
+            PathBuf::from("/run/nm.state")
+        );
+        ps(
+            "812",
+            "NetworkManager",
+            &["/usr/sbin/NetworkManager", "--state-file", "/srv/nm.state"],
+        );
+        assert_eq!(
+            daemon_state_file(&proc, default).unwrap(),
+            PathBuf::from("/srv/nm.state")
+        );
+        ps("900", "NetworkManager", &["/usr/sbin/NetworkManager"]);
+        assert!(daemon_state_file(&proc, default).unwrap_err().contains("more than one"));
+        let _ = std::fs::remove_dir_all(&proc);
     }
 
     #[cfg(unix)]

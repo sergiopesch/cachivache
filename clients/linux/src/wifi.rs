@@ -36,8 +36,11 @@ const REJOIN: Duration = Duration::from_secs(7);
 const BUDGET: Duration = Duration::from_secs(26);
 const OBSERVE_EVERY: Duration = Duration::from_millis(300);
 const MAX_LISTED: usize = 10;
-/// How long Stop waits for a rollback to finish before the client may exit.
-const ROLLBACK_WAIT: Duration = Duration::from_secs(5);
+/// Past the line's deadline, how long Stop still waits for the worker (a
+/// killed call being reaped) before the client may exit.
+const EXIT_SLACK: Duration = Duration::from_secs(2);
+/// Below this, there is no time to change anything safely: fail instead.
+const MIN_APPLY: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone)]
 pub struct Nmcli {
@@ -298,8 +301,16 @@ fn joins_networks(nm: &impl Fn(&[&str], Duration) -> Result<String, String>, uui
 }
 
 /// Read the state `op` depends on and decide what to run.
-fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool) -> Result<Plan, String> {
-    let nm = |args: &[&str], wait| nm.run_until(args, wait, Some(stop)).map_err(String::from);
+fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<Plan, String> {
+    // Every read (one mode lookup per candidate too) counts against the
+    // line's deadline, and none starts once it has passed.
+    let nm = |args: &[&str], wait: Duration| {
+        let wait = wait.min(deadline.saturating_duration_since(Instant::now()));
+        if wait.is_zero() {
+            return Err("wifi_failed: NetworkManager is too slow to answer; nothing was changed".to_string());
+        }
+        nm.run_until(args, wait, Some(stop)).map_err(String::from)
+    };
     match op {
         Wifi::Radio(on) => {
             let state = nm(&["-t", "-f", "WIFI", "radio"], QUICK)?;
@@ -412,6 +423,9 @@ pub struct WifiSwitch {
     finished: crate::tool::Finished,
     /// Runs the kept undo when Stop arrives after the change finished.
     nm: Nmcli,
+    /// The worker is done by then (every step is bounded by it), so Stop
+    /// waits for any rollback until this, plus a little slack.
+    deadline: Instant,
 }
 
 fn lock(m: &Mutex<State>) -> MutexGuard<'_, State> {
@@ -427,13 +441,12 @@ impl WifiSwitch {
         let stopping = stop.clone();
         let finished = crate::tool::Finished::default();
         let guard = finished.guard();
+        // One budget for the whole line, discovery and undo included, so the
+        // result always reaches the brain before it gives up waiting.
+        let deadline = Instant::now() + BUDGET;
         std::thread::spawn(move || {
             let _guard = guard;
-            // One budget for the whole line, undo included, so the result
-            // always reaches the brain before it gives up waiting.
-            let deadline = Instant::now() + BUDGET;
-            let left = |cap: Duration| cap.min(deadline.saturating_duration_since(Instant::now()));
-            let planned = plan(&nm, &op, &stopping);
+            let planned = plan(&nm, &op, &stopping, deadline);
             let (apply, wait, undo) = {
                 let mut st = lock(&shared);
                 if matches!(*st, State::Stopped) {
@@ -463,28 +476,41 @@ impl WifiSwitch {
                     }
                 }
             };
-            // Keep time for the undo steps after the change.
+            // Keep the undo steps' full time after the change: the apply
+            // ends by `deadline - reserve`, so the undo ends by `deadline`.
             let reserve: Duration = undo.iter().map(|(_, w)| *w).sum();
             let apply_wait = wait.min(deadline.saturating_duration_since(Instant::now() + reserve));
+            if apply_wait < MIN_APPLY {
+                let mut st = lock(&shared);
+                if !matches!(*st, State::Stopped) {
+                    *st = State::Done(
+                        Err("wifi_failed: no time left to change Wi-Fi safely; nothing was changed".into()),
+                        None,
+                    );
+                }
+                return;
+            }
             // Stop kills this call at once; the undo below then runs.
             let result = nm.run_until(&refs(&apply), apply_wait, Some(&stopping));
             // Any failure after the change was sent (a timeout, nmcli's own
             // `--wait` running out, a failed join that already dropped the
             // old network) is undone before it is reported: NetworkManager
             // could still finish a killed call, and the user stays online.
-            let failed = result.is_err();
+            // The rollback runs at most once, here, whichever of the
+            // failure or a Stop (before or during it) asks for it.
             let undo_all = || {
                 for (step, w) in &undo {
-                    let _ = nm.run(&refs(step), left(*w));
+                    let _ = nm.run(&refs(step), *w);
                 }
             };
-            if failed && !stopping.load(Ordering::SeqCst) {
+            let undone = result.is_err() || stopping.load(Ordering::SeqCst);
+            if undone {
                 undo_all();
             }
             let mut st = lock(&shared);
             if matches!(*st, State::Stopped) {
                 drop(st);
-                if !failed || stopping.load(Ordering::SeqCst) {
+                if !undone {
                     undo_all();
                 }
                 return;
@@ -499,6 +525,7 @@ impl WifiSwitch {
             stop,
             finished,
             nm: undo_nm,
+            deadline,
         }
     }
 }
@@ -535,7 +562,8 @@ impl Pending for WifiSwitch {
             self.stop.store(true, Ordering::SeqCst);
             // Do not return (and let the client exit) before the undo has
             // run: a killed join could otherwise still land.
-            self.finished.wait(ROLLBACK_WAIT);
+            self.finished
+                .wait(self.deadline.saturating_duration_since(Instant::now()) + EXIT_SLACK);
         }
     }
 }
@@ -631,8 +659,12 @@ docker0:u-docker:bridge:yes:activated
                *'connection show') cat '{listing}' ;;\n\
                'radio wifi off') sleep {up_s} ;;\n\
                *'--wait 14 connection up'*) sleep {up_s}; [ {up_exit} -ne 0 ] && echo 'Error: Timeout expired (14 seconds)' >&2; exit {up_exit} ;;\n\
-             esac",
+               *'connection down'*) sleep $(cat '{dir}/down_s' 2>/dev/null || echo 0) ;;\n\
+               *'--wait 0 connection up'*) sleep $(cat '{dir}/rejoin_s' 2>/dev/null || echo 0) ;;\n\
+             esac\n\
+             echo \"$@\" >> '{dir}/ends'",
             log = log.display(),
+            dir = dir.display(),
             listing = dir.join("listing").display()
         );
         let prog = dir.join("nmcli");
@@ -1025,6 +1057,68 @@ docker0:u-docker:bridge:yes:activated
         sw.cancel();
         assert_eq!(r, Ok("nmcli"));
         assert!(calls(&log).iter().all(|l| !l.contains("down")));
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_during_failure_cleanup_rolls_back_only_once() {
+        use freefall_client_core::backend::Pending;
+        let (prog, log) = fake("cleanup", "enabled", "0", 3);
+        let dir = prog.parent().unwrap().to_path_buf();
+        std::fs::write(dir.join("down_s"), "0.15").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !calls(&log).iter().any(|l| l == "connection down uuid u-office") {
+            assert!(start.elapsed() < Duration::from_secs(10), "never rolled back");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        sw.cancel();
+        assert_eq!(sw.poll(), None);
+        let c = calls(&log);
+        let count = |x: &str| c.iter().filter(|l| *l == x).count();
+        assert_eq!(count("connection down uuid u-office"), 1, "{c:?}");
+        assert_eq!(count("--wait 0 connection up uuid u-home"), 1, "{c:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_returns_only_after_a_slow_rollback_has_finished() {
+        use freefall_client_core::backend::Pending;
+        let (prog, log) = fake("slowundo", "enabled", "5", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        // Each step under QUICK, together past the old fixed 5 s wait.
+        std::fs::write(dir.join("down_s"), "2.7").unwrap();
+        std::fs::write(dir.join("rejoin_s"), "2.7").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !calls(&log).iter().any(|l| l.starts_with("--wait 14")) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sw.cancel();
+        let ends = std::fs::read_to_string(dir.join("ends")).unwrap_or_default();
+        assert!(
+            ends.lines().any(|l| l == "--wait 0 connection up uuid u-home"),
+            "cancel returned before the rejoin finished: {ends:?}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = log;
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn no_change_is_sent_without_time_to_undo_it() {
+        let (prog, log) = fake("budget", "enabled", "0", 0);
+        // Every Wi-Fi profile active: rejoining them all needs the budget.
+        let many: String = (0..9)
+            .map(|i| format!("Net{i}:u-{i}:802-11-wireless:yes:activated\n"))
+            .collect();
+        put(&prog.parent().unwrap().join("listing"), many).unwrap();
+        let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
+        assert!(r.unwrap_err().contains("nothing was changed"));
+        assert!(calls(&log).iter().all(|l| l != "radio wifi off"));
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 }

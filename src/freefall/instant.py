@@ -3,7 +3,7 @@
     open <app or folder>       -> open "<name>"
     abre Spotify | por favor, abre Firefox -> open the named app only (Linux)
     set volume to N | volume N [percent] -> volume N        (Linux)
-    set volume to thirty percent | volume forty-five percent -> volume N  (Linux)
+    set volume to thirty percent | volume forty-five per cent -> volume N  (Linux)
     pon el volumen al treinta por ciento | volumen al 30% -> volume 30 (Linux)
     por favor, baja el volumen | volumen al 30%, por favor  (Linux)
     sube el volumen | baja el volumen  -> volume +10 | volume -10  (Linux)
@@ -227,12 +227,14 @@ def match(
             return Intent("open", text=app, app_only=True)
 
         # Volume: Linux clients only (the others have no `volume` line yet).
-        m = _VOLUME_SET.match(low)
+        # Normalise the unit only for this match. Keep names and typed text literal.
+        volume = low if guide else re.sub(r"(?<=\s)per\s+cent$", "percent", low)
+        m = _VOLUME_SET.match(volume)
         if m:
             digits, words = m.groups()
             level = int(digits) if digits else _VOLUME_WORDS.get(words.replace("-", " "))
             if level is not None and level <= 100:
-                return Intent("volume", text=str(level))
+                return Intent("volume", text=str(level), remember_outcome=volume != low)
         # Keep polite requests with the Guide planner. Never strip “por favor”
         # from a device name, app name or literal text to type.
         audio_es = low if guide else audio_request_es(low)

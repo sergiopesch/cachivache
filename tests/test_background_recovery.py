@@ -365,10 +365,10 @@ def test_copy_grammar():
 
 
 @pytest.mark.parametrize("memory,ok", [(True, True), (True, False), (False, True)])
-def test_spanish_volume_target_keeps_follow_up_context_only_with_memory(monkeypatch, memory, ok):
+@pytest.mark.parametrize("text", ["Establece el volumen al 30%", "Set volume to thirty per cent"])
+def test_volume_target_keeps_follow_up_context_only_with_memory(monkeypatch, memory, ok, text):
     seen = []
     planner(monkeypatch, [['done "ok"']], seen)
-    text = "Establece el volumen al 30%"
 
     async def run():
         async with client("dry-run", platform="linux") as (ws, s):

@@ -475,7 +475,7 @@ fn step_cost((step, limit): &(Step, Duration)) -> Duration {
     match step {
         Step::Run(_) => *limit,
         Step::Rejoin { .. } | Step::Leave { .. } => *limit + QUICK + SETTLE,
-        Step::RadioOff => 3 * *limit + SETTLE,
+        Step::RadioOff => radio_back_off_budget(*limit),
     }
 }
 
@@ -530,11 +530,11 @@ fn await_radio(nm: &Nmcli, want: &str, end: Instant) -> bool {
 /// shows the radio on, turn it off, and if the kernel block still did not
 /// come back, go on and off once more (NetworkManager now sees each change).
 fn radio_back_off(nm: &Nmcli, limit: Duration) {
-    let end = Instant::now() + 3 * limit + SETTLE;
+    let end = Instant::now() + radio_back_off_budget(limit);
+    let left = || end.saturating_duration_since(Instant::now());
     let off = ["radio", "wifi", "off"];
-    await_radio(nm, "enabled", (Instant::now() + limit).min(end));
-    let left = end.saturating_duration_since(Instant::now());
-    let _ = nm.run(&off, left.min(limit));
+    await_radio(nm, "enabled", Instant::now() + limit);
+    let _ = nm.run(&off, left().min(limit));
     let blocked = |by: Instant| loop {
         if matches!(nm.wifi_switch_unblocked(), Ok(false)) {
             return true;
@@ -547,13 +547,21 @@ fn radio_back_off(nm: &Nmcli, limit: Duration) {
     if blocked((Instant::now() + SETTLE).min(end)) {
         return;
     }
-    let left = end.saturating_duration_since(Instant::now());
-    if left.is_zero() || nm.run(&["radio", "wifi", "on"], left.min(limit)).is_err() {
-        return;
-    }
-    await_radio(nm, "enabled", end);
-    let left = end.saturating_duration_since(Instant::now());
-    let _ = nm.run(&off, left.max(Duration::from_millis(500)).min(limit));
+    // The last "off" keeps a whole `limit` of its own, and runs even when
+    // the "on" failed or timed out: that "on" may still have taken effect.
+    let off_by = end.checked_sub(limit).unwrap_or(end);
+    let _ = nm.run(
+        &["radio", "wifi", "on"],
+        off_by.saturating_duration_since(Instant::now()).min(limit),
+    );
+    await_radio(nm, "enabled", off_by);
+    let _ = nm.run(&off, left().max(limit / 2));
+}
+
+/// The time [`radio_back_off`] may take: a wait, "off", the check, then
+/// "on", a wait and "off" again.
+fn radio_back_off_budget(limit: Duration) -> Duration {
+    4 * limit + SETTLE
 }
 
 /// Run one rollback step (errors are ignored: the rest still runs).
@@ -1321,7 +1329,9 @@ case "$*" in
     sleep @UP_S@ ;;
   'radio wifi on') echo enabled > "$D/radio"
     printf '[main]\nWirelessEnabled=true\n' > "$D/NetworkManager.state"
-    for f in "$D"/rfkill/*/soft; do [ -f "$f" ] && echo 0 > "$f"; done ;;
+    for f in "$D"/rfkill/*/soft; do [ -f "$f" ] && echo 0 > "$f"; done
+    # `on_slow_s`: answers that much later, after the change took effect.
+    [ -f "$D/on_slow_s" ] && sleep "$(cat "$D/on_slow_s")"; true ;;
   *'--wait 14 connection up'*)
     # `drop_s`: NetworkManager drops the old network only that much later
     # (in the daemon, so killing nmcli does not stop it).
@@ -2290,8 +2300,8 @@ echo "$@" >> "$D/ends"
     #[cfg(unix)]
     #[test]
     fn undoing_radio_on_brings_the_kernel_block_back() {
-        for missed in [false, true] {
-            let (prog, log) = fake(&format!("backoff{missed}"), "enabled", "0", 0);
+        for (missed, slow_on) in [(false, false), (true, false), (true, true)] {
+            let (prog, log) = fake(&format!("backoff{missed}{slow_on}"), "enabled", "0", 0);
             let dir = prog.parent().unwrap();
             let switch = dir.join("rfkill/rfkill0");
             std::fs::create_dir_all(&switch).unwrap();
@@ -2301,18 +2311,31 @@ echo "$@" >> "$D/ends"
             if missed {
                 std::fs::write(dir.join("off_misses_rfkill"), "").unwrap();
             }
-            undo_step(&Nmcli::with_program(&prog), &(Step::RadioOff, QUICK));
+            // The corrective "on" takes effect but answers after its limit.
+            let limit = if slow_on {
+                std::fs::write(dir.join("on_slow_s"), "1").unwrap();
+                Duration::from_millis(300)
+            } else {
+                QUICK
+            };
+            undo_step(&Nmcli::with_program(&prog), &(Step::RadioOff, limit));
             assert_eq!(
                 std::fs::read_to_string(switch.join("soft")).unwrap().trim(),
                 "1",
-                "{missed}"
+                "{missed} {slow_on}"
+            );
+            assert!(
+                std::fs::read_to_string(dir.join("NetworkManager.state"))
+                    .unwrap()
+                    .contains("WirelessEnabled=false"),
+                "{missed} {slow_on}"
             );
             let want: &[&str] = if missed {
                 &["radio wifi off", "radio wifi on", "radio wifi off"]
             } else {
                 &["radio wifi off"]
             };
-            assert_eq!(changes(&log), want, "{missed}");
+            assert_eq!(changes(&log), want, "{missed} {slow_on}");
             let _ = std::fs::remove_dir_all(dir);
         }
     }

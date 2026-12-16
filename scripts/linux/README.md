@@ -27,3 +27,11 @@ Agents never read these keys. On the shared machine, start your brain with
 environment keys are used. Testing uses a throwaway name such as
 `CACHIVACHE_SELFTEST_KEY` and clears it afterwards. `zenity` is needed for
 the window; from the app grid without it, the launcher shows an error.
+
+## Spotify
+
+For Spotify Web API sign-in, enter the **Client ID** from the Spotify
+developer dashboard in Cachivache keys. Leave this field empty to keep
+the saved value or skip setup. Never enter a client secret here. The
+launcher loads the ID as `SPOTIFY_CLIENT_ID`. Saving it does not grant
+access to a Spotify account or start playback.

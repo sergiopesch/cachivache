@@ -110,6 +110,7 @@ fn run(a: Args) -> Result<(), String> {
     if a.fake || a.text.is_some() || a.wav.is_some() || a.listen.is_some() {
         return Err("--push-to-talk takes no request of its own (no --text, --wav, --listen or --fake)".into());
     }
+    let _instance = crate::instance::claim()?;
     let (tx, rx) = std::sync::mpsc::channel();
     let (stop_keys, talk_keys) = crate::portal_dbus::start_shortcuts(tx, true)
         .map_err(|e| format!("push to talk needs GNOME's global shortcuts: {e}"))?;

@@ -53,6 +53,8 @@ pub mod bluetooth_dbus;
 #[cfg(target_os = "linux")]
 mod capture_log;
 #[cfg(target_os = "linux")]
+pub mod instance;
+#[cfg(target_os = "linux")]
 pub mod portal_dbus;
 #[cfg(all(target_os = "linux", feature = "pipewire"))]
 pub mod pw;
@@ -108,6 +110,8 @@ pub fn require_monitor(mode: Mode, monitor: Option<ChannelMonitor>) -> Result<Ch
 /// Run against the brain with the real Linux backends.
 pub fn run_real(a: &Args, mut output: impl FnMut(String)) -> Result<(), String> {
     let mut a = a.clone();
+    #[cfg(target_os = "linux")]
+    let _instance = instance::claim()?;
     let real = real_backends(a.mode, a.private.as_deref())?;
     let mut monitor = require_monitor(a.mode, real.monitor)?;
     // The stop key is live before the microphone opens: a Stop while

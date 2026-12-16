@@ -467,3 +467,13 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Open: run it on the ThinkPad in place of `artifacts/claude/voice/hold-to-talk.sh`.
 - For Codex: #166, design the logo, app icon and tray state icons (Sergio asked for Codex to design them). File names and sizes are in the issue; the app picks them up from `assets/linux/icons/` with no code change.
 - For Sergio: nothing.
+
+## 2026-12-16 18:05 UTC, claude
+- Did: decided the North Star wardrobe demo design (ADR 0004, workstream
+  `north-star-wardrobe.md`): cards on a stage window, image try-on first, cloth
+  simulation on a cloud GPU.
+- Open: step A (card schema and stage window) is Claude's next piece.
+- For Codex: steps E (GPU worker, 3D avatar, viewer) and F (garment estimate,
+  Newton drape, Blender pipeline) plus the card look, in new agent:codex issues.
+- For Sergio: nothing now; phone model, sizes and paid accounts are asked when
+  their steps start.

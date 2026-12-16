@@ -1556,6 +1556,7 @@ impl WifiSwitch {
             let apply_started = Instant::now();
             let kill = Arc::new(AtomicBool::new(false));
             let ended = Arc::new(AtomicBool::new(false));
+            let joined = joins.clone();
             let watcher = joins.map(|uuid| {
                 let (nm, stopping, kill, ended) = (nm.clone(), stopping.clone(), kill.clone(), ended.clone());
                 std::thread::spawn(move || {
@@ -1587,8 +1588,10 @@ impl WifiSwitch {
             // Stopped, and nmcli was killed at the end of the apply time
             // before NetworkManager ever showed the join: it may still act
             // on it after the undo below. Said, never claimed restored.
-            let unconfirmed = watcher.and_then(|w| w.join().ok().flatten()) == Some(false)
-                && matches!(&result, Err(f) if f.timed_out);
+            // nmcli's own `--wait` running out (exit 3) proves nothing
+            // either: NetworkManager may not have taken the request on yet.
+            let mut unconfirmed = watcher.and_then(|w| w.join().ok().flatten()) == Some(false)
+                && matches!(&result, Err(f) if f.timed_out || f.code == Some(3));
             // nmcli exits 0 even when NetworkManager could not lift the
             // kernel block (it only logs that): "on" counts once the radio
             // reads enabled, within the same apply time.
@@ -1655,6 +1658,22 @@ impl WifiSwitch {
                 drop(st);
                 if sent && !undone {
                     undo_all();
+                }
+                // Keep recovering for the rest of the line's time: a join
+                // that shows up late is reversed then, which confirms it.
+                if unconfirmed && let Some(uuid) = &joined {
+                    while Instant::now() < deadline {
+                        let left = deadline.saturating_duration_since(Instant::now()).min(QUICK);
+                        let seen = nm.run(&LISTING_ARGS, left).and_then(|l| saved_wifi(&l));
+                        if let Ok(saved) = seen
+                            && saved.iter().any(|s| &s.uuid == uuid && s.is_up())
+                        {
+                            undo_all();
+                            unconfirmed = false;
+                            break;
+                        }
+                        std::thread::sleep(SETTLE_POLL.min(deadline.saturating_duration_since(Instant::now())));
+                    }
                 }
                 if unconfirmed {
                     // Stop has no result to carry this (#80): the client log.
@@ -1913,7 +1932,8 @@ case "$*" in
     # `drop_s`: NetworkManager drops the old network only that much later
     # (in the daemon, so killing nmcli does not stop it).
     if [ -f "$D/drop_s" ]; then
-      [ "$adapters" = 1 ] && (sleep "$(cat "$D/drop_s")"; all_down; up "$6" activating) &
+      # Its output goes nowhere, so it never holds nmcli's pipes open.
+      [ "$adapters" = 1 ] && (sleep "$(cat "$D/drop_s")"; all_down; up "$6" activating) >/dev/null 2>&1 &
     else
       [ "$adapters" = 1 ] && all_down
       up "$6" activating
@@ -3517,6 +3537,32 @@ echo "$@" >> "$D/ends"
             assert!(listing.contains("u-office:802-11-wireless:no::"), "{delay}: {listing}");
             let _ = std::fs::remove_dir_all(dir);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_join_nmcli_gave_up_on_is_reversed_when_it_lands_later() {
+        use freefall_client_core::backend::Pending;
+        // nmcli's own --wait runs out (exit 3) after 0.3 s, before
+        // NetworkManager shows the join; it switches at 3 s.
+        let (prog, log) = fake("nmtimeout", "enabled", "0.3", 3);
+        let dir = prog.parent().unwrap().to_path_buf();
+        std::fs::write(dir.join("drop_s"), "3.0").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !applied(&log) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sw.cancel();
+        std::thread::sleep(Duration::from_millis(1300));
+        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        assert!(
+            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
+            "{listing}"
+        );
+        assert!(listing.contains("u-office:802-11-wireless:no::"), "{listing}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[cfg(unix)]

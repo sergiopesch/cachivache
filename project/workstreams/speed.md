@@ -58,6 +58,8 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [ ] Codex (`agent/codex/speed-search-deadline`, #24) is checking the
+      shared search deadline without a wall-clock race.
 - [x] Codex (`agent/codex/speed-live-mask-test`, #24) waits for Live to skip
       the unstamped and stale frames separately before supplying a fresh one.
       The stage masking test took 0.101 s median and 0.120 s p95, down from

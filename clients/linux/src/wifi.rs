@@ -946,7 +946,12 @@ fn daemon_state_file(proc: &std::path::Path, default: &std::path::Path) -> Resul
             );
         }
     }
-    Ok(file.map_or_else(|| default.to_path_buf(), PathBuf::from))
+    match file.map(PathBuf::from) {
+        None => Ok(default.to_path_buf()),
+        // Relative to the daemon's own working directory, not ours.
+        Some(f) if !f.is_absolute() => Err(unknown("its --state-file is a relative path")),
+        Some(f) => Ok(f),
+    }
 }
 
 /// Run `read` on its own thread and give up once `deadline` passes, so a
@@ -3179,6 +3184,12 @@ echo "$@" >> "$D/ends"
             daemon_state_file(&proc, default).unwrap(),
             PathBuf::from("/srv/nm.state")
         );
+        ps(
+            "812",
+            "NetworkManager",
+            &["/usr/sbin/NetworkManager", "--state-file=nm.state"],
+        );
+        assert!(daemon_state_file(&proc, default).unwrap_err().contains("relative"));
         ps("900", "NetworkManager", &["/usr/sbin/NetworkManager"]);
         assert!(daemon_state_file(&proc, default).unwrap_err().contains("more than one"));
         let _ = std::fs::remove_dir_all(&proc);

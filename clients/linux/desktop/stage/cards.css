@@ -1,17 +1,20 @@
 /* The host sets color-scheme and the two GNOME accent properties. */
 .cc-card {
-  --cc-surface: light-dark(#fff, #171b29);
+  --cc-surface: light-dark(#fff, #11162a);
   --cc-ink: light-dark(#141b39, #f5f6ff);
-  --cc-muted: light-dark(#535d76, #b6bfd6);
-  --cc-line: light-dark(#e2e6f1, #343a4f);
+  --cc-muted: light-dark(#404b68, #c5cee8);
+  --cc-line: light-dark(#35478029, #c6d4ff30);
   --cc-accent: var(--accent-bg-color, light-dark(#5146df, #aba4ff));
   --cc-on-accent: var(--accent-fg-color, light-dark(#fff, #141b39));
   --cc-tint: color-mix(in srgb, var(--cc-accent) 11%, var(--cc-surface));
   --cc-glyph: color-mix(in srgb, var(--cc-accent) 55%, var(--cc-ink));
+  --cc-glint: light-dark(#ffffffed, #ffffff45);
+  --cc-edge: light-dark(#ffffffb8, #ffffff2b);
+  --cc-lens: inset 0 1px 1px var(--cc-glint), inset 0 -1px 2px #0912331c, 0 2px 6px #0d214310;
   --cc-unit: 4px;
   --cc-gap: calc(4 * var(--cc-unit));
   --cc-pad: clamp(16px, 4vw, 28px);
-  --cc-radius: 26px;
+  --cc-radius: 32px;
   --cc-type: system-ui, sans-serif;
   --cc-small: 0.875rem;
   --cc-lead: 1.25rem;
@@ -28,8 +31,20 @@
   background: var(--cc-surface);
   border: 1px solid var(--cc-line);
   border-radius: var(--cc-radius);
-  box-shadow: 0 8px 26px #0c123010;
+  box-shadow: 0 10px 28px #09153217;
   container-type: inline-size;
+}
+/* Opaque by default. Keep the tint on the card itself so a streamed
+   answer never needs a blur of the pixels behind the stage window. */
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  .cc-card {
+    border-color: var(--cc-edge);
+    background:
+      linear-gradient(126deg, var(--cc-edge), transparent 32%, transparent 77%, #87b6ff14),
+      radial-gradient(ellipse at top left, color-mix(in srgb, var(--cc-accent) 12%, transparent), transparent 67%),
+      color-mix(in srgb, var(--cc-surface) 89%, transparent);
+    box-shadow: var(--cc-lens), 0 12px 28px #0712301c, 0 2px 4px #0712300a;
+  }
 }
 .cc-card :is(h2, p, ol) { margin: 0; padding: 0; }
 .cc-card :is(h2, strong, button) { font-weight: 650; }
@@ -60,7 +75,12 @@
   height: 36px;
   border-radius: 50%;
 }
-.cc-badge { color: var(--cc-glyph); background: var(--cc-tint); }
+.cc-badge {
+  color: var(--cc-glyph);
+  background: linear-gradient(140deg, var(--cc-surface), var(--cc-tint) 52%,
+    color-mix(in srgb, var(--cc-accent) 28%, var(--cc-surface)));
+  box-shadow: var(--cc-lens);
+}
 .cc-muted, .cc-site, .cc-close { color: var(--cc-muted); }
 .cc-card button {
   border: 0;
@@ -69,7 +89,12 @@
   font-size: inherit;
   transition: background-color var(--cc-motion);
 }
-.cc-close { margin-inline-start: auto; background: transparent; }
+.cc-close {
+  margin-inline-start: auto;
+  background: color-mix(in srgb, var(--cc-surface) 48%, transparent);
+  box-shadow: var(--cc-lens);
+}
+.cc-close svg { width: 1em; height: 1em; }
 .cc-close:hover { background: var(--cc-tint); }
 .cc-action {
   padding: 10px 20px;
@@ -77,6 +102,7 @@
   border-radius: 30px;
   background: var(--cc-accent);
   color: var(--cc-on-accent);
+  box-shadow: inset 0 1px 2px #ffffff75, inset 0 -2px 3px #060b351f, 0 4px 12px #17144e21;
 }
 .cc-action:hover { filter: brightness(1.09); }
 .cc-actions, .cc-change { flex-wrap: wrap; }
@@ -104,6 +130,14 @@
 .cc-card li:last-child { padding-bottom: 0; }
 .cc-card :is(.cc-sources, .cc-results) li::before {
   content: counter(ref, decimal-leading-zero);
+  display: grid;
+  place-items: center;
+  align-self: start;
+  width: 2em;
+  height: 2em;
+  border-radius: 50%;
+  background: var(--cc-tint);
+  font-size: .8rem;
   font-weight: 650;
   color: var(--cc-glyph);
 }
@@ -113,9 +147,11 @@
 .cc-now {
   justify-content: space-between;
   padding: var(--cc-pad);
-  border-radius: calc(var(--cc-radius) - 8px);
+  border-radius: calc(var(--cc-radius) - 10px);
+  box-shadow: var(--cc-lens);
   background:
-    radial-gradient(ellipse at 90% 10%, #56d8e94d, transparent 60%),
+    radial-gradient(ellipse 110% 120% at 106% 136%, #7979fa44 57%, #ffffff70 57.5%, #7099fc30 58% 68%, #ffffff5c 68.6%, transparent 69%),
+    radial-gradient(ellipse at 85% 0%, #69e2ff80, transparent 66%),
     linear-gradient(115deg, var(--cc-tint), color-mix(in srgb, var(--cc-accent) 22%, var(--cc-surface)));
 }
 .cc-temp { display: block; font-size: 4.5rem; line-height: 1; letter-spacing: -.065em; }
@@ -126,9 +162,8 @@
 .cc-now .cc-symbol {
   font-size: clamp(50px, 20cqi, 104px);
   transform: rotate(-7deg);
-  filter: drop-shadow(0 .07em .06em #17193a1a);
 }
-.cc-now .cc-symbol svg { stroke-width: 1.4; fill: #ffffff40; }
+.cc-now .cc-symbol svg { stroke-width: 1.25; fill: #ffffff60; }
 .cc-hours { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(62px, 100%), 1fr)); gap: 12px 4px; }
 .cc-hours li { display: grid; justify-items: center; gap: 6px; }
 .cc-hours .cc-muted { font-size: var(--cc-small); }

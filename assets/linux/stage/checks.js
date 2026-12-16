@@ -4,6 +4,18 @@ function checkCards() {
     if (!ok) throw new Error(message);
   }
   const slot = slots[1];
+  // Unrecognised display preferences and requests for an opaque surface
+  // both take the solid path. The preview must exercise the host CSS.
+  const glass = matchMedia("(prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference)");
+  const surface = getComputedStyle(slot.querySelector(".cc-card"));
+  if (!glass.matches) check(surface.backgroundImage === "none", "expected solid card");
+  const statusSlot = document.createElement("div");
+  slot.after(statusSlot);
+  renderCard(statusSlot, { ...samples[2], kind: "status", id: "demo-status", private: true,
+    title: "Listening", data: { text: "Ready for your next request." } });
+  check(statusSlot.querySelector(".cc-card[data-private=true] .cc-message")?.textContent ===
+    "Ready for your next request.", "private status");
+  statusSlot.remove();
   const system = samples[1];
   const events = [];
   slot.parentNode.addEventListener("card_action", e => events.push(e.detail), { once: true });

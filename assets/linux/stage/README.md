@@ -35,3 +35,15 @@ together so that the two themes are easy to compare.
   ThinkPad separately with the integrated WebKitGTK stage.
 - Capture the plain page at 1,110 CSS pixels wide, full height, once per
   colour scheme, with reduced motion enabled. The data is fictional.
+
+## Card surfaces
+
+The card starts opaque. When both contrast and transparency preferences
+allow it, a translucent surface picks up the background through a light
+tint. Browsers without either media query keep the solid surface. The
+coloured backdrop belongs to the preview only. The stage adds no extra
+windows and uses no backdrop blur. To check the fallback, emulate reduced
+transparency, reload with `?test` and check that the card stays solid.
+The checks also exercise a private status message.
+
+[Light preview](light.png) · [Dark preview](dark.png)

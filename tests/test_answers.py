@@ -568,12 +568,27 @@ def test_empty_early_results_retry_once_with_the_router_query_and_errors_stand()
     assert len(calls) == 1
 
 
-def test_both_search_attempts_share_one_deadline_and_a_repeat_query_is_skipped():
-    calls, search = _timed_search([], delay=0.08)
+def test_both_search_attempts_share_one_deadline_and_a_repeat_query_is_skipped(monkeypatch):
+    calls = []
     router = FakeProvider(script=["SEARCH London weather today\n"])
 
     async def go():
-        t = asyncio.get_running_loop().time()
+        loop = asyncio.get_running_loop()
+        now = loop.time()
+        monkeypatch.setattr(loop, "time", lambda: now)
+
+        def advance():
+            nonlocal now
+            now += 0.08
+
+        async def search(query, key):
+            calls.append(query)
+            # Let the real asyncio timers run on a controlled clock. Two
+            # 80 ms attempts fit separate 100 ms budgets but not a shared one.
+            loop.call_soon(advance)
+            await asyncio.sleep(0.08)
+            return []
+
         with pytest.raises(web.SearchError, match="in time"):
             await answers.answer(
                 "What's the weather in London?",
@@ -584,13 +599,12 @@ def test_both_search_attempts_share_one_deadline_and_a_repeat_query_is_skipped()
                 speculate=True,
                 answer_timeout_s=0.1,
             )
-        return asyncio.get_running_loop().time() - t
 
-    assert run(go()) < 0.15  # not 0.16+ (two fresh 0.1 s deadlines)
+    run(go())
     assert calls == ["weather London", "London weather today"]
 
     # The router asked for exactly the early query: no second identical request.
-    calls, search = _timed_search([])
+    calls, search = _timed_search([], delay=0)
     out = run(
         answers.answer(
             "What's the weather in London?",

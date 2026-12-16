@@ -58,13 +58,16 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
-- [ ] Codex (`agent/codex/speed-search-deadline`, #24) is checking the
-      shared search deadline without a wall-clock race.
 - [x] Codex (`agent/codex/speed-live-mask-test`, #24) waits for Live to skip
       the unstamped and stale frames separately before supplying a fresh one.
       The stage masking test took 0.101 s median and 0.120 s p95, down from
       1.521 s and 1.540 s over 20 offline runs per version. Production frame
       timing and privacy checks are unchanged.
+- [x] Codex (`agent/codex/speed-search-deadline`, #24) advances the
+      test clock by 80 ms per search. The second search must time out
+      under one 100 ms budget. Over 20 runs the test median / p95 fell
+      from 152.33 / 153.90 ms to 0.36 / 0.63 ms. Giving the retry a fresh
+      budget, skipping it or repeating the same query all failed the test.
 - [x] Codex (`agent/codex/speed-insert-focus-test`, #24, #220) checks private
       Insert with focus reports at 1.199 and 1.200 seconds after a command.
       The test median / p95 fell from 1.30 / 1.37 s to 0.04 / 0.05 s across

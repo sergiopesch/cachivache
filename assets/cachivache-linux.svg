@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 310" width="1200" height="310">
+  <title>How Cachivache handles a typed request on Linux</title>
+  <rect width="1200" height="310" rx="24" fill="#10182e"/>
+  <g font-family="DejaVu Sans,sans-serif" fill="#e1eaff" font-size="21">
+    <g fill="#62ead1" font-weight="bold" font-size="17" letter-spacing="2">
+      <text x="34" y="53">01   DESKTOP</text>
+      <text x="336" y="53">02   PLAN</text>
+      <text x="612" y="53">03   CHECK</text>
+      <text x="877" y="53">04   ACT</text>
+    </g>
+    <path stroke="#62ead1" d="M225 46h69l-9-9m9 9-9 9m199-9h85l-9-9m9 9-9 9m207-9h68l-9-9m9 9-9 9" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <g fill="white" font-weight="bold" font-size="25">
+      <text x="34" y="100">Linux client</text>
+      <text x="336" y="100">Python brain</text>
+      <text x="612" y="100">Safety gate</text>
+      <text x="877" y="100">System tools</text>
+    </g>
+    <text x="34" y="145">Typed request</text>
+    <text x="34" y="178">Portal + PipeWire</text>
+    <text x="34" y="211">or X11 capture</text>
+    <text x="34" y="244">AT-SPI app text</text>
+    <text x="336" y="145">Instant command</text>
+    <text x="336" y="178">or model planner</text>
+    <text x="612" y="145">Check each step</text>
+    <text x="612" y="178">before acting</text>
+    <path d="M614 201v32h24" stroke="#62ead1" fill="none" stroke-width="3"/>
+    <text x="651" y="239" fill="#62ead1" font-weight="bold">Dry run</text>
+    <text x="651" y="270">No changes</text>
+    <text x="877" y="145">Apps · .desktop files</text>
+    <text x="877" y="178">Audio · PipeWire / wpctl</text>
+    <text x="877" y="211">Bluetooth · BlueZ</text>
+    <text x="877" y="244">Wi-Fi · NetworkManager</text>
+  </g>
+</svg>

@@ -1,18 +1,24 @@
-# Cachivache
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/cachivache-dark.svg">
+    <img src="assets/cachivache-light.svg" width="288" alt="Cachivache">
+  </picture>
+</h1>
 
-A Linux assistant that does things on your desktop when you ask: open apps, set the volume,
-switch audio output, connect paired Bluetooth devices and join saved Wi-Fi networks.
-It understands typed requests in English and Spanish. **Dry run is the default**, so nothing
-on your desktop changes until you switch it off.
+**Type a request in English or Spanish and Cachivache controls your Linux desktop.**
 
-<img src="assets/cachivache-commands.gif" width="900" alt="Three Linux dry runs return ok=true for opening Firefox, setting the volume to 30% and connecting headphones.">
+![On GNOME, Cachivache opens a new Firefox window, sets the volume to 30% and raises it to 70% in Spanish. A dry run plans a Bluetooth connection. Stop interrupts the next run.](assets/cachivache-desktop.gif)
 
-*Animated transcript of three dry runs in `clients/target/debug`. `grep` shows only the results.*
+*Recorded on [GNOME X11](scripts/demo/README.md) with a virtual speaker. Dry run is the default.*
+
+## How it works
+
+![The Linux client captures via the Wayland portal and PipeWire or X11, with app text from AT-SPI. Instant commands and the model planner pass through a safety gate. Dry runs make no changes. Approved actions use desktop launchers, wpctl, BlueZ or NetworkManager.](assets/cachivache-linux.svg)
 
 ## Try it (no API key)
 
 You need Git, Make, Python 3.11+ with `venv`, and Rust 1.98.1. The first build downloads
-dependencies; the demo then runs offline. In one terminal:
+dependencies. The demo runs offline. Start the server in one terminal.
 
 ```sh
 git clone https://github.com/sergiopesch/cachivache.git && cd cachivache
@@ -21,29 +27,28 @@ cargo build --locked --manifest-path clients/Cargo.toml -p freefall-linux
 .venv/bin/freefall serve --provider fake:demo --decider fake --stt fake:search
 ```
 
-In a second terminal, from the same folder:
+Run the client in a second terminal from the same folder.
 
 ```sh
 clients/target/debug/freefall-linux --fake --mode dry-run --text "Show me a dry run"
 ```
 
-<img src="assets/cachivache-linux.png" width="900" alt="The five-step demo returns five ok=true lines and confirms that it sent no input.">
+Look for [five `ok=true` lines](assets/cachivache-linux.png). With `--fake`, the client uses a
+simulated desktop and never reads your screen. Try `Open Firefox` or `Pon el volumen al 30%`.
 
-Look for five `ok=true` lines. `--fake` uses a simulated desktop, so your screen is never read.
-Then try a real request in place of the text: `Open Firefox`, `Set the volume to 30%`,
-`Switch the audio to Speakers`, `Connect my headphones` or `Connect to Wi-Fi Office`.
+## Before sharing your screen
 
-To run against your real desktop, drop `--fake`. Before you do:
+Remove `--fake` to use your desktop. Keep `--mode dry-run` to preview actions.
 
 - The client captures your screen, even in dry run, and a hosted model may receive screenshots
   and your request.
 - `--private NAME` limits capture to one app, but the model can still receive that app's
   accessibility text, including labels and field values (never password fields). On Wayland,
-  pick the right window in the sharing dialogue: the portal cannot check which app owns it.
+  pick the right window in the sharing dialogue. The portal cannot check which app owns it.
 - On Wayland, install the PipeWire development headers and Clang and build with
   `--features pipewire`.
-- To stop, use the shortcut your desktop assigns (usually **Super+Esc**) on Wayland, or
-  **Esc twice** on X11. If there is no shortcut, press **Ctrl+C** in the client terminal.
+- To stop, use the shortcut your desktop assigns on Wayland (usually **Super+Esc**) or
+  press **Esc twice** on X11. If there is no shortcut, press **Ctrl+C** in the client terminal.
 
 Details are in the [Linux client guide](clients/README.md#linux-client).
 
@@ -51,14 +56,13 @@ Details are in the [Linux client guide](clients/README.md#linux-client).
 
 | Works today | Not built yet |
 | --- | --- |
-| Desktop capture on GNOME Wayland and X11, with a stop shortcut | Voice: push to talk and spoken replies |
-| Apps, volume, audio output, Bluetooth, Wi-Fi through system tools | Camera outfit feedback |
+| Desktop capture on GNOME Wayland and X11, with a stop shortcut | Push-to-talk voice input and spoken replies |
+| App launching, volume, audio output, paired Bluetooth devices and saved Wi-Fi networks | Camera outfit feedback |
 | Typed requests in English and Spanish | Shopping and virtual try-on |
 
-The goal is a voice-driven dressing assistant that looks at your outfit through the camera,
-finds clothes in your size and budget and shows them on you. Checkout always waits for your
-confirmation. See the [goal](project/GOAL.md), [roadmap](project/ROADMAP.md) and latest
-[handoff notes](project/HANDOFF.md).
+Our [goal](project/GOAL.md) is a voice assistant that helps you choose an outfit, find clothes
+in your size and budget and try them on virtually. Checkout will need your confirmation.
+See the [roadmap](project/ROADMAP.md) and [handoff notes](project/HANDOFF.md).
 
 ## Contributing
 

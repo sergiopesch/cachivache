@@ -78,7 +78,10 @@ def test_the_bench_times_each_photo_and_saves_the_studio_image(tmp_path, monkeyp
     monkeypatch.setattr(OnnxMatter, "load", classmethod(lambda cls, *a, **k: cls(FakeSession(), PRESETS["modnet"])))
     photo = tmp_path / "front.jpg"
     _photo().save(photo)
-    assert bench.main(["--model", "x.onnx", "--preset", "modnet", "--runs", "3", "--out", str(tmp_path / "o"), str(photo)]) == 0
+    assert (
+        bench.main(["--model", "x.onnx", "--preset", "modnet", "--runs", "3", "--out", str(tmp_path / "o"), str(photo)])
+        == 0
+    )
     out = capsys.readouterr().out
     assert "front.jpg 600x800: model median" in out and "coverage" in out
     assert (tmp_path / "o" / "front-modnet.png").exists()

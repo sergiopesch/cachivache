@@ -172,6 +172,11 @@ pub fn resolve_scoped(
         .iter()
         .filter(|a| a.names.contains(&q) || snap_id.as_ref() == Some(&a.id))
         .collect();
+    // Debian's Firefox ESR has its own name, executable and desktop ID.
+    // Prefer a normal Firefox match when both editions are installed.
+    if hits.is_empty() && apps_only && q == "firefox" {
+        hits.extend(apps.iter().find(|a| a.id == "firefox-esr"));
+    }
     // Same id from two data dirs: the first one (higher priority) wins.
     let mut seen = std::collections::HashSet::new();
     hits.retain(|a| seen.insert(a.id.clone()));
@@ -531,6 +536,23 @@ mod tests {
             resolve_scoped("Chromium", &apps, &[], true)
                 .unwrap_err()
                 .starts_with("ambiguous_app")
+        );
+    }
+
+    #[test]
+    fn app_only_falls_back_to_the_exact_firefox_esr_id() {
+        let entry = "[Desktop Entry]\nType=Application\nName=Firefox ESR\nExec=/usr/lib/firefox-esr/firefox-esr %u\n";
+        let mut apps = vec![app("firefox-esr-helper", entry)];
+        assert!(resolve_scoped("Firefox", &apps, &[], true).is_err());
+        let esr = app("firefox-esr", entry);
+        apps.push(esr.clone());
+        assert_eq!(resolve_scoped("Firefox", &apps, &[], true).unwrap(), Target::App(esr));
+        assert!(resolve("Firefox", &apps, &[]).is_err());
+        let regular = app("firefox", "[Desktop Entry]\nType=Application\nName=Firefox\n");
+        apps.push(regular.clone());
+        assert_eq!(
+            resolve_scoped("Firefox", &apps, &[], true).unwrap(),
+            Target::App(regular)
         );
     }
 

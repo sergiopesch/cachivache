@@ -3,6 +3,7 @@ the screen planner. Offline: fake provider, stubbed search, no network."""
 
 import asyncio
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -481,46 +482,71 @@ def test_a_broken_answer_model_still_keeps_spoken_asides_from_the_planner(monkey
     assert errors and errors[0]["code"] == "unclear"
 
 
-def _stage_session_answer(monkeypatch, delivered):
-    """A launch-tied session answers; the stage has `delivered` windows."""
+SUMMARY = "Grey all afternoon, around twelve degrees."  # in no snippet or title
+
+
+def _stage_session_answer(monkeypatch, connect_window):
+    """A launch-tied session answers through a real stage hub, with or without
+    a stage window on the socket. Returns the session events, the stage's
+    lines and the lines a window that connects afterwards gets on replay."""
     from freefall.server.stage import StageHub
 
+    from test_stage import TOKEN, _next, _stage
+
     async def fake_answer(request, provider, key, **kw):
-        return answers.Outcome("search", "12°C and cloudy.", "weather London", WEATHER, {"route": 1.0})
+        return answers.Outcome("search", SUMMARY, "weather London", WEATHER, {"route": 1.0})
 
     monkeypatch.setattr(answers, "answer", fake_answer)
-    stage = StageHub("a" * 64)
-    published = []
 
-    async def publish(card, *, owner, on_action=None, undo=None):
-        published.append(card)
-        return delivered
-
-    monkeypatch.setattr(stage, "publish", publish)
+    async def read_all(reader):
+        lines = []
+        try:
+            while True:
+                lines.append(await _next(reader, timeout=0.3))
+        except asyncio.TimeoutError:
+            return lines
 
     async def go():
-        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
-        async with _session(cfg, "dry-run") as (ws, s):
-            s.stage = stage  # as if the handshake carried this launch's token
-            await _send(ws, "input.text.append", text="what's the weather in London")
-            return await _events(ws)
+        stage = StageHub(TOKEN)
+        with socket_dir() as tmp:
+            os.chmod(tmp, 0o700)
+            path = Path(tmp) / "stage.sock"
+            async with await stage.serve(path):
+                window = None
+                if connect_window:
+                    window = await _stage(path)
+                    assert (await _next(window[0]))["type"] == "ready"
+                cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+                async with _session(cfg, "dry-run") as (ws, s):
+                    s.stage = stage  # as if the handshake carried this launch's token
+                    await _send(ws, "input.text.append", text="what's the weather in London")
+                    seen = await _events(ws)
+                shown = await read_all(window[0]) if window else []
+                late = await _stage(path)
+                replay = await read_all(late[0])
+                for _, w in [p for p in (window, late) if p]:
+                    w.close()
+                return seen, shown, replay
 
-    return asyncio.run(go()), published
+    return asyncio.run(go())
 
 
 def test_a_launch_tied_session_shows_the_answer_as_a_card_not_a_say_line(monkeypatch):
-    seen, published = _stage_session_answer(monkeypatch, delivered=1)
+    seen, shown, _ = _stage_session_answer(monkeypatch, connect_window=True)
     assert [e for e in seen if e["type"] == "say"] == []  # no notification as well
-    (card,) = published
-    assert card["kind"] == "results" and card["title"] == "what's the weather in London"
-    assert card["data"]["text"] == "12°C and cloudy." and card["data"]["items"]
+    (card,) = shown
+    assert card["kind"] == "answer" and card["title"] == "what's the weather in London"
+    # The answer itself is on the card, not only the sources it came from.
+    assert card["data"]["text"] == SUMMARY and card["data"]["sources"]
+    assert all(SUMMARY not in r.snippet and SUMMARY not in r.title for r in WEATHER)
     assert seen[-1]["data"]["state"] == "done"
 
 
-def test_with_no_stage_window_connected_the_answer_falls_back_to_say(monkeypatch):
-    seen, published = _stage_session_answer(monkeypatch, delivered=0)
-    assert len(published) == 1  # kept for replay when a window connects
-    assert [e["data"]["text"] for e in seen if e["type"] == "say"] == ["12°C and cloudy."]
+def test_with_no_stage_window_connected_the_answer_falls_back_to_say_and_never_replays(monkeypatch):
+    seen, shown, replay = _stage_session_answer(monkeypatch, connect_window=False)
+    assert [e["data"]["text"] for e in seen if e["type"] == "say"] == [SUMMARY]
+    # A window that connects later does not get the same answer again as a card.
+    assert replay == [{"type": "ready", "v": 1}]
 
 
 def test_answer_cards_validate_against_the_stage_schema():

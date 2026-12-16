@@ -10,7 +10,6 @@ import uuid
 
 TITLE_MAX = 200
 TEXT_MAX = 1200
-SNIPPET_MAX = 300
 SOURCES_MAX = 5
 
 
@@ -24,26 +23,20 @@ def _cut(text: str, n: int) -> str:
 
 
 def answer_card(request: str, outcome, cid: str | None = None) -> dict:
-    """The answer tier's result (tools.answer.Outcome) as one card: an answer
-    with its sources, or web results when the answer is a search summary."""
+    """The answer tier's result (tools.answer.Outcome) as one answer card: the
+    answer text first, then its sources. Web search summaries use this kind too,
+    because the answer is the point and the results renderer shows only items."""
     sources = [
-        {"title": _cut(r.title, TITLE_MAX), "url": r.url[:2000], "snippet": _cut(r.snippet, SNIPPET_MAX)}
+        {"title": _cut(r.title, TITLE_MAX), "url": r.url[:2000]}
         for r in (outcome.sources or [])[:SOURCES_MAX]
         if r.url.startswith(("https://", "http://"))
     ]
-    text = _cut(outcome.text, TEXT_MAX)
-    if outcome.kind == "search" and sources:
-        data = {"query": _cut(outcome.query or request, TITLE_MAX), "text": text, "items": sources}
-        kind = "results"
-    else:
-        data = {"text": text, "sources": [{"title": s["title"], "url": s["url"]} for s in sources]}
-        kind = "answer"
     return {
         "id": cid or card_id(),
-        "kind": kind,
+        "kind": "answer",
         "state": "ready",
         "title": _cut(request, TITLE_MAX),
-        "data": data,
+        "data": {"text": _cut(outcome.text, TEXT_MAX), "sources": sources},
         "actions": [],
         "private": False,
     }

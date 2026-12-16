@@ -479,3 +479,21 @@ def test_undo_claim_does_not_touch_a_card_replaced_meanwhile():
         assert undone == [] and hub.cards["c_vol"].msg["title"] == "replaced"
 
     asyncio.run(run())
+
+
+def test_an_undelivered_card_can_be_dropped_so_it_never_replays_later():
+    async def t(hub, path):
+        owner = Owner()
+        assert await hub.publish(card("c_gone"), owner=owner, keep_undelivered=False) == 0
+        assert "c_gone" not in hub.cards  # nothing accumulates while no window is up
+        assert await hub.publish(card("c_kept"), owner=owner) == 0
+        reader, writer = await _stage(path)
+        assert (await _next(reader))["type"] == "ready"
+        assert (await _next(reader))["id"] == "c_kept"  # only the kept card replays
+        await asyncio.sleep(0.05)
+        assert await hub.publish(card("c_seen"), owner=owner, keep_undelivered=False) == 1
+        assert (await _next(reader))["id"] == "c_seen"
+        assert "c_seen" in hub.cards  # a delivered card stays for later replays
+        writer.close()
+
+    _with_stage(t)

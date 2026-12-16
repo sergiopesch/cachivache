@@ -273,7 +273,7 @@ class Session:
                 )
             )
 
-    async def show_card(self, card, *, on_action=None, undo=None) -> bool:
+    async def show_card(self, card, *, on_action=None, undo=None, keep_undelivered=True) -> bool:
         """Publish a card to the stage window. True only when at least one
         connected stage received it; False when this session may not publish
         (not from the desktop launch) or no stage is connected right now, so
@@ -281,7 +281,10 @@ class Session:
         stage that connects later."""
         if self.stage is None:
             return False
-        return await self.stage.publish(card, owner=self, on_action=on_action, undo=undo) > 0
+        delivered = await self.stage.publish(
+            card, owner=self, on_action=on_action, undo=undo, keep_undelivered=keep_undelivered
+        )
+        return delivered > 0
 
     async def _show_answer_card(self, request, out) -> bool:
         if self.stage is None:
@@ -289,7 +292,9 @@ class Session:
         from .cards import answer_card
 
         try:
-            return await self.show_card(answer_card(request, out))
+            # A fallback notification replaces an undelivered answer card, so the
+            # hub must not keep it for a stage that connects later.
+            return await self.show_card(answer_card(request, out), keep_undelivered=False)
         except ValueError as exc:  # a card the hub refused: fall back, log no content
             log(f"answer card refused: {exc}")
             return False

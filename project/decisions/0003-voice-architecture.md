@@ -74,8 +74,10 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    or low tool confidence: show a small "did you mean ...?" chip on the result panel and act on
    nothing. The chip is answered by clicking it or by restating the whole request; a bare spoken
    "yes" is not carried over to the pending chip. A hard deadline (1.5 s including connect, to tune) and any error end the same way.
-   Router commands go through the safety gate with Sergio's original words and origin, and never
-   authorise themselves.
+   Router commands go through the safety gate with their origin and the accepted clause as
+   context, and never authorise themselves. The full utterance stays on the laptop: the gate's
+   risk check runs locally for voice, and if Sergio ever opts it into a cloud checker, that
+   checker gets the same payload as the router (accepted clause and permitted context only).
 3. **Tools and APIs first; GUI control last.**
    - Apps and windows: desktop launcher (exists); close and focus through the app's own interfaces,
      to be checked on GNOME Wayland.

@@ -5,7 +5,9 @@
 - Agent:
 - Branch:
 - Paths in scope: `src/freefall/audio/`, `src/freefall/decide/`, `src/freefall/server/`,
-  `src/freefall/instant*.py`, new `src/freefall/tools/` and `src/freefall/panel/`, `clients/linux/`
+  `src/freefall/instant*.py`, `src/freefall/safety/` (voice context only), new
+  `src/freefall/tools/` and `src/freefall/panel/`, `clients/linux/`, and their tests under
+  `tests/` (the default Python suite only collects from there)
 
 ## Outcome
 
@@ -23,8 +25,9 @@ option; its spoken-replies step is dropped by ADR 0003.
       "did you mean" chips, click-or-key confirmations
 - [ ] Nothing dispatched before the utterance ends; a test checks that a later condition or
       correction ("... only if the meeting has ended") causes no earlier dispatch
-- [ ] Router input holds only the accepted clause and permitted context; a synthetic
-      mixed-utterance test (private aside, then a search) inspects the outbound payload
+- [ ] Router input, and any cloud risk check Sergio opts into, holds only the accepted clause
+      and permitted context; a synthetic mixed-utterance test (private aside, then a search)
+      inspects every outbound payload, router and safety gate
 - [ ] Benchmark from end of speech (median and p95): heard, rules command started, panel render;
       synthetic speech for repeat runs, including rambling that must be ignored
 - [ ] Checked on the ThinkPad (GNOME Wayland): requests acted on, rambling ignored, mute works

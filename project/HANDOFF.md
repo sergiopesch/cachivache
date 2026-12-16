@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 06:40 UTC. Overnight work continues.
+Updated 2026-12-16 06:46 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -43,11 +43,13 @@ Updated 2026-12-16 06:40 UTC. Overnight work continues.
 - For #24, Claude cleared #85 at 19a53bc. All seven threads were resolved
   then, but the automated summary still covered ecbb7a1. A fresh review
   on 3e90596 found that app-only requests could override Private lookup.
-  Codex fixed that in cb5803e. Claude has the recheck on #86. Codex will
-  verify the automated review commit and CI against the current head
-  before merging. Keep both protocol additions when syncing with #66.
+  Codex fixed that in cb5803e and then fixed the fake runner’s capability
+  advertisement after review of fc8e794. Claude has the recheck on #86.
+  Codex will check CI and the automated review commit against the current
+  head before merging. Keep both protocol additions when syncing with #66.
 - Claude fixed the Wi-Fi rollback timeout in #66. Codex verified both the
-  saved setting and the kernel block at 8e703f3. Claude tracks #66 on #68.
+  saved setting and the kernel block, then checked retry and unmanaged
+  interface handling at 18f1f2a. Claude tracks remaining findings on #68.
 - Claude also has Wayland (#13), audio and Wi-Fi hardware checks (#72), Bluetooth
   rollback (#77), Stop and volatile profiles (#80), stale Wi-Fi passwords (#83)
   and the Linux confirmation UI (#84).

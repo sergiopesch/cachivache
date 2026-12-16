@@ -173,6 +173,8 @@ class Session:
         self.consent = False
         self.serial = 0
         self.pending = {}
+        # A Stop NACK can end both the task and Live before its result arrives.
+        self._undo_targets: dict[str, tuple[int | None, bool]] = {}
         self.audio = bytearray()
         # Push to talk ran past MAX_TALK_S: the rest is dropped and input.audio.end says so.
         self.audio_overflow = False
@@ -292,6 +294,37 @@ class Session:
         future = self.pending.get(key)
         if future and not future.done():
             future.set_result(value)
+
+    def track_undo(self, key):
+        # Keep only routing information. A disconnected client may never reply.
+        if len(self._undo_targets) >= 32:
+            self._undo_targets.pop(next(iter(self._undo_targets)))
+        self._undo_targets[key] = (self.current, self.live is not None)
+
+    async def command_result(self, result):
+        key = result["cmd_id"]
+        if not isinstance(key, str):
+            return
+        if key == getattr(self, "cmd_id", None):
+            self.resolve(key, result)
+        target = self._undo_targets.pop(key, None)
+        error = result.get("error")
+        if target is None or result.get("ok") is not False or not isinstance(error, str):
+            return
+        reason, _, text = error.partition("; ")
+        if reason not in ("bad_command: stopped by the user", "bad_command: interrupted by the user"):
+            return
+        note = " ".join(redact(text).split())[:300]
+        if not note:
+            return
+        task_id, live = target
+        task = self.tasks.get(task_id) if task_id is not None else None
+        if task is not None:
+            self.tasks.note(note, task.id)
+            await self.emit("task.updated", **self.describe(task))
+        if live or task is None:
+            # Same route as Live's say tool, even after Esc closed its provider.
+            await self.emit("say", text=note)
 
     def validate_mode(self, mode):
         if mode not in MODES or mode not in self.modes:
@@ -534,8 +567,7 @@ class Session:
                         self.mode = "dry-run"
             case "computer.command.results":
                 for r in d["results"]:
-                    if r["cmd_id"] == getattr(self, "cmd_id", None):
-                        self.resolve(r["cmd_id"], r)
+                    await self.command_result(r)
             case "confirm.reply":
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
                     self.resolve(d["confirm_id"], d["approved"] is True)

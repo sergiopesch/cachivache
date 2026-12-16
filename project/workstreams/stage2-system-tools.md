@@ -3,7 +3,6 @@
 - Stage: 2
 - Status: claimed (app launching in progress; Bluetooth and audio next)
 - Agent: claude
-- Codex: brain delivery of Stop warnings (#130) on `agent/codex/stop-undo-warning`
 - Branch: `agent/claude/open-apps` (apps), later `agent/claude/system-tools`
 - Paths in scope: `src/freefall/system/` (new), `src/freefall/commands.py`, `src/freefall/brain/prompt.py` (the system-tool lines of the Linux planner prompt), `src/freefall/instant*.py`, `src/freefall/safety/`, `src/freefall/server/` (dispatch, session), `clients/core/`, `clients/linux/`, and the `x-client-errors` / `x-observed-via` lists and examples in `protocol/freefall-protocol.v1.json` for the errors and `via` values these tools return, and their tests in `tests/` (`test_commands.py`, `test_instant.py`, `test_server.py`, `test_gate_wifi.py`, `test_companion.py`, `test_brain.py`, `test_background_recovery.py` and any `test_system_*.py`), plus the Stage 2 status lines in `project/workstreams/speed.md`
 
@@ -21,3 +20,4 @@ not by clicking through settings.
 - [x] Wi-Fi over NetworkManager (`nmcli`): `wifi on|off|disconnect` and `wifi connect "Name"` for saved networks only (never creates a connection, scans or asks for a password); Stop undoes a change already made, also one that finished just before Stop was read (output switch and Bluetooth too); a failed or stopped join brings back the network it replaced; disconnect uses `device disconnect` so the adapter does not hop to another saved network; hotspot profiles are never joined; a join is refused when the computer has more than one Wi-Fi adapter; instant phrases on Linux ("turn off the wifi", "connect to the Office wi-fi")
 - [x] Every tool goes through the safety gate and respects dry-run: `open`, `volume`, `bluetooth` and `wifi` are mutating system verbs, refused in Guide mode, planned without acting in dry-run (device names left out), and never sent by scripted fixture planners outside dry-run (`SYSTEM_VERBS`); Stop cancels Bluetooth and output switches (#48, #51, #60)
 - [x] Tests use a fake D-Bus; nothing touches real devices in CI: Bluetooth runs against a fake BlueZ on a private bus, volume and output selection against a fake `wpctl` script. A real-hardware pass on the ThinkPad is still to do (needs Sergio there)
+- [x] Codex (`agent/codex/stop-undo-warning`, #130) routes a late Stop warning to the original task and to Live’s `say` channel when applicable. Esc still ends Live. Local display when the client exits before the reply remains open (#80).

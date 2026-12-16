@@ -236,6 +236,13 @@ pub fn run_with_launcher(
     c.set_user_monitor(hooks.user_events);
     let created = c.start(Duration::from_secs(5))?;
     output(format!("session {} with {}", created.session, created.brain));
+    if let Some(model) = &created.answers {
+        let web = match created.web_search.as_deref() {
+            Some(w) => format!("; its web searches go to {w}"),
+            None => String::new(),
+        };
+        output(format!("answers: the request text (no screen) goes to {model}{web}"));
+    }
     // Voice stays on the machine unless the user picked otherwise.
     if speech.is_some() && created.voice_local != Some(true) {
         if !a.cloud_speech {
@@ -410,6 +417,12 @@ fn wait_for<T: Transport>(
             Some(BrainEvent::Error(e)) if e.code.starts_with("audio") => {
                 return Err(format!("speech: {}", e.message));
             }
+            // A question whose web search failed (no key, quota, offline), or
+            // speech the brain could not tell a single request in: say why
+            // instead of a bare "task stopped".
+            Some(BrainEvent::Error(e)) if e.code == "search" || e.code == "unclear" => {
+                return Err(e.message);
+            }
             _ => {}
         }
         // A read can cross both the refresh interval and the task timeout.
@@ -473,6 +486,32 @@ mod tests {
         check(&["stopped"], 2, Err("task stopped".into()), 1);
         check(&["active"], 1, Err(TASK_TIMEOUT.into()), 1);
         check(&["active", "done"], 2, Ok(()), 2);
+    }
+
+    #[test]
+    fn a_failed_web_search_is_reported_with_its_reason() {
+        use crate::protocol::{encode, ev};
+        use crate::transport::mem_pair;
+        use serde_json::json;
+
+        let (transport, mut brain) = mem_pair();
+        let (backends, _h) = fakes::backends(Some(FAKE_TARGET));
+        let mut c = Client::new(ClientConfig::new("test"), transport, backends);
+        let created = json!({"session": "s_1", "brain": "test"});
+        brain
+            .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+            .unwrap();
+        c.start(Duration::from_secs(1)).unwrap();
+        let err = json!({"code": "search", "message": "Web search failed: Brave Search: HTTP 429"});
+        brain.send_text(encode(ev::ERROR, Some("s_1"), 1.0, 2, &err)).unwrap();
+        let task = json!({"task_id": 1, "state": "stopped", "title": "weather"});
+        brain
+            .send_text(encode(ev::TASK_UPDATED, Some("s_1"), 1.0, 3, &task))
+            .unwrap();
+        let budget = Duration::from_secs(5);
+        let mut clock = [0, 0, 0].into_iter().map(Duration::from_secs);
+        let outcome = wait_for_task(&mut c, budget, || clock.next().unwrap_or(budget));
+        assert_eq!(outcome, Err("Web search failed: Brave Search: HTTP 429".into()));
     }
 
     #[test]

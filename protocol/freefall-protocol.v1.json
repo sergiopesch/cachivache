@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "open.app_only", "open.desktop_id", "open.brave_snap", "live", "voice.out", "draw", "draw.visible"],
+  "x-capabilities": ["ax.query", "ax.elements", "open.app_only", "open.desktop_id", "answers.disclosed", "open.brave_snap", "live", "voice.out", "draw", "draw.visible"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "bad_command", "draw_limit", "draw_secure_field", "draw_paused", "unknown_app", "launch_failed", "volume_failed", "bluetooth_failed", "wifi_failed"],
   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay", "gio-launch", "gio-open", "wpctl", "bluez-connect", "bluez-disconnect", "bluez-already-connected", "bluez-already-disconnected", "nmcli"],
   "x-draw": {
@@ -334,7 +334,9 @@
         "brain": {"type": "string"},
         "provider": {"type": ["string", "null"]},
         "decider": {"type": ["string", "null"]},
-        "voice_local": {"type": "boolean", "description": "speech-to-text runs on this Mac (whisper-local); Live is refused"}
+        "voice_local": {"type": "boolean", "description": "speech-to-text runs on this Mac (whisper-local); Live is refused"},
+        "answers": {"type": ["string", "null"], "description": "text model that answers questions before the planner (request text only, no screen)"},
+        "web_search": {"type": ["string", "null"], "description": "web search service the answer model's queries go to (\"brave\")"}
       },
       "examples": [{"session": "s_1", "brain": "freefall/0.2", "provider": "fake:demo", "decider": "local", "voice_local": false}]
     },

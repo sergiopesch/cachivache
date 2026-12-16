@@ -1,0 +1,480 @@
+"""Answer tier (ADR 0003): questions go to a text model and Brave Search, not
+the screen planner. Offline: fake provider, stubbed search, no network."""
+
+import asyncio
+import json
+
+import pytest
+
+from freefall.config import Config
+from freefall.providers.fake import FakeProvider
+from freefall.tools import answer as answers
+from freefall.tools import web
+
+from contextlib import asynccontextmanager
+
+from ws_test_server import socket_dir, ws_connection
+
+from freefall.server import Hub
+
+from test_firstrun import _frame, _send
+
+TODAY = "Wednesday 16 December 2026, 18:00 GMT"
+WEATHER = [web.Result("London weather", "https://example.org/london", "12°C, cloudy, light wind")]
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+@pytest.mark.parametrize(
+    "reply,expected",
+    [
+        ("SEARCH weather in London today", ("search", "weather in London today")),
+        ('SEARCH: "tiempo en Madrid"', ("search", "tiempo en Madrid")),
+        ("ANSWER 12 inches is 30.48 cm.\nextra", ("answer", "12 inches is 30.48 cm.")),
+        ("ACT", ("act", "")),
+        ("SEARCH", ("act", "")),
+        ("", ("act", "")),
+        ("I think you should open Firefox", ("act", "")),
+    ],
+)
+def test_route_reads_one_line_and_defaults_to_the_planner(reply, expected):
+    assert answers.route(reply) == expected
+
+
+def test_brave_results_are_parsed_without_markup():
+    body = {
+        "web": {
+            "results": [
+                {"title": "<strong>London</strong> weather", "url": "https://a.example/x", "description": "12&deg;C"},
+                {"title": "bad", "url": "javascript:alert(1)", "description": "x"},
+                {"title": "B", "url": "https://b.example", "description": "d", "extra_snippets": ["more", 3]},
+            ]
+        }
+    }
+    got = web.parse(body)
+    assert [r.url for r in got] == ["https://a.example/x", "https://b.example"]
+    assert got[0].title == "London weather" and got[0].snippet == "12°C"
+    assert got[1].snippet == "d more"
+    assert web.parse({}) == []
+
+
+def test_a_question_is_searched_and_answered_from_the_results_only():
+    provider = FakeProvider(script=["SEARCH weather London\n", "12°C and cloudy in London.\n"])
+    queries = []
+
+    async def search(query, key):
+        queries.append((query, key))
+        return WEATHER
+
+    out = run(answers.answer("what's the weather in London", provider, "k", today=TODAY, search=search))
+    assert out.kind == "search" and out.text == "12°C and cloudy in London." and out.query == "weather London"
+    assert queries == [("weather London", "k")]
+    second = provider.calls[1]["messages"]
+    assert "12°C, cloudy" in second[0].content and TODAY in second[0].content
+    assert second[1].content == "what's the weather in London"
+    assert all(c["images"] == 0 for c in provider.calls)  # never the screen
+    assert set(out.ms) == {"route", "search", "answer"}
+
+
+def test_actions_and_failures_go_to_the_planner():
+    async def search(query, key):
+        raise AssertionError("no search for an action")
+
+    for script in ("ACT\n", "something odd\n"):
+        out = run(answers.answer("open Firefox", FakeProvider(script=script), "k", today=TODAY, search=search))
+        assert out is None
+
+    class Broken:
+        async def stream(self, *a, **k):
+            raise RuntimeError("HTTP 500")
+            yield ""
+
+    assert run(answers.answer("weather", Broken(), "k", today=TODAY, search=search)) is None
+    slow = FakeProvider(script="SEARCH weather\n", first_token_s=1.0)
+    assert run(answers.answer("weather", slow, "k", today=TODAY, search=search, route_timeout_s=0.05)) is None
+
+
+def test_after_search_is_chosen_nothing_goes_to_the_planner():
+    async def slow_search(query, key):
+        await asyncio.sleep(1)
+
+    with pytest.raises(web.SearchError, match="no Brave Search key"):
+        run(answers.answer("weather", FakeProvider(script="SEARCH weather\n"), None, today=TODAY))
+    with pytest.raises(web.SearchError, match="in time"):
+        run(
+            answers.answer(
+                "weather",
+                FakeProvider(script="SEARCH weather\n"),
+                "k",
+                today=TODAY,
+                search=slow_search,
+                answer_timeout_s=0.05,
+            )
+        )
+
+    async def search(query, key):
+        return WEATHER
+
+    # The answer call fails or says nothing: the result titles are shown instead.
+    empty = FakeProvider(script=["SEARCH weather London\n", ""])
+    out = run(answers.answer("weather", empty, "k", today=TODAY, search=search))
+    assert out.kind == "search" and "London weather" in out.text
+
+
+def test_a_direct_answer_needs_no_search():
+    out = run(answers.answer("12 inches in cm", FakeProvider(script="ANSWER 30.48 cm\n"), None, today=TODAY))
+    assert (out.kind, out.text) == ("answer", "30.48 cm")
+
+
+def test_a_search_failure_is_reported_not_retried_through_a_browser():
+    async def search(query, key):
+        raise web.SearchError("Brave Search: HTTP 401")
+
+    with pytest.raises(web.SearchError):
+        run(answers.answer("weather", FakeProvider(script="SEARCH weather\n"), "k", today=TODAY, search=search))
+
+
+@asynccontextmanager
+async def _session(cfg, mode, capabilities=("answers.disclosed",)):
+    hub = Hub(cfg)
+    with socket_dir() as tmp:
+        async with ws_connection(hub.websocket, tmp + "/ws") as ws:
+            await _send(ws, "session.create", mode=mode, modes=[mode], capabilities=list(capabilities))
+            await ws.send(_frame())
+            async with asyncio.timeout(5):
+                while not hub.sessions:
+                    await asyncio.sleep(0.01)
+            yield ws, next(iter(hub.sessions))
+
+
+def test_a_client_that_cannot_disclose_the_answer_model_goes_to_the_planner(monkeypatch):
+    async def fake_answer(*a, **kw):
+        raise AssertionError("answer tier used without disclosure")
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run", capabilities=()) as (ws, s):
+            await _send(ws, "input.text.append", text="show me a dry run")
+            return await _events(ws)
+
+    assert any(e["type"] == "computer.commands" for e in asyncio.run(go()))
+
+
+async def _events(ws, until=("done", "stopped")):
+    seen = []
+    async with asyncio.timeout(5):
+        while True:
+            ev = json.loads(await ws.recv())
+            if ev["type"] == "computer.commands":
+                for c in ev["data"]["cmds"]:
+                    await _send(ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)])
+            seen.append(ev)
+            if ev["type"] == "task.updated" and ev["data"]["state"] in until:
+                return seen
+
+
+def test_session_shows_the_answer_and_never_plans(monkeypatch):
+    async def fake_answer(request, provider, key, **kw):
+        assert request == "what's the weather in London"
+        return answers.Outcome("search", "12°C and cloudy.", "weather London", WEATHER, {"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            await _send(ws, "input.text.append", text="what's the weather in London")
+            return await _events(ws)
+
+    seen = asyncio.run(go())
+    kinds = [e["type"] for e in seen]
+    assert "computer.commands" not in kinds
+    assert {"type": "say", "text": "12°C and cloudy."} in [
+        {"type": e["type"], **e["data"]} for e in seen if e["type"] == "say"
+    ]
+    assert seen[-1]["data"]["state"] == "done"
+
+
+def test_session_falls_back_to_the_planner_for_actions(monkeypatch):
+    async def fake_answer(*a, **kw):
+        return None
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            await _send(ws, "input.text.append", text="show me a dry run")
+            return await _events(ws)
+
+    seen = asyncio.run(go())
+    assert any(e["type"] == "computer.commands" for e in seen)
+
+
+def test_session_reports_an_unexpected_answer_failure_without_planning(monkeypatch):
+    async def fake_answer(*a, **kw):
+        raise RuntimeError("boom with secret-ish text")
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            await _send(ws, "input.text.append", text="weather")
+            return await _events(ws)
+
+    seen = asyncio.run(go())
+    errors = [e["data"] for e in seen if e["type"] == "error"]
+    assert errors and errors[0]["code"] == "search" and "RuntimeError" in errors[0]["message"]
+    assert "secret-ish" not in errors[0]["message"]
+    assert not any(e["type"] == "computer.commands" for e in seen)
+
+
+def test_answers_cannot_be_turned_on_by_a_cloned_repo_config():
+    from freefall.config import CWD_CONFIG_UNTRUSTED
+
+    assert "answers" in CWD_CONFIG_UNTRUSTED
+
+
+def test_session_reports_a_search_failure(monkeypatch):
+    async def fake_answer(*a, **kw):
+        raise web.SearchError("Brave Search: HTTP 429")
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            await _send(ws, "input.text.append", text="weather")
+            return await _events(ws)
+
+    seen = asyncio.run(go())
+    errors = [e["data"] for e in seen if e["type"] == "error"]
+    assert errors and errors[0]["code"] == "search" and "HTTP 429" in errors[0]["message"]
+    assert not any(e["type"] == "computer.commands" for e in seen)
+
+
+def test_the_answer_tier_counts_against_the_task_limit(monkeypatch):
+    async def slow_answer(*a, **kw):
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(answers, "answer", slow_answer)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router", max_seconds=0.2)
+        async with _session(cfg, "dry-run") as (ws, s):
+            await _send(ws, "input.text.append", text="weather")
+            return await _events(ws)
+
+    seen = asyncio.run(go())
+    errors = [e["data"] for e in seen if e["type"] == "error"]
+    assert errors and "time limit" in errors[0]["message"]
+    assert not any(e["type"] == "computer.commands" for e in seen)
+
+
+@pytest.mark.parametrize(
+    "text,clause",
+    [
+        ("PRIVATE_ASIDE. What is the weather in London?", "What is the weather in London?"),
+        ("PRIVATE_ASIDE. Weather tomorrow?", "Weather tomorrow?"),
+        ("What is the weather in London? PRIVATE_ASIDE.", "What is the weather in London?"),
+        (
+            "Um, so I was thinking about dinner, anyway, who won the last Formula One race?",
+            "who won the last Formula One race?",
+        ),
+        ("What's the weather. In London?", None),  # two requests: ask again, never join
+        ("PRIVATE_ASIDE. ANOTHER_ASIDE.", None),
+        ("how many centimetres are 12 inches", "how many centimetres are 12 inches"),
+        ("", None),
+        ("My appointment is on Tuesday.", None),  # a lone statement is not a request
+        ("Open the calculator. Only if the meeting has ended.", None),  # conditions are never dropped
+        ("Play some jazz. Actually, no.", None),
+        ("Turn the volume down.", "Turn the volume down."),
+        ("Open the calculator please.", "Open the calculator please."),
+        ("Open St. Louis Public Library.", "Open St. Louis Public Library."),
+        (
+            "Estaba pensando en la cena. Dime la previsión de lluvia para mañana.",
+            "Dime la previsión de lluvia para mañana.",
+        ),
+        ("¿Qué tiempo hace en Madrid?", "¿Qué tiempo hace en Madrid?"),
+        ("Abre la calculadora. Solo si ha terminado la reunión.", None),
+        ("Open the calculator. Cancel that.", None),
+        ("Open the calculator, cancel that.", None),
+        ("Open the calculator. Don\u2019t do that.", None),
+        ("Summarize this page.", "Summarize this page."),
+        ("Write a reply to this email.", "Write a reply to this email."),
+        ("Open the calculator. Forget it.", None),
+        ("Nevermind. Open the calculator.", None),
+        ("Abre la calculadora. Olvídalo.", None),
+        ("Abre Brave.", "Abre Brave."),
+        ("Don't open the calculator.", None),  # not a request form: ask again
+    ],
+)
+def test_only_the_one_spoken_request_clause_is_kept(text, clause):
+    assert answers.spoken_clause(text) == clause
+
+
+@pytest.mark.parametrize(
+    "spoken",
+    [
+        "PRIVATE_ASIDE. What is the weather in London?",
+        "What is the weather in London? PRIVATE_ASIDE.",
+    ],
+)
+def test_a_spoken_aside_never_reaches_the_answer_model_or_brave(monkeypatch, spoken):
+    """Every outbound call (route, search, answer) for a spoken request with an
+    aside before it carries only the last clause (Codex review of #171)."""
+    import freefall.server.session as session_mod
+
+    provider = FakeProvider(script=["SEARCH London weather\n", "Sunny, 12°C.\n"])
+    queries = []
+
+    async def search(query, key):
+        queries.append(query)
+        return WEATHER
+
+    monkeypatch.setattr(session_mod, "get_provider", lambda spec, cfg: provider)
+    monkeypatch.setattr(web, "search", search)
+    real_answer = answers.answer
+
+    async def answer(*a, **kw):
+        kw["search"] = search
+        return await real_answer(*a, **kw)
+
+    monkeypatch.setattr(answers, "answer", answer)
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "test-key")
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            await s.start(spoken, user=True, stt_ms=5)
+            return await _events(ws)
+
+    seen = asyncio.run(go())
+    assert any(e["type"] == "say" for e in seen)
+    assert len(provider.calls) == 2
+    for call in provider.calls:
+        for m in call["messages"]:
+            assert "PRIVATE_ASIDE" not in m.content
+    assert queries == ["London weather"]
+
+
+def test_a_spoken_aside_stays_out_of_the_planner_fallback_and_unclear_speech_sends_nothing(monkeypatch):
+    import freefall.server.session as session_mod
+
+    router = FakeProvider(script="ACT\n")
+    planned, providers = [], []
+    real = session_mod.get_provider
+
+    def get_provider(spec, cfg):
+        p = router if spec == "fake:router" else real(spec, cfg)
+        providers.append(p)
+        return p
+
+    monkeypatch.setattr(session_mod, "get_provider", get_provider)
+
+    async def go(text):
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            original = s.plan
+
+            async def plan(b, t, budget=None, request=None):
+                planned.append(request)
+                return await original(b, t, budget=budget, request=request)
+
+            s.plan = plan
+            await s.start(text, user=True, stt_ms=5)
+            return await _events(ws)
+
+    asyncio.run(go("PRIVATE_ASIDE. Open the calculator please."))
+    assert planned == ["Open the calculator please."]
+    sent = [str(m.content) for p in providers for c in getattr(p, "calls", []) for m in c["messages"]]
+    assert sent and [m for m in sent if "PRIVATE_ASIDE" in m] == []
+    for unclear in (
+        "PRIVATE_ASIDE. ANOTHER_ASIDE.",
+        "My appointment with PRIVATE_ASIDE is on Tuesday.",
+        "Open the calculator PRIVATE_ASIDE. Cancel that.",
+        "Open the calculator PRIVATE_ASIDE, cancel that.",
+        "Open the calculator PRIVATE_ASIDE. Don\u2019t do that.",
+    ):
+        router.calls.clear()
+        providers.clear()
+        seen = asyncio.run(go(unclear))
+        assert [c for p in providers for c in getattr(p, "calls", [])] == []
+        assert planned == ["Open the calculator please."]
+        errors = [e["data"] for e in seen if e["type"] == "error"]
+        assert errors and errors[0]["code"] == "unclear"
+        assert all("PRIVATE_ASIDE" not in str(e["data"]) for e in seen if e["type"] == "task.updated")
+
+
+def test_a_task_refused_as_unclear_cannot_be_reactivated(monkeypatch):
+    import freefall.server.session as session_mod
+
+    providers = []
+    real = session_mod.get_provider
+
+    def get_provider(spec, cfg):
+        p = real(spec, cfg)
+        providers.append(p)
+        return p
+
+    monkeypatch.setattr(session_mod, "get_provider", get_provider)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            await s.start("PRIVATE_ASIDE. ANOTHER_ASIDE.", user=True, stt_ms=5)
+            await _events(ws)
+            (task,) = s.tasks.list()
+            assert "PRIVATE_ASIDE" not in task.title
+            with pytest.raises(ValueError, match="unclear"):
+                await s.receive(json.dumps({"type": "task.activate", "data": {"task_id": task.id}}))
+            assert s.tasks.get(task.id).title == session_mod.UNCLEAR_TITLE
+
+    asyncio.run(go())
+    assert [c for p in providers for c in getattr(p, "calls", [])] == []
+
+
+def test_a_broken_answer_model_still_keeps_spoken_asides_from_the_planner(monkeypatch):
+    import freefall.server.session as session_mod
+
+    planned, providers = [], []
+    real = session_mod.get_provider
+
+    def get_provider(spec, cfg):
+        if spec == "fake:router":
+            raise ValueError("no answer model")
+        p = real(spec, cfg)
+        providers.append(p)
+        return p
+
+    monkeypatch.setattr(session_mod, "get_provider", get_provider)
+
+    async def go(text):
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            original = s.plan
+
+            async def plan(b, t, budget=None, request=None):
+                planned.append(request)
+                return await original(b, t, budget=budget, request=request)
+
+            s.plan = plan
+            await s.start(text, user=True, stt_ms=5)
+            return await _events(ws)
+
+    seen = asyncio.run(go("PRIVATE_ASIDE. Open the calculator please."))
+    assert planned == ["Open the calculator please."]
+    sent = [str(m.content) for p in providers for c in getattr(p, "calls", []) for m in c["messages"]]
+    assert sent and [m for m in sent if "PRIVATE_ASIDE" in m] == []
+    assert all("PRIVATE_ASIDE" not in str(e["data"]) for e in seen if e["type"] == "task.updated")
+    providers.clear()
+    seen = asyncio.run(go("PRIVATE_ASIDE. ANOTHER_ASIDE."))
+    assert planned == ["Open the calculator please."]
+    assert [c for p in providers for c in getattr(p, "calls", [])] == []
+    errors = [e["data"] for e in seen if e["type"] == "error"]
+    assert errors and errors[0]["code"] == "unclear"

@@ -148,7 +148,7 @@ impl<T: Transport> Client<T> {
             CaptureScope::Private { name, .. } => Some(name.clone()),
             CaptureScope::FullScreen { .. } => None,
         };
-        let mut capabilities = vec![CAPABILITIES[0].to_string()];
+        let mut capabilities = vec![CAPABILITIES[0].to_string(), CAPABILITIES[4].to_string()];
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
         }
@@ -158,7 +158,7 @@ impl<T: Transport> Client<T> {
                 capabilities.push(CAPABILITIES[3].to_string());
             }
             if target_app.is_none() && self.launcher.supports_brave_snap() {
-                capabilities.push(CAPABILITIES[4].to_string());
+                capabilities.push(CAPABILITIES[5].to_string());
             }
         }
         let create = SessionCreate {

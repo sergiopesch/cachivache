@@ -224,6 +224,8 @@ class Session:
         self.display = 0
         self.live = None
         self._closing_live = None
+        self._swift_live = False
+        self._live_off_marker = None
         self._draining_live = False
         # Set from session.create: the app the client aims input at, if any.
         self.target_app = None
@@ -358,6 +360,11 @@ class Session:
         key = result["cmd_id"]
         if not isinstance(key, str):
             return
+        if key == self._live_off_marker:
+            # Even a refusal after Esc means the client has processed off.
+            self._live_off_marker = None
+            self._draining_live = False
+            return
         if key == getattr(self, "cmd_id", None):
             self.resolve(key, result)
         target = self._undo_targets.pop(key, None)
@@ -424,6 +431,7 @@ class Session:
         if platform is not None and platform not in PLATFORMS:
             raise ValueError("invalid platform")
         self.platform = platform
+        self._swift_live = data.get("client") == "Freefall.app/0.2"
         if data.get("app_notes") is False:
             self.app_notes = False
         await self.emit(
@@ -665,7 +673,7 @@ class Session:
                 with suppress(LiveStartError):
                     await self.live_start(d.get("provider"), speak=d.get("speak") is True)
             case "live.stop":
-                await self.live_stop()
+                await self.live_stop(client_stop=True)
                 self._draining_live = False  # the client has finished sending mic frames
             case "ax.result":
                 self.resolve(d["query_id"], d)
@@ -1248,6 +1256,7 @@ class Session:
         # Some clients start streaming before the handshake. Even if
         # startup fails, those frames must never become push to talk.
         self._draining_live = True
+        self._live_off_marker = None
         self.audio.clear()
         self.audio_overflow = False
         cfg = self.cfg
@@ -1257,9 +1266,7 @@ class Session:
         if voice_stays_local(cfg) and split_spec(spec)[0] != "fake":
             # Live streams the microphone to its model; "voice stays on this
             # Mac" (stt = whisper-local) rules that out, so refuse in code.
-            await self.emit(
-                "live.state",
-                on=False,
+            await self._live_off(
                 provider=spec,
                 error="Voice stays on this Mac is on: Live mode would stream your voice to its model",
             )
@@ -1297,7 +1304,7 @@ class Session:
             if agent is not None and agent.stage_mask is not None:
                 await agent.stage_mask.aclose()  # a failed start keeps no mask
             name = backend.name if backend is not None else spec
-            await self.emit("live.state", on=False, provider=redact(name), error=reason)
+            await self._live_off(provider=redact(name), error=reason)
             raise LiveStartError(reason) from None
         self.live = agent
         self._closing_live = None
@@ -1305,7 +1312,21 @@ class Session:
         await self.emit("live.state", on=True, provider=backend.name, fps=backend.max_fps, audio_rate=24000)
         await self.label("Listening")
 
-    async def live_stop(self, notify=True, *, disconnected=False):
+    async def _live_off(self, *, provider, client_stop=False, **detail):
+        marker_id = None
+        if self._swift_live and not client_stop and self._draining_live:
+            # Swift handles events in order on its main queue. It flushes the
+            # mic on off, then replies to this no-op even when stopped. Use a
+            # separate id so the reply cannot complete a pending action.
+            self.serial += 1
+            marker_id = self._live_off_marker = f"c_{self.serial:012d}"
+        await self.emit("live.state", on=False, provider=provider, **detail)
+        # A new start can invalidate this marker while off is in flight.
+        if marker_id and marker_id == self._live_off_marker:
+            marker = dict(cmd_id=marker_id, line="wait 0", mode="dry-run")
+            await self.emit("computer.commands", cmds=[marker])
+
+    async def live_stop(self, notify=True, *, disconnected=False, client_stop=False):
         agent, self.live = self.live, None
         if agent is None:
             return
@@ -1321,7 +1342,7 @@ class Session:
             finally:
                 if notify and self._closing_live is agent:
                     detail = {"error": "live session closed"} if disconnected else {}
-                    await self.emit("live.state", on=False, provider=agent.backend.name, **detail)
+                    await self._live_off(provider=agent.backend.name, client_stop=client_stop, **detail)
         finally:
             if self._closing_live is agent:
                 self._closing_live = None

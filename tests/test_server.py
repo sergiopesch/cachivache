@@ -618,6 +618,51 @@ def test_stop_drops_the_rest_of_the_recording_until_its_end(monkeypatch, overflo
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("reason", ["escape", "disconnect", "startup"])
+def test_swift_first_recording_after_live_off(reason, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+
+    async def run():
+        async with client(client="Freefall.app/0.2") as (ws, s):
+            heard = asyncio.get_running_loop().create_future()
+
+            async def listen(pcm):
+                heard.set_result(pcm)
+
+            s.listen = listen
+            old = HEADER.pack(2, 0.1, 1) + b"\x01\x00" * 256
+            fresh = b"\x20\x00" * 256
+
+            async def end_live():
+                if reason == "startup":
+                    await send(ws, "live.start", provider="gemini-live:gemini-4-live")
+                else:
+                    await send(ws, "live.start", provider="fake:fixture")
+                    await until(ws, "live.state", on=True)
+                    if reason == "escape":
+                        await send(ws, "computer.input.nack", scope="escape")
+                    else:
+                        await s.live_stop(disconnected=True)
+                await ws.send(old)  # queued even before the client sees off
+                await until(ws, "live.state", on=False)
+                (marker,) = (await until(ws, "computer.commands"))["cmds"]
+                assert marker["line"] == "wait 0" and marker["mode"] == "dry-run"
+                return marker
+
+            first = await end_live()
+            marker = await end_live()
+            await ack(ws, first)  # delayed reply from the previous Live
+            await ws.send(old)  # mic.stop() flushes a final chunk
+            # The Swift client refuses even dry-run commands after Esc.
+            await ack(ws, marker, ok=reason != "escape")
+            await ws.send(HEADER.pack(2, 0.2, 2) + fresh)
+            await send(ws, "input.audio.end")
+            assert await asyncio.wait_for(heard, 2) == fresh
+
+    asyncio.run(run())
+
+
 def test_cancelled_push_to_talk_tail_cannot_reach_live():
     async def run():
         async with client() as (_, s):

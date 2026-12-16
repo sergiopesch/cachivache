@@ -56,6 +56,11 @@ on one side and not here fails the tests.
   on the same socket after the last Live frame. Without that acknowledgement
   the first `input.audio.end` discards the ambiguous recording, asks for
   a repeat and resets the stream. Reconnecting also starts clean.
+- Compatibility with `Freefall.app/0.2` only. This client flushes its mic
+  on `live.state` off but sends no `live.stop` in response. The brain follows
+  off with a single dry-run `wait 0`. The matching result (including refusal
+  after Esc) shows that the client processed off. Audio before that reply
+  stays discarded. A new Live session invalidates any outstanding reply.
 - Guide mode never acts: the client itself refuses every input-posting line
   (click, press, type, element lines) in a guide session, whatever the brain sends.
 - `session.create.platform` (`macos`, `windows`, `linux`; absent: the brain

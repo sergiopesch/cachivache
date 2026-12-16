@@ -142,7 +142,9 @@ pub fn user_monitor(mut monitor: ChannelMonitor) -> UserMonitor {
 /// Linux backends (Linux only).
 pub fn main() -> i32 {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|x| x == "--install-desktop-entry") {
+    // Both switches count only as the first argument, so request text such
+    // as `--text --push-to-talk` is never read as one.
+    if args.first().is_some_and(|x| x == "--install-desktop-entry") {
         #[cfg(target_os = "linux")]
         let r = portal_dbus::install_desktop_entry();
         #[cfg(not(target_os = "linux"))]
@@ -158,8 +160,8 @@ pub fn main() -> i32 {
             }
         };
     }
-    if let Some(i) = args.iter().position(|x| x == "--push-to-talk") {
-        args.remove(i);
+    if args.first().is_some_and(|x| x == "--push-to-talk") {
+        args.remove(0);
         return match runner::parse_args(&args) {
             Ok(a) => runner::exit_code(talk::push_to_talk(a)),
             Err(e) => {

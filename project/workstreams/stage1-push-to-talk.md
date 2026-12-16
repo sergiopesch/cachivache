@@ -1,5 +1,6 @@
-# Push to talk on Linux
+# Push to talk on Linux (Stage 1 subtask)
 
+- Part of Stage 1: the rest (continuous listening, mute, act-or-ignore gate, result panel) is in `stage1-listen-and-act.md` (ADR 0003). Push to talk stays as an option; cachivache never speaks back.
 - Stage: 1
 - Status: in progress (16 Dec)
 - Agent: Claude

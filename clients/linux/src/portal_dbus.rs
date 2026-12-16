@@ -639,19 +639,6 @@ pub fn start_shortcuts(tx: Sender<monitor::Signal>, talk: bool) -> Result<(Strin
         props.insert("preferred_trigger", Value::from(monitor::TALK_SHORTCUT_TRIGGER));
         shortcuts.push((monitor::TALK_SHORTCUT_ID, props));
     }
-    let results = p.request(
-        GS,
-        "BindShortcuts",
-        &token,
-        &(ObjectPath::from(&session), shortcuts, "", o),
-    )?;
-    // Only a shortcut the compositor bound to real keys can stop the agent.
-    let bound = results.get("shortcuts").map(|v| parse_shortcuts(v)).unwrap_or_default();
-    let stop_keys = monitor::bound_trigger(&bound)?;
-    let talk_keys = monitor::talk_trigger(&bound);
-    if talk && talk_keys.is_none() {
-        return Err("the compositor bound no keys to the talk shortcut".into());
-    }
     let proxy = zbus::blocking::proxy::Builder::<zbus::blocking::Proxy>::new(&p.conn)
         .destination(DESTINATION)
         .map_err(e)?
@@ -681,6 +668,24 @@ pub fn start_shortcuts(tx: Sender<monitor::Signal>, talk: bool) -> Result<(Strin
         .map_err(e)?
         .receive_name_owner_changed_with_args(&[(0, DESTINATION)])
         .map_err(e)?;
+    // Activated, Deactivated (the talk key's release) and ShortcutsChanged
+    // on one stream.
+    let activated = proxy.receive_all_signals().map_err(e)?;
+    // Every stream above is subscribed before the keys are bound, so a
+    // binding the user removes during setup is still queued for the thread.
+    let results = p.request(
+        GS,
+        "BindShortcuts",
+        &token,
+        &(ObjectPath::from(&session), shortcuts, "", o),
+    )?;
+    // Only a shortcut the compositor bound to real keys can stop the agent.
+    let bound = results.get("shortcuts").map(|v| parse_shortcuts(v)).unwrap_or_default();
+    let stop_keys = monitor::bound_trigger(&bound)?;
+    let talk_keys = monitor::talk_trigger(&bound);
+    if talk && talk_keys.is_none() {
+        return Err("the compositor bound no keys to the talk shortcut".into());
+    }
     let owner_tx = tx.clone();
     std::thread::Builder::new()
         .name("freefall-portal-owner".into())
@@ -700,9 +705,6 @@ pub fn start_shortcuts(tx: Sender<monitor::Signal>, talk: bool) -> Result<(Strin
             let _ = lost_tx.send(monitor::Signal::Lost);
         })
         .map_err(|err| format!("shortcut thread: {err}"))?;
-    // Activated, Deactivated (the talk key's release) and ShortcutsChanged
-    // on one stream.
-    let activated = proxy.receive_all_signals().map_err(e)?;
     std::thread::Builder::new()
         .name("freefall-stop-shortcut".into())
         .spawn(move || {

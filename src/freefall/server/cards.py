@@ -65,3 +65,30 @@ def undo_volume_lines(before: dict, after: dict) -> list[str]:
     if before["muted"] != after["muted"]:
         lines.append("volume mute" if before["muted"] else "volume unmute")
     return lines
+
+
+def bluetooth_card(op: str, device: str, cid: str | None = None) -> dict:
+    """A Bluetooth connect or disconnect as a system card, with Undo."""
+    name = _cut(device, 80)
+    done = "Connected" if op == "connect" else "Disconnected"
+    return {
+        "id": cid or card_id(),
+        "kind": "system",
+        "state": "ready",
+        "title": "Bluetooth",
+        "data": {
+            "what": "Bluetooth",
+            "from": "Disconnected" if op == "connect" else "Connected",
+            "to": done,
+            "text": f"{done} {name}",
+        },
+        "actions": [{"id": "undo", "label": "Undo"}],
+        "private": False,
+    }
+
+
+def undo_bluetooth_line(op: str, device: str) -> str:
+    """The line that reverses a Bluetooth change, for the same device name."""
+    from ..commands import quote
+
+    return f"bluetooth {'disconnect' if op == 'connect' else 'connect'} {quote(device)}"

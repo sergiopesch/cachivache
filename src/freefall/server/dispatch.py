@@ -250,6 +250,7 @@ class WireSink(Executor):
     turn_timing = None
 
     volume_change = None  # (before, after) levels of the last volume line, when the client knew them
+    bluetooth_change = None  # (op, device) of the last bluetooth line that changed something
 
     def __init__(self, session, scripted=False):
         super().__init__(DryRunBackend(), session.clock)
@@ -347,6 +348,13 @@ class WireSink(Executor):
             observed = reply.get("observed")
             if isinstance(observed, dict):
                 self.volume_change = volume_change(observed)
+        if cmd.verb == "bluetooth":
+            observed = reply.get("observed")
+            via = observed.get("via") if isinstance(observed, dict) else None
+            # "already connected/disconnected": nothing changed, nothing to undo.
+            # A dry run changed nothing either.
+            changed = isinstance(via, str) and not via.startswith("bluez-already") and via != "dry-run"
+            self.bluetooth_change = (cmd.args["op"], cmd.args["device"]) if changed else None
         if cmd.verb == "scroll":  # "again" / "a little more" repeat it (instant.py)
             s.last_scroll = (s.clock.now(), cmd.args["dx"], cmd.args["dy"])
         return ExecResult(cmd, posted_t=s.clock.now())

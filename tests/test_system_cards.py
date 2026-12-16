@@ -180,3 +180,51 @@ def test_switching_the_output_takes_down_the_volume_undo():
         assert card["id"] not in hub.cards and s.volume_card_id is None
 
     _volume_card_session(t)
+
+
+def _bluetooth(via, test):
+    async def run():
+        hub = StageHub(TOKEN)
+        with socket_dir() as tmp:
+            os.chmod(tmp, 0o700)
+            path = Path(tmp) / "stage.sock"
+            async with await hub.serve(path):
+                reader, writer = await _stage(path)
+                assert (await _next(reader))["type"] == "ready"
+                async with client("background", platform="linux") as (ws, s):
+                    s.stage = hub
+                    await send(ws, "input.text.append", text="connect my headphones")
+                    cmd = (await until(ws, "computer.commands"))["cmds"][0]
+                    assert cmd["line"].startswith("bluetooth connect")
+                    await send(
+                        ws,
+                        "computer.command.results",
+                        results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True, observed={"via": via})],
+                    )
+                    await until(ws, "task.updated", state="done")
+                    await asyncio.wait_for(s.job, 2)
+                    await test(hub, reader, ws, s, cmd)
+                writer.close()
+
+    asyncio.run(run())
+
+
+def test_connecting_bluetooth_shows_a_card_whose_undo_disconnects_the_same_device():
+    async def t(hub, reader, ws, s, cmd):
+        card = await _next(reader)
+        assert card["kind"] == "system" and card["data"]["to"] == "Connected"
+        assert await hub.action(card["id"], "undo") is None
+        back = (await until(ws, "computer.commands"))["cmds"][0]
+        assert back["line"] == cmd["line"].replace("bluetooth connect", "bluetooth disconnect", 1)
+        await send(ws, "computer.command.results", results=[dict(cmd_id=back["cmd_id"], at=2, ok=True)])
+        await asyncio.wait_for(s.job, 2)
+
+    _bluetooth("bluez", t)
+
+
+def test_an_already_connected_device_shows_no_undo():
+    async def t(hub, reader, ws, s, cmd):
+        await asyncio.sleep(0.05)
+        assert hub.cards == {}
+
+    _bluetooth("bluez-already-connected", t)

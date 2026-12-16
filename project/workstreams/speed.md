@@ -119,6 +119,13 @@ Live backend still need separate measurements.
       and 3.99 ms. Parsing the entire table took 0.48 and 0.86 ms, down from
       2.97 and 4.58 ms (200 runs per version). All parsed fields, planner
       lines and decision text matched. This measures new tables only.
+- [x] Codex (`agent/codex/speed-vad-copies`, #24) skips unused copies of
+      the growing voice buffer. With 19 s of synthetic speech and a partial
+      transcript every second, cumulative audio copies fell from 457.69 MB
+      to 10.17 MB. Processing the unpaced stream took 50.50 ms median and
+      104.20 ms p95, down from 84.20 and 129.31 ms over 100 runs per version.
+      Transcriber inputs and event times matched on a simulated clock.
+      These timings exclude real speech recognition and device latency.
 - [x] Port `freefall bench live` to Linux (WAV from a file or a Linux TTS instead of `say`,
       AT-SPI instead of AX) so we have one end to end number per stage. Done in #41.
 - [x] A per-turn timing log in the brain: STT, planner, model call (with tokens in and out),

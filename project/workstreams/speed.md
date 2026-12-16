@@ -116,8 +116,8 @@ Live backend still need separate measurements.
 - [x] Codex (`agent/codex/speed-vad-copies`, #24) skips unused copies of
       the growing voice buffer. With 19 s of synthetic speech and a partial
       transcript every second, cumulative audio copies fell from 457.69 MB
-      to 10.17 MB. Processing the unpaced stream took 44.01 ms median and
-      52.61 ms p95, down from 79.98 and 119.62 ms over 100 runs per version.
+      to 10.17 MB. Processing the unpaced stream took 50.50 ms median and
+      104.20 ms p95, down from 84.20 and 129.31 ms over 100 runs per version.
       Transcriber inputs and event times matched on a simulated clock.
       These timings exclude real speech recognition and device latency.
 - [x] Port `freefall bench live` to Linux (WAV from a file or a Linux TTS instead of `say`,

@@ -154,3 +154,37 @@ def test_busy_transcriber_skips_snapshots_but_keeps_every_chunk(snapshot_sizes):
         assert snapshot_sizes == [2 * len(SPEECH), 12 * len(SPEECH) + len(SILENCE)]
 
     asyncio.run(scenario())
+
+
+def test_partial_due_while_measuring_the_chunk(monkeypatch):
+    import time
+    from types import SimpleNamespace
+
+    from freefall.audio import vad, voice
+
+    now = 0.0
+    measure = vad.rms_dbfs
+
+    def timed_measure(pcm):
+        nonlocal now
+        now += 1
+        return measure(pcm)
+
+    monkeypatch.setattr(vad, "rms_dbfs", timed_measure)
+    monkeypatch.setattr(voice, "time", SimpleNamespace(monotonic=lambda: now, perf_counter=time.perf_counter))
+
+    async def chunks():
+        yield SPEECH, RATE
+        yield SPEECH, RATE  # measuring this chunk crosses the partial deadline
+        await asyncio.sleep(0)
+        yield SILENCE, RATE
+
+    captured = []
+
+    class Recorder:
+        async def transcribe(self, pcm, rate):
+            captured.append(pcm)
+            return "fixture"
+
+    asyncio.run(VoicePipeline(Recorder(), None, partial_every_s=1).run(chunks()))
+    assert captured == [SPEECH * 2, SPEECH * 2 + SILENCE]

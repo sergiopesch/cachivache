@@ -156,14 +156,15 @@ class VoicePipeline:
             await self._final(pcm, rate, start)
             self._fired = False
 
+        def partial_due() -> bool:
+            # Check after measuring and buffering the chunk, before copying it.
+            return (pending is None or pending.done()) and time.monotonic() - last_partial >= self.partial_every_s
+
         try:
             async for pcm, rate in chunks:
                 if vad is None:
                     vad = EnergyVAD(rate=rate)
-                # A speech event copies the whole utterance. Request one only
-                # when the transcriber can use it, even during long recordings.
-                due = (pending is None or pending.done()) and time.monotonic() - last_partial >= self.partial_every_s
-                for ev in vad.feed(pcm, emit_speech=due):
+                for ev in vad.feed(pcm, speech_due=partial_due):
                     if ev.kind == "start":
                         accept_partials = True
                         last_partial = time.monotonic()

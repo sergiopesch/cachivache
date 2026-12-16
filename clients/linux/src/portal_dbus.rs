@@ -37,6 +37,31 @@ pub struct Portal {
     tokens: u32,
 }
 
+/// The app id this client claims on the portal. GNOME keys what the user
+/// confirms (the stop shortcut, screen sharing) by app id. An unsandboxed
+/// process otherwise gets one guessed from its systemd scope: the terminal's
+/// (`app-ghostty-surface-transient-….scope` names no installed app, so GNOME
+/// binds nothing), and a different one for every terminal. Registering a
+/// fixed id makes the first confirmation stick for later runs.
+pub const APP_ID: &str = "io.github.sergiopesch.Cachivache";
+
+/// Claim `APP_ID` for this connection through
+/// `org.freedesktop.host.portal.Registry` (xdg-desktop-portal 1.19+). It must
+/// come before any other portal call on the connection. Best effort: an older
+/// portal lacks the interface and keeps guessing the id as before.
+fn register_app_id(conn: &Connection) {
+    let options: HashMap<&str, Value> = HashMap::new();
+    if let Err(err) = conn.call_method(
+        Some(DESTINATION),
+        OBJECT,
+        Some("org.freedesktop.host.portal.Registry"),
+        "Register",
+        &(APP_ID, options),
+    ) {
+        eprintln!("portal: could not register app id {APP_ID} ({err}); GNOME may not remember the stop shortcut");
+    }
+}
+
 /// A portal method call itself (not the user's answer) must not hang.
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a Response may take: the user may be looking at a picker.
@@ -49,6 +74,7 @@ impl Portal {
             .method_timeout(CALL_TIMEOUT)
             .build()
             .map_err(e)?;
+        register_app_id(&conn);
         Ok(Portal { conn, tokens: 0 })
     }
 

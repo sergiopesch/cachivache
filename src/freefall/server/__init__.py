@@ -46,6 +46,9 @@ class Hub:
     def __init__(self, cfg, stage=None):
         self.cfg = cfg
         self.sessions = set()
+        # Capture-free standby sessions (session.create standby): they only run
+        # a stage card's Undo, so MCP control never routes to them.
+        self.standby = set()
         # Cards for the stage window (ADR 0004). Off unless the desktop app
         # handed this brain a launch token.
         self.stage = stage if stage is not None else StageHub(None)
@@ -70,7 +73,7 @@ class Hub:
             if first["type"] != "session.create":
                 raise ValueError
             await s.create(first["data"])
-            self.sessions.add(s)
+            (self.standby if s.standby else self.sessions).add(s)
             if s.stage is not None:
                 self.stage.attach(s)  # a card's Undo may run on this client
             async for msg in ws:
@@ -100,6 +103,7 @@ class Hub:
             pass
         finally:
             self.sessions.discard(s)
+            self.standby.discard(s)
             self.stage.owner_ended(s)
             await s.close()
 
@@ -110,6 +114,10 @@ class Hub:
                 presented = req.pop("token", None) if isinstance(req, dict) else None
                 if not isinstance(presented, str) or not hmac.compare_digest(presented, token):
                     raise ValueError("unauthorized")
+            if isinstance(req, dict) and req.get("op") == "stop":
+                # Stop also ends an Undo running on a standby session.
+                for s in list(self.standby):
+                    await s.stop()
             if not self.sessions:
                 result = {"offline": True}
             elif len(self.sessions) > 1:

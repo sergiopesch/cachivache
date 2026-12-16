@@ -6,11 +6,12 @@ request session is usually gone by then). Offline: real stage hub on a
 private socket, a fake stage window, fake Linux clients."""
 
 import asyncio
+import json
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from test_server import client, send, until
+from test_server import client, frame, send, until
 from test_stage import TOKEN, _next, _stage
 from ws_test_server import socket_dir, ws_connection
 
@@ -127,7 +128,7 @@ async def _standby(hub, mode="background"):
                 capabilities=EXACT,
             )
             await until(ws, "session.created", brain="freefall/0.2")
-            s = next(iter(server.sessions))
+            s = next(iter(server.standby))
             s.stage = hub
             hub.attach(s)
             try:
@@ -405,5 +406,60 @@ def test_an_exact_undo_never_runs_on_a_client_without_exact_names():
             async with _client(hub, capabilities=[]) as (ws2, s2):
                 assert await hub.action(card["id"], "undo") == "no_client"
                 assert "undo" in hub.cards[card["id"]].offered
+
+    asyncio.run(run())
+
+
+class _Writer:
+    def __init__(self):
+        self.data = b""
+
+    def write(self, b):
+        self.data += b
+
+    async def drain(self):
+        pass
+
+    def close(self):
+        pass
+
+
+async def _control(server, req):
+    reader = asyncio.StreamReader()
+    reader.feed_data(json.dumps(req).encode() + b"\n")
+    reader.feed_eof()
+    writer = _Writer()
+    await server.control(reader, writer)
+    return json.loads(writer.data)
+
+
+def test_one_hub_with_a_request_and_a_standby_socket_routes_stop_to_both():
+    """MCP control ignores the standby socket (no "connect only one app"),
+    and Stop reaches both the request and an Undo running on standby."""
+
+    async def run():
+        server = Hub(Config(provider="fake", decider="fake", stt="fake:search"))
+        modes = ["dry-run", "background", "drive"]
+        with socket_dir() as tmp:
+            async with (
+                ws_connection(server.websocket, tmp + "/a") as ws,
+                ws_connection(server.websocket, tmp + "/b") as ws2,
+            ):
+                await send(ws, "session.create", mode="background", modes=modes, platform="linux")
+                await until(ws, "session.created", brain="freefall/0.2")
+                await ws.send(frame())
+                await send(ws, "media.frame.meta", seq=17, display=7)
+                await send(ws2, "session.create", mode="background", modes=modes, platform="linux", standby=True)
+                await until(ws2, "session.created", brain="freefall/0.2")
+                assert len(server.sessions) == 1 and len(server.standby) == 1
+                request, standby = next(iter(server.sessions)), next(iter(server.standby))
+                assert await _control(server, {"op": "set_mode", "mode": "background"}) == {
+                    "value": {"mode": "background"}
+                }
+                undo = await standby.start_undo(["volume 45"], "Undo volume")
+                await until(ws2, "computer.commands")  # sent, never acknowledged
+                assert await _control(server, {"op": "stop"}) == {"value": {"stopped": True}}
+                assert undo.cancelled() or undo.done()
+                assert request.stopping or not request.turn_busy()
 
     asyncio.run(run())

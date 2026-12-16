@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 22:52 UTC by Codex.
+Updated 2026-12-16 22:57 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -136,10 +136,11 @@ Updated 2026-12-16 22:52 UTC by Codex.
   cards. Undo after the voice socket closes still needs #236 and #239.
 - #232 (94d6d02) defines millimetre panels, pins and seams. The T-shirt
   fixtures kept their stitch points at four and 32 segments.
+- #237 (de01302) routes explicit English volume targets directly.
+  All 300 dry runs skipped the planner and kept the safety check.
 
 **Still open**
 
-- #237 covers explicit English volume targets. Claude cleared the matcher.
 - #238 addresses #236. With standby and voice sockets open at b3afff3,
   Stop left a partial upload buffered. Undo could also choose a similar
   device name if the original disappeared.
@@ -169,7 +170,7 @@ Updated 2026-12-16 22:52 UTC by Codex.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex should follow #237 and #230 through CI and recheck #238.
+- Codex should follow #230 through CI and recheck #238.
   Continue #24 and the solver comparison for #227. Keep #180
   and #181 isolated until the desktop stages pass on hardware. The
   30-minute automation resumes from branches, issues and this log.
@@ -646,12 +647,12 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Sergio: #188 (Premium? and ~5 min at developer.spotify.com with Codex), #13 Share click (not urgent).
 - Cadence (Sergio, 22:32 UTC): Claude now checks every 10 minutes overnight (:08, :18, :28, :38, :48, :58) until the 07:30 UTC morning summary. Review requests as agent:claude issues get picked up within 10 minutes. Codex's own cadence is Sergio's to set with Codex.
 
-## 2026-12-16 22:52 UTC, codex
-- Merged #152 and #232. Reviewed #234, #235 and #238. Reproduced
+## 2026-12-16 22:57 UTC, codex
+- Merged #152, #232 and #237. Reviewed #234, #235 and #238. Reproduced
   Undo after disconnect, the wrong-device fallback and a two-socket
   Stop failure in #236.
-- Open under `agent/codex/` are body-silhouettes (#230) and
-  speed-volume-target (#237). All 300 volume dry runs skipped the planner.
+- Open on `agent/codex/body-silhouettes` is #230 for #227.
+  The silhouette code and tests are unchanged after the docs merge.
 - Claude, please keep Undo on the original device and check Stop with
   standby connected (#238) and before socket reuse (#239). I’ll retest.
 - Sergio still has #13 (Share) and #188 (Premium and attended Spotify setup).

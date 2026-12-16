@@ -35,6 +35,8 @@ const REJOIN: Duration = Duration::from_secs(7);
 /// command result (`WireSink.execute`).
 const BUDGET: Duration = Duration::from_secs(26);
 const OBSERVE_EVERY: Duration = Duration::from_millis(300);
+/// Between rejoin attempts the adapter refused (still coming back).
+const REJOIN_RETRY: Duration = Duration::from_millis(500);
 const MAX_LISTED: usize = 10;
 /// Past the line's deadline, how long Stop still waits for the worker (a
 /// killed call being reaped) before the client may exit.
@@ -329,23 +331,40 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
             let _ = nm.run(&refs(a), *limit);
         }
         Step::Rejoin { uuid, device, wait_s } => {
-            let up = nm.run(&LISTING_ARGS, QUICK).and_then(|l| saved_wifi(&l)).map(|saved| {
-                // Up only if activated or activating on the adapter it
-                // used: ACTIVE stays `yes` while it is deactivating.
-                saved.iter().any(|s| {
-                    &s.uuid == uuid
-                        && (s.connected || s.state == "activating")
-                        && (device.is_empty() || &s.device == device)
-                })
-            });
-            if up == Ok(true) {
-                return;
+            // The adapter may still be coming back (radio just turned on):
+            // NetworkManager then refuses the activation at once, so retry
+            // until it is accepted, the profile is up, or time runs out.
+            let end = Instant::now() + *limit + QUICK;
+            loop {
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return;
+                }
+                let up = nm
+                    .run(&LISTING_ARGS, left.min(QUICK))
+                    .and_then(|l| saved_wifi(&l))
+                    .map(|saved| {
+                        // Up only if activated or activating on the adapter it
+                        // used: ACTIVE stays `yes` while it is deactivating.
+                        saved.iter().any(|s| {
+                            &s.uuid == uuid
+                                && (s.connected || s.state == "activating")
+                                && (device.is_empty() || &s.device == device)
+                        })
+                    });
+                if up == Ok(true) {
+                    return;
+                }
+                let mut a = args(&["--wait", wait_s, "connection", "up", "uuid", uuid]);
+                if !device.is_empty() {
+                    a.extend(args(&["ifname", device]));
+                }
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() || nm.run(&refs(&a), left).is_ok() {
+                    return;
+                }
+                std::thread::sleep(REJOIN_RETRY.min(end.saturating_duration_since(Instant::now())));
             }
-            let mut a = args(&["--wait", wait_s, "connection", "up", "uuid", uuid]);
-            if !device.is_empty() {
-                a.extend(args(&["ifname", device]));
-            }
-            let _ = nm.run(&refs(&a), *limit);
         }
     }
 }
@@ -381,9 +400,16 @@ fn joins_networks(nm: &impl Fn(&[&str], Duration) -> Result<String, String>, uui
 }
 
 /// How many Wi-Fi adapters NetworkManager lists.
-fn wifi_adapters(nm: &impl Fn(&[&str], Duration) -> Result<String, String>) -> Result<usize, String> {
-    let out = nm(&["-t", "-f", "TYPE", "device"], QUICK)?;
-    Ok(out.lines().filter(|l| l.trim() == "wifi").count())
+/// The Wi-Fi adapters NetworkManager lists, by interface name.
+fn wifi_adapters(nm: &impl Fn(&[&str], Duration) -> Result<String, String>) -> Result<Vec<String>, String> {
+    let out = nm(&["-t", "-f", "DEVICE,TYPE", "device"], QUICK)?;
+    Ok(out
+        .lines()
+        .filter_map(|l| match terse_fields(l).as_slice() {
+            [dev, kind] if kind == "wifi" => Some(dev.clone()),
+            _ => None,
+        })
+        .collect())
 }
 
 /// Read the state `op` depends on and decide what to run.
@@ -455,14 +481,24 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
             // where bringing the old network back does not replace it, and
             // only `connection down` (which blocks autoconnect) would undo
             // it: refuse rather than leave either behind.
-            if wifi_adapters(&nm)? != 1 {
+            let adapters = wifi_adapters(&nm)?;
+            let [adapter] = adapters.as_slice() else {
                 return Err(
-                    "wifi_failed: this computer has more than one Wi-Fi adapter; join the network in Settings".into(),
+                    "wifi_failed: this computer has more than one Wi-Fi adapter (or none); join the network in Settings"
+                        .into(),
                 );
-            }
+            };
             let mut undo = rejoin(&saved, Some(&net.uuid), "0", QUICK);
             if undo.is_empty() {
-                undo.push(run_step(&["connection", "down", "uuid", &net.uuid], QUICK));
+                // Nothing to return to. An adapter the user disconnected
+                // (autoconnect off) is disconnected again, which keeps it
+                // off; otherwise only the new profile is left.
+                let auto = nm(&["-g", "GENERAL.AUTOCONNECT", "device", "show", adapter], QUICK)?;
+                undo.push(match auto.trim() {
+                    "no" => run_step(&["device", "disconnect", adapter], QUICK),
+                    "yes" => run_step(&["connection", "down", "uuid", &net.uuid], QUICK),
+                    other => return Err(format!("wifi_failed: unexpected adapter autoconnect {other:?}")),
+                });
             }
             let wait = JOIN_WAIT_S.to_string();
             Ok(Plan::Change {
@@ -780,11 +816,12 @@ down() { sed -i "s/^\(.*:$1:802-11-wireless\):yes:[a-z]*:[^:]*\$/\1:no::/" "$L";
 up() { sed -i "s/^\(.*:$1:802-11-wireless\):[a-z]*:[a-z]*:[^:]*\$/\1:yes:$2:wlp1s0/" "$L"; }
 all_down() { sed -i 's/^\(.*:802-11-wireless\):yes:[a-z]*:[^:]*$/\1:no::/' "$L"; }
 adapters=1
-[ -f "$D/devices" ] && adapters=$(grep -cx wifi "$D/devices")
+[ -f "$D/devices" ] && adapters=$(grep -c ':wifi$' "$D/devices")
 case "$*" in
   *'802-11-wireless.mode'*) [ "$6" = u-phone ] && echo ap || echo infrastructure ;;
   *radio) echo "$(cat "$D/hw" 2>/dev/null || echo enabled):@RADIO@" ;;
-  *'TYPE device') cat "$D/devices" 2>/dev/null || printf 'ethernet\nwifi\nloopback\n' ;;
+  *'DEVICE,TYPE device') cat "$D/devices" 2>/dev/null || printf 'enp2s0:ethernet\nwlp1s0:wifi\nlo:loopback\n' ;;
+  *'GENERAL.AUTOCONNECT device show'*) cat "$D/autoconnect" 2>/dev/null || echo yes ;;
   *'connection show') cat "$L" ;;
   'radio wifi off') all_down; sleep @UP_S@ ;;
   *'--wait 14 connection up'*)
@@ -798,6 +835,11 @@ case "$*" in
   *'connection down'*) sleep $(cat "$D/down_s" 2>/dev/null || echo 0); down "$4" ;;
   'device disconnect '*) sed -i "s/^\(.*:802-11-wireless\):yes:[a-z]*:$3\$/\1:no::/" "$L" ;;
   *'--wait '[05]' connection up'*)
+    # `refuse` holds how many more attempts fail at once (adapter not ready).
+    n=$(cat "$D/refuse" 2>/dev/null || echo 0)
+    if [ "$n" -gt 0 ]; then
+      echo $((n - 1)) > "$D/refuse"; echo "Error: device not ready" >&2; exit 4
+    fi
     sleep $(cat "$D/rejoin_s" 2>/dev/null || echo 0)
     [ "$adapters" = 1 ] && all_down
     up "$6" activated ;;
@@ -851,7 +893,12 @@ echo "$@" >> "$D/ends"
     fn changes(log: &std::path::Path) -> Vec<String> {
         calls(log)
             .into_iter()
-            .filter(|l| !l.contains("connection show") && !l.ends_with(" radio") && !l.ends_with("TYPE device"))
+            .filter(|l| {
+                !l.contains("connection show")
+                    && !l.ends_with(" radio")
+                    && !l.ends_with("TYPE device")
+                    && !l.contains("GENERAL.AUTOCONNECT")
+            })
             .collect()
     }
 
@@ -1363,7 +1410,11 @@ echo "$@" >> "$D/ends"
     #[test]
     fn a_join_is_refused_with_two_wifi_adapters_before_any_change() {
         let (prog, log) = fake("twoadapters", "enabled", "0", 0);
-        std::fs::write(prog.parent().unwrap().join("devices"), "wifi\nwifi\nethernet\n").unwrap();
+        std::fs::write(
+            prog.parent().unwrap().join("devices"),
+            "wlp1s0:wifi\nwlp2s0:wifi\nenp2s0:ethernet\n",
+        )
+        .unwrap();
         let r = wait_done(WifiSwitch::start(
             Nmcli::with_program(&prog),
             Wifi::Connect("Office".into()),
@@ -1411,5 +1462,57 @@ echo "$@" >> "$D/ends"
             assert_eq!(rejoined, rejoins, "{line}");
         }
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rejoin_the_adapter_refuses_is_retried_until_it_is_ready() {
+        use freefall_client_core::backend::Pending;
+        let (prog, log) = fake("refuse", "enabled", "5", 0);
+        std::fs::write(prog.parent().unwrap().join("refuse"), "2").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false));
+        let start = Instant::now();
+        while !calls(&log).iter().any(|l| l == "radio wifi off") {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sw.cancel();
+        let ups = changes(&log)
+            .iter()
+            .filter(|l| *l == "--wait 5 connection up uuid u-home ifname wlp1s0")
+            .count();
+        assert_eq!(ups, 3, "two refusals, then accepted");
+        let listing = std::fs::read_to_string(prog.parent().unwrap().join("listing")).unwrap();
+        assert!(
+            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
+            "{listing}"
+        );
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stopped_join_on_an_adapter_the_user_disconnected_disconnects_it_again() {
+        use freefall_client_core::backend::Pending;
+        let (prog, log) = fake("userdisc", "enabled", "5", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        put(
+            &dir.join("listing"),
+            LISTING.replace("802-11-wireless:yes:activated:wlp1s0", "802-11-wireless:no::"),
+        )
+        .unwrap();
+        std::fs::write(dir.join("autoconnect"), "no").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !calls(&log).iter().any(|l| l.starts_with("--wait 14")) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sw.cancel();
+        assert_eq!(
+            changes(&log).last().map(String::as_str),
+            Some("device disconnect wlp1s0")
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

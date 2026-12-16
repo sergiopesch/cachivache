@@ -1237,6 +1237,26 @@ impl WifiSwitch {
                     });
                 }
             }
+            // Likewise NetworkManager saves "off" but only logs a failed
+            // kernel block: "off" counts once both are in place, so a later
+            // "wifi on" does not mistake the half-done state for a block
+            // from outside.
+            if result.is_ok() && apply == args(&["radio", "wifi", "off"]) {
+                let by = apply_started + apply_wait.max(MIN_APPLY);
+                let off =
+                    || matches!(nm.saved_wifi_setting(), Ok(false)) && matches!(nm.wifi_switch_unblocked(), Ok(false));
+                while !off() && !stopping.load(Ordering::SeqCst) && Instant::now() < by {
+                    std::thread::sleep(Duration::from_millis(20).min(by.saturating_duration_since(Instant::now())));
+                }
+                if !off() && !stopping.load(Ordering::SeqCst) {
+                    result = Err(crate::tool::Failure {
+                        code: None,
+                        timed_out: false,
+                        started: true,
+                        message: "wifi_failed: Wi-Fi did not turn off fully (the radio switch stayed on)".into(),
+                    });
+                }
+            }
             // Any failure after the change was sent (a timeout, nmcli's own
             // `--wait` running out, a failed join that already dropped the
             // old network) is undone before it is reported: NetworkManager
@@ -2667,6 +2687,27 @@ echo "$@" >> "$D/ends"
             "disabled"
         );
         assert_eq!(changes(&log), ["radio wifi on", "radio wifi off"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wifi_off_that_leaves_the_switch_unblocked_is_undone() {
+        let (prog, log) = fake("offhalf", "enabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        let switch = dir.join("rfkill/rfkill0");
+        std::fs::create_dir_all(&switch).unwrap();
+        std::fs::write(switch.join("type"), "wlan\n").unwrap();
+        std::fs::write(switch.join("soft"), "0\n").unwrap();
+        std::fs::write(switch.join("hard"), "0\n").unwrap();
+        std::fs::write(dir.join("off_misses_rfkill"), "").unwrap();
+        let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
+        assert!(r.unwrap_err().contains("did not turn off fully"));
+        // The undo turned the radio back on and rejoined the network.
+        assert_eq!(std::fs::read_to_string(dir.join("radio")).unwrap().trim(), "enabled");
+        let c = changes(&log);
+        assert_eq!(c[0], "radio wifi off");
+        assert!(c.contains(&"radio wifi on".to_string()), "{c:?}");
         let _ = std::fs::remove_dir_all(dir);
     }
 

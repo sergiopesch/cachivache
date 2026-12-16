@@ -282,8 +282,9 @@ def match(
                 and not re.search(r"\bbluetooth\b", network, re.I)
                 and not _NETWORK_WORD.search(network.replace("_", " "))
             ):
+                plain = network
                 network = _as_written(network, text)
-                if network and s.endswith(network):
+                if network and s.endswith(plain):
                     # Cleaning dropped the sentence's end: "Acme Inc." may be
                     # the saved name. The client tries it as said first.
                     said = re.sub(r",?\s+please[.!]*$", "", text.strip(), flags=re.I).rstrip()

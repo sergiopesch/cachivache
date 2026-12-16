@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Cachivache stage cards · Offline samples</title>
+<link rel="stylesheet" href="../../../clients/linux/desktop/stage/cards.css">
+<style>
+  :root { color-scheme: light dark; background: light-dark(#eff1f8, #0b0e18); }
+  body { margin: 0; }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; padding: 32px; }
+  section { display: grid; gap: 22px; align-content: start; min-width: 0; }
+  @media (max-width: 850px) { main { grid-template-columns: 100%; padding: 12px; } }
+</style>
+<main><section id="left"></section><section id="right"></section></main>
+<script src="../../../clients/linux/desktop/stage/cards.js"></script>
+<script src="preview.js"></script>
+<script src="checks.js"></script>
+</html>

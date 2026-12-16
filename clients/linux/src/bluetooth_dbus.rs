@@ -70,6 +70,9 @@ const MIN_CALL: Duration = Duration::from_secs(3);
 
 const TOO_SLOW: &str = "bluetooth_failed: Bluetooth is answering too slowly to finish in time; nothing was changed";
 
+/// How much of the call's window opening its connection may use.
+const HANDSHAKE_SLACK: Duration = Duration::from_millis(250);
+
 /// Each read while watching for a late Disconnect.
 const WATCH_READ: Duration = Duration::from_secs(1);
 
@@ -114,12 +117,27 @@ impl Bluez {
     }
 
     /// A connection to the same bus whose calls give up after `timeout`.
+    /// Opening it (the bus handshake, which `method_timeout` does not
+    /// cover) is given `timeout` too; a handshake that takes longer is
+    /// abandoned, and its connection closed unused once it opens.
     fn conn_with(&self, timeout: Duration) -> Result<Connection, String> {
-        let builder = match &self.address {
-            Some(a) => zbus::blocking::connection::Builder::address(a.as_str()),
-            None => zbus::blocking::connection::Builder::system(),
-        };
-        builder.map_err(e)?.method_timeout(timeout).build().map_err(e)
+        let address = self.address.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let builder = match &address {
+                Some(a) => zbus::blocking::connection::Builder::address(a.as_str()),
+                None => zbus::blocking::connection::Builder::system(),
+            };
+            let _ = tx.send(
+                builder
+                    .map_err(e)
+                    .and_then(|b| b.method_timeout(timeout).build().map_err(e)),
+            );
+        });
+        match rx.recv_timeout(timeout) {
+            Ok(conn) => conn,
+            Err(_) => Err(TOO_SLOW.into()),
+        }
     }
 
     /// The time [`RESERVE`] keeps, scaled down with a shorter call timeout
@@ -352,10 +370,11 @@ impl Bluez {
     fn call_conn(&self, deadline: Instant) -> Result<Connection, String> {
         let window = self.call_window(deadline).ok_or(TOO_SLOW)?;
         let conn = self.conn_with(window)?;
+        // A slow handshake left less than the timeout the connection has:
+        // refuse rather than let the call run past the deadline.
         match self.call_window(deadline) {
-            None => Err(TOO_SLOW.into()),
-            Some(now) if now < window => self.conn_with(now),
-            Some(_) => Ok(conn),
+            Some(now) if window.saturating_sub(now) <= HANDSHAKE_SLACK => Ok(conn),
+            _ => Err(TOO_SLOW.into()),
         }
     }
 
@@ -375,9 +394,14 @@ impl Bluez {
     }
 
     pub fn apply(&self, call: &Call, deadline: Instant) -> Result<&'static str, String> {
-        let method = if call.connect { "Connect" } else { "Disconnect" };
         let conn = self.call_conn(deadline)?;
-        if let Err(err) = Bluez::call_on(&conn, &call.path, method) {
+        self.apply_on(&conn, call, deadline)
+    }
+
+    /// As [`Bluez::apply`], on a connection [`Bluez::call_conn`] opened.
+    fn apply_on(&self, conn: &Connection, call: &Call, deadline: Instant) -> Result<&'static str, String> {
+        let method = if call.connect { "Connect" } else { "Disconnect" };
+        if let Err(err) = Bluez::call_on(conn, &call.path, method) {
             if call.connect && timed_out(&err) {
                 // Our Connect may still be in progress inside BlueZ and would
                 // connect after we reported failure (or after Stop). BlueZ
@@ -414,10 +438,15 @@ impl Bluez {
             net_dir: None,
             budget: self.budget,
         };
-        while Instant::now() + read <= deadline {
-            let connected = watcher
-                .devices()
-                .map(|(devices, _)| devices.iter().any(|d| d.path == path && d.connected));
+        while Instant::now() < deadline {
+            // The last read is cut to the time left rather than skipped.
+            let left = deadline.saturating_duration_since(Instant::now());
+            let devices = if left >= read {
+                watcher.devices()
+            } else {
+                watcher.devices_by(Some(deadline))
+            };
+            let connected = devices.map(|(devices, _)| devices.iter().any(|d| d.path == path && d.connected));
             if connected == Ok(false) {
                 self.send(path, "Connect");
                 return;
@@ -528,16 +557,23 @@ impl Running {
     fn work(bluez: &Bluez, call: &Call, stage: &Mutex<Stage>, deadline: Instant) -> Result<&'static str, String> {
         // On this thread, so Stop stays responsive while BlueZ answers; a
         // Stop that came meanwhile wins below, before anything is sent.
-        let checked = bluez.preflight(call, deadline).and_then(|()| bluez.in_time(deadline));
-        {
+        // The call's connection is opened here too, before `Sent`: a Stop
+        // during a slow handshake then wins, with nothing sent.
+        let conn = bluez
+            .preflight(call, deadline)
+            .and_then(|()| bluez.in_time(deadline))
+            .and_then(|()| bluez.call_conn(deadline));
+        let conn = {
             let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
             if *st == Stage::Stopped {
                 return Err(STOPPED.into());
             }
-            checked?;
+            let conn = conn?;
+            bluez.in_time(deadline)?;
             *st = Stage::Sent;
-        }
-        let r = bluez.apply(call, deadline);
+            conn
+        };
+        let r = bluez.apply_on(&conn, call, deadline);
         let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
         if *st == Stage::Stopped {
             // Stopped while BlueZ worked. Undo only a call that succeeded:

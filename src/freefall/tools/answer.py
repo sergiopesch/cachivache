@@ -1,0 +1,220 @@
+"""Answer questions with a text model and Brave Search instead of the screen.
+
+ADR 0003: tools and APIs first, the vision planner last. One short text call
+routes the request:
+
+  SEARCH <query>  needs the web (weather, news, prices, scores, facts)
+  ANSWER <text>   answerable now (arithmetic, conversions, definitions)
+  ACT             do something on the computer, or needs the screen
+
+SEARCH runs Brave Search and a second short call writes the answer from the
+results only. ACT, an unclear reply, or a router timeout or error returns
+None and the caller runs the vision planner as before. After SEARCH nothing
+falls back to the planner (see answer()). No screenshot is sent here.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from dataclasses import dataclass, field
+from time import perf_counter
+
+from ..types import Message
+from . import web
+
+ROUTE_PROMPT = """You route one spoken request for a desktop assistant on Linux. The user sees
+your answer on screen; nothing is spoken back. Reply with exactly one line, nothing else:
+
+SEARCH <web search query>
+  The request wants information that needs the web: weather, news, sports, prices, opening
+  hours, people, places, recent events, or any fact you are not certain of. Write the query a
+  person would type, in the user's language, keeping every place, date and name they said.
+ANSWER <answer>
+  You can answer fully and correctly right now without the web or the screen: arithmetic, unit
+  conversions, spelling, definitions, general knowledge that does not change. One or two short
+  sentences, in the user's language.
+ACT
+  The request asks to do something on the computer (open, close, click, type, write, play,
+  change a setting, send, buy, delete), mentions what is on the screen, or you are unsure.
+
+Today is {today}."""
+
+ANSWER_PROMPT = """Answer the user's request from these web search results only. The answer is shown
+on screen, so lead with the fact asked for (a number, a name, a time), in at most two short
+sentences, in the user's language. Use metric units first (°C, km, kg). If the results do not
+answer it, say so in one sentence.
+Do not mention the search or the results. Today is {today}.
+
+Results:
+{results}"""
+
+
+@dataclass
+class Outcome:
+    kind: str  # "search" | "answer"
+    text: str
+    query: str = ""
+    sources: list[web.Result] = field(default_factory=list)
+    ms: dict[str, float] = field(default_factory=dict)
+
+
+async def _complete(provider, system: str, user: str, max_tokens: int) -> str:
+    parts = []
+    async for delta in provider.stream(
+        [Message("system", system), Message("user", user)], images=(), max_tokens=max_tokens
+    ):
+        parts.append(delta)
+    return "".join(parts).strip()
+
+
+_BREAK = re.compile(
+    r"(?<!\bSt\.)(?<!\bDr\.)(?<!\bMr\.)(?<!\bMs\.)(?<!\bvs\.)(?<!\bNo\.)(?<!\bMrs\.)(?<!\bSra\.)(?<!\bSr\.)(?<!\b\w\.)"
+    r"(?<=[.!?;])\s+|,?\s+\b(?:anyway|anyways|so anyway|right so|ok so|okay so)\b[,\s]*",
+    re.I,
+)
+
+
+_REQUEST = re.compile(
+    r"^(?:(?:please|hey|ok|okay|so|and|um|uh|cachivache|freefall)[,\s]+)*"
+    r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|did|can|"
+    r"could|would|should|tell|show|find|search|look|open|close|play|pause|resume|skip|next|mute|unmute|"
+    r"set|turn|give|convert|check|launch|start|stop|connect|disconnect|put|go|take|make|translate|"
+    r"calculate|i want|i'd like|id like|i need|let's|lets|summarize|summarise|write|reply|draft|"
+    r"read|copy|paste|save|click|type|scroll|select|fill|create|add|remove|delete|send|cancel|"
+    # Spanish (Sergio speaks both): question words and common imperatives.
+    r"qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cuánto|cuanto|cuánta|cuanta|cómo|como|"
+    r"por qué|dime|dame|muéstrame|muestrame|enséñame|enseñame|busca|buscar|abre|abrir|cierra|pon|"
+    r"ponme|sube|baja|reproduce|toca|para|pausa|silencia|conecta|desconecta|convierte|calcula|traduce|"
+    r"quiero|necesito|puedes|podrías|podrias)\b",
+    re.I,
+)
+# A clause that qualifies or corrects another (a condition, an exception, a
+# change of mind) is never an aside to drop: speech with one asks for a repeat.
+_QUALIFIER = re.compile(
+    r"^(?:(?:um|uh|and|oh)[,\s]+)*(?:if|only|unless|but|except|after|before|once|until|as long as|"
+    r"provided|actually|no|not|nope|wait|instead|rather|then|also|sorry|i mean|scratch that|never mind|"
+    r"si|solo si|sólo si|a menos que|pero|excepto|salvo|después|antes|cuando|hasta|bueno no|perdón|"
+    r"mejor|en realidad|espera|olvídalo|olvidalo|luego|también|tambien)\b",
+    re.I,
+)
+
+
+# Cancellations and reversals (see spoken_clause for where they count).
+_CANCEL = re.compile(
+    r"\b(?:cancel|cancel that|forget it|forget that|forget about it|never ?mind|nevermind|don't|do not|"
+    r"undo|scratch that|disregard|ignore that|stop that|"
+    r"cancela|cancélalo|cancelalo|olvídalo|olvidalo|olvida eso|déjalo|dejalo|no lo hagas|da igual|"
+    r"no importa)\b",
+    re.I,
+)
+
+
+def _is_request(clause: str) -> bool:
+    return clause.rstrip().endswith("?") or bool(_REQUEST.match(clause.strip()))
+
+
+def spoken_clause(text: str) -> str | None:
+    """The one clause of a spoken transcript that a hosted model may see.
+
+    Exactly one clause must read as a request (a question, or a request word
+    first), including when the transcript is a single clause; asides around
+    it stay on the laptop and clauses are never joined. None (the caller
+    asks for a repeat instead of guessing) when no clause or several read as
+    a request, when another clause qualifies or corrects it ("only if",
+    "unless", "actually"), or when any clause cancels ("cancel that",
+    "forget it"), since dropping that would change the request."""
+    text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
+    parts = [p.strip(" ,") for p in _BREAK.split(text) if p and p.strip(" ,")]
+    # A reversal anywhere after the start ("…, cancel that") or in any of
+    # several clauses sends nothing. Only a request that opens with one
+    # ("Cancel my 3 pm reminder") stands as a whole.
+    if any(m.start() > 0 for m in _CANCEL.finditer(text)) or (len(parts) > 1 and any(_CANCEL.search(p) for p in parts)):
+        return None
+    requests = [p for p in parts if _is_request(p)]
+    if len(requests) != 1:
+        return None
+    if any(_QUALIFIER.match(p) for p in parts if p is not requests[0]):
+        return None
+    return requests[0]
+
+
+def route(reply: str) -> tuple[str, str]:
+    """("search", query) / ("answer", text) / ("act", "") from the router's line."""
+    line = reply.strip().splitlines()[0].strip() if reply.strip() else ""
+    head, _, rest = line.partition(" ")
+    head = head.strip().upper().rstrip(":")
+    rest = rest.strip().strip('"').strip()
+    if head == "SEARCH" and rest:
+        return "search", rest[:300]
+    if head == "ANSWER" and rest:
+        return "answer", rest[:600]
+    return "act", ""
+
+
+def results_text(results: list[web.Result]) -> str:
+    return "\n".join(f"[{i}] {r.title}\n{r.url}\n{r.snippet}" for i, r in enumerate(results, 1))
+
+
+def results_answer(query: str, results: list[web.Result]) -> str:
+    """Shown when the results came back but no answer could be written."""
+    top = "; ".join(r.title for r in results[:3] if r.title)
+    return f"Top results for “{query}”: {top}" if top else f"No web results for “{query}”."
+
+
+async def answer(
+    request: str,
+    provider,
+    brave_key: str | None,
+    *,
+    today: str,
+    search=web.search,
+    route_timeout_s: float = 4.0,
+    answer_timeout_s: float = 6.0,
+    why: list[str] | None = None,
+) -> Outcome | None:
+    """None: not a question, hand it to the planner (ACT, unclear reply, or the
+    router failed). Once the router chose SEARCH the request never goes to the
+    planner: a missing key or a failed search raises web.SearchError, and a
+    failed answer shows the result titles instead."""
+    ms: dict[str, float] = {}
+    t0 = perf_counter()
+    try:
+        async with asyncio.timeout(route_timeout_s):
+            reply = await _complete(provider, ROUTE_PROMPT.format(today=today), request, 120)
+    except Exception as exc:
+        # Timeout or model error before any decision: the planner takes it.
+        if why is not None:
+            why.append(f"router {type(exc).__name__} after {(perf_counter() - t0) * 1000:.0f}ms")
+        return None
+    ms["route"] = (perf_counter() - t0) * 1000
+    kind, text = route(reply)
+    if kind == "answer":
+        return Outcome("answer", text, ms=ms)
+    if kind != "search":
+        if why is not None:
+            label = "ACT" if reply.strip().upper().startswith("ACT") else "unrecognised route"
+            why.append(f"router: {label} after {ms['route']:.0f}ms")
+        return None
+    if not brave_key:
+        raise web.SearchError("no Brave Search key (save BRAVE_SEARCH_API_KEY with the Cachivache keys window)")
+    t1 = perf_counter()
+    try:
+        async with asyncio.timeout(answer_timeout_s):
+            results = await search(text, brave_key)
+    except TimeoutError:
+        raise web.SearchError("Brave Search did not answer in time") from None
+    ms["search"] = (perf_counter() - t1) * 1000
+    if not results:
+        return Outcome("search", f"No web results for “{text}”.", text, [], ms)
+    t2 = perf_counter()
+    said = ""
+    try:
+        async with asyncio.timeout(answer_timeout_s):
+            said = await _complete(
+                provider, ANSWER_PROMPT.format(today=today, results=results_text(results)), request, 200
+            )
+    except Exception:
+        said = ""
+    ms["answer"] = (perf_counter() - t2) * 1000
+    return Outcome("search", said[:600] or results_answer(text, results), text, results, ms)

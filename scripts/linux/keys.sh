@@ -11,6 +11,13 @@ KEYS=("OPENAI_API_KEY|OpenAI API key (sk-...) for understanding free-form reques
 gui() { [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v zenity >/dev/null; }
 say() { if gui; then zenity --info --title=Cachivache --text="$1" 2>/dev/null; else echo "$1"; fi; }
 
+if ! gui && [ ! -t 0 ] && [ -z "${CACHIVACHE_KEYS_STDIN:-}" ]; then
+  # Started from the app grid with no window toolkit: say so, do not pretend.
+  # (CACHIVACHE_KEYS_STDIN=1 lets tests pipe answers in.)
+  command -v notify-send >/dev/null && notify-send "Cachivache keys" "zenity is needed to show the key window."
+  echo "zenity is needed to show the key window (or run this in a terminal)" >&2
+  exit 1
+fi
 saved=(); skipped=(); failed=()
 for entry in "${KEYS[@]}"; do
   name="${entry%%|*}"; what="${entry#*|}"
@@ -33,6 +40,6 @@ for entry in "${KEYS[@]}"; do
 done
 msg="Saved: ${saved[*]:-nothing}. Kept as they were: ${skipped[*]:-nothing}."
 [ ${#failed[@]} -gt 0 ] && msg="$msg\nCould NOT save: ${failed[*]} (is the keyring unlocked?)."
-[ ${#saved[@]} -gt 0 ] && msg="$msg\nRestart Cachivache to use the new keys."
+[ ${#saved[@]} -gt 0 ] && msg="$msg\nRestart Cachivache's brain (it loads keys when it starts, through with-keys.sh) to use the new keys."
 say "$msg"
 [ ${#failed[@]} -eq 0 ]

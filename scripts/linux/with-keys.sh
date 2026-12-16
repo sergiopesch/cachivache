@@ -8,6 +8,12 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PY="${CACHIVACHE_SYSTEM_PYTHON:-/usr/bin/python3}"
 loaded=()
+# Agents testing on the shared machine: CACHIVACHE_NO_KEYRING=1 reads nothing
+# from the keyring, so only keys from your own environment are used.
+if [ -n "${CACHIVACHE_NO_KEYRING:-}" ]; then
+  echo "keys: keyring skipped (CACHIVACHE_NO_KEYRING)" >&2
+  exec "$@"
+fi
 # One line per provider: the name the key is saved under, then the other
 # names the brain also reads for it (src/freefall/config.py). If any of them
 # is already set, the caller chose a key and the saved one is not loaded.

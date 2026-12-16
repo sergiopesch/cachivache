@@ -19,5 +19,11 @@ keyring for the brain process only.
   `service=io.github.sergiopesch.Cachivache` and `account=<ENV NAME>`, so
   nothing else in the keyring is touched.
 
-Agents never read these keys. Testing uses a throwaway name such as
-`CACHIVACHE_SELFTEST_KEY` and clears it afterwards.
+Only a brain started through `with-keys.sh` gets the keys (the AppImage's
+`AppRun` does not use it yet).
+
+Agents never read these keys. On the shared machine, start your brain with
+`CACHIVACHE_NO_KEYRING=1` (or without the wrapper) so only your own
+environment keys are used. Testing uses a throwaway name such as
+`CACHIVACHE_SELFTEST_KEY` and clears it afterwards. `zenity` is needed for
+the window; from the app grid without it, the launcher shows an error.

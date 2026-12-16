@@ -58,6 +58,8 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [ ] Codex (`agent/codex/speed-wifi-baseline`, #24) is measuring Wi-Fi
+      dispatch in the pending #66 Linux dry-run client.
 - [x] Codex (`agent/codex/speed-realtime-usage`, #24) preserved the reported
       input and output token totals for the single-turn `openai-realtime` planner.
       The opt-in turn log captured both totals in 5,000 of 5,000 synthetic replies,

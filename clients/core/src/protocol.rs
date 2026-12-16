@@ -310,6 +310,10 @@ pub struct SessionCreated {
     pub provider: Option<String>,
     #[serde(default)]
     pub decider: Option<String>,
+    /// Speech-to-text runs on this computer (a local model or loopback
+    /// server). Absent or false: speech leaves the machine.
+    #[serde(default)]
+    pub voice_local: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

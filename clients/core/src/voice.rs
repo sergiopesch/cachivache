@@ -10,36 +10,96 @@ pub const CHUNK_BYTES: usize = (RATE as usize / 10) * 2;
 /// The longest push to talk the brain transcribes (its `MAX_TALK_S`).
 pub const MAX_SECONDS: u32 = 120;
 
-/// The speech in a WAV file (PCM16, any rate, any channel count) as PCM16
-/// mono at 24 kHz: channels averaged, then resampled linearly. Refused:
-/// anything that is not 16-bit PCM, or longer than [`MAX_SECONDS`].
-pub fn read_wav(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+/// Where a WAV's audio is, from its first bytes.
+struct Header {
+    channels: u16,
+    rate: u32,
+    data_at: usize,
+    data_len: usize,
+}
+
+/// How much of a file [`read_wav_file`] reads to find the audio.
+const HEADER_LIMIT: usize = 64 * 1024;
+
+/// Parse the chunks in `prefix` (the start of a file of `file_len` bytes)
+/// up to the `data` chunk. Refused: a cut-short or partial-sample file, and
+/// audio over [`MAX_SECONDS`], before any of it is read.
+fn header(prefix: &[u8], file_len: u64) -> Result<Header, String> {
+    if prefix.len() < 12 || &prefix[0..4] != b"RIFF" || &prefix[8..12] != b"WAVE" {
         return Err("not a WAV file".into());
     }
     let mut format: Option<(u16, u32)> = None;
-    let mut at = 12;
-    while at + 8 <= bytes.len() {
-        let id = &bytes[at..at + 4];
-        let size = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap()) as usize;
-        let body = &bytes[at + 8..(at + 8).saturating_add(size).min(bytes.len())];
-        match id {
-            b"fmt " => format = Some(wav_format(body)?),
-            b"data" => {
-                let (channels, rate) = format.ok_or("WAV data comes before its format")?;
-                let frames = body.len() / 2 / channels as usize;
-                if frames as u64 > u64::from(rate) * u64::from(MAX_SECONDS) {
-                    return Err(format!("WAV is longer than {MAX_SECONDS} s"));
-                }
-                let mono = downmix(body, channels);
-                return Ok(to_bytes(&resample(&mono, rate, RATE)));
+    let mut at = 12usize;
+    while at + 8 <= prefix.len() {
+        let id = &prefix[at..at + 4];
+        let size = u32::from_le_bytes(prefix[at + 4..at + 8].try_into().unwrap()) as usize;
+        let body_at = at + 8;
+        if (body_at + size) as u64 > file_len {
+            return Err("WAV is cut short".into());
+        }
+        if id == b"data" {
+            let (channels, rate) = format.ok_or("WAV data comes before its format")?;
+            let frame = 2 * channels as usize;
+            if size % frame != 0 {
+                return Err("WAV ends partway through a sample".into());
             }
-            _ => {}
+            if (size / frame) as u64 > u64::from(rate) * u64::from(MAX_SECONDS) {
+                return Err(format!("WAV is longer than {MAX_SECONDS} s"));
+            }
+            return Ok(Header {
+                channels,
+                rate,
+                data_at: body_at,
+                data_len: size,
+            });
+        }
+        if id == b"fmt " {
+            let body = prefix.get(body_at..body_at + size).ok_or("WAV header is too long")?;
+            format = Some(wav_format(body)?);
         }
         // Chunks are padded to an even size.
-        at = at.saturating_add(8).saturating_add(size).saturating_add(size & 1);
+        at = body_at + size + (size & 1);
     }
-    Err("WAV has no audio data".into())
+    if at as u64 >= file_len {
+        Err("WAV has no audio data".into())
+    } else {
+        Err("WAV header is too long".into())
+    }
+}
+
+fn convert(h: &Header, data: &[u8]) -> Vec<u8> {
+    to_bytes(&resample(&downmix(data, h.channels), h.rate, RATE))
+}
+
+/// The speech in a WAV file's bytes (PCM16, any rate, up to 8 channels) as
+/// PCM16 mono at 24 kHz: channels averaged, then resampled linearly.
+/// Refused: anything that is not 16-bit PCM, cut short, or longer than
+/// [`MAX_SECONDS`].
+pub fn read_wav(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let h = header(&bytes[..bytes.len().min(HEADER_LIMIT)], bytes.len() as u64)?;
+    Ok(convert(&h, &bytes[h.data_at..h.data_at + h.data_len]))
+}
+
+/// [`read_wav`] for a file, reading only its header and then its audio,
+/// which the header has already bounded: a huge or endless file is refused,
+/// not loaded.
+pub fn read_wav_file(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let meta = f.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("not a regular file".into());
+    }
+    let mut prefix = Vec::new();
+    (&mut f)
+        .take(HEADER_LIMIT as u64)
+        .read_to_end(&mut prefix)
+        .map_err(|e| e.to_string())?;
+    let h = header(&prefix, meta.len())?;
+    let mut data = vec![0; h.data_len];
+    f.seek(SeekFrom::Start(h.data_at as u64)).map_err(|e| e.to_string())?;
+    f.read_exact(&mut data).map_err(|_| "WAV is cut short".to_string())?;
+    Ok(convert(&h, &data))
 }
 
 /// (channels, rate) of a 16-bit PCM `fmt ` chunk.
@@ -57,7 +117,7 @@ fn wav_format(fmt: &[u8]) -> Result<(u16, u32), String> {
     if !pcm || bits != 16 {
         return Err("WAV must be 16-bit PCM".into());
     }
-    if channels == 0 || !(8_000..=192_000).contains(&rate) {
+    if !(1..=8).contains(&channels) || !(8_000..=192_000).contains(&rate) {
         return Err("WAV has no channels or an unusual rate".into());
     }
     Ok((channels, rate))
@@ -158,6 +218,32 @@ mod tests {
         assert_eq!(read_wav(&long).unwrap_err(), "WAV is longer than 120 s");
         let header_only = &wav(24_000, 1, &[])[..36];
         assert_eq!(read_wav(header_only).unwrap_err(), "WAV has no audio data");
+        // Declares more audio than it holds: the end of the request is missing.
+        let full = wav(24_000, 1, &[1, 2, 3, 4]);
+        assert_eq!(read_wav(&full[..full.len() - 2]).unwrap_err(), "WAV is cut short");
+        // Stereo data ending after one channel's sample.
+        let mut odd = wav(24_000, 2, &[1, 2, 3, 4]);
+        odd.truncate(odd.len() - 2);
+        odd[40..44].copy_from_slice(&6u32.to_le_bytes());
+        assert_eq!(read_wav(&odd).unwrap_err(), "WAV ends partway through a sample");
+    }
+
+    #[test]
+    fn a_file_is_bounded_by_its_header_before_its_audio_is_read() {
+        let dir = std::env::temp_dir().join(format!("voice-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.wav");
+        std::fs::write(&path, wav(16_000, 1, &[100; 16])).unwrap();
+        assert_eq!(read_wav_file(&path).unwrap().len(), 24 * 2);
+        // A header claiming three minutes is refused without reading them.
+        let mut long = wav(8_000, 1, &[]);
+        long[40..44].copy_from_slice(&(8_000u32 * 2 * 180).to_le_bytes());
+        std::fs::write(&path, &long).unwrap();
+        let f = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        f.set_len(44 + 8_000 * 2 * 180).unwrap(); // sparse: nothing to read
+        assert_eq!(read_wav_file(&path).unwrap_err(), "WAV is longer than 120 s");
+        assert_eq!(read_wav_file(&dir).unwrap_err(), "not a regular file");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

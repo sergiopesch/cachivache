@@ -296,7 +296,7 @@ fn a_spoken_request_from_a_wav_runs_like_a_typed_one() {
     wav.extend_from_slice(b"data");
     wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
     wav.extend_from_slice(&data);
-    std::fs::write(&path, wav).unwrap();
+    std::fs::write(&path, &wav).unwrap();
     let args: Vec<String> = [
         "--fake",
         "--brain",
@@ -309,10 +309,23 @@ fn a_spoken_request_from_a_wav_runs_like_a_typed_one() {
     .iter()
     .map(|s| s.to_string())
     .collect();
-    let a = freefall_client_core::runner::parse_args(&args).unwrap();
+    let mut a = freefall_client_core::runner::parse_args(&args).unwrap();
+    // The fake brain's speech-to-text does not count as local: refused
+    // unless asked for, before any audio is sent.
+    let refused = freefall_client_core::runner::run("freefall-test/0.1", &a, fakes::backends(None).0);
+    a.cloud_speech = true;
     let out = freefall_client_core::runner::run("freefall-test/0.1", &a, fakes::backends(None).0);
+    // Silence starts nothing, and the reason comes back at once.
+    let silent: Vec<u8> = [&wav[..40], &32_000u32.to_le_bytes()[..], &[0u8; 32_000][..]].concat();
+    std::fs::write(&path, silent).unwrap();
+    let started = Instant::now();
+    let quiet = freefall_client_core::runner::run("freefall-test/0.1", &a, fakes::backends(None).0);
     std::fs::remove_file(&path).unwrap(); // never keep audio
+    assert!(refused.unwrap_err().contains("--cloud-speech"));
     let out = out.unwrap();
+    assert!(out.iter().any(|l| l.starts_with("voice: sent to")), "{out:?}");
     assert!(out.iter().any(|l| l.starts_with("say: ")), "{out:?}");
     assert!(!out.iter().any(|l| l.contains("ok=false")), "{out:?}");
+    assert_eq!(quiet.unwrap_err(), "speech: No speech heard");
+    assert!(started.elapsed() < Duration::from_secs(10), "not the 20 s budget");
 }

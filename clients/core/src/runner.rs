@@ -26,6 +26,9 @@ pub struct Args {
     pub text: Option<String>,
     /// A spoken request: a 16-bit PCM WAV file, sent as push to talk.
     pub wav: Option<String>,
+    /// Allow sending speech to a brain whose speech-to-text is not local
+    /// (a cloud service): off unless asked for.
+    pub cloud_speech: bool,
     pub mode: Mode,
     pub private: Option<String>,
     pub fake: bool,
@@ -37,6 +40,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         brain: DEFAULT_BRAIN_URL.into(),
         text: None,
         wav: None,
+        cloud_speech: false,
         mode: Mode::DryRun,
         private: None,
         fake: false,
@@ -49,6 +53,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--brain" => a.brain = value()?,
             "--text" => a.text = Some(value()?),
             "--wav" => a.wav = Some(value()?),
+            "--cloud-speech" => a.cloud_speech = true,
             "--mode" => a.mode = Mode::parse(&value()?).ok_or("mode is dry-run, background, guide or drive")?,
             "--private" => a.private = Some(value()?),
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
@@ -77,7 +82,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
-pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT | --wav FILE] [--mode dry-run|background|guide] [--private NAME] [--seconds N]";
+pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT | --wav FILE] [--cloud-speech] [--mode dry-run|background|guide] [--private NAME] [--seconds N]";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
@@ -183,10 +188,7 @@ pub fn run_with_launcher(
     // Don't submit a task the client would abandon at once.
     // Read the recording before connecting: a bad file costs no session.
     let speech = match &a.wav {
-        Some(path) => {
-            let bytes = std::fs::read(path).map_err(|e| format!("--wav {path}: {e}"))?;
-            Some(crate::voice::read_wav(&bytes).map_err(|e| format!("--wav {path}: {e}"))?)
-        }
+        Some(path) => Some(crate::voice::read_wav_file(path.as_ref()).map_err(|e| format!("--wav {path}: {e}"))?),
         None => None,
     };
     if (a.text.is_some() || speech.is_some()) && a.seconds == 0 {
@@ -207,6 +209,17 @@ pub fn run_with_launcher(
     c.set_user_monitor(hooks.user_events);
     let created = c.start(Duration::from_secs(5))?;
     output(format!("session {} with {}", created.session, created.brain));
+    // Voice stays on the machine unless the user picked otherwise.
+    if speech.is_some() && created.voice_local != Some(true) {
+        if !a.cloud_speech {
+            return Err(
+                "this brain's speech-to-text is not on this computer, so nothing was sent; \
+                 set a local speech model, or pass --cloud-speech to send it anyway"
+                    .into(),
+            );
+        }
+        output("voice: sent to the brain's speech-to-text service, which is not on this computer".into());
+    }
     c.capture_once()?;
     let outcome = match (&a.text, &speech) {
         (None, None) => Ok(()), // a connection check
@@ -219,9 +232,11 @@ pub fn run_with_launcher(
             // The clock starts with the speech: transcription is part of
             // the request's time.
             let start = Instant::now();
-            c.send_audio(pcm)?;
-            c.end_audio()?;
-            wait_for_task(&mut c, Duration::from_secs(a.seconds), || start.elapsed())
+            if send_speech(&mut c, pcm)? {
+                wait_for_task(&mut c, Duration::from_secs(a.seconds), || start.elapsed())
+            } else {
+                Ok(()) // the user's own stop, reported below
+            }
         }
     };
     // Exit: let go of anything the agent still holds (the Drop does it too,
@@ -251,6 +266,25 @@ pub fn run_with_launcher(
     outcome
 }
 
+/// Send `pcm` and end the utterance, checking for the user's stop before
+/// each 100 ms frame and before the end: a stop means the brain never gets
+/// the end, so it never transcribes or starts anything. False when stopped.
+fn send_speech<T: Transport>(c: &mut Client<T>, pcm: &[u8]) -> Result<bool, String> {
+    for chunk in pcm.chunks(crate::voice::CHUNK_BYTES) {
+        c.poll_user()?;
+        if c.stopped() {
+            return Ok(false);
+        }
+        c.send_audio(chunk)?;
+    }
+    c.poll_user()?;
+    if c.stopped() {
+        return Ok(false);
+    }
+    c.end_audio()?;
+    Ok(true)
+}
+
 /// Answer the brain until the task ends. `Ok` when it is done or the user
 /// pressed Esc twice (their own stop, reported as a line); an error when the
 /// brain stopped it or `budget` ran out. Polls take the remaining budget, so a
@@ -274,12 +308,18 @@ fn wait_for_task<T: Transport>(
         if c.stopped() {
             return Ok(()); // Esc twice while a batch ran
         }
-        if let Some(BrainEvent::TaskUpdated(t)) = event {
-            match t.state.as_str() {
+        match event {
+            Some(BrainEvent::TaskUpdated(t)) => match t.state.as_str() {
                 "done" => return Ok(()),
                 "stopped" => return Err("task stopped".into()),
                 _ => {}
+            },
+            // Speech that started no task (silence, no key, too long,
+            // still busy): say why now instead of waiting out the budget.
+            Some(BrainEvent::Error(e)) if e.code.starts_with("audio") => {
+                return Err(format!("speech: {}", e.message));
             }
+            _ => {}
         }
         // A read can cross both the refresh interval and the task timeout.
         let now = elapsed();
@@ -382,6 +422,45 @@ mod tests {
         }
         assert_eq!(frames, [(1, 4_800), (2, 4_800), (3, 2_400)]);
         assert!(ended);
+    }
+
+    #[test]
+    fn a_stop_while_speech_is_sent_never_ends_the_utterance() {
+        use crate::protocol::{encode, ev};
+        use crate::safety::{UserEvent, UserEventKind};
+        use crate::transport::{Incoming, mem_pair};
+        use serde_json::json;
+
+        let (transport, mut brain) = mem_pair();
+        let mut c = Client::new(ClientConfig::new("test"), transport, fakes::backends(None).0);
+        let created = json!({"session": "s_1", "brain": "test"});
+        brain
+            .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+            .unwrap();
+        c.start(Duration::from_secs(1)).unwrap();
+        // Esc twice arrives at the second poll: after the first frame.
+        let mut polls = 0;
+        c.set_user_monitor(Box::new(move || {
+            polls += 1;
+            let esc = |t| UserEvent {
+                kind: UserEventKind::KeyDown { escape: true },
+                tag: 0,
+                t,
+            };
+            if polls == 2 { vec![esc(0.0), esc(0.1)] } else { vec![] }
+        }));
+        let pcm = vec![0u8; crate::voice::CHUNK_BYTES * 3];
+        assert!(!send_speech(&mut c, &pcm).unwrap());
+        assert!(c.stopped());
+        let mut frames = 0;
+        while let Some(m) = brain.recv(Duration::from_millis(50)).unwrap() {
+            match m {
+                Incoming::Binary(_) => frames += 1,
+                Incoming::Text(t) => assert!(!t.contains(ev::INPUT_AUDIO_END), "{t}"),
+                _ => {}
+            }
+        }
+        assert_eq!(frames, 1);
     }
 
     #[test]

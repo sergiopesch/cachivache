@@ -188,12 +188,15 @@ pub struct FakeLauncher {
     pub output_hangs: Rc<std::cell::Cell<bool>>,
     pub output_cancels: Rc<std::cell::Cell<u32>>,
     pub wifi: Rc<RefCell<Vec<crate::lines::Wifi>>>,
+    /// What a cancelled `bluetooth` call reports (an unconfirmed undo).
+    pub bluetooth_stop_note: Rc<RefCell<Option<String>>>,
 }
 
 /// A fake `bluetooth` call: done at once, or hanging until cancelled.
 struct FakeRunning {
     hangs: bool,
     cancels: Rc<std::cell::Cell<u32>>,
+    note: Option<String>,
 }
 
 impl crate::backend::Pending for FakeRunning {
@@ -201,8 +204,9 @@ impl crate::backend::Pending for FakeRunning {
         (!self.hangs).then_some(Ok("launcher"))
     }
 
-    fn cancel(&mut self) {
+    fn cancel(&mut self) -> Option<String> {
         self.cancels.set(self.cancels.get() + 1);
+        self.note.take()
     }
 }
 
@@ -230,6 +234,7 @@ impl Launcher for FakeLauncher {
         Ok(Box::new(FakeRunning {
             hangs: self.bluetooth_hangs.get(),
             cancels: self.bluetooth_cancels.clone(),
+            note: self.bluetooth_stop_note.borrow().clone(),
         }))
     }
 
@@ -240,6 +245,7 @@ impl Launcher for FakeLauncher {
         Ok(Box::new(FakeRunning {
             hangs: self.output_hangs.get(),
             cancels: self.output_cancels.clone(),
+            note: None,
         }))
     }
 
@@ -261,6 +267,7 @@ impl FakeHandles {
             output_hangs: self.output_hangs.clone(),
             output_cancels: self.output_cancels.clone(),
             wifi: self.wifi.clone(),
+            bluetooth_stop_note: self.bluetooth_stop_note.clone(),
         }
     }
 }
@@ -287,6 +294,8 @@ pub struct FakeHandles {
     pub output_cancels: Rc<std::cell::Cell<u32>>,
     /// Wi-Fi changes the session asked the launcher for, in order.
     pub wifi: Rc<RefCell<Vec<crate::lines::Wifi>>>,
+    /// What a cancelled `bluetooth` call reports (an unconfirmed undo).
+    pub bluetooth_stop_note: Rc<RefCell<Option<String>>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -314,6 +323,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         output_hangs: Default::default(),
         output_cancels: Default::default(),
         wifi: Default::default(),
+        bluetooth_stop_note: Default::default(),
         grabs: capture.grabs.clone(),
         tree: ax.tree.clone(),
         acted: ax.acted.clone(),

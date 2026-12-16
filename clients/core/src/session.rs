@@ -540,22 +540,22 @@ impl<T: Transport> Client<T> {
                 Err(e) => {
                     // The user's input was read but its NACK could not be
                     // sent (brain gone): treat it as a takeover all the same.
-                    running.cancel();
+                    let _ = running.cancel();
                     self.taken_over = true;
                     return Err(e);
                 }
                 // A takeover NACKed this command: the brain has moved on,
                 // so the action must not land (or stay) afterwards.
                 Ok(Decision::Interrupt) if !self.stopped => {
-                    running.cancel();
+                    let note = running.cancel();
                     self.taken_over = true;
-                    return Err("bad_command: interrupted by the user".into());
+                    return Err(with_note("bad_command: interrupted by the user", note));
                 }
                 Ok(_) => {}
             }
             if self.stopped {
-                running.cancel();
-                return Err("bad_command: stopped by the user".into());
+                let note = running.cancel();
+                return Err(with_note("bad_command: stopped by the user", note));
             }
             if let Some(done) = running.poll() {
                 return done.map(|via| json!({ "via": via }));
@@ -692,5 +692,14 @@ impl<T: Transport> Client<T> {
 impl<T: Transport> Drop for Client<T> {
     fn drop(&mut self) {
         let _ = self.release_input();
+    }
+}
+
+/// A stopped action's error, with the undo's note when it could not be
+/// confirmed, so the user hears to check rather than assume it was undone.
+fn with_note(error: &str, note: Option<String>) -> String {
+    match note {
+        Some(note) => format!("{error}; {note}"),
+        None => error.to_string(),
     }
 }

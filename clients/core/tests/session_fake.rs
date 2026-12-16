@@ -773,6 +773,30 @@ fn escape_twice_cancels_a_bluetooth_call_still_running() {
 }
 
 #[test]
+fn a_stopped_action_whose_undo_is_unconfirmed_says_what_to_check() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    c.capture_once().unwrap();
+    while !brain.idle() {}
+    h.bluetooth_hangs.set(true);
+    *h.bluetooth_stop_note.borrow_mut() = Some("check Bluetooth in Settings".into());
+    c.set_user_monitor(monitor(vec![vec![], vec![], vec![], vec![esc(1.0), esc(1.2)]]));
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [{"cmd_id": "c1", "line": "bluetooth connect \"headphones\"", "frame_seq": 1, "mode": "background"}]}),
+    );
+    c.pump(T).unwrap();
+    brain.expect("computer.input.nack");
+    let r = brain.expect("computer.command.results")["results"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(
+        r[0]["error"],
+        json!("bad_command: stopped by the user; check Bluetooth in Settings")
+    );
+}
+
+#[test]
 fn escape_twice_cancels_an_output_switch_still_running() {
     use freefall_client_core::lines::Volume;
     let (mut c, mut brain, h) = session(Mode::Background, true);

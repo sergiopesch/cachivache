@@ -144,7 +144,9 @@ pub trait Pending {
     /// The outcome, once it is done (`via` or the error).
     fn poll(&mut self) -> Option<Result<&'static str, String>>;
     /// The user stopped the agent: undo whatever the action may still do.
-    fn cancel(&mut self);
+    /// Returns a note for the user when the undo could not be confirmed
+    /// (for example "check Wi-Fi in Settings"), carried in the result.
+    fn cancel(&mut self) -> Option<String>;
 }
 
 /// An action that finished before it was returned.
@@ -155,7 +157,9 @@ impl Pending for Done {
         self.0.take()
     }
 
-    fn cancel(&mut self) {}
+    fn cancel(&mut self) -> Option<String> {
+        None
+    }
 }
 
 /// For clients that cannot open apps yet: says so instead of acknowledging.

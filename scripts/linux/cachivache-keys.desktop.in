@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Cachivache keys
+Comment=Paste the API keys Cachivache uses; they are kept in your keyring
+Exec="@KEYS_SH@"
+Icon=dialog-password
+Terminal=false
+Categories=Utility;

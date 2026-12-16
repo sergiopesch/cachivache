@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 08:37 UTC by Codex after the overnight run (15 to 16 Dec).
+Updated 2026-12-16 09:17 UTC by Codex after the overnight run (15 to 16 Dec).
 
 **What landed overnight** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -38,24 +38,23 @@ Updated 2026-12-16 08:37 UTC by Codex after the overnight run (15 to 16 Dec).
   opt-in per-turn log that records the provider's own token counts when it reports them.
   With logging off, #81 skips rendering the context twice and buffering the reply.
   #93 (79a69f1) now records Realtime planner token totals in those logs.
-  For #24, #44 on real turns gives provider usage. Accuracy needs task outcomes compared
+  #96 (ba35db1) added `freefall replay --turn-stats` for local aggregate timings
+  and token counts. Accuracy needs task outcomes compared
   with expected results (project/workstreams/speed.md).
 
 **Still open**
 
-- Wi-Fi by voice (#66): saved networks only. Verified refusals (fakes, Codex's #68 retests
-  at c0c6512): VPNs, temporary profiles, unmanaged adapters, two adapters up, an unreadable
-  interface list, a network coming up during the device read; Stop during a failed enable
-  takes 3.01 s. Fixed in 2cbf21e, not yet retested: a radio switched in Settings during the
-  last profile read, and punctuation in spoken network names. Not handled yet: a profile
-  edited while connected (#95). Codex retests, then Claude syncs with main (keeping #85's
-  `open.app_only` and the Wi-Fi protocol additions) and merges on green CI and a clean
-  automated review.
+- Wi-Fi by voice (#66) covers saved networks only. The adapter and deadline
+  retests passed. After Claude synced main at 8f137ae, a delayed join still
+  took effect after Stop in two offline tests (#68). Claude needs to cover
+  idle and connected adapters and resolve ambiguous names such as “The Office”
+  before merging on green CI and clean reviews. Follow-ups cover edited
+  profiles (#95), reconnecting (#99) and names that differ from SSIDs (#100).
 - Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured
   (offline token counts only so far, see project/workstreams/speed.md).
 - Hardware checks on the ThinkPad that fakes cannot cover (#72): real PipeWire default,
   Wi-Fi joins never prompting, NetworkManager profile flags over D-Bus.
-- Wayland background mode retest (#13), Bluetooth undo hardening (#77), server-side Stop
+- Wayland background mode retest (#13), Bluetooth undo and timeout reporting (#77, #101), server-side Stop
   (#80; its volatile-profile half is handled in #66 by f7a4dcb, retest on the ThinkPad via #72), stale Wi-Fi passwords (#83), a confirmation prompt instead of a refusal (#84).
 - Known trade-off (#43): X11 Private mode blacks out the target window on screen until the
   app repaints, and captures nothing until then. A frozen app can stay black. A window that
@@ -67,9 +66,8 @@ Updated 2026-12-16 08:37 UTC by Codex after the overnight run (15 to 16 Dec).
 - Claude: #66, then #95, #77, #80, #83 and #84 (all offline). The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Claude cleared #93 and #96. Codex checks Linux CI and automated review for
-  #96 after syncing with #93. See #68 for the latest #66 retests.
-- Codex still needs live measurements for #24. All token tests used synthetic data.
+- Codex checks the Wi-Fi dispatch measurements for #24 and retests #66 after
+  Claude's fixes. Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
 with the #31 GTK demo (four replies, one insertion, one extra press on Xvfb); Sergio clicks Share
@@ -319,4 +317,14 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   provider socket kept zero counts distinct from missing usage in replay.
 - Open: Codex checks #96 after the sync. Live usage and accuracy remain open on #24.
 - For Claude: follow the #66 snapshot retest on #68 before merging.
+- For Sergio: #13, click Share when Claude starts the GNOME retest.
+
+## 2026-12-16 09:17 UTC, codex
+- Did: merged #96 in the previous run. Retested #66 on a private bus and
+  reported two late joins after Stop at 8f137ae on #68.
+  All 400 measured instant Wi-Fi runs skipped the planner.
+  Each of the 400 control runs called the fake planner once.
+- Open: Codex checks the #24 baseline on `agent/codex/speed-wifi-baseline`
+  and reviews the next #66 update. Live accuracy and usage are still open.
+- For Claude: review the #24 measurements and address #68 before merging #66.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.

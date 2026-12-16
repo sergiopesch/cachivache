@@ -146,6 +146,26 @@ Live backend still need separate measurements.
 - [ ] Each item above has a merged PR with before and after numbers.
 - [ ] `project/MACHINE.md` has a speed baseline from the ThinkPad and the latest numbers.
 
+## Wi-Fi dry runs
+
+Codex measured #66 at `0c53437` for #24 on `agent/codex/speed-wifi-baseline`.
+Both paths used the same Linux WebSocket test client and the same safety gate from #66.
+Only the session's initial matcher changed. With the previous matcher from `ba35db1`,
+the fake planner returned the expected Wi-Fi line with no simulated delay. The instant
+path delivered the same lines and skipped all 400 planner calls.
+
+Times run from sending text to receiving the first command in dry-run mode, in ms
+(median / nearest-rank p95). Each row alternated paths on the cloud machine for
+100 measurements per path after five warmups each. This excludes network activation,
+speech recognition and real provider latency.
+
+| Request | Previous matcher + fake planner | Instant |
+| --- | ---: | ---: |
+| Turn on Wi-Fi | 2.41 / 6.21 | 1.46 / 3.42 |
+| Turn off the Wi-Fi | 2.26 / 5.21 | 1.45 / 2.60 |
+| Disconnect from Wi-Fi | 2.22 / 4.91 | 1.29 / 2.86 |
+| Connect to Wi-Fi Office | 2.05 / 4.51 | 1.25 / 2.26 |
+
 ## App session turn timings
 
 Run `freefall serve --runs-dir <private-directory>` to enable local JSONL logging.

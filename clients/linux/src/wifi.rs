@@ -996,27 +996,20 @@ fn profile_flags_dbus(uuid: &str) -> Result<u32, String> {
     u32::try_from(value).map_err(|err| e(err.into()))
 }
 
-/// The settings a rejoin depends on, as (setting, key) pairs. Secrets are
-/// never asked for: both reads below leave them out.
+/// The settings a rejoin depends on: every key in them is compared, so a
+/// new requirement (PMF, a cipher, a band, an adapter binding, an EAP
+/// method) counts, not only the keys we thought of. Secrets are never
+/// asked for: both reads below leave them out.
 #[cfg(target_os = "linux")]
-const REJOIN_KEYS: [(&str, &str); 11] = [
-    ("connection", "uuid"),
-    // The adapter the profile may use: Stop rejoins it on the one it left.
-    ("connection", "interface-name"),
-    ("802-11-wireless", "mac-address"),
-    ("802-11-wireless", "ssid"),
-    ("802-11-wireless", "mode"),
-    ("802-11-wireless", "bssid"),
-    // A band or channel the access point it left does not use.
-    ("802-11-wireless", "band"),
-    ("802-11-wireless", "channel"),
-    ("802-11-wireless-security", "key-mgmt"),
-    ("802-11-wireless-security", "psk-flags"),
-    ("802-1x", "eap"),
-];
+const REJOIN_SETTINGS: [&str; 4] = ["connection", "802-11-wireless", "802-11-wireless-security", "802-1x"];
+
+/// Bookkeeping NetworkManager updates on the saved profile on its own,
+/// which says nothing about the network a rejoin joins.
+#[cfg(target_os = "linux")]
+const BOOKKEEPING: [(&str, &str); 2] = [("connection", "timestamp"), ("802-11-wireless", "seen-bssids")];
 
 /// Compare the saved profile (`Settings.Connection.GetSettings`) with what
-/// `device` has applied (`Device.GetAppliedConnection`), on [`REJOIN_KEYS`].
+/// `device` has applied (`Device.GetAppliedConnection`), on [`REJOIN_SETTINGS`].
 #[cfg(target_os = "linux")]
 fn edited_since_joined_dbus(uuid: &str, device: &str, deadline: Instant) -> Result<bool, String> {
     use zbus::zvariant::OwnedObjectPath;
@@ -1085,13 +1078,16 @@ fn edited_since_joined_dbus(uuid: &str, device: &str, deadline: Instant) -> Resu
 #[cfg(target_os = "linux")]
 type NmSettings = std::collections::HashMap<String, std::collections::HashMap<String, zbus::zvariant::OwnedValue>>;
 
-/// Whether any of [`REJOIN_KEYS`] differs (present in one only counts).
+/// Whether any key of [`REJOIN_SETTINGS`] differs, other than
+/// [`BOOKKEEPING`] (present in one only counts).
 #[cfg(target_os = "linux")]
 fn differs(a: &NmSettings, b: &NmSettings) -> bool {
-    fn get<'a>(m: &'a NmSettings, (s, k): (&str, &str)) -> Option<&'a zbus::zvariant::OwnedValue> {
-        m.get(s).and_then(|kv| kv.get(k))
-    }
-    REJOIN_KEYS.iter().any(|&key| get(a, key) != get(b, key))
+    REJOIN_SETTINGS.iter().any(|&setting| {
+        let (x, y) = (a.get(setting), b.get(setting));
+        let keys = x.into_iter().chain(y).flat_map(|kv| kv.keys());
+        keys.filter(|k| !BOOKKEEPING.contains(&(setting, k.as_str())))
+            .any(|k| x.and_then(|kv| kv.get(k)) != y.and_then(|kv| kv.get(k)))
+    })
 }
 
 /// The state file the running NetworkManager uses: its `--state-file`
@@ -4278,6 +4274,23 @@ echo "$@" >> "$D/ends"
             &mk("Home", Some(("timestamp", OwnedValue::from(5u64)))),
             &mk("Home", None)
         ));
+        let mut seen = mk("Home", None);
+        seen.get_mut("802-11-wireless")
+            .unwrap()
+            .insert("seen-bssids".into(), s("aa"));
+        assert!(!differs(&seen, &mk("Home", None)));
+        // Nor does a setting a rejoin does not depend on.
+        let mut ip = mk("Home", None);
+        ip.insert("ipv4".into(), [("method".to_string(), s("manual"))].into());
+        assert!(!differs(&ip, &mk("Home", None)));
+        // Any other key in the settings a rejoin uses counts, such as a
+        // new PMF requirement in a security setting only one side has.
+        let mut pmf = mk("Home", None);
+        pmf.insert(
+            "802-11-wireless-security".into(),
+            [("pmf".to_string(), OwnedValue::from(3i32))].into(),
+        );
+        assert!(differs(&pmf, &mk("Home", None)));
         assert!(differs(&mk("Home", None), &mk("Home2", None)));
         // A band or channel set since it joined counts.
         let mut band = mk("Home", None);

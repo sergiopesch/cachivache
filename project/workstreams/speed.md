@@ -119,7 +119,7 @@ Live backend still need separate measurements.
       and 7.64 ms with a fake planner (100 runs each, no simulated model delay).
       Volume done: "set volume to 30", "louder", "mute" go from text to a checked line in
       7.7 us median, 10 us p95 (6,000 runs, cloud container). Open, Bluetooth (#51, #61)
-      and output selection (#60) are instant too. See the [Wi-Fi dry runs](#wi-fi-dry-runs) for #66.
+      and output selection (#60) are instant too. Wi-Fi waits for a command interface (#47).
 - [ ] Cut the tokens per planning step (prompt size, element tables instead of full frames
       where possible), with the accuracy suite showing no loss.
       #53 removed the repeated active task title. #64 skips a lone transcript identical

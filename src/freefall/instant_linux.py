@@ -100,11 +100,9 @@ def _volume_words_es() -> dict[str, int]:
 _VOLUME_WORDS_ES = _volume_words_es()
 
 
-def spanish_volume(text: str, *, guide: bool) -> int | None:
+def spanish_volume(text: str, *, target: bool = False) -> int | None:
     """Match a lowercased Spanish request to set an absolute volume."""
-    match = _VOLUME_SET_ES.fullmatch(text)
-    if not match and not guide:
-        match = _VOLUME_TARGET_ES.fullmatch(text)
+    match = (_VOLUME_TARGET_ES if target else _VOLUME_SET_ES).fullmatch(text)
     if not match:
         return None
     digits, words = match.groups()

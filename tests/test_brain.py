@@ -288,6 +288,25 @@ def _jpeg(w=640, h=360, box=None):
     return Frame(out.getvalue(), w, h, 0.0)
 
 
+def _light_dialog(w, h, k):
+    from io import BytesIO
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = Image.new("RGB", (w, h), "white")
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([340 * k, 198 * k, 940 * k, 522 * k], radius=18 * k, fill="#f6f6f6", outline="#ccc")
+    try:
+        font, small = ImageFont.load_default(size=18 * k), ImageFont.load_default(size=15 * k)
+    except TypeError:
+        font = small = ImageFont.load_default()
+    d.text((380 * k, 245 * k), "Save changes?", fill="#222", font=font)
+    d.text((710 * k, 465 * k), "Cancel         Save", fill="#222", font=small)
+    out = BytesIO()
+    img.save(out, "JPEG", quality=80)
+    return Frame(out.getvalue(), w, h, 0.0)
+
+
 def test_a_client_without_regions_gets_the_change_measured_from_the_pixels():
     # The Rust clients send no changed_rect and, full screen, no window count
     # (16 Dec ThinkPad test). A caret-sized change is small; a dialog-sized
@@ -308,6 +327,12 @@ def test_a_client_without_regions_gets_the_change_measured_from_the_pixels():
     for fr in (base, dialog):
         fr.meta["windows"] = 1
     assert not brain._small_change(dialog, base)
+    # A light confirmation dialog at higher resolutions (Codex recheck).
+    for w, h in ((1280, 720), (1600, 900), (1920, 1080), (2560, 1440)):
+        k = w / 1920
+        plain, light = _jpeg(w, h), _light_dialog(w, h, k)
+        assert not brain._small_change(light, plain), (w, h)
+        assert brain._small_change(_jpeg(w, h, box=(100, 100, 100 + 8 * k, 100 + 16 * k)), plain), (w, h)
     # Undecodable frames count as a large change.
     assert not brain._small_change(Frame(b"junk", 640, 360, 1.0), base)
 

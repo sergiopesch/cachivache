@@ -72,8 +72,8 @@ def moves_focus(cmd: Command) -> bool:
     return v == "press" and not set(a["keys"]) <= MODIFIER_KEYS
 
 
-_GRID = 64  # cells across: one cell is 20 px of a 1280 px frame
-_CELL_DIFF = 24  # mean grey change (0..255) for a cell to count as changed
+_BLOCK = 8  # px: the JPEG decoder's 1/8 scale averages each 8x8 block
+_BLOCK_DIFF = 12  # grey change (0..255) for a block to count: a light dialog's text clears it, JPEG noise does not
 
 
 def _grey(frame: Frame):
@@ -81,32 +81,30 @@ def _grey(frame: Frame):
 
     from PIL import Image
 
+    size = (max(1, frame.width // _BLOCK), max(1, frame.height // _BLOCK))
     img = Image.open(BytesIO(frame.jpeg))
-    img.draft("L", (max(1, frame.width // 8), max(1, frame.height // 8)))  # JPEG decodes at 1/8 scale
-    rows = max(1, round(_GRID * frame.height / max(1, frame.width)))
-    return img.convert("L").resize((_GRID, rows), Image.BILINEAR)
+    img.draft("L", size)  # decode at 1/8 scale: cheap, and each pixel is a block mean
+    img = img.convert("L")
+    return img if img.size == size else img.resize(size, Image.BOX)
 
 
 def changed_rect(a: Frame, b: Frame) -> list[float] | None:
-    """Bounding box [x, y, w, h] (frame pixels) of the cells that differ
+    """Bounding box [x, y, w, h] (frame pixels) of the 8x8 blocks that differ
     between two frames of the same size; [] when none do; None when a frame
     cannot be decoded (the caller then treats the change as large)."""
     if (a.width, a.height) != (b.width, b.height) or not a.jpeg or not b.jpeg:
         return None
     try:
+        from PIL import ImageChops
+
         ga, gb = _grey(a), _grey(b)
+        box = ImageChops.difference(ga, gb).point(lambda v: 255 if v > _BLOCK_DIFF else 0).getbbox()
     except Exception:
         return None
-    cols, rows = ga.size
-    pa, pb = ga.tobytes(), gb.tobytes()
-    hit = [i for i in range(cols * rows) if abs(pa[i] - pb[i]) > _CELL_DIFF]
-    if not hit:
+    if box is None:
         return []
-    xs = [i % cols for i in hit]
-    ys = [i // cols for i in hit]
-    cw, ch = a.width / cols, a.height / rows
-    x0, y0 = min(xs) * cw, min(ys) * ch
-    return [x0, y0, (max(xs) + 1) * cw - x0, (max(ys) + 1) * ch - y0]
+    sx, sy = a.width / ga.size[0], a.height / ga.size[1]
+    return [box[0] * sx, box[1] * sy, (box[2] - box[0]) * sx, (box[3] - box[1]) * sy]
 
 
 @dataclass

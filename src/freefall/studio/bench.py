@@ -11,6 +11,7 @@ photo leaves the machine. Delete the outputs after looking (AGENTS.md).
 from __future__ import annotations
 
 import argparse
+import os
 import statistics
 import time
 from pathlib import Path
@@ -19,6 +20,22 @@ from PIL import Image, ImageOps
 
 from .cutout import studio
 from .onnx_matter import PRESETS, OnnxMatter
+
+
+def save_new(image: Image.Image, folder: Path, stem: str) -> Path:
+    """Save as a new owner-only PNG in `folder`, never over an existing file
+    (an input photo may sit there): stem.png, else stem-2.png, and so on."""
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for n in range(1, 1000):
+        path = folder / (f"{stem}.png" if n == 1 else f"{stem}-{n}.png")
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            continue
+        with os.fdopen(fd, "wb") as f:
+            image.save(f, format="PNG")
+        return path
+    raise FileExistsError(f"no free name for {stem} in {folder}")
 
 
 def p95(xs: list[float]) -> float:
@@ -56,8 +73,7 @@ def main(argv: list[str] | None = None) -> int:
             f" p95 {p95(total_ms):.0f} ms; solid {check.solid} edge {check.edge} coverage {check.coverage:.1%}"
         )
         if a.out:
-            a.out.mkdir(parents=True, exist_ok=True)
-            out.save(a.out / f"{photo.stem}-{a.preset}.png")
+            print(f"saved {save_new(out, a.out, f'{photo.stem}-{a.preset}')}")
     return 0
 
 

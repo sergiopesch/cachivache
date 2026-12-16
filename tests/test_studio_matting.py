@@ -43,6 +43,28 @@ def _photo(w=600, h=800, seed=3):
     return Image.frombytes("RGB", (w, h), bytes(rng.randrange(256) for _ in range(w * h * 3)))
 
 
+@pytest.mark.parametrize(
+    "size,want",
+    [((501, 501), (512, 512)), ((512, 512), (512, 512)), ((333, 999), (512, 1536)), ((999, 333), (1536, 512))],
+)
+def test_the_short_side_is_never_rounded_below_the_preset(size, want):
+    assert working_size(PRESETS["modnet"], size) == want
+
+
+def test_the_bench_never_overwrites_a_photo_and_keeps_its_outputs_private(tmp_path, monkeypatch):
+    monkeypatch.setattr(OnnxMatter, "load", classmethod(lambda cls, *a, **k: cls(FakeSession(), PRESETS["modnet"])))
+    first, second = tmp_path / "front.png", tmp_path / "front-modnet.png"
+    _photo(seed=1).save(first)
+    _photo(seed=2).save(second)  # named like the first photo's output
+    before = second.read_bytes()
+    args = ["--model", "x.onnx", "--preset", "modnet", "--runs", "1", "--out", str(tmp_path)]
+    assert bench.main([*args, str(first), str(second)]) == 0
+    assert second.read_bytes() == before  # the later input survived
+    made = sorted(p.name for p in tmp_path.iterdir())
+    assert "front-modnet-2.png" in made and "front-modnet-modnet.png" in made
+    assert (tmp_path / "front-modnet-2.png").stat().st_mode & 0o077 == 0
+
+
 def test_working_sizes_follow_each_preset():
     assert working_size(PRESETS["modnet"], (3000, 4000)) == (512, 672)  # short side 512, multiples of 32
     assert working_size(PRESETS["modnet"], (4000, 3000)) == (672, 512)
@@ -84,5 +106,5 @@ def test_the_bench_times_each_photo_and_saves_the_studio_image(tmp_path, monkeyp
     )
     out = capsys.readouterr().out
     assert "front.jpg 600x800: model median" in out and "coverage" in out
-    assert (tmp_path / "o" / "front-modnet.png").exists()
+    assert (tmp_path / "o" / "front-modnet.png").stat().st_mode & 0o777 == 0o600
     assert bench.p95([1, 2, 3, 4, 100]) == 100

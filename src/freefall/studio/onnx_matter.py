@@ -12,7 +12,6 @@ install.sh) once the ThinkPad bench has picked the model.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,8 +43,9 @@ def working_size(preset: Preset, size: tuple[int, int]) -> tuple[int, int]:
     if not preset.keep_aspect:
         return preset.side, preset.side
     w, h = size
-    scale = preset.side / min(w, h)
-    return max(32, math.floor(w * scale / 32) * 32), max(32, math.floor(h * scale / 32) * 32)
+    short = min(w, h)
+    # Integer maths: a float scale can land just under a multiple of 32.
+    return max(32, w * preset.side // (short * 32) * 32), max(32, h * preset.side // (short * 32) * 32)
 
 
 class OnnxMatter:

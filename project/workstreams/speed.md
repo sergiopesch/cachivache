@@ -58,6 +58,12 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [x] Codex (`agent/codex/speed-polite-bluetooth`, #24) accepts one “por favor”
+      before or after an explicit Spanish Bluetooth audio request. All 300 polite
+      Linux dry runs skipped the planner. For “Por favor, conecta mis auriculares
+      Bluetooth”, median / p95 dispatch was 1.62 / 3.62 ms, previously 1.67 / 2.60 ms
+      with a fake planner (100 runs each). Local timings varied in both directions.
+      These runs measure calls avoided and exclude hosted model latency.
 - [x] Codex (`agent/codex/speed-polite-open`, #104, #24) accepts “por favor”
       before “abre” for the six apps in #85. In 100 measured Linux dry runs
       each for Spotify, Firefox and Google Chrome, all 300 requests skipped

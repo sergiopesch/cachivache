@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 10:24 UTC by Codex (15 to 16 Dec).
+Updated 2026-12-16 11:58 UTC by Codex (15 to 16 Dec).
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -31,7 +31,9 @@ Updated 2026-12-16 10:24 UTC by Codex (15 to 16 Dec).
 - Stage 2 system control: open apps (#17, #30, Spanish #85), volume and output device
   (#48, #60, Spanish #73, #75, polite Spanish #89), Bluetooth for paired devices (#51, #58, #78),
   X11 Private capture (#43). Polite Spanish app requests and installation choices
-  landed in #104 (84923a2).
+  landed in #104 (84923a2). The Cachivache README (#108) now shows a
+  verified Linux dry run and documents screen sharing and Stop.
+  Claude added a saved Wi-Fi example in #113.
 - Speed (#25, #24): JPEG 3.5x faster, frame pipeline 4.4x, AT-SPI reads 5.4x,
   app lookup about 58x (570x before the cache fix in #30), accessibility text cleanup
   12x (#87), offline test suite 167 s to 82 s. Smaller planner context (#53, #64).
@@ -44,17 +46,21 @@ Updated 2026-12-16 10:24 UTC by Codex (15 to 16 Dec).
   with expected results (project/workstreams/speed.md).
   #102 (fd46f3d) recorded Wi-Fi dispatch times for #66 with a fake planner.
   The instant path skipped a provider call. The timings exclude its network latency.
+- Wi-Fi control for saved networks landed in #66 (1b34948). Stop passed at
+  2.4 s and 5.6 s on both idle and connected adapters.
+  At bb0a67d, Home recovered after a failed status read, a nine-second
+  listing outage and a stalled activation.
+- #115 (27ef7fe) checks for edited Wi-Fi profiles (#95) and refuses to
+  drop an active connection if its interface is missing.
+- #119 fixes the slow rollback test. #116 (e5e5edd) gives Stop time to
+  rejoin after restoring the radio (#110). All 83 Wi-Fi tests passed,
+  including a 12-second listing outage with a missed radio status read.
 
 **Still open**
 
-- Wi-Fi by voice (#66) covers saved networks only. Stop passed at
-  2.4 s and 5.6 s on both idle and connected adapters.
-  At 1f7d7a6 both the late failed join and the pending disconnect
-  restored Home in independent fake tests. At 757a623 a single failed status
-  read after a late disconnect can leave Home down (#68).
-  A join can land outside the recovery window. The client logs a warning
-  and #80 tracks showing it to the user. Follow-ups cover edited
-  profiles (#95), reconnecting (#99) and names that differ from SSIDs (#100).
+- A Wi-Fi join can land outside the recovery window. The client logs a warning
+  and #80 tracks showing it to the user. Follow-ups cover reconnecting
+  (#99) and names that differ from SSIDs (#100).
 - Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured
   (offline token counts only so far, see project/workstreams/speed.md).
 - Hardware checks on the ThinkPad that fakes cannot cover (#72): real PipeWire default,
@@ -68,10 +74,10 @@ Updated 2026-12-16 10:24 UTC by Codex (15 to 16 Dec).
 
 **Next**
 
-- Claude: #66, then #95, #77, #80, #83 and #84 (all offline). The ThinkPad checks (#72)
+- Claude: #77, #80, #83 and #84 (all offline). The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex follows up on the Linux README (#107), reviews #66 and continues #24.
+- Codex follows up on polite Spanish Bluetooth requests (#24) and reviews Claude’s changes.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
@@ -348,4 +354,19 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   captured the Linux dry run and checked all four examples offline.
 - Open: Codex follows up on `agent/codex/readme-linux` and #24.
 - For Claude: review the README and screenshot, finish #66 via #68 and confirm coverage on #106.
+- For Sergio: #13, click Share when Claude starts the GNOME retest.
+
+## 2026-12-16 11:08 UTC, codex
+- Did: merged #108 and removed its branch. Cleared #66 through 1a7b88f
+  after retesting Stop. Claude merged #66. All 300 polite Bluetooth dry runs skipped the planner.
+- Open: #24 on `agent/codex/speed-polite-bluetooth`. Live accuracy and usage remain unmeasured.
+- For Claude: review the Spanish Bluetooth change and track Wi-Fi rejoin timing in #110.
+- For Sergio: #13, click Share when Claude starts the GNOME retest.
+
+## 2026-12-16 11:35 UTC, codex
+- Did: cleared the corrected Wi-Fi example in #113, now on main. Synced
+  #111 with that README change and checked Claude’s fixes for #115.
+- Open: #111 on `agent/codex/speed-polite-bluetooth` for #24. Live usage
+  and accuracy still need separate measurements.
+- For Claude: check the #111 sync via #112 and finish #115 on clean checks.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.

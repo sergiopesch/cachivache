@@ -12,7 +12,7 @@
     mute | unmute [the sound]  -> volume mute | volume unmute
     switch the audio to X | play the sound through X -> volume output "X"   (Linux)
     turn wi-fi on|off | disconnect from the wi-fi | connect to the X wi-fi -> wifi ...   (Linux)
-    conecta mis auriculares bluetooth | desconecta el altavoz por bluetooth (Linux)
+    por favor, conecta mis auriculares bluetooth | desconecta el altavoz por bluetooth, por favor (Linux)
     connect [to] [my] <device> | disconnect [from] [my] <device>
                                -> bluetooth connect "<device>"   (Linux; paired devices only)
     scroll up|down [N]         -> scroll X Y 0 DY   (N notches of 3 lines, default 3)
@@ -46,10 +46,10 @@ from .instant_linux import (
     PLANNER,
     VOLUME_ACTIONS_ES,
     VOLUME_STEP,
+    audio_request_es,
     spanish_app,
     spanish_bluetooth,
     spanish_volume,
-    volume_request_es,
     wifi_request,
 )
 from .platforms import resolve_platform
@@ -233,10 +233,10 @@ def match(
                 return Intent("volume", text=str(level))
         # Keep polite requests with the Guide planner. Never strip “por favor”
         # from a device name, app name or literal text to type.
-        volume_es = low if guide else volume_request_es(low)
-        if not guide and volume_es in VOLUME_ACTIONS_ES:
-            return Intent("volume", text=VOLUME_ACTIONS_ES[volume_es])
-        level = spanish_volume(volume_es)
+        audio_es = low if guide else audio_request_es(low)
+        if not guide and audio_es in VOLUME_ACTIONS_ES:
+            return Intent("volume", text=VOLUME_ACTIONS_ES[audio_es])
+        level = spanish_volume(audio_es)
         if level is not None:
             return Intent("volume", text=str(level))
         m = _VOLUME_STEP.match(low)
@@ -267,7 +267,7 @@ def match(
                 return None
             if wifi:
                 return Intent("wifi", text=wifi)
-        if not guide and (audio := spanish_bluetooth(low)):
+        if not guide and (audio := spanish_bluetooth(audio_es)):
             operation, device = audio
             return Intent("bluetooth", text=device, keys=(operation,))
         m = _BLUETOOTH.match(s)

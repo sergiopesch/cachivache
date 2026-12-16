@@ -112,5 +112,8 @@ upstream client reads it.
   a stage that does not answer in time is dropped and that capture is refused.
   While masked no card is sent or replayed; live cards stay in the brain and
   are sent again when the capture ends. Only frames taken after the answer
-  are used.
+  are used. Live holds the mask for as long as it streams the screen. A stage
+  dropped without confirming blocks every capture until a stage confirms a
+  mask. Answers (card or notification) wait for captures to end, and a
+  capture waits for an answer that is already going up.
 - Tests: `tests/test_stage.py` (schema examples, auth, routing, rejections, masking).

@@ -176,6 +176,13 @@ class StageHub:
         self._order = asyncio.Lock()
         self._masks = 0  # screen captures in progress: cards are kept but not shown
         self._mask_seq = 0
+        # Answers being put on screen (card or notification fallback): a
+        # capture waits for them, and they wait for a capture to end.
+        self._showing = 0
+        self._changed = asyncio.Event()
+        # A stage was dropped without confirming it hid its cards: its window
+        # may still show them, so no capture until a stage confirms a mask.
+        self.suspect = False
 
     @property
     def enabled(self) -> bool:
@@ -231,11 +238,19 @@ class StageHub:
         published meanwhile counts as not delivered."""
         waits = {}
         seq = None
+        counted = False
         try:
+            while True:
+                async with self._order:
+                    if not self._showing:
+                        # Counted first and undone in finally, even if a Stop
+                        # or the task deadline cancels the broadcast itself.
+                        self._masks += 1
+                        counted = True
+                        break
+                    self._changed.clear()
+                await self._changed.wait()  # an answer is going on screen first
             async with self._order:
-                # Counted first and undone in finally, even if a Stop or the
-                # task deadline cancels the mask broadcast itself.
-                self._masks += 1
                 self._mask_seq += 1
                 seq = self._mask_seq
                 loop = asyncio.get_running_loop()
@@ -250,13 +265,19 @@ class StageHub:
                     self._drop(stage)
                 log(f"refused a screen capture: {len(late)} stage(s) did not hide their cards")
                 raise CaptureRefused("the stage window did not confirm it hid its cards")
+            if waits:
+                self.suspect = False  # a stage window confirmed it is empty
+            elif self.suspect:
+                log("refused a screen capture: a stage window was lost before it hid its cards")
+                raise CaptureRefused("a stage window was lost before it confirmed it hid its cards")
             yield len(waits)  # stages that hid their cards (0: none connected)
         finally:
             for stage, fut in waits.items():
                 stage.acks.pop(seq, None)
                 fut.cancel()
-            if seq is not None:
+            if counted:
                 self._masks -= 1  # before any await: a cancel here cannot leak it
+                self._changed.set()
             if not self._masks:
                 async with self._order:
                     if not self._masks:
@@ -264,9 +285,34 @@ class StageHub:
                         for live in list(self.cards.values()):
                             await self._broadcast(live.msg)
 
+    @asynccontextmanager
+    async def showing(self):
+        """Put an answer on screen (a card, or its notification fallback) only
+        while no capture runs: waits for every mask to end, and a capture that
+        starts meanwhile waits for the block to finish."""
+        counted = False
+        try:
+            while True:
+                async with self._order:
+                    if not self._masks:
+                        self._showing += 1
+                        counted = True
+                        break
+                    self._changed.clear()
+                await self._changed.wait()
+            yield
+        finally:
+            if counted:
+                self._showing -= 1
+                self._changed.set()
+
     def _drop(self, stage: _Stage) -> None:
+        """Drop a stage that failed to take a message or confirm a mask. Its
+        window may be stalled with cards on it: captures stay refused until a
+        stage confirms a mask."""
         self.stages.discard(stage)
         stage.writer.close()
+        self.suspect = True
 
     async def dismiss_revisions_except(self, current: str | None) -> None:
         """Drop every profile-derived card built for another profile revision.

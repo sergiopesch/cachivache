@@ -174,6 +174,7 @@ class Session:
         self.stage = None
         self.stage_view = None  # the hub, only to clear cards before a capture
         self.capture_after = None  # brain-clock acquisition boundary while the stage is masked
+        self.live_mask = None  # holds the stage masked while Live streams the screen
         self.cfg = cfg
         self.id = "s_" + uuid.uuid4().hex
         self.clock = SessionClock()
@@ -955,8 +956,9 @@ class Session:
         # On the stage when this session came from the desktop launch and a
         # stage window is connected; otherwise the say line (the client
         # shows it as a notification). Never both.
-        if not await self._show_answer_card(t.title, out):
-            await self.emit("say", text=out.text)
+        async with self._showing() as stage_ok:  # never while another session captures the screen
+            if not (stage_ok and await self._show_answer_card(t.title, out)):
+                await self.emit("say", text=out.text)
         links = " ".join(r.url for r in out.sources[:3])
         note = f"{out.text} (search results: {links})" if links else out.text
         self.tasks.note(note[:800], t.id)
@@ -993,14 +995,39 @@ class Session:
                 # (after_brain_ts >= boundary) can reach the planner; a frame
                 # grabbed earlier but delivered late never qualifies.
                 boundary = self.clock.now()
-                await self.publish_tasks()
-                self.capture_after = boundary
+                await self.emit("computer.label.updated", label=self.status)  # carries a ts past it
+                outer, self.capture_after = self.capture_after, boundary
                 try:
                     yield
                 finally:
-                    self.capture_after = None
+                    self.capture_after = outer  # a plan inside Live keeps Live's boundary
                 return
             yield
+
+    @contextlib.asynccontextmanager
+    async def _showing(self):
+        """Yields whether the answer may go on the stage. Waits while another
+        session captures the screen. A request from this session's own Live
+        stream answers with the say line only, as before the stage: Live holds
+        the stage masked until it stops, so waiting would never end."""
+        view = self.stage or self.stage_view
+        if view is None or not view.enabled:
+            yield True
+            return
+        if self.live_mask is not None:
+            yield False
+            return
+        async with view.showing():
+            yield True
+
+    def newest_allowed(self):
+        """The newest frame a hosted model may see (frame_allowed), or None."""
+        f = self.ring.newest()
+        return f if f is not None and self.frame_allowed(f) else None
+
+    def frame_allowed(self, f) -> bool:
+        """While the stage is masked, only frames grabbed after the boundary."""
+        return self.capture_after is None or f.meta.get("after_brain_ts", -1.0) >= self.capture_after
 
     async def fresh(self):
         if self.capture_after is not None:
@@ -1205,8 +1232,13 @@ class Session:
             ax = self.ax_query if "ax.query" in self.capabilities else None
             decider = get_decider(cfg.decider, cfg)
             elements = self.elements if self.target_app and not self.local else None
-            resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements)
+            resolver = Resolver(ax, grounder, self.newest_allowed, chooser=decider, elements=elements)
             agent = LiveAgent(self, backend, resolver, decider, speak=speak)
+            # Live streams the screen to its model the whole time: the stage
+            # stays masked until live_stop, and only frames grabbed after
+            # that point are sent (frame_allowed).
+            self.live_mask = contextlib.AsyncExitStack()
+            await self.live_mask.enter_async_context(self._stage_masked())
             await agent.start()
         except Exception as exc:
             # Say why (no key, a dead proxy) instead of a bare "cannot start".
@@ -1216,6 +1248,7 @@ class Session:
             if backend is not None:
                 with suppress(Exception):  # keep the original startup error
                     await backend.close()
+            await self._end_live_mask()
             name = backend.name if backend is not None else spec
             await self.emit("live.state", on=False, provider=redact(name), error=reason)
             raise LiveStartError(reason) from None
@@ -1225,12 +1258,18 @@ class Session:
         await self.emit("live.state", on=True, provider=backend.name, fps=backend.max_fps, audio_rate=24000)
         await self.label("Listening")
 
+    async def _end_live_mask(self):
+        mask, self.live_mask = self.live_mask, None
+        if mask is not None:
+            await mask.aclose()
+
     async def live_stop(self, notify=True, *, disconnected=False):
         agent, self.live = self.live, None
         if agent is None:
             return
         try:
             await agent.close()
+            await self._end_live_mask()
         finally:
             # A replacement may have started while the old backend was closing.
             if notify and self.live is None:

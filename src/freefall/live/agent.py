@@ -326,7 +326,7 @@ class LiveAgent:
             if f is None:
                 f = ring.newest()
                 idle = getattr(self.backend, "idle_s", 0.0)
-                if f is not None and prev is not None and idle > self.keepalive_s:
+                if f is not None and prev is not None and idle > self.keepalive_s and self._allowed(f):
                     await self.backend.send_frame(f)  # keeps the 120 s idle timer away
                 continue
             # Wait out the gap, but wake early when the user starts talking.
@@ -334,6 +334,9 @@ class LiveAgent:
                 await asyncio.sleep(min(wait, 0.1))
             f = ring.newest()
             last_seq = f.seq
+            if not self._allowed(f):
+                self.metrics.frames_skipped += 1
+                continue  # grabbed before the stage hid its cards (cachivache)
             try:
                 with Image.open(BytesIO(f.jpeg)) as im:
                     img = im.convert("RGB")
@@ -351,6 +354,10 @@ class LiveAgent:
                 self.metrics.frames_sent += 1
                 last_sent = time.monotonic()
                 prev = img
+
+    def _allowed(self, f: Frame) -> bool:
+        allowed = getattr(self.s, "frame_allowed", None)
+        return allowed is None or allowed(f)
 
     def _crop(self, f: Frame, img: Image.Image, box) -> tuple[Frame, str]:
         x0, y0, x1, y1 = box

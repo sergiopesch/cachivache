@@ -346,6 +346,10 @@ enum Step {
         device: String,
         wait_s: &'static str,
     },
+    /// Take a profile down, and keep watching: a join NetworkManager had
+    /// accepted but not yet shown may only appear after the first
+    /// `connection down` (which then says "not an active connection").
+    Leave { uuid: String },
 }
 
 type Undo = Vec<(Step, Duration)>;
@@ -358,7 +362,7 @@ fn run_step(a: &[&str], limit: Duration) -> (Step, Duration) {
 fn step_cost((step, limit): &(Step, Duration)) -> Duration {
     match step {
         Step::Run(_) => *limit,
-        Step::Rejoin { .. } => *limit + QUICK + SETTLE,
+        Step::Rejoin { .. } | Step::Leave { .. } => *limit + QUICK + SETTLE,
     }
 }
 
@@ -367,6 +371,36 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
     match step {
         Step::Run(a) => {
             let _ = nm.run(&refs(a), *limit);
+        }
+        Step::Leave { uuid } => {
+            // Down once it shows up; done once it has stayed down for SETTLE.
+            let end = Instant::now() + *limit + QUICK + SETTLE;
+            let mut down_since: Option<Instant> = None;
+            loop {
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return;
+                }
+                let up = nm
+                    .run(&LISTING_ARGS, left.min(QUICK))
+                    .and_then(|l| saved_wifi(&l))
+                    .map(|saved| saved.iter().any(|s| &s.uuid == uuid && s.active));
+                match up {
+                    Ok(true) => {
+                        down_since = None;
+                        let left = end.saturating_duration_since(Instant::now());
+                        let _ = nm.run(&["connection", "down", "uuid", uuid], left.min(QUICK));
+                    }
+                    Ok(false) => {
+                        let since = *down_since.get_or_insert_with(Instant::now);
+                        if since.elapsed() >= SETTLE {
+                            return;
+                        }
+                    }
+                    Err(_) => down_since = None,
+                }
+                std::thread::sleep(SETTLE_POLL.min(end.saturating_duration_since(Instant::now())));
+            }
         }
         Step::Rejoin { uuid, device, wait_s } => {
             // The adapter may still be coming back (radio just turned on):
@@ -453,7 +487,7 @@ fn rejoin(saved: &[Saved], except: Option<&str>, wait_s: &'static str, limit: Du
 /// unattended (flags only: the secrets themselves are never read).
 const SECRET_FLAGS: &str = "802-11-wireless-security.psk-flags,802-11-wireless-security.wep-key-flags,\
 802-11-wireless-security.leap-password-flags,802-1x.password-flags,802-1x.pin-flags,\
-802-1x.private-key-password-flags";
+802-1x.private-key-password-flags,802-1x.phase2-private-key-password-flags";
 
 /// Refuse a change that drops a profile whose secret is not saved
 /// (NetworkManager flag `not-saved`, 2): Stop could only rejoin it by
@@ -464,18 +498,7 @@ fn restorable(
     except: Option<&str>,
 ) -> Result<(), String> {
     for s in saved.iter().filter(|s| s.is_up() && Some(s.uuid.as_str()) != except) {
-        let out = nm(&["-g", SECRET_FLAGS, "connection", "show", "uuid", &s.uuid], QUICK)?;
-        // `-g` prints one value per line, "0 (none)" or "2 (not saved)";
-        // an empty line is a setting the profile does not have.
-        let unsaved = out.lines().map(str::trim).filter(|l| !l.is_empty()).any(|l| {
-            let n: u32 = l
-                .split_whitespace()
-                .next()
-                .and_then(|n| n.parse().ok())
-                .unwrap_or(u32::MAX);
-            n == u32::MAX || n & 2 != 0
-        });
-        if unsaved {
+        if unsaved_secret(nm, &s.uuid)? {
             return Err(format!(
                 "wifi_failed: {:?} asks for its password each time, so Stop could not rejoin it; change Wi-Fi in Settings. Nothing was changed",
                 s.name
@@ -483,6 +506,23 @@ fn restorable(
         }
     }
     Ok(())
+}
+
+/// Whether a secret of the profile is `not-saved` (flag 2), so joining it
+/// asks for the password. Reads the flags only, never the secrets.
+fn unsaved_secret(nm: &impl Fn(&[&str], Duration) -> Result<String, String>, uuid: &str) -> Result<bool, String> {
+    let out = nm(&["-g", SECRET_FLAGS, "connection", "show", "uuid", uuid], QUICK)?;
+    // `-g` prints one value per line, "0 (none)" or "2 (not saved)"; an
+    // empty line is a setting the profile does not have. Anything else is
+    // treated as unsaved.
+    Ok(out.lines().map(str::trim).filter(|l| !l.is_empty()).any(|l| {
+        let n: u32 = l
+            .split_whitespace()
+            .next()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(u32::MAX);
+        n == u32::MAX || n & 2 != 0
+    }))
 }
 
 /// Whether the profile joins networks (`infrastructure`, nmcli's default
@@ -563,10 +603,19 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
             })
         }
         Wifi::Connect(name) => {
-            let saved = saved_for_change(&nm(&LISTING_ARGS, QUICK)?)?;
+            let listing = nm(&LISTING_ARGS, QUICK)?;
+            let saved = saved_wifi(&listing)?;
             let net = pick_network(&saved, name, |s| joins_networks(&nm, &s.uuid))?;
             if net.connected {
-                return Ok(Plan::Nothing);
+                return Ok(Plan::Nothing); // already there: nothing drops
+            }
+            saved_for_change(&listing)?;
+            // A password NetworkManager does not keep would be asked for.
+            if unsaved_secret(&nm, &net.uuid)? {
+                return Err(format!(
+                    "wifi_failed: {:?} asks for its password each time; join it in Settings. Nothing was changed",
+                    net.name
+                ));
             }
             if net.state == "activating" {
                 return Ok(Plan::Observe { uuid: net.uuid.clone() });
@@ -611,7 +660,7 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
                     // used; after a join that failed on its own the adapter
                     // is left as NetworkManager leaves any failed join.
                     "no" => undo.push(run_step(&["device", "disconnect", adapter], QUICK)),
-                    "yes" => undo.push(run_step(&["connection", "down", "uuid", &net.uuid], QUICK)),
+                    "yes" => undo.push((Step::Leave { uuid: net.uuid.clone() }, QUICK)),
                     other => return Err(format!("wifi_failed: unexpected adapter autoconnect {other:?}")),
                 }
             }
@@ -1661,6 +1710,65 @@ echo "$@" >> "$D/ends"
         }
         assert_eq!(changes(&log), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_join_that_would_ask_for_a_password_is_refused() {
+        let (prog, log) = fake("targetnotsaved", "enabled", "0", 0);
+        std::fs::write(prog.parent().unwrap().join("flags"), "u-office 2 (not saved)\n").unwrap();
+        let r = wait_done(WifiSwitch::start(
+            Nmcli::with_program(&prog),
+            Wifi::Connect("Office".into()),
+        ));
+        assert!(
+            r.unwrap_err()
+                .contains("asks for its password each time; join it in Settings")
+        );
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn asking_for_the_network_already_joined_is_fine_under_a_vpn() {
+        let (prog, log) = fake("vpnnoop", "enabled", "0", 0);
+        let listing = prog.parent().unwrap().join("listing");
+        put(&listing, format!("{LISTING}Work VPN:u-vpn:vpn:yes:activated:wlp1s0\n")).unwrap();
+        let r = wait_done(WifiSwitch::start(
+            Nmcli::with_program(&prog),
+            Wifi::Connect("Home 5G".into()),
+        ));
+        assert_eq!(r, Ok("nmcli"));
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_join_that_only_appears_after_stop_is_still_taken_down() {
+        // Idle adapter (autoconnect on). NetworkManager accepted the join
+        // but shows it only 0.5 s later, after Stop's first look.
+        let (prog, _log) = fake("latejoin", "enabled", "5", 0);
+        let dir = prog.parent().unwrap();
+        let idle = LISTING.replace(
+            "Home\\:5G:u-home:802-11-wireless:yes:activated:wlp1s0",
+            "Home\\:5G:u-home:802-11-wireless:no::",
+        );
+        assert_ne!(idle, LISTING);
+        put(&dir.join("listing"), idle).unwrap();
+        std::fs::write(dir.join("drop_s"), "0.5").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !applied(&dir.join("calls")) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sw.cancel();
+        std::thread::sleep(Duration::from_millis(800));
+        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        assert!(listing.contains("Office:u-office:802-11-wireless:no::"), "{listing}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[cfg(unix)]

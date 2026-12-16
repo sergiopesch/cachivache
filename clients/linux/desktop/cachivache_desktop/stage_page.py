@@ -41,8 +41,8 @@ def allowed_navigation(uri: str) -> bool:
 
 
 def page_message(raw: str) -> dict | None:
-    """A validated message from the page, or None. Kinds: loaded, empty,
-    painted {card, state}, card_action {card, action}."""
+    """A validated message from the page, or None. Kinds: loaded, shown,
+    empty, painted {card, state}, card_action {card, action}."""
     try:
         msg = json.loads(raw)
     except (TypeError, ValueError):
@@ -50,7 +50,7 @@ def page_message(raw: str) -> dict | None:
     if not isinstance(msg, dict):
         return None
     kind = msg.get("type")
-    if kind in ("loaded", "empty") and set(msg) == {"type"}:
+    if kind in ("loaded", "empty", "shown") and set(msg) == {"type"}:
         return msg
     if kind == "card_action" and set(msg) == {"type", "card", "action"}:
         if all(isinstance(msg[k], str) and _ID.fullmatch(msg[k]) for k in ("card", "action")):
@@ -82,9 +82,11 @@ class PageState:
       ("action", card, id)    a checked click to forward to the brain
       ("painted", card, state, seconds)  card-to-paint time, for the speed log
 
-    Visibility follows only the page's own ordered messages (painted shows,
-    empty hides), so a late "empty" can never hide a newer card and queued
-    messages flushed on load do not show the window by themselves.
+    Visibility follows only the page's own ordered messages, sent right after
+    each DOM change ("shown" after a card, "empty" after the last dismiss),
+    so a late "empty" can never hide a newer card, nothing waits on animation
+    frames a hidden view may hold back, and queued messages flushed on load
+    do not show the window by themselves. "painted" is for timing only.
     """
 
     def __init__(self, clock):
@@ -96,6 +98,8 @@ class PageState:
     def from_brain(self, msg: dict) -> list[tuple]:
         if msg.get("type") == "card":
             self.arrived[str(msg.get("id", ""))] = self.clock()
+        elif msg.get("type") == "dismiss":
+            self.arrived.pop(str(msg.get("id", "")), None)
         if self.loaded:
             return [("run", msg)]
         self.pending.append(msg)
@@ -117,12 +121,11 @@ class PageState:
             return []  # nothing counts before the page said it can render
         if kind == "empty":
             return [("hide",)]
+        if kind == "shown":
+            return [("present",)]
         if kind == "painted":
             t0 = self.arrived.pop(msg["card"], None)
-            out = [("present",)]
-            if t0 is not None:
-                out.append(("painted", msg["card"], msg["state"], self.clock() - t0))
-            return out
+            return [] if t0 is None else [("painted", msg["card"], msg["state"], self.clock() - t0)]
         return [("action", msg["card"], msg["action"])]
 
     def gone(self) -> list[tuple]:

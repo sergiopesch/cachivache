@@ -249,6 +249,7 @@ def test_view_never_navigates_away():
     [
         ('{"type":"loaded"}', True),
         ('{"type":"empty"}', True),
+        ('{"type":"shown"}', True),
         ('{"type":"card_action","card":"c_1","action":"undo"}', True),
         ('{"type":"painted","card":"c_1","state":"ready"}', True),
         ('{"type":"card_action","card":"c_1","action":"rm -rf"}', False),
@@ -314,7 +315,7 @@ def test_a_late_empty_cannot_hide_a_newer_card():
     assert st.from_brain(_card("c_b")) == [("run", _card("c_b"))]  # the host does not present by itself
     clock.t = 0.25
     window = []
-    for raw in ('{"type":"empty"}', '{"type":"painted","card":"c_b","state":"ready"}'):  # page order
+    for raw in ('{"type":"empty"}', '{"type":"shown"}'):  # page order, no animation frame needed
         window += [e for e in st.from_page(raw) if e[0] in ("present", "hide")]
     assert window == [("hide",), ("present",)]  # ends visible
 
@@ -325,11 +326,8 @@ def test_painted_reports_card_to_paint_time_once():
     st.from_page('{"type":"loaded"}')
     st.from_brain(_card("c_1"))
     clock.t = 0.04
-    assert st.from_page('{"type":"painted","card":"c_1","state":"ready"}') == [
-        ("present",),
-        ("painted", "c_1", "ready", 0.04),
-    ]
-    assert st.from_page('{"type":"painted","card":"c_1","state":"ready"}') == [("present",)]
+    assert st.from_page('{"type":"painted","card":"c_1","state":"ready"}') == [("painted", "c_1", "ready", 0.04)]
+    assert st.from_page('{"type":"painted","card":"c_1","state":"ready"}') == []  # timing only, once
 
 
 def test_a_failed_page_stops_counting_as_a_stage_until_it_loads_again():
@@ -347,3 +345,23 @@ def test_checked_clicks_are_forwarded():
     st.from_page('{"type":"loaded"}')
     assert st.from_page('{"type":"card_action","card":"c_1","action":"undo"}') == [("action", "c_1", "undo")]
     assert st.from_page('{"type":"card_action","card":"c_1","action":"no way"}') == []
+
+
+def test_first_card_and_replacement_show_without_animation_frames():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("c_1"))
+    assert st.from_page('{"type":"shown"}') == [("present",)]  # first card, no paint needed
+    st.from_brain({"type": "dismiss", "id": "c_1"})
+    assert st.from_page('{"type":"empty"}') == [("hide",)]
+    st.from_brain(_card("c_2"))
+    assert st.from_page('{"type":"shown"}') == [("present",)]  # replacement
+
+
+def test_dismissed_cards_leave_no_arrival_times_behind():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    for i in range(50):
+        st.from_brain(_card(f"c_{i}"))
+        st.from_brain({"type": "dismiss", "id": f"c_{i}"})
+    assert st.arrived == {}

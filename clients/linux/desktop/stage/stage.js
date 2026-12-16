@@ -40,6 +40,9 @@
     }
     renderCard(slot, withDismiss(msg));
     toFocus(slot);
+    // Visibility: sent at once, in order with "empty", because a hidden view
+    // may hold animation frames back. "painted" below is for timing only.
+    post({ type: "shown" });
     // After the next frame has been produced: close to when it is on screen.
     // Skipped if the card was dismissed meanwhile, so a late "painted" never
     // shows the window after the "empty" that followed it.

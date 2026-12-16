@@ -37,6 +37,10 @@ const BUDGET: Duration = Duration::from_secs(26);
 const OBSERVE_EVERY: Duration = Duration::from_millis(300);
 /// Between rejoin attempts the adapter refused (still coming back).
 const REJOIN_RETRY: Duration = Duration::from_millis(500);
+/// A profile seen up during rollback must stay up this long to be left
+/// alone: the stopped change may still be taking it down.
+const SETTLE: Duration = Duration::from_millis(1000);
+const SETTLE_POLL: Duration = Duration::from_millis(100);
 const MAX_LISTED: usize = 10;
 /// Past the line's deadline, how long Stop still waits for the worker (a
 /// killed call being reaped) before the client may exit.
@@ -320,7 +324,7 @@ fn run_step(a: &[&str], limit: Duration) -> (Step, Duration) {
 fn step_cost((step, limit): &(Step, Duration)) -> Duration {
     match step {
         Step::Run(_) => *limit,
-        Step::Rejoin { .. } => *limit + QUICK,
+        Step::Rejoin { .. } => *limit + QUICK + SETTLE,
     }
 }
 
@@ -334,7 +338,8 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
             // The adapter may still be coming back (radio just turned on):
             // NetworkManager then refuses the activation at once, so retry
             // until it is accepted, the profile is up, or time runs out.
-            let end = Instant::now() + *limit + QUICK;
+            let end = Instant::now() + *limit + QUICK + SETTLE;
+            let mut up_since: Option<Instant> = None;
             loop {
                 let left = end.saturating_duration_since(Instant::now());
                 if left.is_zero() {
@@ -352,9 +357,18 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
                                 && (device.is_empty() || &s.device == device)
                         })
                     });
+                // NetworkManager may still be tearing it down for the
+                // change we just stopped: only trust "up" once it has
+                // stayed up for SETTLE.
                 if up == Ok(true) {
-                    return;
+                    let since = *up_since.get_or_insert_with(Instant::now);
+                    if since.elapsed() >= SETTLE || Instant::now() + SETTLE_POLL >= end {
+                        return;
+                    }
+                    std::thread::sleep(SETTLE_POLL);
+                    continue;
                 }
+                up_since = None;
                 let mut a = args(&["--wait", wait_s, "connection", "up", "uuid", uuid]);
                 if !device.is_empty() {
                     a.extend(args(&["ifname", device]));
@@ -834,8 +848,15 @@ case "$*" in
   *'connection show') cat "$L" ;;
   'radio wifi off') all_down; sleep @UP_S@ ;;
   *'--wait 14 connection up'*)
-    [ "$adapters" = 1 ] && all_down
-    up "$6" activating
+    # `drop_s`: NetworkManager drops the old network only that much later
+    # (in the daemon, so killing nmcli does not stop it).
+    if [ -f "$D/drop_s" ]; then
+      [ "$adapters" = 1 ] && (sleep "$(cat "$D/drop_s")"; all_down; up "$6" activating) &
+    else
+      [ "$adapters" = 1 ] && all_down
+      up "$6" activating
+    fi
+    echo "$@" >> "$D/applied"
     sleep @UP_S@
     if [ @UP_EXIT@ -ne 0 ]; then
       down "$6"; echo 'Error: Timeout expired (14 seconds)' >&2; exit @UP_EXIT@
@@ -895,6 +916,12 @@ echo "$@" >> "$D/ends"
             assert!(start.elapsed() < Duration::from_secs(10), "never finished");
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// The fake has started the join and changed its listing.
+    #[cfg(unix)]
+    fn applied(log: &std::path::Path) -> bool {
+        log.with_file_name("applied").exists()
     }
 
     /// The calls that change something (reads left out).
@@ -975,7 +1002,7 @@ echo "$@" >> "$D/ends"
         let (prog, log) = fake("stop", "enabled", "0.4", 0);
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
         let start = Instant::now();
-        while !calls(&log).iter().any(|l| l.contains("connection up")) {
+        while !applied(&log) {
             assert!(start.elapsed() < Duration::from_secs(5));
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -1019,7 +1046,7 @@ echo "$@" >> "$D/ends"
         let (prog, log) = fake("slowjoin", "enabled", "5", 0);
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
         let start = Instant::now();
-        while !calls(&log).iter().any(|l| l.contains("connection up")) {
+        while !applied(&log) {
             assert!(start.elapsed() < Duration::from_secs(5));
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -1099,7 +1126,7 @@ echo "$@" >> "$D/ends"
         let (prog, log) = fake("restore", "enabled", "5", 0);
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
         let start = Instant::now();
-        while !calls(&log).iter().any(|l| l.contains("connection up")) {
+        while !applied(&log) {
             assert!(start.elapsed() < Duration::from_secs(5));
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -1388,7 +1415,7 @@ echo "$@" >> "$D/ends"
         .unwrap();
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
         let start = Instant::now();
-        while !calls(&log).iter().any(|l| l.starts_with("--wait 14")) {
+        while !applied(&log) {
             assert!(start.elapsed() < Duration::from_secs(5));
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -1513,7 +1540,7 @@ echo "$@" >> "$D/ends"
         std::fs::write(dir.join("autoconnect"), "no").unwrap();
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
         let start = Instant::now();
-        while !calls(&log).iter().any(|l| l.starts_with("--wait 14")) {
+        while !applied(&log) {
             assert!(start.elapsed() < Duration::from_secs(5));
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -1524,6 +1551,33 @@ echo "$@" >> "$D/ends"
             ["device disconnect wlp1s0", "device set wlp1s0 autoconnect no"],
             "{c:?}"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_network_dropped_just_after_the_first_look_is_still_rejoined() {
+        use freefall_client_core::backend::Pending;
+        let (prog, log) = fake("latedrop", "enabled", "5", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        // NetworkManager drops Home only 0.3 s after the join was sent, so
+        // the rollback's first look still sees it up.
+        std::fs::write(dir.join("drop_s"), "0.3").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !applied(&log) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sw.cancel();
+        // Past the late drop: what is left is the final state.
+        std::thread::sleep(Duration::from_millis(600));
+        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        assert!(
+            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
+            "{listing}"
+        );
+        assert!(listing.contains("u-office:802-11-wireless:no::"), "{listing}");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

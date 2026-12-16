@@ -39,8 +39,14 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    while a visible indicator shows it, with a mute shortcut; push to talk stays as an option. Local
    VAD cuts speech into utterances, local speech to text transcribes them, and audio never leaves
    the laptop. Each committed utterance goes through an act-or-ignore gate:
-   - **Rules match:** act (tier 0, no model). Rules run per clause: in a compound sentence ("open
-     Spotify and set the volume to 30") each matched part runs, and only the unmatched rest goes on.
+   - **Rules match and the local addressee check passes:** act (tier 0, no model). Rules run per
+     clause: in a compound sentence ("open Spotify and set the volume to 30") each matched part
+     runs, and only the unmatched rest goes on. The addressee check is local (a heuristic today, a
+     small classifier later) and runs on every utterance, rules matches included, because "turn the
+     volume down" can be said to another person. While another app is using the microphone (a
+     call), rules matches do not act. Every automatic action gets a one-click undo on the panel. If
+     the benchmark shows false triggers, an optional "cachivache, ..." name prefix becomes the
+     activation signal; that is Sergio's choice.
    - **Local intent filter fails** (no request verb or known tool word, English or Spanish): ignore.
      Nothing leaves the laptop, nothing is stored.
    - **Otherwise:** the router decides, if Sergio has turned the router on.
@@ -48,7 +54,8 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    questions together: is this addressed to the assistant, which tool, and the slots (app, window,
    query, device, level) from live lists. Low "addressed" probability: ignore silently. `not sure`
    or low tool confidence: show a small "did you mean ...?" chip on the result panel and act on
-   nothing. A hard deadline (1.5 s including connect, to tune) and any error end the same way.
+   nothing. The chip is answered by clicking it or by restating the whole request; a bare spoken
+   "yes" is not carried over to the pending chip. A hard deadline (1.5 s including connect, to tune) and any error end the same way.
    Router commands go through the safety gate with Sergio's original words and origin, and never
    authorise themselves.
 3. **Tools and APIs first; GUI control last.**
@@ -61,9 +68,13 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    - Information: computed locally or from an API and rendered (time, dates, conversions, facts).
    - System: volume, audio output, Bluetooth, Wi-Fi (exist).
    - Compound or creative requests ("find X and open it", "create this"): a text model with
-     function tools (tier 2a), no screenshots.
+     function tools (tier 2a), no screenshots. Every side-effecting function call it makes,
+     including calls chosen after an earlier tool result, goes through dry run, the safety gate and
+     the stop path on its own; approving the request does not approve the calls.
    - The vision planner that clicks and types (tier 2b, `gpt-6.1-terra`) runs only when no tool
-     exists for the request.
+     exists for the request. If it fails and a stronger model takes over, that model resumes from a
+     fresh observation and the recorded outcomes of actions already dispatched; it never replays
+     the original request from the start.
 4. **A fast visual result surface instead of a spoken reply.** A local results panel, started once
    and kept ready, loopback only: the live transcript line, what it is doing, and the result
    (search cards, images, answers, created content), plus confirmations and "did you mean" chips.
@@ -77,15 +88,16 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    unsaved work still prompts. Anything that sends, buys, deletes or touches credentials asks on the
    panel every time, as today, confirmed by click or key, never by a spoken "yes" (a TV or another
    person could say it).
-6. **Cloud is opt-in per step.** The router, search, text model, vision planner, cloud speech and
-   the safety gate's own risk check each run only when Sergio has picked them and the panel shows
-   it. Today `Config.decider` defaults to `openai:gpt-6-luna` and `SafetyGate.risk()` sends the
+6. **Cloud is opt-in per step.** The router, search, text model, vision planner, the planner's
+   own decider calls (`target`, `step_done`, `needs_replan`, which today share `Config.decider`
+   through `Session.brain()`), cloud speech and the safety gate's own risk check each run only when
+   Sergio has picked them and the panel shows it; otherwise they use the local decider. Today `Config.decider` defaults to `openai:gpt-6-luna` and `SafetyGate.risk()` sends the
    action, context and frame to it; voice requests use the local risk checker unless he separately
    selects a hosted one. With cloud off, rules and local tools still work.
-7. **Speculate only locally or on final text.** While he speaks: streaming local transcription,
-   local rules on partial text, a warm connection to opted-in services (no content sent). On the
-   final utterance, a search can be sent to Brave in parallel with the router when the local filter
-   already sees a search request; the result is discarded if the router disagrees.
+7. **Speculate only locally.** While he speaks: streaming local transcription, local rules on
+   partial text, a warm connection to opted-in services (no content sent), and the search query
+   prepared locally. A query goes to Brave only after the request is accepted (rules plus the
+   addressee check, or the router), since a discarded result cannot undo sending it.
 
 ## Thought experiments behind this choice
 
@@ -96,8 +108,9 @@ write-up. Local first wins or ties in all eight. In short:
 - A request buried in a 20 s ramble: local first acts about 0.5 s after the clause; cloud first
   waits for the ramble to end and uploads all of it; a live voice model uploads all audio.
 - "Open the clock": about 0.6 s vs 1.6 s (cloud first) vs 1 to 1.3 s (live voice).
-- "Find me pictures of X" or "X on Google": about 1.2 s to results on the panel (Brave in parallel
-  with the router) vs about 2.2 s cloud first; clicking through a browser takes several seconds.
+- "Find me pictures of X" or "X on Google": about 0.8 s to results when the rules accept the
+  search, about 1.3 s when the router has to, vs about 2.2 s cloud first; clicking through a
+  browser takes several seconds.
 - Misheard request: a "did you mean" chip and no action, instead of a model guessing and acting.
 - No network: rules and local tools keep working; cloud first and live voice stop entirely.
 
@@ -113,7 +126,7 @@ These are targets, not measurements; the end-to-end path is measured on the Thin
 - **Heard:** the panel shows the transcript line. Target under 0.3 s.
 - **Rules command started** (open an app, volume): under 0.7 s, most of it the silence window.
 - **Router command started:** under 1 s.
-- **Search results visible:** under 1.5 s (router and Brave in parallel, render under 0.05 s).
+- **Search results visible:** under 1.5 s (Brave after the request is accepted, render under 0.05 s).
 - **Vision planner first action:** under 4 s, rare by design.
 
 ## Dropped from the earlier plan
@@ -139,6 +152,11 @@ These are targets, not measurements; the end-to-end path is measured on the Thin
 6. Tier 2a text model with function tools for compound and creative requests.
 7. Later: speaker check so only Sergio's voice can trigger actions; a local router trained on
    synthetic phrasings (his real requests only with his opt-in).
+
+## Documents this supersedes
+
+`project/GOAL.md` and `project/ROADMAP.md` (stages 1 and 3) promised spoken replies and spoken
+feedback; they are updated in the same PR to the visual-only design.
 
 ## Consequences
 

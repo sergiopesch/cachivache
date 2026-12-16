@@ -430,6 +430,8 @@ While Freefall runs, it streams your screen to the model you pick, like other sc
 
 A local model keeps it all on your Mac. Settings > Privacy switches between the whole screen and Private mode.
 
+**Linux on X11, Private mode.** To be sure a frame holds only the chosen app's pixels, Freefall paints that app's windows black once when Private capture starts and asks the app to redraw. Apps redraw at once, so you may see a brief flicker; an app that is frozen stays black until it redraws, and its windows are not captured until then. A window whose app never listens for redraw requests is left untouched and never captured. Wayland sessions are not affected.
+
 ## Safety
 
 Freefall acts for you and stays out of your way, and you can always stop it:

@@ -108,3 +108,21 @@ def test_volume_lines():
     from freefall.commands import GUIDE_VERBS, MUTATING
 
     assert "volume" in MUTATING and "volume" not in GUIDE_VERBS
+
+
+def test_bluetooth_lines():
+    cmd = parse_line('bluetooth connect "Sony WH-1000XM5"')
+    assert isinstance(cmd, Command) and cmd.args == {"op": "connect", "device": "Sony WH-1000XM5"}
+    cmd = parse_line("bluetooth DISCONNECT headphones")
+    assert isinstance(cmd, Command) and cmd.raw == 'bluetooth disconnect "headphones"'
+    for line in [
+        'bluetooth pair "x"',
+        'bluetooth connect ""',
+        'bluetooth connect "abc',
+        "bluetooth",
+        "bluetooth connect",
+    ]:
+        assert isinstance(parse_line(line), Rejected), line
+    from freefall.commands import GUIDE_VERBS, MUTATING
+
+    assert "bluetooth" in MUTATING and "bluetooth" not in GUIDE_VERBS

@@ -122,7 +122,7 @@ impl Nmcli {
             let up = up_set(&saved_for_change(listing)?);
             return Ok((terse_fields(radio.trim()), up));
         }
-        snapshot_dbus(deadline)
+        within(deadline, move || snapshot_dbus(deadline))
     }
 
     /// NetworkManager's flags for the profile `uuid`
@@ -852,6 +852,22 @@ fn profile_flags_dbus(uuid: &str) -> Result<u32, String> {
         .deserialize()
         .map_err(e)?;
     u32::try_from(value).map_err(|err| e(err.into()))
+}
+
+/// Run `read` on its own thread and give up once `deadline` passes, so a
+/// run of slow reads cannot outlast it. A read still in flight then only
+/// finishes in the background (each is capped at QUICK) and is discarded:
+/// reads change nothing.
+fn within<T: Send + 'static>(
+    deadline: Instant,
+    read: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read());
+    });
+    rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .unwrap_or_else(|_| Err(TOO_SLOW.into()))
 }
 
 /// One `GetAll` on NetworkManager holds the radio and the set of active
@@ -2910,6 +2926,21 @@ echo "$@" >> "$D/ends"
         assert!(err.contains("too slow"), "{err}");
         assert!(calls(&log).is_empty());
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[test]
+    fn slow_reads_in_a_row_stop_at_the_deadline() {
+        // Each read alone is quick enough; together they are not.
+        let start = Instant::now();
+        let r = within(start + Duration::from_millis(300), || {
+            for _ in 0..3 {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            Ok(())
+        });
+        assert_eq!(r, Err(TOO_SLOW.to_string()));
+        assert!(start.elapsed() < Duration::from_millis(400), "{:?}", start.elapsed());
+        assert_eq!(within(Instant::now() + QUICK, || Ok(7)), Ok(7));
     }
 
     #[cfg(unix)]

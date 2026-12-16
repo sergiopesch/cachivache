@@ -56,7 +56,14 @@ pub struct Bluez {
     pause_before_send: Duration,
     /// Tests: how long each bus write stalls (a socket not taking writes).
     write_stall: Duration,
+    /// Set when a recovery call (a cancel, an undo, a reconnect) could not
+    /// be confirmed: Stop then tells the user what to check.
+    unconfirmed: std::sync::atomic::AtomicBool,
 }
+
+/// What a Stop whose undo could not be confirmed says, after the error.
+pub const UNDO_UNCONFIRMED: &str =
+    "bluetooth: Stop could not confirm that the Bluetooth change was undone; check Bluetooth in Settings";
 
 /// The brain waits 30 s for the answer. The reads, the call, the watch for
 /// a Disconnect that timed out and the Connect that undoes it all share
@@ -97,6 +104,7 @@ impl Bluez {
             budget: BUDGET,
             pause_before_send: Duration::ZERO,
             write_stall: Duration::ZERO,
+            unconfirmed: Default::default(),
         })
     }
 
@@ -119,6 +127,7 @@ impl Bluez {
             budget: BUDGET,
             pause_before_send: Duration::ZERO,
             write_stall: Duration::ZERO,
+            unconfirmed: Default::default(),
         })
     }
 
@@ -480,18 +489,20 @@ impl Bluez {
     pub fn apply(&self, call: &Call, deadline: Instant) -> Result<&'static str, String> {
         let window = self.call_window(deadline).ok_or(TOO_SLOW)?;
         let answer = self.dispatch(&call.path, call.method(), deadline)?;
-        self.finish(call, answer, window, deadline)
+        self.finish(call, answer, window, deadline).0
     }
 
     /// Wait for the answer to `call`, sent already, for `window`, and
-    /// clean up after a call that went unanswered.
+    /// clean up after a call that went unanswered. Also says whether an
+    /// unanswered Connect was cancelled: that cancel's own outcome (marked
+    /// if not confirmed) then stands for any undo.
     fn finish(
         &self,
         call: &Call,
         answer: mpsc::Receiver<Answer>,
         window: Duration,
         deadline: Instant,
-    ) -> Result<&'static str, String> {
+    ) -> (Result<&'static str, String>, bool) {
         let method = call.method();
         let (late, result) = match answer.recv_timeout(window) {
             Ok(result) => (None, result),
@@ -509,19 +520,24 @@ impl Bluez {
                 // Waited for (until the deadline), so a retry cannot find
                 // the device connected and then lose it to this cancel.
                 self.settle(&call.path, "Disconnect", deadline);
+                return (Err(format!("bluetooth_failed: {method} {:?}: {err}", call.alias)), true);
             } else if timed_out {
                 // BlueZ starts tearing profiles down before it answers, so a
                 // Disconnect we gave up on may still land after we report
                 // failure (or Stop). Watch for it and reconnect if it does.
                 self.reconnect_if_dropped(&call.path, late, deadline);
             }
-            return Err(format!("bluetooth_failed: {method} {:?}: {err}", call.alias));
+            return (
+                Err(format!("bluetooth_failed: {method} {:?}: {err}", call.alias)),
+                false,
+            );
         }
-        Ok(if call.connect {
+        let done = if call.connect {
             "bluez-connect"
         } else {
             "bluez-disconnect"
-        })
+        };
+        (Ok(done), false)
     }
 
     /// After a Disconnect timed out: watch for the device to drop until
@@ -535,6 +551,16 @@ impl Bluez {
     fn reconnect_if_dropped(&self, path: &str, mut late: Option<mpsc::Receiver<Answer>>, deadline: Instant) {
         let mut read: Option<mpsc::Receiver<Result<Managed, String>>> = None;
         let mut next_read = Instant::now();
+        // When the last read that answered, started, showing it still
+        // connected (None once a read fails). Only a recent one shows it
+        // stayed connected: a Disconnect can land after an early read.
+        let mut seen: Option<Instant> = None;
+        let mut started = Instant::now();
+        // Whether the Disconnect may still land after the watch: until
+        // BlueZ refuses it, a connected read does not rule that out. Only
+        // entered after a timeout (ours, or the bus's NoReply/TimedOut),
+        // so it starts pending either way.
+        let mut pending = true;
         let dropped = loop {
             // Answers already queued count even if the clock has just
             // run out: they came in time.
@@ -542,18 +568,26 @@ impl Bluez {
                 match rx.try_recv() {
                     Ok(Ok(())) => break true,
                     Err(mpsc::TryRecvError::Empty) => {}
-                    // Refused or timed out after all: only the reads can tell.
-                    _ => late = None,
+                    // Refused: it will not land, only the reads can tell
+                    // whether it did. Timed out or gone: it still may.
+                    answer => {
+                        if let Ok(Err((false, _))) = answer {
+                            pending = false;
+                        }
+                        late = None;
+                    }
                 }
             }
             if let Some(rx) = &read {
                 match rx.try_recv() {
                     Err(mpsc::TryRecvError::Empty) => {}
                     answer => {
-                        if let Ok(Ok(objects)) = answer
-                            && !Bluez::parse(&objects).0.iter().any(|d| d.path == path && d.connected)
-                        {
-                            break true;
+                        seen = None;
+                        if let Ok(Ok(objects)) = answer {
+                            if !Bluez::parse(&objects).0.iter().any(|d| d.path == path && d.connected) {
+                                break true;
+                            }
+                            seen = Some(started);
                         }
                         read = None;
                         next_read = Instant::now() + Duration::from_millis(100);
@@ -569,6 +603,7 @@ impl Bluez {
                 // may hold it up to the deadline.
                 let conn = self.conn.clone();
                 let (tx, rx) = mpsc::channel();
+                started = Instant::now();
                 std::thread::spawn(move || {
                     let _ = tx.send(Bluez::read_objects(&conn));
                 });
@@ -577,22 +612,45 @@ impl Bluez {
             std::thread::sleep(Duration::from_millis(10).min(deadline.saturating_duration_since(Instant::now())));
         };
         if !dropped {
+            // Reads start every 100 ms: a connected one should be this fresh.
+            if pending || !seen.is_some_and(|at| deadline.saturating_duration_since(at) <= Duration::from_secs(1)) {
+                self.mark_unconfirmed();
+            }
             return;
         }
         self.settle(path, "Connect", deadline);
     }
 
     /// A recovery call: waited for until `deadline` on the open
-    /// connection, or only sent once no time is left.
+    /// connection, or only sent once no time is left. Not confirmed (no
+    /// answer in time, only sent, not sent, or refused): marked for Stop to
+    /// report. A Disconnect that BlueZ answers with NotConnected found the
+    /// device disconnected, which is what it was for.
     fn settle(&self, path: &str, method: &'static str, deadline: Instant) {
         let left = deadline
             .saturating_duration_since(Instant::now())
             .min(self.call_timeout);
-        if left.is_zero() {
+        let confirmed = if left.is_zero() {
             self.send(path, method);
+            false
         } else {
-            let _ = self.call_within(path, method, left);
+            match self.call_within(path, method, left) {
+                Ok(()) => true,
+                Err((_, err)) => method == "Disconnect" && not_connected(&err),
+            }
+        };
+        if !confirmed {
+            self.mark_unconfirmed();
         }
+    }
+
+    fn mark_unconfirmed(&self) {
+        self.unconfirmed.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Whether a recovery call so far could not be confirmed.
+    fn was_unconfirmed(&self) -> bool {
+        self.unconfirmed.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Stop pressed while `call` runs: a Connect is cancelled (or undone if
@@ -607,6 +665,8 @@ impl Bluez {
         }
         match self.dispatch(&call.path, "Disconnect", deadline) {
             Ok(answer) => Some(answer),
+            // Sent without waiting. Not confirmed, unless the worker
+            // undoes a Connect that succeeds after all.
             Err(_) => {
                 self.send(&call.path, "Disconnect");
                 None
@@ -646,6 +706,12 @@ fn write_within(conn: &Connection, msg: &zbus::Message, write_by: Instant, stall
             Err(NOT_TAKING.to_string())
         }
     }
+}
+
+/// Whether a call's error is BlueZ saying the device is not connected.
+fn not_connected(err: &str) -> bool {
+    const NAME: &str = "org.bluez.Error.NotConnected";
+    err == NAME || err.strip_prefix(NAME).is_some_and(|rest| rest.starts_with(':'))
 }
 
 /// What `Bluez::plan` decided.
@@ -696,6 +762,10 @@ enum Stage {
     /// that succeeded.
     Answered,
     Stopped,
+    /// Stopped, and the worker undid the call, which had succeeded: the
+    /// undo's own answer says whether the device was put back, whatever
+    /// became of Stop's earlier cancel.
+    Undone,
 }
 
 const STOPPED: &str = "bad_command: stopped by the user";
@@ -747,7 +817,7 @@ impl Running {
             *st = Stage::Sent;
             (answer, window)
         };
-        let r = bluez.finish(call, answer, window, deadline);
+        let (r, cancelled) = bluez.finish(call, answer, window, deadline);
         let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
         if *st == Stage::Stopped {
             // Stopped while BlueZ worked. Undo only a call that succeeded:
@@ -755,6 +825,10 @@ impl Running {
             // client's connection, and a timed-out one was cancelled already.
             if r.is_ok() {
                 bluez.undo(call, deadline);
+                *st = Stage::Undone;
+            } else if cancelled {
+                // An unanswered Connect, already cancelled and waited for.
+                *st = Stage::Undone;
             }
             return Err(STOPPED.into());
         }
@@ -792,27 +866,53 @@ impl Pending for Running {
                 // is only reversed once BlueZ has answered it.
                 // Everything the worker does ends by the deadline.
                 let wait = self.deadline.saturating_duration_since(Instant::now()) + Duration::from_secs(1);
-                if let Ok(r) = self.done.recv_timeout(wait) {
-                    self.result = Some(r);
-                }
+                let finished = match self.done.recv_timeout(wait) {
+                    Ok(r) => {
+                        self.result = Some(r);
+                        true
+                    }
+                    // Still undoing: nothing confirms it.
+                    Err(_) => {
+                        self.bluez.mark_unconfirmed();
+                        false
+                    }
+                };
                 // And for the cancel itself, so a retry cannot find the
                 // device still connected and then lose it to this cancel.
-                if let Some(cancelled) = cancelled {
-                    let _ = cancelled.recv_timeout(self.deadline.saturating_duration_since(Instant::now()));
+                // Its answer shows the link is down, unless the worker
+                // undid the Connect: then the undo's answer counts, and
+                // a cancel that failed before it does not. Answered with
+                // NotConnected: the device was not connected. A Disconnect
+                // has no cancel: the worker's watch and undo judge it.
+                let confirmed = cancelled.is_some_and(|cancelled| {
+                    match cancelled.recv_timeout(self.deadline.saturating_duration_since(Instant::now())) {
+                        Ok(Ok(())) => true,
+                        Ok(Err((_, err))) => not_connected(&err),
+                        Err(_) => false,
+                    }
+                });
+                // Only a finished worker has let go of the stage: one still
+                // undoing holds it, and Stop must not wait for it here.
+                let undone = finished && *self.stage.lock().unwrap_or_else(|p| p.into_inner()) == Stage::Undone;
+                if call.connect && !confirmed && !undone {
+                    self.bluez.mark_unconfirmed();
                 }
             }
             // BlueZ answered but the session never took the result: undo a
             // call that succeeded, as if Stop had come a moment sooner.
             // The worker sends right after `Answered`, so this wait is brief.
             Stage::Answered => {
-                if let Ok(Ok(_)) = self.done.recv_timeout(Duration::from_secs(1)) {
-                    self.bluez.undo(&call, self.deadline);
+                match self.done.recv_timeout(Duration::from_secs(1)) {
+                    Ok(Ok(_)) => self.bluez.undo(&call, self.deadline),
+                    Ok(Err(_)) => {}
+                    // The result never came: it may have succeeded, undone by no one.
+                    Err(_) => self.bluez.mark_unconfirmed(),
                 }
                 self.result = Some(Err(STOPPED.into()));
             }
-            Stage::Waiting | Stage::Stopped => {}
+            Stage::Waiting | Stage::Stopped | Stage::Undone => return None,
         }
-        None
+        self.bluez.was_unconfirmed().then(|| UNDO_UNCONFIRMED.to_string())
     }
 }
 

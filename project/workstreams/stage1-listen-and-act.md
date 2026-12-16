@@ -21,6 +21,10 @@ option; its spoken-replies step is dropped by ADR 0003.
       rules do not act while another app is using the microphone
 - [ ] Result panel (local, loopback only, prewarmed): transcript line, status, results, undo,
       "did you mean" chips, click-or-key confirmations
+- [ ] Nothing dispatched before the utterance ends; a test checks that a later condition or
+      correction ("... only if the meeting has ended") causes no earlier dispatch
+- [ ] Router input holds only the accepted clause and permitted context; a synthetic
+      mixed-utterance test (private aside, then a search) inspects the outbound payload
 - [ ] Benchmark from end of speech (median and p95): heard, rules command started, panel render;
       synthetic speech for repeat runs, including rambling that must be ignored
 - [ ] Checked on the ThinkPad (GNOME Wayland): requests acted on, rambling ignored, mute works

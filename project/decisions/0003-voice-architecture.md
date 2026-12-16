@@ -45,8 +45,12 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    - **Rules match and the local addressee check passes:** act (tier 0, no model). Rules run per
      clause: in a compound sentence ("open Spotify and set the volume to 30") each matched part
      is handled by the rules, and only the unmatched rest goes to the router. Each unresolved
-     clause is routed on its own when its turn comes (one router call per clause, with the whole
-     utterance as context), so one reply never has to describe several actions. Clauses run strictly
+     clause is routed on its own when its turn comes (one router call per clause), so one reply
+     never has to describe several actions. The router input is built after the local filter: it
+     holds only the accepted clause and context that is allowed to leave the laptop, never ignored
+     rambling, a private aside or a local-only clause. If the clause cannot be understood without
+     excluded context, it is clarified locally on the panel instead. A synthetic mixed-utterance
+     test (a private aside followed by a search) inspects the actual outbound payload. Clauses run strictly
      in spoken order: a later clause starts only after every earlier one has succeeded, whatever
      tier handles it, so "download the file, then turn off Wi-Fi" never disconnects first. If an
      earlier clause fails, is unclear or waits for a confirmation, the later ones do not run and are
@@ -93,22 +97,14 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    and kept ready, loopback only: the live transcript line, what it is doing, and the result
    (search cards, images, answers, created content), plus confirmations and "did you mean" chips.
    Results that belong in an app open in that app.
-5. **Act on a committed utterance or an independent clause, and only harmless things without
-   asking.** More words after a match do not prove it is complete ("open Spotify only if the
-   meeting is over"). A rules-matched clause commits before the pause only when the parser sees it
-   is independent: it is followed by an explicit separator and a new clause ("and", "then", "y",
-   "luego" plus a verb), and no qualifier follows it ("if", "only", "when", "unless", "after",
-   "before", "si", "solo", "cuando", "después"). Early commit applies only to local actions that can
-   be undone (open an app, volume), never to searches, which send a query, and only when the
-   recognizer has finalized that prefix of the transcript (a streaming recognizer that marks
-   stable text). A partial guess that is later re-transcribed ("thirty" becoming "thirteen") never
-   triggers an action. The current whisper.cpp setup transcribes partial and final audio separately
-   and marks no stable prefix, so early commit stays off until such a recognizer is in place.
-   Everything else waits for the end of the utterance.
-   Each utterance is one cancellable request. Its early clauses, the final transcript, pending
-   router replies and tool calls all belong to it, and Stop discards every part not yet run. The
-   request records which clauses already ran; at the end of the utterance only the remainder is
-   processed, so nothing runs twice and nothing after an early clause is dropped (the current
+5. **Act only on the final utterance, and only harmless things without asking.** Nothing is
+   dispatched before the utterance ends at a pause (the silence window), because words still to
+   come can qualify or correct anything said before them: "open Spotify and play jazz only if the
+   meeting has ended" qualifies both actions, and no stable prefix can rule that out. While he is
+   still speaking, local work may be prepared (rules parsed, app lookups, connections warmed), but
+   nothing runs and nothing is sent. Each utterance is one cancellable request: its transcript,
+   clauses, pending router replies and tool calls all belong to it, and Stop discards every part
+   not yet run. The request records which clauses already ran, so nothing runs twice (the current
    single `_fired` flag in `audio/voice.py` is replaced). Upstream's
    option to act on a model's guess from partial speech stays off. Automatic actions are limited to opening, showing,
    searching and reversible system settings. Closing a window uses the app's normal close, so
@@ -138,8 +134,9 @@ Eight scenarios were walked through four designs (local first, cloud first with 
 a live voice model such as GPT-Live, local only); the table with estimated times is in the
 write-up. Local first wins or ties in all eight. In short:
 
-- A request buried in a 20 s ramble: local first acts about 0.5 s after the clause; cloud first
-  waits for the ramble to end and uploads all of it; a live voice model uploads all audio.
+- A request buried in a 20 s ramble: local first acts at the next pause after it (people pause
+  often, and the silence window is 0.3 to 0.5 s), sending nothing else; cloud first uploads the
+  ramble; a live voice model uploads all audio.
 - "Open the clock": about 0.6 s vs 1.6 s (cloud first) vs 1 to 1.3 s (live voice).
 - "Find me pictures of X" or "X on Google": about 0.8 s to results when the rules accept the
   search, about 1.3 s when the router has to, vs about 2.2 s cloud first; clicking through a
@@ -147,7 +144,7 @@ write-up. Local first wins or ties in all eight. In short:
 - Misheard request: a "did you mean" chip and no action, instead of a model guessing and acting.
 - No network: rules and local tools keep working; cloud first and live voice stop entirely.
 
-They added four rules to the design: early commit for independent, undoable rule-matched clauses, splitting
+They added three rules to the design: splitting
 compound sentences, URL tools for site searches, and click-or-key confirmation. They also showed
 the main open risk: a TV or another person saying a valid command passes every text check, so
 automatic actions stay harmless and reversible until a speaker check exists.
@@ -177,7 +174,7 @@ These are targets, not measurements; the end-to-end path is measured on the Thin
    own voice is measured live in a hardware session: recordings and transcripts exist only for that
    session and are scored during it; only scores and timings are kept by default.
 2. Result panel (local, prewarmed) with the transcript line and the listening indicator.
-3. Act-or-ignore gate: committed utterances and clauses, per-clause rules, local intent filter,
+3. Act-or-ignore gate: final utterances only, per-clause rules, local intent filter,
    mute shortcut.
 4. Tools: Brave web and image search rendered on the panel; site search URLs; window close and
    focus on GNOME Wayland; local information cards.

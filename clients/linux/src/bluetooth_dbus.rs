@@ -74,10 +74,13 @@ const TOO_SLOW: &str = "bluetooth_failed: Bluetooth is answering too slowly to f
 
 const NET_DIR: &str = "/sys/class/net";
 
-/// The longest a call's write to the bus may hold its caller (the worker
-/// holds the Stop lock meanwhile). A write still going then counts as sent:
-/// it may yet reach BlueZ, so Stop undoes it like any other.
+/// The longest a call's write to the bus may take (the worker holds the
+/// Stop lock meanwhile). A write not done by then is abandoned and the
+/// connection closed, so it never reaches BlueZ: the call fails with
+/// nothing changed. Each command opens its own connection.
 const WRITE_WAIT: Duration = Duration::from_millis(500);
+
+const NOT_TAKING: &str = "bluetooth_failed: the Bluetooth service is not taking requests; nothing was changed";
 
 impl Bluez {
     /// The system bus, where BlueZ lives.
@@ -374,17 +377,25 @@ impl Bluez {
             .and_then(|b| b.interface("org.bluez.Device1"))
             .and_then(|b| b.with_flags(zbus::message::Flags::NoReplyExpected))
             .and_then(|b| b.build(&()));
-        if let Ok(msg) = msg {
-            let _ = self.conn.send(&msg);
-        }
+        let Ok(msg) = msg else {
+            return;
+        };
+        // Best effort, never holding the caller on a bus that stopped
+        // taking writes (the connection closes with the process).
+        let conn = self.conn.clone();
+        let (wrote, written) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = conn.send(&msg);
+            let _ = wrote.send(());
+        });
+        let _ = written.recv_timeout(WRITE_WAIT);
     }
 
-    /// Send `method` to the device on the connection already open. The
-    /// write is waited for up to [`WRITE_WAIT`], so it is normally on its
-    /// way to BlueZ before this returns (and ahead of anything sent after);
-    /// one still going then counts as sent. A write not done by `until` is
-    /// abandoned and the connection closed, so it can never reach BlueZ
-    /// after Stop's undo and watch are over. The answer arrives on the
+    /// Send `method` to the device on the connection already open: on its
+    /// way to BlueZ before this returns (and ahead of anything sent after).
+    /// A write not done within [`WRITE_WAIT`] (or by `until`) is abandoned
+    /// and the connection closed, so it never reaches BlueZ, and this
+    /// fails with nothing sent. The answer arrives on the
     /// returned channel, from a thread that listens for it until `until`
     /// and then ends (releasing its hold on the connection). Err carries
     /// whether it went unanswered in time.
@@ -402,6 +413,7 @@ impl Bluez {
         let (wrote, written) = mpsc::channel();
         // The write too is on the helper: a bus that stopped taking writes
         // holds the caller (and the Stop lock) for WRITE_WAIT at most.
+        let write_by = until.min(Instant::now() + WRITE_WAIT);
         std::thread::spawn(move || {
             // Listening before sending, so the answer cannot be missed.
             let mut incoming = zbus::MessageStream::from(conn.inner());
@@ -412,14 +424,16 @@ impl Bluez {
                 Some(conn.inner().send(&msg).await.map_err(e))
             };
             let late = async {
-                async_io::Timer::at(until).await;
+                async_io::Timer::at(write_by).await;
                 None
             };
-            let Some(sent) = zbus::block_on(futures_lite::future::or(write, late)) else {
-                // Not written by the deadline: drop it, and close the
-                // connection so a partly written call is never completed
-                // (the bus only delivers whole messages).
+            // Time first: once it is up, the write is not even tried.
+            let Some(sent) = zbus::block_on(futures_lite::future::or(late, write)) else {
+                // Not written in time: drop it, and close the connection
+                // so a partly written call is never completed (the bus only
+                // delivers whole messages).
                 let _ = zbus::block_on(conn.inner().clone().close());
+                let _ = wrote.send(Err(NOT_TAKING.to_string()));
                 return;
             };
             let failed = sent.is_err();
@@ -452,11 +466,13 @@ impl Bluez {
             };
             let _ = tx.send(r);
         });
-        let wait = WRITE_WAIT.min(until.saturating_duration_since(Instant::now()));
+        // The helper decides by `write_by`; the slack only covers it being
+        // scheduled late. Still undecided after that: it may yet be sent,
+        // so it counts as sent (Stop undoes it).
+        let wait = write_by.saturating_duration_since(Instant::now()) + Duration::from_secs(1);
         match written.recv_timeout(wait) {
-            Ok(Err(err)) => Err(err),
-            // Still writing: it may yet land, so it counts as sent.
             Ok(Ok(())) | Err(mpsc::RecvTimeoutError::Timeout) => Ok(rx),
+            Ok(Err(err)) => Err(err),
             Err(mpsc::RecvTimeoutError::Disconnected) => Err("bluetooth_failed: the call ended".into()),
         }
     }

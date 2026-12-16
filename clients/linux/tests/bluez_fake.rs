@@ -982,34 +982,35 @@ fn a_bus_that_stops_taking_writes_holds_stop_only_until_the_deadline() {
 }
 
 #[test]
-fn a_stalled_write_holds_its_caller_half_a_second_and_never_lands_late() {
-    // The caller (the worker, holding the Stop lock) goes on after 500 ms
-    // even with 10 s left. The write, stalled past its deadline, is
-    // dropped with the connection: BlueZ never gets it.
+fn a_stalled_write_fails_in_half_a_second_and_never_lands() {
+    // The caller (the worker, holding the Stop lock) gets an error after
+    // 500 ms even with 10 s left. The write is dropped with the
+    // connection: BlueZ never gets it, even once the stall ends. One whose
+    // time is already up is not even tried.
     let Some((_daemon, address)) = private_bus() else {
         eprintln!("skipped: dbus-daemon not installed");
         return;
     };
     let calls = Arc::new(Mutex::new(Vec::new()));
     let _bluez = fake_bluez(&address, true, &calls);
-    let bt = Bluez::at(&address).unwrap().with_write_stall(Duration::from_secs(2));
     let path = "/org/bluez/hci0/dev_AA";
+    let bt = Bluez::at(&address).unwrap().with_write_stall(Duration::from_secs(2));
     let start = std::time::Instant::now();
-    bt.dispatch_for_test(path, "Connect", start + Duration::from_secs(10))
-        .unwrap();
+    let err = bt
+        .dispatch_for_test(path, "Connect", start + Duration::from_secs(10))
+        .unwrap_err();
+    assert!(err.contains("nothing was changed"), "{err}");
     let held = start.elapsed();
     assert!(
         held >= Duration::from_millis(450) && held < Duration::from_millis(900),
         "{held:?}"
     );
-    std::thread::sleep(Duration::from_millis(2000)); // the first lands
-    let first = calls.lock().unwrap().clone();
-    assert_eq!(first.len(), 1, "{first:?}");
-    // Stalled past its 1 s deadline: never sent, even once the stall ends.
-    let start = std::time::Instant::now();
-    bt.dispatch_for_test(path, "Connect", start + Duration::from_secs(1))
-        .unwrap();
-    std::thread::sleep(Duration::from_millis(3000));
+    let bt = Bluez::at(&address).unwrap();
+    let err = bt
+        .dispatch_for_test(path, "Connect", std::time::Instant::now())
+        .unwrap_err();
+    assert!(err.contains("nothing was changed"), "{err}");
+    std::thread::sleep(Duration::from_millis(2500));
     let got = calls.lock().unwrap().clone();
-    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(got.is_empty(), "{got:?}");
 }

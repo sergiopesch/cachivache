@@ -27,6 +27,7 @@ const WIFI_TYPE: &str = "802-11-wireless";
 /// Listing and the radio answer at once.
 const QUICK: Duration = Duration::from_secs(3);
 const UNCONFIRMED: &str = "wifi: Stop could not confirm that the Wi-Fi join was cancelled: NetworkManager never acknowledged it before the time ran out, and may still join that network; check Wi-Fi in Settings";
+const UNCONFIRMED_DISCONNECT: &str = "wifi: Stop could not confirm that the Wi-Fi disconnect was cancelled: NetworkManager may still carry it out; check Wi-Fi in Settings";
 const STOPPED_EARLY: &str = "wifi_failed: stopped before the change was sent; nothing was changed";
 const TOO_SLOW: &str = "wifi_failed: NetworkManager is too slow to answer; nothing was changed";
 /// `nmcli --wait` for activation, and our own hard limit a little past it.
@@ -1605,6 +1606,13 @@ impl WifiSwitch {
             let mut unconfirmed = joined.is_some()
                 && shown != Some(true)
                 && matches!(&result, Err(f) if f.timed_out || f.code == Some(3));
+            // Likewise a `device disconnect` killed (Stop or timeout) after
+            // it started: NetworkManager acts on it only once authorized,
+            // so killing nmcli does not cancel a request it already has.
+            let disconnects = apply.first().map(String::as_str) == Some("device");
+            if disconnects && matches!(&result, Err(f) if f.started && f.code.is_none()) {
+                unconfirmed = true;
+            }
             // nmcli exits 0 even when NetworkManager could not lift the
             // kernel block (it only logs that): "on" counts once the radio
             // reads enabled, within the same apply time.
@@ -1663,25 +1671,46 @@ impl WifiSwitch {
             // could not run): then there is nothing to undo either.
             let sent = !matches!(&result, Err(f) if !f.started);
             let undone = sent && (result.is_err() || stopping.load(Ordering::SeqCst));
-            let shows = |uuid: &str, left: Duration| -> Option<bool> {
+            // Whether one listing shows the state the undo restores: the
+            // join (if any) not up, every network to rejoin up on its
+            // adapter, every network to leave down. None: no listing.
+            let restored = |left: Duration| -> Option<bool> {
                 let saved = nm
                     .run(&LISTING_ARGS, left.min(QUICK))
                     .and_then(|l| saved_wifi(&l))
                     .ok()?;
-                Some(saved.iter().any(|s| s.uuid == uuid && s.is_up()))
+                let up = |uuid: &str, device: &str| {
+                    saved
+                        .iter()
+                        .any(|s| s.uuid == uuid && s.is_up() && (device.is_empty() || s.device == device))
+                };
+                let joined_up = joined.as_deref().is_some_and(|u| up(u, ""));
+                let steps_hold = undo.iter().all(|(step, _)| match step {
+                    Step::Rejoin { uuid, device, .. } => up(uuid, device),
+                    Step::Leave { uuid } => !saved.iter().any(|s| &s.uuid == uuid && s.active),
+                    Step::RadioOn | Step::RadioOff => true,
+                });
+                Some(!joined_up && steps_hold)
             };
+            // A disconnect already seen to have landed is no longer
+            // pending: the undo below reverses it like any other.
+            if unconfirmed && disconnects && restored(QUICK) == Some(false) {
+                unconfirmed = false;
+            }
             if undone {
                 undo_all();
             }
             // Keep recovering while the line still has time for one more
-            // full undo: a join that shows up late is reversed then, and
-            // counts as handled once it is seen gone.
-            if unconfirmed && let Some(uuid) = &joined {
+            // full undo: a change that lands late (the join showing up, or
+            // a network we put back going down again, whatever the join
+            // looks like by then) is reversed then, and counts as handled
+            // once a read shows everything back.
+            if unconfirmed {
                 let until = deadline.checked_sub(reserve).unwrap_or_else(Instant::now);
                 while Instant::now() < until {
-                    if shows(uuid, until.saturating_duration_since(Instant::now())) == Some(true) {
+                    if restored(until.saturating_duration_since(Instant::now())) == Some(false) {
                         undo_all();
-                        unconfirmed = shows(uuid, QUICK) != Some(false);
+                        unconfirmed = restored(QUICK) != Some(true);
                         break;
                     }
                     std::thread::sleep(SETTLE_POLL.min(until.saturating_duration_since(Instant::now())));
@@ -1695,13 +1724,23 @@ impl WifiSwitch {
                 }
                 if unconfirmed {
                     // Stop has no result to carry this (#80): the client log.
-                    eprintln!("{UNCONFIRMED}");
+                    eprintln!(
+                        "{}",
+                        if disconnects {
+                            UNCONFIRMED_DISCONNECT
+                        } else {
+                            UNCONFIRMED
+                        }
+                    );
                 }
                 return;
             }
             if unconfirmed && let Err(f) = &mut result {
-                f.message
-                    .push_str("; NetworkManager may still join that network later, check Wi-Fi in Settings");
+                f.message.push_str(if disconnects {
+                    "; NetworkManager may still disconnect later, check Wi-Fi in Settings"
+                } else {
+                    "; NetworkManager may still join that network later, check Wi-Fi in Settings"
+                });
             }
             *st = match result {
                 Ok(_) => State::Done(Ok("nmcli"), Some(undo)),
@@ -1957,7 +1996,9 @@ case "$*" in
     # (in the daemon, so killing nmcli does not stop it).
     if [ -f "$D/drop_s" ]; then
       # Its output goes nowhere, so it never holds nmcli's pipes open.
-      [ "$adapters" = 1 ] && (sleep "$(cat "$D/drop_s")"; all_down; up "$6" activating) >/dev/null 2>&1 &
+      # `late_state`: the state the join shows then (default activating).
+      st=$(cat "$D/late_state" 2>/dev/null || echo activating)
+      [ "$adapters" = 1 ] && (sleep "$(cat "$D/drop_s")"; all_down; up "$6" "$st") >/dev/null 2>&1 &
     else
       [ "$adapters" = 1 ] && all_down
       up "$6" activating
@@ -1972,7 +2013,17 @@ case "$*" in
     fi
     up "$6" activated ;;
   *'connection down'*) sleep $(cat "$D/down_s" 2>/dev/null || echo 0); down "$4" ;;
-  'device disconnect '*) sed -i "s/^\(.*:802-11-wireless\):yes:[a-z]*:$3\$/\1:no::/" "$L" ;;
+  'device disconnect '*)
+    # `disconnect_s`: NetworkManager carries it out only that much later
+    # (in the daemon, so killing nmcli does not stop it).
+    if [ -f "$D/disconnect_s" ]; then
+      echo "$@" >> "$D/applied"
+      w=$(cat "$D/disconnect_s")
+      (sleep "$w"; sed -i "s/^\(.*:802-11-wireless\):yes:[a-z]*:$3\$/\1:no::/" "$L") >/dev/null 2>&1 &
+      sleep "$w"
+    else
+      sed -i "s/^\(.*:802-11-wireless\):yes:[a-z]*:$3\$/\1:no::/" "$L"
+    fi ;;
   *'--wait '[05]' connection up'*)
     # `refuse` holds how many more attempts fail at once (adapter not ready).
     n=$(cat "$D/refuse" 2>/dev/null || echo 0)
@@ -3657,6 +3708,60 @@ echo "$@" >> "$D/ends"
             "{listing}"
         );
         assert!(listing.contains("u-office:802-11-wireless:no::"), "{listing}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_disconnect_networkmanager_carries_out_after_stop_is_still_undone() {
+        use freefall_client_core::backend::Pending;
+        // NetworkManager drops Home only 2 s after the request, after Stop
+        // killed nmcli: Stop does not return before Home is back.
+        let (prog, log) = fake("laterdisconnect", "enabled", "0", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        std::fs::write(dir.join("disconnect_s"), "2").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Disconnect);
+        let start = Instant::now();
+        while !applied(&log) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        sw.cancel();
+        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        assert!(
+            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
+            "{listing}"
+        );
+        assert!(
+            calls(&log).iter().any(|c| c.contains("connection up uuid u-home")),
+            "the late disconnect was reversed"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_late_join_that_fails_between_reads_still_gets_the_old_network_back() {
+        // nmcli gives up (exit 3) at 0.3 s; at 3 s NetworkManager drops Home
+        // and the join is already failing (deactivating) by the next read:
+        // never seen up, yet Home is gone and must come back.
+        let (prog, _log) = fake("latefail", "enabled", "0.3", 3);
+        let dir = prog.parent().unwrap().to_path_buf();
+        std::fs::write(dir.join("drop_s"), "3.0").unwrap();
+        std::fs::write(dir.join("late_state"), "deactivating").unwrap();
+        let err = wait_done(WifiSwitch::start(
+            Nmcli::with_program(&prog),
+            Wifi::Connect("Office".into()),
+        ))
+        .unwrap_err();
+        assert!(!err.contains("may still join"), "{err}");
+        std::thread::sleep(Duration::from_millis(1300));
+        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        assert!(
+            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
+            "{listing}"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

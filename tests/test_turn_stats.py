@@ -65,3 +65,16 @@ def test_turn_stats_never_echo_or_silently_summarize_an_interrupted_log(tmp_path
     assert main(["replay", "--turn-stats", str(path)]) == 1
     captured = capsys.readouterr()
     assert not captured.out and captured.err and "private" not in captured.err
+
+
+@pytest.mark.parametrize("fields", [{}, {"instant": 0}, {"instant": "private"}, {"instant": None}])
+def test_turn_stats_reject_a_malformed_route_even_after_valid_turns(tmp_path, capsys, fields):
+    path = tmp_path / "private.jsonl"
+    rows = [
+        {"type": "turn_timing", "instant": False, "turn_ms": 1, "input_tokens": 80},
+        {"type": "turn_timing", "turn_ms": 10, "input_tokens": 90, **fields},
+    ]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    assert main(["replay", "--turn-stats", str(path)]) == 1
+    captured = capsys.readouterr()
+    assert not captured.out and captured.err and "private" not in captured.err

@@ -15,8 +15,10 @@ def summarize(events: Iterable[dict]) -> dict:
     }
     turns = dict.fromkeys(_FIELDS, 0)
     for event in events:
-        if event["type"] != "turn_timing" or type(event.get("instant")) is not bool:
+        if event["type"] != "turn_timing":
             continue
+        if type(event.get("instant")) is not bool:
+            raise ValueError("invalid turn route")
         route = "instant" if event["instant"] else "planner"
         turns[route] += 1
         for key, values in samples[route].items():

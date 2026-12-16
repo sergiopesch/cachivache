@@ -474,6 +474,10 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
         ("quieter", "volume -10"),
         ("please mute", "volume mute"),
         ("unmute the sound", "volume unmute"),
+        ("switch the audio to my headphones", 'volume output "headphones"'),
+        ("change the sound output to the TV", 'volume output "TV"'),
+        ("set output to WH-1000XM4", 'volume output "WH-1000XM4"'),
+        ("play the sound through the laptop speakers", 'volume output "laptop speakers"'),
     ],
 )
 def test_volume_phrases_are_instant_on_linux(text, line):
@@ -489,7 +493,17 @@ def test_volume_phrases_are_instant_on_linux(text, line):
 
 @pytest.mark.parametrize(
     "text",
-    ["mute the call in zoom", "volume 150", "set volume to 30 and open spotify", "turn it up", "volume"],
+    [
+        "mute the call in zoom",
+        "volume 150",
+        "set volume to 30 and open spotify",
+        "turn it up",
+        "volume",
+        "set the sound to 30",
+        "switch the audio to it",
+        "switch the audio to headphones and play music",
+        "play music through spotify",
+    ],
 )
 def test_volume_tasks_and_out_of_range_go_to_the_model(text):
     assert instant.match(text, platform="linux") is None
@@ -499,6 +513,7 @@ def test_volume_is_linux_only():
     for platform in ("macos", "windows"):
         assert instant.match("mute", platform=platform) is None
         assert instant.match("set volume to 30", platform=platform) is None
+        assert instant.match("switch the audio to headphones", platform=platform) is None
 
 
 @pytest.mark.parametrize(

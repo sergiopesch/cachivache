@@ -132,6 +132,7 @@ LINUX_BACKGROUND_HINT = 'Use open "Name" instead of system shortcuts. In Private
 if "volume" in VERBS and "volume" in MUTATING:
     _LINUX_COMMANDS += (
         "volume N | volume +N | volume -N | volume mute | volume unmute  (default output, 0-100%, steps 1-100)\n"
+        'volume output "Name"  (make another output the default, by name or kind, e.g. "headphones", "TV")\n'
     )
     LINUX_BACKGROUND_HINT += " Use volume for the default audio output only when the user requests it."
 if "bluetooth" in VERBS and "bluetooth" in MUTATING:

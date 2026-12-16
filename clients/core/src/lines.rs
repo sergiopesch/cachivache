@@ -8,6 +8,7 @@
 //! press #N            type #N "text"                         focus #N
 //! open "App or folder"
 //! volume N | volume +N | volume -N | volume mute | volume unmute
+//! volume output "Device"
 //! bluetooth connect "Device" | bluetooth disconnect "Device"
 //! inspect/say/done/note/task/point ...   (no input: acknowledged as noop)
 //! ```
@@ -109,14 +110,17 @@ pub const MAX_WAIT_MS: u64 = 10_000;
 pub const MAX_OPEN_CHARS: usize = 200;
 pub const MAX_DEVICE_CHARS: usize = 100;
 
-/// A `volume` line: a percent, a step in percent points, or mute.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A `volume` line: a percent, a step in percent points, mute, or the
+/// output device to make the default.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Volume {
     /// 0-100.
     Set(u8),
     /// -100..=100, never 0.
     Step(i8),
     Mute(bool),
+    /// Make this output the default, by name or kind ("headphones").
+    Output(String),
 }
 
 impl std::fmt::Display for Volume {
@@ -126,14 +130,25 @@ impl std::fmt::Display for Volume {
             Volume::Step(n) => write!(f, "volume {n:+}"),
             Volume::Mute(true) => write!(f, "volume mute"),
             Volume::Mute(false) => write!(f, "volume unmute"),
+            Volume::Output(name) => write!(f, "volume output {name:?}"),
         }
     }
 }
 
-/// `30`, `30%`, `+10`, `-10`, `mute`, `unmute` (the brain's grammar).
+/// `30`, `30%`, `+10`, `-10`, `mute`, `unmute`, `output "Device"` (the
+/// brain's grammar).
 fn volume(rest: &str) -> Result<Volume, String> {
-    let bad = || "volume needs a percent 0-100, a step +N or -N, mute or unmute".to_string();
+    let bad = || "volume needs a percent 0-100, a step +N or -N, mute, unmute or output \"Device\"".to_string();
     let arg = rest.trim();
+    let (sub, name) = arg.split_once(char::is_whitespace).unwrap_or((arg, ""));
+    if sub.eq_ignore_ascii_case("output") {
+        let device = unquote(name)?;
+        if device.trim().is_empty() || device.chars().count() > MAX_DEVICE_CHARS || device.chars().any(char::is_control)
+        {
+            return Err("volume output needs a device name".into());
+        }
+        return Ok(Volume::Output(device));
+    }
     match arg.to_ascii_lowercase().as_str() {
         "mute" => return Ok(Volume::Mute(true)),
         "unmute" => return Ok(Volume::Mute(false)),
@@ -564,6 +579,12 @@ mod tests {
             ("volume -100", Volume::Step(-100)),
             ("volume mute", Volume::Mute(true)),
             ("volume UNMUTE", Volume::Mute(false)),
+            ("volume output \"WH-1000XM4\"", Volume::Output("WH-1000XM4".into())),
+            (
+                "volume OUTPUT 'Laptop speakers'",
+                Volume::Output("Laptop speakers".into()),
+            ),
+            ("volume output headphones", Volume::Output("headphones".into())),
         ] {
             let parsed = parse(line).unwrap();
             assert_eq!(parsed, Line::Volume { change }, "{line}");
@@ -571,6 +592,7 @@ mod tests {
         }
         assert_eq!(Volume::Step(-10).to_string(), "volume -10");
         assert_eq!(Volume::Step(10).to_string(), "volume +10");
+        assert_eq!(Volume::Output("TV".into()).to_string(), "volume output \"TV\"");
         for line in [
             "volume",
             "volume 101",
@@ -580,6 +602,9 @@ mod tests {
             "volume 1.5",
             "volume 0030",
             "volume --5",
+            "volume output",
+            "volume output \"\"",
+            "volume output \"Head",
         ] {
             assert!(parse(line).is_err(), "{line}");
         }

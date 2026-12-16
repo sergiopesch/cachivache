@@ -127,13 +127,18 @@ _LINUX_COMMANDS = (
     'open "Name"               (launch an app or open a folder by name, e.g. open "Files" or open "Downloads")\n'
 )
 LINUX_BACKGROUND_HINT = 'Use open "Name" instead of system shortcuts. In Private mode open only the target app.'
-# Unknown verbs are discarded as prose. Only offer volume with a grammar
-# that parses it as a mutating command, including in refusal feedback.
+# Unknown verbs are discarded as prose. Only offer system controls with a grammar
+# that parses them as mutating commands, including in refusal feedback.
 if "volume" in VERBS and "volume" in MUTATING:
     _LINUX_COMMANDS += (
         "volume N | volume +N | volume -N | volume mute | volume unmute  (default output, 0-100%, steps 1-100)\n"
     )
     LINUX_BACKGROUND_HINT += " Use volume for the default audio output only when the user requests it."
+if "bluetooth" in VERBS and "bluetooth" in MUTATING:
+    _LINUX_COMMANDS += (
+        'bluetooth connect "Name" | bluetooth disconnect "Name"  (only on explicit request, '
+        'already paired devices only, use the name or kind the user gave, e.g. "headphones")\n'
+    )
 
 _LINUX_APP_PROMPT = _TEMPLATE.format(
     os_name="Linux",

@@ -950,6 +950,13 @@ class Session:
                 else:
                     why = self.INSTANT_ERRORS.get(why.split(":")[0], why)
                     await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])
+            if intent.remember_outcome and not b.cfg.guide:
+                # Keep the same follow-up context as the planner. Never store client error text.
+                outcome = "not finished"
+                if t.id not in self.stopped:
+                    prefix = "dry run: " if b.cfg.dry_run else ""
+                    outcome = f"{prefix}{lines[0]} acknowledged"
+                self.remember(t, outcome)
         except instant.InstantError as exc:
             self.stopped.add(t.id)
             self.tasks.note(str(exc), t.id)

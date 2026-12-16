@@ -43,6 +43,7 @@ from .timing import ms, timed_turn
 HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
+STAGE_FRAME_TIMEOUT_S = 5.0  # for a frame grabbed after the stage hid its cards
 STAGE_MASK_SETTLE_S = 0.05  # compositor frame after the stage confirmed it is hidden
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
@@ -172,6 +173,7 @@ class Session:
         # StageHub when this session came from the desktop launch (ADR 0004).
         self.stage = None
         self.stage_view = None  # the hub, only to clear cards before a capture
+        self.capture_after = None  # brain-clock acquisition boundary while the stage is masked
         self.cfg = cfg
         self.id = "s_" + uuid.uuid4().hex
         self.clock = SessionClock()
@@ -562,6 +564,9 @@ class Session:
                         f.meta.update(
                             {k: d[k] for k in ("display", "scale", "changed_rect", "region", "windows") if k in d}
                         )
+                        after = d.get("after_brain_ts")
+                        if type(after) in (int, float) and math.isfinite(after):
+                            f.meta["after_brain_ts"] = float(after)
             case "input.audio.end":
                 if self.audio_overflow:
                     self.audio_overflow = False
@@ -980,13 +985,34 @@ class Session:
             return
         async with view.masked() as hid:
             if hid:
-                hidden = self.clock.now() + STAGE_MASK_SETTLE_S
+                if "capture.after_ts" not in self.capabilities:
+                    raise CaptureRefused("this client cannot show a frame was taken after the cards were hidden")
                 await asyncio.sleep(STAGE_MASK_SETTLE_S)  # the compositor's next frame
-                self.ring.drop_through(hidden)
-                self.fresh_after = max(self.fresh_after or 0.0, hidden)
+                # The acquisition boundary: a brain event sent from here on.
+                # Only a frame whose grab started after the client received it
+                # (after_brain_ts >= boundary) can reach the planner; a frame
+                # grabbed earlier but delivered late never qualifies.
+                boundary = self.clock.now()
+                await self.publish_tasks()
+                self.capture_after = boundary
+                try:
+                    yield
+                finally:
+                    self.capture_after = None
+                return
             yield
 
     async def fresh(self):
+        if self.capture_after is not None:
+            boundary = self.capture_after
+            first = await self.ring.wait_for(
+                lambda f: f.meta.get("after_brain_ts", -1.0) >= boundary, STAGE_FRAME_TIMEOUT_S
+            )
+            if first is None:
+                raise CaptureRefused("no frame taken after the cards were hidden arrived in time")
+            self.ring.drop_before_seq(first.seq)  # frames grabbed before the boundary never reach a model
+            self.fresh_after = None
+            return
         if self.fresh_after is not None:
             if not await self.ring.wait_for(lambda f: f.t > self.fresh_after, 5):
                 raise ValueError("waiting for a fresh frame")

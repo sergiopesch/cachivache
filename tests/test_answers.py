@@ -578,11 +578,11 @@ def _frame_at(t, seq):
     return HEADER.pack(1, t, seq) + _frame()[HEADER.size :]
 
 
-def test_stage_cards_are_taken_down_before_the_planner_captures_the_screen(monkeypatch):
-    """An answer left on the stage must not reach a hosted planner's frame
-    (ADR 0003): the stage is masked and confirms, frames from before are
-    dropped and the plan waits for a newer one. Applies to sessions that do
-    not publish too."""
+def _masked_plan(monkeypatch, late_frame_only=False, capabilities=("answers.disclosed", "capture.after_ts")):
+    """An action request goes to the planner while a confirming stage window
+    shows two earlier answers. Returns the session events and what the
+    planner's frame choice saw: hub cards, the boundary, the frames kept and
+    what the window received."""
     from freefall.server.cards import answer_card
     from freefall.server.stage import StageHub
 
@@ -592,6 +592,8 @@ def test_stage_cards_are_taken_down_before_the_planner_captures_the_screen(monke
         return None  # an action: goes to the planner
 
     monkeypatch.setattr(answers, "answer", fake_answer)
+    monkeypatch.setattr(StageHub, "masked", _short_mask(StageHub.masked))
+    monkeypatch.setattr("freefall.server.session.STAGE_FRAME_TIMEOUT_S", 0.5)
     order = []
 
     async def go():
@@ -610,32 +612,55 @@ def test_stage_cards_are_taken_down_before_the_planner_captures_the_screen(monke
                 await asyncio.sleep(0.05)
                 cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
                 try:
-                    async with _session(cfg, "dry-run") as (ws, s):
+                    async with _session(cfg, "dry-run", capabilities=capabilities) as (ws, s):
                         s.stage_view = stage  # not a publisher: the hub is only there to mask
                         real_fresh = s.fresh
 
                         async def fresh():
-                            kept = [f.t for f in s.ring.latest(99)]
-                            order.append((dict(stage.cards), s.fresh_after, kept, list(window)))
+                            boundary = s.capture_after
+                            # A frame grabbed before the boundary but delivered after it.
+                            await ws.send(_frame_at(s.clock.now(), seq=2))
+                            await _send(ws, "media.frame.meta", seq=2, after_brain_ts=boundary - 0.001)
+                            if not late_frame_only:
+                                await ws.send(_frame_at(s.clock.now(), seq=3))
+                                await _send(ws, "media.frame.meta", seq=3, after_brain_ts=boundary)
                             await real_fresh()
+                            kept = [f.seq for f in s.ring.latest(99)]
+                            order.append((dict(stage.cards), boundary, kept, list(window)))
 
                         s.fresh = fresh
                         await _send(ws, "input.text.append", text="show me a dry run")
-                        while not order:
-                            await asyncio.sleep(0.01)
-                        # The client's next frame, taken after the stage hid.
-                        await ws.send(_frame_at(order[0][1] + 0.05, seq=2))
-                        return await _events(ws)
+                        return await _events(ws, until=("done", "stopped", "failed"))
                 finally:
                     confirming.cancel()
                     writer.close()
 
-    seen = asyncio.run(go())
+    return asyncio.run(go()), order
+
+
+def test_stage_cards_are_taken_down_before_the_planner_captures_the_screen(monkeypatch):
+    """An answer left on the stage must not reach a hosted planner's frame
+    (ADR 0003): the stage is masked and confirms, and only a frame whose grab
+    started after a brain event past that point is used. Sessions that do not
+    publish are masked too."""
+    seen, order = _masked_plan(monkeypatch)
     assert any(e["type"] == "computer.commands" for e in seen)
-    ((cards, fresh_after, kept, window),) = order
+    ((cards, boundary, kept, window),) = order
     assert set(cards) == {"c_rail", "c_focus"}  # kept in the hub, not on screen
     assert window[-1]["type"] == "mask"  # the last thing the window got: hide, and it confirmed
-    assert fresh_after is not None and all(t > fresh_after for t in kept)  # pre-mask frames gone
+    assert boundary is not None and kept == [3]  # the late pre-boundary frame and older ones are gone
+
+
+def test_a_frame_grabbed_before_the_cards_were_hidden_never_reaches_the_planner(monkeypatch):
+    seen, order = _masked_plan(monkeypatch, late_frame_only=True)
+    assert order == [] and not any(e["type"] == "computer.commands" for e in seen)
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["stage"]
+
+
+def test_a_client_without_acquisition_stamps_cannot_be_captured_while_cards_hide(monkeypatch):
+    seen, order = _masked_plan(monkeypatch, capabilities=("answers.disclosed",))
+    assert order == [] and not any(e["type"] == "computer.commands" for e in seen)
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["stage"]
 
 
 def test_without_the_stage_confirming_it_hid_its_cards_the_planner_never_captures(monkeypatch):

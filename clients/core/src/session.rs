@@ -64,6 +64,8 @@ pub struct Client<T: Transport> {
     ids: u64,
     pub session: Option<String>,
     seq: u32,
+    /// Newest brain event `ts` received (`capture.after_ts`); -1 before any.
+    brain_ts: f64,
     audio_seq: u32,
     frames: VecDeque<(u32, Mapping)>,
     guard: FrameGuard,
@@ -101,6 +103,7 @@ impl<T: Transport> Client<T> {
             ids: 0,
             session: None,
             seq: 0,
+            brain_ts: -1.0,
             audio_seq: 0,
             frames: VecDeque::new(),
             guard,
@@ -148,7 +151,11 @@ impl<T: Transport> Client<T> {
             CaptureScope::Private { name, .. } => Some(name.clone()),
             CaptureScope::FullScreen { .. } => None,
         };
-        let mut capabilities = vec![CAPABILITIES[0].to_string(), CAPABILITIES[4].to_string()];
+        let mut capabilities = vec![
+            CAPABILITIES[0].to_string(),
+            CAPABILITIES[4].to_string(),
+            CAPABILITIES[7].to_string(), // frames carry after_brain_ts
+        ];
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
         }
@@ -248,6 +255,9 @@ impl<T: Transport> Client<T> {
                 return Ok(false);
             }
         };
+        // Read before the grab starts: every pixel of this frame is acquired
+        // after the client saw the brain event with this ts.
+        let after_brain_ts = (self.brain_ts >= 0.0).then_some(self.brain_ts);
         let t = Instant::now();
         let frame = self.b.capture.grab(display, &plan)?;
         self.timings.grab_ms.push(timing::ms(t));
@@ -279,6 +289,7 @@ impl<T: Transport> Client<T> {
             changed_rect: None,
             region: private.then_some(plan.region),
             windows: plan.windows,
+            after_brain_ts,
         };
         self.send(ev::FRAME_META, &meta)?;
         self.timings.send_ms.push(timing::ms(t));
@@ -361,7 +372,8 @@ impl<T: Transport> Client<T> {
             Some(Incoming::Closed) => return Err("brain closed the session".into()),
             Some(Incoming::Text(t)) => t,
         };
-        let event = BrainEvent::parse(&text)?;
+        let (event, ts) = BrainEvent::parse_with_ts(&text)?;
+        self.brain_ts = self.brain_ts.max(ts);
         self.handle(&event)?;
         Ok(Some(event))
     }

@@ -56,6 +56,12 @@ on one side and not here fails the tests.
   flag. Only full-screen app-only commands can use additional package aliases.
   Brains omit this field unless advertised and leave app-only requests with
   the planner on older clients.
+- A client advertising `capture.after_ts` puts `after_brain_ts` in
+  `media.frame.meta`: the newest brain event `ts` it had received when it
+  started that grab. cachivache uses it as an acquisition boundary: after the
+  stage window confirmed it hid its cards, the planner takes only frames whose
+  grab started after a brain event sent past that point. Without the
+  capability, a session refuses hosted capture while a stage hid cards.
 - A full-screen Linux client advertising both `open.app_only` and
   `open.brave_snap` recognises the wrapped `brave_brave.desktop` entry for
   app-only opens of Brave. The Spanish shortcut stays with the planner if

@@ -29,11 +29,11 @@ class FrameRing:
                 self.changes += 1
         return frame
 
-    def drop_through(self, t: float) -> None:
-        """Forget every frame captured at or before t (cachivache: frames
-        taken before the stage hid its cards never reach a planner)."""
+    def drop_before_seq(self, seq: int) -> None:
+        """Forget every frame older than seq (cachivache: frames grabbed
+        before the stage hid its cards never reach a planner)."""
         with self._lock:
-            kept = [f for f in self._frames if f.t > t]
+            kept = [f for f in self._frames if f.seq >= seq]
             self._frames.clear()
             self._frames.extend(kept)
 

@@ -63,6 +63,10 @@ ask; frames stay local unless he picked a cloud step. Facts were checked on 2026
    - The body collider (MHR from SAM 3D Body) and the Gaussian avatar (SMPL-X based, LHM) are
      aligned through Meta's MHR to SMPL-X conversion, so a draped garment sits on the avatar that is
      shown; this alignment is part of the step E to F handoff.
+   - LHM keeps the clothes he wore at capture in the avatar's geometry and texture, so a loose
+     shirt could poke through a closer-fitting simulated one. The E/F spikes settle this before the
+     avatar design is fixed: either a capture base layer (fitted clothes, guided by the camera card)
+     or suppressing avatar splats that fall outside the body collider where a garment is draped.
 6. **Where things run.** Laptop: voice, router, capture, orchestrator, profile, stage (the 780M only
    renders). Hosted APIs: shop data, vision and ranking, studio portrait, image try-on. A cloud GPU
    worker that scales to zero, with a job API and no data retention: body shape, avatar, garment
@@ -73,7 +77,9 @@ ask; frames stay local unless he picked a cloud step. Facts were checked on 2026
    profile body revision (drape, fit map and baked cycle), so a recapture never shows a drape made
    for the old body. Every body-dependent artefact lives only in the encrypted local profile; it is
    invalidated when the profile is replaced or deleted, and the GPU worker retains nothing after a
-   job. Targets with a saved profile, from the end of
+   job. Every GPU job carries the profile revision it was started for; the orchestrator
+   drops a late result whose revision is no longer current (recapture or deletion while it ran)
+   instead of saving or showing it. Targets with a saved profile, from the end of
    his sentence: product cards under 5 s, first try-on under 20 s, first physics turntable under
    90 s. Measured as median and p95 over 20 runs per AGENTS.md.
 
@@ -103,7 +109,8 @@ Plan: `project/workstreams/north-star-wardrobe.md`.
   silhouette, length and tight or loose, not a tailor's fit. Layered outfits need ordered draping
   and are research grade. From one front photo the avatar's back is guessed; three poses reduce it.
 - New paid accounts are needed later (FASHN, Channel3, a GPU provider), each asked when its step
-  starts; keys go into the keyring through the keys window.
+  starts; keys go into the keyring through the keys window. The step that adds a provider also adds
+  its key to the keys window and loader (`scripts/linux/keys.sh`, `scripts/linux/with-keys.sh`).
 - The stage depends on WebKitGTK 6.0 being available to the system Python on the ThinkPad; if it
   is missing, installing it is a `needs:sergio` item (agents do not use apt).
 

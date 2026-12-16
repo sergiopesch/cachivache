@@ -6,7 +6,9 @@
 - Branch: one per step, `agent/<agent>/<topic>`
 - Paths in scope: `protocol/` (card schemas), `src/freefall/server/` and `src/freefall/tools/`
   (the brain's card publisher via `Session.emit()`), `clients/linux/desktop/` (stage window),
-  `src/freefall/stylist/`, `src/freefall/shop/`, `tryon/` (new), `gpu-worker/` (new, Codex)
+  `src/freefall/stylist/`, `src/freefall/shop/`, `tryon/` (new), `gpu-worker/` (new, Codex),
+  `scripts/linux/keys.sh` and `scripts/linux/with-keys.sh` (each provider step adds its key: Channel3
+  in C, FASHN and Gemini in D, the GPU provider in E)
 
 ## Outcome
 
@@ -39,4 +41,8 @@ ThinkPad: E after D, F after E (ROADMAP rule).
 - [ ] Drapes, fit maps and baked cycles carry the profile body revision, live only in the encrypted
       local profile, and are invalidated on recapture or profile deletion (tested); the GPU worker
       keeps nothing after a job
+- [ ] A GPU result whose profile revision is no longer current is dropped, not saved or shown
+      (tested by deleting the profile during an in-flight job)
+- [ ] The E/F spikes settle how capture clothing is kept out of the drape (fitted base layer or
+      suppressing avatar splats outside the collider) before the avatar design is fixed
 - [ ] Tests offline (fake providers, synthetic images)

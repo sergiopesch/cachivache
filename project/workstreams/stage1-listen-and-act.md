@@ -32,7 +32,9 @@ option; its spoken-replies step is dropped by ADR 0003.
       and permitted context; a synthetic mixed-utterance test (private aside, then a search)
       inspects every outbound payload, router and safety gate (the gate payload carries the
       chosen command and target, never the transcript)
-- [ ] Hosted planner screenshots never show the panel's transcript line (test with it visible)
+- [ ] Hosted planner screenshots and accessibility text never show the panel's private content:
+      test with the panel visible, a distinctive local-only card and the transcript line, and
+      require a fresh frame after masking
 - [ ] Benchmark from end of speech (median and p95): heard, rules command started, panel render;
       synthetic speech for repeat runs, including rambling that must be ignored
 - [ ] Checked on the ThinkPad (GNOME Wayland): requests acted on, rambling ignored, mute works

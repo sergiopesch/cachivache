@@ -104,8 +104,11 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    and kept ready, loopback only: the live transcript line, what it is doing, and the result
    (search cards, images, answers, created content), plus confirmations and "did you mean" chips.
    Results that belong in an app open in that app. Loopback keeps the connection local but not
-   the pixels: while a hosted planner turn captures the screen, the panel hides its transcript line
-   (frames captured before it is hidden are dropped), tested with the panel visible.
+   the pixels: before a hosted planner turn captures the screen, the panel hides all its private
+   content (transcript line, local-only answer cards, confirmation details) from both pixels and
+   the accessibility tree, and a fresh frame taken after masking is required before the hosted
+   request; earlier frames are dropped. Tested with the panel visible and a distinctive local-only
+   card on it.
 5. **Act only on the final utterance, and only harmless things without asking.** Nothing is
    dispatched before the utterance ends at a pause (the silence window), because words still to
    come can qualify or correct anything said before them: "open Spotify and play jazz only if the

@@ -418,8 +418,12 @@ def test_a_spoken_aside_never_reaches_the_answer_model_or_brave(monkeypatch, spo
         ("¿Va a llover en Sevilla hoy?", "tiempo Sevilla hoy"),
         # Anything else waits for the router (Codex review of #228).
         ("What does the selected email say?", None),
+        ("What does the selected email say about the weather?", None),
+        ("¿Cuánto tiempo queda para la cita médica de Ana?", None),
+        ("what is the weather in the office", None),  # not a capitalised place
+        ("qué tiempo hace en San Sebastián", "tiempo San Sebastián"),
         ("¿Qué hay en el portapapeles?", None),
-        ("What is inside /home/sergio/Documents/taxes.pdf?", None),
+        ("What is inside /tmp/example/taxes.pdf?", None),
         ("¿Cuál es nuestra contraseña de correo?", None),
         ("what is the weather in my documents", None),
         ("what's the weather in London and open firefox", None),

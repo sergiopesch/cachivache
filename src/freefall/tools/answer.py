@@ -172,26 +172,28 @@ def results_answer(query: str, results: list[web.Result]) -> str:
 # router decides. The search never carries the clause itself: only a query
 # built from the place and day (Codex review of #228), so dictation, the
 # screen or the user's own things never reach Brave before a SEARCH decision.
-_PLACE = r"(?P<place>[^\W\d_][\w'’.-]*(?: [^\W\d_][\w'’.-]*){0,3})"
-_WHEN_EN = r"(?: (?P<when>today|tonight|tomorrow|this weekend))?"
-_WHEN_ES = r"(?: (?P<when>hoy|esta noche|mañana|manana|este fin de semana))?"
+# A place name as transcribed: capitalised words (lower-case joiners such as
+# "de" or "upon" between them), at most four, letters only.
+_CAP = r"[A-ZÁÉÍÓÚÑ][a-záéíóúñü'’.-]*"
+_PLACE = rf"(?P<place>{_CAP}(?: (?:(?:de|del|la|las|los|el|upon|on|am|sur) )?{_CAP}){{0,3}})"
+_WHEN_EN = r"(?: (?i:(?P<when>today|tonight|tomorrow|this weekend)))?"
+_WHEN_ES = r"(?: (?i:(?P<when>hoy|esta noche|mañana|manana|este fin de semana)))?"
+# Phrases match in any case; the place keeps its capitals (a proper noun).
 _WEATHER_EN = re.compile(
-    r"(?:what(?:'s| is)|how(?:'s| is)) the weather(?: like)?(?: going to be(?: like)?)? (?:in|for) "
+    r"(?i:(?:what(?:'s| is)|how(?:'s| is)) the weather(?: like)?(?: going to be(?: like)?)? (?:in|for) )"
     + _PLACE
     + _WHEN_EN
-    + r"|will it (?:rain|snow) in "
+    + r"|(?i:will it (?:rain|snow) in )"
     + _PLACE.replace("place", "place2")
-    + _WHEN_EN.replace("when", "when2"),
-    re.I,
+    + _WHEN_EN.replace("when", "when2")
 )
 _WEATHER_ES = re.compile(
-    r"qué tiempo (?:hace|hará|va a hacer) en "
+    r"(?i:qué tiempo (?:hace|hará|va a hacer) en )"
     + _PLACE
     + _WHEN_ES
-    + r"|(?:va a llover|lloverá) en "
+    + r"|(?i:(?:va a llover|lloverá) en )"
     + _PLACE.replace("place", "place2")
-    + _WHEN_ES.replace("when", "when2"),
-    re.I,
+    + _WHEN_ES.replace("when", "when2")
 )
 _NOT_PLACE = re.compile(
     r"\b(?:and|or|then|but|also|y|e|o|u|luego|pero|también|tambien|después|despues|"

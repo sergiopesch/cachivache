@@ -232,7 +232,9 @@ pub fn run_with_launcher(
             // The clock starts with the speech: transcription is part of
             // the request's time.
             let start = Instant::now();
-            if !send_speech(&mut c, pcm, start + Duration::from_secs(a.seconds))? {
+            // A budget too large for an Instant has no deadline at all.
+            let deadline = start.checked_add(Duration::from_secs(a.seconds));
+            if !send_speech(&mut c, pcm, deadline)? {
                 Ok(()) // the user's own stop, reported below
             } else {
                 match wait_for(&mut c, Duration::from_secs(a.seconds), || start.elapsed(), true) {
@@ -276,7 +278,7 @@ pub fn run_with_launcher(
 /// each 100 ms frame and before the end: a stop means the brain never gets
 /// the end, so it never transcribes or starts anything. False when stopped.
 /// Past `deadline` (a slow brain) the utterance is not ended either.
-fn send_speech<T: Transport>(c: &mut Client<T>, pcm: &[u8], deadline: Instant) -> Result<bool, String> {
+fn send_speech<T: Transport>(c: &mut Client<T>, pcm: &[u8], deadline: Option<Instant>) -> Result<bool, String> {
     for chunk in pcm.chunks(crate::voice::CHUNK_BYTES) {
         c.poll_user()?;
         if c.stopped() {
@@ -288,7 +290,7 @@ fn send_speech<T: Transport>(c: &mut Client<T>, pcm: &[u8], deadline: Instant) -
     if c.stopped() {
         return Ok(false);
     }
-    if Instant::now() >= deadline {
+    if deadline.is_some_and(|d| Instant::now() >= d) {
         return Err(TASK_TIMEOUT.into());
     }
     c.end_audio()?;
@@ -469,13 +471,23 @@ mod tests {
             .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
             .unwrap();
         c.start(Duration::from_secs(1)).unwrap();
-        let late = send_speech(&mut c, &[0; 4_800], Instant::now());
+        let late = send_speech(&mut c, &[0; 4_800], Some(Instant::now()));
         assert_eq!(late.unwrap_err(), TASK_TIMEOUT);
         while let Some(m) = brain.recv(Duration::from_millis(50)).unwrap() {
             if let Incoming::Text(t) = m {
                 assert!(!t.contains(ev::INPUT_AUDIO_END), "{t}");
             }
         }
+        // `--seconds` past what an Instant holds: no deadline, no panic.
+        assert!(Instant::now().checked_add(Duration::from_secs(u64::MAX)).is_none());
+        assert!(send_speech(&mut c, &[0; 4_800], None).unwrap());
+        let mut ended = false;
+        while let Some(m) = brain.recv(Duration::from_millis(50)).unwrap() {
+            if let Incoming::Text(t) = m {
+                ended |= t.contains(ev::INPUT_AUDIO_END);
+            }
+        }
+        assert!(ended);
     }
 
     #[test]
@@ -504,7 +516,7 @@ mod tests {
             if polls == 2 { vec![esc(0.0), esc(0.1)] } else { vec![] }
         }));
         let pcm = vec![0u8; crate::voice::CHUNK_BYTES * 3];
-        assert!(!send_speech(&mut c, &pcm, Instant::now() + Duration::from_secs(9)).unwrap());
+        assert!(!send_speech(&mut c, &pcm, Some(Instant::now() + Duration::from_secs(9))).unwrap());
         assert!(c.stopped());
         let mut frames = 0;
         while let Some(m) = brain.recv(Duration::from_millis(50)).unwrap() {

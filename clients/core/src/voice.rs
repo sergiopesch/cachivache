@@ -84,9 +84,20 @@ fn header<R: std::io::Read + std::io::Seek>(r: &mut R, file_len: u64) -> Result<
 
 /// Read `h`'s audio from `r` (at the start of the data) and convert it.
 fn audio<R: std::io::Read>(r: &mut R, h: &Header) -> Result<Vec<u8>, String> {
-    let mut data = vec![0; h.data_len];
-    r.read_exact(&mut data).map_err(|_| "WAV is cut short".to_string())?;
-    Ok(to_bytes(&resample(&downmix(&data, h.channels), h.rate, RATE)))
+    // Downmixed a block at a time: only the mono samples are held, never
+    // the whole multichannel input.
+    let frame = 2 * usize::from(h.channels);
+    let mut mono = Vec::with_capacity(h.data_len / frame);
+    let mut block = vec![0; frame * 4096];
+    let mut left = h.data_len;
+    while left > 0 {
+        let n = left.min(block.len());
+        r.read_exact(&mut block[..n])
+            .map_err(|_| "WAV is cut short".to_string())?;
+        mono.extend(downmix(&block[..n], h.channels));
+        left -= n;
+    }
+    Ok(to_bytes(&resample(&mono, h.rate, RATE)))
 }
 
 /// The speech in a WAV file's bytes (PCM16, any rate, up to 8 channels) as
@@ -154,10 +165,10 @@ fn downmix(data: &[u8], channels: u16) -> Vec<i16> {
 /// Taps of the anti-alias filter (odd, so it has a centre).
 const TAPS: usize = 63;
 
-/// A windowed-sinc low-pass (Hann) at `cutoff` (a fraction of the input
-/// rate), so a downsampled signal has nothing above its new Nyquist
-/// frequency to fold back into the speech band.
-fn lowpass(samples: &[i16], cutoff: f64) -> Vec<f64> {
+/// The taps of a windowed-sinc low-pass (Hann) at `cutoff` (a fraction of
+/// the input rate), so a downsampled signal has nothing above its new
+/// Nyquist frequency to fold back into the speech band.
+fn lowpass_taps(cutoff: f64) -> Vec<f64> {
     let half = (TAPS / 2) as isize;
     let mut taps: Vec<f64> = (0..TAPS as isize)
         .map(|i| {
@@ -173,28 +184,30 @@ fn lowpass(samples: &[i16], cutoff: f64) -> Vec<f64> {
         .collect();
     let gain: f64 = taps.iter().sum();
     taps.iter_mut().for_each(|t| *t /= gain);
-    let last = samples.len() as isize - 1;
-    (0..samples.len() as isize)
-        .map(|j| {
-            taps.iter()
-                .enumerate()
-                .map(|(k, t)| t * f64::from(samples[(j + k as isize - half).clamp(0, last) as usize]))
-                .sum()
-        })
-        .collect()
+    taps
 }
 
 /// From `from` Hz to `to` Hz: low-passed first when going down (no
-/// aliasing), then linearly interpolated.
+/// aliasing), then linearly interpolated. The filter runs only at the
+/// input samples the interpolation reads, so no filtered copy of the whole
+/// input is held.
 pub fn resample(samples: &[i16], from: u32, to: u32) -> Vec<i16> {
     if from == to || samples.is_empty() {
         return samples.to_vec();
     }
-    let input: Vec<f64> = if to < from {
-        // Just under the new Nyquist frequency.
-        lowpass(samples, 0.45 * f64::from(to) / f64::from(from))
-    } else {
-        samples.iter().map(|&s| f64::from(s)).collect()
+    // Just under the new Nyquist frequency.
+    let taps = (to < from).then(|| lowpass_taps(0.45 * f64::from(to) / f64::from(from)));
+    let half = (TAPS / 2) as isize;
+    let last = samples.len() as isize - 1;
+    let at = |j: usize| -> f64 {
+        match &taps {
+            Some(taps) => taps
+                .iter()
+                .enumerate()
+                .map(|(k, t)| t * f64::from(samples[(j as isize + k as isize - half).clamp(0, last) as usize]))
+                .sum(),
+            None => f64::from(samples[j]),
+        }
     };
     let out_len = (samples.len() as u64 * u64::from(to) / u64::from(from)) as usize;
     let step = f64::from(from) / f64::from(to);
@@ -203,8 +216,8 @@ pub fn resample(samples: &[i16], from: u32, to: u32) -> Vec<i16> {
             let pos = i as f64 * step;
             let j = pos as usize;
             let frac = pos - j as f64;
-            let a = input[j];
-            let b = *input.get(j + 1).unwrap_or(&input[j]);
+            let a = at(j);
+            let b = if j < samples.len() - 1 { at(j + 1) } else { a };
             (a + (b - a) * frac).round().clamp(-32768.0, 32767.0) as i16
         })
         .collect()
@@ -242,6 +255,17 @@ mod tests {
     fn fix_riff(bytes: &mut [u8]) {
         let n = bytes.len() as u32 - 8;
         bytes[4..8].copy_from_slice(&n.to_le_bytes());
+    }
+
+    #[test]
+    fn many_channels_at_a_high_rate_are_downmixed_in_blocks() {
+        // 8 channels at 192 kHz for longer than one read block.
+        let frames = 4096 * 3 + 5;
+        let samples: Vec<i16> = (0..frames).flat_map(|_| [800i16; 8]).collect();
+        let out = read_wav(&wav(192_000, 8, &samples)).unwrap();
+        assert_eq!(out.len(), 2 * (frames * 24_000 / 192_000));
+        let mid = i16::from_le_bytes([out[200], out[201]]);
+        assert_eq!(mid, 800, "a constant stays constant through the filter");
     }
 
     #[test]

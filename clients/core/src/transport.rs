@@ -157,6 +157,11 @@ mod tests {
             }
             assert!(start.elapsed() < Duration::from_secs(8), "a write blocked");
         };
+        // Failed by its own timeout, not because the peer closed at 10 s.
+        assert!(
+            start.elapsed() < Duration::from_secs(8),
+            "a write blocked until the peer closed"
+        );
         assert!(!err.is_empty());
         drop(t);
         drop(server); // detached: it ends when its sleep does

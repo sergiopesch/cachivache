@@ -976,10 +976,12 @@ fn undo_verified(
             // up before the radio was put back may be going down with it.
             // What a step saw at its end counts for the time kept; success
             // still needs the next look.
+            // Only a step this look saw hold is skipped: one remembered
+            // from before (the radio, say) may have gone with the change.
             let mut ran = false;
-            for (step, h) in undo.iter().zip(seen.iter_mut()) {
+            for ((step, h), now) in undo.iter().zip(seen.iter_mut()).zip(&steps) {
                 let fits = Instant::now() + step_cost(step) <= deadline;
-                if fits && (joined_up == Some(true) || ran || *h != Some(true)) {
+                if fits && (joined_up == Some(true) || ran || *now != Some(true)) {
                     *h = undo_step(nm, step).then_some(true);
                     ran = true;
                 }

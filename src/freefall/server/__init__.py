@@ -22,7 +22,7 @@ from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgra
 
 from .dispatch import DryRunOnly
 from .session import Session
-from .stage import LAUNCH_HEADER, TOKEN_ENV, CaptureRefused, StageHub, read_token, stage_path
+from .stage import LAUNCH_HEADER, TOKEN_ENV, CaptureRefused, StageHub, log, read_token, stage_path
 
 
 def socket_path(port):
@@ -107,6 +107,16 @@ class Hub:
             self.stage.owner_ended(s)
             await s.close()
 
+    async def _stop_standby(self):
+        """Cancel standby Undo jobs without writing to their sockets (no
+        Paused label), each on its own: a broken or slow standby socket
+        never holds up or breaks the Stop of anything else."""
+        for s in list(self.standby):
+            try:
+                await asyncio.wait_for(s.stop(notify=False), 2)
+            except Exception as exc:  # noqa: BLE001 - one standby never blocks another
+                log(f"standby stop failed: {type(exc).__name__}")
+
     async def control(self, reader, writer, *, token=None):
         try:
             req = json.loads(await asyncio.wait_for(reader.readline(), 5))
@@ -114,16 +124,19 @@ class Hub:
                 presented = req.pop("token", None) if isinstance(req, dict) else None
                 if not isinstance(presented, str) or not hmac.compare_digest(presented, token):
                     raise ValueError("unauthorized")
-            if isinstance(req, dict) and req.get("op") == "stop":
-                # Stop also ends an Undo running on a standby session.
-                for s in list(self.standby):
-                    await s.stop()
-            if not self.sessions:
-                result = {"offline": True}
-            elif len(self.sessions) > 1:
-                raise ValueError("connect only one app for MCP control")
-            else:
-                result = {"value": await next(iter(self.sessions)).call(**req)}
+            stop = isinstance(req, dict) and req.get("op") == "stop"
+            try:
+                if not self.sessions:
+                    result = {"offline": True}
+                elif len(self.sessions) > 1:
+                    raise ValueError("connect only one app for MCP control")
+                else:
+                    result = {"value": await next(iter(self.sessions)).call(**req)}
+            finally:
+                if stop:
+                    # After the request's own Stop, and whatever happened to
+                    # it: end an Undo running on a standby session too.
+                    await self._stop_standby()
         except (ValueError, CaptureRefused) as exc:
             result = {"error": str(exc)}  # CaptureRefused: no screen without the stage cards
         except Exception:

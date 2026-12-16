@@ -10,6 +10,7 @@ import json
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 from test_server import client, frame, send, until
 from test_stage import TOKEN, _next, _stage
@@ -461,5 +462,34 @@ def test_one_hub_with_a_request_and_a_standby_socket_routes_stop_to_both():
                 assert await _control(server, {"op": "stop"}) == {"value": {"stopped": True}}
                 assert undo.cancelled() or undo.done()
                 assert request.stopping or not request.turn_busy()
+
+    asyncio.run(run())
+
+
+def test_a_broken_standby_socket_never_keeps_stop_from_the_request():
+    """Stop reaches the request (its partial voice upload is dropped) even
+    when the standby socket fails as Stop runs."""
+
+    async def run():
+        server = Hub(Config(provider="fake", decider="fake", stt="fake:search"))
+        modes = ["dry-run", "background", "drive"]
+        with socket_dir() as tmp:
+            async with (
+                ws_connection(server.websocket, tmp + "/a") as ws,
+                ws_connection(server.websocket, tmp + "/b") as ws2,
+            ):
+                await send(ws, "session.create", mode="background", modes=modes, platform="linux")
+                await until(ws, "session.created", brain="freefall/0.2")
+                await send(ws2, "session.create", mode="background", modes=modes, platform="linux", standby=True)
+                await until(ws2, "session.created", brain="freefall/0.2")
+                request, standby = next(iter(server.sessions)), next(iter(server.standby))
+                request.audio.extend(b"\x00" * 240)  # a partial voice upload
+                standby.emit = AsyncMock(side_effect=BrokenPipeError())
+                standby.ws.send = AsyncMock(side_effect=BrokenPipeError())
+                undo = await standby.start_undo(["volume 45"], "Undo volume")
+                await asyncio.sleep(0)
+                assert await _control(server, {"op": "stop"}) == {"value": {"stopped": True}}
+                assert len(request.audio) == 0 and request.audio_cancelled
+                await asyncio.gather(undo, return_exceptions=True)  # it broke with its socket
 
     asyncio.run(run())

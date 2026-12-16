@@ -239,19 +239,13 @@ impl Nmcli {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(true),
             // Standard installs keep NetworkManager's state directory
-            // root-only: then its own view (`nmcli radio`) stands in.
-            // That view cannot tell airplane mode from "off", so "wifi
-            // on" then lifts airplane mode for Wi-Fi, as the Settings
-            // switch does, and Stop puts the block back.
+            // root-only. NetworkManager's own view cannot tell "off" from
+            // an outside block (airplane mode), and Stop's "radio wifi off"
+            // would save "off" over a preference that was on: refuse.
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                let radio = self.run(&["-t", "-f", "WIFI-HW,WIFI", "radio"], QUICK)?;
-                return match terse_fields(radio.trim()).get(1).map(String::as_str) {
-                    Some("enabled") => Ok(true),
-                    Some("disabled") => Ok(false),
-                    other => Err(format!(
-                        "wifi_failed: unexpected radio state {other:?}; nothing was changed"
-                    )),
-                };
+                return Err(format!(
+                    "wifi_failed: could not read NetworkManager's saved Wi-Fi setting ({e}), so Stop could not restore it; turn Wi-Fi on in Settings. Nothing was changed"
+                ));
             }
             Err(e) => {
                 return Err(format!(
@@ -2800,7 +2794,7 @@ echo "$@" >> "$D/ends"
 
     #[cfg(unix)]
     #[test]
-    fn an_unreadable_state_file_falls_back_to_networkmanagers_view() {
+    fn an_unreadable_state_file_refuses_wifi_on_from_off() {
         use std::os::unix::fs::PermissionsExt;
         let (prog, log) = fake("statelocked", "disabled", "0", 0);
         let dir = prog.parent().unwrap();
@@ -2816,10 +2810,13 @@ echo "$@" >> "$D/ends"
             let _ = std::fs::remove_dir_all(dir);
             return;
         }
-        assert_eq!(nm.saved_wifi_setting(), Ok(false));
+        assert!(nm.saved_wifi_setting().is_err());
         let r = wait_done(WifiSwitch::start(nm, Wifi::Radio(true)));
-        assert_eq!(r, Ok("nmcli"));
-        assert_eq!(changes(&log), ["radio wifi on"]);
+        assert!(
+            r.unwrap_err()
+                .contains("could not read NetworkManager's saved Wi-Fi setting")
+        );
+        assert_eq!(changes(&log), Vec::<String>::new());
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }

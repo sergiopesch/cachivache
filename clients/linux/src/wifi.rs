@@ -909,7 +909,7 @@ fn undo_verified(
     mut pending: bool,
     landed: &dyn Fn(Instant) -> Option<bool>,
 ) -> bool {
-    // What each step was last seen to be (None: not known), first as the
+    // What each step was last seen to be (None: never seen), first as the
     // step itself saw it end.
     let mut seen: Vec<Option<bool>> = undo.iter().map(|step| undo_step(nm, step).then_some(true)).collect();
     // A change still pending may yet land and undo every step: until it
@@ -929,10 +929,13 @@ fn undo_verified(
             pending = false;
         }
         let (joined_up, steps) = holds(nm, undo, joined, by);
-        // A step not read this time is not known, and keeps its time.
-        seen = steps;
-        let all = !joined_up.unwrap_or(true) && seen.iter().all(|h| *h == Some(true));
-        let off = joined_up == Some(true) || seen.contains(&Some(false));
+        // Success needs this look to show every step. For the time kept
+        // per step, a read that gave no answer keeps the last thing seen
+        // (a step seen to hold keeps needing no time) until a read shows
+        // it does not hold.
+        let all = !joined_up.unwrap_or(true) && steps.iter().all(|h| *h == Some(true));
+        let off = joined_up == Some(true) || steps.contains(&Some(false));
+        seen = steps.iter().zip(&seen).map(|(now, before)| now.or(*before)).collect();
         if off {
             // Look once more before the undo hides it: the change may
             // have landed between the two reads.
@@ -2074,7 +2077,13 @@ case "$*" in
       v=$(grep "^$6 $f " "$D/flags" 2>/dev/null | cut -d' ' -f3-)
       echo "${v:-0 (none)}"
     done ;;
-  *radio) echo "$(cat "$D/hw" 2>/dev/null || echo enabled):$(cat "$D/radio" 2>/dev/null || echo @RADIO@)" ;;
+  *radio)
+    # `radio_fail_at`: the first radio read at or after this time (seconds
+    # since the epoch) fails, once.
+    if [ -f "$D/radio_fail_at" ] && awk "BEGIN{exit !($(date +%s.%N) >= $(cat "$D/radio_fail_at"))}"; then
+      rm "$D/radio_fail_at"; echo "Error: NetworkManager is busy" >&2; exit 8
+    fi
+    echo "$(cat "$D/hw" 2>/dev/null || echo enabled):$(cat "$D/radio" 2>/dev/null || echo @RADIO@)" ;;
   __snapshot)
     # `up_on_snapshot`: this profile came up just before the snapshot.
     if [ -f "$D/up_on_snapshot" ]; then up "$(cat "$D/up_on_snapshot")" activated; rm "$D/up_on_snapshot"; fi
@@ -4092,7 +4101,8 @@ echo "$@" >> "$D/ends"
     fn stop_after_wifi_off_still_rejoins_once_listings_work_again() {
         // Wi-Fi off finished; on Stop listings fail for 12 s, past the
         // rejoin's own window. Once the radio is seen back on, the check
-        // keeps time for the rejoin alone, so Home is asked again (#110).
+        // keeps time for the rejoin alone, so Home is asked again (#110),
+        // even after a radio read that gives no answer.
         let (prog, _log) = fake("offlistfail", "enabled", "0", 0);
         let dir = prog.parent().unwrap().to_path_buf();
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false));
@@ -4108,6 +4118,9 @@ echo "$@" >> "$D/ends"
             .unwrap()
             .as_secs_f64();
         std::fs::write(dir.join("list_fail_until"), format!("{:.3}", now + 12.0)).unwrap();
+        // One radio read fails too, 2 s before listings work again: the
+        // radio already seen back on still needs no time.
+        std::fs::write(dir.join("radio_fail_at"), format!("{:.3}", now + 10.0)).unwrap();
         let stopped = Instant::now();
         sw.cancel();
         assert!(stopped.elapsed() < BUDGET + EXIT_SLACK, "{:?}", stopped.elapsed());

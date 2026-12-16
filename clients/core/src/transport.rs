@@ -63,7 +63,7 @@ pub struct WsTransport {
 
 /// Handshake header that marks a session as started by cachivache's desktop
 /// launch (ADR 0004): the brain lets only such sessions publish stage cards.
-pub const LAUNCH_HEADER: &str = "X-Cachivache-Launch";
+pub const LAUNCH_HEADER: &str = "x-cachivache-launch"; // lowercase: HeaderName::from_static needs it
 /// File holding the per-launch token, set by the desktop app for brain and client.
 pub const LAUNCH_TOKEN_ENV: &str = "FREEFALL_STAGE_TOKEN_FILE";
 

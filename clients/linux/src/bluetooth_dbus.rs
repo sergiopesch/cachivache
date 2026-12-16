@@ -550,8 +550,10 @@ impl Bluez {
         let mut seen: Option<Instant> = None;
         let mut started = Instant::now();
         // Whether the Disconnect may still land after the watch: until
-        // BlueZ refuses it, a connected read does not rule that out.
-        let mut pending = late.is_some();
+        // BlueZ refuses it, a connected read does not rule that out. Only
+        // entered after a timeout (ours, or the bus's NoReply/TimedOut),
+        // so it starts pending either way.
+        let mut pending = true;
         let dropped = loop {
             // Answers already queued count even if the clock has just
             // run out: they came in time.

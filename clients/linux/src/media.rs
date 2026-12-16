@@ -62,7 +62,8 @@ impl MediaRun {
         let (tx, rx) = mpsc::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
         let acted = Arc::new(Mutex::new(false));
-        let undo_pause = matches!(op, Media::Play | Media::Open(_));
+        // A toggle may have started playback; pausing again is harmless if it paused.
+        let undo_pause = matches!(op, Media::Play | Media::Toggle | Media::Open(_));
         let (p, c, a) = (player.clone(), cancelled.clone(), acted.clone());
         std::thread::spawn(move || {
             let _ = tx.send(run(&*p, &op, launched, wait, &c, &a));
@@ -282,6 +283,15 @@ mod tests {
         assert_eq!(wait(&mut r), Ok("mpris"));
         assert_eq!(r.cancel(), None);
         assert_eq!(calls(&f), [("Play".to_string(), None), ("Pause".to_string(), None)]);
+
+        let f = Arc::new(Fake::default());
+        let mut r = MediaRun::start(f.clone(), Media::Toggle, false, Duration::ZERO);
+        assert_eq!(wait(&mut r), Ok("mpris"));
+        assert_eq!(r.cancel(), None);
+        assert_eq!(
+            calls(&f),
+            [("PlayPause".to_string(), None), ("Pause".to_string(), None)]
+        );
 
         let f = Arc::new(Fake::default());
         let mut r = MediaRun::start(f.clone(), Media::Next, false, Duration::ZERO);

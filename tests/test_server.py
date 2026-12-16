@@ -1014,3 +1014,21 @@ def test_media_lines_reach_only_clients_that_advertise_music():
         assert MEDIA_HINT in b.hints
     finally:
         s.tasks.close()
+
+
+def test_a_media_stop_warning_reaches_the_stopped_task():
+    warning = "the music may still be playing: pause it in Spotify"
+
+    async def run():
+        async with client(platform="linux", capabilities=["open.app_only", "media.mpris"]) as (ws, s):
+            await send(ws, "input.text.append", text="play some music")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == "media play"
+            key = cmd["cmd_id"]
+            await send(ws, "computer.input.nack", scope="escape", cmd_ids=[key], released=[])
+            stopped = await until(ws, "task.updated", state="stopped")
+            error = f"bad_command: stopped by the user; {warning}"
+            await send(ws, "computer.command.results", results=[dict(cmd_id=key, ok=False, error=error, at=1)])
+            await until(ws, "task.updated", task_id=stopped["task_id"], state="stopped", notes=[warning])
+
+    asyncio.run(run())

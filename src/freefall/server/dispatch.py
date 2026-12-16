@@ -267,7 +267,7 @@ class WireSink(Executor):
         timing = self.turn_timing
         if timing is not None:
             started = time.monotonic()
-        if cmd.verb in ("wifi", "bluetooth", "volume"):
+        if cmd.verb in ("wifi", "bluetooth", "volume", "media"):
             s.track_undo(s.cmd_id)
         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
         if timing is not None and reply is not None:

@@ -61,10 +61,15 @@ impl Nmcli {
     }
 
     fn run(&self, args: &[&str], wait: Duration) -> Result<String, String> {
-        self.run_until(args, wait, None)
+        self.run_until(args, wait, None).map_err(String::from)
     }
 
-    fn run_until(&self, args: &[&str], wait: Duration, stop: Option<&AtomicBool>) -> Result<String, String> {
+    fn run_until(
+        &self,
+        args: &[&str],
+        wait: Duration,
+        stop: Option<&AtomicBool>,
+    ) -> Result<String, crate::tool::Failure> {
         let wait = self.cap.map_or(wait, |c| c.min(wait));
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         // The states parsed below ("enabled", "yes") are only English in
@@ -214,7 +219,7 @@ fn args(a: &[&str]) -> Vec<String> {
 
 /// Read the state `op` depends on and decide what to run.
 fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool) -> Result<Plan, String> {
-    let nm = |args: &[&str], wait| nm.run_until(args, wait, Some(stop));
+    let nm = |args: &[&str], wait| nm.run_until(args, wait, Some(stop)).map_err(String::from);
     match op {
         Wifi::Radio(on) => {
             let state = nm(&["-t", "-f", "WIFI", "radio"], QUICK)?;
@@ -330,10 +335,10 @@ impl WifiSwitch {
             let result = nm.run_until(&refs(&apply), wait, Some(&stopping));
             // A killed call can still be finished by NetworkManager: put
             // things back before reporting, so nothing lands after a failure.
-            // Our watchdog, or nmcli's own `--wait` running out (exit 3).
-            let timed_out = result
-                .as_ref()
-                .is_err_and(|e| e.contains("did not answer") || e.ends_with("exit status: 3"));
+            // Our watchdog, or nmcli's own `--wait` running out (exit 3,
+            // whatever it printed on stderr).
+            let timed_out = result.as_ref().is_err_and(|f| f.timed_out || f.code == Some(3));
+            let result = result.map_err(String::from);
             if timed_out {
                 let _ = nm.run(&refs(&undo), JOIN);
             }
@@ -458,7 +463,7 @@ docker0:u-docker:bridge:yes
              case \"$*\" in\n\
                *radio) echo {radio} ;;\n\
                *'connection show') cat '{listing}' ;;\n\
-               *'connection up'*) sleep {up_s}; exit {up_exit} ;;\n\
+               *'connection up'*) sleep {up_s}; [ {up_exit} -ne 0 ] && echo 'Error: Timeout expired (20 seconds)' >&2; exit {up_exit} ;;\n\
              esac",
             log = log.display(),
             listing = dir.join("listing").display()
@@ -621,7 +626,8 @@ docker0:u-docker:bridge:yes
             Wifi::Connect("Office".into()),
         ))
         .unwrap_err();
-        assert!(err.ends_with("exit status: 3"), "{err}");
+        // nmcli explains on stderr; the decision uses the exit code.
+        assert!(err.contains("exit status: 3") && err.ends_with("(20 seconds)"), "{err}");
         assert_eq!(
             calls(&log).last().map(String::as_str),
             Some("connection down uuid u-office"),

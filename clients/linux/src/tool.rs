@@ -23,7 +23,32 @@ pub fn run(
     wait: Duration,
     prefix: &str,
 ) -> Result<String, String> {
-    run_until(program, name, args, env, wait, prefix, None)
+    run_until(program, name, args, env, wait, prefix, None).map_err(String::from)
+}
+
+/// Why a [`run_until`] call failed: the message for the brain, plus the
+/// facts callers decide on (never parsed back out of the message).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    /// The tool's exit code, when it exited on its own.
+    pub code: Option<i32>,
+    /// Our own time limit ran out (the call was killed).
+    pub timed_out: bool,
+    pub message: String,
+}
+
+impl From<Failure> for String {
+    fn from(f: Failure) -> String {
+        f.message
+    }
+}
+
+fn fail(message: String) -> Failure {
+    Failure {
+        code: None,
+        timed_out: false,
+        message,
+    }
 }
 
 /// [`run`], also killed and reaped as soon as `stop` is set (the user
@@ -36,7 +61,7 @@ pub fn run_until(
     wait: Duration,
     prefix: &str,
     stop: Option<&std::sync::atomic::AtomicBool>,
-) -> Result<String, String> {
+) -> Result<String, Failure> {
     let spawn = || {
         Command::new(program)
             .args(args)
@@ -55,7 +80,7 @@ pub fn run_until(
                 tries += 1;
                 std::thread::sleep(Duration::from_millis(20));
             }
-            other => break other.map_err(|e| format!("{prefix}: could not run {name}: {e}"))?,
+            other => break other.map_err(|e| fail(format!("{prefix}: could not run {name}: {e}")))?,
         }
     };
     // Drain stdout on the side so a long listing never blocks the child.
@@ -76,23 +101,31 @@ pub fn run_until(
                     let _ = e.by_ref().take(300).read_to_string(&mut err);
                 }
                 let err = err.trim();
-                return Err(format!(
-                    "{prefix}: {name} exited with {st}{}{err}",
-                    if err.is_empty() { "" } else { ": " }
-                ));
+                return Err(Failure {
+                    code: st.code(),
+                    timed_out: false,
+                    message: format!(
+                        "{prefix}: {name} exited with {st}{}{err}",
+                        if err.is_empty() { "" } else { ": " }
+                    ),
+                });
             }
-            Err(e) => return Err(format!("{prefix}: {name}: {e}")),
+            Err(e) => return Err(fail(format!("{prefix}: {name}: {e}"))),
             Ok(None) if stop.is_some_and(|s| s.load(std::sync::atomic::Ordering::SeqCst)) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("{prefix}: {name} stopped"));
+                return Err(fail(format!("{prefix}: {name} stopped")));
             }
             Ok(None) if start.elapsed() >= wait => {
                 // Kill and reap before reporting: a call left running could
                 // still act after Stop.
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("{prefix}: {name} did not answer in {} ms", wait.as_millis()));
+                return Err(Failure {
+                    code: None,
+                    timed_out: true,
+                    message: format!("{prefix}: {name} did not answer in {} ms", wait.as_millis()),
+                });
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
         }

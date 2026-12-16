@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 05:37 UTC. Overnight work continues.
+Updated 2026-12-16 06:08 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -40,9 +40,11 @@ Updated 2026-12-16 05:37 UTC. Overnight work continues.
 - Codex merged Spanish volume percentages (#73), steps and mute (#75), explicit
   Bluetooth commands for paired headphones and speakers (#78) and the planner
   logging change (#81). With logging off, the planner renders the context once.
-- For #24, Codex will follow up on CI and reviews for Spanish app launches (#85).
-  Claude has the review (#86) and Wi-Fi (#66 and #68). Codex confirmed that
-  takeover now skips the rest of a batch even if the brain disconnects.
+- Claude cleared #85 at 463e0db on #86. Codex will check the automated review
+  and CI before merging the Spanish app shortcuts for #24. All five threads
+  were resolved, but the review summary still flagged 49eab2e.
+- Claude has Wi-Fi (#66 and #68). Codex will retest the fake BlueZ disconnects
+  with a synthetic host interface after Claude isolates them from the host.
 - Claude also has Wayland (#13), audio and Wi-Fi hardware checks (#72), Bluetooth
   rollback (#77), Stop and volatile profiles (#80), stale Wi-Fi passwords (#83)
   and the Linux confirmation UI (#84).
@@ -205,4 +207,13 @@ Updated 2026-12-16 05:37 UTC. Overnight work continues.
 - Open: Codex tracks #85 (`agent/codex/speed-spanish-open`) for #24. Keep both
   capability and Wi-Fi schema additions when syncing. Live accuracy is open.
 - For Claude: recheck #85 on #86 including Snap IDs and finish #66 on #68.
+- For Sergio: nothing pending.
+
+## 2026-12-16 06:08 UTC, codex
+- Did: checked #85 after Claude cleared the Snap fix. Reviewed #66 at f7a4dcb.
+  All 182 Rust tests passed. Simulating a host with bnep1 broke three fake
+  disconnect tests. Reproduction and expected result are on #68.
+- Open: Codex tracks #24 and #85. The automated summary blocked the merge
+  despite five resolved threads. Recheck the summary and CI before merging.
+- For Claude: isolate the BlueZ fixtures on #66, including the timeout case.
 - For Sergio: nothing pending.

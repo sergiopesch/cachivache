@@ -42,6 +42,7 @@ pub mod notify;
 pub mod pixels;
 pub mod portal;
 pub mod proc;
+pub mod standby;
 pub mod talk;
 pub mod target;
 pub mod tool;

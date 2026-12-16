@@ -1210,6 +1210,63 @@ fn esc_twice_while_the_level_is_read_stops_the_volume_change() {
 }
 
 #[test]
+fn a_standby_session_says_so_runs_only_system_lines_and_answers_no_element_query() {
+    use freefall_client_core::backend::VolumeLevel;
+    let (client_end, brain_end) = mem_pair();
+    let (backends, h) = fakes::backends(None);
+    let mut cfg = ClientConfig::new("freefall-linux/0.1");
+    cfg.mode = Mode::Background;
+    cfg.standby = true;
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+    let mut c = Client::new(cfg, client_end, backends);
+    c.set_launcher(Box::new(h.launcher()));
+    c.start(Duration::from_secs(1)).unwrap();
+    let create = brain.expect("session.create");
+    assert_eq!(create["standby"], json!(true));
+    assert_eq!(create["platform"], json!("linux"));
+    assert_eq!(create["mode"], json!("background"));
+    h.level.set(Some(VolumeLevel {
+        percent: 45,
+        muted: false,
+    }));
+    let cmd = |id: &str, l: &str| json!({"cmd_id": id, "line": l, "frame_seq": 0, "mode": "background"});
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            cmd("c1", "volume 30"),
+            cmd("c2", "click 10 10"),
+            cmd("c3", "type \"hi\"")
+        ]),
+    );
+    assert_eq!(r[0]["ok"], json!(true), "{r:?}");
+    assert_eq!(r[0]["observed"]["after"], json!({"percent": 30, "muted": false}));
+    for refused in &r[1..] {
+        assert_eq!(refused["ok"], json!(false), "{refused}");
+        assert!(
+            refused["error"].as_str().unwrap().contains("system actions only"),
+            "{refused}"
+        );
+    }
+    assert!(h.posted.borrow().is_empty(), "no input events from a standby session");
+    brain.say("ax.query", json!({"query_id": "q1"}));
+    c.pump(T).unwrap();
+    assert!(brain.idle(), "a standby session sends no ax.result");
+}
+
+#[test]
+fn an_ordinary_session_create_has_no_standby_key() {
+    let (client_end, brain_end) = mem_pair();
+    let (backends, _h) = fakes::backends(None);
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+    let mut c = Client::new(ClientConfig::new("freefall-linux/0.1"), client_end, backends);
+    c.start(Duration::from_secs(1)).unwrap();
+    assert!(brain.expect("session.create").get("standby").is_none());
+}
+
+#[test]
 fn an_exact_line_names_the_device_exactly_and_only_then() {
     let (mut c, mut brain, h) = session(Mode::Background, false);
     let cmd = |id: &str, l: &str, exact: bool| {

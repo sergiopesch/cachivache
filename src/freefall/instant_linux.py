@@ -1,5 +1,6 @@
 """Linux-only phrases for instant system commands."""
 
+import json
 import re
 
 # “Abre” also introduces requests like “abre una pestaña”. Only match
@@ -25,14 +26,20 @@ def spanish_app(text: str, *, allow_choice: bool) -> str | None:
 
 def app_choice_es(name: str, error: str, *, exact: bool) -> str:
     """Ask for a fresh request. Only display plain desktop IDs from the client."""
-    fallback = "Elige la instalación en el menú de aplicaciones del sistema."
-    prefix = f'ambiguous_app: "{name}" matches '
-    if not exact or not error.startswith(prefix):
-        return f"Hay varias instalaciones de {name}. {fallback}"
-    ids = error.removeprefix(prefix).split(", ")
-    usable = [item for item in ids if len(item) <= 160 and re.fullmatch(_DESKTOP_ID, item)][:6]
+    fallback = f"Hay varias instalaciones de {name}. Elige la instalación en el menú de aplicaciones del sistema."
+    if not exact or len(error) > 8192:
+        return fallback
+    try:
+        ids = json.loads(error.removeprefix("ambiguous_app: "))
+    except (ValueError, RecursionError):
+        return fallback
+    if not isinstance(ids, list) or len(ids) < 2:
+        return fallback
+    usable = [item for item in ids if isinstance(item, str) and len(item) <= 160 and re.fullmatch(_DESKTOP_ID, item)][
+        :6
+    ]
     if not usable:
-        return f"Hay varias instalaciones de {name}. {fallback}"
+        return fallback
     choices = " o ".join(f"«abre {name} ({item}.desktop)»" for item in usable)
     question = f"¿Qué instalación de {name} quieres abrir? Escribe {choices}."
     if len(usable) < len(ids):

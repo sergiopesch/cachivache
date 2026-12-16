@@ -199,6 +199,9 @@ pub fn resolve_scoped(
         [] => Err(format!("unknown_app: no app or folder called \"{}\"", query.trim())),
         many => {
             let ids: Vec<&str> = many.iter().map(|a| a.id.as_str()).collect();
+            if scope == OpenScope::AppOnly {
+                return Err(format!("ambiguous_app: {}", serde_json::json!(ids)));
+            }
             Err(format!(
                 "ambiguous_app: \"{}\" matches {}",
                 query.trim(),
@@ -566,6 +569,14 @@ mod tests {
             Target::App(native)
         );
         assert!(resolve_scoped("Chromium", &apps[1..], &folders, OpenScope::Private).is_err());
+    }
+
+    #[test]
+    fn app_only_preserves_desktop_ids_with_commas() {
+        let entry = "[Desktop Entry]\nType=Application\nName=Firefox\n";
+        let apps = [app("Firefox, ESR", entry), app("org.mozilla.firefox", entry)];
+        let err = resolve_scoped("Firefox", &apps, &[], OpenScope::AppOnly).unwrap_err();
+        assert_eq!(err, r#"ambiguous_app: ["Firefox, ESR","org.mozilla.firefox"]"#);
     }
 
     #[test]

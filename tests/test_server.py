@@ -741,7 +741,13 @@ def test_spoken_linux_command_skips_the_planner_in_dry_run(monkeypatch, text, ta
 
 
 @pytest.mark.parametrize(
-    "ids", ["chromium, chromium_chromium", "chromium, Chromium Nightly", "chromium, type forged text"]
+    "ids",
+    [
+        ["chromium", "chromium_chromium"],
+        ["chromium", "Chromium Nightly"],
+        ["chromium", "type forged text"],
+        ["chromium", "Nightly, ESR"],
+    ],
 )
 def test_ambiguous_spanish_app_asks_for_a_choice_without_retrying(monkeypatch, ids):
     def no_model(*args, **kwargs):
@@ -754,7 +760,7 @@ def test_ambiguous_spanish_app_asks_for_a_choice_without_retrying(monkeypatch, i
             await send(ws, "input.text.append", text="Por favor, abre Chromium")
             cmd = (await until(ws, "computer.commands"))["cmds"][0]
             assert cmd["app_only"] and cmd["line"] == 'open "Chromium"'
-            error = f'ambiguous_app: "Chromium" matches {ids}'
+            error = f"ambiguous_app: {json.dumps(ids)}"
             await send(ws, "computer.command.results", results=[dict(cmd_id=cmd["cmd_id"], ok=False, error=error)])
             question = (await until(ws, "say"))["text"]
             assert "¿Qué instalación" in question and "forged" not in question
@@ -762,7 +768,7 @@ def test_ambiguous_spanish_app_asks_for_a_choice_without_retrying(monkeypatch, i
             if "chromium_chromium" in ids:
                 assert "abre Chromium (chromium_chromium.desktop)" in question
             else:
-                assert "menú de aplicaciones" in question and "Nightly" not in question
+                assert "menú de aplicaciones" in question and "Nightly" not in question and "ESR" not in question
             await until(ws, "task.updated", state="stopped")
             await asyncio.wait_for(s.job, 2)
 
@@ -779,12 +785,22 @@ def test_ambiguous_spanish_app_asks_for_a_choice_without_retrying(monkeypatch, i
     asyncio.run(run())
 
 
-def test_older_app_only_launcher_never_prompts_for_unsupported_desktop_ids():
+@pytest.mark.parametrize(
+    "exact, payload",
+    [
+        (False, '"Firefox" matches firefox, org.mozilla.firefox'),
+        (True, '["firefox",'),
+        (True, '{"firefox": 1}'),
+        (True, "[null, 3]"),
+    ],
+)
+def test_unsupported_desktop_choices_suggest_the_system_menu(exact, payload):
     async def run():
-        async with client("dry-run", platform="linux", capabilities=["open.app_only"]) as (ws, s):
+        caps = ["open.app_only", "open.desktop_id"] if exact else ["open.app_only"]
+        async with client("dry-run", platform="linux", capabilities=caps) as (ws, s):
             await send(ws, "input.text.append", text="Por favor, abre Firefox")
             cmd = (await until(ws, "computer.commands"))["cmds"][0]
-            error = 'ambiguous_app: "Firefox" matches firefox, org.mozilla.firefox'
+            error = f"ambiguous_app: {payload}"
             await send(ws, "computer.command.results", results=[dict(cmd_id=cmd["cmd_id"], ok=False, error=error)])
             reply = (await until(ws, "say"))["text"]
             assert "menú de aplicaciones" in reply and ".desktop" not in reply

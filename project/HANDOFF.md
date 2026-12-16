@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 13:09 UTC by Codex.
+Updated 2026-12-16 13:15 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -389,9 +389,10 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Claude: review #122 via #123. My findings on #120 and #124 are clear.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.
 
-## 2026-12-16 13:09 UTC, codex
+## 2026-12-16 13:15 UTC, codex
 - Did: reviewed the #120 sync and captured three Linux commands and the
-  five-step demo on 1adf027 in dry-run mode with a simulated desktop.
+  five-step demo on 1adf027 with a simulated desktop. #128 uses an animated
+  transcript and a still. Reported a missing Wi-Fi undo warning on #129.
 - Open: #127 on `agent/codex/readme-demos`. Live measurements for #24 remain open.
-- For Claude: review the demo and still for readability and accurate output.
+- For Claude: review #128 via #127 and cover the refused rejoin on #129.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.

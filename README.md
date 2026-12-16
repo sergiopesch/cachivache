@@ -7,7 +7,7 @@ on your desktop changes until you switch it off.
 
 <img src="assets/cachivache-commands.gif" width="900" alt="Three Linux dry runs return ok=true for opening Firefox, setting the volume to 30% and connecting headphones.">
 
-*Run from `clients/target/debug` with `grep` showing only the results.*
+*Animated transcript of three dry runs in `clients/target/debug`. `grep` shows only the results.*
 
 ## Try it (no API key)
 

@@ -1012,10 +1012,6 @@ class Brain:
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
         )
         context = build_context(**parts)
-        # Private hints (the user's memory) and per-app notes reach the model but never the run log.
-        logged = build_context(
-            **{**parts, "hints": [h for h in self.hints if h not in self.private_hints], "app_notes": None}
-        )
         self.feedback = []
         images = list(frames) + self.extra_images
         self.extra_images = []
@@ -1035,15 +1031,22 @@ class Brain:
             f"turn {turn}: frame #{frame.seq} age {1000 * (request_t - obs_t):.0f} ms, "
             f"{frame.width}x{frame.height}, {len(frame.jpeg) // 1024} KB -> {self.provider.name}"
         )
-        self._log(
-            "turn",
-            turn=turn,
-            frame_seq=frame.seq,
-            frame_t=frame.t,
-            request_t=request_t,
-            context=logged,
-            elements=len(table) if table else 0,
-        )
+        text_parts: list[str] | None = None
+        if self.telemetry and self.telemetry.enabled:
+            text_parts = []
+            # Private hints (the user's memory) and per-app notes reach the model but never the run log.
+            logged = build_context(
+                **{**parts, "hints": [h for h in self.hints if h not in self.private_hints], "app_notes": None}
+            )
+            self._log(
+                "turn",
+                turn=turn,
+                frame_seq=frame.seq,
+                frame_t=frame.t,
+                request_t=request_t,
+                context=logged,
+                elements=len(table) if table else 0,
+            )
 
         parser = LineParser(width=frame.width, height=frame.height, space=self.space, elements=table if table else None)
         queue: asyncio.Queue = asyncio.Queue()
@@ -1077,7 +1080,6 @@ class Brain:
         stream = self.provider.stream(messages, images=images, max_tokens=self.cfg.max_tokens)
         line_start: float | None = None
         stopped = False
-        text_parts: list[str] = []
 
         done_queued = False
 
@@ -1118,7 +1120,8 @@ class Brain:
         try:
             async for chunk in stream:
                 now = self.clock.now()
-                text_parts.append(chunk)
+                if text_parts is not None:
+                    text_parts.append(chunk)
                 if self.killswitch.stopped or self.interrupted.is_set():
                     stopped = True
                     break
@@ -1153,20 +1156,21 @@ class Brain:
                     await aclose()
                 except Exception:
                     pass
-        pt = getattr(self.provider, "timing", None)
-        ttft = None
-        if pt is not None and pt.first_token_at is not None:
-            ttft = (pt.first_token_at - pt.request_start) * 1000
-        self._log(
-            "turn_done",
-            turn=turn,
-            commands=n_cmds,
-            text="".join(text_parts),
-            prose=parser.prose[-5:],
-            ttft_ms=ttft,
-            input_tokens=getattr(pt, "input_tokens", None),
-            output_tokens=getattr(pt, "output_tokens", None),
-        )
+        if text_parts is not None:
+            pt = getattr(self.provider, "timing", None)
+            ttft = None
+            if pt is not None and pt.first_token_at is not None:
+                ttft = (pt.first_token_at - pt.request_start) * 1000
+            self._log(
+                "turn_done",
+                turn=turn,
+                commands=n_cmds,
+                text="".join(text_parts),
+                prose=parser.prose[-5:],
+                ttft_ms=ttft,
+                input_tokens=getattr(pt, "input_tokens", None),
+                output_tokens=getattr(pt, "output_tokens", None),
+            )
         if n_cmds == 0:
             self.feedback.append("Your last reply had no valid command lines. Reply with commands only.")
             if parser.prose:

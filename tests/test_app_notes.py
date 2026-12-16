@@ -12,6 +12,7 @@ from freefall.brain.prompt import build_context
 from freefall.cli import main
 from freefall.config import Config
 from freefall.server.session import Session
+from freefall.telemetry import Telemetry, read_run
 from freefall.types import Frame
 
 from test_brain import make
@@ -175,16 +176,22 @@ def test_the_model_sees_an_apps_notes_only_while_that_app_is_in_front(store):
     assert MAIL_NOTE not in second and "notes for" not in second  # the user switched to Notes
 
 
-def test_notes_reach_the_model_but_never_the_run_log(store):
+def test_notes_reach_the_model_but_never_the_run_log(store, tmp_path):
     store.add("Mail", MAIL_NOTE)
     brain, provider, _, _ = make(['done "ok"\n'])
     brain.app_notes = store
     brain.frontmost_app = lambda: "Mail"
-    logged = []
-    brain._log = lambda type_, **fields: logged.append((type_, fields))
-    assert asyncio.run(brain.run("reply to Anna")).status == "done"
+    brain.hints = ["public hint"]
+    log = brain.telemetry = Telemetry(tmp_path, brain.clock)
+    try:
+        assert asyncio.run(brain.run("reply to Anna")).status == "done"
+    finally:
+        log.close()
     assert MAIL_NOTE in provider.calls[0]["messages"][1].content
-    assert logged and all(MAIL_NOTE not in json.dumps(f, default=str) for _, f in logged)
+    events = read_run(log.path)
+    assert any(e["type"] == "turn" and "public hint" in e["context"] for e in events)
+    assert any(e["type"] == "turn_done" and e["text"] == 'done "ok"\n' for e in events)
+    assert MAIL_NOTE not in json.dumps(events)
 
 
 def test_no_store_or_unknown_app_means_no_notes(store):

@@ -58,6 +58,8 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [ ] Codex (`agent/codex/speed-live-mask-test`, #24) is checking when
+      Live skips unstamped and stale frames while stage cards are hidden.
 - [x] Codex (`agent/codex/speed-insert-focus-test`, #24, #220) checks private
       Insert with focus reports at 1.199 and 1.200 seconds after a command.
       The test median / p95 fell from 1.30 / 1.37 s to 0.04 / 0.05 s across

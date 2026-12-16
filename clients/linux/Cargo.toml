@@ -33,3 +33,7 @@ serde.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Timers for the fake BlueZ's slow Connect (already in the tree via zbus).
+async-io = "=2.6.0"

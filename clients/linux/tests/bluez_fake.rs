@@ -1,0 +1,356 @@
+//! `Bluez` against a fake BlueZ (ObjectManager, an adapter and three
+//! devices) on a private D-Bus daemon. No real Bluetooth, adapter or system
+//! bus is touched. Skipped when `dbus-daemon` is not installed.
+
+#![cfg(target_os = "linux")]
+
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use freefall_linux::bluetooth_dbus::Bluez;
+
+struct FakeDevice {
+    alias: String,
+    icon: String,
+    paired: bool,
+    connected: AtomicBool,
+    /// Connect takes this long; a Disconnect meanwhile cancels it, as in BlueZ.
+    slow: Option<Duration>,
+    /// Connect fails at once with org.bluez.Error.InProgress (another
+    /// client is connecting it).
+    busy: bool,
+    disconnects: AtomicU32,
+    calls: Arc<Mutex<Vec<String>>>,
+}
+
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "org.bluez.Error")]
+enum BluezError {
+    #[zbus(error)]
+    ZBus(zbus::Error),
+    InProgress(String),
+}
+
+#[zbus::interface(name = "org.bluez.Device1")]
+impl FakeDevice {
+    async fn connect(&self) -> Result<(), BluezError> {
+        self.calls.lock().unwrap().push(format!("connect {}", self.alias));
+        if self.busy {
+            return Err(BluezError::InProgress("In Progress".into()));
+        }
+        let before = self.disconnects.load(Ordering::SeqCst);
+        if let Some(slow) = self.slow {
+            async_io::Timer::after(slow).await;
+        }
+        if self.disconnects.load(Ordering::SeqCst) == before {
+            self.connected.store(true, Ordering::SeqCst);
+        }
+        Ok(())
+    }
+    async fn disconnect(&self) {
+        self.calls.lock().unwrap().push(format!("disconnect {}", self.alias));
+        self.disconnects.fetch_add(1, Ordering::SeqCst);
+        self.connected.store(false, Ordering::SeqCst);
+    }
+    fn pair(&self) {
+        self.calls.lock().unwrap().push(format!("pair {}", self.alias));
+    }
+    #[zbus(property)]
+    fn alias(&self) -> String {
+        self.alias.clone()
+    }
+    #[zbus(property)]
+    fn name(&self) -> String {
+        self.alias.clone()
+    }
+    #[zbus(property)]
+    fn icon(&self) -> String {
+        self.icon.clone()
+    }
+    #[zbus(property)]
+    fn paired(&self) -> bool {
+        self.paired
+    }
+    #[zbus(property)]
+    fn connected(&self) -> bool {
+        self.connected.load(Ordering::SeqCst)
+    }
+}
+
+struct FakeAdapter {
+    powered: bool,
+}
+
+#[zbus::interface(name = "org.bluez.Adapter1")]
+impl FakeAdapter {
+    #[zbus(property)]
+    fn powered(&self) -> bool {
+        self.powered
+    }
+}
+
+struct Daemon(Child);
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn private_bus() -> Option<(Daemon, String)> {
+    let mut child = Command::new("dbus-daemon")
+        .args(["--session", "--nofork", "--print-address=1"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut line = String::new();
+    BufReader::new(child.stdout.take()?).read_line(&mut line).ok()?;
+    Some((Daemon(child), line.trim().to_string()))
+}
+
+fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> zbus::blocking::Connection {
+    let device = |alias: &str, icon: &str, paired: bool| FakeDevice {
+        alias: alias.into(),
+        icon: icon.into(),
+        paired,
+        connected: AtomicBool::new(false),
+        slow: None,
+        busy: false,
+        disconnects: AtomicU32::new(0),
+        calls: calls.clone(),
+    };
+    zbus::blocking::connection::Builder::address(address)
+        .unwrap()
+        .name("org.bluez")
+        .unwrap()
+        .serve_at("/", zbus::fdo::ObjectManager)
+        .unwrap()
+        .serve_at("/org/bluez/hci0", FakeAdapter { powered })
+        .unwrap()
+        .serve_at(
+            "/org/bluez/hci0/dev_AA",
+            device("Sony WH-1000XM5", "audio-headphones", true),
+        )
+        .unwrap()
+        .serve_at(
+            "/org/bluez/hci0/dev_BB",
+            FakeDevice {
+                // The keyboard is slow to answer Connect.
+                slow: Some(Duration::from_millis(800)),
+                ..device("MX Keys", "input-keyboard", true)
+            },
+        )
+        .unwrap()
+        .serve_at(
+            "/org/bluez/hci0/dev_DD",
+            FakeDevice {
+                // Another client is already connecting the speaker.
+                busy: true,
+                ..device("Kitchen Speaker", "audio-speakers", true)
+            },
+        )
+        .unwrap()
+        .serve_at(
+            "/org/bluez/hci0/dev_CC",
+            device("Stranger's Buds", "audio-headphones", false),
+        )
+        .unwrap()
+        .build()
+        .unwrap()
+}
+
+#[test]
+fn connects_and_disconnects_only_paired_devices_and_never_pairs() {
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let bt = Bluez::at(&address).unwrap();
+
+    let (devices, powered) = bt.devices().unwrap();
+    assert!(powered);
+    assert_eq!(devices.len(), 4);
+    assert_eq!(bt.set(true, "my headphones"), Ok("bluez-connect"));
+    assert_eq!(bt.set(true, "Sony WH-1000XM5"), Ok("bluez-already-connected"));
+    assert_eq!(bt.set(false, "sony"), Ok("bluez-disconnect"));
+    assert_eq!(bt.set(false, "keyboard"), Ok("bluez-already-disconnected"));
+    let err = bt.set(true, "Stranger's Buds").unwrap_err();
+    assert!(err.starts_with("unknown_device"), "{err}");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        ["connect Sony WH-1000XM5", "disconnect Sony WH-1000XM5"],
+        "nothing else called, nothing paired"
+    );
+}
+
+#[test]
+fn a_powered_off_adapter_is_reported_not_turned_on() {
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, false, &calls);
+    let err = Bluez::at(&address).unwrap().set(true, "headphones").unwrap_err();
+    assert!(err.starts_with("bluetooth_off"), "{err}");
+    assert!(calls.lock().unwrap().is_empty());
+}
+
+#[test]
+fn no_bluez_on_the_bus_is_reported() {
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let err = Bluez::at(&address).unwrap().set(true, "headphones").unwrap_err();
+    assert!(err.starts_with("bluetooth_unavailable"), "{err}");
+}
+
+#[test]
+fn a_connect_that_times_out_is_cancelled_so_it_never_lands_late() {
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let bt = Bluez::at_with_timeout(&address, Duration::from_millis(150)).unwrap();
+    let err = bt.set(true, "keyboard").unwrap_err();
+    assert!(err.starts_with("bluetooth_failed: Connect"), "{err}");
+    // Let the slow Connect finish inside the fake: it must not connect.
+    std::thread::sleep(Duration::from_millis(1200));
+    let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
+    let keys = devices.iter().find(|d| d.alias == "MX Keys").unwrap();
+    assert!(!keys.connected, "a timed-out Connect still connected");
+    assert_eq!(*calls.lock().unwrap(), ["connect MX Keys", "disconnect MX Keys"]);
+}
+
+#[test]
+fn a_connect_bluez_refuses_is_never_cancelled_it_may_be_someone_elses() {
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let err = Bluez::at(&address).unwrap().set(true, "speaker").unwrap_err();
+    assert!(
+        err.starts_with("bluetooth_failed: Connect") && err.contains("InProgress"),
+        "{err}"
+    );
+    assert_eq!(*calls.lock().unwrap(), ["connect Kitchen Speaker"], "no Disconnect");
+}
+
+#[test]
+fn stop_while_connecting_cancels_the_connect() {
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let mut running = Running::start(Bluez::at(&address).unwrap(), true, "keyboard").unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(running.poll().is_none(), "the slow keyboard is still connecting");
+    running.cancel();
+    // Let the slow Connect finish inside the fake: it must not connect.
+    std::thread::sleep(Duration::from_millis(1000));
+    let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
+    assert!(!devices.iter().find(|d| d.alias == "MX Keys").unwrap().connected);
+    // Disconnect at Stop (cancels the pending Connect), and again once
+    // Connect has answered.
+    assert_eq!(
+        *calls.lock().unwrap(),
+        ["connect MX Keys", "disconnect MX Keys", "disconnect MX Keys"]
+    );
+    assert_eq!(running.poll(), Some(Err("bad_command: stopped by the user".into())));
+    // Already as asked: done at once, nothing called.
+    let mut done = Running::start(Bluez::at(&address).unwrap(), false, "keyboard").unwrap();
+    assert_eq!(done.poll(), Some(Ok("bluez-already-disconnected")));
+}
+
+#[test]
+fn stop_at_once_never_leaves_the_device_connected() {
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    for _ in 0..5 {
+        let mut running = Running::start(Bluez::at(&address).unwrap(), true, "keyboard").unwrap();
+        running.cancel(); // no delay: before or just after the worker dispatches
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let outcome = loop {
+            if let Some(r) = running.poll() {
+                break r;
+            }
+            assert!(std::time::Instant::now() < deadline, "the worker never ended");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(outcome, Err("bad_command: stopped by the user".into()));
+        std::thread::sleep(Duration::from_millis(900)); // any slow Connect ends
+        let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
+        assert!(!devices.iter().find(|d| d.alias == "MX Keys").unwrap().connected);
+        let calls = std::mem::take(&mut *calls.lock().unwrap());
+        // Zero calls if stopped before dispatch; otherwise every Connect is
+        // followed by a Disconnect.
+        let connects = calls.iter().filter(|c| c.starts_with("connect")).count();
+        assert!(connects <= 1, "{calls:?}");
+        if connects == 1 {
+            assert_eq!(calls.last().unwrap(), "disconnect MX Keys", "{calls:?}");
+        }
+    }
+}
+
+#[test]
+fn dropping_a_running_call_stops_it() {
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let running = Running::start(Bluez::at(&address).unwrap(), true, "keyboard").unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    drop(running);
+    std::thread::sleep(Duration::from_millis(1200));
+    let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
+    assert!(!devices.iter().find(|d| d.alias == "MX Keys").unwrap().connected);
+}
+
+#[test]
+fn stopping_a_call_bluez_already_refused_disconnects_nothing() {
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    // Dropped, or stopped, after BlueZ answered InProgress but before poll.
+    let running = Running::start(Bluez::at(&address).unwrap(), true, "speaker").unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    drop(running);
+    let mut running = Running::start(Bluez::at(&address).unwrap(), true, "speaker").unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    running.cancel();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(
+        *calls.lock().unwrap(),
+        ["connect Kitchen Speaker", "connect Kitchen Speaker"],
+        "a refused Connect may be another client's: never disconnected"
+    );
+}

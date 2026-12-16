@@ -37,7 +37,7 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 | D | try-on providers (FASHN, Gemini) with garment-region compositing onto his real pixels, try-on and compare cards (jacket, T-shirt, jeans, shoes) | Claude | first 2D demo end to end, first try-on under 20 s |
 | E | GPU worker, SAM 3D Body, LHM avatar with likeness as the bar (skin tone, hair, face, build, no beautifying) aligned to the body (MHR to SMPL-X conversion), Avatar 3D card viewer | Codex | avatar spins at 60 fps in the stage on the 780M; body collider and avatar share one aligned rig; Sergio compares the render with his capture on the ThinkPad and accepts it (a rejected avatar is rebuilt, F does not start until one is accepted) |
 | F | garment estimate, Newton drape, fit map, baked cycle, render, Blender pipeline | Codex | one T-shirt draped on his body under 90 s and rendered on the actual avatar through a full rotation without clipping; garment estimate cached by product and size; drape, fit map and baked cycle keyed by an opaque profile body revision |
-| F2 | catwalk finale: walk clip drives the avatar, garments simulated along the walk and baked, played with an orbit in the stage, prepared in the background | Codex | a 5 to 8 s catwalk of his avatar in a T-shirt or jacket plus jeans plays on the ThinkPad |
+| F2 | catwalk finale: walk clip drives the avatar, garments simulated along the walk and baked, played with an orbit in the stage, prepared in the background | Codex | a 5 to 8 s catwalk of his avatar in a T-shirt or jacket plus jeans plays on the ThinkPad, playable within 90 s of picking the outfit (median, p95 over 20 runs); asking early shows a progress ring and auto-plays |
 | G | Decart Lucy VTON live mirror spike (stretch, not a prerequisite for E or F) | Codex, later | garment on live video at 720p, cost per minute known |
 
 ## Spikes versus stages
@@ -48,7 +48,8 @@ ThinkPad: E after D, F after E (ROADMAP rule).
 
 ## Done when
 
-- [ ] Steps A to F done and the demo run end to end on the ThinkPad, timings in the PR
+- [ ] Steps A to F2 done and the demo run end to end on the ThinkPad, ending with the catwalk;
+      timings in the PR (a static drape alone does not finish the demo)
 - [ ] Stage served only on an owner-only Unix socket in `~/.freefall/` with a peer user id check and
       the per-launch token; the GTK host bridges it into the web view (no TCP listener);
       actions must name a live card, an action it offered and the publishing session; offline
@@ -58,7 +59,10 @@ ThinkPad: E after D, F after E (ROADMAP rule).
       adopted brain has no stage
 - [ ] Deleting the profile asks first by click or key regardless of the session confirm setting;
       declining or being unable to prompt leaves it intact (tested)
-- [ ] Undo on a system action card works after the voice request has returned (tested)
+- [ ] Undo on a system action card and Delete on the profile card work after the voice request has
+      returned; Delete opens a fresh confirm bound to the current profile revision (tested)
+- [ ] Try-on keeps every pixel outside the garment and newly exposed skin unchanged (tested);
+      newly exposed skin is outlined as generated
 - [ ] Stop disarms an armed shutter; stopping during the countdown leaves no photo (tested)
 - [ ] Every cloud step opt-in and named on its card; no checkout without a click
 - [ ] Drapes, fit maps and baked cycles carry the profile body revision, live only in the encrypted

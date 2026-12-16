@@ -20,5 +20,5 @@ more accurate, and prove it with before and after numbers. See `workstreams/spee
 | 4. Shopping agent | Finds items in his size, budget and style; builds outfits; checkout always asks first. Prefer retailer APIs and product feeds over scraping. | new `src/freefall/shop/` | planned |
 | 5. Try-on stills | Photoreal image of Sergio wearing a chosen item. Local GPU or hosted API. | new `tryon/` | planned |
 | 5b. 3D avatar | Body shape (SAM 3D Body) and a spinnable Gaussian avatar (LHM) from guided photos, built on a cloud GPU worker, shown in the stage (ADR 0004). | `gpu-worker/` (new, Codex) | planned |
-| 7. Physics try-on | Estimated sewing pattern and fabric per garment, draped on his body with a GPU cloth solver (Newton), baked and shown as a 3D turntable. An estimate, not the brand's real pattern (ADR 0004). | `gpu-worker/`, `tryon/` (Codex) | planned |
+| 7. Physics try-on | Estimated sewing pattern and fabric per garment, draped on his body with a GPU cloth solver (Newton), baked and shown as a 3D turntable, ending with the catwalk finale (avatar walks the outfit, ADR 0004). An estimate, not the brand's real pattern. | `gpu-worker/`, `tryon/` (Codex) | planned |
 | 6. Live try-on | Garment rendered on him in the camera feed in near real time. | `tryon/` | research, stretch (not a prerequisite) |

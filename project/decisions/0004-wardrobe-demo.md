@@ -73,8 +73,10 @@ stage that shows all three.
      Dismiss belong to the card, not the session. The voice client's session ends when its request
      is done, so the hub keeps each reversible action's undo record with its card and runs Undo
      itself through the same gated path (dry run, safety gate, Stop) for as long as the card is
-     live. Confirmations still need their live session; a test clicks Undo after the voice request
-     has returned.
+     live. Profile Delete is card-owned too: clicking it makes the hub open a fresh confirm card
+     bound to the current profile revision (a recapture in between voids it). Other confirmations
+     still need their live session. Tests click Undo and Delete after the voice request has
+     returned.
    - Step A ships offline rejection tests for each of these cases (another user's peer id, no token,
      wrong token, unknown or dismissed card, action not offered, ended session).
    A prewarmed GTK 4 window from the desktop app hosts a WebKitGTK web view that renders the cards
@@ -125,7 +127,12 @@ stage that shows all three.
      first and Gemini 3.1 Flash Image second. To keep him unaltered, the result is composited back
      onto his original studio pixels outside the garment's region, so only the garment area is
      generated; face, hair, skin and background stay his real pixels (checked like the studio
-     view). Items: jacket, T-shirt, jeans, shoes (shoes through FASHN Max, which lists them). Vertex `virtual-try-on-001` is not used (retires
+     view). Items: jacket, T-shirt, jeans, shoes (shoes through FASHN Max, which lists them).
+     Skin the capture never saw (forearms when a long sleeve becomes a T-shirt) can only be
+     generated. The capture card therefore asks for a fitted short-sleeved top and his own shoes
+     off-frame or plain, which covers the common try-ons; when a try-on still exposes uncaptured
+     skin, that area is generated, outlined on the card as generated, and everything outside the
+     garment and newly exposed areas is verified unchanged (step D test). Vertex `virtual-try-on-001` is not used (retires
      2027-01-20).
    - Layer 2, physics try-on, for drape and fit: product images to an estimated sewing pattern plus
      fabric parameters (Image2Garment-style), graded to the chosen size from the size chart, draped
@@ -135,8 +142,10 @@ stage that shows all three.
    - **Finale: the catwalk.** The avatar walks a short loop (about 5 to 8 s) in the chosen outfit:
      a walk motion clip drives the LHM avatar (SMPL-X motion), the garments are simulated frame by
      frame along the walk on the GPU worker and baked, and the stage plays it back with a slow
-     orbit. It is computed in the background as soon as he picks an outfit, so it is ready when he
-     asks. First version: one simulated top (T-shirt or jacket) plus jeans; shoes are rigid; true
+     orbit. It is computed in the background as soon as he picks an outfit. Target: playable
+     within 90 s of picking the outfit with a warm GPU (median and p95 over 20 runs, with the
+     benchmark command in the PR). If he asks earlier, the stage shows the outfit's try-on with a
+     progress ring and starts the catwalk by itself the moment it is ready. First version: one simulated top (T-shirt or jacket) plus jeans; shoes are rigid; true
      layering (jacket over T-shirt) is research grade and comes later.
    - Blender is the offline workshop (pattern clean-up, UVs, fabric presets, reference renders, test
      fixtures), not the runtime: its cloth solver runs on the CPU.
@@ -167,8 +176,8 @@ stage that shows all three.
    cards built from the old revision (portrait, try-on, drape, avatar), including cards in the
    rail, so nothing from the old body stays visible or can be reopened. Targets (unmeasured), from the end of his sentence: studio set on white
    within 2 s of the last shot; 3D avatar within 30 s with a warm GPU; product cards under 5 s;
-   first try-on under 20 s (FASHN states 5 to 17 s); first drape under 90 s; catwalk ready by the
-   time he asks for it, because it is prepared in the background. The demo itself stays short
+   first try-on under 20 s (FASHN states 5 to 17 s); first drape under 90 s; catwalk playable within 90 s
+   of picking the outfit, prepared in the background. The demo itself stays short
    (about two minutes) because each step's slow work overlaps his next sentence. Measured as median and p95 over 20 runs per AGENTS.md.
 
 ## Ownership and order

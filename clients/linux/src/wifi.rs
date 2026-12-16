@@ -305,6 +305,12 @@ fn joins_networks(nm: &impl Fn(&[&str], Duration) -> Result<String, String>, uui
     }
 }
 
+/// How many Wi-Fi adapters NetworkManager lists.
+fn wifi_adapters(nm: &impl Fn(&[&str], Duration) -> Result<String, String>) -> Result<usize, String> {
+    let out = nm(&["-t", "-f", "TYPE", "device"], QUICK)?;
+    Ok(out.lines().filter(|l| l.trim() == "wifi").count())
+}
+
 /// Read the state `op` depends on and decide what to run.
 fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<Plan, String> {
     // Every read (one mode lookup per candidate too) counts against the
@@ -352,14 +358,15 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
                 return Ok(Plan::Observe { uuid: net.uuid.clone() });
             }
             // Joining can drop the network in use first: if the join fails
-            // or is stopped, bring the old one back, which replaces the new
-            // one on the adapter. `connection down` is only used with no
-            // old network to return to: it also keeps NetworkManager from
-            // rejoining that profile on its own until the user joins it,
-            // which is what stopping a join means.
+            // or is stopped, bring the old one back. With one Wi-Fi adapter
+            // that replaces the new network, and NetworkManager may still
+            // rejoin it on its own later. `connection down` (which also
+            // stops that until the user joins it, what stopping a join
+            // means) is needed with no old network to return to, or with
+            // several adapters, where the new one may be up on another.
             let mut undo = rejoin(&saved, Some(&net.uuid), "0", QUICK);
-            if undo.is_empty() {
-                undo.push((args(&["connection", "down", "uuid", &net.uuid]), QUICK));
+            if undo.is_empty() || wifi_adapters(&nm)? != 1 {
+                undo.insert(0, (args(&["connection", "down", "uuid", &net.uuid]), QUICK));
             }
             let wait = JOIN_WAIT_S.to_string();
             Ok(Plan::Change {
@@ -678,6 +685,7 @@ docker0:u-docker:bridge:yes:activated:docker0
              case \"$*\" in\n\
                *'802-11-wireless.mode'*) [ \"$6\" = u-phone ] && echo ap || echo infrastructure ;;\n\
                *radio) echo {radio} ;;\n\
+               *'TYPE device') cat '{dir}/devices' 2>/dev/null || printf 'ethernet\\nwifi\\nloopback\\n' ;;\n\
                *'connection show') cat '{listing}' ;;\n\
                'radio wifi off') sleep {up_s} ;;\n\
                *'--wait 14 connection up'*) sleep {up_s}; [ {up_exit} -ne 0 ] && echo 'Error: Timeout expired (14 seconds)' >&2; exit {up_exit} ;;\n\
@@ -1195,6 +1203,28 @@ docker0:u-docker:bridge:yes:activated:docker0
         let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Disconnect));
         assert!(r.unwrap_err().contains("no interface"));
         assert!(calls(&log).iter().all(|l| !l.contains("disconnect")));
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn with_two_wifi_adapters_a_stopped_join_is_left_as_well_as_restored() {
+        use freefall_client_core::backend::Pending;
+        let (prog, log) = fake("twoadapters", "enabled", "5", 0);
+        std::fs::write(prog.parent().unwrap().join("devices"), "wifi\nwifi\nethernet\n").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !calls(&log).iter().any(|l| l.starts_with("--wait 14")) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sw.cancel();
+        let c = calls(&log);
+        assert_eq!(
+            &c[c.len() - 2..],
+            ["connection down uuid u-office", "--wait 0 connection up uuid u-home"],
+            "{c:?}"
+        );
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 }

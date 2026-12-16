@@ -53,7 +53,12 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
      shown on the panel. Every rules dispatch goes through the existing gated path
      (`Session.run_instant()`: dry run, safety gate, Stop), never straight to a system tool. The addressee check is local (a heuristic today, a
      small classifier later) and runs on every utterance, rules matches included, because "turn the
-     volume down" can be said to another person. Every automatic action gets a one-click undo on the panel. If
+     volume down" can be said to another person. It must accept every command form the rules
+     support: today `LocalDecider` scores "turn the volume down" at 0.3 because "turn" is not in its
+     imperative list, below the 0.5 the voice pipeline needs, so the check is extended and tested
+     against the full rules grammar with cloud routing off. Every reversible local change (volume, audio output, an app opened, a
+     window focused) gets a one-click Undo on the panel. A search cannot be undone, because the
+     query was already sent; its card offers Dismiss, labelled as such. If
      the benchmark shows false triggers, an optional "cachivache, ..." name prefix becomes the
      activation signal; that is Sergio's choice.
    - **Local intent filter fails** (no request verb or known tool word, English or Spanish): ignore.
@@ -118,7 +123,10 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    through `Session.brain()`), cloud speech and the safety gate's own risk check each run only when
    Sergio has picked them and the panel shows it; otherwise they use the local decider. Today `Config.decider` defaults to `openai:gpt-6-luna` and `SafetyGate.risk()` sends the
    action, context and frame to it; voice requests use the local risk checker unless he separately
-   selects a hosted one. With cloud off, rules and local tools still work.
+   selects a hosted one. With cloud off, rules and local tools still work. Session history
+   (Memory) records each voice request's cloud permission; entries handled only on the laptop are
+   left out of any hosted prompt later (today `Session.run_instant()` stores them and
+   `Session.brain()` adds history to the planner prompt).
 7. **Speculate only locally.** While he speaks: streaming local transcription, local rules on
    partial text, a warm connection to opted-in services (no content sent), and the search query
    prepared locally. A query goes to Brave only after the request is accepted (rules plus the

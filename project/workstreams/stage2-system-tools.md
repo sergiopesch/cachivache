@@ -16,6 +16,6 @@ not by clicking through settings.
 - [x] `open` launches apps from .desktop files (`gio launch`) and opens XDG folders (`gio open`); exact-name matching on id, Name, localized Name, GenericName and Exec, ambiguous names refused (PR for `agent/claude/open-apps`)
 - [x] Bluetooth connect and disconnect over BlueZ D-Bus: `bluetooth connect|disconnect "Name"`, paired devices only (by name, kind such as "headphones", or a word of the name), never pairs or powers the adapter; instant phrases on Linux ("connect my headphones")
 - [x] Volume over PipeWire (`wpctl`): `volume N|+N|-N|mute|unmute` lines, capped at 100%; instant phrases on Linux ("set volume to 30", "volume up", "louder", "mute") with no model call
-- [ ] Output device selection (`wpctl set-default`)
+- [x] Output device selection: `volume output "Name"` picks a sink from `wpctl status` by name or kind ("headphones" = the Bluetooth sink, "speakers", "TV"), then `wpctl set-default`; unclear names fail and list the outputs; instant phrases on Linux ("switch the audio to my headphones", "play the sound through the TV")
 - [ ] Every tool goes through the safety gate and respects dry-run
 - [ ] Tests use a fake D-Bus; nothing touches real devices in CI

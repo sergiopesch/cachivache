@@ -4,6 +4,7 @@
     set volume to N | volume N [percent] -> volume N        (Linux)
     volume up|down | turn the volume up|down | louder | quieter -> volume +10 | volume -10
     mute | unmute [the sound]  -> volume mute | volume unmute
+    switch the audio to X | play the sound through X -> volume output "X"   (Linux)
     connect [to] [my] <device> | disconnect [from] [my] <device>
                                -> bluetooth connect "<device>"   (Linux; paired devices only)
     scroll up|down [N]         -> scroll X Y 0 DY   (N notches of 3 lines, default 3)
@@ -76,6 +77,13 @@ _BLUETOOTH = re.compile(r"^(connect|disconnect)\s+(?:(?:to|from)\s+)?(?:(?:my|th
 _NETWORK_WORDS = {"wifi", "wi-fi", "internet", "network", "vpn", "server", "hotspot", "ethernet", "lan", "ssh"}
 _PRONOUNS = {"it", "this", "that", "them"}
 MAX_DEVICE_CHARS = 40
+_OUTPUT = re.compile(
+    r"^(?:(?:switch|change|set|move)\s+(?:the\s+)?(?:audio|sound)(?:\s+output)?\s+to"
+    r"|(?:switch|change|set)\s+(?:the\s+)?output\s+to"
+    r"|(?:play|send)\s+(?:the\s+)?(?:audio|sound)\s+(?:through|to))"
+    r"\s+(?:the\s+|my\s+)?(.+)$",
+    re.I,
+)
 _MUTE = re.compile(r"^(mute|unmute)(?:\s+(?:the\s+)?(?:sound|audio|volume|speakers?))?$", re.I)
 _ANOTHER_PAGE = re.compile(r"^(?:another|one\s+more|next)\s+(?:full\s+)?(?:page|screen)$|^another(?:\s+one)?$", re.I)
 _TAB = re.compile(r"^(?:(?:go|switch)\s+to\s+)?(?:the\s+)?(next|previous|prev)\s+tab$", re.I)
@@ -157,6 +165,18 @@ def match(
         m = _MUTE.match(low)
         if m:
             return Intent("volume", text=m.group(1))
+        m = _OUTPUT.match(s)
+        if m:
+            device = m.group(1).strip()
+            if (
+                len(device) <= MAX_DEVICE_CHARS
+                and len(device.split()) <= 4
+                and _OPEN_NAME.match(device)
+                and not _TASKY.search(device)
+                and device.lower() not in _PRONOUNS
+                and not re.fullmatch(r"[\d\s%]+(?:percent)?", device, re.I)
+            ):
+                return Intent("volume", text="output " + quote(device))
         m = _BLUETOOTH.match(s)
         if m:
             device = re.sub(r"\s+(?:over|via|with)\s+bluetooth$|\s+bluetooth$", "", m.group(2).strip(), flags=re.I)

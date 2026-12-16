@@ -356,7 +356,7 @@ pub struct GioLauncher {
 }
 
 impl freefall_client_core::backend::Launcher for GioLauncher {
-    fn volume(&self, change: freefall_client_core::lines::Volume) -> Result<&'static str, String> {
+    fn volume(&self, change: &freefall_client_core::lines::Volume) -> Result<&'static str, String> {
         self.audio.apply(change)
     }
 
@@ -375,6 +375,10 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
             let _ = (connect, device);
             Err("bad_command: Bluetooth needs Linux".into())
         }
+    }
+
+    fn audio_output(&self, device: &str) -> Result<Box<dyn freefall_client_core::backend::Pending>, String> {
+        Ok(Box::new(crate::audio::OutputSwitch::start(self.audio.clone(), device)))
     }
 
     fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String> {

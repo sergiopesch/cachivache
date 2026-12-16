@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::backend::{AxAction, Backends, Launcher, NoLauncher};
-use crate::lines::{self, Line};
+use crate::lines::{self, Line, Volume};
 use crate::media::{self, MediaKind};
 use crate::plan::{self, Mapping};
 use crate::privacy::{self, CaptureScope, FrameGuard, TargetBinding};
@@ -404,9 +404,18 @@ impl<T: Transport> Client<T> {
         if let Line::Open { target } = &line {
             return self.open(target);
         }
-        if let Line::Volume { change } = line {
+        if let Line::Volume { change } = &line {
             if self.cfg.mode == Mode::DryRun {
-                return Ok(json!({ "via": "dry-run", "planned": [change.to_string()] }));
+                // Like `bluetooth`, the plan leaves the device name out.
+                let planned = match change {
+                    Volume::Output(_) => "volume output".to_string(),
+                    other => other.to_string(),
+                };
+                return Ok(json!({ "via": "dry-run", "planned": [planned] }));
+            }
+            if let Volume::Output(device) = change {
+                let running = self.launcher.audio_output(device)?;
+                return self.finish(running);
             }
             let via = self.launcher.volume(change)?;
             return Ok(json!({ "via": via }));
@@ -416,23 +425,8 @@ impl<T: Transport> Client<T> {
                 let what = if *connect { "connect" } else { "disconnect" };
                 return Ok(json!({ "via": "dry-run", "planned": [format!("bluetooth {what}")] }));
             }
-            let mut running = self.launcher.bluetooth(*connect, device)?;
-            // BlueZ can take seconds: keep reading the stop shortcut, and on
-            // Stop cancel the call so it never lands afterwards.
-            loop {
-                if let Some(done) = running.poll() {
-                    return done.map(|via| json!({ "via": via }));
-                }
-                if let Err(e) = self.poll_user() {
-                    running.cancel();
-                    return Err(e);
-                }
-                if self.stopped {
-                    running.cancel();
-                    return Err("bad_command: stopped by the user".into());
-                }
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
+            let running = self.launcher.bluetooth(*connect, device)?;
+            return self.finish(running);
         }
         let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
         let mapping = self
@@ -516,6 +510,26 @@ impl<T: Transport> Client<T> {
     /// `open "name"`: no input events. A session with a target app opens only
     /// that app (`Notepad` is `notepad.exe`). Dry-run plans it; the clients
     /// without a launcher (`NoLauncher`) say so instead of acknowledging it.
+    /// Wait for a background system action (BlueZ or the output switch can
+    /// take seconds) while reading the stop shortcut; on Stop cancel it so
+    /// it never lands afterwards.
+    fn finish(&mut self, mut running: Box<dyn crate::backend::Pending>) -> Result<Value, String> {
+        loop {
+            if let Some(done) = running.poll() {
+                return done.map(|via| json!({ "via": via }));
+            }
+            if let Err(e) = self.poll_user() {
+                running.cancel();
+                return Err(e);
+            }
+            if self.stopped {
+                running.cancel();
+                return Err("bad_command: stopped by the user".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
     fn open(&self, name: &str) -> Result<Value, String> {
         let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
         if let CaptureScope::Private { name: target, .. } = &self.cfg.scope

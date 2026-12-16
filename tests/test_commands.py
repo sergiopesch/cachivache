@@ -100,10 +100,22 @@ def test_volume_lines():
         ("volume -100", {"op": "step", "value": -100}, "volume -100"),
         ("volume MUTE", {"op": "mute"}, "volume mute"),
         ("volume unmute", {"op": "unmute"}, "volume unmute"),
+        ('volume output "WH-1000XM4"', {"op": "output", "device": "WH-1000XM4"}, 'volume output "WH-1000XM4"'),
+        ("volume OUTPUT headphones", {"op": "output", "device": "headphones"}, 'volume output "headphones"'),
     ]:
         cmd = parse_line(line)
         assert isinstance(cmd, Command) and (cmd.verb, cmd.args, cmd.raw) == ("volume", args, raw), line
-    for line in ["volume 101", "volume +0", "volume +101", "volume loud", "volume", "volume 1.5"]:
+    for line in [
+        "volume 101",
+        "volume +0",
+        "volume +101",
+        "volume loud",
+        "volume",
+        "volume 1.5",
+        "volume output",
+        'volume output ""',
+        'volume output "Head',
+    ]:
         assert isinstance(parse_line(line), Rejected), line
     from freefall.commands import GUIDE_VERBS, MUTATING
 

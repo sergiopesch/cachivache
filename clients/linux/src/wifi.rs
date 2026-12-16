@@ -999,7 +999,7 @@ fn profile_flags_dbus(uuid: &str) -> Result<u32, String> {
 /// The settings a rejoin depends on, as (setting, key) pairs. Secrets are
 /// never asked for: both reads below leave them out.
 #[cfg(target_os = "linux")]
-const REJOIN_KEYS: [(&str, &str); 9] = [
+const REJOIN_KEYS: [(&str, &str); 11] = [
     ("connection", "uuid"),
     // The adapter the profile may use: Stop rejoins it on the one it left.
     ("connection", "interface-name"),
@@ -1007,6 +1007,9 @@ const REJOIN_KEYS: [(&str, &str); 9] = [
     ("802-11-wireless", "ssid"),
     ("802-11-wireless", "mode"),
     ("802-11-wireless", "bssid"),
+    // A band or channel the access point it left does not use.
+    ("802-11-wireless", "band"),
+    ("802-11-wireless", "channel"),
     ("802-11-wireless-security", "key-mgmt"),
     ("802-11-wireless-security", "psk-flags"),
     ("802-1x", "eap"),
@@ -4276,6 +4279,16 @@ echo "$@" >> "$D/ends"
             &mk("Home", None)
         ));
         assert!(differs(&mk("Home", None), &mk("Home2", None)));
+        // A band or channel set since it joined counts.
+        let mut band = mk("Home", None);
+        band.get_mut("802-11-wireless").unwrap().insert("band".into(), s("a"));
+        assert!(differs(&band, &mk("Home", None)));
+        let mut channel = mk("Home", None);
+        channel
+            .get_mut("802-11-wireless")
+            .unwrap()
+            .insert("channel".into(), OwnedValue::from(36u32));
+        assert!(differs(&channel, &mk("Home", None)));
         // A newly set or changed adapter binding counts.
         assert!(differs(
             &mk("Home", Some(("interface-name", s("wlp2s0")))),

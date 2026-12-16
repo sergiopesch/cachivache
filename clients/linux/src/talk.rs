@@ -19,34 +19,50 @@ use crate::monitor::Signal;
 pub enum Idle {
     Talk,
     Ignore,
+    /// The shortcuts are gone: no way to stop, so take no more requests.
+    Quit,
 }
 
 pub fn idle_step(s: &Signal) -> Idle {
     match s {
         Signal::TalkDown => Idle::Talk,
+        Signal::Lost => Idle::Quit,
         _ => Idle::Ignore,
     }
 }
 
-/// Wait on `rx` until the talk key comes up (or Stop, or the shortcut
-/// thread ends), then set `done`. Returns whether a Stop ended it.
-pub fn hold(rx: &Receiver<Signal>, done: &AtomicBool, cap: Duration) -> bool {
+/// How a held talk key ended. Only `Released` sends anything.
+#[derive(Debug, PartialEq)]
+pub enum Hold {
+    /// The key came up: send what was said.
+    Released,
+    /// The stop shortcut: discard.
+    Stopped,
+    /// No release within the cap (a lost key-up looks like this): discard.
+    TooLong,
+    /// The shortcut session ended or a binding was revoked: discard and quit.
+    Lost,
+}
+
+/// Wait on `rx` until the talk key comes up (or Stop, the cap, or the
+/// shortcuts go away), then set `done` so the recorder stops.
+pub fn hold(rx: &Receiver<Signal>, done: &AtomicBool, cap: Duration) -> Hold {
     let until = Instant::now() + cap;
-    let stopped = loop {
+    let end = loop {
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            break false;
+            break Hold::TooLong;
         }
         match rx.recv_timeout(left) {
-            Ok(Signal::TalkUp) => break false,
-            Ok(Signal::Stop) => break true,
+            Ok(Signal::TalkUp) => break Hold::Released,
+            Ok(Signal::Stop) => break Hold::Stopped,
+            Ok(Signal::Lost) | Err(RecvTimeoutError::Disconnected) => break Hold::Lost,
             Ok(_) => {}
-            Err(RecvTimeoutError::Timeout) => break false,
-            Err(RecvTimeoutError::Disconnected) => break true,
+            Err(RecvTimeoutError::Timeout) => break Hold::TooLong,
         }
     };
     done.store(true, Ordering::SeqCst);
-    stopped
+    end
 }
 
 pub fn push_to_talk(a: Args) -> Result<(), String> {
@@ -73,6 +89,7 @@ fn run(a: Args) -> Result<(), String> {
 
     /// Shorter than this is a slip of the finger, not a request.
     const MIN_SPEECH: Duration = Duration::from_millis(300);
+    const LOST: &str = "the stop or talk shortcut went away (GNOME closed the shortcut session or a binding was removed); start again to rebind";
 
     if a.fake || a.text.is_some() || a.wav.is_some() || a.listen.is_some() {
         return Err("--push-to-talk takes no request of its own (no --text, --wav, --listen or --fake)".into());
@@ -82,14 +99,19 @@ fn run(a: Args) -> Result<(), String> {
         .map_err(|e| format!("push to talk needs GNOME's global shortcuts: {e}"))?;
     let talk_keys = talk_keys.unwrap_or_default();
     let rx = Arc::new(Mutex::new(rx));
+    // Said before any request: with a saved restore token GNOME may share
+    // the screen again with no picker.
+    eprintln!("{}", crate::disclosure(&a));
     eprintln!("Ready. Hold {talk_keys}, say your request, let go. {stop_keys} stops everything. Ctrl+C quits.");
     loop {
         let signal = rx.lock().map_err(|_| "shortcut channel")?.recv();
         let Ok(signal) = signal else {
-            return Err("the shortcut session ended".into());
+            return Err(LOST.into());
         };
-        if idle_step(&signal) != Idle::Talk {
-            continue;
+        match idle_step(&signal) {
+            Idle::Talk => {}
+            Idle::Ignore => continue,
+            Idle::Quit => return Err(LOST.into()),
         }
         eprintln!("Listening…");
         let done = Arc::new(AtomicBool::new(false));
@@ -105,12 +127,23 @@ fn run(a: Args) -> Result<(), String> {
         };
         let started = Instant::now();
         let guard = rx.lock().map_err(|_| "shortcut channel")?;
-        let stopped = hold(&guard, &done, Duration::from_secs(u64::from(voice::MAX_SECONDS)));
+        let end = hold(&guard, &done, Duration::from_secs(u64::from(voice::MAX_SECONDS)));
         drop(guard);
         let pcm = recorder.join().map_err(|_| "microphone thread failed")?;
-        if stopped {
-            eprintln!("Stopped. Nothing was sent.");
-            continue;
+        match end {
+            Hold::Released => {}
+            Hold::Stopped => {
+                eprintln!("Stopped. Nothing was sent.");
+                continue;
+            }
+            Hold::TooLong => {
+                eprintln!(
+                    "✗ the talk key was not let go within {} s, so nothing was sent",
+                    voice::MAX_SECONDS
+                );
+                continue;
+            }
+            Hold::Lost => return Err(format!("{LOST}; nothing was sent")),
         }
         let pcm = match pcm {
             Ok(p) => p,
@@ -143,7 +176,7 @@ fn run(a: Args) -> Result<(), String> {
                 let mut out = Vec::new();
                 loop {
                     match rx.try_recv() {
-                        Ok(Signal::Stop) | Err(TryRecvError::Disconnected) => {
+                        Ok(Signal::Stop | Signal::Lost) | Err(TryRecvError::Disconnected) => {
                             // A lost shortcut session is no way to stop: stop now.
                             out.extend(monitor::stop_events(t0.elapsed().as_secs_f64()));
                             break;
@@ -176,34 +209,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_talk_key_starts_a_request() {
+    fn only_the_talk_key_starts_a_request_and_losing_the_shortcuts_quits() {
         assert_eq!(idle_step(&Signal::TalkDown), Idle::Talk);
         assert_eq!(idle_step(&Signal::TalkUp), Idle::Ignore);
         assert_eq!(idle_step(&Signal::Stop), Idle::Ignore);
+        assert_eq!(idle_step(&Signal::Lost), Idle::Quit);
     }
 
     #[test]
-    fn letting_go_ends_the_recording_and_stop_cancels_it() {
+    fn only_letting_go_sends_anything() {
         let (tx, rx) = std::sync::mpsc::channel();
         let done = AtomicBool::new(false);
         tx.send(Signal::TalkUp).unwrap();
-        assert!(!hold(&rx, &done, Duration::from_secs(5)));
+        assert_eq!(hold(&rx, &done, Duration::from_secs(5)), Hold::Released);
         assert!(done.load(Ordering::SeqCst));
 
         let done = AtomicBool::new(false);
         tx.send(Signal::Stop).unwrap();
-        assert!(hold(&rx, &done, Duration::from_secs(5)));
+        assert_eq!(hold(&rx, &done, Duration::from_secs(5)), Hold::Stopped);
         assert!(done.load(Ordering::SeqCst));
 
-        // The cap ends a key that is never let go.
+        // A key-up that never arrives hits the cap, and the cap discards.
         let done = AtomicBool::new(false);
         let start = Instant::now();
-        assert!(!hold(&rx, &done, Duration::from_millis(100)));
+        assert_eq!(hold(&rx, &done, Duration::from_millis(100)), Hold::TooLong);
+        assert!(done.load(Ordering::SeqCst));
         assert!(start.elapsed() < Duration::from_secs(2));
 
-        // A lost shortcut session counts as a stop.
+        // A revoked binding or closed session (synthetic portal event).
+        tx.send(Signal::Lost).unwrap();
+        let done = AtomicBool::new(false);
+        assert_eq!(hold(&rx, &done, Duration::from_secs(5)), Hold::Lost);
+
+        // A lost shortcut channel counts the same.
         drop(tx);
         let done = AtomicBool::new(false);
-        assert!(hold(&rx, &done, Duration::from_secs(5)));
+        assert_eq!(hold(&rx, &done, Duration::from_secs(5)), Hold::Lost);
+        assert!(done.load(Ordering::SeqCst));
     }
 }

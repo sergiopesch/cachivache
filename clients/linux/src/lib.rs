@@ -78,7 +78,8 @@ pub fn disclosure(a: &Args) -> String {
     };
     format!(
         "Freefall is sharing {what} with the brain at {} until this run ends. \
-         Press Esc twice to stop everything (on Wayland: the stop shortcut you confirm).",
+         Press Esc twice to stop everything (on Wayland: the stop shortcut you confirm). \
+         On Wayland, GNOME may reuse the screen you shared last time without asking again.",
         a.brain
     )
 }

@@ -66,6 +66,9 @@ pub enum Signal {
     /// The talk shortcut went down / came up (push to talk).
     TalkDown,
     TalkUp,
+    /// The shortcut session closed or a binding was revoked: there is no
+    /// longer a way to stop, so stop now and take no new requests.
+    Lost,
 }
 
 pub fn shortcut_activated(id: &str) -> Option<Signal> {
@@ -79,6 +82,12 @@ pub fn shortcut_activated(id: &str) -> Option<Signal> {
 /// Only the talk shortcut's release matters.
 pub fn shortcut_deactivated(id: &str) -> Option<Signal> {
     (id == TALK_SHORTCUT_ID).then_some(Signal::TalkUp)
+}
+
+/// After `ShortcutsChanged`: whether the shortcuts this client needs still
+/// have keys. The stop shortcut always; the talk shortcut when it asked for one.
+pub fn still_bound(shortcuts: &[(String, String)], talk: bool) -> bool {
+    bound_trigger(shortcuts).is_ok() && (!talk || talk_trigger(shortcuts).is_some())
 }
 
 /// The keys the compositor bound to the talk shortcut, if any.
@@ -157,7 +166,7 @@ impl ChannelMonitor {
         loop {
             match self.rx.try_recv() {
                 Ok(Signal::User(e)) => out.push(e),
-                Ok(Signal::Stop) => out.extend(stop_events(self.start.elapsed().as_secs_f64())),
+                Ok(Signal::Stop | Signal::Lost) => out.extend(stop_events(self.start.elapsed().as_secs_f64())),
                 // The talk key means nothing to a running task.
                 Ok(Signal::TalkDown | Signal::TalkUp) => {}
                 Err(TryRecvError::Empty) => break,
@@ -210,6 +219,28 @@ mod tests {
 
     fn kills(events: &[UserEvent], arbiter: &mut InputArbiter) -> bool {
         events.iter().any(|e| arbiter.observe(*e, true) == Decision::KillAll)
+    }
+
+    #[test]
+    fn losing_a_shortcut_stops_a_running_task() {
+        let (mut m, tx) = ChannelMonitor::new();
+        tx.send(Signal::Lost).unwrap();
+        assert!(kills(&m.drain(), &mut InputArbiter::new()));
+    }
+
+    #[test]
+    fn a_change_that_removes_the_stop_or_talk_keys_counts_as_lost() {
+        let both = |stop: &str, talk: &str| {
+            vec![
+                (STOP_SHORTCUT_ID.to_string(), stop.to_string()),
+                (TALK_SHORTCUT_ID.to_string(), talk.to_string()),
+            ]
+        };
+        assert!(still_bound(&both("Super+Escape", "Super+T"), true));
+        assert!(!still_bound(&both("", "Super+T"), true));
+        assert!(!still_bound(&both("Super+Escape", " "), true));
+        assert!(still_bound(&both("Super+Escape", ""), false));
+        assert!(!still_bound(&[], false));
     }
 
     #[test]

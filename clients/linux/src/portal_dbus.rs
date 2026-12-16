@@ -605,7 +605,31 @@ pub fn start_shortcuts(tx: Sender<monitor::Signal>, talk: bool) -> Result<(Strin
         .cache_properties(CacheProperties::No)
         .build()
         .map_err(e)?;
-    // Activated and Deactivated (the talk key's release) on one stream.
+    // The session itself: GNOME closing it takes both shortcuts away.
+    let closed = zbus::blocking::proxy::Builder::<zbus::blocking::Proxy>::new(&p.conn)
+        .destination(DESTINATION)
+        .map_err(e)?
+        .path(session.clone())
+        .map_err(e)?
+        .interface("org.freedesktop.portal.Session")
+        .map_err(e)?
+        .cache_properties(CacheProperties::No)
+        .build()
+        .map_err(e)?
+        .receive_signal("Closed")
+        .map_err(e)?;
+    let lost_tx = tx.clone();
+    std::thread::Builder::new()
+        .name("freefall-shortcut-session".into())
+        .spawn(move || {
+            // The first Closed, or the bus going away, ends every shortcut.
+            let mut closed = closed;
+            let _ = closed.next();
+            let _ = lost_tx.send(monitor::Signal::Lost);
+        })
+        .map_err(|err| format!("shortcut thread: {err}"))?;
+    // Activated, Deactivated (the talk key's release) and ShortcutsChanged
+    // on one stream.
     let activated = proxy.receive_all_signals().map_err(e)?;
     std::thread::Builder::new()
         .name("freefall-stop-shortcut".into())
@@ -616,6 +640,16 @@ pub fn start_shortcuts(tx: Sender<monitor::Signal>, talk: bool) -> Result<(Strin
                 let pressed = match header.member().map(|m| m.as_str()) {
                     Some("Activated") => true,
                     Some("Deactivated") => false,
+                    Some("ShortcutsChanged") => {
+                        let Ok((handle, list)) = msg.body().deserialize::<ChangedShortcuts>() else {
+                            continue;
+                        };
+                        if handle == session && !monitor::still_bound(&changed_triggers(list), talk) {
+                            let _ = tx.send(monitor::Signal::Lost);
+                            return;
+                        }
+                        continue;
+                    }
                     _ => continue,
                 };
                 let Ok((handle, id, _ts, _o)) = msg
@@ -638,9 +672,27 @@ pub fn start_shortcuts(tx: Sender<monitor::Signal>, talk: bool) -> Result<(Strin
                     return;
                 }
             }
+            // The bus went away: no shortcut can reach us any more.
+            let _ = tx.send(monitor::Signal::Lost);
         })
         .map_err(|err| format!("shortcut thread: {err}"))?;
     Ok((stop_keys, talk_keys))
+}
+
+/// `ShortcutsChanged(o session_handle, a(sa{sv}) shortcuts)`.
+type ChangedShortcuts = (OwnedObjectPath, Vec<(String, HashMap<String, OwnedValue>)>);
+
+/// Each shortcut id with its `trigger_description` ("" when it has none).
+fn changed_triggers(list: Vec<(String, HashMap<String, OwnedValue>)>) -> Vec<(String, String)> {
+    list.into_iter()
+        .map(|(id, props)| {
+            let trigger = match props.get("trigger_description").map(|v| &**v) {
+                Some(Value::Str(t)) => t.to_string(),
+                _ => String::new(),
+            };
+            (id, trigger)
+        })
+        .collect()
 }
 
 /// The ScreenCast restore token: a handle GNOME gives back so the next run
@@ -728,6 +780,33 @@ mod restore {
     mod tests {
         use super::*;
         use std::os::unix::fs::PermissionsExt;
+
+        #[test]
+        fn a_synthetic_shortcuts_changed_body_is_read_and_a_revoked_stop_is_lost() {
+            use std::collections::HashMap;
+            use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+            let mut stop = HashMap::new();
+            stop.insert(
+                "trigger_description".to_string(),
+                OwnedValue::from(zbus::zvariant::Str::from("")),
+            );
+            let mut talk = HashMap::new();
+            talk.insert(
+                "trigger_description".to_string(),
+                OwnedValue::from(zbus::zvariant::Str::from("Super+T")),
+            );
+            let body: super::super::ChangedShortcuts = (
+                OwnedObjectPath::try_from("/org/freedesktop/portal/desktop/session/1_1/t").unwrap(),
+                vec![
+                    (crate::monitor::STOP_SHORTCUT_ID.to_string(), stop),
+                    (crate::monitor::TALK_SHORTCUT_ID.to_string(), talk),
+                ],
+            );
+            let ids = super::super::changed_triggers(body.1);
+            assert_eq!(ids[1].1, "Super+T");
+            assert_eq!(ids[0].1, "");
+            assert!(!crate::monitor::still_bound(&ids, true));
+        }
 
         #[test]
         fn the_desktop_entry_names_this_binary_and_stays_hidden() {

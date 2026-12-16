@@ -176,7 +176,7 @@ def test_open_is_a_gated_command():
     assert deny.action == "deny"
 
 
-@pytest.mark.parametrize("name", ["Spotify", "Firefox", "Google Chrome", "Chromium", "Thunderbird", "VLC"])
+@pytest.mark.parametrize("name", ["Spotify", "Firefox", "Google Chrome", "Chromium", "Thunderbird", "VLC", "Brave"])
 @pytest.mark.parametrize("prefix", ["Abre", "Por favor, abre", "POR FAVOR ABRE"])
 def test_spanish_app_launch_uses_an_app_only_open_on_linux(name, prefix):
     text = f"{prefix} {name}."
@@ -210,6 +210,9 @@ def test_exact_spanish_app_choice_is_full_screen_and_app_only():
         "abre eso",
         "abre una pestaña",
         "abre Documentos",
+        "abre Brave Search",
+        "abre Brave en privado",
+        "abre Brave y busca el tiempo",
         "por favor, abre Documentos",
         "por favor, abre Spotify y reproduce música",
         "por favor, abre Firefox en privado",

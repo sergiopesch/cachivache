@@ -179,7 +179,9 @@ pub fn resolve_scoped(
     // user asks for "Brave" and brave_brave.desktop may say "Brave Web
     // Browser" and run it through env (16 Dec ThinkPad test).
     let snap_id = match (scope, q.as_str()) {
-        (OpenScope::AppOnly, "chromium" | "firefox" | "thunderbird" | "spotify" | "vlc") => Some(format!("{q}_{q}")),
+        (OpenScope::AppOnly, "brave" | "chromium" | "firefox" | "thunderbird" | "spotify" | "vlc") => {
+            Some(format!("{q}_{q}"))
+        }
         (OpenScope::Normal, q) if !q.contains(' ') => Some(format!("{q}_{q}")),
         _ => None,
     };
@@ -641,6 +643,10 @@ mod tests {
         let entry = "[Desktop Entry]\nType=Application\nName=Brave Web Browser\nExec=/usr/bin/env ACCESSIBILITY_ENABLED=1 /snap/bin/brave --force-renderer-accessibility %U\n";
         let brave = app("brave_brave", entry);
         let apps = [app("brave_helper", entry), brave.clone()];
+        let folders = [("brave".into(), PathBuf::from("/fixture/Brave"))];
+        let app_only = |entries: &[App]| resolve_scoped("Brave", entries, &folders, OpenScope::AppOnly);
+        assert!(app_only(&apps[..1]).is_err()); // neither the helper nor the folder
+        assert_eq!(app_only(&apps).unwrap(), Target::App(brave.clone()));
         assert_eq!(resolve("Brave", &apps, &[]).unwrap(), Target::App(brave.clone()));
         assert_eq!(
             resolve("brave web browser", &apps[1..], &[]).unwrap(),

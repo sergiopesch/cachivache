@@ -58,8 +58,11 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
-- [ ] Codex (`agent/codex/speed-brave-es`, #24) is measuring Spanish
-      Brave requests with the wrapped Snap launcher from #168.
+- [x] Codex (`agent/codex/speed-brave-es`, #24, #179) routed three Spanish
+      Brave requests locally with the wrapped Snap launcher from #168. In
+      100 Linux dry runs per phrase, planner calls fell from 300 to zero.
+      “Abre Brave.” median/p95 to first command fell from 2.11/4.56 ms to
+      1.24/2.20 ms with a fake provider in the cloud.
 - [x] Codex (`agent/codex/speed-spoken-stop`, #24) recognises “Cachivache,
       stop” and “Oye Cachivache, para” before planning. “Cachivache, stop Freefall” also
       pauses because both names address the assistant. All 300 Linux dry

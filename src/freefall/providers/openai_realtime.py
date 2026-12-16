@@ -107,7 +107,17 @@ class OpenAIRealtime:
                     raise ProviderError(f"Realtime error: {event['error'].get('code')}")
                 elif event["type"] == "response.done":
                     self.timing.mark_done()
-                    status = event["response"]["status"]
+                    # Even an incomplete reply can report usage. Keep only
+                    # numeric totals and leave absent measurements unset.
+                    response = event["response"]
+                    usage = response.get("usage")
+                    if isinstance(usage, dict):
+                        sent, received = usage.get("input_tokens"), usage.get("output_tokens")
+                        if type(sent) is int and sent >= 0:
+                            self.timing.input_tokens = sent
+                        if type(received) is int and received >= 0:
+                            self.timing.output_tokens = received
+                    status = response["status"]
                     if status != "completed":
                         raise ProviderError(f"Realtime response: {status}")
                     return

@@ -957,6 +957,16 @@ def cmd_run(args) -> int:
 
 
 # ---------------------------------------------------------------------- replay
+def _replay_path(path: Path) -> Path | None:
+    if not path.is_dir():
+        return path
+    return max(
+        (entry for entry in path.glob("*.jsonl") if entry.is_file()),
+        key=lambda entry: (entry.stat().st_mtime_ns, entry.name),
+        default=None,
+    )
+
+
 def cmd_replay(args) -> int:
     from .brain import timing_table
     from .clock import ActionTiming
@@ -970,17 +980,25 @@ def cmd_replay(args) -> int:
             safe = text.encode(file.encoding, errors="backslashreplace").decode(file.encoding)
             print(safe, file=file)
 
-    path = Path(args.run)
-    if path.is_dir():
-        latest = max(
-            (entry for entry in path.glob("*.jsonl") if entry.is_file()),
-            key=lambda entry: (entry.stat().st_mtime_ns, entry.name),
-            default=None,
-        )
-        if latest is None:
-            emit(f"no runs in {path}")
+    if args.turn_stats:
+        from .turn_stats import summarize
+
+        try:
+            path = _replay_path(Path(args.run))
+            if path is None:
+                raise ValueError("empty directory")
+            stats = summarize(iter_run(path))
+        except (OSError, ValueError, RecursionError):
+            # A path, a raw record or an exception may contain private text.
+            emit("Cannot summarize turn timings. Check the run file and its turn_timing records.", file=sys.stderr)
             return 1
-        path = latest
+        emit(json.dumps(stats, allow_nan=False))
+        return 0
+
+    path = _replay_path(Path(args.run))
+    if path is None:
+        emit(f"no runs in {args.run}")
+        return 1
     events = []
     incomplete = False
     try:
@@ -1176,6 +1194,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     rp = sub.add_parser("replay", help="print a recorded run (JSONL) with its timing table")
     rp.add_argument("run", nargs="?", default="runs", help="run file or runs/ directory (latest)")
+    rp.add_argument(
+        "--turn-stats", action="store_true", help="print only aggregate turn timings and token counts as JSON"
+    )
     rp.set_defaults(func=cmd_replay)
 
     b = sub.add_parser("bench", help="measure capture and provider latency, or Live mode vs the planner (bench live)")

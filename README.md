@@ -1,6 +1,7 @@
 # Cachivache
 
-Cachivache is a Linux assistant that opens apps, adjusts sound and connects paired Bluetooth devices.
+Cachivache is a Linux assistant that opens apps, adjusts sound, connects paired Bluetooth devices
+and switches between saved Wi-Fi networks.
 It recognises common typed requests in English and Spanish. **Dry-run mode** is on by default,
 so you can try a request without changing your desktop.
 
@@ -46,6 +47,7 @@ you whether the app or device is available.
 | Set the volume to 30% | PipeWire’s default audio output |
 | Switch the audio to Speakers | A named output selected with `wpctl` |
 | Connect my headphones | BlueZ, for a device you’ve already paired |
+| Connect to Wi-Fi Office | NetworkManager, for a network you’ve already saved |
 
 ## Using your own desktop
 

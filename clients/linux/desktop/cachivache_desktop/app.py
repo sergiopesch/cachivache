@@ -1,0 +1,287 @@
+"""Cachivache as one GNOME app: starts its parts, shows a top bar icon and a
+status window, and stops everything it started on Quit.
+
+    cachivache-app               start (or show the window if running)
+    cachivache-app --background  start without opening the window (login)
+    cachivache-app --quit        stop a running Cachivache
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+try:
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Adw", "1")
+    from gi.repository import Adw  # noqa: E402
+
+    from .window import StatusWindow  # noqa: E402
+except (ValueError, ImportError):  # no GTK 4: tray and notifications only
+    Adw = None
+    StatusWindow = None
+
+from . import APP_ID  # noqa: E402
+from . import menu as menu_mod  # noqa: E402
+from .config import LABELS, AppConfig, ConfigError, load  # noqa: E402
+from .services import Supervisor  # noqa: E402
+from .state import Phase, Status, apply_client_line, icon_name  # noqa: E402
+from .tray import Tray  # noqa: E402
+
+BaseApp = Adw.Application if Adw else Gio.Application
+
+
+def autostart_path() -> Path:
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / "autostart" / f"{APP_ID}.desktop"
+
+
+def autostart_entry(launcher: str) -> str:
+    exe = launcher.replace("\\", "\\\\").replace('"', '\\"')
+    return (
+        "[Desktop Entry]\nType=Application\nName=Cachivache\n"
+        "Comment=Start Cachivache in the top bar at login\n"
+        f'Exec="{exe}" --background\nIcon={APP_ID}\nTerminal=false\n'
+        "X-GNOME-Autostart-enabled=true\nNoDisplay=true\nX-Cachivache-App=true\n"
+    )
+
+
+class CachivacheApp(BaseApp):
+    def __init__(self, config: AppConfig | None, config_error: str = ""):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.config = config
+        self.config_error = config_error
+        self.status = Status()
+        self.client_phase: Phase | None = None
+        self.window = None
+        self.tray: Tray | None = None
+        self.supervisor: Supervisor | None = None
+        self.quitting = False
+        self.started = False
+        self.launcher = os.environ.get("CACHIVACHE_LAUNCHER") or str(Path(sys.argv[0]).resolve())
+        for name in ("show", "start", "pause", "resume", "restart", "keys", "logs", "autostart", "quit"):
+            action = Gio.SimpleAction.new(name, None)
+            action.connect("activate", lambda _a, _p, n=name: self.do(n))
+            self.add_action(action)
+
+    # -- lifecycle ----------------------------------------------------------
+    def do_startup(self):
+        BaseApp.do_startup(self)
+        self.hold()  # live in the top bar with no window open
+        icons = Path(__file__).resolve().parent.parent / "icons"
+        self.tray = Tray(APP_ID, "Cachivache", self.do, lambda: self.do("show"), str(icons) if icons.is_dir() else "")
+        if self.config is not None:
+            self.supervisor = Supervisor(self.config, self._line_from_thread, self._state_from_thread)
+            for svc in self.config.services:
+                self.status.services[svc.name] = "stopped"
+        else:
+            self.status.phase, self.status.detail = Phase.ERROR, self.config_error
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, lambda *_: (self.do("quit"), True)[1])
+        self.refresh()
+
+    def do_command_line(self, command_line):
+        args = command_line.get_arguments()[1:]
+        if "--quit" in args:
+            self.do("quit")
+            return 0
+        first = not self.started
+        if first:
+            self.started = True
+            self.do("start")
+        if not first or "--background" not in args:
+            self.do("show")
+        return 0
+
+    # -- events from worker threads --------------------------------------------
+    def _line_from_thread(self, service: str, stream: str, line: str) -> None:
+        if service == "client":
+            GLib.idle_add(self._client_line, stream, line)
+
+    def _state_from_thread(self, service: str, state: str, detail: str) -> None:
+        GLib.idle_add(self._service_state, service, state, detail)
+
+    def _client_line(self, stream: str, line: str) -> bool:
+        if apply_client_line(self.status, stream, line):
+            self.client_phase = self.status.phase
+            self.refresh()
+        return False
+
+    def _service_state(self, service: str, state: str, detail: str) -> bool:
+        self.status.services[service] = state
+        if service == "client" and state != "running":
+            self.client_phase = None
+        if state == "failed" and not self.quitting:
+            self.notify_error(f"{LABELS.get(service, service)} stopped", detail)
+        self.refresh()
+        return False
+
+    # -- the one place that decides what is shown ------------------------------
+    def compute_phase(self) -> tuple[Phase, str]:
+        if self.config is None:
+            return Phase.ERROR, self.config_error
+        sup = self.supervisor
+        states = self.status.services
+        for name, state in states.items():
+            if state == "failed" and not (name == "client" and sup and sup.paused):
+                svc = sup.services[name] if sup else None
+                why = svc.detail if svc else ""
+                return (
+                    Phase.ERROR,
+                    f"{LABELS.get(name, name)} failed: {why}" if why else f"{LABELS.get(name, name)} failed",
+                )
+        for name, state in states.items():
+            if state == "starting":
+                return Phase.STARTING, f"Starting {LABELS.get(name, name).lower()}…"
+        if sup and sup.paused and sup.running:
+            return Phase.PAUSED, ""
+        if states.get("client") == "running":
+            if self.client_phase is None:
+                return Phase.STARTING, "Waiting for the voice client…"
+            return self.client_phase, self.status.detail
+        if sup and sup.running:
+            return Phase.STARTING, ""
+        return Phase.OFF, ""
+
+    def refresh(self) -> None:
+        self.status.phase, self.status.detail = self.compute_phase()
+        if self.tray:
+            items = menu_mod.build(
+                self.status, autostart_path().exists(), bool(self.config and self.config.keys_command)
+            )
+            hint = self.status.hint
+            self.tray.update(
+                icon_name(self.status.phase),
+                self.status.phase == Phase.ERROR,
+                f"Cachivache: {self.status.headline}",
+                hint,
+                items,
+            )
+        if self.window is not None:
+            self.window.render(self.status)
+
+    def notify_error(self, title: str, body: str) -> None:
+        n = Gio.Notification.new(title)
+        n.set_body(body or "Open Cachivache from the top bar for details.")
+        n.set_default_action("app.show")
+        self.send_notification("error", n)
+
+    # -- actions ---------------------------------------------------------------
+    def do(self, action: str) -> None:
+        sup = self.supervisor
+        if action == "show":
+            self.show_window()
+        elif action == "quit":
+            self.quit_all()
+        elif action == "logs":
+            if self.config:
+                self.config.log_dir.mkdir(parents=True, exist_ok=True)
+                Gio.AppInfo.launch_default_for_uri(self.config.log_dir.as_uri(), None)
+        elif action == "autostart":
+            p = autostart_path()
+            if p.exists():
+                p.unlink()
+            else:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                tmp = p.with_suffix(".tmp")
+                tmp.write_text(autostart_entry(self.launcher), encoding="utf-8")
+                tmp.replace(p)
+            self.refresh()
+        elif action == "keys":
+            self.open_keys()
+        elif sup is None:
+            self.show_window()
+        elif action == "start":
+            self.in_thread(sup.start)
+        elif action == "pause":
+            sup.pause()
+            self.refresh()
+        elif action == "resume":
+            self.in_thread(sup.resume)
+            self.refresh()
+        elif action == "restart":
+            self.client_phase = None
+            self.in_thread(sup.restart)
+
+    def in_thread(self, fn) -> None:
+        def run():
+            fn()
+            GLib.idle_add(lambda: (self.refresh(), False)[1])
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def show_window(self) -> None:
+        if StatusWindow is None:
+            n = Gio.Notification.new(f"Cachivache: {self.status.headline}")
+            n.set_body(self.status.hint or self.status.detail or "Running in the top bar.")
+            self.send_notification("status", n)
+            return
+        if self.window is None:
+            self.window = StatusWindow(self, self.do)
+        self.window.render(self.status)
+        self.window.present()
+
+    def open_keys(self) -> None:
+        cmd = self.config.keys_command if self.config else None
+        if not cmd:
+            return
+
+        def run():
+            code = subprocess.call(cmd, stdin=subprocess.DEVNULL)
+            sup = self.supervisor
+            brain = sup.services.get("brain") if sup else None
+            # The brain reads keys when it starts: restart one we own to pick them up.
+            if code == 0 and sup and sup.running and brain is not None and brain.ours:
+                brain.stop()
+                brain.start()
+            GLib.idle_add(lambda: (self.refresh(), False)[1])
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def quit_all(self) -> None:
+        if self.quitting:
+            return
+        self.quitting = True
+        if self.window is not None:
+            self.window.set_visible(False)
+
+        def run():
+            if self.supervisor:
+                self.supervisor.shutdown()
+            GLib.idle_add(self._finish_quit)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _finish_quit(self) -> bool:
+        if self.tray:
+            self.tray.close()
+        self.release()
+        self.quit()
+        return False
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv if argv is None else argv)
+    if "--help" in argv or "-h" in argv:
+        print(__doc__.strip())
+        return 0
+    try:
+        config, error = load(), ""
+    except ConfigError as e:
+        config, error = None, str(e)
+        print(f"cachivache: {error}", file=sys.stderr)
+    app = CachivacheApp(config, error)
+    return app.run(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

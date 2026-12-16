@@ -174,8 +174,9 @@ def test_open_is_a_gated_command():
 
 
 @pytest.mark.parametrize("name", ["Spotify", "Firefox", "Google Chrome", "Chromium", "Thunderbird", "VLC"])
-def test_spanish_app_launch_uses_an_app_only_open_on_linux(name):
-    text = f"Abre {name}."
+@pytest.mark.parametrize("prefix", ["Abre", "Por favor, abre", "POR FAVOR ABRE"])
+def test_spanish_app_launch_uses_an_app_only_open_on_linux(name, prefix):
+    text = f"{prefix} {name}."
     assert instant.match(text, platform="linux") is None  # older client
     intent = instant.match(text, platform="linux", supports_app_only=True)
     assert intent == instant.Intent("open", text=name, app_only=True)
@@ -194,7 +195,16 @@ def test_spanish_app_launch_uses_an_app_only_open_on_linux(name):
         "abre eso",
         "abre una pestaña",
         "abre Documentos",
-        "por favor, abre Spotify",
+        "por favor, abre Documentos",
+        "por favor, abre Spotify y reproduce música",
+        "por favor, abre Firefox en privado",
+        "por favor, abre Firefox?",
+        "por favor, no abras Spotify",
+        "por favor, abre Spotify.desktop",
+        "por favor, por favor, abre Spotify",
+        "abre Firefox por favor",
+        "abre Por Favor",
+        "por favor, open Spotify",
         "abre ~/Firefox",
         "abre Firefox.desktop",
         "abre Firefox en privado",

@@ -6,6 +6,16 @@ import re
 # complete app names. The client still resolves the original name locally.
 OPEN_APPS_ES = {"spotify", "firefox", "google chrome", "chromium", "thunderbird", "vlc"}
 
+_OPEN_ES = re.compile(r"(?:por favor,? )?abre (.+)", re.I)
+
+
+def spanish_app(text: str) -> str | None:
+    """Keep the requested app's spelling and never strip words from its name."""
+    match = _OPEN_ES.fullmatch(text)
+    name = match[1].lstrip() if match else ""
+    return name if name.lower() in OPEN_APPS_ES else None
+
+
 VOLUME_STEP = 10
 
 # Whole phrases only. A named app, microphone or amount changes the request.

@@ -320,7 +320,8 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 
 ## 2026-12-16 09:09 UTC, codex
 - Did: merged #96 in the previous run. Retested #66 on a private bus and
-  cleared bc4a086 on #68. All 400 measured Wi-Fi dry runs skipped the planner.
+  cleared bc4a086 on #68. All 400 measured instant Wi-Fi runs skipped the planner.
+  Each of the 400 control runs called the fake planner once.
 - Open: Codex checks the #24 baseline on `agent/codex/speed-wifi-baseline`
   and reviews the next #66 update. Live accuracy and usage are still open.
 - For Claude: review the #24 measurements and finish the #66 sync and checks.

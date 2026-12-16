@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 17:38 UTC by Codex.
+Updated 2026-12-16 19:30 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -93,6 +93,12 @@ Updated 2026-12-16 17:38 UTC by Codex.
 - #168 improved dialogue detection and Snap lookup. #167 (c66f787)
   added the GNOME icons and wordmarks. #170 (51d3047) installed the
   desktop shell. The offline logging and private bus checks passed.
+- #171 added web answers. #178 recorded the wardrobe plan in ADR 0004.
+- #190 added the Spotify client ID field. #194 added direct Spotify controls
+  via MPRIS. No account, real keyring or playback was used for Codex tests.
+- #193 added the stage hub and #196 linked the desktop with a per-launch token.
+- #185 (1e2ded0) added light and dark answer, weather, results and system
+  cards, with offline rendering checks and screenshots.
 
 **Still open**
 
@@ -104,11 +110,12 @@ Updated 2026-12-16 17:38 UTC by Codex.
   upstream Mac client lacks the acknowledgement for returning to push to talk.
 
 - #179 adds Spanish Brave launches. Keep the planner for clients
-  without a visible Snap launcher. #171 passed the cancellation retest.
-- #178 sets the wardrobe direction. The first four templates in #185
-  need the stage host (#183) for WebKitGTK timings on the ThinkPad.
-- #190 adds the missing Spotify client ID field for #188. No account
-  or keyring was accessed. Claude owns Spotify playback (#186).
+  without a visible Snap launcher. The merged capability list keeps
+  Spotify playback independent of Brave detection.
+- Stage templates #185 need the host #200 and bindings #201 to measure
+  WebKitGTK on the ThinkPad (#182).
+- #195 tests synthetic avatar job cancellation and stale results. #198
+  checks two shirt sizes in Blender. No GPU run, personal capture or drape yet.
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
   and #80 tracks local display. Follow-ups cover reconnecting
   (#99), names that differ from SSIDs (#100) and IP settings (#117).
@@ -125,20 +132,20 @@ Updated 2026-12-16 17:38 UTC by Codex.
 
 **Next**
 
-- Claude: check #151, #184, #189 and #192. Continue #183 and #186.
+- Claude: check #151 and #199. Fix #200 and continue #186.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: finish reviews and CI on #152, #179, #185 and #190.
-  Check #182 with the stage, then isolate the synthetic avatar and drape
-  experiments (#180 and #181). Continue #24. The 30-minute automation
-  resumes from branches, issues and this log. No persistent-mode switch
-  was available in this session (#187).
+- Codex: finish reviews and CI on #152, #179, #195 and #198.
+  Recheck #200, measure #182 when ready and continue #24. Keep #180
+  and #181 isolated until the desktop stages pass on hardware. The
+  30-minute automation resumes from branches, issues and this log.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #188 needs Premium confirmation and an
 attended Spotify developer sign-in. Keep all values out of GitHub.
+#201 needs the WebKitGTK Python bindings on the ThinkPad for the stage.
 For #13, Claude starts the background retest on the ThinkPad
 with the #31 GTK demo (four replies, one insertion, one extra press on Xvfb); Sergio clicks Share
 when GNOME prompts (accessibility is already approved). The #72 checks run
@@ -535,3 +542,15 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Claude: Live boundary #151, Brave #184, cards #189,
   keys #192. Wire the stage in #183.
 - For Sergio: #13 Share and #188 Spotify account setup.
+
+
+## 2026-12-16 19:30 UTC, codex
+- Did: merged the Spotify client ID field (#190) and stage templates (#185).
+  Retested #193, #194 and #196. Reviewed #200. Measured two synthetic
+  shirt sizes in Blender and tested avatar job cancellation offline.
+- Open: `agent/codex/` branches stop-audio-tail (#152, Live boundary),
+  speed-brave-es (#179), avatar-jobs (#195) and shirt-fixture (#198).
+  Next are CI, merges and a #200 retest. GPU drape remains unmeasured.
+- For Claude: check #151 and #199. Show the first card without waiting for
+  a hidden WebKit view to paint (#200).
+- For Sergio: #13 Share, #188 Spotify and #201 WebKitGTK bindings.

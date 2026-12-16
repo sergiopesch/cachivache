@@ -176,11 +176,19 @@ impl Bluez {
     }
 
     /// Stop pressed while `call` runs: a Connect is cancelled (or undone if
-    /// it just landed); a Disconnect has nothing to undo.
+    /// it just landed). A pending Disconnect is left to finish, then undone
+    /// by [`Bluez::undo`].
     pub fn cancel(&self, call: &Call) {
         if call.connect {
             let _ = self.call(&call.path, "Disconnect");
         }
+    }
+
+    /// Stop won after `call` succeeded: put the device back as it was
+    /// (disconnect what was connected, reconnect what was disconnected).
+    pub fn undo(&self, call: &Call) {
+        let method = if call.connect { "Disconnect" } else { "Connect" };
+        let _ = self.call(&call.path, method);
     }
 }
 
@@ -265,11 +273,11 @@ impl Running {
         let r = bluez.apply(call);
         let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
         if *st == Stage::Stopped {
-            // Stopped while BlueZ worked. Undo only a Connect that succeeded:
+            // Stopped while BlueZ worked. Undo only a call that succeeded:
             // a refused one (InProgress, AlreadyConnected) may be another
             // client's connection, and a timed-out one was cancelled already.
             if r.is_ok() {
-                bluez.cancel(call);
+                bluez.undo(call);
             }
             return Err(STOPPED.into());
         }
@@ -304,11 +312,11 @@ impl Pending for Running {
             // Connect answers, in case this overtook it.
             Stage::Sent => self.bluez.cancel(&call),
             // BlueZ answered but the session never took the result: undo a
-            // Connect that succeeded, as if Stop had come a moment sooner.
+            // call that succeeded, as if Stop had come a moment sooner.
             // The worker sends right after `Answered`, so this wait is brief.
             Stage::Answered => {
                 if let Ok(Ok(_)) = self.done.recv_timeout(std::time::Duration::from_secs(1)) {
-                    self.bluez.cancel(&call);
+                    self.bluez.undo(&call);
                 }
             }
             Stage::Waiting | Stage::Stopped => {}

@@ -270,7 +270,7 @@ enum Plan {
     Change {
         apply: Vec<String>,
         wait: Duration,
-        undo: Vec<(Vec<String>, Duration)>,
+        undo: Undo,
     },
 }
 
@@ -282,12 +282,71 @@ fn args(a: &[&str]) -> Vec<String> {
     a.iter().map(|s| s.to_string()).collect()
 }
 
-/// Bring back profiles that were in use: ask NetworkManager and return.
-fn rejoin(saved: &[Saved], except: Option<&str>, wait_s: &str, limit: Duration) -> Vec<(Vec<String>, Duration)> {
+/// One rollback step and the limit for its change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Step {
+    /// Run this nmcli call.
+    Run(Vec<String>),
+    /// Bring back a profile that was in use, on the adapter it used, but
+    /// only if it is down now: asking NetworkManager to activate a profile
+    /// that is still up restarts it, which would drop a working connection.
+    Rejoin {
+        uuid: String,
+        device: String,
+        wait_s: &'static str,
+    },
+}
+
+type Undo = Vec<(Step, Duration)>;
+
+fn run_step(a: &[&str], limit: Duration) -> (Step, Duration) {
+    (Step::Run(args(a)), limit)
+}
+
+/// The time a step may take: a rejoin reads the state first.
+fn step_cost((step, limit): &(Step, Duration)) -> Duration {
+    match step {
+        Step::Run(_) => *limit,
+        Step::Rejoin { .. } => *limit + QUICK,
+    }
+}
+
+/// Run one rollback step (errors are ignored: the rest still runs).
+fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
+    match step {
+        Step::Run(a) => {
+            let _ = nm.run(&refs(a), *limit);
+        }
+        Step::Rejoin { uuid, device, wait_s } => {
+            let up = nm
+                .run(&LISTING_ARGS, QUICK)
+                .and_then(|l| saved_wifi(&l))
+                .map(|saved| saved.iter().any(|s| &s.uuid == uuid && s.active));
+            if up == Ok(true) {
+                return;
+            }
+            let mut a = args(&["--wait", wait_s, "connection", "up", "uuid", uuid]);
+            if !device.is_empty() {
+                a.extend(args(&["ifname", device]));
+            }
+            let _ = nm.run(&refs(&a), *limit);
+        }
+    }
+}
+
+/// Bring back profiles that were in use, each on its own adapter.
+fn rejoin(saved: &[Saved], except: Option<&str>, wait_s: &'static str, limit: Duration) -> Undo {
     saved
         .iter()
         .filter(|s| s.active && Some(s.uuid.as_str()) != except)
-        .map(|s| (args(&["--wait", wait_s, "connection", "up", "uuid", &s.uuid]), limit))
+        .map(|s| {
+            let step = Step::Rejoin {
+                uuid: s.uuid.clone(),
+                device: s.device.clone(),
+                wait_s,
+            };
+            (step, limit)
+        })
         .collect()
 }
 
@@ -334,7 +393,7 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
                 return Ok(Plan::Nothing);
             }
             let word = |on: bool| if on { "on" } else { "off" };
-            let mut undo = vec![(args(&["radio", "wifi", word(was_on)]), QUICK)];
+            let mut undo = vec![run_step(&["radio", "wifi", word(was_on)], QUICK)];
             if !*on {
                 // Turning the radio off drops the network in use, which may
                 // not autoconnect: Stop turns the radio on and rejoins it
@@ -366,7 +425,7 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
             // several adapters, where the new one may be up on another.
             let mut undo = rejoin(&saved, Some(&net.uuid), "0", QUICK);
             if undo.is_empty() || wifi_adapters(&nm)? != 1 {
-                undo.insert(0, (args(&["connection", "down", "uuid", &net.uuid]), QUICK));
+                undo.insert(0, run_step(&["connection", "down", "uuid", &net.uuid], QUICK));
             }
             let wait = JOIN_WAIT_S.to_string();
             Ok(Plan::Change {
@@ -427,8 +486,6 @@ fn observe(nm: &Nmcli, uuid: &str, deadline: Instant, stop: &AtomicBool) -> Resu
         std::thread::sleep(OBSERVE_EVERY);
     }
 }
-
-type Undo = Vec<(Vec<String>, Duration)>;
 
 enum State {
     /// Reading the radio or the saved networks: nothing changed yet.
@@ -506,7 +563,7 @@ impl WifiSwitch {
             };
             // Keep the undo steps' full time after the change: the apply
             // ends by `deadline - reserve`, so the undo ends by `deadline`.
-            let reserve: Duration = undo.iter().map(|(_, w)| *w).sum();
+            let reserve: Duration = undo.iter().map(step_cost).sum();
             let apply_wait = wait.min(deadline.saturating_duration_since(Instant::now() + reserve));
             if apply_wait < MIN_APPLY {
                 let mut st = lock(&shared);
@@ -527,8 +584,8 @@ impl WifiSwitch {
             // The rollback runs at most once, here, whichever of the
             // failure or a Stop (before or during it) asks for it.
             let undo_all = || {
-                for (step, w) in &undo {
-                    let _ = nm.run(&refs(step), *w);
+                for step in &undo {
+                    undo_step(&nm, step);
                 }
             };
             let undone = result.is_err() || stopping.load(Ordering::SeqCst);
@@ -583,8 +640,8 @@ impl Pending for WifiSwitch {
                 }
             }
         };
-        for (step, w) in undo.iter().flatten() {
-            let _ = self.nm.run(&refs(step), *w);
+        for step in undo.iter().flatten() {
+            undo_step(&self.nm, step);
         }
         if stopped {
             self.stop.store(true, Ordering::SeqCst);
@@ -670,6 +727,46 @@ docker0:u-docker:bridge:yes:activated:docker0
         assert!(pick_network(&two, "lab", any).unwrap_err().contains("several"));
     }
 
+    /// A fake nmcli that keeps the listing up to date like NetworkManager:
+    /// a join first drops the other Wi-Fi profile when there is one adapter
+    /// (`devices` lists more), radio off drops them all, `connection down`
+    /// and `device disconnect` drop one, a rejoin brings one back. Sleeps
+    /// come from the arguments and from `down_s` / `rejoin_s`; `ends` logs
+    /// each call as it finishes.
+    #[cfg(unix)]
+    const FAKE_NMCLI: &str = r#"#!/bin/sh
+D='@DIR@'
+L="$D/listing"
+echo "$@" >> "$D/calls"
+down() { sed -i "s/^\(.*:$1:802-11-wireless\):yes:[a-z]*:[^:]*\$/\1:no::/" "$L"; }
+up() { sed -i "s/^\(.*:$1:802-11-wireless\):[a-z]*:[a-z]*:[^:]*\$/\1:yes:$2:wlp1s0/" "$L"; }
+all_down() { sed -i 's/^\(.*:802-11-wireless\):yes:[a-z]*:[^:]*$/\1:no::/' "$L"; }
+adapters=1
+[ -f "$D/devices" ] && adapters=$(grep -cx wifi "$D/devices")
+case "$*" in
+  *'802-11-wireless.mode'*) [ "$6" = u-phone ] && echo ap || echo infrastructure ;;
+  *radio) echo @RADIO@ ;;
+  *'TYPE device') cat "$D/devices" 2>/dev/null || printf 'ethernet\nwifi\nloopback\n' ;;
+  *'connection show') cat "$L" ;;
+  'radio wifi off') all_down; sleep @UP_S@ ;;
+  *'--wait 14 connection up'*)
+    [ "$adapters" = 1 ] && all_down
+    up "$6" activating
+    sleep @UP_S@
+    if [ @UP_EXIT@ -ne 0 ]; then
+      down "$6"; echo 'Error: Timeout expired (14 seconds)' >&2; exit @UP_EXIT@
+    fi
+    up "$6" activated ;;
+  *'connection down'*) sleep $(cat "$D/down_s" 2>/dev/null || echo 0); down "$4" ;;
+  'device disconnect '*) sed -i "s/^\(.*:802-11-wireless\):yes:[a-z]*:$3\$/\1:no::/" "$L" ;;
+  *'--wait '[05]' connection up'*)
+    sleep $(cat "$D/rejoin_s" 2>/dev/null || echo 0)
+    [ "$adapters" = 1 ] && all_down
+    up "$6" activated ;;
+esac
+echo "$@" >> "$D/ends"
+"#;
+
     /// A fake nmcli: logs calls, prints `LISTING` and the radio state from
     /// files, and sleeps `up_s` in `connection up`.
     #[cfg(unix)]
@@ -680,25 +777,13 @@ docker0:u-docker:bridge:yes:activated:docker0
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("listing"), LISTING).unwrap();
         let log = dir.join("calls");
-        let body = format!(
-            "echo \"$@\" >> '{log}'\n\
-             case \"$*\" in\n\
-               *'802-11-wireless.mode'*) [ \"$6\" = u-phone ] && echo ap || echo infrastructure ;;\n\
-               *radio) echo {radio} ;;\n\
-               *'TYPE device') cat '{dir}/devices' 2>/dev/null || printf 'ethernet\\nwifi\\nloopback\\n' ;;\n\
-               *'connection show') cat '{listing}' ;;\n\
-               'radio wifi off') sleep {up_s} ;;\n\
-               *'--wait 14 connection up'*) sleep {up_s}; [ {up_exit} -ne 0 ] && echo 'Error: Timeout expired (14 seconds)' >&2; exit {up_exit} ;;\n\
-               *'connection down'*) sleep $(cat '{dir}/down_s' 2>/dev/null || echo 0) ;;\n\
-               *'--wait '[05]' connection up'*) sleep $(cat '{dir}/rejoin_s' 2>/dev/null || echo 0) ;;\n\
-             esac\n\
-             echo \"$@\" >> '{dir}/ends'",
-            log = log.display(),
-            dir = dir.display(),
-            listing = dir.join("listing").display()
-        );
+        let body = FAKE_NMCLI
+            .replace("@DIR@", &dir.display().to_string())
+            .replace("@RADIO@", radio)
+            .replace("@UP_S@", up_s)
+            .replace("@UP_EXIT@", &up_exit.to_string());
         let prog = dir.join("nmcli");
-        std::fs::write(&prog, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::write(&prog, body).unwrap();
         std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
         (prog, log)
     }
@@ -723,6 +808,15 @@ docker0:u-docker:bridge:yes:activated:docker0
         }
     }
 
+    /// The calls that change something (reads left out).
+    #[cfg(unix)]
+    fn changes(log: &std::path::Path) -> Vec<String> {
+        calls(log)
+            .into_iter()
+            .filter(|l| !l.contains("connection show") && !l.ends_with(" radio") && !l.ends_with("TYPE device"))
+            .collect()
+    }
+
     #[cfg(unix)]
     fn calls(log: &std::path::Path) -> Vec<String> {
         std::fs::read_to_string(log)
@@ -739,6 +833,7 @@ docker0:u-docker:bridge:yes:activated:docker0
         let nm = Nmcli::with_program(&prog);
         let run = |op: Wifi| {
             let _ = std::fs::remove_file(&log);
+            put(&prog.parent().unwrap().join("listing"), LISTING.into()).unwrap();
             let r = wait_done(WifiSwitch::start(nm.clone(), op));
             (r, calls(&log))
         };
@@ -791,8 +886,8 @@ docker0:u-docker:bridge:yes:activated:docker0
         std::thread::sleep(Duration::from_millis(900));
         assert_eq!(sw.poll(), None, "a stopped join reports nothing");
         assert_eq!(
-            calls(&log).last().map(String::as_str),
-            Some("--wait 0 connection up uuid u-home")
+            changes(&log).last().map(String::as_str),
+            Some("--wait 0 connection up uuid u-home ifname wlp1s0")
         );
 
         // Stopped while reading the networks: nothing is joined.
@@ -814,8 +909,8 @@ docker0:u-docker:bridge:yes:activated:docker0
         let err = wait_done(WifiSwitch::start(nm, Wifi::Connect("Office".into()))).unwrap_err();
         assert!(err.contains("did not answer"), "{err}");
         assert_eq!(
-            calls(&log).last().map(String::as_str),
-            Some("--wait 0 connection up uuid u-home")
+            changes(&log).last().map(String::as_str),
+            Some("--wait 0 connection up uuid u-home ifname wlp1s0")
         );
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
@@ -836,8 +931,8 @@ docker0:u-docker:bridge:yes:activated:docker0
         // The client may exit right after cancel: the undo must be done by now.
         assert!(t.elapsed() < Duration::from_secs(2), "Stop waited {:?}", t.elapsed());
         assert_eq!(
-            calls(&log).last().map(String::as_str),
-            Some("--wait 0 connection up uuid u-home")
+            changes(&log).last().map(String::as_str),
+            Some("--wait 0 connection up uuid u-home ifname wlp1s0")
         );
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
@@ -912,12 +1007,12 @@ docker0:u-docker:bridge:yes:activated:docker0
             std::thread::sleep(Duration::from_millis(5));
         }
         sw.cancel();
-        let c = calls(&log);
+        let c = changes(&log);
         assert_eq!(
             &c[c.len() - 2..],
             [
                 "--wait 14 connection up uuid u-office",
-                "--wait 0 connection up uuid u-home"
+                "--wait 0 connection up uuid u-home ifname wlp1s0"
             ],
             "{c:?}"
         );
@@ -930,12 +1025,12 @@ docker0:u-docker:bridge:yes:activated:docker0
         ))
         .unwrap_err();
         assert!(err.contains("exit status: 4"), "{err}");
-        let c = calls(&log);
+        let c = changes(&log);
         assert_eq!(
             &c[c.len() - 2..],
             [
                 "--wait 14 connection up uuid u-office",
-                "--wait 0 connection up uuid u-home"
+                "--wait 0 connection up uuid u-home ifname wlp1s0"
             ],
             "{c:?}"
         );
@@ -973,8 +1068,8 @@ docker0:u-docker:bridge:yes:activated:docker0
         // nmcli explains on stderr; the decision uses the exit code.
         assert!(err.contains("exit status: 3") && err.ends_with("(14 seconds)"), "{err}");
         assert_eq!(
-            calls(&log).last().map(String::as_str),
-            Some("--wait 0 connection up uuid u-home"),
+            changes(&log).last().map(String::as_str),
+            Some("--wait 0 connection up uuid u-home ifname wlp1s0"),
             "nmcli's --wait ran out: the join is left again"
         );
         assert_eq!(std::fs::read_to_string(dir.join("locale")).unwrap().trim(), "C.UTF-8");
@@ -1010,10 +1105,10 @@ docker0:u-docker:bridge:yes:activated:docker0
             std::thread::sleep(Duration::from_millis(1));
         }
         sw.cancel();
-        let c = calls(&log);
+        let c = changes(&log);
         assert_eq!(
             &c[c.len() - 2..],
-            ["radio wifi on", "--wait 5 connection up uuid u-home"],
+            ["radio wifi on", "--wait 5 connection up uuid u-home ifname wlp1s0"],
             "{c:?}"
         );
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
@@ -1069,13 +1164,13 @@ docker0:u-docker:bridge:yes:activated:docker0
         }
         sw.cancel();
         assert_eq!(sw.poll(), None, "a cancelled result is never reported");
-        let c = calls(&log);
+        let c = changes(&log);
         let tail: Vec<&str> = c.iter().rev().take(2).rev().map(String::as_str).collect();
         assert_eq!(
             tail,
             vec![
                 "--wait 14 connection up uuid u-office",
-                "--wait 0 connection up uuid u-home"
+                "--wait 0 connection up uuid u-home ifname wlp1s0"
             ]
         );
         // Taken first, the result stands and a late cancel changes nothing.
@@ -1104,7 +1199,10 @@ docker0:u-docker:bridge:yes:activated:docker0
         std::fs::write(dir.join("rejoin_s"), "0.15").unwrap();
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
         let start = Instant::now();
-        while !calls(&log).iter().any(|l| l == "--wait 0 connection up uuid u-home") {
+        while !calls(&log)
+            .iter()
+            .any(|l| l == "--wait 0 connection up uuid u-home ifname wlp1s0")
+        {
             assert!(start.elapsed() < Duration::from_secs(10), "never rolled back");
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -1112,7 +1210,7 @@ docker0:u-docker:bridge:yes:activated:docker0
         assert_eq!(sw.poll(), None);
         let c = calls(&log);
         let count = |x: &str| c.iter().filter(|l| *l == x).count();
-        assert_eq!(count("--wait 0 connection up uuid u-home"), 1, "{c:?}");
+        assert_eq!(count("--wait 0 connection up uuid u-home ifname wlp1s0"), 1, "{c:?}");
         assert_eq!(count("connection down uuid u-office"), 0, "{c:?}");
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1134,7 +1232,8 @@ docker0:u-docker:bridge:yes:activated:docker0
         sw.cancel();
         let ends = std::fs::read_to_string(dir.join("ends")).unwrap_or_default();
         assert!(
-            ends.lines().any(|l| l == "--wait 5 connection up uuid u-home"),
+            ends.lines()
+                .any(|l| l == "--wait 5 connection up uuid u-home ifname wlp1s0"),
             "cancel returned before the rejoin finished: {ends:?}"
         );
         let _ = std::fs::remove_dir_all(dir);
@@ -1185,7 +1284,7 @@ docker0:u-docker:bridge:yes:activated:docker0
         }
         sw.cancel();
         assert_eq!(
-            calls(&log).last().map(String::as_str),
+            changes(&log).last().map(String::as_str),
             Some("connection down uuid u-office")
         );
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
@@ -1208,7 +1307,7 @@ docker0:u-docker:bridge:yes:activated:docker0
 
     #[cfg(unix)]
     #[test]
-    fn with_two_wifi_adapters_a_stopped_join_is_left_as_well_as_restored() {
+    fn with_two_wifi_adapters_a_stopped_join_is_left_and_the_other_left_alone() {
         use freefall_client_core::backend::Pending;
         let (prog, log) = fake("twoadapters", "enabled", "5", 0);
         std::fs::write(prog.parent().unwrap().join("devices"), "wifi\nwifi\nethernet\n").unwrap();
@@ -1219,12 +1318,15 @@ docker0:u-docker:bridge:yes:activated:docker0
             std::thread::sleep(Duration::from_millis(5));
         }
         sw.cancel();
-        let c = calls(&log);
+        // Office is left; Home, still up on the other adapter, is not
+        // touched (activating it again would restart it).
+        let c = changes(&log);
         assert_eq!(
-            &c[c.len() - 2..],
-            ["connection down uuid u-office", "--wait 0 connection up uuid u-home"],
+            c.last().map(String::as_str),
+            Some("connection down uuid u-office"),
             "{c:?}"
         );
+        assert!(c.iter().all(|l| !l.contains("u-home")), "{c:?}");
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 }

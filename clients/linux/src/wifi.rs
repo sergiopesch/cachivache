@@ -51,15 +51,16 @@ const MIN_APPLY: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone)]
 pub struct Nmcli {
     program: PathBuf,
-    /// Tests shorten the join's own wait (only that call) to this.
-    join_cap: Option<Duration>,
+    /// Tests shorten the change's own call (the join, the radio switch)
+    /// to this; discovery and rollback keep their limits.
+    apply_cap: Option<Duration>,
 }
 
 impl Default for Nmcli {
     fn default() -> Self {
         Nmcli {
             program: "nmcli".into(),
-            join_cap: None,
+            apply_cap: None,
         }
     }
 }
@@ -68,13 +69,13 @@ impl Nmcli {
     pub fn with_program(program: impl Into<PathBuf>) -> Self {
         Nmcli {
             program: program.into(),
-            join_cap: None,
+            apply_cap: None,
         }
     }
 
-    /// Cap the join's wait (tests): discovery and rollback keep theirs.
-    pub fn with_join_cap(mut self, cap: Duration) -> Self {
-        self.join_cap = Some(cap);
+    /// Cap the change's own call (tests).
+    pub fn with_apply_cap(mut self, cap: Duration) -> Self {
+        self.apply_cap = Some(cap);
         self
     }
 
@@ -88,10 +89,6 @@ impl Nmcli {
         wait: Duration,
         stop: Option<&AtomicBool>,
     ) -> Result<String, crate::tool::Failure> {
-        let wait = match self.join_cap {
-            Some(c) if wait == JOIN => c.min(wait),
-            _ => wait,
-        };
         // Never colored: an inherited CLICOLOR_FORCE would add ANSI codes to
         // the terse output parsed below.
         let args: Vec<OsString> = ["--colors", "no"].iter().chain(args).map(OsString::from).collect();
@@ -579,6 +576,14 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
     };
     match op {
         Wifi::Radio(on) => {
+            // With networking off, NetworkManager ignores a radio change
+            // yet nmcli reports success: refuse instead of claiming it.
+            if nm(&["networking"], QUICK)?.trim() != "enabled" {
+                return Err(
+                    "wifi_failed: networking is turned off in NetworkManager, so the Wi-Fi radio cannot change; nothing was changed"
+                        .into(),
+                );
+            }
             let state = nm(&["-t", "-f", "WIFI-HW,WIFI", "radio"], QUICK)?;
             let f = terse_fields(state.trim());
             let [hw, soft] = f.as_slice() else {
@@ -831,6 +836,7 @@ impl WifiSwitch {
                 return;
             }
             // Stop kills this call at once; the undo below then runs.
+            let apply_wait = nm.apply_cap.map_or(apply_wait, |c| c.min(apply_wait));
             let result = nm.run_until(&refs(&apply), apply_wait, Some(&stopping));
             // Any failure after the change was sent (a timeout, nmcli's own
             // `--wait` running out, a failed join that already dropped the
@@ -1016,6 +1022,7 @@ case "$*" in
       echo "${v:-0 (none)}"
     done ;;
   *radio) echo "$(cat "$D/hw" 2>/dev/null || echo enabled):@RADIO@" ;;
+  networking) cat "$D/networking" 2>/dev/null || echo enabled ;;
   *'DEVICE,TYPE device') cat "$D/devices" 2>/dev/null || printf 'enp2s0:ethernet\nwlp1s0:wifi\nlo:loopback\n' ;;
   *'GENERAL.AUTOCONNECT device show'*) cat "$D/autoconnect" 2>/dev/null || echo yes ;;
   *'connection show')
@@ -1120,6 +1127,7 @@ echo "$@" >> "$D/ends"
             .filter(|l| {
                 !l.contains("connection show")
                     && !l.ends_with(" radio")
+                    && l != "networking"
                     && !l.ends_with("TYPE device")
                     && !l.contains("GENERAL.AUTOCONNECT")
             })
@@ -1151,6 +1159,7 @@ echo "$@" >> "$D/ends"
             (
                 Ok("nmcli"),
                 vec![
+                    "networking".into(),
                     "-t -f WIFI-HW,WIFI radio".into(),
                     "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
                     format!("-g {SECRET_FLAGS} connection show uuid u-home"),
@@ -1161,7 +1170,10 @@ echo "$@" >> "$D/ends"
         // Already on: nothing to change.
         assert_eq!(
             run(Wifi::Radio(true)),
-            (Ok("nmcli"), vec!["-t -f WIFI-HW,WIFI radio".into()])
+            (
+                Ok("nmcli"),
+                vec!["networking".into(), "-t -f WIFI-HW,WIFI radio".into()]
+            )
         );
         let (r, c) = run(Wifi::Connect("office".into()));
         assert_eq!(r, Ok("nmcli"));
@@ -1218,7 +1230,7 @@ echo "$@" >> "$D/ends"
         // A join that outlives the limit is undone, then reported. (Stop
         // may have killed the listing before it logged anything.)
         let _ = std::fs::remove_file(&log);
-        let nm = Nmcli::with_program(&prog).with_join_cap(Duration::from_millis(150));
+        let nm = Nmcli::with_program(&prog).with_apply_cap(Duration::from_millis(150));
         let err = wait_done(WifiSwitch::start(nm, Wifi::Connect("Office".into()))).unwrap_err();
         assert!(err.contains("did not answer"), "{err}");
         assert_eq!(
@@ -1811,6 +1823,19 @@ echo "$@" >> "$D/ends"
             assert_eq!(changes(&log), Vec::<String>::new());
             let _ = std::fs::remove_dir_all(prog.parent().unwrap());
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_radio_change_with_networking_off_is_refused() {
+        let (prog, log) = fake("netoff", "enabled", "0", 0);
+        std::fs::write(prog.parent().unwrap().join("networking"), "disabled\n").unwrap();
+        for on in [false, true] {
+            let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(on)));
+            assert!(r.unwrap_err().contains("networking is turned off"));
+        }
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 
     #[cfg(unix)]

@@ -335,7 +335,8 @@ def build_context(
     d = frame.display
     grid = space == "norm1000"
     lines = [f"{'User asks' if guide else 'Task'}: {task}"]
-    if transcript:
+    # A final voice request can supply both the task and the entire transcript.
+    if transcript and transcript != [task]:
         lines.append("User said (latest last): " + " | ".join(transcript[-5:]))
     if tasks_summary and tasks_summary != "none":
         lines.append("Tasks:\n" + tasks_summary)

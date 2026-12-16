@@ -72,6 +72,43 @@ def moves_focus(cmd: Command) -> bool:
     return v == "press" and not set(a["keys"]) <= MODIFIER_KEYS
 
 
+_GRID = 64  # cells across: one cell is 20 px of a 1280 px frame
+_CELL_DIFF = 24  # mean grey change (0..255) for a cell to count as changed
+
+
+def _grey(frame: Frame):
+    from io import BytesIO
+
+    from PIL import Image
+
+    img = Image.open(BytesIO(frame.jpeg))
+    img.draft("L", (max(1, frame.width // 8), max(1, frame.height // 8)))  # JPEG decodes at 1/8 scale
+    rows = max(1, round(_GRID * frame.height / max(1, frame.width)))
+    return img.convert("L").resize((_GRID, rows), Image.BILINEAR)
+
+
+def changed_rect(a: Frame, b: Frame) -> list[float] | None:
+    """Bounding box [x, y, w, h] (frame pixels) of the cells that differ
+    between two frames of the same size; [] when none do; None when a frame
+    cannot be decoded (the caller then treats the change as large)."""
+    if (a.width, a.height) != (b.width, b.height) or not a.jpeg or not b.jpeg:
+        return None
+    try:
+        ga, gb = _grey(a), _grey(b)
+    except Exception:
+        return None
+    cols, rows = ga.size
+    pa, pb = ga.tobytes(), gb.tobytes()
+    hit = [i for i in range(cols * rows) if abs(pa[i] - pb[i]) > _CELL_DIFF]
+    if not hit:
+        return []
+    xs = [i % cols for i in hit]
+    ys = [i // cols for i in hit]
+    cw, ch = a.width / cols, a.height / rows
+    x0, y0 = min(xs) * cw, min(ys) * ch
+    return [x0, y0, (max(xs) + 1) * cw - x0, (max(ys) + 1) * ch - y0]
+
+
 @dataclass
 class BrainConfig:
     max_turns: int = 6
@@ -1258,13 +1295,11 @@ class Brain:
         ):
             return False
         rect = f.meta.get("changed_rect")
-        if rect is None and f.meta.get("windows") is None:
-            # A full-screen capture with no region or window count (the Linux
-            # client's whole-desktop view) also shows the user's own terminal
-            # and clock, so an unknown change there is no reason to cut the
-            # planner off mid-reply. A Private capture counts its windows and
-            # shows only the target, so an unknown change there still counts.
-            return True
+        if rect is None and base is not None:
+            # The client reports no region (the Rust clients): measure it from
+            # the two frames, so a blinking caret or the clock does not cut the
+            # planner off mid-reply while a dialog or another app still does.
+            rect = changed_rect(base, f)
         if not isinstance(rect, list):
             return False
         if not rect:

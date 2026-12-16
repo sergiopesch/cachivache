@@ -270,19 +270,46 @@ def test_small_changes_never_trigger_needs_replan():
     assert not brain._small_change(f)
     f.meta["changed_rect"] = "junk"
     assert not brain._small_change(f)
-    # A client that reports no region (the Rust clients): an unknown change
-    # does not cut the planner off mid-reply (16 Dec ThinkPad test: the
-    # user's own terminal changing interrupted every turn).
+    # No region and nothing to compare with: the change counts.
     del f.meta["changed_rect"]
-    assert brain._small_change(f)
-    # A Private capture counts its windows and shows only the target: an
-    # unknown change there still counts, even with a stable window count.
-    base = Frame(b"", 1000, 500, 0.0)
-    base.meta["windows"] = 1
-    g = Frame(b"", 1000, 500, 1.0)
-    g.meta["windows"] = 1
-    assert not brain._small_change(g, base)
-    assert not brain._small_change(g)
+    assert not brain._small_change(f)
+
+
+def _jpeg(w=640, h=360, box=None):
+    from io import BytesIO
+
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", (w, h), (240, 240, 240))
+    if box:
+        ImageDraw.Draw(img).rectangle(box, fill=(20, 20, 20))
+    out = BytesIO()
+    img.save(out, "JPEG", quality=80)
+    return Frame(out.getvalue(), w, h, 0.0)
+
+
+def test_a_client_without_regions_gets_the_change_measured_from_the_pixels():
+    # The Rust clients send no changed_rect and, full screen, no window count
+    # (16 Dec ThinkPad test). A caret-sized change is small; a dialog-sized
+    # one or a whole new screen at the same size still asks needs_replan.
+    from freefall.brain.loop import changed_rect
+
+    brain, *_ = make(['done "x"\n'])
+    base = _jpeg()
+    assert changed_rect(base, _jpeg()) == []
+    assert brain._small_change(_jpeg(), base)
+    assert brain._small_change(_jpeg(box=(100, 100, 108, 116)), base)  # a caret
+    dialog = _jpeg(box=(200, 120, 440, 240))
+    rect = changed_rect(base, dialog)
+    assert rect and rect[2] >= 230 and rect[3] >= 110
+    assert not brain._small_change(dialog, base)
+    assert not brain._small_change(_jpeg(box=(0, 0, 639, 359)), base)
+    # Private captures keep the window count check and the same measurement.
+    for fr in (base, dialog):
+        fr.meta["windows"] = 1
+    assert not brain._small_change(dialog, base)
+    # Undecodable frames count as a large change.
+    assert not brain._small_change(Frame(b"junk", 640, 360, 1.0), base)
 
 
 def test_only_a_real_takeover_is_reported_as_the_user_interrupting():

@@ -1258,11 +1258,12 @@ class Brain:
         ):
             return False
         rect = f.meta.get("changed_rect")
-        if rect is None:
-            # The client cannot say what changed (the Linux client reports no
-            # region): a full-screen capture also shows the user's own
-            # terminal and clock, so an unknown change is no reason to cut
-            # the planner off mid-reply.
+        if rect is None and f.meta.get("windows") is None:
+            # A full-screen capture with no region or window count (the Linux
+            # client's whole-desktop view) also shows the user's own terminal
+            # and clock, so an unknown change there is no reason to cut the
+            # planner off mid-reply. A Private capture counts its windows and
+            # shows only the target, so an unknown change there still counts.
             return True
         if not isinstance(rect, list):
             return False

@@ -642,7 +642,10 @@ mod tests {
         let brave = app("brave_brave", entry);
         let apps = [app("brave_helper", entry), brave.clone()];
         assert_eq!(resolve("Brave", &apps, &[]).unwrap(), Target::App(brave.clone()));
-        assert_eq!(resolve("brave web browser", &apps[1..], &[]).unwrap(), Target::App(brave));
+        assert_eq!(
+            resolve("brave web browser", &apps[1..], &[]).unwrap(),
+            Target::App(brave)
+        );
         assert!(resolve_scoped("Brave", &apps, &[], OpenScope::Private).is_err());
     }
 

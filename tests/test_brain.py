@@ -275,6 +275,14 @@ def test_small_changes_never_trigger_needs_replan():
     # user's own terminal changing interrupted every turn).
     del f.meta["changed_rect"]
     assert brain._small_change(f)
+    # A Private capture counts its windows and shows only the target: an
+    # unknown change there still counts, even with a stable window count.
+    base = Frame(b"", 1000, 500, 0.0)
+    base.meta["windows"] = 1
+    g = Frame(b"", 1000, 500, 1.0)
+    g.meta["windows"] = 1
+    assert not brain._small_change(g, base)
+    assert not brain._small_change(g)
 
 
 def test_only_a_real_takeover_is_reported_as_the_user_interrupting():

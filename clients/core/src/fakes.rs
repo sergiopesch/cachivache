@@ -197,6 +197,8 @@ pub struct FakeLauncher {
     pub media: Rc<RefCell<Vec<crate::lines::Media>>>,
     /// What a cancelled `bluetooth` call reports (an unconfirmed undo).
     pub bluetooth_stop_note: Rc<RefCell<Option<String>>>,
+    /// Devices and outputs named exactly (`exact` lines: a card's Undo).
+    pub exact: Rc<RefCell<Vec<String>>>,
     /// The fake output level: `volume` changes move it; None reads unknown.
     pub level: Rc<std::cell::Cell<Option<crate::backend::VolumeLevel>>>,
 }
@@ -265,6 +267,20 @@ impl Launcher for FakeLauncher {
         }))
     }
 
+    fn supports_exact_devices(&self) -> bool {
+        true
+    }
+
+    fn bluetooth_exact(&self, connect: bool, alias: &str) -> Result<Box<dyn crate::backend::Pending>, String> {
+        self.exact.borrow_mut().push(alias.to_string());
+        self.bluetooth(connect, alias)
+    }
+
+    fn audio_output_exact(&self, name: &str) -> Result<Box<dyn crate::backend::Pending>, String> {
+        self.exact.borrow_mut().push(name.to_string());
+        self.audio_output(name)
+    }
+
     fn audio_output(&self, device: &str) -> Result<Box<dyn crate::backend::Pending>, String> {
         self.volume
             .borrow_mut()
@@ -306,6 +322,7 @@ impl FakeHandles {
             media: self.media.clone(),
             bluetooth_stop_note: self.bluetooth_stop_note.clone(),
             level: self.level.clone(),
+            exact: self.exact.clone(),
         }
     }
 }
@@ -337,6 +354,8 @@ pub struct FakeHandles {
     pub media: Rc<RefCell<Vec<crate::lines::Media>>>,
     /// What a cancelled `bluetooth` call reports (an unconfirmed undo).
     pub bluetooth_stop_note: Rc<RefCell<Option<String>>>,
+    /// Devices and outputs a line named exactly, in order.
+    pub exact: Rc<RefCell<Vec<String>>>,
     /// The fake output level (see `FakeLauncher::level`).
     pub level: Rc<std::cell::Cell<Option<crate::backend::VolumeLevel>>>,
 }
@@ -368,6 +387,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         wifi: Default::default(),
         media: Default::default(),
         bluetooth_stop_note: Default::default(),
+        exact: Default::default(),
         level: Default::default(),
         grabs: capture.grabs.clone(),
         buffered: capture.buffered.clone(),

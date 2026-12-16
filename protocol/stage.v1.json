@@ -107,7 +107,7 @@
       "properties": {
         "type": {"const": "rejected"},
         "card": {"$ref": "#/$defs/Id"},
-        "reason": {"enum": ["unknown_card", "not_offered", "session_ended", "failed"]}
+        "reason": {"enum": ["unknown_card", "not_offered", "session_ended", "failed", "no_client", "busy"]}
       },
       "examples": [{"type": "rejected", "card": "c_9", "reason": "unknown_card"}]
     }

@@ -22,7 +22,7 @@ from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgra
 
 from .dispatch import DryRunOnly
 from .session import Session
-from .stage import LAUNCH_HEADER, TOKEN_ENV, CaptureRefused, StageHub, read_token, stage_path
+from .stage import LAUNCH_HEADER, TOKEN_ENV, CaptureRefused, StageHub, log, read_token, stage_path
 
 
 def socket_path(port):
@@ -46,6 +46,9 @@ class Hub:
     def __init__(self, cfg, stage=None):
         self.cfg = cfg
         self.sessions = set()
+        # Capture-free standby sessions (session.create standby): they only run
+        # a stage card's Undo, so MCP control never routes to them.
+        self.standby = set()
         # Cards for the stage window (ADR 0004). Off unless the desktop app
         # handed this brain a launch token.
         self.stage = stage if stage is not None else StageHub(None)
@@ -70,7 +73,9 @@ class Hub:
             if first["type"] != "session.create":
                 raise ValueError
             await s.create(first["data"])
-            self.sessions.add(s)
+            (self.standby if s.standby else self.sessions).add(s)
+            if s.stage is not None:
+                self.stage.attach(s)  # a card's Undo may run on this client
             async for msg in ws:
                 try:
                     await s.receive(msg)
@@ -98,8 +103,19 @@ class Hub:
             pass
         finally:
             self.sessions.discard(s)
+            self.standby.discard(s)
             self.stage.owner_ended(s)
             await s.close()
+
+    async def _stop_standby(self):
+        """Cancel standby Undo jobs without writing to their sockets (no
+        Paused label), each on its own: a broken or slow standby socket
+        never holds up or breaks the Stop of anything else."""
+        for s in list(self.standby):
+            try:
+                await asyncio.wait_for(s.stop(notify=False), 2)
+            except Exception as exc:  # noqa: BLE001 - one standby never blocks another
+                log(f"standby stop failed: {type(exc).__name__}")
 
     async def control(self, reader, writer, *, token=None):
         try:
@@ -108,12 +124,19 @@ class Hub:
                 presented = req.pop("token", None) if isinstance(req, dict) else None
                 if not isinstance(presented, str) or not hmac.compare_digest(presented, token):
                     raise ValueError("unauthorized")
-            if not self.sessions:
-                result = {"offline": True}
-            elif len(self.sessions) > 1:
-                raise ValueError("connect only one app for MCP control")
-            else:
-                result = {"value": await next(iter(self.sessions)).call(**req)}
+            stop = isinstance(req, dict) and req.get("op") == "stop"
+            try:
+                if not self.sessions:
+                    result = {"offline": True}
+                elif len(self.sessions) > 1:
+                    raise ValueError("connect only one app for MCP control")
+                else:
+                    result = {"value": await next(iter(self.sessions)).call(**req)}
+            finally:
+                if stop:
+                    # After the request's own Stop, and whatever happened to
+                    # it: end an Undo running on a standby session too.
+                    await self._stop_standby()
         except (ValueError, CaptureRefused) as exc:
             result = {"error": str(exc)}  # CaptureRefused: no screen without the stage cards
         except Exception:

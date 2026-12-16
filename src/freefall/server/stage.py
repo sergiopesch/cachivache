@@ -9,8 +9,11 @@ sessions that presented the same token in their WebSocket handshake publish.
 Card actions come back on the stage socket. The hub accepts one only for a live
 card and an action that card offered, and routes it to the session that
 published the card. Undo and dismiss belong to the card, not the session: the
-hub keeps the undo callable with the card, so Undo works after the voice
-client's short session has ended. Nothing here logs card content.
+hub keeps the undo callable with the card and runs it on whichever of this
+launch's client sessions is live when Undo is clicked (the voice client's
+request session may be long gone). With no live client, Undo is refused and
+stays offered; an Undo that fails is offered again. Nothing here logs card
+content.
 """
 
 from __future__ import annotations
@@ -165,7 +168,8 @@ class _Live:
     offered: frozenset
     owner: object | None
     on_action: ActionHandler | None
-    undo: Callable[[], Awaitable[None]] | None
+    # Undo(session) starts the undo as that session's job and returns it.
+    undo: Callable[[object], Awaitable[asyncio.Task]] | None
     card_undo: bool = False  # Undo is the card's own: once claimed it is gone
 
 
@@ -181,6 +185,10 @@ class StageHub:
         self.token = token
         self.cards: dict[str, _Live] = {}
         self.stages: set[_Stage] = set()
+        # This launch's client sessions (token checked), oldest first: Undo
+        # runs on the newest one that can act.
+        self.clients: list = []
+        self._reports: set[asyncio.Task] = set()  # undo outcomes being reported
         self.uid = os.getuid() if hasattr(os, "getuid") else None
         self.peer_uid = peer_uid
         # Orders card changes against a stage's replay-then-subscribe, so a
@@ -340,12 +348,25 @@ class StageHub:
             for cid in stale:
                 await self._dismiss_locked(cid)
 
+    async def dismiss_where(self, test) -> None:
+        """Dismiss every card whose message passes `test`."""
+        async with self._order:
+            for cid in [c for c, live in self.cards.items() if test(live.msg)]:
+                await self._dismiss_locked(cid)
+
     async def _dismiss_locked(self, card_id: str) -> None:
         if self.cards.pop(card_id, None) is not None:
             await self._broadcast({"type": "dismiss", "id": card_id})
 
+    def attach(self, session) -> None:
+        """A client session of this launch opened: card Undo may run on it."""
+        if session not in self.clients:
+            self.clients.append(session)
+
     def owner_ended(self, owner) -> None:
         """A publishing session closed: its cards stay, session-routed actions stop working."""
+        if owner in self.clients:
+            self.clients.remove(owner)
         for live in self.cards.values():
             if live.owner is owner:
                 live.owner = None
@@ -371,15 +392,31 @@ class StageHub:
             async with self._order:
                 if self.cards.get(card_id) is not live or live.undo is None:
                     return "not_offered"  # replaced or already claimed meanwhile
+                runner = self._runner(live.undo)
+                if runner is None:
+                    # Nothing changed: the button stays. "busy": a request is
+                    # running on every client; Stop it or wait.
+                    busy = any(getattr(c, "turn_busy", lambda: False)() for c in self.clients)
+                    return "busy" if busy else "no_client"
                 undo, live.undo = live.undo, None
                 live.offered = live.offered - {"undo"}
                 live.msg = {**live.msg, "actions": [a for a in live.msg["actions"] if a["id"] != "undo"]}
                 await self._broadcast(live.msg)
             try:
-                await undo()
-            except Exception as exc:  # the stage only learns that it failed
-                log(f"undo for card {card_id} failed: {type(exc).__name__}")
-                return "failed"
+                job = await undo(runner)
+            except Exception as exc:  # nothing ran: offer it again
+                log(f"undo for card {card_id} not started: {type(exc).__name__}")
+                await self._offer_undo_again(card_id, live, undo)
+                return "busy" if isinstance(exc, ValueError) else "failed"
+
+            # The stage connection must keep reading (a gate check may mask
+            # the cards meanwhile), so the outcome is reported when it ends.
+            def ended(t):
+                report = asyncio.ensure_future(self._undo_ended(card_id, live, undo, t))
+                self._reports.add(report)
+                report.add_done_callback(self._reports.discard)
+
+            job.add_done_callback(ended)
             return None
         if live.on_action is None:
             return "session_ended"
@@ -389,6 +426,32 @@ class StageHub:
             log(f"action {action_id} on card {card_id} failed: {type(exc).__name__}")
             return "failed"
         return None
+
+    def _runner(self, undo):
+        """The live client session to run an Undo now: a standby session
+        first (it exists for this), else the newest request session."""
+        ready = [s for s in self.clients if getattr(s, "can_run_undo", lambda _u: False)(undo)]
+        standby = [s for s in ready if getattr(s, "standby", False)]
+        return (standby or ready or [None])[-1]
+
+    async def _undo_ended(self, card_id: str, live: _Live, undo, job: asyncio.Task) -> None:
+        """An Undo that did not complete (refused, failed, stopped) changed
+        nothing that Stop did not put back: offer it again and say so."""
+        ok = not job.cancelled() and job.exception() is None and job.result() is True
+        if ok:
+            return
+        log(f"undo for card {card_id} did not complete")
+        await self._offer_undo_again(card_id, live, undo)
+        await self._broadcast({"type": "rejected", "card": card_id, "reason": "failed"})
+
+    async def _offer_undo_again(self, card_id: str, live: _Live, undo) -> None:
+        async with self._order:
+            if self.cards.get(card_id) is not live or live.undo is not None:
+                return  # replaced or dismissed meanwhile
+            live.undo = undo
+            live.offered = live.offered | {"undo"}
+            live.msg = {**live.msg, "actions": [*live.msg["actions"], {"id": "undo", "label": "Undo"}]}
+            await self._broadcast(live.msg)
 
     async def connection(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         stage = None

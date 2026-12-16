@@ -44,6 +44,37 @@ class Owner:
         self.actions.append(action)
 
 
+class Runner:
+    """A live client session of this launch that can run a card's Undo."""
+
+    def can_run_undo(self, undo=None):
+        return True
+
+    def turn_busy(self):
+        return False
+
+
+def undo_job(undone, gate=None, ok=True):
+    """A card's Undo as the session runs it: starts a job and returns it."""
+
+    async def undo(session):
+        undone.append(1)
+
+        async def run():
+            if gate is not None:
+                await gate.wait()
+            return ok
+
+        return asyncio.create_task(run())
+
+    return undo
+
+
+def _with_runner(hub):
+    hub.attach(Runner())
+    return hub
+
+
 async def _stage(path, token=TOKEN):
     reader, writer = await asyncio.open_unix_connection(str(path))
     writer.write(json.dumps({"type": "hello", "v": 1, "token": token}).encode() + b"\n")
@@ -218,9 +249,7 @@ def test_undo_belongs_to_the_card_and_runs_once_after_the_session_ended():
     async def run():
         hub = StageHub(TOKEN)
         owner, undone = Owner(), []
-
-        async def undo():
-            undone.append(1)
+        undo = undo_job(undone)
 
         with pytest.raises(ValueError):
             await hub.publish(card("c_x"), owner=owner, undo=undo)  # no Undo offered
@@ -228,10 +257,32 @@ def test_undo_belongs_to_the_card_and_runs_once_after_the_session_ended():
             card("c_vol", kind="system", actions=[{"id": "undo", "label": "Undo"}]), owner=owner, undo=undo
         )
         hub.owner_ended(owner)
+        # No client of this launch is live: refused, and still offered.
+        assert await hub.action("c_vol", "undo") == "no_client"
+        assert undone == []
+        runner = Runner()
+        hub.attach(runner)
         assert await hub.action("c_vol", "undo") is None
         assert undone == [1]
         assert await hub.action("c_vol", "undo") == "not_offered"  # undone once only
         assert undone == [1]
+        hub.owner_ended(runner)
+        assert hub.clients == []
+
+    asyncio.run(run())
+
+
+def test_an_undo_that_does_not_complete_is_offered_again():
+    async def run():
+        hub = _with_runner(StageHub(TOKEN))
+        owner, undone = Owner(), []
+        actions = [{"id": "undo", "label": "Undo"}]
+        await hub.publish(card("c_vol", kind="system", actions=actions), owner=owner, undo=undo_job(undone, ok=False))
+        assert await hub.action("c_vol", "undo") is None
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert "undo" in hub.cards["c_vol"].offered
+        assert await hub.action("c_vol", "undo") is None and undone == [1, 1]
 
     asyncio.run(run())
 
@@ -324,22 +375,18 @@ def test_cards_outlive_their_session_but_its_actions_do_not(monkeypatch):
 
 def test_a_claimed_undo_never_falls_through_to_the_live_session():
     async def run():
-        hub = StageHub(TOKEN)
+        hub = _with_runner(StageHub(TOKEN))
         owner, undone, gate = Owner(), [], asyncio.Event()
-
-        async def undo():
-            undone.append(1)
-            await gate.wait()
+        undo = undo_job(undone, gate)
 
         actions = [{"id": "undo", "label": "Undo"}]
         await hub.publish(
             card("c_vol", kind="system", actions=actions), owner=owner, on_action=owner.on_action, undo=undo
         )
-        first = asyncio.create_task(hub.action("c_vol", "undo"))
-        await asyncio.sleep(0)
+        assert await hub.action("c_vol", "undo") is None
         assert await hub.action("c_vol", "undo") == "not_offered"  # while the first still runs
         gate.set()
-        assert await first is None
+        await asyncio.sleep(0.01)
         assert await hub.action("c_vol", "undo") == "not_offered"
         assert undone == [1] and owner.actions == []
 
@@ -437,9 +484,8 @@ def test_publish_reports_delivery_so_callers_can_fall_back():
 def test_claimed_undo_disappears_from_connected_and_replayed_stages():
     async def t(hub, path):
         owner, undone = Owner(), []
-
-        async def undo():
-            undone.append(1)
+        undo = undo_job(undone)
+        _with_runner(hub)
 
         a_reader, a_writer = await _stage(path)
         b_reader, b_writer = await _stage(path)
@@ -466,11 +512,9 @@ def test_claimed_undo_disappears_from_connected_and_replayed_stages():
 
 def test_undo_claim_does_not_touch_a_card_replaced_meanwhile():
     async def run():
-        hub = StageHub(TOKEN)
+        hub = _with_runner(StageHub(TOKEN))
         owner, undone = Owner(), []
-
-        async def undo():
-            undone.append(1)
+        undo = undo_job(undone)
 
         actions = [{"id": "undo", "label": "Undo"}]
         await hub.publish(card("c_vol", kind="system", actions=actions), owner=owner, undo=undo)
@@ -517,9 +561,8 @@ def test_a_mask_hides_every_card_until_the_capture_ends_then_shows_them_again():
     async def t(hub, path):
         owner = Owner()
         undone = []
-
-        async def undo():
-            undone.append(True)
+        undo = undo_job(undone)
+        _with_runner(hub)
 
         # A distinctive answer in the rail and another, with Undo, in focus.
         await hub.publish(card("c_rail", data={"text": "SECRET-RAIL-7f3"}), owner=owner)
@@ -533,7 +576,7 @@ def test_a_mask_hides_every_card_until_the_capture_ends_then_shows_them_again():
         task = asyncio.create_task(_answer_masks(reader, writer, seen))
         try:
             await _masked_then_shown_again(hub, path, owner, seen)
-            assert await hub.action("c_focus", "undo") is None and undone == [True]  # Undo survived
+            assert await hub.action("c_focus", "undo") is None and undone == [1]  # Undo survived
         finally:
             task.cancel()
             writer.close()

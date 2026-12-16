@@ -62,6 +62,12 @@ on one side and not here fails the tests.
   with `app_only: true`. The launcher filters matches for Firefox by the exact,
   case-sensitive desktop ID `firefox`. An absent ID fails without fallback.
   Ordinary opens and Private capture never use this syntax.
+  For an ambiguous app-only lookup, the command result's `error` is
+  `ambiguous_app: ` followed by a JSON array of desktop IDs without the
+  final `.desktop` suffix, for example `["Firefox, ESR","org.mozilla.firefox"]`.
+  Each string is one complete ID. The brain offers only IDs that its command
+  grammar accepts and suggests the system menu for unsupported IDs or a
+  malformed reply. It never retries automatically.
 - Accessibility reads only the bound target. Secure text fields and everything
   under them are never read or listed. Another app's name never goes to the
   brain (`client.state.frontmost_app` is the target's name or null).

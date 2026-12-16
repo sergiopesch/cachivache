@@ -166,6 +166,10 @@ impl OutputSwitch {
                     is_bluetooth_node(&out)
                         .ok_or_else(|| format!("volume_failed: wpctl inspect {id} shows no node.name"))
                 })?;
+                // Stop must be able to undo the switch: with no current
+                // default to return to, fail before changing anything.
+                let previous = previous
+                    .ok_or_else(|| "volume_failed: wpctl shows no current default output to return to".to_string())?;
                 Ok((id, previous))
             });
             let (id, previous) = {
@@ -174,6 +178,11 @@ impl OutputSwitch {
                     return;
                 }
                 match found {
+                    Ok((id, previous)) if id == previous => {
+                        // Already the default: nothing to change.
+                        *st = Switch::Done(Ok("wpctl"));
+                        return;
+                    }
                     Ok(v) => {
                         *st = Switch::Applying;
                         v
@@ -188,10 +197,8 @@ impl OutputSwitch {
             let mut st = lock();
             if matches!(*st, Switch::Stopped) {
                 drop(st);
-                if let (Ok(_), Some(prev)) = (&result, previous) {
-                    if prev != id {
-                        let _ = wpctl.run(&["set-default".into(), prev.to_string().into()]);
-                    }
+                if result.is_ok() {
+                    let _ = wpctl.run(&["set-default".into(), previous.to_string().into()]);
                 }
                 return;
             }
@@ -655,6 +662,21 @@ Settings
             w.apply(&Volume::Output("tv".into())).is_err(),
             "only the switch sets outputs"
         );
+        // No current default: nothing to restore on Stop, so no switch.
+        std::fs::write(
+            prog.parent().unwrap().join("status"),
+            STATUS.replace(" *   58.", "     58."),
+        )
+        .unwrap();
+        std::fs::remove_file(&log).unwrap();
+        let err = wait_done(OutputSwitch::start(w.clone(), "headphones")).unwrap_err();
+        assert!(err.contains("no current default output"), "{err}");
+        assert!(!calls(&log).contains("set-default"), "{}", calls(&log));
+        // Already the default: done with no set-default call.
+        std::fs::write(prog.parent().unwrap().join("status"), STATUS).unwrap();
+        std::fs::remove_file(&log).unwrap();
+        assert_eq!(wait_done(OutputSwitch::start(w.clone(), "speakers")), Ok("wpctl"));
+        assert!(!calls(&log).contains("set-default"), "{}", calls(&log));
         // An inspection that fails never lets "headphones" reach the jack.
         let (bad, bad_log) = fake_wpctl("badinspect", "0", "0");
         let err = wait_done(OutputSwitch::start(Wpctl::with_program(&bad), "headphones")).unwrap_err();

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from ..commands import MUTATING, VERBS
 from ..platforms import PLATFORM_NAMES, local_platform, resolve_platform
 from ..types import Frame
 
@@ -35,11 +36,15 @@ _WINDOWS_SHORTCUTS = """- Press win to open Start, ctrl+l for the browser addres
 - Use app menus by keyboard, never by clicking the menu bar: press the item's shortcut (ctrl+o, ctrl+s), or press alt to reach the menu bar, then the arrow keys and return.
 - Use ctrl+c and ctrl+v for the clipboard. press del removes the next character, press backspace the previous one.
 - Shift+Delete deletes files permanently and asks for confirmation. Never use destructive cmd or PowerShell commands."""
-_LINUX_SHORTCUTS = """- Press win (the Super key) to open the app search, ctrl+l for the browser address bar, ctrl+t for a new tab and alt+tab to switch apps.
-- On this computer ctrl is the shortcut key. win (also called cmd) is the Super key: press it alone, never in a shortcut.
-- Use app menus by keyboard, never by clicking the menu bar: press the item's shortcut (ctrl+o, ctrl+s), or press alt to reach the menu bar, then the arrow keys and return.
+_LINUX_MENU_KEYS = """- Use app menus by keyboard, never by clicking the menu bar: press the item's shortcut (ctrl+o, ctrl+s), or press alt to reach the menu bar, then the arrow keys and return.
 - Use ctrl+c and ctrl+v for the clipboard. press del removes the next character, press backspace the previous one.
 - Shift+Delete deletes files permanently in file managers. Never use destructive shell commands."""
+_LINUX_SHORTCUTS = (
+    """- Press win (the Super key) to open the app search, ctrl+l for the browser address bar, ctrl+t for a new tab and alt+tab to switch apps.
+- On this computer ctrl is the shortcut key. win (also called cmd) is the Super key: press it alone, never in a shortcut.
+"""
+    + _LINUX_MENU_KEYS
+)
 
 _TEMPLATE = """You are Freefall, an agent that operates a {os_name} computer for the user by emitting short command lines. Each line is executed the moment you finish writing it, while you keep writing.
 
@@ -115,6 +120,28 @@ OPEN_COMMAND_LINE = (
     'open "Name"               (open an app or folder, or switch to an app: open "Safari")\n'
     "copy X Y W H              (copy that part of the screenshot to the clipboard as a picture; paste it with press cmd+v)\n"
 )
+
+# The Linux client supports its own system commands. Keep terminal shortcuts
+# and macOS-only commands (such as copy) out of its command list.
+_LINUX_COMMANDS = (
+    'open "Name"               (launch an app or open a folder by name, e.g. open "Files" or open "Downloads")\n'
+)
+LINUX_BACKGROUND_HINT = 'Use open "Name" instead of system shortcuts. In Private mode open only the target app.'
+# Unknown verbs are discarded as prose. Only offer volume with a grammar
+# that parses it as a mutating command, including in refusal feedback.
+if "volume" in VERBS and "volume" in MUTATING:
+    _LINUX_COMMANDS += (
+        "volume N | volume +N | volume -N | volume mute | volume unmute  (default output, 0-100%, steps 1-100)\n"
+    )
+    LINUX_BACKGROUND_HINT += " Use volume for the default audio output only when the user requests it."
+
+_LINUX_APP_PROMPT = _TEMPLATE.format(
+    os_name="Linux",
+    modifier="ctrl",
+    shortcuts="- Use ctrl shortcuts inside apps, such as ctrl+l for the address bar and ctrl+t for a new tab.\n"
+    + _LINUX_MENU_KEYS,
+    draw=DRAW_SECTION,
+).replace("wait MS ", _LINUX_COMMANDS + "wait MS ", 1)
 
 # Background mode acts inside one app at a time without the user's focus or
 # pointer. Said every turn, because a model's habit is Spotlight first.
@@ -241,8 +268,7 @@ def system_prompt(
 ) -> str:
     """The planner prompt in the coordinate space the model writes.
 
-    app_client: the Freefall app executes the lines (it has `open "Name"`):
-    on macOS the prompt lists it and stops suggesting Spotlight.
+    app_client: offer the native client's system commands on Linux and macOS.
 
     pointer: add the `point "..."` line. Its instruction carries no
     coordinates, so it reads the same in every space.
@@ -263,6 +289,8 @@ def system_prompt(
         prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(
             "wait MS ", OPEN_COMMAND_LINE + "wait MS ", 1
         )
+    elif app_client and not guide and platform == "linux":
+        prompt = _LINUX_APP_PROMPT
     if not draw:
         prompt = prompt.replace(DRAW_SECTION, "")
     if space == "norm1000":

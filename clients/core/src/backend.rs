@@ -118,6 +118,18 @@ pub trait Launcher {
         Err("bad_command: this client cannot change the volume yet".into())
     }
 
+    /// Drive the music app (`media` lines). Starting the app can take a
+    /// few seconds, so it runs in the background like Bluetooth. Called only
+    /// outside dry-run, after the mode checks.
+    fn media(&self, _op: &crate::lines::Media) -> Result<Box<dyn Pending>, String> {
+        Err("bad_command: this client cannot control music yet".into())
+    }
+
+    /// The client can run `media` lines (advertised as `media.mpris`).
+    fn supports_media(&self) -> bool {
+        false
+    }
+
     /// Connect (or disconnect) the already paired Bluetooth device `device`
     /// names (`bluetooth` lines). Never pairs. Called only outside dry-run,
     /// after the mode checks.

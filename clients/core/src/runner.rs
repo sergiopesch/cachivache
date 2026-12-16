@@ -230,7 +230,10 @@ pub fn run_with_launcher(
             name: name.clone(),
         };
     }
-    let t = WsTransport::connect(&a.brain, Duration::from_secs(5))?;
+    // Started by the desktop app: the launch token lets this session's
+    // answers show as stage cards (ADR 0004). Absent, nothing changes.
+    let launch = crate::transport::launch_token_from_env();
+    let t = WsTransport::connect_with(&a.brain, Duration::from_secs(5), launch.as_deref())?;
     let mut c = Client::new(cfg, t, backends);
     c.set_launcher(launcher);
     c.set_user_monitor(hooks.user_events);

@@ -65,6 +65,7 @@ VERBS = {
     "volume",
     "bluetooth",
     "wifi",
+    "media",
     "ink",
     "copy",
 } | INK_VERBS
@@ -99,6 +100,7 @@ MUTATING = {
     "volume",
     "bluetooth",
     "wifi",
+    "media",
     "copy",
 } | ELEMENT_VERBS
 POINTER = {"move", "click", "double", "drag", "scroll", "inspect"}
@@ -118,9 +120,14 @@ GUIDE_VERBS = {"say", "done", "note", "task", "wait", "inspect"} | SHOW_VERBS
 # Act on the whole computer, not inside one app: launching apps, the output
 # volume, Bluetooth devices, Wi-Fi. A scripted planner bound to a fixture app
 # (Session.scripted_ok) may only touch that app, so these stay in dry-run.
-SYSTEM_VERBS = {"open", "volume", "bluetooth", "wifi"}
+SYSTEM_VERBS = {"open", "volume", "bluetooth", "wifi", "media"}
 STRING_VERBS = {"type", "say", "done", "note", "point", "open"}
 MAX_WAIT_MS = 10_000
+# `media play|pause|toggle|next|previous` drives the music app (Spotify) over
+# MPRIS; `media open "spotify:playlist:ID"` plays one Spotify item. Linux only.
+MEDIA_OPS = ("play", "pause", "toggle", "next", "previous")
+_MEDIA = re.compile(r"^(?:(play|pause|toggle|next|previous)|open\s+(.+))$", re.I)
+SPOTIFY_URI = re.compile(r"^spotify:(?:track|album|playlist|artist|show|episode):[A-Za-z0-9]{22}$")
 MIN_COPY_PX = 8  # copy X Y W H: smaller than this is a slip, not a picture
 MAX_TYPE_CHARS = 2_000
 MAX_POINT_CHARS = 200
@@ -599,6 +606,18 @@ def parse_line(
         if not (network.strip() and len(network) <= MAX_DEVICE_CHARS and network.isprintable()):
             return bad(f"wifi connect needs a network name (1-{MAX_DEVICE_CHARS} printable chars)")
         return Command("wifi", {"op": "connect", "network": network}, f"wifi connect {quote(network)}", index)
+
+    if verb == "media":
+        mm = _MEDIA.match(rest.strip())
+        if not mm:
+            return bad('media needs play, pause, toggle, next, previous or open "spotify:…"')
+        if mm.group(1):
+            op = mm.group(1).lower()
+            return Command("media", {"op": op}, f"media {op}", index)
+        uri = _unquote(mm.group(2).strip())
+        if not SPOTIFY_URI.match(uri):
+            return bad('media open needs a Spotify URI: media open "spotify:playlist:<22 chars>"')
+        return Command("media", {"op": "open", "uri": uri}, f"media open {quote(uri)}", index)
 
     if verb == "volume":
         om = _VOLUME_OUTPUT.match(rest.strip())

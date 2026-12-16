@@ -61,8 +61,59 @@ pub struct WsTransport {
     ws: WebSocket<TcpStream>,
 }
 
+/// Handshake header that marks a session as started by cachivache's desktop
+/// launch (ADR 0004): the brain lets only such sessions publish stage cards.
+pub const LAUNCH_HEADER: &str = "x-cachivache-launch"; // lowercase: HeaderName::from_static needs it
+/// File holding the per-launch token, set by the desktop app for brain and client.
+pub const LAUNCH_TOKEN_ENV: &str = "FREEFALL_STAGE_TOKEN_FILE";
+
+/// The per-launch token from `path`, or None when the file is missing, is not
+/// a private regular file of this user, or does not hold 64 hex digits. The
+/// client then connects without the header and simply cannot publish cards.
+pub fn read_launch_token(path: &std::path::Path) -> Option<String> {
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        use std::os::unix::fs::MetadataExt;
+        // Never follow a link: check the path itself, then make sure the file
+        // opened is that same file (same device and inode).
+        let link = std::fs::symlink_metadata(path).ok()?;
+        if !link.file_type().is_file() {
+            return None;
+        }
+        let mut f = std::fs::File::open(path).ok()?;
+        let meta = f.metadata().ok()?;
+        // This process's user id, without unsafe code: /proc/self belongs to it.
+        let uid = std::fs::metadata("/proc/self").ok()?.uid();
+        if meta.dev() != link.dev() || meta.ino() != link.ino() || meta.uid() != uid || meta.mode() & 0o077 != 0 {
+            return None;
+        }
+        let mut raw = String::new();
+        f.by_ref().take(256).read_to_string(&mut raw).ok()?;
+        let token = raw.trim();
+        (token.len() == 64 && token.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))).then(|| token.to_string())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// The launch token named by `FREEFALL_STAGE_TOKEN_FILE`, if any.
+pub fn launch_token_from_env() -> Option<String> {
+    let path = std::env::var_os(LAUNCH_TOKEN_ENV)?;
+    read_launch_token(std::path::Path::new(&path))
+}
+
 impl WsTransport {
     pub fn connect(url: &str, timeout: Duration) -> Result<Self, String> {
+        Self::connect_with(url, timeout, None)
+    }
+
+    /// Connect, adding the launch header when a token is given. The
+    /// `/v1/session` messages are unchanged.
+    pub fn connect_with(url: &str, timeout: Duration, launch: Option<&str>) -> Result<Self, String> {
         let addr = loopback_addr(url)?;
         let stream = TcpStream::connect_timeout(&addr, timeout).map_err(|e| format!("cannot reach the brain: {e}"))?;
         stream.set_nodelay(true).ok();
@@ -70,7 +121,13 @@ impl WsTransport {
         stream
             .set_write_timeout(Some(WRITE_TIMEOUT))
             .map_err(|e| e.to_string())?;
-        let (ws, _resp) = tungstenite::client::client(url, stream).map_err(|e| format!("handshake failed: {e}"))?;
+        use tungstenite::client::IntoClientRequest;
+        let mut request = url.into_client_request().map_err(|e| format!("bad brain URL: {e}"))?;
+        if let Some(token) = launch {
+            let value = token.parse().map_err(|_| "bad launch token".to_string())?;
+            request.headers_mut().insert(LAUNCH_HEADER, value);
+        }
+        let (ws, _resp) = tungstenite::client::client(request, stream).map_err(|e| format!("handshake failed: {e}"))?;
         Ok(WsTransport { ws })
     }
 }
@@ -165,6 +222,53 @@ mod tests {
         assert!(!err.is_empty());
         drop(t);
         drop(server); // detached: it ends when its sleep does
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn launch_token_file_must_be_private_and_well_formed() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("cv-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("token");
+        let token = "ab".repeat(32);
+        assert_eq!(read_launch_token(&f), None); // missing
+        std::fs::write(&f, &token).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(read_launch_token(&f), None); // readable by others
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(read_launch_token(&f).as_deref(), Some(token.as_str()));
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&f, &link).unwrap();
+        assert_eq!(read_launch_token(&link), None); // never follow a link
+        std::fs::write(&f, "short").unwrap();
+        assert_eq!(read_launch_token(&f), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_launch_header_reaches_the_brain_only_when_given() {
+        for launch in [Some("cd".repeat(32)), None] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = std::thread::spawn(move || {
+                let (stream, _) = listener.accept().unwrap();
+                let mut seen = None;
+                let _ws = tungstenite::accept_hdr(stream, |req: &tungstenite::handshake::server::Request, resp| {
+                    seen = req
+                        .headers()
+                        .get(LAUNCH_HEADER)
+                        .map(|v| v.to_str().unwrap().to_string());
+                    Ok(resp)
+                })
+                .unwrap();
+                seen
+            });
+            let url = format!("ws://127.0.0.1:{port}/v1/session");
+            let t = WsTransport::connect_with(&url, Duration::from_secs(2), launch.as_deref()).unwrap();
+            assert_eq!(server.join().unwrap(), launch);
+            drop(t);
+        }
     }
 
     #[test]

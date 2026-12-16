@@ -367,3 +367,18 @@ def test_changes_during_replay_reach_the_connecting_stage_in_order():
         writer.close()
 
     _with_stage(t)
+
+
+def test_racing_publishers_cannot_both_claim_a_new_card_id():
+    async def run():
+        hub = StageHub(TOKEN)
+        a, b = Owner(), Owner()
+        async with hub._order:  # as if a replay or broadcast were running
+            first = asyncio.create_task(hub.publish(card("c_new"), owner=a, on_action=a.on_action))
+            second = asyncio.create_task(hub.publish(card("c_new"), owner=b, on_action=b.on_action))
+            await asyncio.sleep(0)
+        results = await asyncio.gather(first, second, return_exceptions=True)
+        assert results[0] is None and isinstance(results[1], ValueError)
+        assert hub.cards["c_new"].owner is a
+
+    asyncio.run(run())

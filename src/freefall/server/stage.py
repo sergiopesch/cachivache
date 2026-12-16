@@ -185,13 +185,13 @@ class StageHub:
     async def publish(self, card: dict, *, owner, on_action: ActionHandler | None = None, undo=None) -> None:
         """Show or update a card. A card id belongs to the owner that first published it."""
         msg = card_message(card)
-        old = self.cards.get(msg["id"])
-        if old is not None and old.owner is not owner:
-            raise ValueError("card id owned by another publisher")
         offered = frozenset(a["id"] for a in msg["actions"]) | {"dismiss"}
         if undo is not None and "undo" not in offered:
             raise ValueError("an undo handler needs an undo action")
         async with self._order:
+            old = self.cards.get(msg["id"])
+            if old is not None and old.owner is not owner:
+                raise ValueError("card id owned by another publisher")
             self.cards.pop(msg["id"], None)
             self.cards[msg["id"]] = _Live(msg, offered, owner, on_action, undo, card_undo=undo is not None)
             await self._broadcast(msg)

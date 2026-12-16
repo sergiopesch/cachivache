@@ -163,6 +163,11 @@ Live backend still need separate measurements.
 - [ ] Each item above has a merged PR with before and after numbers.
 - [ ] `project/MACHINE.md` has a speed baseline from the ThinkPad and the latest numbers.
 
+## Linux instant command benchmark
+
+Codex (`agent/codex/speed-instant-bench`, #24) is making the offline checks for app
+launches, audio, Bluetooth and Wi-Fi repeatable with one command.
+
 ## Wi-Fi dry runs
 
 Codex measured #66 at `0c53437` for #24 on `agent/codex/speed-wifi-baseline`.

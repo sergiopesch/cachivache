@@ -299,7 +299,7 @@ class WireSink(Executor):
 # the real pointer and keyboard are in play.
 RECOVERY_HINTS = {
     "no_target_app": 'no app is receiving input yet. Write open "App name" for the app you need, or click '
-    "inside one of its windows first; system-wide shortcuts such as Spotlight do not work here.",
+    "inside one of its windows first; system-wide shortcuts (Spotlight, the Activities search) do not work here.",
     "open_not_found": "no app or folder has that name on this computer. Use the exact app name, or do the job "
     "in an app that is already open.",
     "off_target_app": "this session is limited to one app, so another app or a folder cannot be opened. Do the "

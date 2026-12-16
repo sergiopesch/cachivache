@@ -56,6 +56,12 @@ on one side and not here fails the tests.
   flag. Only full-screen app-only commands can use additional package aliases.
   Brains omit this field unless advertised and leave app-only requests with
   the planner on older clients.
+- A full-screen Linux client may also advertise `open.desktop_id` alongside
+  `open.app_only`. With both capabilities, the brain can offer an explicit
+  choice after an ambiguous lookup and send `open "Firefox (firefox.desktop)"`
+  with `app_only: true`. The launcher filters matches for Firefox by the exact,
+  case-sensitive desktop ID `firefox`. An absent ID fails without fallback.
+  Ordinary opens and Private capture never use this syntax.
 - Accessibility reads only the bound target. Secure text fields and everything
   under them are never read or listed. Another app's name never goes to the
   brain (`client.state.frontmost_app` is the target's name or null).

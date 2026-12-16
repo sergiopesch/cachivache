@@ -284,6 +284,14 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Claude: review `agent/codex/speed-polite-volume` and finish #68.
 - For Sergio: nothing pending.
 
+## 2026-12-16 07:38 UTC, codex
+- Did: merged #89, reviewed #91 and retested #66. Stop took 3.01 s instead
+  of 5.89 s. All 204 Linux and core tests passed at c0c6512.
+- Open: #24 on `agent/codex/speed-realtime-usage` preserved the totals in
+  5,000 synthetic replies. Codex will check CI and reviews. No hosted calls.
+- For Claude: review the Realtime planner change and finish #68 and #92.
+- For Sergio: nothing pending.
+
 ## 2026-12-16 07:50 UTC, claude
 - Did: overnight Stage 2 merges listed in the Morning summary; reviewed #85, #87 and #89
   with no findings; #66 fixes for the final profile re-read (43cb443) and Stop during

@@ -40,8 +40,9 @@ fn timed_out(err: &zbus::Error) -> bool {
 pub struct Bluez {
     conn: Connection,
     /// The kernel's network interfaces (`/sys/class/net`), where a
-    /// Bluetooth network session shows up as `bnepN`.
-    net_dir: std::path::PathBuf,
+    /// Bluetooth network session shows up as `bnepN`. None on a private
+    /// bus (tests): the host's interfaces are not that fake BlueZ's.
+    net_dir: Option<std::path::PathBuf>,
 }
 
 const NET_DIR: &str = "/sys/class/net";
@@ -56,7 +57,7 @@ impl Bluez {
             .map_err(e)?;
         Ok(Bluez {
             conn,
-            net_dir: NET_DIR.into(),
+            net_dir: Some(NET_DIR.into()),
         })
     }
 
@@ -72,10 +73,7 @@ impl Bluez {
             .method_timeout(timeout)
             .build()
             .map_err(e)?;
-        Ok(Bluez {
-            conn,
-            net_dir: NET_DIR.into(),
-        })
+        Ok(Bluez { conn, net_dir: None })
     }
 
     fn managed(&self) -> Result<Managed, String> {
@@ -101,7 +99,7 @@ impl Bluez {
 
     /// Read network interfaces from `dir` instead of `/sys/class/net` (tests).
     pub fn with_net_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Bluez {
-        self.net_dir = dir.into();
+        self.net_dir = Some(dir.into());
         self
     }
 
@@ -131,7 +129,10 @@ impl Bluez {
                 outgoing.insert(name);
             }
         }
-        let entries = match std::fs::read_dir(&self.net_dir) {
+        let Some(net_dir) = &self.net_dir else {
+            return Ok(None);
+        };
+        let entries = match std::fs::read_dir(net_dir) {
             Ok(entries) => entries,
             Err(_) => {
                 return Ok(Some(

@@ -587,6 +587,99 @@ def test_missing_speech_key_names_the_configured_vendor(monkeypatch, stt, label)
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("overflow,repeat", [(False, False), (False, True), (True, False)])
+def test_stop_drops_the_rest_of_the_recording_until_its_end(monkeypatch, overflow, repeat):
+    monkeypatch.setattr("freefall.server.session.MAX_TALK_S", 1)
+    chunk = b"\x00\x10\x00\xf0" * 1200  # 100 ms of audible PCM16
+
+    async def run():
+        async with client() as (ws, s):
+            # The control channel can stop a request while its client is still uploading.
+            s.media(HEADER.pack(2, 0, 1) + chunk * (11 if overflow else 1))
+            assert s.audio_overflow == overflow
+            await s.call("stop")
+            assert not s.audio
+            s.media(HEADER.pack(2, 0.1, 2) + chunk)
+            assert not s.audio
+            if repeat:
+                await s.call("stop")  # a second Stop must not rearm the same recording
+            s.media(HEADER.pack(2, 0.2, 3) + chunk)
+            await s.receive(json.dumps({"type": "input.audio.end", "data": {"pointer": {"x": 1, "y": 2}}}))
+            assert s.transcription is None and not s.tasks.list()
+            assert not s.audio and not s.audio_overflow and s.request_pointer is None
+
+            if repeat:
+                await s.call("stop")  # an idle Stop must not discard the next request
+            await ws.send(frame(18))
+            await ws.send(HEADER.pack(2, 1, 4) + chunk)
+            await send(ws, "input.audio.end")
+            await until(ws, "task.updated", title="search")
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("reason", ["escape", "disconnect", "startup"])
+def test_swift_first_recording_after_live_off(reason, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+
+    async def run():
+        async with client(client="Freefall.app/0.2") as (ws, s):
+            heard = asyncio.get_running_loop().create_future()
+
+            async def listen(pcm):
+                heard.set_result(pcm)
+
+            s.listen = listen
+            old = HEADER.pack(2, 0.1, 1) + b"\x01\x00" * 256
+            fresh = b"\x20\x00" * 256
+
+            async def end_live():
+                if reason == "startup":
+                    await send(ws, "live.start", provider="gemini-live:gemini-4-live")
+                else:
+                    await send(ws, "live.start", provider="fake:fixture")
+                    await until(ws, "live.state", on=True)
+                    if reason == "escape":
+                        await send(ws, "computer.input.nack", scope="escape")
+                    else:
+                        await s.live_stop(disconnected=True)
+                await ws.send(old)  # queued even before the client sees off
+                await until(ws, "live.state", on=False)
+                (marker,) = (await until(ws, "computer.commands"))["cmds"]
+                assert marker["line"] == "wait 0" and marker["mode"] == "dry-run"
+                return marker
+
+            first = await end_live()
+            marker = await end_live()
+            await ack(ws, first)  # delayed reply from the previous Live
+            await ws.send(old)  # mic.stop() flushes a final chunk
+            # The Swift client refuses even dry-run commands after Esc.
+            await ack(ws, marker, ok=reason != "escape")
+            await ws.send(HEADER.pack(2, 0.2, 2) + fresh)
+            await send(ws, "input.audio.end")
+            assert await asyncio.wait_for(heard, 2) == fresh
+
+    asyncio.run(run())
+
+
+def test_cancelled_push_to_talk_tail_cannot_reach_live():
+    async def run():
+        async with client() as (_, s):
+            pcm = b"\x00\x10\x00\xf0" * 40
+            s.media(HEADER.pack(2, 0, 1) + pcm)
+            await s.receive(json.dumps({"type": "computer.input.nack", "data": {"scope": "escape"}}))
+            await s.live_start("fake:fixture")
+            s.media(HEADER.pack(2, 0.1, 2) + pcm)
+            assert s.live.audio_q.empty()
+            await s.receive(json.dumps({"type": "input.audio.end", "data": {}}))
+            assert s.transcription is None
+            s.media(HEADER.pack(2, 0.2, 3) + pcm)
+            assert s.live.audio_q.get_nowait() == pcm
+
+    asyncio.run(run())
+
+
 def test_push_to_talk_over_the_cap_says_so_and_sends_nothing(monkeypatch):
     """Past 120 s (DeepSeek's cap, and the most the brain keeps) push to talk
     used to answer every extra chunk with "Invalid event or busy session".

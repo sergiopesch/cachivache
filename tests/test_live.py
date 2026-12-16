@@ -375,6 +375,38 @@ def test_live_ax_poll_still_finds_a_target_missing_from_the_table():
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("boundary", ["live.start", "live.stop", "input.audio.end"])
+def test_escape_drops_queued_live_audio_until_client_boundary(boundary):
+    async def run():
+        s, _ = local_session()
+        s.emit = AsyncMock()
+        await s.live_start()
+        pcm = tone(0.04)
+        audio = bytes([2]) + bytes(12) + pcm
+        escape = json.dumps({"type": "computer.input.nack", "data": {"scope": "escape"}})
+        # The same socket processes these frames only AFTER live_stop returns.
+        await s.receive(escape)
+        await s.receive(audio)
+        assert not s.audio
+        await s.receive(escape)
+        await s.receive(audio)
+        await s.receive(json.dumps({"type": boundary, "data": {}}))
+        try:
+            assert not s.audio and s.transcription is None
+            if boundary == "input.audio.end":
+                assert s.emit.await_args.kwargs["code"] == "audio"
+                assert "Please speak again" in s.emit.await_args.kwargs["message"]
+            await s.receive(audio)
+            if boundary == "live.start":
+                assert s.live.audio_q.get_nowait() == pcm
+            else:
+                assert s.audio == pcm
+        finally:
+            await s.live_stop()
+
+    asyncio.run(run())
+
+
 def test_late_disconnect_cleanup_does_not_turn_off_replacement():
     async def run():
         s, _ = local_session()
@@ -391,9 +423,17 @@ def test_late_disconnect_cleanup_does_not_turn_off_replacement():
         await old.backend.q.put(LiveEvent("closed"))
         try:
             await asyncio.wait_for(closing.wait(), 2)
+            # The mic keeps streaming until the client learns of the disconnect.
+            pcm = tone(0.04)
+            audio = bytes([2]) + bytes(12) + pcm
+            s.media(audio)
+            assert not s.audio
+            await s.call("stop")
             await s.live_stop()
             await s.live_start()
             replacement = s.live
+            s.media(audio)
+            assert replacement.audio_q.get_nowait() == pcm
             release.set()
             await asyncio.wait_for(old.loops[0], 2)
             assert replacement is not None and s.live is replacement and replacement is not old
@@ -834,8 +874,17 @@ def test_live_missing_key_keeps_session_available_for_retry(monkeypatch, capsys)
             assert event.args == ("live.state",) and event.kwargs["on"] is False
             assert event.kwargs["provider"] == spec
             assert "GEMINI_API_KEY" in event.kwargs["error"]
+            # The client may have queued mic audio before learning that
+            # startup failed. Stop must not latch a phantom push to talk.
+            pcm = tone(0.04)
+            audio = bytes([2]) + bytes(12) + pcm
+            await s.receive(audio)
+            assert not s.audio
+            await s.call("stop")
             await s.receive(json.dumps({"type": "live.start", "data": {}}))
             assert s.live is not None
+            await s.receive(audio)
+            assert s.live.audio_q.get_nowait() == pcm
         finally:
             await s.close()
 

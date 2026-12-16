@@ -54,7 +54,7 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
 - Hardware checks on the ThinkPad that fakes cannot cover (#72): real PipeWire default,
   Wi-Fi joins never prompting, NetworkManager profile flags over D-Bus.
 - Wayland background mode retest (#13), Bluetooth undo hardening (#77), server-side Stop
-  (#80), stale Wi-Fi passwords (#83), a confirmation prompt instead of a refusal (#84).
+  (#80; its volatile-profile half is handled in #66 by f7a4dcb, retest on the ThinkPad via #72), stale Wi-Fi passwords (#83), a confirmation prompt instead of a refusal (#84).
 - Known trade-off (#43): X11 Private mode blacks out the target window on screen until the
   app repaints, and captures nothing until then. A frozen app can stay black. A window that
   does not listen for redraw requests is left untouched and not captured (README).
@@ -67,8 +67,9 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
 - Codex: retest #66 after Claude's fixes, then the #24 live measurements.
 
-**For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad;
-Sergio clicks Share when GNOME prompts (accessibility is already approved). The #72 checks run
+**For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
+with the #31 GTK demo (four replies, one insertion, one extra press on Xvfb); Sergio clicks Share
+when GNOME prompts (accessibility is already approved). The #72 checks run
 in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `bluetooth` lines.
 
 ---

@@ -708,28 +708,36 @@ fn radio_back_off_budget(limit: Duration) -> Duration {
 }
 
 /// Run one rollback step (errors are ignored: the rest still runs).
-fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
+/// Whether the step saw its own result hold when it ended (the radio as
+/// asked, the network activated); false says nothing either way.
+fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) -> bool {
     match step {
-        Step::RadioOff => radio_back_off(nm, *limit),
+        Step::RadioOff => {
+            radio_back_off(nm, *limit);
+            false
+        }
         Step::RadioOn => {
             let end = Instant::now() + 2 * *limit + SETTLE;
             loop {
                 let left = end.saturating_duration_since(Instant::now());
                 if left.is_zero() {
-                    return;
+                    return false;
                 }
                 let _ = nm.run(&["radio", "wifi", "on"], left.min(*limit));
                 if await_radio(nm, "enabled", (Instant::now() + SETTLE).min(end)) {
-                    return;
+                    return true;
                 }
             }
         }
-        Step::Leave { uuid } => keep_down(
-            nm,
-            *limit,
-            |saved| saved.iter().any(|s| &s.uuid == uuid && s.active),
-            &["connection", "down", "uuid", uuid],
-        ),
+        Step::Leave { uuid } => {
+            keep_down(
+                nm,
+                *limit,
+                |saved| saved.iter().any(|s| &s.uuid == uuid && s.active),
+                &["connection", "down", "uuid", uuid],
+            );
+            false
+        }
         Step::Rejoin {
             uuid,
             device,
@@ -749,7 +757,7 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
             loop {
                 let left = end.saturating_duration_since(Instant::now());
                 if left.is_zero() {
-                    return;
+                    return false;
                 }
                 let seen = nm
                     .run(&LISTING_ARGS, left.min(QUICK))
@@ -776,7 +784,7 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
                         let since = *up_since.get_or_insert_with(Instant::now);
                         let settled = since.elapsed() >= SETTLE && started.elapsed() >= *watch;
                         if settled || Instant::now() + SETTLE_POLL >= end {
-                            return;
+                            return true;
                         }
                     }
                     Some(_) => up_since = None, // activating: wait for it
@@ -788,7 +796,7 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
                         }
                         let left = end.saturating_duration_since(Instant::now());
                         if left.is_zero() {
-                            return;
+                            return false;
                         }
                         if nm.run(&refs(&a), left).is_err() {
                             std::thread::sleep(REJOIN_RETRY.min(end.saturating_duration_since(Instant::now())));
@@ -826,74 +834,109 @@ fn await_shown(nm: &Nmcli, uuid: &str, ended: &AtomicBool) -> Option<bool> {
     looked.then_some(false)
 }
 
-/// Whether one listing (and the radio, when an undo step sets it) shows
-/// the state `undo` restores: `joined` (if any) not up, every network to
-/// rejoin activated on its adapter, every network to leave down, the radio
-/// as it was. None: no answer. Every read ends by `by` (None once it has
-/// passed), so a check never eats into the time kept for the undo.
-fn restored(nm: &Nmcli, undo: &Undo, joined: Option<&str>, by: Instant) -> Option<bool> {
+/// What one listing (and the radio, when an undo step sets it) shows of
+/// the state `undo` restores: whether `joined` is up, and for each step
+/// whether it holds (every network to rejoin activated on its adapter,
+/// every network to leave down, the radio as it was). None where a read
+/// gave no answer: the radio and the listing are read separately, so one
+/// failing says nothing about the other. Every read ends by `by` (no read
+/// once it has passed), so a check never eats into the undo's time.
+fn holds(nm: &Nmcli, undo: &Undo, joined: Option<&str>, by: Instant) -> (Option<bool>, Vec<Option<bool>>) {
     let left = || Some(by.saturating_duration_since(Instant::now())).filter(|d| !d.is_zero());
-    let saved = nm
-        .run(&LISTING_ARGS, left()?.min(QUICK))
-        .and_then(|l| saved_wifi(&l))
-        .ok()?;
-    let joined_up = joined.is_some_and(|u| saved.iter().any(|s| s.uuid == u && s.is_up()));
+    let saved = left().and_then(|d| nm.run(&LISTING_ARGS, d.min(QUICK)).and_then(|l| saved_wifi(&l)).ok());
     let radio = if undo.iter().any(|(s, _)| matches!(s, Step::RadioOn | Step::RadioOff)) {
-        let r = nm
-            .run(&["-t", "-f", "WIFI-HW,WIFI", "radio"], left()?.min(QUICK))
-            .ok()?;
-        terse_fields(r.trim()).get(1).cloned()
+        left()
+            .and_then(|d| nm.run(&["-t", "-f", "WIFI-HW,WIFI", "radio"], d.min(QUICK)).ok())
+            .and_then(|r| terse_fields(r.trim()).get(1).cloned())
     } else {
         None
     };
-    let steps_hold = undo.iter().all(|(step, _)| match step {
-        // Activated, not only activating: a rejoin can still fail.
-        Step::Rejoin { uuid, device, .. } => saved
-            .iter()
-            .any(|s| &s.uuid == uuid && s.connected && (device.is_empty() || &s.device == device)),
-        Step::Leave { uuid } => !saved.iter().any(|s| &s.uuid == uuid && s.active),
-        Step::RadioOn => radio.as_deref() == Some("enabled"),
-        Step::RadioOff => radio.as_deref() == Some("disabled"),
-    });
-    Some(!joined_up && steps_hold)
+    let joined_up = saved
+        .as_ref()
+        .map(|saved| joined.is_some_and(|u| saved.iter().any(|s| s.uuid == u && s.is_up())));
+    let steps = undo
+        .iter()
+        .map(|(step, _)| match step {
+            // Activated, not only activating: a rejoin can still fail.
+            Step::Rejoin { uuid, device, .. } => saved.as_ref().map(|saved| {
+                saved
+                    .iter()
+                    .any(|s| &s.uuid == uuid && s.connected && (device.is_empty() || &s.device == device))
+            }),
+            Step::Leave { uuid } => saved
+                .as_ref()
+                .map(|saved| !saved.iter().any(|s| &s.uuid == uuid && s.active)),
+            Step::RadioOn => radio.as_deref().map(|r| r == "enabled"),
+            Step::RadioOff => radio.as_deref().map(|r| r == "disabled"),
+        })
+        .collect();
+    (joined_up, steps)
 }
 
-/// Run `undo`, then check until `until` that it holds, running it again
-/// whenever a read shows otherwise (a read that fails is tried again).
-/// While `pending` (a change sent but not yet seen to land, per `landed`)
-/// the watch goes on even when all is back. Returns whether it is still
-/// pending at the end.
+/// Whether one look shows everything `undo` restores, per [`holds`].
+/// None: some read gave no answer.
+fn restored(nm: &Nmcli, undo: &Undo, joined: Option<&str>, by: Instant) -> Option<bool> {
+    let (joined_up, steps) = holds(nm, undo, joined, by);
+    let all = steps.into_iter().collect::<Option<Vec<bool>>>()?;
+    Some(!joined_up? && all.into_iter().all(|h| h))
+}
+
+/// Run `undo`, then check that it holds, running again whatever a read
+/// shows does not (a read that fails is tried again). The checks go on
+/// until there is only time left for the steps not yet seen to hold, so
+/// they end by `deadline`: once the radio is seen back on, a rejoin still
+/// to come keeps its own time, not the whole undo's. While `pending` (a
+/// change sent but not yet seen to land, per `landed`) the watch goes on
+/// even when all is back. Returns whether it is still pending at the end.
 fn undo_verified(
     nm: &Nmcli,
     undo: &Undo,
     joined: Option<&str>,
-    until: Instant,
+    deadline: Instant,
     mut pending: bool,
     landed: &dyn Fn(Instant) -> Option<bool>,
 ) -> bool {
-    let undo_all = || {
-        for step in undo {
-            undo_step(nm, step);
-        }
+    // What each step was last seen to be (None: not known), first as the
+    // step itself saw it end.
+    let mut seen: Vec<Option<bool>> = undo.iter().map(|step| undo_step(nm, step).then_some(true)).collect();
+    // A change still pending may yet land and undo every step: until it
+    // is seen to land, keep time for all of them.
+    let until = |seen: &[Option<bool>], pending: bool| {
+        let left: Duration = undo
+            .iter()
+            .zip(seen)
+            .filter(|(_, h)| pending || **h != Some(true))
+            .map(|(step, _)| step_cost(step))
+            .sum();
+        deadline.checked_sub(left).unwrap_or_else(Instant::now)
     };
-    undo_all();
-    while Instant::now() < until {
-        if pending && landed(until) == Some(true) {
+    while Instant::now() < until(&seen, pending) {
+        let by = until(&seen, pending);
+        if pending && landed(by) == Some(true) {
             pending = false;
         }
-        match restored(nm, undo, joined, until) {
-            Some(false) => {
-                // Look once more before the undo hides it: the change may
-                // have landed between the two reads.
-                if pending && landed(until) == Some(true) {
-                    pending = false;
-                }
-                undo_all();
+        let (joined_up, steps) = holds(nm, undo, joined, by);
+        // A step not read this time is not known, and keeps its time.
+        seen = steps;
+        let all = !joined_up.unwrap_or(true) && seen.iter().all(|h| *h == Some(true));
+        let off = joined_up == Some(true) || seen.contains(&Some(false));
+        if off {
+            // Look once more before the undo hides it: the change may
+            // have landed between the two reads.
+            if pending && landed(until(&seen, pending)) == Some(true) {
+                pending = false;
             }
-            Some(true) if !pending => break,
-            _ => {}
+            // Only the steps not seen to hold, in order: they fit in the
+            // time kept for them. A join still up needs them all.
+            for (step, h) in undo.iter().zip(&seen) {
+                if joined_up == Some(true) || *h != Some(true) {
+                    undo_step(nm, step);
+                }
+            }
+        } else if all && !pending {
+            break;
         }
-        std::thread::sleep(SETTLE_POLL.min(until.saturating_duration_since(Instant::now())));
+        std::thread::sleep(SETTLE_POLL.min(until(&seen, pending).saturating_duration_since(Instant::now())));
     }
     pending
 }
@@ -1796,7 +1839,7 @@ impl WifiSwitch {
                 pending = false;
             }
             if undone {
-                pending = undo_verified(&nm, &undo, joined.as_deref(), until, pending, &landed);
+                pending = undo_verified(&nm, &undo, joined.as_deref(), deadline, pending, &landed);
             }
             if unconfirmed && !pending {
                 unconfirmed = restored(&nm, &undo, joined.as_deref(), deadline) != Some(true);
@@ -1805,7 +1848,7 @@ impl WifiSwitch {
             if matches!(*st, State::Stopped) {
                 drop(st);
                 if sent && !undone {
-                    undo_verified(&nm, &undo, None, until, false, &|_| None);
+                    undo_verified(&nm, &undo, None, deadline, false, &|_| None);
                 }
                 if unconfirmed {
                     // Stop has no result to carry this (#80): the client log.
@@ -1861,10 +1904,8 @@ impl Pending for WifiSwitch {
             }
         };
         if let Some(undo) = undo {
-            // Keep the undo's own time: verified and redone until then.
-            let reserve: Duration = undo.iter().map(step_cost).sum();
-            let until = self.deadline.checked_sub(reserve).unwrap_or_else(Instant::now);
-            undo_verified(&self.nm, &undo, None, until, false, &|_| None);
+            // Verified and redone, keeping each unfinished step's own time.
+            undo_verified(&self.nm, &undo, None, self.deadline, false, &|_| None);
         }
         if stopped {
             self.stop.store(true, Ordering::SeqCst);
@@ -3995,6 +4036,40 @@ echo "$@" >> "$D/ends"
         // own window passes, the check redoes it afterwards.
         let listing =
             stop_after_a_finished_disconnect("stopafterdone", &[("disconnect_s", "0.1"), ("list_fail_s", "9")]);
+        assert!(
+            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
+            "{listing}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_after_wifi_off_still_rejoins_once_listings_work_again() {
+        // Wi-Fi off finished; on Stop listings fail for 12 s, past the
+        // rejoin's own window. Once the radio is seen back on, the check
+        // keeps time for the rejoin alone, so Home is asked again (#110).
+        let (prog, _log) = fake("offlistfail", "enabled", "0", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false));
+        let start = Instant::now();
+        while !dir.join("ends").exists()
+            || std::fs::read_to_string(dir.join("radio")).unwrap_or_default().trim() != "disabled"
+        {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64();
+        std::fs::write(dir.join("list_fail_until"), format!("{:.3}", now + 12.0)).unwrap();
+        let stopped = Instant::now();
+        sw.cancel();
+        assert!(stopped.elapsed() < BUDGET + EXIT_SLACK, "{:?}", stopped.elapsed());
+        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        let radio = std::fs::read_to_string(dir.join("radio")).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+        assert_eq!(radio.trim(), "enabled");
         assert!(
             listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
             "{listing}"

@@ -1,0 +1,316 @@
+"""Stage hub: cards for the cachivache stage window (ADR 0004, protocol/stage.v1.json).
+
+The brain never sends HTML or pixels to the stage, only typed cards. The stage
+connects over an owner-only Unix socket next to the control socket; every
+connection must come from this user (SO_PEERCRED) and present the per-launch
+token the desktop app wrote to a 0600 file (FREEFALL_STAGE_TOKEN_FILE). Only
+sessions that presented the same token in their WebSocket handshake publish.
+
+Card actions come back on the stage socket. The hub accepts one only for a live
+card and an action that card offered, and routes it to the session that
+published the card. Undo and dismiss belong to the card, not the session: the
+hub keeps the undo callable with the card, so Undo works after the voice
+client's short session has ended. Nothing here logs card content.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import json
+import os
+import re
+import socket
+import stat
+import struct
+import sys
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+TOKEN_ENV = "FREEFALL_STAGE_TOKEN_FILE"
+LAUNCH_HEADER = "X-Cachivache-Launch"
+MAX_LINE = 1 << 20
+HELLO_TIMEOUT_S = 5.0
+SEND_TIMEOUT_S = 2.0
+
+KINDS = frozenset(
+    {
+        "status",
+        "answer",
+        "results",
+        "info",
+        "system",
+        "confirm",
+        "did_you_mean",
+        "camera",
+        "profile",
+        "products",
+        "outfit",
+        "tryon",
+        "avatar3d",
+        "compare",
+    }
+)
+STATES = frozenset({"pending", "ready", "error"})
+_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_TOKEN = re.compile(r"[0-9a-f]{64}")
+_CARD_KEYS = frozenset({"id", "kind", "state", "title", "data", "actions", "private", "revision"})
+_REQUIRED = frozenset({"id", "kind", "state", "title", "data", "actions", "private"})
+
+ActionHandler = Callable[[str], Awaitable[None]]
+
+
+def log(line: str) -> None:
+    print(f"[stage] {line}", file=sys.stderr, flush=True)
+
+
+def _is_id(value) -> bool:
+    return isinstance(value, str) and _ID.fullmatch(value) is not None
+
+
+def card_message(card: dict) -> dict:
+    """Validate a card from the brain and return its wire form. Raises ValueError."""
+    if not isinstance(card, dict):
+        raise ValueError("card must be an object")
+    keys = set(card)
+    if not _REQUIRED <= keys or not keys <= _CARD_KEYS:
+        raise ValueError("card fields")
+    if not _is_id(card["id"]):
+        raise ValueError("card id")
+    if card["kind"] not in KINDS or card["state"] not in STATES:
+        raise ValueError("card kind or state")
+    if not isinstance(card["title"], str) or len(card["title"]) > 200:
+        raise ValueError("card title")
+    if not isinstance(card["data"], dict) or not isinstance(card["private"], bool):
+        raise ValueError("card data or private")
+    actions = card["actions"]
+    if not isinstance(actions, list) or len(actions) > 6:
+        raise ValueError("card actions")
+    for a in actions:
+        if (
+            not isinstance(a, dict)
+            or set(a) != {"id", "label"}
+            or not _is_id(a["id"])
+            or not isinstance(a["label"], str)
+            or not 1 <= len(a["label"]) <= 40
+        ):
+            raise ValueError("card action")
+    if "revision" in card and (not isinstance(card["revision"], str) or len(card["revision"]) > 64):
+        raise ValueError("card revision")
+    msg = {"type": "card", "v": 1, **card}
+    line = json.dumps(msg, allow_nan=False, separators=(",", ":"))
+    if len(line.encode()) >= MAX_LINE:
+        raise ValueError("card too large")
+    return msg
+
+
+def read_token(path: str | os.PathLike | None) -> str | None:
+    """The per-launch token, or None when the file is missing, not ours, readable
+    by others, or malformed. The stage stays off rather than run unauthenticated."""
+    if not path:
+        return None
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        log("token file unavailable: stage off")
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            log("token file must be a private regular file of this user: stage off")
+            return None
+        token = os.read(fd, 256).decode("ascii", "replace").strip()
+    finally:
+        os.close(fd)
+    if _TOKEN.fullmatch(token) is None:
+        log("token file malformed: stage off")
+        return None
+    return token
+
+
+def peer_uid(sock) -> int | None:
+    """User id of the process at the other end of a Unix socket (Linux SO_PEERCRED)."""
+    if sock is None or not hasattr(socket, "SO_PEERCRED"):
+        return None
+    try:
+        raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+    except OSError:
+        return None
+    _pid, uid, _gid = struct.unpack("3i", raw)
+    return uid
+
+
+@dataclass
+class _Live:
+    msg: dict
+    offered: frozenset
+    owner: object | None
+    on_action: ActionHandler | None
+    undo: Callable[[], Awaitable[None]] | None
+
+
+@dataclass(eq=False)
+class _Stage:
+    writer: asyncio.StreamWriter
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+class StageHub:
+    def __init__(self, token: str | None):
+        self.token = token
+        self.cards: dict[str, _Live] = {}
+        self.stages: set[_Stage] = set()
+        self.uid = os.getuid() if hasattr(os, "getuid") else None
+        self.peer_uid = peer_uid
+
+    @property
+    def enabled(self) -> bool:
+        return self.token is not None
+
+    def is_publisher(self, presented) -> bool:
+        """True only for a handshake that carried this launch's token."""
+        return (
+            self.token is not None
+            and isinstance(presented, str)
+            and hmac.compare_digest(presented.encode(), self.token.encode())
+        )
+
+    # Brain side
+
+    async def publish(self, card: dict, *, owner, on_action: ActionHandler | None = None, undo=None) -> None:
+        """Show or update a card. A card id belongs to the owner that first published it."""
+        msg = card_message(card)
+        old = self.cards.get(msg["id"])
+        if old is not None and old.owner is not owner:
+            raise ValueError("card id owned by another publisher")
+        offered = frozenset(a["id"] for a in msg["actions"]) | {"dismiss"}
+        if undo is not None and "undo" not in offered:
+            raise ValueError("an undo handler needs an undo action")
+        self.cards.pop(msg["id"], None)
+        self.cards[msg["id"]] = _Live(msg, offered, owner, on_action, undo)
+        await self._broadcast(msg)
+
+    async def dismiss(self, card_id: str) -> None:
+        if self.cards.pop(card_id, None) is not None:
+            await self._broadcast({"type": "dismiss", "id": card_id})
+
+    async def dismiss_revisions_except(self, current: str | None) -> None:
+        """Drop every profile-derived card built for another profile revision."""
+        stale = [cid for cid, live in self.cards.items() if "revision" in live.msg and live.msg["revision"] != current]
+        for cid in stale:
+            await self.dismiss(cid)
+
+    def owner_ended(self, owner) -> None:
+        """A publishing session closed: its cards stay, session-routed actions stop working."""
+        for live in self.cards.values():
+            if live.owner is owner:
+                live.owner = None
+                live.on_action = None
+
+    # Stage side
+
+    async def action(self, card_id, action_id) -> str | None:
+        """Run a card action. Returns None when accepted, else the rejection reason."""
+        live = self.cards.get(card_id) if _is_id(card_id) else None
+        if live is None:
+            return "unknown_card"
+        if not _is_id(action_id) or action_id not in live.offered:
+            return "not_offered"
+        if action_id == "dismiss":
+            await self.dismiss(card_id)
+            return None
+        if action_id == "undo" and live.undo is not None:
+            undo, live.undo = live.undo, None  # one undo per card
+            try:
+                await undo()
+            except Exception as exc:  # the stage only learns that it failed
+                log(f"undo for card {card_id} failed: {type(exc).__name__}")
+                return "failed"
+            return None
+        if live.on_action is None:
+            return "session_ended"
+        try:
+            await live.on_action(action_id)
+        except Exception as exc:
+            log(f"action {action_id} on card {card_id} failed: {type(exc).__name__}")
+            return "failed"
+        return None
+
+    async def connection(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        stage = None
+        try:
+            if self.uid is not None and self.peer_uid(writer.get_extra_info("socket")) != self.uid:
+                log("refused a connection from another user")
+                return
+            try:
+                hello = json.loads(await asyncio.wait_for(reader.readline(), HELLO_TIMEOUT_S))
+            except (ValueError, TimeoutError, asyncio.LimitOverrunError):
+                log("refused a connection without a valid hello")
+                return
+            if (
+                not isinstance(hello, dict)
+                or hello.get("type") != "hello"
+                or hello.get("v") != 1
+                or not self.is_publisher(hello.get("token"))
+            ):
+                log("refused a connection with a missing or wrong token")
+                return
+            stage = _Stage(writer)
+            await self._send(stage, {"type": "ready", "v": 1})
+            for live in list(self.cards.values()):
+                await self._send(stage, live.msg)
+            self.stages.add(stage)
+            while True:
+                try:
+                    raw = await reader.readline()
+                except (ValueError, asyncio.LimitOverrunError):
+                    log("dropped a stage that sent an oversized line")
+                    return
+                if not raw:
+                    return
+                try:
+                    msg = json.loads(raw)
+                except ValueError:
+                    continue
+                if (
+                    not isinstance(msg, dict)
+                    or msg.get("type") != "card_action"
+                    or set(msg) != {"type", "card", "action"}
+                ):
+                    continue
+                reason = await self.action(msg["card"], msg["action"])
+                if reason is not None:
+                    log(f"rejected an action: {reason}")
+                    if _is_id(msg["card"]):
+                        await self._send(stage, {"type": "rejected", "card": msg["card"], "reason": reason})
+        except (ConnectionError, OSError):
+            pass
+        finally:
+            if stage is not None:
+                self.stages.discard(stage)
+            writer.close()
+
+    async def _send(self, stage: _Stage, msg: dict) -> None:
+        data = json.dumps(msg, allow_nan=False, separators=(",", ":")).encode() + b"\n"
+        async with stage.lock:
+            stage.writer.write(data)
+            await asyncio.wait_for(stage.writer.drain(), SEND_TIMEOUT_S)
+
+    async def _broadcast(self, msg: dict) -> None:
+        for stage in list(self.stages):
+            try:
+                await self._send(stage, msg)
+            except (ConnectionError, OSError, TimeoutError):
+                self.stages.discard(stage)
+                stage.writer.close()
+
+    async def serve(self, path: Path):
+        """Start the Unix socket server (caller owns the context). Path's directory is 0700."""
+        server = await asyncio.start_unix_server(self.connection, str(path), limit=MAX_LINE)
+        os.chmod(path, 0o600)
+        return server
+
+
+def stage_path(control_path: Path, port: int) -> Path:
+    return control_path.parent / f"stage-{port}.sock"

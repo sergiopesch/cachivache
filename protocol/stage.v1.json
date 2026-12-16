@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sergiopesch/cachivache/protocol/stage.v1.json",
+  "title": "cachivache stage contract v1",
+  "description": "Brain <-> stage window contract (ADR 0004). Newline-delimited JSON over the owner-only Unix socket ~/.freefall/stage-<port>.sock. The first line from the stage is a hello carrying the per-launch token; the brain answers ready, replays live cards, then streams card and dismiss messages. Separate from /v1/session: no upstream client reads it.",
+  "x-version": 1,
+  "x-endpoint": "/v1/stage",
+  "x-transport": "unix socket ~/.freefall/stage-<port>.sock (0700 directory, SO_PEERCRED uid check), one JSON object per line, at most 1 MiB per line",
+  "x-token-env": "FREEFALL_STAGE_TOKEN_FILE",
+  "x-publisher-header": "X-Cachivache-Launch",
+  "oneOf": [
+    {"$ref": "#/$defs/Hello"},
+    {"$ref": "#/$defs/CardAction"},
+    {"$ref": "#/$defs/Ready"},
+    {"$ref": "#/$defs/Card"},
+    {"$ref": "#/$defs/Dismiss"},
+    {"$ref": "#/$defs/Rejected"}
+  ],
+  "$defs": {
+    "Id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+    "Hello": {
+      "x-direction": "stage-to-brain",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "v", "token"],
+      "properties": {
+        "type": {"const": "hello"},
+        "v": {"const": 1},
+        "token": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "examples": [{"type": "hello", "v": 1, "token": "0000000000000000000000000000000000000000000000000000000000000000"}]
+    },
+    "CardAction": {
+      "x-direction": "stage-to-brain",
+      "description": "A click or key on a card. Accepted only for a live card and an action that card offered; dismiss is always offered.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "card", "action"],
+      "properties": {
+        "type": {"const": "card_action"},
+        "card": {"$ref": "#/$defs/Id"},
+        "action": {"$ref": "#/$defs/Id"}
+      },
+      "examples": [{"type": "card_action", "card": "c_1", "action": "undo"}]
+    },
+    "Ready": {
+      "x-direction": "brain-to-stage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "v"],
+      "properties": {"type": {"const": "ready"}, "v": {"const": 1}},
+      "examples": [{"type": "ready", "v": 1}]
+    },
+    "Action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label"],
+      "properties": {
+        "id": {"$ref": "#/$defs/Id"},
+        "label": {"type": "string", "minLength": 1, "maxLength": 40}
+      }
+    },
+    "Card": {
+      "x-direction": "brain-to-stage",
+      "description": "Kinds plus data, never HTML or pixels. The stage renders text with textContent only. private cards are masked before any hosted planner screenshot (ADR 0003).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "v", "id", "kind", "state", "title", "data", "actions", "private"],
+      "properties": {
+        "type": {"const": "card"},
+        "v": {"const": 1},
+        "id": {"$ref": "#/$defs/Id"},
+        "kind": {
+          "enum": ["status", "answer", "results", "info", "system", "confirm", "did_you_mean", "camera",
+                   "profile", "products", "outfit", "tryon", "avatar3d", "compare"]
+        },
+        "state": {"enum": ["pending", "ready", "error"]},
+        "title": {"type": "string", "maxLength": 200},
+        "data": {"type": "object"},
+        "actions": {"type": "array", "maxItems": 6, "items": {"$ref": "#/$defs/Action"}},
+        "private": {"type": "boolean"},
+        "revision": {"type": "string", "maxLength": 64, "description": "Profile revision a profile-derived card was built for; cards from an old revision are dismissed."}
+      },
+      "examples": [
+        {"type": "card", "v": 1, "id": "c_1", "kind": "info", "state": "ready", "title": "Weather in Madrid",
+         "data": {"text": "14 C, clear", "source": "api.example"}, "actions": [], "private": false},
+        {"type": "card", "v": 1, "id": "c_2", "kind": "system", "state": "ready", "title": "Volume 30%",
+         "data": {"text": "Volume set to 30%"}, "actions": [{"id": "undo", "label": "Undo"}], "private": false}
+      ]
+    },
+    "Dismiss": {
+      "x-direction": "brain-to-stage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": {"type": {"const": "dismiss"}, "id": {"$ref": "#/$defs/Id"}},
+      "examples": [{"type": "dismiss", "id": "c_1"}]
+    },
+    "Rejected": {
+      "x-direction": "brain-to-stage",
+      "description": "Answer to a card_action the hub refused. reason names the rule, never content.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "card", "reason"],
+      "properties": {
+        "type": {"const": "rejected"},
+        "card": {"$ref": "#/$defs/Id"},
+        "reason": {"enum": ["unknown_card", "not_offered", "session_ended", "failed"]}
+      },
+      "examples": [{"type": "rejected", "card": "c_9", "reason": "unknown_card"}]
+    }
+  }
+}

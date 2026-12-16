@@ -1,0 +1,317 @@
+"""Stage hub (ADR 0004, protocol/stage.v1.json): auth, card routing and rejections, offline."""
+
+import asyncio
+import json
+import os
+import secrets
+import sys
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+from websockets.asyncio.client import unix_connect
+from websockets.asyncio.server import unix_serve
+from ws_test_server import socket_dir
+
+from freefall.config import Config
+from freefall.server import Hub
+from freefall.server.session import Session
+from freefall.server.stage import LAUNCH_HEADER, StageHub, card_message, read_token
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="stage is Linux only (Unix socket)")
+
+SPEC = json.loads((Path(__file__).resolve().parents[1] / "protocol" / "stage.v1.json").read_text())
+VALIDATOR = Draft202012Validator(SPEC)
+TOKEN = secrets.token_hex(32)
+
+
+def valid(msg) -> bool:
+    return not list(VALIDATOR.iter_errors(msg))
+
+
+def card(cid="c_1", **over):
+    base = dict(id=cid, kind="info", state="ready", title="Weather", data={"text": "14 C"}, actions=[], private=False)
+    base.update(over)
+    return base
+
+
+class Owner:
+    def __init__(self):
+        self.actions = []
+
+    async def on_action(self, action):
+        self.actions.append(action)
+
+
+async def _stage(path, token=TOKEN):
+    reader, writer = await asyncio.open_unix_connection(str(path))
+    writer.write(json.dumps({"type": "hello", "v": 1, "token": token}).encode() + b"\n")
+    await writer.drain()
+    return reader, writer
+
+
+async def _closed(reader) -> bool:
+    """The brain hung up without sending anything."""
+    try:
+        return await asyncio.wait_for(reader.read(), 2) == b""
+    except ConnectionResetError:
+        return True
+
+
+async def _next(reader, timeout=2):
+    line = await asyncio.wait_for(reader.readline(), timeout)
+    return json.loads(line) if line else None
+
+
+def _with_stage(test):
+    """Run test(hub, path) against a live stage socket in a private temp dir."""
+
+    async def run():
+        hub = StageHub(TOKEN)
+        with socket_dir() as tmp:
+            os.chmod(tmp, 0o700)
+            path = Path(tmp) / "stage.sock"
+            async with await hub.serve(path):
+                await test(hub, path)
+
+    asyncio.run(run())
+
+
+def test_schema_examples_validate_and_messages_match():
+    for name, d in SPEC["$defs"].items():
+        for ex in d.get("examples", []):
+            assert valid(ex), name
+    assert valid(card_message(card(actions=[{"id": "undo", "label": "Undo"}], revision="r1")))
+    assert valid({"type": "rejected", "card": "c_1", "reason": "not_offered"})
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        card(kind="html"),
+        card(id="../x"),
+        card(state="done"),
+        card(title="x" * 201),
+        card(data="<b>hi</b>"),
+        card(actions=[{"id": "a", "label": ""}]),
+        card(actions=[{"id": f"a{i}", "label": "x"} for i in range(7)]),
+        {**card(), "html": "<script>"},
+    ],
+)
+def test_bad_cards_are_refused(bad):
+    with pytest.raises(ValueError):
+        card_message(bad)
+
+
+def test_token_file_must_be_private_and_well_formed(tmp_path):
+    f = tmp_path / "token"
+    assert read_token(None) is None
+    assert read_token(f) is None  # missing
+    f.write_text(TOKEN)
+    f.chmod(0o644)
+    assert read_token(f) is None  # readable by others
+    f.chmod(0o600)
+    assert read_token(f) == TOKEN
+    f.write_text("short")
+    assert read_token(f) is None
+    link = tmp_path / "link"
+    f.write_text(TOKEN)
+    link.symlink_to(f)
+    assert read_token(link) is None  # never follow a link
+
+
+def test_stage_gets_ready_and_replay_then_live_cards():
+    async def t(hub, path):
+        owner = Owner()
+        await hub.publish(card("c_old"), owner=owner)
+        reader, writer = await _stage(path)
+        assert await _next(reader) == {"type": "ready", "v": 1}
+        assert (await _next(reader))["id"] == "c_old"
+        await asyncio.sleep(0.05)
+        await hub.publish(card("c_new", state="pending"), owner=owner)
+        msg = await _next(reader)
+        assert msg["id"] == "c_new" and valid(msg)
+        await hub.dismiss("c_new")
+        assert await _next(reader) == {"type": "dismiss", "id": "c_new"}
+        writer.close()
+
+    _with_stage(t)
+
+
+@pytest.mark.parametrize("token", [None, "0" * 64, TOKEN.upper()])
+def test_wrong_or_missing_token_is_refused_and_sees_no_cards(token):
+    async def t(hub, path):
+        await hub.publish(card("c_secret", private=True), owner=Owner())
+        reader, writer = await asyncio.open_unix_connection(str(path))
+        hello = {"type": "hello", "v": 1}
+        if token is not None:
+            hello["token"] = token
+        writer.write(json.dumps(hello).encode() + b"\n")
+        await writer.drain()
+        assert await _closed(reader)
+        assert not hub.stages
+
+    _with_stage(t)
+
+
+def test_another_users_peer_is_refused():
+    async def t(hub, path):
+        hub.peer_uid = lambda sock: os.getuid() + 1
+        await hub.publish(card(), owner=Owner())
+        reader, writer = await _stage(path)
+        assert await _closed(reader)
+        assert not hub.stages
+
+    _with_stage(t)
+
+
+def test_real_peer_uid_is_this_user():
+    async def t(hub, path):
+        reader, writer = await _stage(path)
+        assert await _next(reader) == {"type": "ready", "v": 1}
+        writer.close()
+
+    _with_stage(t)
+
+
+def test_socket_file_is_owner_only():
+    async def t(hub, path):
+        assert path.stat().st_mode & 0o077 == 0
+
+    _with_stage(t)
+
+
+def test_disabled_hub_never_accepts_a_publisher():
+    hub = StageHub(None)
+    assert not hub.enabled
+    assert not hub.is_publisher(None) and not hub.is_publisher("")
+    assert StageHub(TOKEN).is_publisher(TOKEN)
+    assert not StageHub(TOKEN).is_publisher("0" * 64)
+
+
+def test_action_rejections():
+    async def run():
+        hub = StageHub(TOKEN)
+        owner = Owner()
+        await hub.publish(
+            card("c_1", actions=[{"id": "open", "label": "Open"}]), owner=owner, on_action=owner.on_action
+        )
+        assert await hub.action("c_9", "open") == "unknown_card"
+        assert await hub.action("c_1", "buy") == "not_offered"
+        assert await hub.action("c_1", "../open") == "not_offered"
+        assert await hub.action("c_1", "open") is None
+        assert owner.actions == ["open"]
+        hub.owner_ended(owner)
+        assert await hub.action("c_1", "open") == "session_ended"
+        assert await hub.action("c_1", "dismiss") is None
+        assert await hub.action("c_1", "open") == "unknown_card"  # dismissed
+
+    asyncio.run(run())
+
+
+def test_undo_belongs_to_the_card_and_runs_once_after_the_session_ended():
+    async def run():
+        hub = StageHub(TOKEN)
+        owner, undone = Owner(), []
+
+        async def undo():
+            undone.append(1)
+
+        with pytest.raises(ValueError):
+            await hub.publish(card("c_x"), owner=owner, undo=undo)  # no Undo offered
+        await hub.publish(
+            card("c_vol", kind="system", actions=[{"id": "undo", "label": "Undo"}]), owner=owner, undo=undo
+        )
+        hub.owner_ended(owner)
+        assert await hub.action("c_vol", "undo") is None
+        assert undone == [1]
+        assert await hub.action("c_vol", "undo") == "session_ended"  # undone once only
+        assert undone == [1]
+
+    asyncio.run(run())
+
+
+def test_card_ids_cannot_be_taken_over_by_another_publisher():
+    async def run():
+        hub = StageHub(TOKEN)
+        a, b = Owner(), Owner()
+        await hub.publish(card("c_1"), owner=a)
+        with pytest.raises(ValueError):
+            await hub.publish(card("c_1", title="spoofed"), owner=b)
+        await hub.publish(card("c_1", title="updated"), owner=a)
+        assert hub.cards["c_1"].msg["title"] == "updated"
+
+    asyncio.run(run())
+
+
+def test_cards_from_an_old_profile_revision_are_dismissed():
+    async def run():
+        hub = StageHub(TOKEN)
+        o = Owner()
+        await hub.publish(card("c_try", kind="tryon", revision="r1"), owner=o)
+        await hub.publish(card("c_now", kind="tryon", revision="r2"), owner=o)
+        await hub.publish(card("c_plain"), owner=o)
+        await hub.dismiss_revisions_except("r2")
+        assert set(hub.cards) == {"c_now", "c_plain"}
+
+    asyncio.run(run())
+
+
+def test_stage_action_over_the_socket_and_rejection_reply():
+    async def t(hub, path):
+        owner = Owner()
+        await hub.publish(
+            card("c_1", actions=[{"id": "open", "label": "Open"}]), owner=owner, on_action=owner.on_action
+        )
+        reader, writer = await _stage(path)
+        assert (await _next(reader))["type"] == "ready"
+        assert (await _next(reader))["id"] == "c_1"
+        writer.write(b'{"type":"card_action","card":"c_1","action":"open"}\n')
+        writer.write(b'{"type":"card_action","card":"c_1","action":"pay"}\n')
+        await writer.drain()
+        msg = await _next(reader)
+        assert msg == {"type": "rejected", "card": "c_1", "reason": "not_offered"} and valid(msg)
+        assert owner.actions == ["open"]
+        writer.close()
+
+    _with_stage(t)
+
+
+async def _session_cards(headers, monkeypatch):
+    """Open a /v1/session with these handshake headers; return whether its
+    session could publish a card, and the stage hub."""
+    stage = StageHub(TOKEN)
+    hub = Hub(Config(provider="fake:demo", decider="local"), stage)
+    seen = []
+    orig_create = Session.create
+
+    async def create(self, data):
+        await orig_create(self, data)
+        seen.append(await self.show_card(card("c_0")))
+
+    monkeypatch.setattr(Session, "create", create)
+    with socket_dir() as tmp:
+        async with unix_serve(hub.websocket, tmp + "/ws"):
+            async with unix_connect(tmp + "/ws", uri="ws://localhost/v1/session", additional_headers=headers) as ws:
+                await ws.send(json.dumps({"type": "session.create", "data": {"mode": "dry-run", "modes": ["dry-run"]}}))
+                async with asyncio.timeout(5):
+                    while not seen:
+                        await asyncio.sleep(0.01)
+        # the server closed the session with its socket
+    return seen[0], stage
+
+
+def test_only_sessions_with_the_launch_credential_publish(monkeypatch):
+    published, stage = asyncio.run(_session_cards({LAUNCH_HEADER: TOKEN}, monkeypatch))
+    assert published and "c_0" in stage.cards
+    published, stage = asyncio.run(_session_cards({}, monkeypatch))
+    assert not published and not stage.cards
+    published, stage = asyncio.run(_session_cards({LAUNCH_HEADER: "0" * 64}, monkeypatch))
+    assert not published and not stage.cards
+
+
+def test_cards_outlive_their_session_but_its_actions_do_not(monkeypatch):
+    published, stage = asyncio.run(_session_cards({LAUNCH_HEADER: TOKEN}, monkeypatch))
+    assert published
+    live = stage.cards["c_0"]
+    assert live.owner is None and live.on_action is None  # session closed with the socket

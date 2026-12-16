@@ -1599,8 +1599,12 @@ impl WifiSwitch {
             // NetworkManager ever showed it, Stop or not: NetworkManager may
             // not have taken the request on yet, and may still act on it
             // after the undo below. Said, never claimed restored.
+            // No completed read at all (listings failing the whole time)
+            // proves nothing either: only a join seen counts as seen.
             let shown = watcher.and_then(|w| w.join().ok().flatten());
-            let mut unconfirmed = shown == Some(false) && matches!(&result, Err(f) if f.timed_out || f.code == Some(3));
+            let mut unconfirmed = joined.is_some()
+                && shown != Some(true)
+                && matches!(&result, Err(f) if f.timed_out || f.code == Some(3));
             // nmcli exits 0 even when NetworkManager could not lift the
             // kernel block (it only logs that): "on" counts once the radio
             // reads enabled, within the same apply time.
@@ -1920,6 +1924,8 @@ case "$*" in
     if [ "$n" -gt 0 ]; then
       echo $((n - 1)) > "$D/list_fail"; echo "Error: NetworkManager is busy" >&2; exit 8
     fi
+    # `blind_join`: every listing fails while the join's nmcli runs.
+    [ -f "$D/joining" ] && { echo "Error: NetworkManager is busy" >&2; exit 8; }
     # `radio_off_on_listing`: Wi-Fi is turned off (in Settings) during the Nth listing.
     if [ -f "$D/radio_off_on_listing" ]; then
       k=$(($(cat "$D/radio_off_on_listing") - 1)); echo "$k" > "$D/radio_off_on_listing"
@@ -1957,7 +1963,9 @@ case "$*" in
       up "$6" activating
     fi
     echo "$@" >> "$D/applied"
+    [ -f "$D/blind_join" ] && touch "$D/joining"
     sleep @UP_S@
+    rm -f "$D/joining"
     if [ @UP_EXIT@ -ne 0 ]; then
       down "$6"
       echo 'Error: Timeout expired (14 seconds)' >&2; exit @UP_EXIT@
@@ -3614,6 +3622,34 @@ echo "$@" >> "$D/ends"
             "{err}"
         );
         // Reported only after the late join was reversed: nothing after it.
+        std::thread::sleep(Duration::from_millis(1300));
+        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        assert!(
+            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
+            "{listing}"
+        );
+        assert!(listing.contains("u-office:802-11-wireless:no::"), "{listing}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_timed_out_join_never_seen_because_every_listing_failed_is_still_reversed() {
+        // As above, but no listing succeeds while nmcli runs: the watcher
+        // never completes a read, which proves nothing about the join.
+        let (prog, _log) = fake("nmblindjoin", "enabled", "0.3", 3);
+        let dir = prog.parent().unwrap().to_path_buf();
+        std::fs::write(dir.join("drop_s"), "3.0").unwrap();
+        std::fs::write(dir.join("blind_join"), "").unwrap();
+        let err = wait_done(WifiSwitch::start(
+            Nmcli::with_program(&prog),
+            Wifi::Connect("Office".into()),
+        ))
+        .unwrap_err();
+        assert!(
+            err.contains("exit status: 3") && !err.contains("may still join"),
+            "{err}"
+        );
         std::thread::sleep(Duration::from_millis(1300));
         let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
         assert!(

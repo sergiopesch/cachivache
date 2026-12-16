@@ -738,6 +738,34 @@ fn a_stop_read_while_an_output_switch_finished_still_cancels_it() {
 }
 
 #[test]
+fn a_takeover_cancels_an_output_switch_still_running() {
+    // Drive mode: a click NACKs the in-flight command, so the switch must
+    // be cancelled too, not left to land after the brain moved on.
+    let (mut c, mut brain, h) = drive_session();
+    c.set_launcher(Box::new(h.launcher()));
+    h.output_hangs.set(true);
+    c.set_user_monitor(monitor(vec![vec![], vec![], vec![], vec![CLICK]]));
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [cmd("c1", "volume output \"headphones\"")]}),
+    );
+    c.pump(T).unwrap();
+    assert_eq!(
+        brain.expect("computer.input.nack"),
+        json!({"scope": "user-input", "cmd_ids": ["c1"], "released": []})
+    );
+    let r = brain.expect("computer.command.results")["results"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(
+        r[0]["error"].as_str().unwrap().contains("interrupted by the user"),
+        "{r:?}"
+    );
+    assert_eq!(h.output_cancels.get(), 1, "the pending switch is cancelled");
+}
+
+#[test]
 fn wifi_is_planned_without_names_in_dry_run_refused_in_guide_and_posts_no_input() {
     use freefall_client_core::lines::Wifi;
     let line = |l: &str, mode: &str| json!([{"cmd_id": "c1", "line": l, "frame_seq": 1, "mode": mode}]);

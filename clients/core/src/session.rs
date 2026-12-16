@@ -524,9 +524,18 @@ impl<T: Transport> Client<T> {
         loop {
             // Read the shortcut before taking a result: a Stop queued while
             // the action finished still cancels (and so undoes) it.
-            if let Err(e) = self.poll_user() {
-                running.cancel();
-                return Err(e);
+            match self.poll_user() {
+                Err(e) => {
+                    running.cancel();
+                    return Err(e);
+                }
+                // A takeover NACKed this command: the brain has moved on,
+                // so the action must not land (or stay) afterwards.
+                Ok(Decision::Interrupt) if !self.stopped => {
+                    running.cancel();
+                    return Err("bad_command: interrupted by the user".into());
+                }
+                Ok(_) => {}
             }
             if self.stopped {
                 running.cancel();

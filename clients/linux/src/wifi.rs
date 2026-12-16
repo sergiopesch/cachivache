@@ -4046,13 +4046,19 @@ echo "$@" >> "$D/ends"
             std::thread::sleep(Duration::from_millis(5));
         }
         sw.cancel();
-        std::thread::sleep(Duration::from_millis(1300));
-        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
-        assert!(
-            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
-            "{listing}"
-        );
-        assert!(listing.contains("u-office:802-11-wireless:no::"), "{listing}");
+        // The rollback finishes in the background once the join lands: wait
+        // for it (a loaded CI runner can take longer than a fixed sleep).
+        let rolled_back = |listing: &str| {
+            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0")
+                && listing.contains("u-office:802-11-wireless:no::")
+        };
+        let since = Instant::now();
+        let mut listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        while !rolled_back(&listing) && since.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(20));
+            listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        }
+        assert!(rolled_back(&listing), "{listing}");
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -89,7 +89,9 @@ impl Nmcli {
         stop: Option<&AtomicBool>,
     ) -> Result<String, crate::tool::Failure> {
         let wait = self.cap.map_or(wait, |c| c.min(wait));
-        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        // Never colored: an inherited CLICOLOR_FORCE would add ANSI codes to
+        // the terse output parsed below.
+        let args: Vec<OsString> = ["--colors", "no"].iter().chain(args).map(OsString::from).collect();
         // The states parsed below ("enabled", "yes") are only English in
         // the C locale.
         let env = [("LC_ALL", "C.UTF-8"), ("LANG", "C.UTF-8")];
@@ -350,13 +352,6 @@ enum Step {
     /// accepted but not yet shown may only appear after the first
     /// `connection down` (which then says "not an active connection").
     Leave { uuid: String },
-    /// Keep an adapter the user had disconnected off Wi-Fi: `device
-    /// disconnect` whenever a profile is up on it, until none has been for
-    /// SETTLE. A join clears that block as soon as it starts, and NetworkManager
-    /// refuses `device disconnect` on an idle adapter, so after a join that
-    /// failed the block only comes back once something joins; this catches
-    /// NetworkManager joining another saved network right after the failure.
-    Hold { device: String },
 }
 
 type Undo = Vec<(Step, Duration)>;
@@ -369,7 +364,7 @@ fn run_step(a: &[&str], limit: Duration) -> (Step, Duration) {
 fn step_cost((step, limit): &(Step, Duration)) -> Duration {
     match step {
         Step::Run(_) => *limit,
-        Step::Rejoin { .. } | Step::Leave { .. } | Step::Hold { .. } => *limit + QUICK + SETTLE,
+        Step::Rejoin { .. } | Step::Leave { .. } => *limit + QUICK + SETTLE,
     }
 }
 
@@ -412,12 +407,6 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
             *limit,
             |saved| saved.iter().any(|s| &s.uuid == uuid && s.active),
             &["connection", "down", "uuid", uuid],
-        ),
-        Step::Hold { device } => keep_down(
-            nm,
-            *limit,
-            |saved| saved.iter().any(|s| s.active && &s.device == device),
-            &["device", "disconnect", device],
         ),
         Step::Rejoin { uuid, device, wait_s } => {
             // The adapter may still be coming back (radio just turned on):
@@ -672,24 +661,19 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
             let mut undo = rejoin(&saved, Some(&net.uuid), "0", QUICK);
             if undo.is_empty() {
                 // Nothing to return to. An adapter the user disconnected
-                // (autoconnect off) is kept off: disconnected again while
-                // the join is up, and again if NetworkManager joins another
-                // saved network right after a failed join (see `Hold`);
-                // otherwise only the new profile is left.
+                // (autoconnect off) is refused: a join clears that block as
+                // soon as it starts, and NetworkManager refuses `device
+                // disconnect` on an idle adapter, so after a join that
+                // failed nothing could put the block back (`device set ...
+                // autoconnect no` would add a lasting one instead).
                 let auto = nm(&["-g", "GENERAL.AUTOCONNECT", "device", "show", adapter], QUICK)?;
                 match auto.trim() {
-                    // `device disconnect` restores the same temporary block
-                    // (the next manual join lifts it). `device set ...
-                    // autoconnect no` would add a lasting one, so it is not
-                    // used. An adapter left idle by a failed join, with
-                    // nothing joining, is left as NetworkManager leaves any
-                    // failed join from Settings.
-                    "no" => undo.push((
-                        Step::Hold {
-                            device: adapter.clone(),
-                        },
-                        QUICK,
-                    )),
+                    "no" => {
+                        return Err(format!(
+                            "wifi_failed: Wi-Fi was disconnected by hand, and Stop could not keep it that way; join {:?} in Settings. Nothing was changed",
+                            net.name
+                        ));
+                    }
                     "yes" => undo.push((Step::Leave { uuid: net.uuid.clone() }, QUICK)),
                     other => return Err(format!("wifi_failed: unexpected adapter autoconnect {other:?}")),
                 }
@@ -1009,6 +993,8 @@ docker0:u-docker:bridge:yes:activated:docker0
     const FAKE_NMCLI: &str = r#"#!/bin/sh
 D='@DIR@'
 L="$D/listing"
+[ "$1 $2" = "--colors no" ] || { echo "Error: --colors no missing" >&2; exit 99; }
+shift 2
 echo "$@" >> "$D/calls"
 down() { sed -i "s/^\(.*:$1:802-11-wireless\):yes:[a-z]*:[^:]*\$/\1:no::/" "$L"; }
 up() { sed -i "s/^\(.*:$1:802-11-wireless\):[a-z]*:[a-z]*:[^:]*\$/\1:yes:$2:wlp1s0/" "$L"; }
@@ -1050,9 +1036,6 @@ case "$*" in
     sleep @UP_S@
     if [ @UP_EXIT@ -ne 0 ]; then
       down "$6"
-      # `autojoin`: NetworkManager joins this saved profile on its own
-      # just after the failed join (the adapter's block was cleared).
-      [ -f "$D/autojoin" ] && (sleep 0.3; up "$(cat "$D/autojoin")" activated) >/dev/null 2>&1 &
       echo 'Error: Timeout expired (14 seconds)' >&2; exit @UP_EXIT@
     fi
     up "$6" activated ;;
@@ -1937,9 +1920,10 @@ echo "$@" >> "$D/ends"
 
     #[cfg(unix)]
     #[test]
-    fn a_stopped_join_on_an_adapter_the_user_disconnected_disconnects_it_again() {
-        use freefall_client_core::backend::Pending;
-        let (prog, log) = fake("userdisc", "enabled", "5", 0);
+    fn a_join_on_an_adapter_the_user_disconnected_is_refused() {
+        // Nothing to return to and the adapter's autoconnect is blocked by
+        // hand: a failed join would lose that block for good, so refuse.
+        let (prog, log) = fake("userdisc", "enabled", "0", 0);
         let dir = prog.parent().unwrap().to_path_buf();
         put(
             &dir.join("listing"),
@@ -1947,46 +1931,12 @@ echo "$@" >> "$D/ends"
         )
         .unwrap();
         std::fs::write(dir.join("autoconnect"), "no").unwrap();
-        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
-        let start = Instant::now();
-        while !applied(&log) {
-            assert!(start.elapsed() < Duration::from_secs(5));
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        sw.cancel();
-        let c = changes(&log);
-        assert_eq!(c.last().map(String::as_str), Some("device disconnect wlp1s0"), "{c:?}");
-        assert!(c.iter().all(|l| !l.contains("autoconnect")), "no lasting block: {c:?}");
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_failed_join_on_an_adapter_the_user_disconnected_keeps_it_off() {
-        // The join fails on its own, which cleared the adapter's block, and
-        // NetworkManager then joins Home by itself: it is disconnected, so
-        // the adapter ends as the user left it.
-        let (prog, log) = fake("userdiscfail", "enabled", "0", 3);
-        let dir = prog.parent().unwrap().to_path_buf();
-        put(
-            &dir.join("listing"),
-            LISTING.replace("802-11-wireless:yes:activated:wlp1s0", "802-11-wireless:no::"),
-        )
-        .unwrap();
-        std::fs::write(dir.join("autoconnect"), "no").unwrap();
-        std::fs::write(dir.join("autojoin"), "u-home").unwrap();
         let r = wait_done(WifiSwitch::start(
             Nmcli::with_program(&prog),
             Wifi::Connect("Office".into()),
         ));
-        assert!(r.is_err());
-        // Past the moment NetworkManager joins Home on its own.
-        std::thread::sleep(Duration::from_millis(800));
-        let c = changes(&log);
-        assert_eq!(c.last().map(String::as_str), Some("device disconnect wlp1s0"), "{c:?}");
-        assert!(c.iter().all(|l| !l.contains("autoconnect")), "no lasting block: {c:?}");
-        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
-        assert!(!listing.contains("802-11-wireless:yes:"), "{listing}");
+        assert!(r.unwrap_err().contains("disconnected by hand"));
+        assert_eq!(changes(&log), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -1675,9 +1675,12 @@ impl WifiSwitch {
             // Whether one listing shows the state the undo restores: the
             // join (if any) not up, every network to rejoin up on its
             // adapter, every network to leave down. None: no listing.
-            let restored = |left: Duration| -> Option<bool> {
+            // Every read ends by `by` (None once it has passed), so a check
+            // never eats into the time kept for the undo.
+            let restored = |by: Instant| -> Option<bool> {
+                let left = || Some(by.saturating_duration_since(Instant::now())).filter(|d| !d.is_zero());
                 let saved = nm
-                    .run(&LISTING_ARGS, left.min(QUICK))
+                    .run(&LISTING_ARGS, left()?.min(QUICK))
                     .and_then(|l| saved_wifi(&l))
                     .ok()?;
                 let up = |uuid: &str, device: &str| {
@@ -1689,7 +1692,9 @@ impl WifiSwitch {
                 // NetworkManager's radio setting, read only when an undo
                 // step puts it back.
                 let radio = if undo.iter().any(|(s, _)| matches!(s, Step::RadioOn | Step::RadioOff)) {
-                    let r = nm.run(&["-t", "-f", "WIFI-HW,WIFI", "radio"], QUICK).ok()?;
+                    let r = nm
+                        .run(&["-t", "-f", "WIFI-HW,WIFI", "radio"], left()?.min(QUICK))
+                        .ok()?;
                     terse_fields(r.trim()).get(1).cloned()
                 } else {
                     None
@@ -1704,7 +1709,9 @@ impl WifiSwitch {
             };
             // A disconnect or radio switch already seen to have landed is
             // no longer pending: the undo below reverses it like any other.
-            if unconfirmed && other_change && restored(QUICK) == Some(false) {
+            // Only in time left over before the undo's own reserve.
+            let until = deadline.checked_sub(reserve).unwrap_or_else(Instant::now);
+            if unconfirmed && other_change && restored(until) == Some(false) {
                 unconfirmed = false;
             }
             if undone {
@@ -1716,11 +1723,10 @@ impl WifiSwitch {
             // looks like by then) is reversed then, and counts as handled
             // once a read shows everything back.
             if unconfirmed {
-                let until = deadline.checked_sub(reserve).unwrap_or_else(Instant::now);
                 while Instant::now() < until {
-                    if restored(until.saturating_duration_since(Instant::now())) == Some(false) {
+                    if restored(until) == Some(false) {
                         undo_all();
-                        unconfirmed = restored(QUICK) != Some(true);
+                        unconfirmed = restored(deadline) != Some(true);
                         break;
                     }
                     std::thread::sleep(SETTLE_POLL.min(until.saturating_duration_since(Instant::now())));

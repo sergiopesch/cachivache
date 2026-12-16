@@ -195,7 +195,7 @@ impl freefall_client_core::backend::Pending for OutputSwitch {
         }
     }
 
-    fn cancel(&mut self) {
+    fn cancel(&mut self) -> Option<String> {
         let (stopped, previous) = {
             let mut st = self.lock();
             match std::mem::replace(&mut *st, Switch::Stopped) {
@@ -216,6 +216,7 @@ impl freefall_client_core::backend::Pending for OutputSwitch {
             // back has run. Every wpctl call is capped at 2 s.
             self.finished.wait(Duration::from_secs(5));
         }
+        None
     }
 }
 

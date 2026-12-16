@@ -168,44 +168,55 @@ def results_answer(query: str, results: list[web.Result]) -> str:
     return f"Top results for “{query}”: {top}" if top else f"No web results for “{query}”."
 
 
-# Clauses that read as a plain information question (#216). Only these are
-# searched while the router decides; anything about the screen, the user's
-# own files or accounts, or an action waits for the router as before.
-_INFO = re.compile(
-    r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache)[,\s]+)*"
-    r"(?:what|what's|whats|who|who's|when|where|which|how|is|are|will|does|do|"
-    r"qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cuánto|cuanto|cuánta|cuanta|cómo|como)\b",
+# Weather questions only (#216), in a narrow grammar, searched while the
+# router decides. The search never carries the clause itself: only a query
+# built from the place and day (Codex review of #228), so dictation, the
+# screen or the user's own things never reach Brave before a SEARCH decision.
+_PLACE = r"(?P<place>[^\W\d_][\w'’.-]*(?: [^\W\d_][\w'’.-]*){0,3})"
+_WHEN_EN = r"(?: (?P<when>today|tonight|tomorrow|this weekend))?"
+_WHEN_ES = r"(?: (?P<when>hoy|esta noche|mañana|manana|este fin de semana))?"
+_WEATHER_EN = re.compile(
+    r"(?:what(?:'s| is)|how(?:'s| is)) the weather(?: like)?(?: going to be(?: like)?)? (?:in|for) "
+    + _PLACE
+    + _WHEN_EN
+    + r"|will it (?:rain|snow) in "
+    + _PLACE.replace("place", "place2")
+    + _WHEN_EN.replace("when", "when2"),
     re.I,
 )
-_NOT_INFO = re.compile(
-    r"\b(?:screen|window|tab|this|that|my|mine|our|i|me|open|close|click|type|play|send|buy|delete|"
-    r"pantalla|ventana|pestaña|esto|eso|mi|mis|me|abre|cierra|pon|envía|envia|compra|borra)\b",
+_WEATHER_ES = re.compile(
+    r"qué tiempo (?:hace|hará|va a hacer) en "
+    + _PLACE
+    + _WHEN_ES
+    + r"|(?:va a llover|lloverá) en "
+    + _PLACE.replace("place", "place2")
+    + _WHEN_ES.replace("when", "when2"),
+    re.I,
+)
+_NOT_PLACE = re.compile(
+    r"\b(?:and|or|then|but|also|y|e|o|u|luego|pero|también|tambien|después|despues|"
+    r"my|mine|our|your|this|that|the screen|screen|window|tab|file|folder|email|clipboard|"
+    r"mi|mis|nuestro|nuestra|tu|este|esta|eso|esto|pantalla|ventana|archivo|carpeta|correo|portapapeles)\b",
     re.I,
 )
 
 
-# An allowlist, not just a denylist (Codex review of #228): only questions
-# about a public topic are searched early. A denylist cannot tell a file
-# path, a password or a private name from a public fact.
-_PUBLIC_TOPIC = re.compile(
-    r"\b(?:weather|forecast|temperature|rain|raining|snow|snowing|sunny|"
-    r"tiempo|clima|pronóstico|pronostico|temperatura|lluvia|llover|lloverá|llovera|nieve|nevar)\b",
-    re.I,
-)
-_PRIVATE_MARK = re.compile(r"[/\\@~]|\b(?:password|passcode|pin|contraseña|contrasena|clave)\b", re.I)
-
-
-def info_shaped(clause: str) -> bool:
-    """A question about a public topic (today: the weather), safe to search
-    before the router has decided (the router can still choose ANSWER or ACT).
-    Anything else waits for the router, as before."""
-    return (
-        len(clause) <= 300
-        and bool(_INFO.match(clause.strip().lstrip("¿¡")))
-        and bool(_PUBLIC_TOPIC.search(clause))
-        and not _NOT_INFO.search(clause)
-        and not _PRIVATE_MARK.search(clause)
-    )
+def early_query(clause: str) -> str | None:
+    """The Brave query to run while the router decides, or None. Only a
+    weather question in a fixed grammar qualifies, and the query is rebuilt
+    from its place and day; anything else waits for the router."""
+    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
+    text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
+    for grammar, word in ((_WEATHER_EN, "weather"), (_WEATHER_ES, "tiempo")):
+        m = grammar.fullmatch(text)
+        if not m:
+            continue
+        place = m.group("place") or m.group("place2")
+        when = m.group("when") or m.group("when2") or ""
+        if _NOT_PLACE.search(place) or len(place) > 60:
+            return None
+        return " ".join(p for p in (word, place, when.lower()) if p)
+    return None
 
 
 def _drop(task: asyncio.Task) -> None:
@@ -237,8 +248,9 @@ async def answer(
     ms: dict[str, float] = {}
     t0 = perf_counter()
     early = None
-    if speculate and brave_key and info_shaped(request):
-        early = asyncio.create_task(search(request.strip(), brave_key))
+    guess = early_query(request) if speculate and brave_key else None
+    if guess:
+        early = asyncio.create_task(search(guess, brave_key))
     try:
         async with asyncio.timeout(route_timeout_s):
             reply = await _complete(provider, ROUTE_PROMPT.format(today=today), request, 120)
@@ -265,24 +277,27 @@ async def answer(
     if not brave_key:
         raise web.SearchError("no Brave Search key (save BRAVE_SEARCH_API_KEY with the Cachivache keys window)")
     t1 = perf_counter()
+    # One deadline for both attempts, counted from when routing ended.
+    deadline = asyncio.get_running_loop().time() + answer_timeout_s
     results = None
     if early:
-        # The early search counts against the same deadline as a normal one.
         try:
-            async with asyncio.timeout(max(0.0, answer_timeout_s - ms["route"] / 1000)):
+            async with asyncio.timeout_at(deadline):
                 results = await early
         except TimeoutError:
             raise web.SearchError("Brave Search did not answer in time") from None
         # A failed early search fails the same way with the router's query
         # (key, quota, network), so its SearchError stands. No results: the
-        # router's query gets one try below.
+        # router's query gets one try, unless it is the same query.
         if results:
-            text = request.strip()[:300]  # the query actually searched
+            text = guess
+        elif text.casefold() == guess.casefold():
+            results = []
         else:
             results = None
     if results is None:
         try:
-            async with asyncio.timeout(answer_timeout_s):
+            async with asyncio.timeout_at(deadline):
                 results = await search(text, brave_key)
         except TimeoutError:
             raise web.SearchError("Brave Search did not answer in time") from None

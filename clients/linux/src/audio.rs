@@ -162,9 +162,9 @@ impl OutputSwitch {
                 let previous = sinks.iter().find(|s| s.default).map(|s| s.id);
                 let id = pick_sink(&sinks, &device, |id| {
                     // Only kinds need this: is the sink a Bluetooth one?
-                    wpctl
-                        .run(&["inspect".into(), id.to_string().into()])
-                        .is_ok_and(|out| out.contains("node.name = \"bluez_output"))
+                    let out = wpctl.run(&["inspect".into(), id.to_string().into()])?;
+                    is_bluetooth_node(&out)
+                        .ok_or_else(|| format!("volume_failed: wpctl inspect {id} shows no node.name"))
                 })?;
                 Ok((id, previous))
             });
@@ -313,12 +313,22 @@ fn is_screen(sink: &Sink) -> bool {
     w.iter().any(|w| w == "hdmi" || w == "displayport")
 }
 
+/// From `wpctl inspect`: whether the node is a BlueZ output, or `None`
+/// when it shows no `node.name` (unknown is never "not Bluetooth").
+pub fn is_bluetooth_node(inspect: &str) -> Option<bool> {
+    inspect.lines().find_map(|l| {
+        let (key, value) = l.trim_start_matches([' ', '*']).split_once('=')?;
+        (key.trim() == "node.name").then(|| value.trim().trim_matches('"').starts_with("bluez_output"))
+    })
+}
+
 /// The id of the sink `query` names: the whole name, then a unique name
 /// containing every word of it; a bare kind ("headphones", "speakers",
 /// "TV") picks the one sink of that kind. `bluetooth(id)` says whether a
-/// sink is a Bluetooth one (asked only for kinds). Anything unclear fails
-/// and lists the outputs, so the model can retry with an exact name.
-pub fn pick_sink(sinks: &[Sink], query: &str, bluetooth: impl Fn(u32) -> bool) -> Result<u32, String> {
+/// sink is a Bluetooth one (asked only for kinds); if it cannot tell for
+/// any sink, the kind fails rather than guess. Anything unclear fails and
+/// lists the outputs, so the model can retry with an exact name.
+pub fn pick_sink(sinks: &[Sink], query: &str, bluetooth: impl Fn(u32) -> Result<bool, String>) -> Result<u32, String> {
     let names = || {
         sinks
             .iter()
@@ -354,9 +364,13 @@ pub fn pick_sink(sinks: &[Sink], query: &str, bluetooth: impl Fn(u32) -> bool) -
     // A kind on its own. Bluetooth first: "headphones" means the paired
     // headphones even when the laptop's jack is called "Speaker + Headphones".
     let all_in = |kind: &[&str]| q.iter().all(|w| kind.contains(&w.as_str()));
-    let bt = |s: &&Sink| bluetooth(s.id);
+    // Every sink classified, or the kind fails: a sink that could not be
+    // inspected might be the headphones, so never fall back to a name.
+    let classify =
+        || -> Result<Vec<(&Sink, bool)>, String> { sinks.iter().map(|s| Ok((s, bluetooth(s.id)?))).collect() };
     if all_in(BLUETOOTH_KIND) {
-        if let Some(r) = one(sinks.iter().filter(bt).collect()) {
+        let found = classify()?.into_iter().filter(|(_, bt)| *bt).map(|(s, _)| s).collect();
+        if let Some(r) = one(found) {
             return r;
         }
     } else if all_in(SCREEN_KIND) {
@@ -364,7 +378,11 @@ pub fn pick_sink(sinks: &[Sink], query: &str, bluetooth: impl Fn(u32) -> bool) -
             return r;
         }
     } else if all_in(SPEAKER_KIND) {
-        let local: Vec<&Sink> = sinks.iter().filter(|s| !is_screen(s) && !bluetooth(s.id)).collect();
+        let local: Vec<&Sink> = classify()?
+            .into_iter()
+            .filter(|(s, bt)| !bt && !is_screen(s))
+            .map(|(s, _)| s)
+            .collect();
         if let Some(r) = one(local) {
             return r;
         }
@@ -514,7 +532,7 @@ Settings
     #[test]
     fn picks_an_output_by_name_or_kind_and_lists_the_outputs_when_unsure() {
         let sinks = audio_sinks(STATUS);
-        let bt = |id| id == 91;
+        let bt = |id| Ok(id == 91);
         let pick = |q: &str| pick_sink(&sinks, q, bt);
         assert_eq!(pick("WH-1000XM4"), Ok(91));
         assert_eq!(pick("wh 1000xm4"), Ok(91));
@@ -534,16 +552,39 @@ Settings
         );
         assert!(pick("the").unwrap_err().starts_with("volume_failed: name an output"));
         // With no Bluetooth sink, "headphones" falls back to the names.
-        assert_eq!(pick_sink(&sinks, "headphones", |_| false), Ok(58));
+        assert_eq!(pick_sink(&sinks, "headphones", |_| Ok(false)), Ok(58));
         // Two of a kind: refused, never a guess.
         let two = vec![sink(1, "Jabra Elite", false), sink(2, "WH-1000XM4", false)];
-        let err = pick_sink(&two, "headphones", |_| true).unwrap_err();
+        let err = pick_sink(&two, "headphones", |_| Ok(true)).unwrap_err();
         assert!(err.contains("matches several outputs"), "{err}");
         assert!(pick_sink(&[], "tv", bt).unwrap_err().contains("no audio outputs"));
         // A whole name wins over a shorter one, filler words and all.
         let usb = vec![sink(1, "USB", false), sink(2, "USB Audio", false)];
-        assert_eq!(pick_sink(&usb, "USB Audio", |_| false), Ok(2));
-        assert_eq!(pick_sink(&usb, "the USB", |_| false), Ok(1));
+        assert_eq!(pick_sink(&usb, "USB Audio", |_| Ok(false)), Ok(2));
+        assert_eq!(pick_sink(&usb, "the USB", |_| Ok(false)), Ok(1));
+        let studio = vec![sink(1, "Studio", false), sink(2, "Studio Audio", false)];
+        assert_eq!(pick_sink(&studio, "Studio Audio", |_| Ok(false)), Ok(2));
+        // A sink that cannot be classified fails a kind: never the jack.
+        let unsure = |id| {
+            if id == 91 {
+                Err("volume_failed: inspect 91".to_string())
+            } else {
+                Ok(false)
+            }
+        };
+        assert_eq!(
+            pick_sink(&sinks, "headphones", unsure),
+            Err("volume_failed: inspect 91".into())
+        );
+        assert_eq!(
+            pick_sink(&sinks, "speakers", unsure),
+            Err("volume_failed: inspect 91".into())
+        );
+        // Names need no inspection.
+        assert_eq!(pick_sink(&sinks, "WH-1000XM4", unsure), Ok(91));
+        assert_eq!(is_bluetooth_node("  * node.name = \"bluez_output.AA.1\"\n"), Some(true));
+        assert_eq!(is_bluetooth_node("    node.name = \"alsa_output.x\"\n"), Some(false));
+        assert_eq!(is_bluetooth_node("  * node.description = \"x\"\n"), None);
     }
 
     /// A fake wpctl that logs its calls, prints `STATUS`, says sink 91 is
@@ -560,11 +601,17 @@ Settings
             "echo \"$@\" >> '{log}'\n\
              case \"$1\" in\n\
                status) sleep {status_s}; cat '{status}' ;;\n\
-               inspect) [ \"$2\" = 91 ] && echo '  * node.name = \"bluez_output.AA_BB.1\"' || echo '  * node.name = \"alsa_output.x\"' ;;\n\
+               inspect) {inspect} ;;\n\
                set-default) sleep {set_s} ;;\n\
              esac",
             log = log.display(),
-            status = dir.join("status").display()
+            status = dir.join("status").display(),
+            inspect = if tag.contains("badinspect") {
+                // 58 is the jack; inspecting 91 fails.
+                "[ \"$2\" = 91 ] && exit 1 || echo '  * node.name = \"alsa_output.x\"'"
+            } else {
+                "[ \"$2\" = 91 ] && echo '  * node.name = \"bluez_output.AA_BB.1\"' || echo '  * node.name = \"alsa_output.x\"'"
+            }
         );
         let prog = dir.join("wpctl");
         std::fs::write(&prog, format!("#!/bin/sh\n{body}\n")).unwrap();
@@ -608,6 +655,12 @@ Settings
             w.apply(&Volume::Output("tv".into())).is_err(),
             "only the switch sets outputs"
         );
+        // An inspection that fails never lets "headphones" reach the jack.
+        let (bad, bad_log) = fake_wpctl("badinspect", "0", "0");
+        let err = wait_done(OutputSwitch::start(Wpctl::with_program(&bad), "headphones")).unwrap_err();
+        assert!(err.starts_with("volume_failed: wpctl exited"), "{err}");
+        assert!(!calls(&bad_log).contains("set-default"), "{}", calls(&bad_log));
+        let _ = std::fs::remove_dir_all(bad.parent().unwrap());
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 

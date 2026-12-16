@@ -43,3 +43,9 @@ Across 40 meshes on the cloud CPU, generation took 18.34 ms median and
 36.97 ms p95 per shirt. Validation took 20.58 ms median and 29.16 ms p95.
 The timings exclude Blender start-up and mesh disposal. No paid API or GPU
 was used. The cost of estimating and draping a shop garment remains unmeasured.
+
+## Capture clothing
+
+Codex is checking whether a fitted or loose capture layer can show through
+the synthetic shirt at chest height on `agent/codex/capture-clearance`
+([#181](https://github.com/sergiopesch/cachivache/issues/181), ADR 0004).

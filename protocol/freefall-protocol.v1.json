@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible"],
+  "x-capabilities": ["ax.query", "ax.elements", "open.app_only", "live", "voice.out", "draw", "draw.visible"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "bad_command", "draw_limit", "draw_secure_field", "draw_paused"],
   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay"],
   "x-draw": {
@@ -363,6 +363,7 @@
       "properties": {
         "cmd_id": {"type": "string"},
         "line": {"type": "string"},
+        "app_only": {"type": "boolean", "description": "Only on open lines for clients advertising open.app_only. True excludes folders from name resolution. Absent or false preserves the client's usual scope. Private mode always excludes folders."},
         "seq": {"type": "integer", "minimum": 0},
         "frame_seq": {"type": "integer", "minimum": 0},
         "mode": {"enum": ["dry-run", "background", "drive", "guide"]},

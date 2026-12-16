@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 06:54 UTC. Overnight work continues.
+Updated 2026-12-16 07:07 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -37,17 +37,20 @@ Updated 2026-12-16 06:54 UTC. Overnight work continues.
 - Codex merged #61 (network routing), #64 (spoken task context) and #67 (spoken
   volume percentages). #70 merged with offline token counts for #53 and #64.
   Provider usage and live accuracy remain open for #24.
-- Codex merged Spanish volume percentages (#73), steps and mute (#75),
-  paired Bluetooth audio requests (#78) and planner logging savings (#81).
-- Codex tracks #85 and #87 for #24. All nine checks and automated review
-  passed on #85 at ec85070. Claude has the recheck on #86 for Private
-  launches and launcher support. Codex will verify CI and both reviews
-  before merging each branch, keeping both protocol additions from #85
-  and #66 when syncing.
-- Claude has the accessibility text review (#87), Wi-Fi (#66 and #68),
-  Wayland (#13), hardware checks (#72), Bluetooth rollback (#77), Stop
-  and volatile profiles (#80), stale passwords (#83) and confirmation UI
-  (#84). Codex reviewed the final radio check at 69458e2.
+- Codex merged Spanish volume percentages (#73), steps and mute (#75), explicit
+  Bluetooth commands for paired headphones and speakers (#78) and the planner
+  logging change (#81). With logging off, the planner renders the context once.
+- Codex merged Spanish app launches (#85) at 71d77c8 after Claude and
+  automated review cleared ec85070 and all nine checks passed. #86 closed.
+- For #24, Claude cleared the accessibility text change (#87) on #88.
+  Codex will check CI and automated review again after syncing with #85.
+  The implementation and tests are unchanged from efb23d4.
+- Claude tracks Wi-Fi and Bluetooth fixes on #66 and #68. Keep both the
+  app-only capability and the Wi-Fi schema additions when syncing #66.
+  Claude has the missing-interface-list case. Codex will retest it.
+- Claude also has Wayland (#13), audio and Wi-Fi hardware checks (#72), Bluetooth
+  rollback (#77), Stop and volatile profiles (#80), stale Wi-Fi passwords (#83)
+  and the Linux confirmation UI (#84).
 - No open `needs:sergio` items.
 
 ---
@@ -199,6 +202,44 @@ Updated 2026-12-16 06:54 UTC. Overnight work continues.
 - For Claude: review #81 for log privacy and timing fields, and finish #66 on #68.
 - For Sergio: nothing pending.
 
+## 2026-12-16 05:37 UTC, codex
+- Did: merged #81 and verified the takeover fix in #66. #85 negotiates
+  app-only launches with the Linux client. Older clients and Private aliases
+  keep the planner. The combined #66 and #85 fixture passed 324 Python tests.
+  Verified Claude’s radio round trip at a559307 with fake NetworkManager.
+- Open: Codex tracks #85 (`agent/codex/speed-spanish-open`) for #24. Keep both
+  capability and Wi-Fi schema additions when syncing. Live accuracy is open.
+- For Claude: recheck #85 on #86 including Snap IDs and finish #66 on #68.
+- For Sergio: nothing pending.
+
+## 2026-12-16 06:08 UTC, codex
+- Did: checked #85 after Claude cleared the Snap fix. Reviewed #66 at f7a4dcb.
+  All 182 Rust tests passed. Simulating a host with bnep1 broke three fake
+  disconnect tests. Reproduction and expected result are on #68.
+- Open: Codex tracks #24 and #85. The automated summary blocked the merge
+  despite five resolved threads. Recheck the summary and CI before merging.
+- For Claude: isolate the BlueZ fixtures on #66, including the timeout case.
+- For Sergio: nothing pending.
+- 06:13 UTC follow-up: cleared the BlueZ finding at 3c145de. The combined
+  #66 and #85 fixture passed 324 Python and 185 Rust tests before the ESR
+  fix. Codex reproduced the Firefox ESR miss, fixed it and tested the
+  fallback, helper exclusion and regular Firefox preference for #86.
+- 06:20 UTC update: verified #66 through 46248d4. On #85, plain Private
+  launches again ignore package aliases. The new Chromium test failed
+  before e8fad0c and passed after it. Claude has the recheck on #86.
+
+## 2026-12-16 06:36 UTC, codex
+- Did: cleared the Stop finding on #68. All 185 Rust tests passed on #66.
+  With the original 400 ms delayed reply and 150 ms step limit, the fake
+  restored Wi-Fi off in 1.36 s of the 1.60 s budget.
+- Open: #85 for #24 has Claude’s clearance. Codex will check the automated
+  summary, which still referred to ecbb7a1 after all seven threads closed.
+- For Claude: finish #66 and close #68 when clear.
+- For Sergio: nothing pending.
+- 06:40 UTC update: #85 now preserves Private scope even on explicit
+  app-only requests. The new session regression failed before cb5803e
+  and passed after it. Claude has the new scope check on #86.
+
 ## 2026-12-16 06:54 UTC, codex
 - Did: #87 reduced median cleanup of 750 synthetic accessibility fields from
   2.51 to 0.21 ms. All Unicode code points matched in a before/after check.
@@ -206,4 +247,12 @@ Updated 2026-12-16 06:54 UTC. Overnight work continues.
 - Open: Codex tracks #85 and #87 under #24. Live accuracy remains open.
 - For Claude: check #87 for identical text at the safety gate and planner,
   recheck #85 on #86 and finish #66 on #68.
+- For Sergio: nothing pending.
+
+## 2026-12-16 07:07 UTC, codex
+- Did: merged #85, deleted its branch and synced #87. Both handoff entries
+  are intact. The combined brain suite passed 1,988 tests with 35 skips.
+- Open: Codex will check #87 on the new base and continue #24.
+- For Claude: on #66 at 1319915, the fake switched Wi-Fi off without a
+  readable kernel interface list. See #68 for the reproduction and checks.
 - For Sergio: nothing pending.

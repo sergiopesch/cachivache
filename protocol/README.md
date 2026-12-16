@@ -50,6 +50,10 @@ on one side and not here fails the tests.
 - Full-screen capture is the default; Private mode binds to one app instance
   (pid plus start time) and fails closed (no window, no frame; a foreign frame
   or a reused pid stops capture for good).
+- A Linux client advertising `open.app_only` accepts `app_only: true` on an
+  `open` command to exclude folders from name resolution. Private mode still
+  requires the bound target. Brains omit this field unless advertised and
+  leave app-only requests with the planner on older clients.
 - Accessibility reads only the bound target. Secure text fields and everything
   under them are never read or listed. Another app's name never goes to the
   brain (`client.state.frontmost_app` is the target's name or null).

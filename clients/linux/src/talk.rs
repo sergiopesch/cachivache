@@ -65,6 +65,23 @@ pub fn hold(rx: &Receiver<Signal>, done: &AtomicBool, cap: Duration) -> Hold {
     end
 }
 
+/// The running task's user events: Stop and a lost shortcut session both
+/// stop it now; a lost one is also latched in `lost` so no new request starts.
+pub fn task_events(rx: &Receiver<Signal>, lost: &AtomicBool, t: f64) -> Vec<freefall_client_core::safety::UserEvent> {
+    use std::sync::mpsc::TryRecvError;
+    loop {
+        match rx.try_recv() {
+            Ok(Signal::Lost) | Err(TryRecvError::Disconnected) => {
+                lost.store(true, Ordering::SeqCst);
+                return crate::monitor::stop_events(t).to_vec();
+            }
+            Ok(Signal::Stop) => return crate::monitor::stop_events(t).to_vec(),
+            Ok(_) => {}
+            Err(TryRecvError::Empty) => return Vec::new(),
+        }
+    }
+}
+
 pub fn push_to_talk(a: Args) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
@@ -79,7 +96,6 @@ pub fn push_to_talk(a: Args) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 fn run(a: Args) -> Result<(), String> {
-    use std::sync::mpsc::TryRecvError;
     use std::sync::{Arc, Mutex};
 
     use freefall_client_core::runner::{self, FAKE_TARGET, RunHooks};
@@ -166,6 +182,9 @@ fn run(a: Args) -> Result<(), String> {
             }
         };
         let monitor_rx = rx.clone();
+        // A Lost seen while the task runs must also end the ready loop.
+        let lost = Arc::new(AtomicBool::new(false));
+        let lost_in_task = lost.clone();
         let t0 = Instant::now();
         let hooks = RunHooks {
             target: real.target.unwrap_or(FAKE_TARGET),
@@ -173,19 +192,7 @@ fn run(a: Args) -> Result<(), String> {
                 let Ok(rx) = monitor_rx.lock() else {
                     return monitor::stop_events(t0.elapsed().as_secs_f64()).to_vec();
                 };
-                let mut out = Vec::new();
-                loop {
-                    match rx.try_recv() {
-                        Ok(Signal::Stop | Signal::Lost) | Err(TryRecvError::Disconnected) => {
-                            // A lost shortcut session is no way to stop: stop now.
-                            out.extend(monitor::stop_events(t0.elapsed().as_secs_f64()));
-                            break;
-                        }
-                        Ok(_) => {}
-                        Err(TryRecvError::Empty) => break,
-                    }
-                }
-                out
+                task_events(&rx, &lost_in_task, t0.elapsed().as_secs_f64())
             }),
         };
         let result = runner::run_with_launcher(
@@ -199,6 +206,9 @@ fn run(a: Args) -> Result<(), String> {
         match result {
             Ok(()) => eprintln!("✓ done ({:.1} s)", t0.elapsed().as_secs_f64()),
             Err(e) => eprintln!("✗ {e}"),
+        }
+        if lost.load(Ordering::SeqCst) {
+            return Err(LOST.into());
         }
         eprintln!("Ready. Hold {talk_keys} to talk again.");
     }
@@ -214,6 +224,20 @@ mod tests {
         assert_eq!(idle_step(&Signal::TalkUp), Idle::Ignore);
         assert_eq!(idle_step(&Signal::Stop), Idle::Ignore);
         assert_eq!(idle_step(&Signal::Lost), Idle::Quit);
+    }
+
+    #[test]
+    fn losing_the_shortcuts_mid_task_stops_it_and_is_remembered() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let lost = AtomicBool::new(false);
+        assert!(task_events(&rx, &lost, 1.0).is_empty());
+        tx.send(Signal::Stop).unwrap();
+        assert_eq!(task_events(&rx, &lost, 1.0).len(), 2);
+        assert!(!lost.load(Ordering::SeqCst), "a Stop only stops the task");
+        tx.send(Signal::TalkDown).unwrap();
+        tx.send(Signal::Lost).unwrap();
+        assert_eq!(task_events(&rx, &lost, 1.0).len(), 2);
+        assert!(lost.load(Ordering::SeqCst), "a Lost ends the ready loop too");
     }
 
     #[test]

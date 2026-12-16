@@ -243,3 +243,98 @@ def test_a_live_replacement_keeps_its_own_mask_when_the_old_stream_finishes_clos
         assert hub._masks == 0 and s.capture_after is None and s.live_masks == 0
 
     asyncio.run(_with_window(t))
+
+
+async def _stamp_when_masked(s, size=(640, 400)):
+    """Push one frame grabbed after the boundary as soon as the stage is masked."""
+    for _ in range(200):
+        if s.capture_after is not None:
+            f = Frame(jpeg(*size), size[0], size[1], s.clock.now(), meta={"after_brain_ts": s.capture_after})
+            s.ring.push(f)
+            return f
+        await asyncio.sleep(0.005)
+    raise AssertionError("never masked")
+
+
+class _SeeingDecider:
+    name = "hosted"
+
+    def __init__(self):
+        self.seen = []
+
+    async def decide(self, questions, text="", images=()):
+        self.seen.append(list(images))
+        return []
+
+
+def test_mcp_decide_masks_the_stage_and_sends_only_frames_grabbed_after(monkeypatch):
+    async def t(hub, path, window):
+        await hub.publish(card("c_1", data={"text": "SECRET"}), owner=Owner())
+        s = _live_session(hub, {"ax.query", "capture.after_ts"})
+        s.local = False  # a client's frames, as on Linux
+        old = s.ring.newest()  # may show the card
+        decider = _SeeingDecider()
+        monkeypatch.setattr("freefall.server.session.get_decider", lambda *a, **k: decider)
+        stamped = asyncio.create_task(_stamp_when_masked(s))
+        await s.call("decide", questions=[{"name": "q", "kind": "predicate", "instructions": "is it open?"}])
+        ok = await stamped
+        assert decider.seen == [[ok]] and old not in decider.seen[0]
+        assert any(m["type"] == "mask" for m in window)
+        await asyncio.sleep(0.05)
+        assert hub._masks == 0 and window[-1]["type"] == "card"  # shown again after
+
+    asyncio.run(_with_window(t))
+
+
+def test_mcp_decide_and_observe_are_refused_without_a_frame_grabbed_after(monkeypatch):
+    monkeypatch.setattr("freefall.server.session.STAGE_FRAME_TIMEOUT_S", 0.2)
+
+    async def t(hub, path, window):
+        await hub.publish(card("c_1", data={"text": "SECRET"}), owner=Owner())
+        s = _live_session(hub, {"ax.query", "capture.after_ts"})
+        s.local = False  # a client's frames, as on Linux
+        decider = _SeeingDecider()
+        monkeypatch.setattr("freefall.server.session.get_decider", lambda *a, **k: decider)
+        with pytest.raises(CaptureRefused):
+            await s.call("decide", questions=[{"name": "q", "kind": "predicate", "instructions": "is it open?"}])
+        with pytest.raises(CaptureRefused):
+            await s.call("observe")
+        assert decider.seen == []
+
+    asyncio.run(_with_window(t))
+
+
+def test_mcp_observe_returns_only_a_frame_grabbed_after_the_mask():
+    async def t(hub, path, window):
+        await hub.publish(card("c_1", data={"text": "SECRET"}), owner=Owner())
+        s = _live_session(hub, {"ax.query", "capture.after_ts"})
+        s.local = False  # a client's frames, as on Linux
+        stamped = asyncio.create_task(_stamp_when_masked(s))
+        out = await s.call("observe")
+        assert out["seq"] == (await stamped).seq
+
+    asyncio.run(_with_window(t))
+
+
+def test_a_hosted_risk_check_on_a_direct_line_sees_only_a_frame_grabbed_after_the_mask():
+    from freefall.commands import parse_line
+    from freefall.server.dispatch import WireGate
+
+    async def t(hub, path, window):
+        await hub.publish(card("c_1", data={"text": "SECRET"}), owner=Owner())
+        s = _live_session(hub, {"ax.query", "capture.after_ts"})
+        s.local = False  # a client's frames, as on Linux
+        old = s.ring.newest()
+        decider = _SeeingDecider()
+        gate = WireGate(s, decider)
+        cmd = parse_line("click 10 10", width=old.width, height=old.height)
+        stamped = asyncio.create_task(_stamp_when_masked(s))
+        await gate.risk(cmd, old, "Task: open the menu")
+        assert decider.seen == [[await stamped]]
+        assert s.capture_after is None and hub._masks == 0
+        # No clean frame in time: no score (the gate asks), nothing sent.
+        s.capabilities = {"ax.query"}
+        score, _, backend = await gate.risk(cmd, s.ring.newest(), "Task: open the menu")
+        assert score is None and "stage" in backend and len(decider.seen) == 1
+
+    asyncio.run(_with_window(t))

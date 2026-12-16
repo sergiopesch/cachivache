@@ -102,6 +102,35 @@ class WireGate(SafetyGate):
         timing.decision_s += time.monotonic() - started
         return verdict
 
+    async def risk(self, cmd, frame, context, under="", targets=()):
+        """A hosted risk check sees the screen: the stage cards are hidden
+        first, as for a planner capture, and only a frame grabbed after that
+        goes out. Inside a planner run the stage is already masked; a direct
+        line (an instant command, MCP act) masks it here. When no clean frame
+        can be had there is no score, so the gate asks."""
+        s = self.s
+        if frame is None or self.decider is None or getattr(self.decider, "name", "") == "local":
+            return await super().risk(cmd, frame, context, under, targets)
+        view = getattr(s, "stage", None) or getattr(s, "stage_view", None)
+        if view is None or not view.enabled:
+            return await super().risk(cmd, frame, context, under, targets)
+        from .stage import CaptureRefused
+
+        try:
+            if s.capture_after is not None:
+                clean = frame if s.frame_allowed(frame) else s.newest_allowed()
+                if clean is None:
+                    raise CaptureRefused("no frame taken after the cards were hidden")
+                return await super().risk(cmd, clean, context, under, targets)
+            async with s._stage_masked():
+                await s.fresh()
+                clean = s.newest_allowed()
+                if clean is None:
+                    raise CaptureRefused("no frame taken after the cards were hidden")
+                return await super().risk(cmd, clean, context, under, targets)
+        except CaptureRefused as exc:
+            return None, 0.0, f"{getattr(self.decider, 'name', 'decider')} (no screen without stage cards: {exc})"
+
     def __init__(self, session, decider):
         self.s = session
         cfg = session.cfg

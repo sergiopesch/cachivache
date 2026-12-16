@@ -1430,7 +1430,13 @@ class Session:
             case "observe":
                 if not await self.ring.wait_first():
                     raise ValueError("no screen frame")
-                f = self.ring.newest()
+                # The frame leaves the brain (to the MCP client): masked like
+                # any hosted capture, only pixels acquired after the boundary.
+                async with self._stage_masked():
+                    await self.fresh()
+                    f = self.newest_allowed()
+                if f is None:
+                    raise ValueError("no screen frame")
                 return dict(
                     jpeg=f.b64(),
                     seq=f.seq,
@@ -1480,10 +1486,17 @@ class Session:
                 if thinking:
                     await self.label("Thinking")
                 try:
-                    answers = await get_decider(self.cfg.decider, self.cfg).decide(
-                        [Question(**q) for q in args["questions"]],
-                        images=self.ring.latest(),
-                    )
+                    # The images go to the decider's model: masked like any
+                    # hosted capture, only pixels acquired after the boundary.
+                    async with self._stage_masked():
+                        await self.fresh()
+                        images = [f for f in self.ring.latest() if self.frame_allowed(f)]
+                        if not images:
+                            raise ValueError("no screen frame")
+                        answers = await get_decider(self.cfg.decider, self.cfg).decide(
+                            [Question(**q) for q in args["questions"]],
+                            images=images,
+                        )
                 finally:
                     if thinking and self.status == "Thinking":
                         await self.label(before)

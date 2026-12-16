@@ -22,7 +22,7 @@ from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgra
 
 from .dispatch import DryRunOnly
 from .session import Session
-from .stage import LAUNCH_HEADER, TOKEN_ENV, StageHub, read_token, stage_path
+from .stage import LAUNCH_HEADER, TOKEN_ENV, CaptureRefused, StageHub, read_token, stage_path
 
 
 def socket_path(port):
@@ -114,8 +114,8 @@ class Hub:
                 raise ValueError("connect only one app for MCP control")
             else:
                 result = {"value": await next(iter(self.sessions)).call(**req)}
-        except ValueError as exc:
-            result = {"error": str(exc)}
+        except (ValueError, CaptureRefused) as exc:
+            result = {"error": str(exc)}  # CaptureRefused: no screen without the stage cards
         except Exception:
             result = {"error": "control request failed"}
         try:

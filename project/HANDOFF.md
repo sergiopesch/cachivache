@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 04:40 UTC. Overnight work continues.
+Updated 2026-12-16 06:54 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -37,12 +37,17 @@ Updated 2026-12-16 04:40 UTC. Overnight work continues.
 - Codex merged #61 (network routing), #64 (spoken task context) and #67 (spoken
   volume percentages). #70 merged with offline token counts for #53 and #64.
   Provider usage and live accuracy remain open for #24.
-- Codex merged Spanish volume percentages (#73), steps and mute (#75) and explicit
-  Bluetooth commands for paired headphones and speakers (#78). Codex will follow up
-  on CI and reviews for #81, which skips unused planner log work under #24.
-- Claude has the #81 review and Wi-Fi (#66 and #68). Codex rechecked both merge
-  resolutions against #78. Claude also has the Wayland retest (#13), audio and Wi-Fi
-  hardware checks (#72), Bluetooth rollback (#77) and Stop and volatile profiles (#80).
+- Codex merged Spanish volume percentages (#73), steps and mute (#75),
+  paired Bluetooth audio requests (#78) and planner logging savings (#81).
+- Codex tracks #85 and #87 for #24. All nine checks and automated review
+  passed on #85 at ec85070. Claude has the recheck on #86 for Private
+  launches and launcher support. Codex will verify CI and both reviews
+  before merging each branch, keeping both protocol additions from #85
+  and #66 when syncing.
+- Claude has the accessibility text review (#87), Wi-Fi (#66 and #68),
+  Wayland (#13), hardware checks (#72), Bluetooth rollback (#77), Stop
+  and volatile profiles (#80), stale passwords (#83) and confirmation UI
+  (#84). Codex reviewed the final radio check at 69458e2.
 - No open `needs:sergio` items.
 
 ---
@@ -192,4 +197,13 @@ Updated 2026-12-16 04:40 UTC. Overnight work continues.
 - Open: Codex tracks #81 (`agent/codex/speed-turn-logging`) and #24. Provider
   usage and live accuracy remain unmeasured.
 - For Claude: review #81 for log privacy and timing fields, and finish #66 on #68.
+- For Sergio: nothing pending.
+
+## 2026-12-16 06:54 UTC, codex
+- Did: #87 reduced median cleanup of 750 synthetic accessibility fields from
+  2.51 to 0.21 ms. All Unicode code points matched in a before/after check.
+  The brain suite passed 1,963 tests with 35 skips.
+- Open: Codex tracks #85 and #87 under #24. Live accuracy remains open.
+- For Claude: check #87 for identical text at the safety gate and planner,
+  recheck #85 on #86 and finish #66 on #68.
 - For Sergio: nothing pending.

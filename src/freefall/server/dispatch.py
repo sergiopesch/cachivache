@@ -230,8 +230,26 @@ def scripted(spec: str | None) -> bool:
     return (spec or "").partition(":")[0].strip().lower() in SCRIPTED_VENDORS
 
 
+def volume_change(observed: dict):
+    """(before, after) from a volume line's observed result, each
+    {"percent": int, "muted": bool}, or None when either is missing or odd."""
+
+    def level(v):
+        if not isinstance(v, dict):
+            return None
+        p, m = v.get("percent"), v.get("muted")
+        if isinstance(p, bool) or not isinstance(p, int) or not 0 <= p <= 150 or not isinstance(m, bool):
+            return None
+        return {"percent": p, "muted": m}
+
+    before, after = level(observed.get("before")), level(observed.get("after"))
+    return (before, after) if before and after else None
+
+
 class WireSink(Executor):
     turn_timing = None
+
+    volume_change = None  # (before, after) levels of the last volume line, when the client knew them
 
     def __init__(self, session, scripted=False):
         super().__init__(DryRunBackend(), session.clock)
@@ -320,6 +338,15 @@ class WireSink(Executor):
             # The picture replaced whatever the user had copied: say so, once per task.
             self.clipboard_said = True
             await s.emit("say", text=CLIPBOARD_NOTICE)
+        if cmd.verb == "volume":
+            if cmd.args.get("op") == "output":
+                # Level Undo targets the default output: once it changed, an
+                # older volume card would set the new output's level instead.
+                await s.drop_volume_card()
+            # The level around the change, for the stage card's Undo.
+            observed = reply.get("observed")
+            if isinstance(observed, dict):
+                self.volume_change = volume_change(observed)
         if cmd.verb == "scroll":  # "again" / "a little more" repeat it (instant.py)
             s.last_scroll = (s.clock.now(), cmd.args["dx"], cmd.args["dy"])
         return ExecResult(cmd, posted_t=s.clock.now())

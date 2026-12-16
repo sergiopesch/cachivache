@@ -40,3 +40,28 @@ def answer_card(request: str, outcome, cid: str | None = None) -> dict:
         "actions": [],
         "private": False,
     }
+
+
+def _level(v: dict) -> str:
+    return f"Muted ({v['percent']}%)" if v["muted"] else f"{v['percent']}%"
+
+
+def volume_card(before: dict, after: dict, cid: str | None = None) -> dict:
+    """A volume change as a system card: from -> to, with Undo."""
+    return {
+        "id": cid or card_id(),
+        "kind": "system",
+        "state": "ready",
+        "title": "Volume",
+        "data": {"what": "Volume", "from": _level(before), "to": _level(after), "text": f"Volume {_level(after)}"},
+        "actions": [{"id": "undo", "label": "Undo"}],
+        "private": False,
+    }
+
+
+def undo_volume_lines(before: dict, after: dict) -> list[str]:
+    """The lines that put the volume back to `before`."""
+    lines = [f"volume {min(before['percent'], 100)}"] if before["percent"] != after["percent"] else []
+    if before["muted"] != after["muted"]:
+        lines.append("volume mute" if before["muted"] else "volume unmute")
+    return lines

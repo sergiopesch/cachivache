@@ -34,6 +34,20 @@ pub trait Capture {
     }
 }
 
+/// The default audio output's level, as `wpctl get-volume` reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VolumeLevel {
+    /// Percent, 0 to 150 (wpctl allows boost above 100).
+    pub percent: u16,
+    pub muted: bool,
+}
+
+impl VolumeLevel {
+    pub fn to_json(self) -> serde_json::Value {
+        serde_json::json!({ "percent": self.percent, "muted": self.muted })
+    }
+}
+
 /// When a grabbed frame's pixels were acquired (`Capture::last_acquired`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Acquired {
@@ -134,6 +148,12 @@ pub trait Launcher {
     /// only outside dry-run, after the mode checks.
     fn volume(&self, _change: &crate::lines::Volume) -> Result<&'static str, String> {
         Err("bad_command: this client cannot change the volume yet".into())
+    }
+
+    /// The default output's level and mute state, read around a `volume`
+    /// change so the brain can offer Undo. None: unknown (no Undo offered).
+    fn volume_level(&self) -> Option<VolumeLevel> {
+        None
     }
 
     /// Drive the music app (`media` lines). Starting the app can take a

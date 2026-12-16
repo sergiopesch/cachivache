@@ -149,15 +149,11 @@ impl Nmcli {
         Ok(false)
     }
 
-    /// A Wi-Fi interface NetworkManager does not manage but that is up (an
-    /// access point started by hand, or a monitor-mode capture, which
-    /// NetworkManager does not even list). Turning the radio off closes it,
-    /// and nothing here could open it again. Looks at both NetworkManager's
-    /// unmanaged Wi-Fi devices and the kernel's wireless interfaces.
-    fn unmanaged_wifi_up(
+    /// NetworkManager's Wi-Fi devices: the managed ones, and the unmanaged.
+    fn wifi_devices(
         &self,
         nm: &impl Fn(&[&str], Duration) -> Result<String, String>,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<(std::collections::HashSet<String>, Vec<String>), String> {
         let out = nm(&["-t", "-f", "DEVICE,TYPE,STATE", "device"], QUICK)?;
         let mut managed = std::collections::HashSet::new();
         let mut candidates = Vec::new();
@@ -175,6 +171,24 @@ impl Nmcli {
                 managed.insert(dev.clone());
             }
         }
+        Ok((managed, candidates))
+    }
+
+    /// A Wi-Fi interface NetworkManager does not manage but that is up (an
+    /// access point started by hand, or a monitor-mode capture, which
+    /// NetworkManager does not even list). Turning the radio off closes it,
+    /// and nothing here could open it again. Looks at both NetworkManager's
+    /// unmanaged Wi-Fi devices and the kernel's wireless interfaces.
+    ///
+    /// The first interface that is up among `unmanaged` and the kernel's
+    /// wireless interfaces outside `managed`. Reads only `/sys`, never
+    /// NetworkManager, so it is quick enough to run right before a change.
+    fn kernel_wifi_up_outside(
+        &self,
+        managed: &std::collections::HashSet<String>,
+        unmanaged: &[String],
+    ) -> Result<Option<String>, String> {
+        let mut candidates = unmanaged.to_vec();
         let fail = |e: std::io::Error| {
             format!("wifi_failed: could not read the network interfaces ({e}); nothing was changed")
         };
@@ -1102,8 +1116,9 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                     );
                 }
                 restorable(nmcli, &nm, &saved, None)?;
-                let unmanaged = |nmcli: &Nmcli| -> Result<(), String> {
-                    match nmcli.unmanaged_wifi_up(&nm)? {
+                let (managed, nm_unmanaged) = nmcli.wifi_devices(&nm)?;
+                let outside = || -> Result<(), String> {
+                    match nmcli.kernel_wifi_up_outside(&managed, &nm_unmanaged)? {
                         Some(dev) => Err(format!(
                             "wifi_failed: {dev} is in use outside NetworkManager and would not come back after Wi-Fi off; change it in Settings. Nothing was changed"
                         )),
@@ -1112,7 +1127,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                 };
                 // An interface brought up by hand, checked before the final
                 // reads (anything they would catch) and again after them.
-                unmanaged(nmcli)?;
+                outside()?;
                 // A network that came up during any read above would be left
                 // out of the rejoin, and a radio switched in Settings would
                 // be switched back by Stop: the final listing (every refusal
@@ -1126,8 +1141,10 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                 }
                 // Again right before the change, after the slower
                 // NetworkManager reads: a monitor-mode capture started
-                // meanwhile is closed by rfkill and never reopened.
-                unmanaged(nmcli)?;
+                // meanwhile is closed by rfkill and never reopened. Only
+                // `/sys` this time: another NetworkManager read here would
+                // reopen the gap the snapshot closed.
+                outside()?;
                 undo.extend(rejoin(&saved, None, "5", REJOIN));
             }
             Ok(Plan::Change {
@@ -1832,7 +1849,6 @@ echo "$@" >> "$D/ends"
                     "-t -f DEVICE,TYPE,STATE device".into(),
                     "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
                     "__snapshot".into(),
-                    "-t -f DEVICE,TYPE,STATE device".into(),
                     "radio wifi off".into(),
                     "-t -f WIFI-HW,WIFI radio".into()
                 ]

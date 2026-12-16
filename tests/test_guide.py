@@ -314,6 +314,25 @@ def test_where_do_i_search_points_at_the_search_field(monkeypatch):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("text", ["sube el volumen", "baja el volumen", "silencia el sonido", "activa el sonido"])
+def test_guide_explains_spanish_audio_requests_without_acting(monkeypatch, text):
+    explanation = 'say "Usa el control de volumen."'
+    planner = FakeProvider(script=explanation + "\nvolume mute\n")
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+
+    async def run():
+        async with client(mode="guide", platform="linux") as (ws, s):
+            await send(ws, "input.text.append", text=text)
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["mode"] == "guide" and cmd["line"] == explanation
+            await send(ws, "computer.command.results", results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True)])
+            await until(ws, "task.updated", state="done")  # fails on any further command
+            assert text in planner.calls[0]["messages"][1].content
+            assert not s.acted
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("target", ["FixtureApp", None])
 def test_instant_commands_are_refused_in_guide(target):
     """Instant commands skip the model but not Guide: "scroll down" and "open

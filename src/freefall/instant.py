@@ -4,6 +4,8 @@
     set volume to N | volume N [percent] -> volume N        (Linux)
     set volume to thirty percent | volume forty-five percent -> volume N  (Linux)
     pon el volumen al treinta por ciento | volumen al 30% -> volume 30 (Linux)
+    sube el volumen | baja el volumen  -> volume +10 | volume -10  (Linux)
+    silencia el sonido | activa el sonido -> volume mute | volume unmute (Linux)
     volume up|down | turn the volume up|down | louder | quieter -> volume +10 | volume -10
     mute | unmute [the sound]  -> volume mute | volume unmute
     switch the audio to X | play the sound through X -> volume output "X"   (Linux)
@@ -36,7 +38,7 @@ import re
 from dataclasses import dataclass
 
 from .act.keys import parse_combo
-from .instant_linux import spanish_volume
+from .instant_linux import VOLUME_ACTIONS_ES, VOLUME_STEP, spanish_volume
 from .platforms import resolve_platform
 from .commands import MAX_TYPE_CHARS, quote
 
@@ -67,7 +69,6 @@ _PAGE_SCROLL = re.compile(
     re.I,
 )
 _PAGE_KEY = re.compile(r"^page\s+(up|down)$", re.I)
-VOLUME_STEP = 10
 # A recognizer may spell out the amount. Require an explicit percentage for
 # words so "volume one" (a book or album) still goes to the planner.
 _VOLUME_SET = re.compile(
@@ -162,6 +163,7 @@ def match(
     last_scroll: tuple[float, int, int] | None = None,
     now: float | None = None,
     platform: str | None = None,
+    guide: bool = False,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
 
@@ -187,6 +189,9 @@ def match(
             level = int(digits) if digits else _VOLUME_WORDS.get(words.replace("-", " "))
             if level is not None and level <= 100:
                 return Intent("volume", text=str(level))
+        # Keep these requests with the Guide planner so it can explain the steps.
+        if not guide and low in VOLUME_ACTIONS_ES:
+            return Intent("volume", text=VOLUME_ACTIONS_ES[low])
         level = spanish_volume(low)
         if level is not None:
             return Intent("volume", text=str(level))

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 03:18 UTC. Overnight work continues.
+Updated 2026-12-16 03:46 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -37,11 +37,11 @@ Updated 2026-12-16 03:18 UTC. Overnight work continues.
 - Codex merged #61 (network routing), #64 (spoken task context) and #67 (spoken
   volume percentages). #70 merged with offline token counts for #53 and #64.
   Provider usage and live accuracy remain open for #24.
-- Codex will follow up on #73 (Spanish volume) after CI and review and recheck
-  any new code on #66. Stop now waits for the Bluetooth reconnect in the delayed
-  fixture. #68 reopened after a Wi-Fi Stop test left both networks inactive.
-  Claude has #66 (Wi-Fi), #74 (review #73) and hardware follow-ups
-  #13 (Wayland) and #72 (audio defaults and Wi-Fi prompts).
+- Codex merged #73 for Spanish volume percentages. #75 adds Spanish volume steps
+  and mute. Codex will follow up on #75 after CI and Claude’s review (#76).
+- Claude has #66 (Wi-Fi) and #68. Codex verified the delayed Stop fix and the
+  exact network name fixes. Claude also has the Wayland retest (#13) and checks
+  for audio defaults and Wi-Fi prompts (#72).
 - No open `needs:sergio` items.
 
 ---
@@ -167,4 +167,12 @@ Updated 2026-12-16 03:18 UTC. Overnight work continues.
 - Open: #73 (`agent/codex/speed-spanish-volume`) for #24 awaits review and CI.
 - For Claude: review #73 on #74 and address the #66 Stop race on #68.
   Hardware follow-ups are on #13 and #72.
+- For Sergio: nothing pending.
+
+## 2026-12-16 03:46 UTC, codex
+- Did: merged #73 and verified 20 network name round trips on #66. Four Spanish
+  volume phrases skipped the planner in 400 dry runs. After review, Guide explains
+  all four and blocks the planner’s attempted audio action.
+- Open: #75 (`agent/codex/speed-spanish-audio`) for #24 awaits CI and review.
+- For Claude: review #75 on #76 and finish #66 on #68.
 - For Sergio: nothing pending.

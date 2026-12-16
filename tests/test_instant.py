@@ -482,6 +482,10 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
         ("Pon el volumen al treinta y cinco por ciento.", "volume 35"),
         ("volumen al noventa y un por ciento", "volume 91"),
         ("volumen al cien por ciento", "volume 100"),
+        ("Sube el volumen.", "volume +10"),
+        ("baja el volumen", "volume -10"),
+        ("silencia el sonido", "volume mute"),
+        ("Activa el sonido.", "volume unmute"),
         ("volume up", "volume +10"),
         ("turn the volume down", "volume -10"),
         ("turn up the volume", "volume +10"),
@@ -524,6 +528,18 @@ def test_volume_phrases_are_instant_on_linux(text, line):
         "pon el volumen al treinta percent",
         "set volume to treinta percent",
         "sube el volumen un 30%",
+        "baja el volumen al 40%",
+        "sube el volumen de Spotify",
+        "no bajes el volumen",
+        "baja el volumen y abre Firefox",
+        "silencia el sonido de la llamada",
+        "silencia el micrófono",
+        "activa el micrófono",
+        "activa el sonido de la tele",
+        "activa el sonido y sube el volumen",
+        "¿sube el volumen?",
+        "más alto",
+        "silencia",
         "volume one",
         "volume one hundred and one percent",
         "volume two hundred percent",
@@ -548,6 +564,8 @@ def test_volume_is_linux_only():
         assert instant.match("volume thirty percent", platform=platform) is None
         assert instant.match("pon el volumen al treinta por ciento", platform=platform) is None
         assert instant.match("volumen al 30%", platform=platform) is None
+        for phrase in ("sube el volumen", "baja el volumen", "silencia el sonido", "activa el sonido"):
+            assert instant.match(phrase, platform=platform) is None
         assert instant.match("mute", platform=platform) is None
         assert instant.match("set volume to 30", platform=platform) is None
         assert instant.match("switch the audio to headphones", platform=platform) is None

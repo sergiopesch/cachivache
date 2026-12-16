@@ -170,7 +170,10 @@ fn run(a: Args) -> Result<(), String> {
     let (tx, rx) = std::sync::mpsc::channel();
     let (stop_keys, talk_keys) = crate::portal_dbus::start_shortcuts(tx, true)
         .map_err(|e| format!("push to talk needs GNOME's global shortcuts: {e}"))?;
-    let talk_keys = talk_keys.unwrap_or_default();
+    // GNOME describes triggers as "Press <Super>t"; the prompts say the verb.
+    let keys = |k: &str| k.strip_prefix("Press ").unwrap_or(k).to_string();
+    let talk_keys = keys(&talk_keys.unwrap_or_default());
+    let stop_keys = keys(&stop_keys);
     let rx = Arc::new(Mutex::new(rx));
     // Said before any request: with a saved restore token GNOME may share
     // the screen again with no picker.

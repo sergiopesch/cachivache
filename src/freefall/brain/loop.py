@@ -72,6 +72,41 @@ def moves_focus(cmd: Command) -> bool:
     return v == "press" and not set(a["keys"]) <= MODIFIER_KEYS
 
 
+_BLOCK = 8  # px: the JPEG decoder's 1/8 scale averages each 8x8 block
+_BLOCK_DIFF = 12  # grey change (0..255) for a block to count: a light dialog's text clears it, JPEG noise does not
+
+
+def _grey(frame: Frame):
+    from io import BytesIO
+
+    from PIL import Image
+
+    size = (max(1, frame.width // _BLOCK), max(1, frame.height // _BLOCK))
+    img = Image.open(BytesIO(frame.jpeg))
+    img.draft("L", size)  # decode at 1/8 scale: cheap, and each pixel is a block mean
+    img = img.convert("L")
+    return img if img.size == size else img.resize(size, Image.BOX)
+
+
+def changed_rect(a: Frame, b: Frame) -> list[float] | None:
+    """Bounding box [x, y, w, h] (frame pixels) of the 8x8 blocks that differ
+    between two frames of the same size; [] when none do; None when a frame
+    cannot be decoded (the caller then treats the change as large)."""
+    if (a.width, a.height) != (b.width, b.height) or not a.jpeg or not b.jpeg:
+        return None
+    try:
+        from PIL import ImageChops
+
+        ga, gb = _grey(a), _grey(b)
+        box = ImageChops.difference(ga, gb).point(lambda v: 255 if v > _BLOCK_DIFF else 0).getbbox()
+    except Exception:
+        return None
+    if box is None:
+        return []
+    sx, sy = a.width / ga.size[0], a.height / ga.size[1]
+    return [box[0] * sx, box[1] * sy, (box[2] - box[0]) * sx, (box[3] - box[1]) * sy]
+
+
 @dataclass
 class BrainConfig:
     max_turns: int = 6
@@ -308,6 +343,7 @@ class Brain:
 
     def interrupt(self, reason: str = "user input") -> None:
         """Called from the input monitor (any thread) when the user takes over."""
+        self._interrupt_reason = reason
         self.interrupted.set()
         self._log("interrupt", reason=reason)
 
@@ -1257,6 +1293,11 @@ class Brain:
         ):
             return False
         rect = f.meta.get("changed_rect")
+        if rect is None and base is not None:
+            # The client reports no region (the Rust clients): measure it from
+            # the two frames, so a blinking caret or the clock does not cut the
+            # planner off mid-reply while a dialog or another app still does.
+            rect = changed_rect(base, f)
         if not isinstance(rect, list):
             return False
         if not rect:
@@ -1387,7 +1428,10 @@ class Brain:
                 while self.user_idle and self.user_idle() < 1.5 and not self.killswitch.stopped:
                     await asyncio.sleep(0.1)
                 self.interrupted.clear()
-                self.feedback.append("The user interrupted; re-check the screen before acting.")
+                # Only a real takeover is the user's doing; a stale plan or a
+                # rejected command already left its own feedback.
+                if getattr(self, "_interrupt_reason", "user input").startswith("user"):
+                    self.feedback.append("The user interrupted; re-check the screen before acting.")
             turn += 1
             early = None
             if (

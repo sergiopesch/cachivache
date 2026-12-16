@@ -10,6 +10,7 @@
     mute | unmute [the sound]  -> volume mute | volume unmute
     switch the audio to X | play the sound through X -> volume output "X"   (Linux)
     turn wi-fi on|off | disconnect from the wi-fi | connect to the X wi-fi -> wifi ...   (Linux)
+    conecta mis auriculares bluetooth | desconecta el altavoz por bluetooth (Linux)
     connect [to] [my] <device> | disconnect [from] [my] <device>
                                -> bluetooth connect "<device>"   (Linux; paired devices only)
     scroll up|down [N]         -> scroll X Y 0 DY   (N notches of 3 lines, default 3)
@@ -39,7 +40,7 @@ import re
 from dataclasses import dataclass
 
 from .act.keys import parse_combo
-from .instant_linux import VOLUME_ACTIONS_ES, VOLUME_STEP, spanish_volume
+from .instant_linux import VOLUME_ACTIONS_ES, VOLUME_STEP, spanish_bluetooth, spanish_volume
 from .platforms import resolve_platform
 from .commands import MAX_TYPE_CHARS, quote
 
@@ -264,6 +265,9 @@ def match(
                 if network:
                     return Intent("wifi", text="connect " + quote(network))
                 return None
+        if not guide and (audio := spanish_bluetooth(low)):
+            operation, device = audio
+            return Intent("bluetooth", text=device, keys=(operation,))
         m = _BLUETOOTH.match(s)
         if m:
             device = re.sub(r"\s+(?:over|via|with)\s+bluetooth$|\s+bluetooth$", "", m.group(2).strip(), flags=re.I)

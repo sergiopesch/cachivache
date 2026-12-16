@@ -58,6 +58,17 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [x] Codex (`agent/codex/speed-polite-open`, #104, #24) accepts “por favor”
+      before “abre” for the six apps in #85. In 100 measured Linux dry runs
+      each for Spotify, Firefox and Google Chrome, all 300 requests skipped
+      the planner. “Por favor, abre Spotify” reached the client in 1.33 ms
+      median and 3.35 ms p95, down from 2.52 and 5.53 ms. The fake planner
+      had no added delay. Live requests also skip a provider round trip.
+      Guide, older clients and mismatched Private targets keep the planner.
+      Full-screen clients advertising `open.desktop_id` also support
+      choices like “abre Firefox (org.mozilla.firefox.desktop)”. The Linux
+      launcher checks the exact ID among matching apps and excludes folders.
+      Other installations can be selected from the system application menu.
 - [x] Codex (`agent/codex/speed-realtime-usage`, #24) preserved the reported
       input and output token totals for the single-turn `openai-realtime` planner.
       The opt-in turn log captured both totals in 5,000 of 5,000 synthetic replies,

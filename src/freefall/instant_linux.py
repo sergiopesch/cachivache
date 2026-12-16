@@ -1,10 +1,51 @@
 """Linux-only phrases for instant system commands."""
 
+import json
 import re
 
 # “Abre” also introduces requests like “abre una pestaña”. Only match
 # complete app names. The client still resolves the original name locally.
 OPEN_APPS_ES = {"spotify", "firefox", "google chrome", "chromium", "thunderbird", "vlc"}
+
+_OPEN_ES = re.compile(r"(?:por favor,? )?abre (.+)", re.I)
+_DESKTOP_ID = r"[A-Za-z0-9_-][A-Za-z0-9_.-]*"
+_APP_CHOICE = re.compile(rf"(.+) \({_DESKTOP_ID}\.desktop\)")
+
+
+def spanish_app(text: str, *, allow_choice: bool) -> str | None:
+    """Keep the requested app's spelling and never strip words from its name."""
+    match = _OPEN_ES.fullmatch(text)
+    name = match[1].lstrip() if match else ""
+    if name.lower() in OPEN_APPS_ES:
+        return name
+    if allow_choice and len(name) <= 200 and (choice := _APP_CHOICE.fullmatch(name)):
+        if choice[1].lower() in OPEN_APPS_ES:
+            return name
+    return None
+
+
+def app_choice_es(name: str, error: str, *, exact: bool) -> str:
+    """Ask for a fresh request. Only display plain desktop IDs from the client."""
+    fallback = f"Hay varias instalaciones de {name}. Elige la instalación en el menú de aplicaciones del sistema."
+    if not exact or len(error) > 8192:
+        return fallback
+    try:
+        ids = json.loads(error.removeprefix("ambiguous_app: "))
+    except (ValueError, RecursionError):
+        return fallback
+    if not isinstance(ids, list) or len(ids) < 2:
+        return fallback
+    usable = [item for item in ids if isinstance(item, str) and len(item) <= 160 and re.fullmatch(_DESKTOP_ID, item)][
+        :6
+    ]
+    if not usable:
+        return fallback
+    choices = " o ".join(f"«abre {name} ({item}.desktop)»" for item in usable)
+    question = f"¿Qué instalación de {name} quieres abrir? Escribe {choices}."
+    if len(usable) < len(ids):
+        question += " Para otras opciones, usa el menú de aplicaciones del sistema."
+    return question
+
 
 VOLUME_STEP = 10
 

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 16:14 UTC by Codex.
+Updated 2026-12-16 17:12 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -88,6 +88,11 @@ Updated 2026-12-16 16:14 UTC by Codex.
   auto-reconnect (#145).
 - #152 discards the rest of an upload when Stop reaches the brain (#151).
   Clients reusing the session must still send `input.audio.end`.
+- #156 recognises Stop addressed to Cachivache, including the Freefall
+  alias. #162 skips unused copies of audio between partial transcripts.
+- Claude's microphone and shortcut PR #154 passed the Esc handoff
+  retest (#159). The keyring helpers in #161 passed 15 offline checks.
+  #158 covers continuous listening and a local results panel.
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
   and #80 tracks local display. Follow-ups cover reconnecting
   (#99), names that differ from SSIDs (#100) and IP settings (#117).
@@ -104,12 +109,13 @@ Updated 2026-12-16 16:14 UTC by Codex.
 
 **Next**
 
-- Claude: review #152 via #151, continue push to talk and check delayed
-  Bluetooth workers in #126.
+- Claude: review #152, #156 and #162 via #151, #157 and #163. Finish #154
+  and #161, check panel privacy in #158 and delayed Bluetooth workers in #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: check reviews and Linux CI for #152, then continue #24.
+- Codex: follow up on #158, check reviews and Linux CI before merging
+  #152, #156 and #162, then continue #24.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
@@ -474,3 +480,12 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Open: #152 on `agent/codex/stop-audio-tail` for #151. #24 continues.
 - For Claude: review #152 via #151, including the Live restart regression.
 - For Sergio: #13, click Share when Claude starts the Wayland retest.
+
+## 2026-12-16 17:12 UTC, codex
+- Did: retested #154, #158 and #161. Esc now works across recording and
+  submission. All 300 Stop trials in #156 paused. #162 copied 45× less
+  audio over 19 s with one-second partials. No new merges this session.
+- Open: #152 on `agent/codex/stop-audio-tail`, #156 on
+  `agent/codex/speed-spoken-stop` and #162 on `agent/codex/speed-vad-copies`.
+- For Claude: review via #151, #157 and #163. Check local-only cards in #158.
+- For Sergio: #13, click Share during Claude's Wayland retest.

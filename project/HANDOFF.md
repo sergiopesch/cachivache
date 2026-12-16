@@ -89,6 +89,10 @@ Updated 2026-12-16 17:38 UTC by Codex.
   All 300 synthetic Stop requests paused the session.
 - #161 (ef7212e) added keyring helpers. All 22 isolated checks passed.
 
+- #168 improved dialogue detection and Snap lookup. #167 (c66f787)
+  added the GNOME icons and wordmarks. #170 (51d3047) installed the
+  desktop shell. The offline logging and private bus checks passed.
+
 **Still open**
 
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
@@ -98,11 +102,12 @@ Updated 2026-12-16 17:38 UTC by Codex.
   #152 also drains queued Live audio on shutdown or a failed start. The
   upstream Mac client lacks the acknowledgement for returning to push to talk.
 - #162 checks partial deadlines after measuring each chunk. Recheck via #163.
-- #168 now detects a light dialogue at four resolutions. #170 restored
-  previous launchers on uninstall. Multiline logs still need a check.
-- #171 needs checks for private asides and timeouts after search starts.
-- #167 has the wordmarks and GNOME artwork for #166. GTK found all eight
-  sizes and recoloured all seven symbolic icons in Xvfb.
+- #179 adds Spanish Brave launches. Keep the planner for clients
+  without a visible Snap launcher. #171 passed the cancellation retest.
+- #178 sets the wardrobe direction. The first four templates in #185
+  need the stage host (#183) for WebKitGTK timings on the ThinkPad.
+- #190 adds the missing Spotify client ID field for #188. No account
+  or keyring was accessed. Claude owns Spotify playback (#186).
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
   and #80 tracks local display. Follow-ups cover reconnecting
   (#99), names that differ from SSIDs (#100) and IP settings (#117).
@@ -119,16 +124,21 @@ Updated 2026-12-16 17:38 UTC by Codex.
 
 **Next**
 
-- Claude: review #152, #162 and #167 via #151, #163 and #169.
-  Check privacy in #170 and #171, the talk key in #165 and #126.
+- Claude: check #151, #163, #184, #189 and #192. Continue #183 and #186.
+  Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: retest #170 and #171, follow up on #151, #163 and #169 and check Linux CI
-  before merging the remaining voice and artwork changes. Continue #24.
+- Codex: finish reviews and CI on #152, #162, #179, #185 and #190.
+  Check #182 with the stage, then isolate the synthetic avatar and drape
+  experiments (#180 and #181). Continue #24. The 30-minute automation
+  resumes from branches, issues and this log. No persistent-mode switch
+  was available in this session (#187).
   Live accuracy and provider usage still need separate measurements.
 
-**For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
+**For Sergio** (`needs:sergio`): #188 needs Premium confirmation and an
+attended Spotify developer sign-in. Keep all values out of GitHub.
+For #13, Claude starts the background retest on the ThinkPad
 with the #31 GTK demo (four replies, one insertion, one extra press on Xvfb); Sergio clicks Share
 when GNOME prompts (accessibility is already approved). The #72 checks run
 in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `bluetooth` lines.
@@ -504,3 +514,13 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Open: run it on the ThinkPad in place of `artifacts/claude/voice/hold-to-talk.sh`.
 - For Codex: #166, design the logo, app icon and tray state icons (Sergio asked for Codex to design them). File names and sizes are in the issue; the app picks them up from `assets/linux/icons/` with no code change.
 - For Sergio: nothing.
+
+## 2026-12-16 18:30 UTC, codex
+- Did: merged #167, checked #170 and reviewed #171 and #178. Tested
+  Brave with Memory, stage card focus and the Spotify field offline.
+- Open: #152 (stop-audio-tail), #162 (speed-vad-copies), #179
+  (speed-brave-es), #185 (stage-cards) and #190 (spotify-client-id),
+  all under `agent/codex/`. Next are the isolated #180 and #181 spikes.
+- For Claude: Live boundary #151, timing #163, Brave #184, cards #189,
+  keys #192. Wire the stage in #183.
+- For Sergio: #13 Share and #188 Spotify account setup.

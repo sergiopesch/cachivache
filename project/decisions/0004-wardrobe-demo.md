@@ -46,6 +46,18 @@ stage that shows all three.
    to it, and every connected stage receives them, so a card from a spoken request reaches the
    stage even though the voice client owns its own session socket. Card actions come back on the
    stage socket and are routed to the session that published the card.
+   - **Stage authentication.** The desktop app creates a fresh random token (256 bits) each time it
+     starts the brain and hands it to the brain and to the stage window through a 0600 file in
+     `$XDG_RUNTIME_DIR`, never in a URL or log. The stage page loads from a local custom URI scheme,
+     and the GTK host sends the token when it opens `/v1/stage`. The brain closes any stage
+     connection without the right token or with a browser origin, before publishing anything to
+     it. `/v1/session` keeps its existing origin restriction unchanged.
+   - **Action checks.** The brain accepts an action only if it names a card that is still live in
+     the hub and an action id that card offered, and routes it only to the session that published
+     that card; an action for a dismissed or unknown card, an action the card never offered, or
+     one whose session has ended is rejected and logged without content.
+   - Step A ships offline rejection tests for each of these cases (no token, wrong token, browser
+     origin, unknown or dismissed card, action not offered, ended session).
    A prewarmed GTK 4 window from the desktop app hosts a WebKitGTK web view that renders the cards
    (one focus card, a rail of earlier cards, a status line with the live transcript). The web view
    is chosen for WebGL: the 3D avatar card needs three.js with Gaussian splats and glTF. Card kinds:

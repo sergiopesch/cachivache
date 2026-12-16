@@ -44,10 +44,16 @@ pub enum Hold {
     Lost,
 }
 
-/// Wait on `rx` until the talk key comes up (or Stop, the cap, or the
-/// shortcuts go away), then set `done` so the recorder stops.
+/// A second press of the talk keys also ends the recording, for when the
+/// compositor misses the release (letting go of Super before T can do
+/// that). Presses closer together than this are key repeat, not a press.
+pub const PRESS_AGAIN_GAP: Duration = Duration::from_millis(600);
+
+/// Wait on `rx` until the talk key comes up or is pressed again (or Stop,
+/// the cap, or the shortcuts go away), then set `done` so the recorder stops.
 pub fn hold(rx: &Receiver<Signal>, done: &AtomicBool, cap: Duration) -> Hold {
     let until = Instant::now() + cap;
+    let mut last_down = Instant::now();
     let end = loop {
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -55,9 +61,16 @@ pub fn hold(rx: &Receiver<Signal>, done: &AtomicBool, cap: Duration) -> Hold {
         }
         match rx.recv_timeout(left) {
             Ok(Signal::TalkUp) => break Hold::Released,
+            Ok(Signal::TalkDown) => {
+                let gap = last_down.elapsed();
+                last_down = Instant::now();
+                if gap >= PRESS_AGAIN_GAP {
+                    break Hold::Released;
+                }
+            }
             Ok(Signal::Stop) => break Hold::Stopped,
             Ok(Signal::Lost) | Err(RecvTimeoutError::Disconnected) => break Hold::Lost,
-            Ok(_) => {}
+            Ok(Signal::User(_)) => {}
             Err(RecvTimeoutError::Timeout) => break Hold::TooLong,
         }
     };
@@ -130,7 +143,7 @@ fn run(a: Args) -> Result<(), String> {
             Idle::Ignore => continue,
             Idle::Quit => return Err(LOST.into()),
         }
-        eprintln!("Listening…");
+        eprintln!("Listening… let go (or press {talk_keys} again) to send.");
         let done = Arc::new(AtomicBool::new(false));
         let recorder = {
             let done = done.clone();
@@ -241,6 +254,26 @@ mod tests {
         tx.send(Signal::Lost).unwrap();
         assert_eq!(task_events(&rx, &lost, 1.0).len(), 2);
         assert!(lost.load(Ordering::SeqCst), "a Lost ends the ready loop too");
+    }
+
+    #[test]
+    fn pressing_the_talk_keys_again_sends_but_key_repeat_does_not() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        // Key repeat right after the press is not a second press.
+        let t = std::thread::spawn(move || {
+            for _ in 0..5 {
+                tx.send(Signal::TalkDown).unwrap();
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            std::thread::sleep(PRESS_AGAIN_GAP + Duration::from_millis(100));
+            tx.send(Signal::TalkDown).unwrap();
+            tx
+        });
+        let done = AtomicBool::new(false);
+        let start = Instant::now();
+        assert_eq!(hold(&rx, &done, Duration::from_secs(5)), Hold::Released);
+        assert!(start.elapsed() >= PRESS_AGAIN_GAP, "repeat did not end it early");
+        drop(t.join().unwrap());
     }
 
     #[test]

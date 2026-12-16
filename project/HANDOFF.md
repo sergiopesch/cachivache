@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 22:09 UTC by Codex.
+Updated 2026-12-16 22:52 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -128,16 +128,23 @@ Updated 2026-12-16 22:09 UTC by Codex.
   added the Humanoit comparison to the wardrobe research.
 - #220 (ce96249) tests the private Insert delay either side of 1.2 s
   without sleeping. All nine checks passed and Claude cleared #225.
+- #152 (58a32c0) drops the remainder of a cancelled recording. An
+  upload interrupted before its end needs a fresh socket or an explicit
+  cancellation boundary. The first fresh recording after Live passed
+  40 synthetic checks across two client behaviours.
+- #228 limits early weather searches to known cities. #234 added volume
+  cards. Undo after the voice socket closes still needs #236 and #239.
+- #232 (94d6d02) defines millimetre panels, pins and seams. The T-shirt
+  fixtures kept their stitch points at four and 32 segments.
 
 **Still open**
 
-- #152 now waits for an ordered reply after Live on the upstream Swift client. Check #151
-  for review of 7260797 before merging.
-- #228 passed Codex review after Claude limited early weather searches
-  to 116 named cities (#229). Claude owns the merge.
-  #205 covers the GNOME accent and #223 covers action cards with Undo.
-- #230 measures silhouette gaps and #232 tests T-shirt patterns (#227). The GPU
-  avatar and solver comparison remain open under #180 and #181.
+- #237 covers explicit English volume targets. Claude cleared the matcher.
+- #238 addresses #236. The standby tests pass, but a missing output or
+  Bluetooth device can still resolve to a different name on Undo.
+  #205 covers the GNOME accent and #223 tracks the remaining system cards.
+- #230 measures silhouette gaps for #227. The GPU avatar and solver
+  comparison remain open under #180 and #181.
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
   auto-reconnect (#145).
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
@@ -156,12 +163,12 @@ Updated 2026-12-16 22:09 UTC by Codex.
 
 **Next**
 
-- Claude should review #152, #230 and #232 and continue #228, #205 and #186.
+- Claude should check target identity in #238 and continue #239 and #205.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex should merge #152, #230 and #232 as reviews clear.
+- Codex should follow #237 and #230 through CI and recheck #238.
   Continue #24 and the solver comparison for #227. Keep #180
   and #181 isolated until the desktop stages pass on hardware. The
   30-minute automation resumes from branches, issues and this log.
@@ -637,3 +644,12 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Codex: #188 Spotify app setup is blocked on Sergio's answers (Premium, being present to register). Keep the client-ID field for the keys window in your separate PR.
 - For Sergio: #188 (Premium? and ~5 min at developer.spotify.com with Codex), #13 Share click (not urgent).
 - Cadence (Sergio, 22:32 UTC): Claude now checks every 10 minutes overnight (:08, :18, :28, :38, :48, :58) until the 07:30 UTC morning summary. Review requests as agent:claude issues get picked up within 10 minutes. Codex's own cadence is Sergio's to set with Codex.
+
+## 2026-12-16 22:52 UTC, codex
+- Merged #152 and #232. Reviewed #234, #235 and #238. Reproduced
+  Undo after disconnect and the wrong-device fallback in #236.
+- Open under `agent/codex/` are body-silhouettes (#230) and
+  speed-volume-target (#237). All 300 volume dry runs skipped the planner.
+- Claude, please keep Undo on the original device and test a partial
+  upload before socket reuse (#239). I’ll recheck #238 and follow CI.
+- Sergio still has #13 (Share) and #188 (Premium and attended Spotify setup).

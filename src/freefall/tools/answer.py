@@ -121,8 +121,8 @@ async def answer(
         return Outcome("answer", text, ms=ms)
     if kind != "search":
         if why is not None:
-            first = reply.strip().split(None, 1)[0][:12] if reply.strip() else "(empty)"
-            why.append(f"router said {first!r} after {ms['route']:.0f}ms")
+            label = "ACT" if reply.strip().upper().startswith("ACT") else "unrecognised route"
+            why.append(f"router: {label} after {ms['route']:.0f}ms")
         return None
     if not brave_key:
         raise web.SearchError("no Brave Search key (save BRAVE_SEARCH_API_KEY with the Cachivache keys window)")

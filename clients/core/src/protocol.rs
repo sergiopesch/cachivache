@@ -314,6 +314,12 @@ pub struct SessionCreated {
     /// server). Absent or false: speech leaves the machine.
     #[serde(default)]
     pub voice_local: Option<bool>,
+    /// Text model that answers questions before the planner (request text
+    /// only), and the web search service its queries go to.
+    #[serde(default)]
+    pub answers: Option<String>,
+    #[serde(default)]
+    pub web_search: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

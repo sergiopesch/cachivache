@@ -382,6 +382,10 @@ class Session:
             # Speech-to-text runs on this Mac (whisper-local): the app says
             # "your voice stays on this Mac" only when its brain reports this.
             voice_local=voice_stays_local(self.cfg),
+            # Where request text goes before the planner (ADR 0003 tier):
+            # the answer model, and Brave Search for its web queries.
+            answers=self.cfg.answers or None,
+            web_search="brave" if self.cfg.answers and self.cfg.api_key("brave") else None,
         )
         await self.emit("computer.label.updated", label=self.status)
 

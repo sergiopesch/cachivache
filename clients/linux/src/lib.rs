@@ -83,7 +83,9 @@ pub fn disclosure(a: &Args) -> String {
     format!(
         "Freefall is sharing {what} with the brain at {} until this run ends. \
          Press Esc twice to stop everything (on Wayland: the stop shortcut you confirm). \
-         On Wayland, GNOME may reuse the screen you shared last time without asking again.",
+         On Wayland, GNOME may reuse the screen you shared last time without asking again. \
+         What you say is sent as text to the brain's models; a brain started with --answers also \
+         sends questions to its answer model and their search terms to Brave Search.",
         a.brain
     )
 }

@@ -236,6 +236,13 @@ pub fn run_with_launcher(
     c.set_user_monitor(hooks.user_events);
     let created = c.start(Duration::from_secs(5))?;
     output(format!("session {} with {}", created.session, created.brain));
+    if let Some(model) = &created.answers {
+        let web = match created.web_search.as_deref() {
+            Some(w) => format!("; its web searches go to {w}"),
+            None => String::new(),
+        };
+        output(format!("answers: the request text (no screen) goes to {model}{web}"));
+    }
     // Voice stays on the machine unless the user picked otherwise.
     if speech.is_some() && created.voice_local != Some(true) {
         if !a.cloud_speech {

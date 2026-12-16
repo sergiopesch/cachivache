@@ -59,14 +59,22 @@ async def one(url: str, text: str) -> tuple[float, str, str]:
 async def main() -> None:
     url, runs, requests = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
     for text in requests:
-        times = []
+        kinds: dict[str, list[float]] = {}
         for _ in range(runs):
             ms, kind, what = await one(url, text)
-            times.append(ms)
+            kinds.setdefault(kind, []).append(ms)
             print(f"{ms:8.0f} ms  {kind:7}  {text!r} -> {what[:200]}", flush=True)
-        times.sort()
-        p95 = times[max(0, round(0.95 * len(times)) - 1)]
-        print(f"== {text!r}: median {statistics.median(times):.0f} ms, p95 {p95:.0f} ms, n={len(times)}\n", flush=True)
+        # Percentiles per outcome: a fast error or a misroute never hides in
+        # the answer times.
+        for kind, times in sorted(kinds.items()):
+            times.sort()
+            p95 = times[max(0, round(0.95 * len(times)) - 1)]
+            print(
+                f"== {text!r} [{kind}]: median {statistics.median(times):.0f} ms, p95 {p95:.0f} ms, "
+                f"n={len(times)} of {runs}",
+                flush=True,
+            )
+        print(flush=True)
 
 
 if __name__ == "__main__":

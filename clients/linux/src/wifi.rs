@@ -51,15 +51,15 @@ const MIN_APPLY: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone)]
 pub struct Nmcli {
     program: PathBuf,
-    /// Tests shorten every limit to this.
-    cap: Option<Duration>,
+    /// Tests shorten the join's own wait (only that call) to this.
+    join_cap: Option<Duration>,
 }
 
 impl Default for Nmcli {
     fn default() -> Self {
         Nmcli {
             program: "nmcli".into(),
-            cap: None,
+            join_cap: None,
         }
     }
 }
@@ -68,13 +68,13 @@ impl Nmcli {
     pub fn with_program(program: impl Into<PathBuf>) -> Self {
         Nmcli {
             program: program.into(),
-            cap: None,
+            join_cap: None,
         }
     }
 
-    /// Cap every wait (tests).
-    pub fn with_cap(mut self, cap: Duration) -> Self {
-        self.cap = Some(cap);
+    /// Cap the join's wait (tests): discovery and rollback keep theirs.
+    pub fn with_join_cap(mut self, cap: Duration) -> Self {
+        self.join_cap = Some(cap);
         self
     }
 
@@ -88,7 +88,10 @@ impl Nmcli {
         wait: Duration,
         stop: Option<&AtomicBool>,
     ) -> Result<String, crate::tool::Failure> {
-        let wait = self.cap.map_or(wait, |c| c.min(wait));
+        let wait = match self.join_cap {
+            Some(c) if wait == JOIN => c.min(wait),
+            _ => wait,
+        };
         // Never colored: an inherited CLICOLOR_FORCE would add ANSI codes to
         // the terse output parsed below.
         let args: Vec<OsString> = ["--colors", "no"].iter().chain(args).map(OsString::from).collect();
@@ -1215,7 +1218,7 @@ echo "$@" >> "$D/ends"
         // A join that outlives the limit is undone, then reported. (Stop
         // may have killed the listing before it logged anything.)
         let _ = std::fs::remove_file(&log);
-        let nm = Nmcli::with_program(&prog).with_cap(Duration::from_millis(150));
+        let nm = Nmcli::with_program(&prog).with_join_cap(Duration::from_millis(150));
         let err = wait_done(WifiSwitch::start(nm, Wifi::Connect("Office".into()))).unwrap_err();
         assert!(err.contains("did not answer"), "{err}");
         assert_eq!(

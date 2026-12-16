@@ -166,7 +166,7 @@ def match(
     now: float | None = None,
     platform: str | None = None,
     guide: bool = False,
-    private_capture: bool = False,
+    private_target: str | None = None,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
 
@@ -186,10 +186,14 @@ def match(
 
     if resolve_platform(platform) == "linux":
         if not guide and verb == "abre" and rest.lower() in OPEN_APPS_ES:
-            # Private sessions already exclude folders and require the bare
-            # target name. Otherwise request an app even if an XDG folder
-            # has the same name.
-            return Intent("open", text=rest if private_capture else f"{rest}.desktop")
+            # Private capture checks the target before resolving aliases.
+            # Let the planner handle other names, even for the same app.
+            if private_target is not None:
+                if private_target.strip().lower() != rest.lower():
+                    return None
+                return Intent("open", text=rest)
+            # Exclude same-named XDG folders outside Private mode.
+            return Intent("open", text=f"{rest}.desktop")
 
         # Volume: Linux clients only (the others have no `volume` line yet).
         m = _VOLUME_SET.match(low)

@@ -759,7 +759,7 @@ class Session:
                 now=self.clock.now(),
                 platform=self.platform,
                 guide=(mode or self.mode) == "guide",
-                private_capture=self.private_capture,
+                private_target=self.target_app if self.private_capture else None,
             )
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user, stt_ms=stt_ms)

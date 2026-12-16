@@ -736,6 +736,23 @@ def test_spoken_linux_command_skips_the_planner_in_dry_run(monkeypatch, text, ta
     asyncio.run(run())
 
 
+def test_spanish_app_alias_in_private_mode_stays_with_the_planner(monkeypatch):
+    planner = FakeProvider(script='open "google-chrome"\ndone "ok"\n')
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+
+    async def run():
+        async with client("dry-run", platform="linux", target_app="google-chrome") as (ws, _):
+            await send(ws, "input.text.append", text="abre Google Chrome")
+            for line in ('open "google-chrome"', 'done "ok"'):
+                cmd = (await until(ws, "computer.commands"))["cmds"][0]
+                assert cmd["mode"] == "dry-run" and cmd["line"] == line
+                await ack(ws, cmd)
+            await until(ws, "task.updated", state="done")
+            assert len(planner.calls) == 1
+
+    asyncio.run(run())
+
+
 def test_spoken_instant_turn_counts_negative_reply_without_model(tmp_path):
     from freefall.telemetry import Telemetry, read_run
 

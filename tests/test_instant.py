@@ -178,7 +178,8 @@ def test_spanish_app_launch_uses_an_app_only_open_on_linux(name):
     text = f"Abre {name}."
     intent = instant.match(text, platform="linux")
     assert intent is not None and instant.plan(intent, 640, 400) == [f'open "{name}.desktop"']
-    private = instant.match(text, platform="linux", private_capture=True)
+    private = instant.match(text, platform="linux", private_target=name.lower())
+    assert instant.match(text, platform="linux", private_target="Other") is None
     assert private == instant.match(f"open {name}", platform="linux") == instant.Intent("open", text=name)
     assert instant.match(text, platform="linux", guide=True) is None
     for platform in ("macos", "windows"):

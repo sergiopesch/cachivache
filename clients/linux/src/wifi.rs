@@ -646,7 +646,9 @@ fn up_set(saved: &[Saved]) -> Vec<(String, String)> {
 /// flags, adapters) take time. If another network came up or went down
 /// meanwhile, the rollback would not cover it: change nothing.
 fn still_as_planned(nm: &impl Fn(&[&str], Duration) -> Result<String, String>, saved: &[Saved]) -> Result<(), String> {
-    if up_set(&saved_wifi(&nm(&LISTING_ARGS, QUICK)?)?) != up_set(saved) {
+    // The final listing gets every refusal the first one did (a VPN or a
+    // Wi-Fi Direct link that came up meanwhile), then the comparison.
+    if up_set(&saved_for_change(&nm(&LISTING_ARGS, QUICK)?)?) != up_set(saved) {
         return Err("wifi_failed: Wi-Fi changed while checking; nothing was changed, try again".into());
     }
     Ok(())
@@ -1116,8 +1118,10 @@ adapters=1
 [ -f "$D/devices" ] && adapters=$(grep -c ':wifi$' "$D/devices")
 case "$*" in
   *'802-11-wireless.mode'*)
-    # `up_on_lookup`: this profile comes up (once) during the lookup.
+    # `up_on_lookup`: this profile comes up (once) during the lookup;
+    # `line_on_lookup`: this listing line is added (once) then.
     if [ -f "$D/up_on_lookup" ]; then up "$(cat "$D/up_on_lookup")" activated; rm "$D/up_on_lookup"; fi
+    if [ -f "$D/line_on_lookup" ]; then cat "$D/line_on_lookup" >> "$L"; rm "$D/line_on_lookup"; fi
     [ "$6" = u-phone ] && echo ap || echo infrastructure ;;
   *'-flags'*)
     # `flags`: lines "<uuid> <property> <value>"; every other asked
@@ -2012,6 +2016,18 @@ echo "$@" >> "$D/ends"
             Wifi::Connect("Office".into()),
         ));
         assert!(r.unwrap_err().contains("changed while checking"));
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+        // A VPN that comes up during the lookup, Wi-Fi unchanged: refused
+        // as it would be had it been up from the start.
+        let (prog, log) = fake("racevpn", "enabled", "0", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        std::fs::write(dir.join("line_on_lookup"), "Work VPN:u-vpn:vpn:yes:activated:wlp1s0\n").unwrap();
+        let r = wait_done(WifiSwitch::start(
+            Nmcli::with_program(&prog),
+            Wifi::Connect("Office".into()),
+        ));
+        assert!(r.unwrap_err().to_lowercase().contains("vpn"));
         assert_eq!(changes(&log), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -535,21 +535,20 @@ impl<T: Transport> Client<T> {
 
     fn open(&self, name: &str, app_only: bool) -> Result<Value, String> {
         let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
-        if let CaptureScope::Private { name: target, .. } = &self.cfg.scope
-            && app(name) != app(target)
-        {
-            return Err("off_target_app".into());
-        }
+        let scope = match &self.cfg.scope {
+            CaptureScope::Private { name: target, .. } => {
+                if app(name) != app(target) {
+                    return Err("off_target_app".into());
+                }
+                // A package alias could launch a different installation.
+                OpenScope::Private
+            }
+            CaptureScope::FullScreen { .. } if app_only => OpenScope::AppOnly,
+            CaptureScope::FullScreen { .. } => OpenScope::Normal,
+        };
         if self.cfg.mode == Mode::DryRun {
             return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
         }
-        let scope = if app_only {
-            OpenScope::AppOnly
-        } else if matches!(self.cfg.scope, CaptureScope::Private { .. }) {
-            OpenScope::Private
-        } else {
-            OpenScope::Normal
-        };
         let via = self.launcher.open(name, scope)?;
         Ok(json!({ "via": via }))
     }

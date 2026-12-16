@@ -577,6 +577,7 @@ mod tests {
             Target::App(esr)
         );
         assert!(resolve("Firefox", &apps, &[]).is_err());
+        assert!(resolve_scoped("Firefox", &apps, &[], OpenScope::Private).is_err());
         let regular = app("firefox", "[Desktop Entry]\nType=Application\nName=Firefox\n");
         apps.push(regular.clone());
         assert_eq!(

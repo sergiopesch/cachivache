@@ -598,6 +598,22 @@ fn open_is_planned_in_dry_run_and_never_leaves_the_target() {
 }
 
 #[test]
+fn explicit_app_only_never_widens_private_scope() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    let open = |name: &str| {
+        json!([{
+            "cmd_id": "c1", "line": format!("open \"{name}\""), "frame_seq": 1,
+            "mode": "background", "app_only": true
+        }])
+    };
+    let r = command(&mut brain, &mut c, open("Firefox"));
+    assert_eq!(r[0]["error"], json!("off_target_app"));
+    let r = command(&mut brain, &mut c, open("FixtureApp"));
+    assert_eq!(r[0]["observed"], json!({"via": "launcher"}));
+    assert_eq!(*h.opened.borrow(), vec![("FixtureApp".into(), OpenScope::Private)]);
+}
+
+#[test]
 fn open_without_a_launcher_says_the_client_cannot() {
     let (mut c, mut brain, _) = session(Mode::Background, true);
     c.set_launcher(Box::new(freefall_client_core::backend::NoLauncher));

@@ -58,6 +58,8 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [ ] Codex (`agent/codex/speed-insert-focus-test`, #24) is measuring the
+      private Insert test and checking the focus report timing boundary.
 - [x] Codex (`agent/codex/speed-client-retry-test`, #24, #210) checks the
       scheduled retry directly and waits for both client processes to exit.
       Over 20 runs per version the test median / p95 fell from 4.99 / 5.04 s

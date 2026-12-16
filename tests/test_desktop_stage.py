@@ -221,3 +221,50 @@ def test_link_needs_the_v1_ready_and_retries_after_a_silent_peer(private_dir, mo
         link.stop()
     finally:
         fake.close()
+
+
+# -- stage page helpers (stage_page.py, no GTK) --------------------------------
+
+from cachivache_desktop import stage_page  # noqa: E402
+
+
+def test_page_loads_only_listed_local_files(tmp_path):
+    (tmp_path / "index.html").write_text("<p>")
+    (tmp_path / "secret.txt").write_text("no")
+    assert stage_page.asset("/index.html", tmp_path) == (b"<p>", "text/html")
+    for bad in ("/secret.txt", "/../index.html", "/stage/../../etc/passwd", "", "/cards.js"):
+        assert stage_page.asset(bad, tmp_path) is None  # cards.js listed but absent here
+    # The shipped page and bridge exist.
+    assert stage_page.asset("/index.html") is not None and stage_page.asset("/stage.js") is not None
+
+
+def test_view_never_navigates_away():
+    assert stage_page.allowed_navigation(stage_page.START_URI)
+    for uri in ("https://example.com/", "file:///etc/passwd", "cachivache-stage://other/x", "about:blank"):
+        assert not stage_page.allowed_navigation(uri)
+
+
+@pytest.mark.parametrize(
+    "raw,ok",
+    [
+        ('{"type":"loaded"}', True),
+        ('{"type":"empty"}', True),
+        ('{"type":"card_action","card":"c_1","action":"undo"}', True),
+        ('{"type":"painted","card":"c_1","state":"ready"}', True),
+        ('{"type":"card_action","card":"c_1","action":"rm -rf"}', False),
+        ('{"type":"card_action","card":"c_1","action":"undo","extra":1}', False),
+        ('{"type":"painted","card":"c_1","state":"done"}', False),
+        ('{"type":"loaded","x":1}', False),
+        ('{"type":"navigate","url":"https://x"}', False),
+        ("not json", False),
+        ("[1]", False),
+    ],
+)
+def test_page_messages_are_checked(raw, ok):
+    assert (stage_page.page_message(raw) is not None) is ok
+
+
+def test_receive_script_is_a_plain_json_call():
+    js = stage_page.receive_script({"type": "card", "title": "</script><script>alert(1)</script> "})
+    assert js.startswith("window.cachivacheStage && window.cachivacheStage.receive({")
+    assert "</script>" in js and "\\u2028" in js  # data only, escaped; no HTML parsing here

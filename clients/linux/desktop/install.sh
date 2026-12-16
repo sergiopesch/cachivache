@@ -84,11 +84,16 @@ fi
 if ! "$py" -c 'import gi; gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")' 2>/dev/null; then
   say "note: GTK 4 / libadwaita not found, so there is no status window (top bar icon only)"
 fi
+if ! "$py" -c 'import gi; gi.require_version("WebKit", "6.0")' 2>/dev/null; then
+  say "note: WebKitGTK 6.0 not found (Ubuntu: gir1.2-webkit-6.0), so answers stay as notifications, no card window"
+fi
 
 # 1. The app itself, copied so a worktree switch never breaks the running app.
 rm -rf "$app_dir.new"
 mkdir -p "$app_dir.new"
 cp -r "$here/cachivache_desktop" "$here/cachivache_app.py" "$here/cachivache-app" "$app_dir.new/"
+# The stage page (ADR 0004): bridge plus Codex's card renderer, served locally.
+cp -r "$here/stage" "$app_dir.new/stage"
 # The designed icons (issue #166) win over the placeholders.
 src_icons=$here/icons
 [ -d "$checkout/assets/linux/icons/hicolor" ] && src_icons=$checkout/assets/linux/icons

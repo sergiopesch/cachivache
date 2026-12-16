@@ -17,3 +17,8 @@ locally, and the request runs. Works on Sergio's desktop session.
 - [ ] Mic open only while the shortcut is held
 - [ ] Local speech-to-text (Parakeet or Whisper) by default; English and Spanish checked
 - [ ] Offline tests with recorded WAV fixtures
+
+## Stop during upload
+
+- [ ] Codex (`agent/codex/stop-audio-tail`, #151) will check that the brain
+  discards a cancelled recording through its end and accepts the next one.

@@ -168,6 +168,177 @@ def results_answer(query: str, results: list[web.Result]) -> str:
     return f"Top results for “{query}”: {top}" if top else f"No web results for “{query}”."
 
 
+# Weather questions only (#216), in a narrow grammar, searched while the
+# router decides. The search never carries the clause: only a query built
+# from a place in a fixed list of public city names and a recognised day
+# (Codex reviews of #228). A person, a project or any other name waits for
+# the router, as do all other requests.
+_CITIES = (
+    "London",
+    "Manchester",
+    "Birmingham",
+    "Liverpool",
+    "Leeds",
+    "Glasgow",
+    "Edinburgh",
+    "Bristol",
+    "Cardiff",
+    "Belfast",
+    "Dublin",
+    "Oxford",
+    "Cambridge",
+    "Brighton",
+    "Paris",
+    "Lyon",
+    "Marseille",
+    "Nice",
+    "Berlin",
+    "Munich",
+    "Hamburg",
+    "Frankfurt",
+    "Amsterdam",
+    "Brussels",
+    "Lisbon",
+    "Porto",
+    "Rome",
+    "Milan",
+    "Venice",
+    "Florence",
+    "Naples",
+    "Vienna",
+    "Zurich",
+    "Geneva",
+    "Prague",
+    "Warsaw",
+    "Budapest",
+    "Copenhagen",
+    "Stockholm",
+    "Oslo",
+    "Helsinki",
+    "Athens",
+    "Istanbul",
+    "Madrid",
+    "Barcelona",
+    "Valencia",
+    "Sevilla",
+    "Seville",
+    "Málaga",
+    "Malaga",
+    "Bilbao",
+    "Zaragoza",
+    "Granada",
+    "Córdoba",
+    "Cordoba",
+    "Alicante",
+    "Murcia",
+    "Palma",
+    "Ibiza",
+    "Toledo",
+    "Salamanca",
+    "Santander",
+    "Oviedo",
+    "Gijón",
+    "Valladolid",
+    "Pamplona",
+    "Logroño",
+    "Vigo",
+    "Cádiz",
+    "Almería",
+    "Tenerife",
+    "Marbella",
+    "Montevideo",
+    "Santiago",
+    "Lima",
+    "Bogotá",
+    "Bogota",
+    "Caracas",
+    "Quito",
+    "Asunción",
+    "Guadalajara",
+    "Monterrey",
+    "Havana",
+    "Chicago",
+    "Boston",
+    "Miami",
+    "Washington",
+    "Seattle",
+    "Toronto",
+    "Montreal",
+    "Vancouver",
+    "Tokyo",
+    "Seoul",
+    "Beijing",
+    "Shanghai",
+    "Singapore",
+    "Bangkok",
+    "Dubai",
+    "Sydney",
+    "Melbourne",
+    "Cairo",
+    "Marrakesh",
+    "Buenos Aires",
+    "La Paz",
+    "Mexico City",
+    "Ciudad de México",
+    "La Habana",
+    "São Paulo",
+    "Rio de Janeiro",
+    "New York",
+    "Los Angeles",
+    "San Francisco",
+    "Hong Kong",
+    "Cape Town",
+    "San Sebastián",
+    "Las Palmas",
+)
+_PLACES = {name.casefold(): name for name in _CITIES}
+_WHEN = {
+    "today": "today",
+    "tonight": "tonight",
+    "tomorrow": "tomorrow",
+    "this weekend": "this weekend",
+    "hoy": "hoy",
+    "esta noche": "esta noche",
+    "mañana": "mañana",
+    "manana": "mañana",
+    "este fin de semana": "este fin de semana",
+}
+_WEATHER_EN = re.compile(
+    r"(?:what(?:'s| is)|how(?:'s| is)) the weather(?: like)?(?: going to be(?: like)?)? (?:in|for) (?P<rest>.+)"
+    r"|will it (?:rain|snow) in (?P<rest2>.+)",
+    re.I,
+)
+_WEATHER_ES = re.compile(r"(?:qué tiempo (?:hace|hará|va a hacer)|(?:va a llover|lloverá)) en (?P<rest>.+)", re.I)
+
+
+def early_query(clause: str) -> str | None:
+    """The Brave query to run while the router decides, or None. Only a
+    weather question in a fixed grammar about a listed city qualifies, and
+    the query is rebuilt from the city's listed name and a recognised day;
+    anything else waits for the router."""
+    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
+    text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
+    for grammar, word in ((_WEATHER_EN, "weather"), (_WEATHER_ES, "tiempo")):
+        m = grammar.fullmatch(text)
+        if not m:
+            continue
+        rest = " ".join((m.groupdict().get("rest") or m.groupdict().get("rest2") or "").split()).casefold()
+        when = ""
+        for phrase in sorted(_WHEN, key=len, reverse=True):
+            if rest.endswith(" " + phrase):
+                rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
+                break
+        place = _PLACES.get(rest)
+        return " ".join(p for p in (word, place, when) if p) if place else None
+    return None
+
+
+def _drop(task: asyncio.Task) -> None:
+    """Cancel a speculative search nobody will read, and retrieve its error."""
+    task.cancel()
+    task.add_done_callback(lambda t: t.cancelled() or t.exception())
+
+
 async def answer(
     request: str,
     provider,
@@ -178,21 +349,38 @@ async def answer(
     route_timeout_s: float = 4.0,
     answer_timeout_s: float = 6.0,
     why: list[str] | None = None,
+    speculate: bool = False,
 ) -> Outcome | None:
     """None: not a question, hand it to the planner (ACT or an unrecognised
     reply). A failed router call raises RouteError. Once the router chose SEARCH the request never goes to the
     planner: a missing key or a failed search raises web.SearchError, and a
-    failed answer shows the result titles instead."""
+    failed answer shows the result titles instead.
+
+    speculate: an info-shaped request (see info_shaped) is searched as said
+    while the router decides, and those results are used if it picks SEARCH.
+    Saves the search time (about 1 s on the ThinkPad) from the critical path."""
     ms: dict[str, float] = {}
     t0 = perf_counter()
+    early = None
+    guess = early_query(request) if speculate and brave_key else None
+    if guess:
+        early = asyncio.create_task(search(guess, brave_key))
     try:
         async with asyncio.timeout(route_timeout_s):
             reply = await _complete(provider, ROUTE_PROMPT.format(today=today), request, 120)
     except Exception as exc:
+        if early:
+            _drop(early)
         # Timeout or model error before any decision: report it, never plan.
         raise RouteError(f"router {type(exc).__name__} after {(perf_counter() - t0) * 1000:.0f}ms") from None
+    except BaseException:
+        if early:
+            _drop(early)
+        raise
     ms["route"] = (perf_counter() - t0) * 1000
     kind, text = route(reply)
+    if kind != "search" and early:
+        _drop(early)
     if kind == "answer":
         return Outcome("answer", text, ms=ms)
     if kind != "search":
@@ -203,12 +391,31 @@ async def answer(
     if not brave_key:
         raise web.SearchError("no Brave Search key (save BRAVE_SEARCH_API_KEY with the Cachivache keys window)")
     t1 = perf_counter()
-    try:
-        async with asyncio.timeout(answer_timeout_s):
-            results = await search(text, brave_key)
-    except TimeoutError:
-        raise web.SearchError("Brave Search did not answer in time") from None
-    ms["search"] = (perf_counter() - t1) * 1000
+    # One deadline for both attempts, counted from when routing ended.
+    deadline = asyncio.get_running_loop().time() + answer_timeout_s
+    results = None
+    if early:
+        try:
+            async with asyncio.timeout_at(deadline):
+                results = await early
+        except TimeoutError:
+            raise web.SearchError("Brave Search did not answer in time") from None
+        # A failed early search fails the same way with the router's query
+        # (key, quota, network), so its SearchError stands. No results: the
+        # router's query gets one try, unless it is the same query.
+        if results:
+            text = guess
+        elif text.casefold() == guess.casefold():
+            results = []
+        else:
+            results = None
+    if results is None:
+        try:
+            async with asyncio.timeout_at(deadline):
+                results = await search(text, brave_key)
+        except TimeoutError:
+            raise web.SearchError("Brave Search did not answer in time") from None
+    ms["search"] = (perf_counter() - t1) * 1000  # only the wait after routing
     if not results:
         return Outcome("search", f"No web results for “{text}”.", text, [], ms)
     t2 = perf_counter()

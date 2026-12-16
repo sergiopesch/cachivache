@@ -71,17 +71,30 @@ async def _complete(provider, system: str, user: str, max_tokens: int) -> str:
 _BREAK = re.compile(r"(?<=[.!?;])\s+|,?\s+\b(?:anyway|anyways|so anyway|right so|ok so|okay so)\b[,\s]*", re.I)
 
 
-def spoken_clause(text: str) -> str:
-    """The last clause of a spoken transcript: what a hosted answer model may
-    see. Earlier sentences (asides, rambling) stay on the laptop. A clause
-    under three words joins the one before it ("What's the weather. In London?")."""
+_REQUEST = re.compile(
+    r"^(?:(?:please|hey|ok|okay|so|and|um|uh|cachivache|freefall)[,\s]+)*"
+    r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|did|can|"
+    r"could|would|should|tell|show|find|search|look|open|close|play|set|turn|give|convert|check)\b",
+    re.I,
+)
+
+
+def _is_request(clause: str) -> bool:
+    return clause.rstrip().endswith("?") or bool(_REQUEST.match(clause.strip()))
+
+
+def spoken_clause(text: str) -> str | None:
+    """The one clause of a spoken transcript that a hosted model may see.
+
+    One clause: itself. Several: the single clause that reads as a request
+    (a question, or a request word first); asides around it stay on the
+    laptop. Clauses are never joined. None when no clause or more than one
+    reads as a request: the caller asks for a repeat instead of guessing."""
     parts = [p.strip(" ,") for p in _BREAK.split(text.strip()) if p and p.strip(" ,")]
-    if not parts:
-        return text.strip()
-    out = parts.pop()
-    while parts and len(out.split()) < 3:
-        out = f"{parts.pop()} {out}"
-    return out
+    if len(parts) <= 1:
+        return parts[0] if parts else None
+    requests = [p for p in parts if _is_request(p)]
+    return requests[0] if len(requests) == 1 else None
 
 
 def route(reply: str) -> tuple[str, str]:

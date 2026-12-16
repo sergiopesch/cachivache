@@ -849,6 +849,25 @@ class Session:
             return await self.plan(b, t)
         today = time.strftime("%A %d %B %Y, %H:%M %Z")
         started = time.monotonic()
+        # Speech can carry asides around the request: only the one clause
+        # that reads as a request goes to any hosted model, here and in a
+        # planner fallback. Unclear speech asks for a repeat (#173).
+        request = answers.spoken_clause(t.title) if spoken else t.title
+        if request is None:
+            message = (
+                "I heard more than one thing (or nothing that sounded like a request). Please say just the request."
+            )
+            log(f"task {t.id}: spoken request unclear, nothing sent")
+            self.stopped.add(t.id)
+            self.tasks.note(message, t.id)
+            await self.emit("error", code="unclear", message=message)
+            return await self._answer_finished(t)
+        if request != t.title:
+            # The task list, follow-up history and the planner's prompt all
+            # read the title: keep only the request there too.
+            self.tasks.retitle(t.id, request)
+            t.title = request
+            await self.publish_tasks()
         try:
             # None only before a decision (ACT, unclear, router failed); after
             # SEARCH, answer() never hands the request to the planner.
@@ -856,9 +875,6 @@ class Session:
             # One deadline for the whole request: routing and search count
             # against the same task limit as the planner that may follow.
             async with asyncio.timeout(self.cfg.max_seconds):
-                # Speech can carry asides before the request: only its last
-                # clause goes to the hosted answer model (#173 for the planner).
-                request = answers.spoken_clause(t.title) if spoken else t.title
                 out = await answers.answer(request, provider, self.cfg.api_key("brave"), today=today, why=why)
         except Exception as exc:
             reason = (
@@ -876,7 +892,7 @@ class Session:
             return await self._answer_finished(t)
         if out is None:
             log(f"task {t.id} to the planner: {'; '.join(why) or 'no route'}")
-            return await self.plan(b, t, budget=self.cfg.max_seconds - (time.monotonic() - started))
+            return await self.plan(b, t, budget=self.cfg.max_seconds - (time.monotonic() - started), request=request)
         timing = " ".join(f"{k}={v:.0f}ms" for k, v in out.ms.items())
         # The query is the user's words: log only its size.
         log(f"task {t.id} {out.kind}: {timing}" + (f" query_chars={len(out.query)}" if out.query else ""))
@@ -907,7 +923,7 @@ class Session:
                 raise ValueError("waiting for a fresh frame")
             self.fresh_after = None
 
-    async def plan(self, b, t, budget=None):
+    async def plan(self, b, t, budget=None, request=None):
         """budget: seconds left of the task limit (the answer tier may have
         used some of it already); default the whole limit."""
         try:
@@ -917,7 +933,7 @@ class Session:
                 await self.fresh()
                 self.planning = b
                 try:
-                    result = await b.run(t.title)
+                    result = await b.run(request or t.title)
                 finally:
                     self.planning = None
             if b.cfg.guide:

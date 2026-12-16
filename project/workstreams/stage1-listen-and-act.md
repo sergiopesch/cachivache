@@ -9,7 +9,7 @@
   `src/freefall/cli.py` and `src/freefall/config.py`, connection pooling in
   `src/freefall/providers/openai_responses.py`, search error reporting and the answers disclosure in `clients/core/src/{runner,session,protocol}.rs`
   and `protocol/freefall-protocol.v1.json` (session.created `answers`, `web_search`),
-  `scripts/linux/bench-answers.py`, new
+  `scripts/linux/bench-answers.py`, `TaskStore.retitle` in `src/freefall/tasks/__init__.py`, new
   `src/freefall/tools/` and `src/freefall/panel/`, `clients/linux/`, and their tests under
   `tests/` (the default Python suite only collects from there)
 

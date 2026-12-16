@@ -280,20 +280,26 @@ def test_the_answer_tier_counts_against_the_task_limit(monkeypatch):
     "text,clause",
     [
         ("PRIVATE_ASIDE. What is the weather in London?", "What is the weather in London?"),
+        ("PRIVATE_ASIDE. Weather tomorrow?", "Weather tomorrow?"),
+        ("What is the weather in London? PRIVATE_ASIDE.", "What is the weather in London?"),
         (
             "Um, so I was thinking about dinner, anyway, who won the last Formula One race?",
             "who won the last Formula One race?",
         ),
-        ("What's the weather. In London?", "What's the weather. In London?"),
+        ("What's the weather. In London?", None),  # two requests: ask again, never join
+        ("PRIVATE_ASIDE. ANOTHER_ASIDE.", None),
         ("how many centimetres are 12 inches", "how many centimetres are 12 inches"),
-        ("", ""),
+        ("", None),
     ],
 )
-def test_only_the_last_spoken_clause_is_kept(text, clause):
+def test_only_the_one_spoken_request_clause_is_kept(text, clause):
     assert answers.spoken_clause(text) == clause
 
 
-def test_a_spoken_aside_never_reaches_the_answer_model_or_brave(monkeypatch):
+@pytest.mark.parametrize(
+    "spoken", ["PRIVATE_ASIDE. What is the weather in London?", "What is the weather in London? PRIVATE_ASIDE."]
+)
+def test_a_spoken_aside_never_reaches_the_answer_model_or_brave(monkeypatch, spoken):
     """Every outbound call (route, search, answer) for a spoken request with an
     aside before it carries only the last clause (Codex review of #171)."""
     import freefall.server.session as session_mod
@@ -319,7 +325,7 @@ def test_a_spoken_aside_never_reaches_the_answer_model_or_brave(monkeypatch):
     async def go():
         cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
         async with _session(cfg, "dry-run") as (ws, s):
-            await s.start("PRIVATE_ASIDE. What is the weather in London?", user=True, stt_ms=5)
+            await s.start(spoken, user=True, stt_ms=5)
             return await _events(ws)
 
     seen = asyncio.run(go())
@@ -329,3 +335,41 @@ def test_a_spoken_aside_never_reaches_the_answer_model_or_brave(monkeypatch):
         for m in call["messages"]:
             assert "PRIVATE_ASIDE" not in m.content
     assert queries == ["London weather"]
+
+
+def test_a_spoken_aside_stays_out_of_the_planner_fallback_and_unclear_speech_sends_nothing(monkeypatch):
+    import freefall.server.session as session_mod
+
+    router = FakeProvider(script="ACT\n")
+    planned, providers = [], []
+    real = session_mod.get_provider
+
+    def get_provider(spec, cfg):
+        p = router if spec == "fake:router" else real(spec, cfg)
+        providers.append(p)
+        return p
+
+    monkeypatch.setattr(session_mod, "get_provider", get_provider)
+
+    async def go(text):
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            original = s.plan
+
+            async def plan(b, t, budget=None, request=None):
+                planned.append(request)
+                return await original(b, t, budget=budget, request=request)
+
+            s.plan = plan
+            await s.start(text, user=True, stt_ms=5)
+            return await _events(ws)
+
+    asyncio.run(go("PRIVATE_ASIDE. Open the calculator please."))
+    assert planned == ["Open the calculator please."]
+    sent = [str(m.content) for p in providers for c in getattr(p, "calls", []) for m in c["messages"]]
+    assert sent and [m for m in sent if "PRIVATE_ASIDE" in m] == []
+    router.calls.clear()
+    seen = asyncio.run(go("PRIVATE_ASIDE. ANOTHER_ASIDE."))
+    assert router.calls == [] and planned == ["Open the calculator please."]
+    errors = [e["data"] for e in seen if e["type"] == "error"]
+    assert errors and errors[0]["code"] == "unclear"

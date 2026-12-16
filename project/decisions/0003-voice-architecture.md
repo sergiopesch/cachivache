@@ -43,7 +43,11 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    utterance goes through an act-or-ignore gate:
    - **Rules match and the local addressee check passes:** act (tier 0, no model). Rules run per
      clause: in a compound sentence ("open Spotify and set the volume to 30") each matched part
-     runs, and only the unmatched rest goes on. Every rules dispatch goes through the existing gated path
+     is handled by the rules, and only the unmatched rest goes to the router. Clauses run strictly
+     in spoken order: a later clause starts only after every earlier one has succeeded, whatever
+     tier handles it, so "download the file, then turn off Wi-Fi" never disconnects first. If an
+     earlier clause fails, is unclear or waits for a confirmation, the later ones do not run and are
+     shown on the panel. Every rules dispatch goes through the existing gated path
      (`Session.run_instant()`: dry run, safety gate, Stop), never straight to a system tool. The addressee check is local (a heuristic today, a
      small classifier later) and runs on every utterance, rules matches included, because "turn the
      volume down" can be said to another person. Every automatic action gets a one-click undo on the panel. If
@@ -87,8 +91,12 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    is independent: it is followed by an explicit separator and a new clause ("and", "then", "y",
    "luego" plus a verb), and no qualifier follows it ("if", "only", "when", "unless", "after",
    "before", "si", "solo", "cuando", "después"). Early commit applies only to local actions that can
-   be undone (open an app, volume), never to searches, which send a query. Everything else waits
-   for the end of the utterance.
+   be undone (open an app, volume), never to searches, which send a query, and only when the
+   recognizer has finalized that prefix of the transcript (a streaming recognizer that marks
+   stable text). A partial guess that is later re-transcribed ("thirty" becoming "thirteen") never
+   triggers an action. The current whisper.cpp setup transcribes partial and final audio separately
+   and marks no stable prefix, so early commit stays off until such a recognizer is in place.
+   Everything else waits for the end of the utterance.
    Each utterance is one cancellable request. Its early clauses, the final transcript, pending
    router replies and tool calls all belong to it, and Stop discards every part not yet run. The
    request records which clauses already ran; at the end of the utterance only the remainder is

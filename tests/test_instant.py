@@ -584,6 +584,7 @@ def test_bluetooth_is_linux_only():
         ("connect to the Office wi-fi", 'wifi connect "Office"'),
         ("connect to my home wifi network", 'wifi connect "home"'),
         ("connect to wifi Office Guest", 'wifi connect "Office Guest"'),
+        ("connect to the Office wireless network", 'wifi connect "Office"'),
     ],
 )
 def test_wifi_phrases_are_instant_on_linux(text, line):
@@ -613,3 +614,9 @@ def test_wifi_is_linux_only():
     for platform in ("macos", "windows"):
         assert instant.match("turn off the wifi", platform=platform) is None
         assert instant.match("connect to the Office wi-fi", platform=platform) is None
+
+
+@pytest.mark.parametrize("text", ["connect to my Beats Wireless", "connect to my Bose Wireless", "connect to the JBL wireless"])
+def test_devices_named_wireless_are_never_wifi(text):
+    intent = instant.match(text, platform="linux")
+    assert intent is None or intent.kind == "bluetooth", intent

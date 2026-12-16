@@ -13,11 +13,20 @@ const MAX_OUTPUT: u64 = 256 * 1024;
 /// Run `program args` and return what it printed. Killed and reaped after
 /// `wait`, so a late call never acts after the step has reported failure.
 /// Errors start with `prefix` (`volume_failed`, `wifi_failed`) and call the
-/// tool `name`.
-pub fn run(program: &Path, name: &str, args: &[OsString], wait: Duration, prefix: &str) -> Result<String, String> {
+/// tool `name`; a non-zero exit reads `{name} exited with exit status: N`.
+/// `env` is set for the child only (such as `LC_ALL=C` for parsed output).
+pub fn run(
+    program: &Path,
+    name: &str,
+    args: &[OsString],
+    env: &[(&str, &str)],
+    wait: Duration,
+    prefix: &str,
+) -> Result<String, String> {
     let spawn = || {
         Command::new(program)
             .args(args)
+            .envs(env.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

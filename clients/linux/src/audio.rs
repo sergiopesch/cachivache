@@ -80,7 +80,7 @@ impl Wpctl {
 
     /// Run `wpctl args`, returning what it printed (see [`crate::tool::run`]).
     fn run(&self, args: &[OsString]) -> Result<String, String> {
-        crate::tool::run(&self.program, "wpctl", args, self.wait, "volume_failed")
+        crate::tool::run(&self.program, "wpctl", args, &[], self.wait, "volume_failed")
     }
 }
 

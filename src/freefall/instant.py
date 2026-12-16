@@ -84,7 +84,7 @@ _WIFI_RADIO = re.compile(
 )
 _WIFI_LEAVE = re.compile(rf"^disconnect\s+(?:from\s+)?(?:the\s+|my\s+)?{_WIFI_WORD}$", re.I)
 _WIFI_JOIN = re.compile(
-    rf"^connect\s+to\s+(?:the\s+|my\s+)?(?:(.+?)\s+(?:{_WIFI_WORD}|wireless)(?:\s+network)?"
+    rf"^connect\s+to\s+(?:the\s+|my\s+)?(?:(.+?)\s+(?:{_WIFI_WORD}(?:\s+network)?|wireless\s+network)"
     rf"|{_WIFI_WORD}(?:\s+network)?\s+(.+))$",
     re.I,
 )

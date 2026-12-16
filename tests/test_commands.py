@@ -133,6 +133,10 @@ def test_wifi_lines():
         ('wifi connect "O’Brien"', {"op": "connect", "network": "O’Brien"}, 'wifi connect "O’Brien"'),
         ("wifi connect “O’Brien”", {"op": "connect", "network": "O’Brien"}, 'wifi connect "O’Brien"'),
         ('- wifi connect "Café 5G"`', {"op": "connect", "network": "Café 5G"}, 'wifi connect "Café 5G"'),
+        ('wifi(connect "O’Brien")', {"op": "connect", "network": "O’Brien"}, 'wifi connect "O’Brien"'),
+        ("wifi connect James’", {"op": "connect", "network": "James’"}, 'wifi connect "James’"'),
+        ("wifi connect ‘Bob’", {"op": "connect", "network": "Bob"}, 'wifi connect "Bob"'),
+        ('wifi connect "O\'Brien"', {"op": "connect", "network": "O'Brien"}, 'wifi connect "O\'Brien"'),
     ]:
         cmd = parse_line(line)
         assert isinstance(cmd, Command) and (cmd.verb, cmd.args, cmd.raw) == ("wifi", args, raw), line

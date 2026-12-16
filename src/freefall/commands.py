@@ -283,19 +283,30 @@ def _unterminated_quote(text: str) -> bool:
     return True
 
 
-_RAW_WIFI_CONNECT = re.compile(r"\bwifi\s+connect\s+(.+?)[\s`]*$", re.I | re.S)
+_RAW_WIFI_CONNECT = re.compile(r"wifi\s+connect\s+(.+)", re.I | re.S)
 
 
 def _raw_wifi_name(line: str) -> str | None:
-    """The quoted network name as written: only its delimiters are made
-    plain, so a name with typographic quotes (O’Brien) stays exact."""
-    m = _RAW_WIFI_CONNECT.search(line.strip())
+    """The network name as written. The line is unwrapped as `_clean` does,
+    but nothing inside the name is translated: only a matching pair of outer
+    quotes is made plain, so O’Brien and James’ stay exact."""
+    s = _unwrap(line)
+    m = _RAW_WIFI_CONNECT.fullmatch(s)
     if not m:
         return None
     raw = m.group(1).strip()
-    if len(raw) < 2:
-        return raw
-    return raw[0].translate(_SMART) + raw[1:-1] + raw[-1].translate(_SMART)
+    if len(raw) >= 2:
+        first, last = raw[0].translate(_SMART), raw[-1].translate(_SMART)
+        if first == last and first in "\"'":
+            return first + raw[1:-1] + last
+    return raw
+
+
+def _unwrap(line: str) -> str:
+    """Strip list markers, backticks and a call wrapper: click(10, 20) -> click 10, 20."""
+    s = _PREFIX.sub("", line.strip(), count=1)
+    s = s.rstrip("`").strip()
+    return re.sub(r"^([A-Za-z_]+)\((.*)\)\s*;?$", r"\1 \2", s)
 
 
 def _clean(line: str) -> str:

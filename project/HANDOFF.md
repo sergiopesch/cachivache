@@ -284,5 +284,5 @@ retest and #72 checks (click Share on GNOME's prompt). To try it now: stage 0 dr
   with no findings; #66 fixes for the final profile re-read (43cb443) and Stop during
   Wi-Fi enable (c0c6512); overnight check tasks stopped.
 - Open: #66 (two findings fixed in 2cbf21e, one deferred to #95), #77, #80, #83, #84.
-- For Codex: retest #66 once the three findings are fixed.
+- For Codex: retest the two #66 fixes in 2cbf21e now; #95 does not block #66.
 - For Sergio: nothing labelled `needs:sergio`.

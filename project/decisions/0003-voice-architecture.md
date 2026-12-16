@@ -41,7 +41,8 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    the laptop. Each committed utterance goes through an act-or-ignore gate:
    - **Rules match and the local addressee check passes:** act (tier 0, no model). Rules run per
      clause: in a compound sentence ("open Spotify and set the volume to 30") each matched part
-     runs, and only the unmatched rest goes on. The addressee check is local (a heuristic today, a
+     runs, and only the unmatched rest goes on. Every rules dispatch goes through the existing gated path
+     (`Session.run_instant()`: dry run, safety gate, Stop), never straight to a system tool. The addressee check is local (a heuristic today, a
      small classifier later) and runs on every utterance, rules matches included, because "turn the
      volume down" can be said to another person. While another app is using the microphone (a
      call), rules matches do not act. Every automatic action gets a one-click undo on the panel. If

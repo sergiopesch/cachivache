@@ -212,9 +212,11 @@ impl PipeWireFrames {
                     })
                     .process(move |stream, n| {
                         let Some(format) = n.format else { return };
-                        // Read together, before anything else: the buffer's
-                        // pts is mapped onto `Instant` through them.
-                        let (now_ns, now) = (portal::monotonic_ns(), std::time::Instant::now());
+                        // The buffer's pts is mapped onto `Instant` through
+                        // this pair. `Instant` first: a delay between the two
+                        // reads makes the buffer look older, never newer.
+                        let now = std::time::Instant::now();
+                        let now_ns = portal::monotonic_ns();
                         // SAFETY: a buffer dequeued from this stream, queued
                         // back by the guard when this callback returns.
                         let raw = unsafe { stream.dequeue_raw_buffer() };

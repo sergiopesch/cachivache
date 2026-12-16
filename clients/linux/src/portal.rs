@@ -106,7 +106,8 @@ pub const MAX_BUFFER_AGE: std::time::Duration = std::time::Duration::from_secs(1
 
 /// When the compositor produced a stream buffer, as an `Instant`, from its
 /// PipeWire header `pts` (nanoseconds on CLOCK_MONOTONIC, the clock `Instant`
-/// uses on Linux). `now_ns` and `now` are read together. None when the
+/// uses on Linux). Read `now` before `now_ns`, so a delay between the two
+/// reads only makes the buffer look older (fails closed). None when the
 /// timestamp is missing (0), in the future, or older than `MAX_BUFFER_AGE`:
 /// another clock, or a value that cannot be trusted, so the frame's age is
 /// unknown and it proves nothing about freshness.
@@ -145,6 +146,10 @@ mod tests {
             now.checked_sub(Duration::from_millis(30))
         );
         assert_eq!(produced_at(now_ns, now_ns, now), Some(now));
+        // `now` read first, then a 20 ms stall before `now_ns`: the buffer
+        // looks 20 ms older than it is, never newer.
+        let stalled = produced_at(now_ns - 30_000_000, now_ns + 20_000_000, now).unwrap();
+        assert_eq!(now.duration_since(stalled), Duration::from_millis(50));
         // Missing, from the future or another clock, or too old: unknown age.
         assert_eq!(produced_at(0, now_ns, now), None);
         assert_eq!(produced_at(-5, now_ns, now), None);
@@ -159,8 +164,10 @@ mod tests {
         let a = monotonic_ns();
         let t = std::time::Instant::now();
         let b = monotonic_ns();
-        // A pts taken between the two reads maps to about `t`.
+        // Read in pw.rs's order (Instant, then CLOCK_MONOTONIC): a pts taken
+        // before `t` maps to no later than `t`.
         let p = produced_at(a, b, t).unwrap();
+        assert!(p <= t);
         assert!(t.duration_since(p) <= std::time::Duration::from_nanos((b - a) as u64));
     }
 

@@ -122,6 +122,7 @@ pub fn produced_at(pts_ns: i64, now_ns: i64, now: std::time::Instant) -> Option<
 }
 
 /// CLOCK_MONOTONIC now, in nanoseconds.
+#[cfg(target_os = "linux")]
 pub fn monotonic_ns() -> i64 {
     let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: a valid pointer to a timespec; CLOCK_MONOTONIC always exists on Linux.
@@ -152,6 +153,7 @@ mod tests {
         assert_eq!(produced_at(now_ns - 11_000_000_000, now_ns, now), None);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_monotonic_clock_matches_instant() {
         let a = monotonic_ns();

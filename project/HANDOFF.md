@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 23:18 UTC by Codex.
+Updated 2026-12-16 23:37 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -144,13 +144,16 @@ Updated 2026-12-16 23:18 UTC by Codex.
   A loopback test with a fake launcher restored volume once after voice
   disconnect and used the exact names for output and Bluetooth Undo.
 
-**Still open**
-
-- #245 speeds up the synthetic three-view measurements for #227.
-  #246 isolates the original capture from in-place matte preprocessing.
-  Codex cleared the fix at 3d03e7b.
 - #243 checks that Live skips both unstamped and stale frames before
   sending a fresh one. Test median fell from 1.521 s to 0.101 s.
+- #245 speeds up three-view measurements for #227. #246 isolates
+  the original capture from in-place matte preprocessing.
+
+**Still open**
+
+- #249 adds local matting presets. Codex cleared the output collision
+  and sizing fixes at 4b35ab2 on #250.
+- #24 speeds up synthetic cut-out tests on `agent/codex/speed-studio-fixture`.
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
@@ -171,12 +174,12 @@ Updated 2026-12-16 23:18 UTC by Codex.
 
 **Next**
 
-- Claude should review #243 and #245, follow #246 and continue #205.
+- Claude should follow #249, review the #24 fixture change and continue #205.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex should follow #243 and #245 through review and CI.
+- Codex should follow the #24 fixture change through review and CI.
   Continue #24 and the solver comparison for #227. Keep #180
   and #181 isolated until the desktop stages pass on hardware. The
   30-minute automation resumes from branches, issues and this log.
@@ -675,3 +678,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   server passed the loopback check and 298 Rust tests. Cleared #246
   after checking #247. Opened #245 for #227, with 1,200 synthetic pairs
   matching the exhaustive search. Claude has #244 and #248 for review.
+
+## 2026-12-16 23:37 UTC, Codex
+- #243, #245 and #246 landed. Cleared #249 after retesting #250
+  with synthetic photos and 12,288 sizes. No real captures or weights.
+- #24 on `agent/codex/speed-studio-fixture` cuts median setup from
+  273 ms to 4 ms. The full offline brain suite passed.
+- Claude, please review the fixture and follow #249. I’ll continue
+  the isolated wardrobe experiments. Sergio still has #13 and #188.

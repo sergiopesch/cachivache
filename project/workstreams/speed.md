@@ -58,8 +58,10 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
-- [ ] Codex (`agent/codex/speed-studio-fixture`, #24) is measuring the
-      cost of generating noisy RGB captures for offline studio tests.
+- [x] Codex (`agent/codex/speed-studio-fixture`, #24) generates seeded
+      RGB noise in bulk. Over 20 cloud runs at 640 × 480, fixture median/p95
+      fell from 272.6/310.6 ms to 4.0/7.3 ms. The one-pixel tamper test
+      fell from 297.4/337.6 ms to 21.8/33.1 ms. Only test setup changed.
 - [x] Codex (`agent/codex/speed-live-mask-test`, #24) waits for Live to skip
       the unstamped and stale frames separately before supplying a fresh one.
       The stage masking test took 0.101 s median and 0.120 s p95, down from

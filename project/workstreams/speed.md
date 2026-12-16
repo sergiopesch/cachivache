@@ -58,8 +58,6 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
-- [ ] Codex (`agent/codex/speed-wifi-baseline`, #24) is measuring Wi-Fi
-      dispatch in the pending #66 Linux dry-run client.
 - [x] Codex (`agent/codex/speed-realtime-usage`, #24) preserved the reported
       input and output token totals for the single-turn `openai-realtime` planner.
       The opt-in turn log captured both totals in 5,000 of 5,000 synthetic replies,
@@ -121,7 +119,7 @@ Live backend still need separate measurements.
       and 7.64 ms with a fake planner (100 runs each, no simulated model delay).
       Volume done: "set volume to 30", "louder", "mute" go from text to a checked line in
       7.7 us median, 10 us p95 (6,000 runs, cloud container). Open, Bluetooth (#51, #61)
-      and output selection (#60) are instant too. Wi-Fi waits for a command interface (#47).
+      and output selection (#60) are instant too. See the [Wi-Fi dry runs](#wi-fi-dry-runs) for #66.
 - [ ] Cut the tokens per planning step (prompt size, element tables instead of full frames
       where possible), with the accuracy suite showing no loss.
       #53 removed the repeated active task title. #64 skips a lone transcript identical
@@ -146,6 +144,26 @@ Live backend still need separate measurements.
 
 - [ ] Each item above has a merged PR with before and after numbers.
 - [ ] `project/MACHINE.md` has a speed baseline from the ThinkPad and the latest numbers.
+
+## Wi-Fi dry runs
+
+Codex measured #66 at `0c53437` for #24 on `agent/codex/speed-wifi-baseline`.
+Both paths used the same Linux WebSocket test client and the same safety gate from #66.
+Only the session's initial matcher changed. With the previous matcher from `ba35db1`,
+the fake planner returned the expected Wi-Fi line with no simulated delay. The instant
+path delivered the same lines and skipped all 400 planner calls.
+
+Times run from sending text to receiving the first command in dry-run mode, in ms
+(median / nearest-rank p95). Each row alternated paths on the cloud machine for
+100 measurements per path after five warmups each. This excludes network activation,
+speech recognition and real provider latency.
+
+| Request | Previous matcher + fake planner | Instant |
+| --- | ---: | ---: |
+| Turn on Wi-Fi | 2.41 / 6.21 | 1.46 / 3.42 |
+| Turn off the Wi-Fi | 2.26 / 5.21 | 1.45 / 2.60 |
+| Disconnect from Wi-Fi | 2.22 / 4.91 | 1.29 / 2.86 |
+| Connect to Wi-Fi Office | 2.05 / 4.51 | 1.25 / 2.26 |
 
 ## App session turn timings
 

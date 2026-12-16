@@ -140,6 +140,7 @@ class Intent:
     button: str = "left"
     count: int = 1
     scale: float = 1.0  # repeat: 1 = again, 0.5 = a little more
+    app_only: bool = False  # open: never select a same-named folder
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
 
 
@@ -167,6 +168,7 @@ def match(
     platform: str | None = None,
     guide: bool = False,
     private_target: str | None = None,
+    supports_app_only: bool = False,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
 
@@ -185,15 +187,11 @@ def match(
     rest = rest.strip()
 
     if resolve_platform(platform) == "linux":
-        if not guide and verb == "abre" and rest.lower() in OPEN_APPS_ES:
+        if supports_app_only and not guide and verb == "abre" and rest.lower() in OPEN_APPS_ES:
             # Private capture checks the target before resolving aliases.
-            # Let the planner handle other names, even for the same app.
-            if private_target is not None:
-                if private_target.strip().lower() != rest.lower():
-                    return None
-                return Intent("open", text=rest)
-            # Exclude same-named XDG folders outside Private mode.
-            return Intent("open", text=f"{rest}.desktop")
+            if private_target is not None and private_target.strip().lower() != rest.lower():
+                return None
+            return Intent("open", text=rest, app_only=True)
 
         # Volume: Linux clients only (the others have no `volume` line yet).
         m = _VOLUME_SET.match(low)

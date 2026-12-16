@@ -176,14 +176,15 @@ def test_open_is_a_gated_command():
 @pytest.mark.parametrize("name", ["Spotify", "Firefox", "Google Chrome", "Chromium", "Thunderbird", "VLC"])
 def test_spanish_app_launch_uses_an_app_only_open_on_linux(name):
     text = f"Abre {name}."
-    intent = instant.match(text, platform="linux")
-    assert intent is not None and instant.plan(intent, 640, 400) == [f'open "{name}.desktop"']
-    private = instant.match(text, platform="linux", private_target=name.lower())
-    assert instant.match(text, platform="linux", private_target="Other") is None
-    assert private == instant.match(f"open {name}", platform="linux") == instant.Intent("open", text=name)
-    assert instant.match(text, platform="linux", guide=True) is None
+    assert instant.match(text, platform="linux") is None  # older client
+    intent = instant.match(text, platform="linux", supports_app_only=True)
+    assert intent == instant.Intent("open", text=name, app_only=True)
+    assert instant.plan(intent, 640, 400) == [f'open "{name}"']
+    assert instant.match(text, platform="linux", supports_app_only=True, private_target=name.lower()) == intent
+    assert instant.match(text, platform="linux", supports_app_only=True, private_target="Other") is None
+    assert instant.match(text, platform="linux", supports_app_only=True, guide=True) is None
     for platform in ("macos", "windows"):
-        assert instant.match(text, platform=platform) is None
+        assert instant.match(text, platform=platform, supports_app_only=True) is None
 
 
 @pytest.mark.parametrize(
@@ -206,7 +207,7 @@ def test_spanish_app_launch_uses_an_app_only_open_on_linux(name):
     ],
 )
 def test_other_spanish_open_requests_stay_with_the_planner(text):
-    assert instant.match(text, platform="linux") is None
+    assert instant.match(text, platform="linux", supports_app_only=True) is None
 
 
 def test_pointer_maps_through_region_or_display():

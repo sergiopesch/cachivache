@@ -712,7 +712,8 @@ def test_session_turn_times_are_local_and_scoped_to_one_turn(tmp_path, monkeypat
     "text, target, line",
     [
         ("set the volume to twenty-five percent", None, "volume 25"),
-        ("abre Spotify", None, 'open "Spotify.desktop"'),
+        ("abre Spotify", None, 'open "Spotify"'),
+        ("open Spotify.desktop", None, 'open "Spotify.desktop"'),
         ("abre Spotify", "Spotify", 'open "Spotify"'),
     ],
 )
@@ -723,12 +724,13 @@ def test_spoken_linux_command_skips_the_planner_in_dry_run(monkeypatch, text, ta
     monkeypatch.setattr("freefall.server.session.get_provider", no_model)
 
     async def run():
-        async with client("dry-run", platform="linux", target_app=target) as (ws, s):
+        async with client("dry-run", platform="linux", target_app=target, capabilities=["open.app_only"]) as (ws, s):
             s.cfg.stt = f"fake:{text}"
             await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 24000)  # two seconds of synthetic audio
             await send(ws, "input.audio.end")
             command = (await until(ws, "computer.commands"))["cmds"][0]
             assert command["mode"] == "dry-run" and command["line"] == line
+            assert command.get("app_only") is (True if text.startswith("abre ") else None)
             await ack(ws, command)
             await until(ws, "task.updated", state="done")
             await asyncio.wait_for(s.job, 2)
@@ -736,16 +738,18 @@ def test_spoken_linux_command_skips_the_planner_in_dry_run(monkeypatch, text, ta
     asyncio.run(run())
 
 
-def test_spanish_app_alias_in_private_mode_stays_with_the_planner(monkeypatch):
+@pytest.mark.parametrize("session", [{}, {"target_app": "google-chrome", "capabilities": ["open.app_only"]}])
+def test_older_clients_and_private_app_aliases_stay_with_the_planner(monkeypatch, session):
     planner = FakeProvider(script='open "google-chrome"\ndone "ok"\n')
     monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
 
     async def run():
-        async with client("dry-run", platform="linux", target_app="google-chrome") as (ws, _):
+        async with client("dry-run", platform="linux", **session) as (ws, _):
             await send(ws, "input.text.append", text="abre Google Chrome")
             for line in ('open "google-chrome"', 'done "ok"'):
                 cmd = (await until(ws, "computer.commands"))["cmds"][0]
                 assert cmd["mode"] == "dry-run" and cmd["line"] == line
+                assert "app_only" not in cmd
                 await ack(ws, cmd)
             await until(ws, "task.updated", state="done")
             assert len(planner.calls) == 1

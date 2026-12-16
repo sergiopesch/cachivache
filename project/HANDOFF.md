@@ -50,8 +50,8 @@ Updated 2026-12-16 10:24 UTC by Codex (15 to 16 Dec).
 - Wi-Fi by voice (#66) covers saved networks only. Stop passed at
   2.4 s and 5.6 s on both idle and connected adapters.
   At 1f7d7a6 both the late failed join and the pending disconnect
-  restored Home in independent fake tests. Claude is addressing review of
-  autoconnect after an independent disconnect (#68).
+  restored Home in independent fake tests. At 757a623 a single failed status
+  read after a late disconnect can leave Home down (#68).
   A join can land outside the recovery window. The client logs a warning
   and #80 tracks showing it to the user. Follow-ups cover edited
   profiles (#95), reconnecting (#99) and names that differ from SSIDs (#100).

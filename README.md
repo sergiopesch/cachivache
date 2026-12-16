@@ -10,9 +10,9 @@ so you can try a request without changing your desktop.
 
 ## Try it on Linux
 
-You’ll need Git, Make, Python 3.11 or later with `venv`, and Rust with Cargo. We tested this
-walkthrough with Python 3.12 and Rust 1.98.1. The first build downloads dependencies.
-The demo itself runs offline without an API key.
+Install Git, Make, Python 3.11 or later with `venv`, and Rust 1.98.1 with Cargo (the version
+we test in CI). The first build downloads dependencies. The demo then runs offline without
+an API key.
 
 **In the first terminal**, build the client and start the server. Leave it running on
 `127.0.0.1:8765`.
@@ -49,8 +49,9 @@ you whether the app or device is available.
 
 ## Using your own desktop
 
-Without `--fake`, the client captures your screen even in dry-run mode. A hosted model can receive
-screen images and your request. Use `--private NAME` to limit capture to one app.
+Without `--fake`, the client captures your screen even in dry-run mode. A hosted model can
+receive screenshots and your request. With `--private NAME`, capture is limited to one app,
+but the model can also receive text from its accessibility tree, including labels and field values.
 
 - **X11** — Press **Esc twice** to stop. Private capture can briefly black out the target window.
   If the app freezes, the window can stay black until it redraws.
@@ -58,7 +59,8 @@ screen images and your request. Use `--private NAME` to limit capture to one app
   to the build command. In private mode, check that you select the right window in the sharing
   dialogue. Use the stop shortcut your desktop assigns, usually **Super+Esc**.
 
-See the [Linux client guide](clients/README.md#linux-client) for capture requirements and modes.
+If the shortcut is unavailable, press **Ctrl+C in the client terminal** to stop capture.
+See the [Linux client guide](clients/README.md#linux-client) for details.
 
 ## Where we’re heading
 

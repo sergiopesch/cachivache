@@ -314,7 +314,17 @@ def test_where_do_i_search_points_at_the_search_field(monkeypatch):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("text", ["sube el volumen", "baja el volumen", "silencia el sonido", "activa el sonido"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "sube el volumen",
+        "baja el volumen",
+        "silencia el sonido",
+        "activa el sonido",
+        "por favor, baja el volumen",
+        "pon el volumen al treinta por ciento, por favor",
+    ],
+)
 def test_guide_explains_spanish_audio_requests_without_acting(monkeypatch, text):
     explanation = 'say "Usa el control de volumen."'
     planner = FakeProvider(script=explanation + "\nvolume mute\n")

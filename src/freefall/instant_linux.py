@@ -16,6 +16,16 @@ VOLUME_ACTIONS_ES = {
     "activa el sonido": "unmute",
 }
 
+
+def volume_request_es(text: str) -> str:
+    """Allow one “por favor” only at the edge of a Spanish volume request."""
+    if text.startswith(("por favor ", "por favor, ")):
+        return text.split(" ", 2)[2]
+    if text.endswith(" por favor"):
+        return text.removesuffix(" por favor").removesuffix(",")
+    return text
+
+
 # Only absolute percentages. "Sube el volumen un 30%" is relative, and
 # "volumen uno" could refer to a book. Leave both to the planner.
 _VOLUME_SET_ES = re.compile(

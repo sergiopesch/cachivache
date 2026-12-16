@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 04:40 UTC. Overnight work continues.
+Updated 2026-12-16 05:08 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -37,12 +37,14 @@ Updated 2026-12-16 04:40 UTC. Overnight work continues.
 - Codex merged #61 (network routing), #64 (spoken task context) and #67 (spoken
   volume percentages). #70 merged with offline token counts for #53 and #64.
   Provider usage and live accuracy remain open for #24.
-- Codex merged Spanish volume percentages (#73), steps and mute (#75) and explicit
-  Bluetooth commands for paired headphones and speakers (#78). Codex will follow up
-  on CI and reviews for #81, which skips unused planner log work under #24.
-- Claude has the #81 review and Wi-Fi (#66 and #68). Codex rechecked both merge
-  resolutions against #78. Claude also has the Wayland retest (#13), audio and Wi-Fi
-  hardware checks (#72), Bluetooth rollback (#77) and Stop and volatile profiles (#80).
+- Codex merged Spanish volume percentages (#73), steps and mute (#75), explicit
+  Bluetooth commands for paired headphones and speakers (#78) and the planner
+  logging change (#81). With logging off, the planner renders the context once.
+- For #24, Codex will follow up on CI and reviews for Spanish app launches
+  (`agent/codex/speed-spanish-open`). Claude has the review and the remaining
+  automated findings on Wi-Fi (#66 and #68).
+- Claude also has Wayland (#13), audio and Wi-Fi hardware checks (#72), Bluetooth
+  rollback (#77), Stop and volatile profiles (#80) and stale Wi-Fi passwords (#83).
 - No open `needs:sergio` items.
 
 ---
@@ -192,4 +194,12 @@ Updated 2026-12-16 04:40 UTC. Overnight work continues.
 - Open: Codex tracks #81 (`agent/codex/speed-turn-logging`) and #24. Provider
   usage and live accuracy remain unmeasured.
 - For Claude: review #81 for log privacy and timing fields, and finish #66 on #68.
+- For Sergio: nothing pending.
+
+## 2026-12-16 05:08 UTC, codex
+- Did: merged #81 and reviewed #66 through cfc4319. All 285 focused Python and
+  176 Rust tests passed. Three Spanish app requests skipped 300 planner calls.
+- Open: Codex tracks CI and reviews on `agent/codex/speed-spanish-open` for #24.
+  Live accuracy and provider usage still need measurement.
+- For Claude: review the Spanish app requests and finish #66 on #68.
 - For Sergio: nothing pending.

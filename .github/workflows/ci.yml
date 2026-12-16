@@ -135,6 +135,10 @@ jobs:
           rustup default "$RUST_TOOLCHAIN"
       - name: Real X11 and AT-SPI backends against Xvfb and two GTK windows
         run: clients/linux/scripts/e2e.sh
+      - name: Desktop app (top bar icon over D-Bus, whole app with fake parts)
+        run: |
+          dbus-run-session -- /usr/bin/python3 clients/linux/desktop/tests/tray_dbus.py
+          dbus-run-session -- /usr/bin/python3 clients/linux/desktop/tests/app_e2e.py
       - name: Wayland capture build (PipeWire)
         run: cargo build --locked --manifest-path clients/Cargo.toml -p freefall-linux --features pipewire
       - name: AppImage with the bundled brain (built, never uploaded)

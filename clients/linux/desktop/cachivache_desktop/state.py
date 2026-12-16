@@ -1,0 +1,189 @@
+"""What Cachivache is doing, worked out from the lines its processes print.
+
+The voice client (`freefall-linux --push-to-talk`) says what it is doing on
+stderr and prints results on stdout. Those lines are the contract here; the
+tests pin them against the client's own wording.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from enum import Enum
+
+from . import APP_ID
+
+
+class Phase(Enum):
+    OFF = "off"  # nothing running
+    STARTING = "starting"  # services coming up
+    IDLE = "idle"  # ready, waiting for Sergio
+    HEARING = "hearing"  # recording a request
+    WORKING = "working"  # transcribing or acting
+    PAUSED = "paused"  # microphone off by choice
+    ERROR = "error"  # needs attention
+
+
+# Icon per phase (symbolic, recoloured by GNOME). Names are the contract with
+# the design in assets/linux/icons (issue #166).
+ICON_STATE = {
+    Phase.OFF: "off",
+    Phase.STARTING: "off",
+    Phase.IDLE: "idle",
+    Phase.HEARING: "hearing",
+    Phase.WORKING: "working",
+    Phase.PAUSED: "muted",
+    Phase.ERROR: "error",
+}
+
+
+def icon_name(phase: Phase) -> str:
+    return f"{APP_ID}-{ICON_STATE[phase]}-symbolic"
+
+
+@dataclass
+class Turn:
+    """One spoken request."""
+
+    heard: str = ""
+    ok: bool | None = None  # None while it runs
+    detail: str = ""
+    seconds: float | None = None
+    at: float = field(default_factory=time.time)
+
+
+@dataclass
+class Status:
+    phase: Phase = Phase.OFF
+    detail: str = ""  # one line under the phase
+    talk_keys: str = ""
+    stop_keys: str = ""
+    turns: deque[Turn] = field(default_factory=lambda: deque(maxlen=20))
+    services: dict[str, str] = field(default_factory=dict)  # name -> state word
+
+    @property
+    def headline(self) -> str:
+        return {
+            Phase.OFF: "Not running",
+            Phase.STARTING: "Starting…",
+            Phase.IDLE: "Ready",
+            Phase.HEARING: "Listening…",
+            Phase.WORKING: "Working…",
+            Phase.PAUSED: "Paused",
+            Phase.ERROR: "Needs attention",
+        }[self.phase]
+
+    @property
+    def hint(self) -> str:
+        if self.phase == Phase.IDLE and self.talk_keys:
+            return f"Hold {self.talk_keys} and speak"
+        if self.phase == Phase.HEARING and self.talk_keys:
+            return "Let go to send"
+        if self.phase == Phase.PAUSED:
+            return "The microphone is off"
+        return self.detail
+
+    @property
+    def services_running(self) -> bool:
+        return any(v in ("starting", "running", "external") for v in self.services.values())
+
+    def last_turn(self) -> Turn | None:
+        return self.turns[-1] if self.turns else None
+
+
+_READY = re.compile(r"^Ready\. Hold (?P<talk>.+?)(?:,| to talk again)")
+_STOP_KEYS = re.compile(r"let go\. (?P<stop>.+?) stops everything")
+_DONE = re.compile(r"^✓ done \((?P<s>[0-9.]+) s\)")
+
+
+def apply_client_line(status: Status, stream: str, line: str) -> bool:
+    """Update `status` from one line of the voice client. True if it changed."""
+    line = line.strip()
+    if not line:
+        return False
+    if stream == "stderr":
+        m = _READY.match(line)
+        if m:
+            status.talk_keys = m["talk"].strip()
+            s = _STOP_KEYS.search(line)
+            if s:
+                status.stop_keys = s["stop"].strip()
+            status.phase, status.detail = Phase.IDLE, ""
+            return True
+        if line.startswith("Listening…") or line.startswith("Listening..."):
+            status.phase, status.detail = Phase.HEARING, ""
+            status.turns.append(Turn())
+            return True
+        if line.startswith("Stopped."):
+            _finish(status, ok=False, detail="Stopped, nothing was sent")
+            status.phase = Phase.IDLE
+            return True
+        if line.startswith("(too short"):
+            _drop_open_turn(status)
+            status.phase, status.detail = Phase.IDLE, "Too short: hold the key while you speak"
+            return True
+        m = _DONE.match(line)
+        if m:
+            _finish(status, ok=True, seconds=float(m["s"]))
+            status.phase, status.detail = Phase.IDLE, ""
+            return True
+        if line.startswith("✗"):
+            detail = line.lstrip("✗ ").strip()
+            _finish(status, ok=False, detail=detail)
+            status.phase, status.detail = Phase.IDLE, detail
+            return True
+        return False
+    # stdout: the request's own output
+    if line.startswith("heard: "):
+        turn = _open_turn(status)
+        turn.heard = line[len("heard: ") :].strip()
+        status.phase = Phase.WORKING
+        return True
+    if status.phase == Phase.HEARING:
+        status.phase = Phase.WORKING
+        return True
+    return False
+
+
+def _open_turn(status: Status) -> Turn:
+    t = status.last_turn()
+    if t is None or t.ok is not None:
+        t = Turn()
+        status.turns.append(t)
+    return t
+
+
+def _drop_open_turn(status: Status) -> None:
+    t = status.last_turn()
+    if t is not None and t.ok is None and not t.heard:
+        status.turns.pop()
+
+
+def _finish(status: Status, ok: bool, detail: str = "", seconds: float | None = None) -> None:
+    t = status.last_turn()
+    if t is None or t.ok is not None:
+        if ok or detail:
+            t = Turn()
+            status.turns.append(t)
+        else:
+            return
+    t.ok, t.detail, t.seconds = ok, detail, seconds
+
+
+def redact(stream: str, line: str, keep_transcripts: bool) -> str:
+    """What goes into the log file: no transcripts unless asked (ADR 0003)."""
+    if keep_transcripts or stream != "stdout" or not line.startswith("heard: "):
+        return line
+    words = len(line[len("heard: ") :].split())
+    return f"heard: <{words} words, not kept>"
+
+
+def describe_turn(t: Turn, width: int = 48) -> str:
+    text = t.heard or ("…" if t.ok is None else "(nothing heard)")
+    if len(text) > width:
+        text = text[: width - 1] + "…"
+    mark = {None: "…", True: "✓", False: "✗"}[t.ok]
+    secs = f" {t.seconds:.1f} s" if t.seconds is not None else ""
+    return f"{mark} “{text}”{secs}"

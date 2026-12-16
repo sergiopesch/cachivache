@@ -1,0 +1,236 @@
+"""The Linux desktop app's pure parts (clients/linux/desktop): how it reads
+the voice client's lines, its settings, its menu, and how it starts and stops
+its services. The D-Bus tray and the whole app run in the Linux e2e job
+(clients/linux/desktop/tests/), which has the system PyGObject.
+"""
+
+from __future__ import annotations
+
+import socket
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+DESKTOP = ROOT / "clients" / "linux" / "desktop"
+sys.path.insert(0, str(DESKTOP))
+
+from cachivache_desktop import APP_ID  # noqa: E402
+from cachivache_desktop import menu as menu_mod  # noqa: E402
+from cachivache_desktop.config import ConfigError, parse  # noqa: E402
+from cachivache_desktop.services import Service, Supervisor, port_open  # noqa: E402
+from cachivache_desktop.state import Phase, Status, apply_client_line, icon_name, redact  # noqa: E402
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="Linux desktop app")
+
+READY = "Ready. Hold Super+T, say your request, let go. Super+Escape stops everything. Ctrl+C quits."
+
+
+def feed(status, *lines):
+    for stream, line in lines:
+        apply_client_line(status, stream, line)
+    return status
+
+
+def test_the_client_still_prints_the_lines_the_app_reads():
+    talk = (ROOT / "clients/linux/src/talk.rs").read_text(encoding="utf-8")
+    runner = (ROOT / "clients/core/src/runner.rs").read_text(encoding="utf-8")
+    for text in (
+        "Ready. Hold {talk_keys}, say your request, let go. {stop_keys} stops everything.",
+        '"Listening… let go',
+        '"Stopped. Nothing was sent."',
+        '"(too short',
+        '"✓ done ({:.1} s)"',
+        '"✗ {e}"',
+        '"Ready. Hold {talk_keys} to talk again."',
+    ):
+        assert text in talk, text
+    assert 'format!("heard: {h}")' in runner
+
+
+def test_a_spoken_request_goes_ready_hearing_working_ready():
+    s = Status()
+    feed(s, ("stderr", READY))
+    assert (s.phase, s.talk_keys, s.stop_keys) == (Phase.IDLE, "Super+T", "Super+Escape")
+    assert s.hint == "Hold Super+T and speak"
+    feed(s, ("stderr", "Listening… let go (or press Super+T again) to send."))
+    assert s.phase == Phase.HEARING
+    feed(s, ("stdout", "heard: abre firefox"))
+    assert s.phase == Phase.WORKING and s.last_turn().heard == "abre firefox"
+    feed(s, ("stderr", "✓ done (0.7 s)"), ("stderr", "Ready. Hold Super+T to talk again."))
+    t = s.last_turn()
+    assert (s.phase, t.ok, t.seconds, len(s.turns)) == (Phase.IDLE, True, 0.7, 1)
+
+
+def test_failures_stops_and_slips_are_told_apart():
+    s = feed(
+        Status(), ("stderr", READY), ("stderr", "Listening…"), ("stderr", "(too short, hold the key while you speak)")
+    )
+    assert not s.turns and s.phase == Phase.IDLE and "Too short" in s.detail
+    feed(s, ("stderr", "Listening…"), ("stderr", "Stopped. Nothing was sent."))
+    assert s.last_turn().ok is False and "Stopped" in s.last_turn().detail
+    feed(s, ("stderr", "Listening…"), ("stdout", "heard: connect my headphones"), ("stderr", "✗ no paired device"))
+    t = s.last_turn()
+    assert (t.heard, t.ok, t.detail) == ("connect my headphones", False, "no paired device")
+
+
+def test_logs_keep_no_transcripts_unless_asked():
+    assert redact("stdout", "heard: open the door please", False) == "heard: <4 words, not kept>"
+    assert redact("stdout", "heard: open the door", True) == "heard: open the door"
+    assert redact("stderr", "✓ done (0.4 s)", False) == "✓ done (0.4 s)"
+
+
+def test_every_phase_has_a_named_tray_icon():
+    names = {icon_name(p) for p in Phase}
+    assert f"{APP_ID}-idle-symbolic" in names and f"{APP_ID}-muted-symbolic" in names
+    shipped = {p.stem for p in (DESKTOP / "icons/hicolor/scalable/status").glob("*.svg")}
+    assert names <= shipped
+
+
+def test_settings_parse_and_reject_mistakes(monkeypatch):
+    monkeypatch.setenv("HOME", "/home/me")
+    cfg = parse(
+        """
+log_dir = "~/logs"
+[services.brain]
+port = 8792
+command = ["~/bin/freefall", "serve"]
+[services.client]
+command = ["client", "--push-to-talk"]
+[keys]
+command = ["~/keys.sh"]
+"""
+    )
+    assert [s.name for s in cfg.services] == ["brain", "client"]
+    assert cfg.services[0].command[0] == "/home/me/bin/freefall"
+    assert str(cfg.log_dir) == "/home/me/logs" and cfg.keys_command == ["/home/me/keys.sh"]
+    assert cfg.keep_transcripts is False
+    for bad in (
+        "[services.brain]\ncommand=['x']",  # no client
+        "[services.client]\ncommand=[]",
+        "[services.client]\ncommand=['x']\nport=0",
+        "[services.radio]\ncommand=['x']\n[services.client]\ncommand=['x']",
+        "not toml [",
+    ):
+        with pytest.raises(ConfigError):
+            parse(bad)
+
+
+def test_the_menu_offers_what_fits_the_state():
+    labels = lambda items: [i.label for i in items if not i.separator]  # noqa: E731
+    ready = feed(Status(), ("stderr", READY))
+    items = menu_mod.build(ready, autostart=False, has_keys=True)
+    assert labels(items)[:3] == ["Ready: Hold Super+T and speak", "Show Cachivache", "Pause listening"]
+    assert "API keys…" in labels(items) and labels(items)[-1] == "Quit Cachivache"
+    paused = menu_mod.build(Status(phase=Phase.PAUSED), autostart=True, has_keys=False)
+    assert "Resume listening" in labels(paused) and "API keys…" not in labels(paused)
+    assert next(i for i in paused if i.action == "autostart").toggle is True
+    off = menu_mod.build(Status(phase=Phase.OFF), autostart=False, has_keys=False)
+    assert "Start" in labels(off)
+    ids = [i.id for i in items]
+    assert len(ids) == len(set(ids))
+
+
+def _free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+FAKE = [sys.executable, str(DESKTOP / "tests" / "fake_service.py")]
+
+
+def _cfg(tmp_path, port, client=True):
+    q = lambda xs: "[" + ", ".join(f'"{x}"' for x in xs) + "]"  # noqa: E731
+    text = f"""
+log_dir = "{tmp_path / "logs"}"
+[services.brain]
+port = {port}
+ready_timeout = 10
+command = {q([*FAKE, "server", str(port)])}
+[services.client]
+command = {q([*FAKE, "client"] if client else [sys.executable, "-c", "import sys; sys.exit(3)"])}
+"""
+    return parse(text)
+
+
+def _wait(cond, timeout=5.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_the_supervisor_starts_in_order_pauses_the_client_and_stops_what_it_started(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    port = _free_port()
+    lines, states = [], []
+    sup = Supervisor(_cfg(tmp_path, port), lambda *a: lines.append(a), lambda *a: states.append(a))
+    try:
+        assert sup.start()
+        assert port_open(port)
+        assert _wait(lambda: ("client", "stderr", READY) in lines)
+        order = [s[:2] for s in states]
+        assert order.index(("brain", "running")) < order.index(("client", "running"))
+        sup.pause()
+        assert sup.services["client"].proc is None and port_open(port)
+        assert sup.resume()
+        assert sup.services["client"].alive()
+        log = tmp_path / "logs" / "client.log"
+        assert _wait(lambda: "heard: <3 words, not kept>" in log.read_text(encoding="utf-8"))
+        assert "open firefox" not in log.read_text(encoding="utf-8")
+    finally:
+        sup.stop()
+    assert not port_open(port)
+    assert sup.services["client"].proc is None
+
+
+def test_a_service_already_running_is_used_and_left_alone(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    port = _free_port()
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", port))
+        other.listen()
+        states = []
+        svc = Service(
+            _cfg(tmp_path, port).services[0], tmp_path / "logs", False, lambda *a: None, lambda *a: states.append(a)
+        )
+        assert svc.start()
+        assert svc.state == "external" and not svc.ours
+        svc.stop()
+        assert states[-1][1] == "stopped" and "left running" in states[-1][2]
+        assert port_open(port)
+
+
+def test_a_brain_left_by_an_earlier_run_is_adopted_and_stopped(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    port = _free_port()
+    cfg = _cfg(tmp_path, port).services[0]
+    first = Service(cfg, tmp_path / "logs", False, lambda *a: None, lambda *a: None)
+    assert first.start()
+    first.proc = None  # the app died without stopping it
+    second = Service(cfg, tmp_path / "logs", False, lambda *a: None, lambda *a: None)
+    assert second.start()
+    assert second.ours and second.state == "running"
+    second.stop()
+    assert _wait(lambda: not port_open(port))
+
+
+def test_a_crashing_client_is_retried_then_reported(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(Supervisor, "CLIENT_RETRIES", 1)
+    port = _free_port()
+    states = []
+    sup = Supervisor(_cfg(tmp_path, port, client=False), lambda *a: None, lambda *a: states.append(a))
+    try:
+        sup.start()
+        failures = lambda: sum(1 for s in states if s[:2] == ("client", "failed"))  # noqa: E731
+        assert _wait(lambda: failures() >= 2, 8)  # the first run and one retry
+        time.sleep(2.5)
+        assert failures() == 2
+    finally:
+        sup.stop()

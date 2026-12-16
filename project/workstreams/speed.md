@@ -68,6 +68,10 @@ Live backend still need separate measurements.
       Bluetooth and network requests. “Wi Fi”, “hot spot” and network words separated by
       punctuation in names such as “Home-WiFi” and “office_VPN” stay with the planner (#47).
       A Bluetooth device that uses a whole network word in its name also goes to the planner.
+      Codex (`agent/codex/speed-spoken-volume`, #67) added English percentages from
+      zero to one hundred. “Set volume to thirty percent” reached the dry-run client in
+      1.13 ms median and 1.91 ms p95, down from 1.95 and 4.36 ms with the fake planner
+      (100 runs each). Number words require “percent” so “volume one” stays with the planner.
       Volume done: "set volume to 30", "louder", "mute" go from text to a checked line in
       7.7 us median, 10 us p95 (6,000 runs, cloud container). Open, Bluetooth (#51, #61)
       and output selection (#60) are instant too. Wi-Fi waits for a command interface (#47).

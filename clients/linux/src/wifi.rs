@@ -127,6 +127,26 @@ impl Nmcli {
         Ok(false)
     }
 
+    /// Whether any Wi-Fi rfkill switch is hard-blocked (`hard` is 1).
+    /// No switches at all: false.
+    fn wifi_switch_hard_blocked(&self) -> Result<bool, String> {
+        let fail =
+            |e: std::io::Error| format!("wifi_failed: could not read the rfkill switches ({e}); nothing was changed");
+        let entries = match std::fs::read_dir(&self.rfkill) {
+            Ok(e) => e,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(fail(e)),
+        };
+        for entry in entries {
+            let dir = entry.map_err(fail)?.path();
+            let kind = std::fs::read_to_string(dir.join("type")).map_err(fail)?;
+            if kind.trim() == "wlan" && std::fs::read_to_string(dir.join("hard")).map_err(fail)?.trim() != "0" {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// The Wi-Fi setting NetworkManager saves (`WirelessEnabled` in its
     /// state file; on when the file or key is missing, its default).
     /// NetworkManager reports Wi-Fi off both when this is off and when an
@@ -760,7 +780,10 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
             // With the hardware switch off (or no adapter), WIFI shows the
             // effective state, not the setting NetworkManager saves: an undo
             // could then store the wrong one. Change nothing.
-            if hw != "enabled" {
+            // WIFI-HW can read enabled while one adapter's own switch is
+            // hard-blocked (NetworkManager prefers a platform switch), and
+            // then "on" reports success on a radio that stays off.
+            if hw != "enabled" || nmcli.wifi_switch_hard_blocked()? {
                 return Err(
                     "wifi_failed: Wi-Fi is blocked by the hardware switch or missing; nothing was changed".into(),
                 );
@@ -2077,6 +2100,7 @@ echo "$@" >> "$D/ends"
         std::fs::create_dir_all(&switch).unwrap();
         std::fs::write(switch.join("type"), "wlan\n").unwrap();
         std::fs::write(switch.join("soft"), "0\n").unwrap();
+        std::fs::write(switch.join("hard"), "0\n").unwrap();
         let nm = || Nmcli::with_program(&prog);
         assert_eq!(wait_done(WifiSwitch::start(nm(), Wifi::Radio(false))), Ok("nmcli"));
         assert_eq!(wait_done(WifiSwitch::start(nm(), Wifi::Radio(true))), Ok("nmcli"));
@@ -2210,6 +2234,34 @@ echo "$@" >> "$D/ends"
         assert!(r.unwrap_err().contains("hardware switch"));
         assert_eq!(changes(&log), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+        // WIFI-HW enabled (a platform switch wins), but one adapter's own
+        // switch is hard-blocked: "on" would not turn it on. Nothing changes.
+        for on in [true, false] {
+            let (prog, log) = fake("hardone", if on { "disabled" } else { "enabled" }, "0", 0);
+            let dir = prog.parent().unwrap();
+            std::fs::write(dir.join("NetworkManager.state"), "[main]\nWirelessEnabled=false\n").unwrap();
+            for (name, kind, hard) in [
+                ("rfkill0", "wlan", "0"),
+                ("rfkill1", "wlan", "1"),
+                ("rfkill2", "bluetooth", "0"),
+            ] {
+                let switch = dir.join("rfkill").join(name);
+                std::fs::create_dir_all(&switch).unwrap();
+                std::fs::write(switch.join("type"), format!("{kind}\n")).unwrap();
+                std::fs::write(switch.join("soft"), "1\n").unwrap();
+                std::fs::write(switch.join("hard"), format!("{hard}\n")).unwrap();
+            }
+            let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(on)));
+            assert!(r.unwrap_err().contains("hardware switch"), "{on}");
+            assert_eq!(changes(&log), Vec::<String>::new(), "{on}");
+            // The same switches with no hard block: "on" goes ahead.
+            if on {
+                std::fs::write(dir.join("rfkill/rfkill1/hard"), "0\n").unwrap();
+                let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(true)));
+                assert_eq!(r, Ok("nmcli"));
+            }
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     #[cfg(unix)]

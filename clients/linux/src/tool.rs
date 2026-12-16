@@ -101,16 +101,32 @@ pub fn run_until(
     };
     // Drain stdout on the side so a long listing never blocks the child.
     let mut stdout = child.stdout.take().expect("piped");
-    let reader = std::thread::spawn(move || {
-        let mut out = String::new();
-        let _ = stdout.by_ref().take(MAX_OUTPUT).read_to_string(&mut out);
+    // Output that is cut off or not text is never handed on as if it were
+    // the whole answer: a short listing can look like "nothing active".
+    let reader = std::thread::spawn(move || -> Result<String, String> {
+        let mut out = Vec::new();
+        let read = stdout.by_ref().take(MAX_OUTPUT + 1).read_to_end(&mut out);
         let _ = std::io::copy(&mut stdout, &mut std::io::sink());
-        out
+        read.map_err(|e| format!("could not read its output: {e}"))?;
+        if out.len() as u64 > MAX_OUTPUT {
+            return Err(format!("its output was longer than {} KiB", MAX_OUTPUT / 1024));
+        }
+        String::from_utf8(out).map_err(|_| "its output was not text".to_string())
     });
     let start = Instant::now();
     loop {
         match child.try_wait() {
-            Ok(Some(st)) if st.success() => return Ok(reader.join().unwrap_or_default()),
+            Ok(Some(st)) if st.success() => {
+                let out = reader
+                    .join()
+                    .unwrap_or_else(|_| Err("its output reader failed".to_string()));
+                return out.map_err(|why| Failure {
+                    code: st.code(),
+                    timed_out: false,
+                    started: true,
+                    message: format!("{prefix}: {name} succeeded but {why}"),
+                });
+            }
             Ok(Some(st)) => {
                 let mut err = String::new();
                 if let Some(mut e) = child.stderr.take() {
@@ -187,6 +203,33 @@ impl Drop for FinishGuard {
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn output_that_is_cut_off_or_not_text_is_an_error() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("freefall-tool-cap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cap = MAX_OUTPUT;
+        let run = |body: String| {
+            let prog = dir.join("tool");
+            let _ = std::fs::remove_file(&prog);
+            std::fs::write(&prog, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+            run_until(&prog, "tool", &[], &[], Duration::from_secs(5), "x_failed", None)
+        };
+        let a = |n: u64| format!("head -c {n} /dev/zero | tr '\\0' a");
+        // Exactly the cap: whole, kept.
+        assert_eq!(run(a(cap)).unwrap().len() as u64, cap);
+        // A character split by the cap, and plain overflow.
+        for body in [format!("{}; printf '\\303\\251'", a(cap - 1)), a(cap + 1)] {
+            let err = run(body).unwrap_err();
+            assert!(err.started && err.message.contains("longer than"), "{err:?}");
+        }
+        let err = run("printf 'ok\\377'".into()).unwrap_err();
+        assert!(err.message.contains("not text"), "{err:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_tool_is_never_started_once_stop_is_set() {

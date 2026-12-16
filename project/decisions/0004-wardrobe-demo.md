@@ -19,10 +19,33 @@ Constraints: the ThinkPad has a Radeon 780M and no NVIDIA GPU (`MACHINE.md`); no
 cloud work is pay as you go; no voice back and tools before GUI control (ADR 0003); purchases always
 ask; frames stay local unless he picked a cloud step. Facts were checked on 2026-12-16 (write-up).
 
+## The demo story (Sergio, 2026-12-16 18:17)
+
+He speaks; cachivache never answers by voice, it only acts and shows. In order:
+
+1. Basic actions: "put some music on" (Spotify through its API, not by driving the app), "turn the
+   volume down". System action cards, near instant.
+2. "Take my picture": guided capture, the photos are stitched into a 3D avatar shown as a studio
+   view he can spin.
+3. "I need to upgrade my wardrobe. My three favourite shops are Burberry, Zara and Uniqlo. I'm 30.
+   What do you recommend I try?": product cards, three outfits with reasons, each tried on his
+   photo and then draped on his avatar.
+
+The basics run on the fastest path; the best models and most of the budget go to the clothing part
+(4K try-on hero shots, premium image refinement, the physics drape). Direct integrations for step 1
+(Spotify, Brave, other tools) belong to the build thread; this ADR covers steps 2 and 3 and the
+stage that shows all three.
+
 ## Decision
 
-1. **Display: typed cards on one stage window.** The brain sends card kinds plus data over the
-   existing loopback WebSocket, never HTML or pixels. Schemas live in `protocol/` and are versioned.
+1. **Display: typed cards on one stage window.** The brain sends card kinds plus data, never HTML
+   or pixels, on a separate loopback stage contract: its own endpoint (`/v1/stage`) and schema
+   (`protocol/stage.v1.json`), versioned on its own. The shared `/v1/session` schema and the
+   upstream Rust and Swift event lists stay untouched, so step A needs no `clients/core/` or `app/`
+   change. The brain keeps one stage hub: any session (the voice client's included) publishes cards
+   to it, and every connected stage receives them, so a card from a spoken request reaches the
+   stage even though the voice client owns its own session socket. Card actions come back on the
+   stage socket and are routed to the session that published the card.
    A prewarmed GTK 4 window from the desktop app hosts a WebKitGTK web view that renders the cards
    (one focus card, a rail of earlier cards, a status line with the live transcript). The web view
    is chosen for WebGL: the 3D avatar card needs three.js with Gaussian splats and glTF. Card kinds:
@@ -77,9 +100,10 @@ ask; frames stay local unless he picked a cloud step. Facts were checked on 2026
    profile body revision (drape, fit map and baked cycle), so a recapture never shows a drape made
    for the old body. Every body-dependent artefact lives only in the encrypted local profile; it is
    invalidated when the profile is replaced or deleted, and the GPU worker retains nothing after a
-   job. Every GPU job carries the profile revision it was started for; the orchestrator
-   drops a late result whose revision is no longer current (recapture or deletion while it ran)
-   instead of saving or showing it. Targets with a saved profile, from the end of
+   job. Every profile-derived request (GPU jobs, and hosted studio portrait and image try-on
+   calls) carries the profile revision it was started for; the orchestrator drops a late result
+   whose revision is no longer current (recapture or deletion while it ran) instead of saving or
+   showing it. Targets with a saved profile, from the end of
    his sentence: product cards under 5 s, first try-on under 20 s, first physics turntable under
    90 s. Measured as median and p95 over 20 runs per AGENTS.md.
 
@@ -87,7 +111,7 @@ ask; frames stay local unless he picked a cloud step. Facts were checked on 2026
 
 | Step | What | Owner |
 | --- | --- | --- |
-| A | card schema, brain-side card publisher (`Session.emit()`), stage window, today's answers and actions as cards | Claude; card look and motion by Codex |
+| A | stage contract (`/v1/stage`, `protocol/stage.v1.json`), brain-side stage hub and card publisher, stage window, today's answers and actions as cards | Claude; card look and motion by Codex |
 | B | capture, profile, style read | Claude |
 | C | shop providers, product record, ranking, product and outfit cards | Claude |
 | D | image try-on providers, studio portrait, try-on and compare cards: first 2D demo end to end | Claude |

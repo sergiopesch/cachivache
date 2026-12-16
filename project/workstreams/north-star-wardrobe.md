@@ -5,10 +5,18 @@
 - Agent: claude (A to D), codex (E to G)
 - Branch: one per step, `agent/<agent>/<topic>`
 - Paths in scope: `protocol/` (card schemas), `src/freefall/server/` and `src/freefall/tools/`
-  (the brain's card publisher via `Session.emit()`), `clients/linux/desktop/` (stage window),
+  (stage hub and card publisher on a separate `/v1/stage` endpoint; `/v1/session` and upstream
+  clients untouched), `clients/linux/desktop/` (stage window),
   `src/freefall/stylist/`, `src/freefall/shop/`, `tryon/` (new), `gpu-worker/` (new, Codex),
   `scripts/linux/keys.sh` and `scripts/linux/with-keys.sh` (each provider step adds its key: Channel3
   in C, FASHN and Gemini in D, the GPU provider in E)
+
+## Demo story
+
+Basic actions first (music on through Spotify's API, volume down), then "take my picture" builds
+the spinnable studio avatar, then "I need to upgrade my wardrobe, my shops are Burberry, Zara and
+Uniqlo, I'm 30, what do you recommend I try?". No voice back; only actions and cards, fast. The
+best models and budget go to the clothing part. Step 1 integrations belong to the build thread.
 
 ## Outcome
 
@@ -20,7 +28,7 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 | Step | What | Owner | Done when |
 | --- | --- | --- | --- |
-| A | card schema, brain-side card publisher (`Session.emit()`), stage window, answers and actions as cards | Claude (look: Codex) | a spoken weather question shows an Info card on the ThinkPad, timed |
+| A | stage contract (`/v1/stage`, `protocol/stage.v1.json`), stage hub that routes cards from any session (the voice client's included) to the stage, stage window, answers and actions as cards | Claude (look: Codex) | a spoken weather question shows an Info card on the ThinkPad, timed |
 | B | camera card, webcam portal, phone as USB webcam, three-pose capture, encrypted profile, style read | Claude | three good photos by voice, profile deletable |
 | C | Channel3 spike, Brave site search, product-page data, product record, ranking, cards | Claude | three brands in parallel, first cards under 5 s |
 | D | try-on providers (FASHN, Gemini), studio portrait, try-on and compare cards, 2D turntable | Claude | first 2D demo end to end, first try-on under 20 s |
@@ -41,8 +49,9 @@ ThinkPad: E after D, F after E (ROADMAP rule).
 - [ ] Drapes, fit maps and baked cycles carry the profile body revision, live only in the encrypted
       local profile, and are invalidated on recapture or profile deletion (tested); the GPU worker
       keeps nothing after a job
-- [ ] A GPU result whose profile revision is no longer current is dropped, not saved or shown
-      (tested by deleting the profile during an in-flight job)
+- [ ] Any profile-derived result (GPU job, studio portrait, image try-on) whose profile revision is
+      no longer current is dropped, not saved or shown (tested by deleting the profile during an
+      in-flight GPU job and an in-flight step D request)
 - [ ] The E/F spikes settle how capture clothing is kept out of the drape (fitted base layer or
       suppressing avatar splats outside the collider) before the avatar design is fixed
 - [ ] Tests offline (fake providers, synthetic images)

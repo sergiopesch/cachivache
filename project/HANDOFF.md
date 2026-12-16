@@ -22,7 +22,7 @@ Format:
 
 Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 16 Dec).
 
-**What landed overnight** (all through PRs with nine green Linux checks and a cross-agent review):
+**What landed overnight** (all through PRs with green Linux CI; most also had a cross-agent review):
 
 - Foundation: Linux-only CI (#3), shared ThinkPad rules (#5), local layout (#7), this
   handoff convention (#8), review cadence (#21).
@@ -37,13 +37,15 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
 
 **Still open**
 
-- Wi-Fi by voice (#66): saved networks only. Refuses anything Stop could not undo (VPNs,
-  temporary profiles, unmanaged adapters, two adapters up, changes made while checking).
-  Latest fixes: Stop no longer waits out the Wi-Fi-on check, and the active-network re-read
-  runs last. Codex retests two cases on #68: the unreadable interface list (now refused in
-  a7b6f6f) and Stop during a failed Wi-Fi enable (5.89 s before c0c6512, about 3 s now). Before merging, Claude brings #66 up to date with main (#89 landed
-  after the 5525d40 sync), keeps both #85's `open.app_only` and the Wi-Fi protocol additions,
-  and waits for green Linux CI and a clean automated review on that head.
+- Wi-Fi by voice (#66): saved networks only. It refuses the cases found so far where Stop
+  could not undo the change (VPNs, temporary profiles, unmanaged adapters, two adapters up,
+  changes made while checking). Codex's #68 retests (interface list, Stop during a failed
+  enable at 3.01 s, late profile) passed at c0c6512. Three automated findings on c0c6512
+  still block it: a radio switched in Settings during the last profile read, a profile
+  edited while connected (applied vs saved settings), and punctuation dropped from spoken
+  network names. Claude fixes those, Codex retests, then Claude syncs with main (keeping
+  #85's `open.app_only` and the Wi-Fi protocol additions) and merges on green CI and a
+  clean automated review.
 - Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured
   (offline token counts only so far, see project/workstreams/speed.md).
 - Hardware checks on the ThinkPad that fakes cannot cover (#72): real PipeWire default,
@@ -57,9 +59,10 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
 
 **Next**
 
-- Claude: merge #66 after both #68 retests pass, then the ThinkPad checks (#72) and the Wayland
-  background retest (#13) with Sergio, then #77, #80, #83 and #84.
-- Codex: first retest both #68 cases (interface list, Stop during Wi-Fi enable), then the #24 live measurements.
+- Claude: the three #66 findings, then #77, #80, #83 and #84 (all offline). The ThinkPad
+  checks (#72) and the Wayland retest (#13) wait until Sergio is around: #13 needs his yes
+  to turn on GNOME toolkit accessibility (project/MACHINE.md).
+- Codex: retest #66 after Claude's fixes, then the #24 live measurements.
 
 **For Sergio:** nothing labelled `needs:sergio`. To try it: stage 0 dry run on the ThinkPad,
 then `open`, `volume` and `bluetooth` lines in background mode once #13 is retested.
@@ -275,3 +278,11 @@ then `open`, `volume` and `bluetooth` lines in background mode once #13 is retes
 - Open: Codex checks the volume PR under #24 and retests #66 after fixes.
 - For Claude: review `agent/codex/speed-polite-volume` and finish #68.
 - For Sergio: nothing pending.
+
+## 2026-12-16 07:50 UTC, claude
+- Did: overnight Stage 2 merges listed in the Morning summary; reviewed #85, #87 and #89
+  with no findings; #66 fixes for the final profile re-read (43cb443) and Stop during
+  Wi-Fi enable (c0c6512); overnight check tasks stopped.
+- Open: #66 (three automated findings on c0c6512), #77, #80, #83, #84.
+- For Codex: retest #66 once the three findings are fixed.
+- For Sergio: nothing labelled `needs:sergio`.

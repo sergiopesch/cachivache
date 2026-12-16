@@ -199,8 +199,8 @@ impl Bluez {
         })
     }
 
-    /// After a Disconnect timed out: wait (up to CALL_TIMEOUT) for the
-    /// device to drop, then Connect it again. Still connected by then: the
+    /// After a Disconnect timed out: watch (reads start for up to
+    /// CALL_TIMEOUT; each can take that long itself) for the device to drop, then Connect it again. Still connected by then: the
     /// Disconnect did not land, and nothing is done.
     fn reconnect_if_dropped(&self, path: &str) {
         let end = std::time::Instant::now() + CALL_TIMEOUT;
@@ -356,9 +356,10 @@ impl Pending for Running {
                 // Do not return (and let the client exit) before the worker
                 // has repeated the cancel or undone the call: a Disconnect
                 // is only reversed once BlueZ has answered it.
-                // (Up to three calls: the Disconnect, the wait for it to
-                // land after a timeout, and the Connect that undoes it.)
-                let wait = 3 * CALL_TIMEOUT + std::time::Duration::from_secs(1);
+                // Worst case after a timed-out Disconnect: the call, the
+                // watch window, a last read started at its end (each read
+                // can take CALL_TIMEOUT), and the Connect that undoes it.
+                let wait = 4 * CALL_TIMEOUT + std::time::Duration::from_secs(1);
                 if let Ok(r) = self.done.recv_timeout(wait) {
                     self.result = Some(r);
                 }

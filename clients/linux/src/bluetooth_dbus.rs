@@ -600,9 +600,9 @@ impl Bluez {
 
     /// A recovery call: waited for until `deadline` on the open
     /// connection, or only sent once no time is left. Not confirmed (no
-    /// answer in time, only sent, or a reconnect BlueZ refused): marked
-    /// for Stop to report. A Disconnect BlueZ refuses finds the device
-    /// not connected, which is what it was for.
+    /// answer in time, only sent, not sent, or refused): marked for Stop to
+    /// report. A Disconnect that BlueZ answers with NotConnected found the
+    /// device disconnected, which is what it was for.
     fn settle(&self, path: &str, method: &'static str, deadline: Instant) {
         let left = deadline
             .saturating_duration_since(Instant::now())
@@ -613,7 +613,7 @@ impl Bluez {
         } else {
             match self.call_within(path, method, left) {
                 Ok(()) => true,
-                Err((timed_out, _)) => !timed_out && method == "Disconnect",
+                Err((_, err)) => method == "Disconnect" && not_connected(&err),
             }
         };
         if !confirmed {
@@ -682,6 +682,11 @@ fn write_within(conn: &Connection, msg: &zbus::Message, write_by: Instant, stall
             Err(NOT_TAKING.to_string())
         }
     }
+}
+
+/// Whether a call's error is BlueZ saying the device is not connected.
+fn not_connected(err: &str) -> bool {
+    err.starts_with("org.bluez.Error.NotConnected")
 }
 
 /// What `Bluez::plan` decided.
@@ -838,7 +843,8 @@ impl Pending for Running {
                 // Answered with an error: the device was not connected.
                 if let Some(cancelled) = cancelled {
                     match cancelled.recv_timeout(self.deadline.saturating_duration_since(Instant::now())) {
-                        Ok(Ok(())) | Ok(Err((false, _))) => {}
+                        Ok(Ok(())) => {}
+                        Ok(Err((_, err))) if not_connected(&err) => {}
                         _ => self.bluez.mark_unconfirmed(),
                     }
                 }

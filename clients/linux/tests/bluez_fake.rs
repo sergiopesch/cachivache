@@ -28,6 +28,8 @@ struct FakeDevice {
     /// answered with an error as soon as a Disconnect arrives (before
     /// that Disconnect has torn the link down).
     aborts: bool,
+    /// Disconnect is refused with this BlueZ error (after being counted).
+    disconnect_error: Option<&'static str>,
     /// Disconnects asked for so far (counted when they arrive).
     asked: AtomicU32,
     disconnects: AtomicU32,
@@ -41,6 +43,7 @@ enum BluezError {
     ZBus(zbus::Error),
     InProgress(String),
     Failed(String),
+    NotConnected(String),
 }
 
 #[zbus::interface(name = "org.bluez.Device1")]
@@ -71,14 +74,20 @@ impl FakeDevice {
         }
         Ok(())
     }
-    async fn disconnect(&self) {
+    async fn disconnect(&self) -> Result<(), BluezError> {
         self.calls.lock().unwrap().push(format!("disconnect {}", self.alias));
         self.asked.fetch_add(1, Ordering::SeqCst);
+        match self.disconnect_error {
+            Some("NotConnected") => return Err(BluezError::NotConnected("Not Connected".into())),
+            Some(_) => return Err(BluezError::Failed("Operation failed".into())),
+            None => {}
+        }
         if let Some(slow) = self.slow_disconnect {
             async_io::Timer::after(slow).await;
         }
         self.disconnects.fetch_add(1, Ordering::SeqCst);
         self.connected.store(false, Ordering::SeqCst);
+        Ok(())
     }
     fn pair(&self) {
         self.calls.lock().unwrap().push(format!("pair {}", self.alias));
@@ -162,6 +171,7 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
         busy: false,
         slow_disconnect: None,
         aborts: false,
+        disconnect_error: None,
         asked: AtomicU32::new(0),
         disconnects: AtomicU32::new(0),
         calls: calls.clone(),
@@ -217,6 +227,24 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
         )
         .unwrap()
         .serve_at(
+            "/org/bluez/hci0/dev_GG",
+            FakeDevice {
+                // Connects, but will not let go: Disconnect fails.
+                disconnect_error: Some("Failed"),
+                ..device("Desk Lamp", "", true)
+            },
+        )
+        .unwrap()
+        .serve_at(
+            "/org/bluez/hci0/dev_HH",
+            FakeDevice {
+                // BlueZ says it is not connected when asked to disconnect.
+                disconnect_error: Some("NotConnected"),
+                ..device("Old Mouse", "", true)
+            },
+        )
+        .unwrap()
+        .serve_at(
             "/org/bluez/hci0/dev_FF",
             FakeDevice {
                 // Connected, but another client holds it once it drops:
@@ -243,7 +271,7 @@ fn connects_and_disconnects_only_paired_devices_and_never_pairs() {
 
     let (devices, powered) = bt.devices().unwrap();
     assert!(powered);
-    assert_eq!(devices.len(), 6);
+    assert_eq!(devices.len(), 8);
     assert_eq!(bt.set(true, "my headphones"), Ok("bluez-connect"));
     assert_eq!(bt.set(true, "Sony WH-1000XM5"), Ok("bluez-already-connected"));
     assert_eq!(bt.set(false, "sony"), Ok("bluez-disconnect"));
@@ -800,6 +828,7 @@ fn one_device(
         busy: false,
         slow_disconnect,
         aborts: false,
+        disconnect_error: None,
         asked: AtomicU32::new(0),
         disconnects: AtomicU32::new(0),
         calls: calls.clone(),
@@ -1020,6 +1049,14 @@ fn a_stop_whose_reconnect_is_refused_says_so() {
     assert_eq!(answered(&mut running).as_deref(), Some(UNDO_UNCONFIRMED));
     let got = calls.lock().unwrap().clone();
     assert_eq!(got, ["disconnect Car Kit", "connect Car Kit"], "{got:?}");
+    // Connected, but the undo's Disconnect is refused: not confirmed.
+    calls.lock().unwrap().clear();
+    let mut running = Running::start(Bluez::at(&address).unwrap(), true, "desk lamp").unwrap();
+    assert_eq!(answered(&mut running).as_deref(), Some(UNDO_UNCONFIRMED));
+    // BlueZ answers NotConnected: it is disconnected, as the undo wants.
+    calls.lock().unwrap().clear();
+    let mut running = Running::start(Bluez::at(&address).unwrap(), true, "old mouse").unwrap();
+    assert_eq!(answered(&mut running), None);
     calls.lock().unwrap().clear();
     let mut running = Running::start(Bluez::at(&address).unwrap(), true, "sony").unwrap();
     assert_eq!(answered(&mut running), None);

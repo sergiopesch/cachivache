@@ -19,6 +19,7 @@ content.
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import hmac
 import json
 import os
@@ -184,6 +185,7 @@ class StageHub:
     def __init__(self, token: str | None):
         self.token = token
         self.cards: dict[str, _Live] = {}
+        self.closed: deque[str] = deque(maxlen=64)  # recently dismissed or replaced card ids
         self.stages: set[_Stage] = set()
         # This launch's client sessions (token checked), oldest first: Undo
         # runs on the newest one that can act.
@@ -219,14 +221,22 @@ class StageHub:
     # Brain side
 
     async def publish(
-        self, card: dict, *, owner, on_action: ActionHandler | None = None, undo=None, keep_undelivered=True
+        self,
+        card: dict,
+        *,
+        owner,
+        on_action: ActionHandler | None = None,
+        undo=None,
+        keep_undelivered=True,
+        replace_only=False,
     ) -> int:
         """Show or update a card. A card id belongs to the owner that first published it.
         Returns how many connected stages received it now (0: nobody saw it yet,
         so the caller should fall back). An undelivered card still replays to a
         stage that connects later, unless keep_undelivered is False: then it is
         dropped under the same lock, so a caller that fell back to a notification
-        never sees it again as a late duplicate card."""
+        never sees it again as a late duplicate card. replace_only: update the
+        card only if it is still up (not dismissed or replaced); otherwise 0."""
         msg = card_message(card)
         offered = frozenset(a["id"] for a in msg["actions"]) | {"dismiss"}
         if undo is not None and "undo" not in offered:
@@ -235,6 +245,8 @@ class StageHub:
             old = self.cards.get(msg["id"])
             if old is not None and old.owner is not owner:
                 raise ValueError("card id owned by another publisher")
+            if replace_only and old is None:
+                return 0
             self.cards.pop(msg["id"], None)
             if msg.get("kind") in SINGLE_KINDS:
                 for cid in [c for c, live in self.cards.items() if live.msg.get("kind") == msg["kind"]]:
@@ -356,7 +368,14 @@ class StageHub:
 
     async def _dismiss_locked(self, card_id: str) -> None:
         if self.cards.pop(card_id, None) is not None:
+            # Taken down on purpose (Dismiss, a newer answer, the brain): not
+            # a card that was dropped because no window took it.
+            self.closed.append(card_id)
             await self._broadcast({"type": "dismiss", "id": card_id})
+
+    def was_closed(self, card_id: str) -> bool:
+        """The card was dismissed or replaced, as opposed to never delivered."""
+        return card_id in self.closed
 
     def attach(self, session) -> None:
         """A client session of this launch opened: card Undo may run on it."""

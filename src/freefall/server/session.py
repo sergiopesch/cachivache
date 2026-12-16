@@ -28,6 +28,7 @@ from ..config import split_spec
 from ..instant_linux import app_choice_es
 from ..platforms import PLATFORMS, resolve_platform  # `platform` in session.create (platforms.py)
 from ..capture.ring import FrameRing
+from .answer_stream import AnswerStream
 from .stage import CaptureRefused
 from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
@@ -299,7 +300,7 @@ class Session:
                 )
             )
 
-    async def show_card(self, card, *, on_action=None, undo=None, keep_undelivered=True) -> bool:
+    async def show_card(self, card, *, on_action=None, undo=None, keep_undelivered=True, replace_only=False) -> bool:
         """Publish a card to the stage window. True only when at least one
         connected stage received it; False when this session may not publish
         (not from the desktop launch) or no stage is connected right now, so
@@ -308,19 +309,28 @@ class Session:
         if self.stage is None:
             return False
         delivered = await self.stage.publish(
-            card, owner=self, on_action=on_action, undo=undo, keep_undelivered=keep_undelivered
+            card,
+            owner=self,
+            on_action=on_action,
+            undo=undo,
+            keep_undelivered=keep_undelivered,
+            replace_only=replace_only,
         )
         return delivered > 0
 
-    async def _show_answer_card(self, request, out) -> bool:
+    async def _show_answer_card(self, request, out, cid=None) -> bool:
         if self.stage is None:
             return False
         from .cards import answer_card
 
         try:
             # A fallback notification replaces an undelivered answer card, so the
-            # hub must not keep it for a stage that connects later.
-            return await self.show_card(answer_card(request, out), keep_undelivered=False)
+            # hub must not keep it for a stage that connects later. `cid`: the
+            # card the answer was streamed into replaces it in place, unless
+            # the user closed it meanwhile.
+            return await self.show_card(
+                answer_card(request, out, cid), keep_undelivered=False, replace_only=cid is not None
+            )
         except ValueError as exc:  # a card the hub refused: fall back, log no content
             log(f"answer card refused: {exc}")
             return False
@@ -1026,7 +1036,6 @@ class Session:
         a say line; ACT or an unrecognised route goes to the planner. A
         router call that fails stops the task without planning (#214)."""
         from ..tools import answer as answers
-        from ..tools.web import SearchError
 
         # Speech can carry asides around the request: only the one clause
         # that reads as a request goes to any hosted model, in the answer
@@ -1061,6 +1070,26 @@ class Session:
             return await self.plan(b, t, request=request)
         today = time.strftime("%A %d %B %Y, %H:%M %Z")
         started = time.monotonic()
+        # From the desktop launch, the answer goes on the stage as it is
+        # written (#216); elsewhere it stays one say line at the end.
+        stream = AnswerStream(self, request) if self.stage is not None and not self.live_masks else None
+        try:
+            return await self._answer(b, t, request, provider, today, started, stream)
+        finally:
+            if stream is not None:
+                try:
+                    await stream.close()  # re-raises a Stop that cancelled us
+                finally:
+                    if stream.shown and not stream.final:
+                        # Stopped, failed or fell back to a notification: no
+                        # half-written answer is left on the stage.
+                        with suppress(Exception):
+                            await self.stage.dismiss(stream.cid)
+
+    async def _answer(self, b, t, request, provider, today, started, stream):
+        from ..tools import answer as answers
+        from ..tools.web import SearchError
+
         try:
             # None only after an ACT or unrecognised route; after
             # SEARCH, answer() never hands the request to the planner.
@@ -1069,7 +1098,13 @@ class Session:
             # against the same task limit as the planner that may follow.
             async with asyncio.timeout(self.cfg.max_seconds):
                 out = await answers.answer(
-                    request, provider, self.cfg.api_key("brave"), today=today, why=why, speculate=True
+                    request,
+                    provider,
+                    self.cfg.api_key("brave"),
+                    today=today,
+                    why=why,
+                    speculate=True,
+                    partial=stream.update if stream is not None else None,
                 )
         except answers.RouteError as exc:
             # The router never decided: no planner run on its own (#214).
@@ -1105,8 +1140,20 @@ class Session:
         # On the stage when this session came from the desktop launch and a
         # stage window is connected; otherwise the say line (the client
         # shows it as a notification). Never both.
+        cid = None
+        if stream is not None:
+            await stream.close()  # the last partial update lands before the final card
+            cid = stream.cid if stream.shown else None
         async with self._showing() as stage_ok:  # never while another session captures the screen
-            if not (stage_ok and await self._show_answer_card(t.title, out)):
+            if stage_ok and await self._show_answer_card(t.title, out, cid):
+                if stream is not None:
+                    stream.final = True
+            elif cid is not None and stream.dismissed():
+                # The user closed the answer while it was being written: it
+                # stays closed, with no notification either.
+                stream.final = True
+                log(f"task {t.id} answer card closed by the user before it finished")
+            else:
                 await self.emit("say", text=out.text)
         links = " ".join(r.url for r in out.sources[:3])
         note = f"{out.text} (search results: {links})" if links else out.text

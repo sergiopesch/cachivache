@@ -155,24 +155,31 @@ impl Bluez {
         (window >= MIN_CALL.min(self.call_timeout)).then_some(window)
     }
 
-    /// BlueZ's objects. With a deadline the read ends by it (and is not
-    /// made once it has passed), so a slow BlueZ cannot use up the time
-    /// the call needs.
+    /// BlueZ's objects. With a deadline the answer is waited for only
+    /// until then (and not asked for once it has passed), so a slow BlueZ
+    /// cannot use up the time the call needs. The read goes on the
+    /// connection already open, from another thread: no new connection
+    /// whose opening could stall, and the thread left behind ends by the
+    /// connection's own timeout.
     fn managed(&self, deadline: Option<Instant>) -> Result<Managed, String> {
-        let own;
-        let conn = match deadline {
-            None => &self.conn,
-            Some(deadline) => {
-                let left = deadline
-                    .saturating_duration_since(Instant::now())
-                    .min(self.call_timeout);
-                if left.is_zero() {
-                    return Err(TOO_SLOW.into());
-                }
-                own = self.conn_with(left)?;
-                &own
-            }
+        let Some(deadline) = deadline else {
+            return Bluez::read_objects(&self.conn);
         };
+        let left = deadline
+            .saturating_duration_since(Instant::now())
+            .min(self.call_timeout);
+        if left.is_zero() {
+            return Err(TOO_SLOW.into());
+        }
+        let conn = self.conn.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(Bluez::read_objects(&conn));
+        });
+        rx.recv_timeout(left).unwrap_or_else(|_| Err(TOO_SLOW.into()))
+    }
+
+    fn read_objects(conn: &Connection) -> Result<Managed, String> {
         let reply = conn
             .call_method(
                 Some("org.bluez"),
@@ -424,23 +431,12 @@ impl Bluez {
     /// nothing is done.
     fn reconnect_if_dropped(&self, path: &str, deadline: Instant) {
         let read = WATCH_READ.min(self.call_timeout);
-        let Ok(conn) = self.conn_with(read) else { return };
-        let watcher = Bluez {
-            conn,
-            address: self.address.clone(),
-            call_timeout: read,
-            net_dir: None,
-            budget: self.budget,
-        };
         while Instant::now() < deadline {
-            // The last read is cut to the time left rather than skipped.
-            let left = deadline.saturating_duration_since(Instant::now());
-            let devices = if left >= read {
-                watcher.devices()
-            } else {
-                watcher.devices_by(Some(deadline))
-            };
-            let connected = devices.map(|(devices, _)| devices.iter().any(|d| d.path == path && d.connected));
+            // Each read is cut to `read`, and the last to the time left.
+            let by = (Instant::now() + read).min(deadline);
+            let connected = self
+                .devices_by(Some(by))
+                .map(|(devices, _)| devices.iter().any(|d| d.path == path && d.connected));
             if connected == Ok(false) {
                 self.send(path, "Connect");
                 return;

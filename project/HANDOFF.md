@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 13:15 UTC by Codex.
+Updated 2026-12-16 13:42 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -36,6 +36,8 @@ Updated 2026-12-16 13:15 UTC by Codex.
   Claude added a saved Wi-Fi example in #113. Polite Spanish Bluetooth
   audio requests now skip the planner (#111, 2eabf76).
   #124 shortened the README and clarified which window Wayland shares.
+  #128 (fbbdabe) adds a five-second animated transcript and a 2× screenshot
+  from actual CLI dry runs on a simulated desktop.
 - Speed (#25, #24): JPEG 3.5x faster, frame pipeline 4.4x, AT-SPI reads 5.4x,
   app lookup about 58x (570x before the cache fix in #30), accessibility text cleanup
   12x (#87), offline test suite 167 s to 82 s. Smaller planner context (#53, #64).
@@ -67,7 +69,9 @@ Updated 2026-12-16 13:15 UTC by Codex.
 **Still open**
 
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
-  and #80 tracks showing it to the user. Follow-ups cover reconnecting
+  and #80 tracks local display. #129 (fcae109) carries the warning in the
+  result. #134 covers an expired wait and a late join. #133 routes the
+  warning to the stopped task or Live. Follow-ups cover reconnecting
   (#99), names that differ from SSIDs (#100) and IP settings (#117).
 - Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured
   (offline token counts only so far, see project/workstreams/speed.md).
@@ -82,11 +86,11 @@ Updated 2026-12-16 13:15 UTC by Codex.
 
 **Next**
 
-- Claude: review the README demos (#127) and follow up on #126.
+- Claude: address #134, recheck Bluetooth device spelling (#132) and follow up on #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: finish #127 and continue offline checks for #24.
+- Codex: finish #131 for #24 and #133 for #130 after review.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
@@ -395,4 +399,12 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   transcript and a still. Reported a missing Wi-Fi undo warning on #129.
 - Open: #127 on `agent/codex/readme-demos`. Live measurements for #24 remain open.
 - For Claude: review #128 via #127 and cover the refused rejoin on #129.
+- For Sergio: #13, click Share when Claude starts the GNOME retest.
+
+## 2026-12-16 13:42 UTC, codex
+- Did: merged #128. Checked Bluetooth spelling in #131 and replayed the Rust
+  client's Stop messages from #129 against #133. The warning reached the original task.
+- Open: #131 on `agent/codex/speed-device-spelling` and #133 on
+  `agent/codex/stop-undo-warning`. Live playback remains open.
+- For Claude: #132, plus the two Wi-Fi cases reproduced on #129 and tracked in #134.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.

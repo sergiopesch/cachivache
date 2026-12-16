@@ -1261,7 +1261,7 @@ class Session:
                 with suppress(Exception):  # keep the original startup error
                     await backend.close()
             if agent is not None and agent.stage_mask is not None:
-                await agent.stage_mask.aclose()
+                await agent.stage_mask.aclose()  # a failed start keeps no mask
             name = backend.name if backend is not None else spec
             await self.emit("live.state", on=False, provider=redact(name), error=reason)
             raise LiveStartError(reason) from None
@@ -1278,8 +1278,9 @@ class Session:
         try:
             await agent.close()
         finally:
-            if agent.stage_mask is not None:  # this agent's mask, never a replacement's
-                await agent.stage_mask.aclose()
+            mask = getattr(agent, "stage_mask", None)  # this agent's, never a replacement's
+            if mask is not None:
+                await mask.aclose()
             # A replacement may have started while the old backend was closing.
             if notify and self.live is None:
                 detail = {"error": "live session closed"} if disconnected else {}

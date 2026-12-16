@@ -2234,8 +2234,9 @@ up() { sed -i "s/^\(.*:$1:802-11-wireless\):[a-z]*:[a-z]*:[^:]*\$/\1:yes:$2:wlp1
 all_down() { sed -i 's/^\(.*:802-11-wireless\):yes:[a-z]*:[^:]*$/\1:no::/' "$L"; }
 # The join of $1 replaces every other Wi-Fi network in one write, as
 # NetworkManager does on one adapter: no read sees the old one down before
-# the new one is up.
-switch_to() { sed -i -e 's/^\(.*:802-11-wireless\):yes:[a-z]*:[^:]*$/\1:no::/' -e "s/^\(.*:$1:802-11-wireless\):[a-z]*:[a-z]*:[^:]*\$/\1:yes:$2:wlp1s0/" "$L"; }
+# the new one is up. The same write adds an inactive `u-landed` line, so a
+# listing records whether the join landed.
+switch_to() { sed -i -e 's/^\(.*:802-11-wireless\):yes:[a-z]*:[^:]*$/\1:no::/' -e "s/^\(.*:$1:802-11-wireless\):[a-z]*:[a-z]*:[^:]*\$/\1:yes:$2:wlp1s0/" -e '$a Landed:u-landed:dummy:no::' "$L"; }
 adapters=1
 [ -f "$D/devices" ] && adapters=$(grep -c ':wifi$' "$D/devices")
 case "$*" in
@@ -2340,9 +2341,8 @@ case "$*" in
     if [ -f "$D/drop_s" ]; then
       # Its output goes nowhere, so it never holds nmcli's pipes open.
       # `late_state`: the state the join shows then (default activating).
-      # `landed` records that it happened.
       st=$(cat "$D/late_state" 2>/dev/null || echo activating)
-      [ "$adapters" = 1 ] && (sleep "$(cat "$D/drop_s")"; switch_to "$6" "$st"; : > "$D/landed") >/dev/null 2>&1 &
+      [ "$adapters" = 1 ] && (sleep "$(cat "$D/drop_s")"; switch_to "$6" "$st") >/dev/null 2>&1 &
     else
       [ "$adapters" = 1 ] && all_down
       up "$6" activating
@@ -4054,11 +4054,10 @@ echo "$@" >> "$D/ends"
         sw.cancel();
         // Stop returns only once the rollback is done (the client may exit
         // then): the join has landed and been reversed by this point.
-        let landed = dir.join("landed").exists();
         let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
         assert!(
-            landed,
-            "Stop returned before the late join landed ({:?})",
+            listing.contains("u-landed"),
+            "Stop returned before the late join landed ({:?}): {listing}",
             stopping.elapsed()
         );
         assert!(

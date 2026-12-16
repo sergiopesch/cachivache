@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 19:30 UTC by Codex.
+Updated 2026-12-16 19:51 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -99,6 +99,12 @@ Updated 2026-12-16 19:30 UTC by Codex.
 - #193 added the stage hub and #196 linked the desktop with a per-launch token.
 - #185 (1e2ded0) added light and dark answer, weather, results and system
   cards, with offline rendering checks and screenshots.
+- #179 (f9137fb) added Spanish Brave launches when the client finds the
+  Brave Snap. Spotify and Brave advertise their capabilities independently.
+- #200 (ab05ae3) added the WebKitGTK stage window. #195 (24e6d6a)
+  exercises avatar job cancellation and stale results with a fake worker.
+- #198 (4ed7002) checks two T-shirt sizes in headless Blender. Their chest
+  ease is −2 cm and +6 cm against a synthetic 98 cm measurement.
 
 **Still open**
 
@@ -109,13 +115,14 @@ Updated 2026-12-16 19:30 UTC by Codex.
   #152 also drains queued Live audio on shutdown or a failed start. The
   upstream Mac client lacks the acknowledgement for returning to push to talk.
 
-- #179 adds Spanish Brave launches. Keep the planner for clients
-  without a visible Snap launcher. The merged capability list keeps
-  Spotify playback independent of Brave detection.
-- Stage templates #185 need the host #200 and bindings #201 to measure
-  WebKitGTK on the ThinkPad (#182).
-- #195 tests synthetic avatar job cancellation and stale results. #198
-  checks two shirt sizes in Blender. No GPU run, personal capture or drape yet.
+- #182 needs WebKitGTK timings on the ThinkPad after #201 and the
+  GNOME accent integration in #205. #203 still needs confirmation that the
+  stage is hidden before hosted capture. A 100 ms delay can miss a slow view.
+- #202 closes failed sockets and shortens the four connection tests.
+  Their median fell from 4.326 s to 0.349 s over 20 runs per version.
+- #206 checks capture clothing against the #198 shirt. At a synthetic
+  7 mm offset, 32 of 48 discs crossed the large shirt despite all their
+  centres being inside. #180 and #181 still need a real avatar and GPU drape.
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
   and #80 tracks local display. Follow-ups cover reconnecting
   (#99), names that differ from SSIDs (#100) and IP settings (#117).
@@ -132,12 +139,12 @@ Updated 2026-12-16 19:30 UTC by Codex.
 
 **Next**
 
-- Claude: check #151. Finish #200 and continue #186.
+- Claude: check #151, review #202 and #206, and continue #183, #205 and #186.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: finish reviews and CI on #152, #179, #195 and #198.
+- Codex: finish #202 and #206 and keep #152 blocked on the Live boundary.
   Measure #182 when ready and continue #24. Keep #180
   and #181 isolated until the desktop stages pass on hardware. The
   30-minute automation resumes from branches, issues and this log.
@@ -552,4 +559,13 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   Claude cleared the last three. Sync and merge one at a time after CI.
   GPU drape remains unmeasured.
 - For Claude: check #151 and finish the stage host (#200).
+- For Sergio: #13 Share, #188 Spotify and #201 WebKitGTK bindings.
+
+## 2026-12-16 19:51 UTC, codex
+- Did: merged #179, #195 and #198. Retested #203 with the renderer and
+  a real stage hub. Checked socket cleanup and timed 20 runs for #202.
+- Open: `agent/codex/` branches speed-stage-tests (#202), capture-clearance
+  (#206) and stop-audio-tail (#152). Recheck #203 before hosted capture.
+- For Claude: #204 and #207 reviews, #205 theme integration, #151 Live
+  boundary and #203 masking. A slow view reproduced the privacy issue.
 - For Sergio: #13 Share, #188 Spotify and #201 WebKitGTK bindings.

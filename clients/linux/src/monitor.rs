@@ -51,6 +51,9 @@ pub fn is_xtest_device(name: &str) -> bool {
 /// Shortcut id bound through the GlobalShortcuts portal.
 pub const STOP_SHORTCUT_ID: &str = "freefall-stop";
 pub const STOP_SHORTCUT_TRIGGER: &str = "LOGO+Escape";
+/// Push to talk (`--push-to-talk`): hold it, speak, let go.
+pub const TALK_SHORTCUT_ID: &str = "cachivache-talk";
+pub const TALK_SHORTCUT_TRIGGER: &str = "LOGO+t";
 
 /// What the OS side sends to the session.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,10 +63,39 @@ pub enum Signal {
     User(UserEvent),
     /// The stop shortcut: stop everything at once.
     Stop,
+    /// The talk shortcut went down / came up (push to talk).
+    TalkDown,
+    TalkUp,
+    /// The shortcut session closed or a binding was revoked: there is no
+    /// longer a way to stop, so stop now and take no new requests.
+    Lost,
 }
 
 pub fn shortcut_activated(id: &str) -> Option<Signal> {
-    (id == STOP_SHORTCUT_ID).then_some(Signal::Stop)
+    match id {
+        STOP_SHORTCUT_ID => Some(Signal::Stop),
+        TALK_SHORTCUT_ID => Some(Signal::TalkDown),
+        _ => None,
+    }
+}
+
+/// Only the talk shortcut's release matters.
+pub fn shortcut_deactivated(id: &str) -> Option<Signal> {
+    (id == TALK_SHORTCUT_ID).then_some(Signal::TalkUp)
+}
+
+/// After `ShortcutsChanged`: whether the shortcuts this client needs still
+/// have keys. The stop shortcut always; the talk shortcut when it asked for one.
+pub fn still_bound(shortcuts: &[(String, String)], talk: bool) -> bool {
+    bound_trigger(shortcuts).is_ok() && (!talk || talk_trigger(shortcuts).is_some())
+}
+
+/// The keys the compositor bound to the talk shortcut, if any.
+pub fn talk_trigger(shortcuts: &[(String, String)]) -> Option<String> {
+    shortcuts
+        .iter()
+        .find(|(id, trigger)| id == TALK_SHORTCUT_ID && !trigger.trim().is_empty())
+        .map(|(_, trigger)| trigger.trim().to_string())
 }
 
 /// The stop shortcut only counts when the compositor says which keys trigger
@@ -97,6 +129,9 @@ pub struct ChannelMonitor {
     rx: Receiver<Signal>,
     start: Instant,
     dead: bool,
+    /// Events handed back by an earlier reader (see `hand_on`), returned
+    /// first by the next `drain`.
+    pending: Vec<UserEvent>,
     /// `idle()` keeps its own sender, so the channel never disconnects.
     _keep: Option<Sender<Signal>>,
 }
@@ -109,6 +144,7 @@ impl ChannelMonitor {
                 rx,
                 start: Instant::now(),
                 dead: false,
+                pending: Vec::new(),
                 _keep: None,
             },
             tx,
@@ -124,17 +160,28 @@ impl ChannelMonitor {
             rx,
             start: Instant::now(),
             dead: false,
+            pending: Vec::new(),
             _keep: Some(tx),
         }
     }
 
+    /// Give events back so the next `drain` returns them first. The
+    /// recording step hands on its last Esc, so an Esc pressed while
+    /// listening and one pressed just after still make "Esc twice" for the
+    /// request that follows.
+    pub fn hand_on(&mut self, events: impl IntoIterator<Item = UserEvent>) {
+        self.pending.extend(events);
+    }
+
     /// Events since the last call, for `RunHooks.user_events`. Never blocks.
     pub fn drain(&mut self) -> Vec<UserEvent> {
-        let mut out = Vec::new();
+        let mut out = std::mem::take(&mut self.pending);
         loop {
             match self.rx.try_recv() {
                 Ok(Signal::User(e)) => out.push(e),
-                Ok(Signal::Stop) => out.extend(stop_events(self.start.elapsed().as_secs_f64())),
+                Ok(Signal::Stop | Signal::Lost) => out.extend(stop_events(self.start.elapsed().as_secs_f64())),
+                // The talk key means nothing to a running task.
+                Ok(Signal::TalkDown | Signal::TalkUp) => {}
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     if !self.dead {
@@ -185,6 +232,28 @@ mod tests {
 
     fn kills(events: &[UserEvent], arbiter: &mut InputArbiter) -> bool {
         events.iter().any(|e| arbiter.observe(*e, true) == Decision::KillAll)
+    }
+
+    #[test]
+    fn losing_a_shortcut_stops_a_running_task() {
+        let (mut m, tx) = ChannelMonitor::new();
+        tx.send(Signal::Lost).unwrap();
+        assert!(kills(&m.drain(), &mut InputArbiter::new()));
+    }
+
+    #[test]
+    fn a_change_that_removes_the_stop_or_talk_keys_counts_as_lost() {
+        let both = |stop: &str, talk: &str| {
+            vec![
+                (STOP_SHORTCUT_ID.to_string(), stop.to_string()),
+                (TALK_SHORTCUT_ID.to_string(), talk.to_string()),
+            ]
+        };
+        assert!(still_bound(&both("Super+Escape", "Super+T"), true));
+        assert!(!still_bound(&both("", "Super+T"), true));
+        assert!(!still_bound(&both("Super+Escape", " "), true));
+        assert!(still_bound(&both("Super+Escape", ""), false));
+        assert!(!still_bound(&[], false));
     }
 
     #[test]

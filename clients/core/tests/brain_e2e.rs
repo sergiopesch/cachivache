@@ -312,6 +312,7 @@ fn a_spoken_request_from_a_wav_runs_like_a_typed_one() {
         "{out:?}"
     );
     assert!(out.iter().any(|l| l.starts_with("say: ")), "{out:?}");
+    assert!(out.iter().any(|l| l.starts_with("heard: ")), "{out:?}");
     assert!(!out.iter().any(|l| l.contains("ok=false")), "{out:?}");
     assert_eq!(quiet.unwrap_err(), "speech: No speech heard");
     assert!(started.elapsed() < Duration::from_secs(10), "not the 20 s budget");

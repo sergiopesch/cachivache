@@ -143,9 +143,9 @@ fn wav_format(fmt: &[u8]) -> Result<(u16, u32), String> {
     let channels = u16::from_le_bytes([fmt[2], fmt[3]]);
     let rate = u32::from_le_bytes(fmt[4..8].try_into().unwrap());
     let bits = u16::from_le_bytes([fmt[14], fmt[15]]);
-    // 0xFFFE (extensible) names its real format in a sub-format GUID whose
-    // first two bytes are the plain tag.
-    let pcm = tag == 1 || (tag == 0xFFFE && fmt.len() >= 26 && u16::from_le_bytes([fmt[24], fmt[25]]) == 1);
+    // 0xFFFE (extensible) names its real format in a sub-format GUID: only
+    // the whole PCM GUID is PCM.
+    let pcm = tag == 1 || (tag == 0xFFFE && fmt.len() >= 40 && fmt[24..40] == PCM_GUID);
     if !pcm || bits != 16 {
         return Err("WAV must be 16-bit PCM".into());
     }
@@ -167,6 +167,9 @@ fn downmix(data: &[u8], channels: u16) -> Vec<i16> {
         })
         .collect()
 }
+
+/// KSDATAFORMAT_SUBTYPE_PCM as stored in a WAV file.
+const PCM_GUID: [u8; 16] = [1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71];
 
 /// Chunks read before giving up on finding the audio.
 const MAX_CHUNKS: usize = 1024;
@@ -264,6 +267,23 @@ pub(crate) mod tests {
     fn fix_riff(bytes: &mut [u8]) {
         let n = bytes.len() as u32 - 8;
         bytes[4..8].copy_from_slice(&n.to_le_bytes());
+    }
+
+    #[test]
+    fn extensible_wavs_need_the_whole_pcm_guid() {
+        let fmt = |guid: [u8; 16]| {
+            let mut f = vec![0xFE, 0xFF, 1, 0];
+            f.extend(24_000u32.to_le_bytes());
+            f.extend(48_000u32.to_le_bytes());
+            f.extend([2, 0, 16, 0, 22, 0, 16, 0, 4, 0, 0, 0]);
+            f.extend(guid);
+            f
+        };
+        assert_eq!(wav_format(&fmt(PCM_GUID)).unwrap(), (1, 24_000));
+        let mut other = PCM_GUID;
+        other[15] ^= 1;
+        assert!(wav_format(&fmt(other)).is_err());
+        assert!(wav_format(&fmt(PCM_GUID)[..26]).is_err(), "a cut-short extension");
     }
 
     #[test]

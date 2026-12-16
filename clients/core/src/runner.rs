@@ -213,13 +213,13 @@ pub fn run_with_launcher(
     if speech.is_some() && created.voice_local != Some(true) {
         if !a.cloud_speech {
             return Err(
-                "this brain's speech-to-text is not on this computer, so nothing was sent; \
-                 set a local speech model, or pass --cloud-speech to send it anyway"
+                "this brain could not confirm its speech-to-text stays on this computer, so nothing \
+                 was sent; set a local speech model, or pass --cloud-speech to send it anyway"
                     .into(),
             );
         }
         output(
-            "voice: this recording may be sent to the brain's speech-to-text service, which is not on this computer"
+            "voice: this recording may be sent to the brain's speech-to-text service, which may not be on this computer"
                 .into(),
         );
     }

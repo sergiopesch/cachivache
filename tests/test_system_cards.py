@@ -163,3 +163,20 @@ def test_undo_is_refused_while_another_task_runs():
             await s.job
 
     _volume_card_session(t)
+
+
+def test_switching_the_output_takes_down_the_volume_undo():
+    """Undo sets the default output's level: after "switch the audio to X"
+    it would change the new output, so the card goes."""
+
+    async def t(hub, reader, ws, s, card):
+        assert card["id"] in hub.cards
+        await send(ws, "input.text.append", text="switch the audio to speakers")
+        cmd = (await until(ws, "computer.commands"))["cmds"][0]
+        assert cmd["line"].startswith("volume output")
+        await send(ws, "computer.command.results", results=[dict(cmd_id=cmd["cmd_id"], at=3, ok=True)])
+        gone = await _next(reader)
+        assert gone == {"type": "dismiss", "id": card["id"]}
+        assert card["id"] not in hub.cards and s.volume_card_id is None
+
+    _volume_card_session(t)

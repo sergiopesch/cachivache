@@ -339,6 +339,10 @@ class WireSink(Executor):
             self.clipboard_said = True
             await s.emit("say", text=CLIPBOARD_NOTICE)
         if cmd.verb == "volume":
+            if cmd.args.get("op") == "output":
+                # Level Undo targets the default output: once it changed, an
+                # older volume card would set the new output's level instead.
+                await s.drop_volume_card()
             # The level around the change, for the stage card's Undo.
             observed = reply.get("observed")
             if isinstance(observed, dict):

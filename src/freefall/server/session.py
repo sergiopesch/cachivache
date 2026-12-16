@@ -198,6 +198,7 @@ class Session:
         self.pending = {}
         # A Stop NACK can end both the task and Live before its result arrives.
         self._undo_targets: dict[str, tuple[int | None, bool]] = {}
+        self.volume_card_id = None  # the live volume card (Undo sets the default output's level)
         self.audio = bytearray()
         # Push to talk ran past MAX_TALK_S: the rest is dropped and input.audio.end says so.
         self.audio_overflow = False
@@ -340,11 +341,20 @@ class Session:
 
             self.job = asyncio.create_task(run())
 
+        card = volume_card(before, after)
         try:
-            return await self.show_card(volume_card(before, after), undo=undo, keep_undelivered=False)
+            shown = await self.show_card(card, undo=undo, keep_undelivered=False)
         except ValueError as exc:
             log(f"volume card refused: {exc}")
             return False
+        self.volume_card_id = card["id"] if shown else None
+        return shown
+
+    async def drop_volume_card(self):
+        """The default output changed: the volume card's Undo no longer fits."""
+        cid, self.volume_card_id = self.volume_card_id, None
+        if cid and self.stage is not None:
+            await self.stage.dismiss(cid)
 
     async def emit_media(self, kind, payload):
         """Binary frame to the client (kind 3 = agent voice, PCM16 24 kHz)."""

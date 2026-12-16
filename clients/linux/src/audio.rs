@@ -90,7 +90,10 @@ enum Switch {
     Finding,
     /// `wpctl set-default` is running.
     Applying,
-    Done(Result<&'static str, String>),
+    /// The outcome, and the output to return to after a switch that
+    /// happened: kept until the session takes the result, so a Stop read
+    /// first still switches back.
+    Done(Result<&'static str, String>, Option<u32>),
     Taken,
     /// The user stopped: the worker switches nothing, or switches back.
     Stopped,
@@ -103,10 +106,13 @@ enum Switch {
 pub struct OutputSwitch {
     state: std::sync::Arc<std::sync::Mutex<Switch>>,
     finished: crate::tool::Finished,
+    /// Switches back when Stop arrives after the switch finished.
+    wpctl: Wpctl,
 }
 
 impl OutputSwitch {
     pub fn start(wpctl: Wpctl, device: &str) -> Self {
+        let undo = wpctl.clone();
         let state = std::sync::Arc::new(std::sync::Mutex::new(Switch::Finding));
         let shared = state.clone();
         let device = device.to_string();
@@ -138,7 +144,7 @@ impl OutputSwitch {
                 match found {
                     Ok((id, previous)) if id == previous => {
                         // Already the default: nothing to change.
-                        *st = Switch::Done(Ok("wpctl"));
+                        *st = Switch::Done(Ok("wpctl"), None);
                         return;
                     }
                     Ok(v) => {
@@ -146,7 +152,7 @@ impl OutputSwitch {
                         v
                     }
                     Err(e) => {
-                        *st = Switch::Done(Err(e));
+                        *st = Switch::Done(Err(e), None);
                         return;
                     }
                 }
@@ -160,9 +166,16 @@ impl OutputSwitch {
                 }
                 return;
             }
-            *st = Switch::Done(result.map(|_| "wpctl"));
+            *st = match result {
+                Ok(_) => Switch::Done(Ok("wpctl"), Some(previous)),
+                Err(e) => Switch::Done(Err(e), None),
+            };
         });
-        OutputSwitch { state, finished }
+        OutputSwitch {
+            state,
+            finished,
+            wpctl: undo,
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Switch> {
@@ -174,7 +187,7 @@ impl freefall_client_core::backend::Pending for OutputSwitch {
     fn poll(&mut self) -> Option<Result<&'static str, String>> {
         let mut st = self.lock();
         match std::mem::replace(&mut *st, Switch::Taken) {
-            Switch::Done(r) => Some(r),
+            Switch::Done(r, _) => Some(r),
             other => {
                 *st = other;
                 None
@@ -183,14 +196,21 @@ impl freefall_client_core::backend::Pending for OutputSwitch {
     }
 
     fn cancel(&mut self) {
-        let stopped = {
+        let (stopped, previous) = {
             let mut st = self.lock();
-            let running = matches!(*st, Switch::Finding | Switch::Applying);
-            if running {
-                *st = Switch::Stopped;
+            match std::mem::replace(&mut *st, Switch::Stopped) {
+                Switch::Finding | Switch::Applying => (true, None),
+                // Switched, but the session never took the result.
+                Switch::Done(_, previous) => (false, previous),
+                other => {
+                    *st = other;
+                    (false, None)
+                }
             }
-            running
         };
+        if let Some(previous) = previous {
+            let _ = self.wpctl.run(&["set-default".into(), previous.to_string().into()]);
+        }
         if stopped {
             // Do not return (and let the client exit) before the switch
             // back has run. Every wpctl call is capped at 2 s.
@@ -686,6 +706,38 @@ Settings
         // cancel returns only after the switch back ran (the client may exit next).
         let c = calls(&log);
         assert_eq!(c.lines().last(), Some("set-default 58"), "back to the old default: {c}");
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_after_the_switch_finished_but_before_it_was_taken_switches_back() {
+        use freefall_client_core::backend::Pending;
+        let (prog, log) = fake_wpctl("late", "0", "0");
+        let mut sw = OutputSwitch::start(Wpctl::with_program(&prog), "headphones");
+        let start = Instant::now();
+        while !matches!(*sw.lock(), Switch::Done(..)) {
+            assert!(start.elapsed() < Duration::from_secs(5), "never finished");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sw.cancel();
+        assert_eq!(sw.poll(), None, "a cancelled result is never reported");
+        let c = calls(&log);
+        assert_eq!(c.lines().last(), Some("set-default 58"), "back to the old default: {c}");
+        // Taken first, the result stands.
+        let _ = std::fs::remove_file(&log);
+        let mut sw = OutputSwitch::start(Wpctl::with_program(&prog), "headphones");
+        let start = Instant::now();
+        let r = loop {
+            if let Some(r) = sw.poll() {
+                break r;
+            }
+            assert!(start.elapsed() < Duration::from_secs(5), "never finished");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        sw.cancel();
+        assert_eq!(r, Ok("wpctl"));
+        assert_eq!(calls(&log).lines().last(), Some("set-default 91"));
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 }

@@ -101,6 +101,8 @@ pub struct Saved {
     pub active: bool,
     /// Fully up (`STATE` is `activated`).
     pub connected: bool,
+    /// The interface it is active on (`DEVICE`), empty when inactive.
+    pub device: String,
 }
 
 /// Split one `nmcli -t` line: fields end at an unescaped `:`; `\:` and
@@ -128,7 +130,7 @@ pub fn saved_wifi(listing: &str) -> Result<Vec<Saved>, String> {
     let mut saved = Vec::new();
     for l in listing.lines().filter(|l| !l.trim().is_empty()) {
         let f = terse_fields(l);
-        let [name, uuid, kind, active, state] = f.as_slice() else {
+        let [name, uuid, kind, active, state, device] = f.as_slice() else {
             return Err(format!("wifi_failed: unexpected nmcli line {l:?}"));
         };
         if kind != WIFI_TYPE {
@@ -147,12 +149,13 @@ pub fn saved_wifi(listing: &str) -> Result<Vec<Saved>, String> {
             uuid: uuid.clone(),
             active,
             connected: active && state == "activated",
+            device: device.clone(),
         });
     }
     Ok(saved)
 }
 
-const LISTING_ARGS: [&str; 5] = ["-t", "-f", "NAME,UUID,TYPE,ACTIVE,STATE", "connection", "show"];
+const LISTING_ARGS: [&str; 5] = ["-t", "-f", "NAME,UUID,TYPE,ACTIVE,STATE,DEVICE", "connection", "show"];
 
 fn words(s: &str) -> Vec<String> {
     s.to_lowercase()
@@ -185,9 +188,6 @@ pub fn pick_network<'a>(
         return Err("wifi_failed: there are no saved Wi-Fi networks; join one in Settings first".into());
     }
     let q = words(query);
-    if q.is_empty() {
-        return Err(format!("wifi_failed: name a saved network: {}", listed()));
-    }
     let pick = |found: Vec<&'a Saved>| -> Option<Result<&'a Saved, String>> {
         let mut joinable = Vec::new();
         for s in found {
@@ -226,6 +226,11 @@ pub fn pick_network<'a>(
             .collect(),
     ) {
         return r;
+    }
+    // Past the literal names, a query with no letters or digits ("---")
+    // would match everything.
+    if q.is_empty() {
+        return Err(format!("wifi_failed: name a saved network: {}", listed()));
     }
     if let Some(r) = pick(saved.iter().filter(|s| words(&s.name) == q).collect()) {
         return r;
@@ -347,9 +352,15 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
                 return Ok(Plan::Observe { uuid: net.uuid.clone() });
             }
             // Joining can drop the network in use first: if the join fails
-            // or is stopped, leave the new one and bring the old one back.
-            let mut undo = vec![(args(&["connection", "down", "uuid", &net.uuid]), QUICK)];
-            undo.extend(rejoin(&saved, Some(&net.uuid), "0", QUICK));
+            // or is stopped, bring the old one back, which replaces the new
+            // one on the adapter. `connection down` is only used with no
+            // old network to return to: it also keeps NetworkManager from
+            // rejoining that profile on its own until the user joins it,
+            // which is what stopping a join means.
+            let mut undo = rejoin(&saved, Some(&net.uuid), "0", QUICK);
+            if undo.is_empty() {
+                undo.push((args(&["connection", "down", "uuid", &net.uuid]), QUICK));
+            }
             let wait = JOIN_WAIT_S.to_string();
             Ok(Plan::Change {
                 apply: args(&["--wait", &wait, "connection", "up", "uuid", &net.uuid]),
@@ -373,8 +384,18 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
                     ));
                 }
             };
+            if net.device.is_empty() {
+                return Err(format!(
+                    "wifi_failed: nmcli shows no interface for {:?}; nothing was changed",
+                    net.name
+                ));
+            }
+            // `device disconnect` keeps the adapter from joining another
+            // saved network on its own (`connection down` would not).
+            // Undone by joining the same profile again, which allows that
+            // again.
             Ok(Plan::Change {
-                apply: args(&["connection", "down", "uuid", &net.uuid]),
+                apply: args(&["device", "disconnect", &net.device]),
                 wait: QUICK,
                 undo: rejoin(&saved, None, "0", QUICK),
             })
@@ -581,13 +602,13 @@ mod tests {
     use std::time::Instant;
 
     const LISTING: &str = "\
-Home\\:5G:u-home:802-11-wireless:yes:activated
-Wired connection 1:u-wired:802-3-ethernet:yes:activated
-Office Guest:u-guest:802-11-wireless:no:
-Office:u-office-eth:802-3-ethernet:no:
-Office:u-office:802-11-wireless:no:
-Phone:u-phone:802-11-wireless:no:
-docker0:u-docker:bridge:yes:activated
+Home\\:5G:u-home:802-11-wireless:yes:activated:wlp1s0
+Wired connection 1:u-wired:802-3-ethernet:yes:activated:enp2s0
+Office Guest:u-guest:802-11-wireless:no::
+Office:u-office-eth:802-3-ethernet:no::
+Office:u-office:802-11-wireless:no::
+Phone:u-phone:802-11-wireless:no::
+docker0:u-docker:bridge:yes:activated:docker0
 ";
 
     fn any(_: &Saved) -> Result<bool, String> {
@@ -600,6 +621,7 @@ docker0:u-docker:bridge:yes:activated
             uuid: uuid.into(),
             active,
             connected: active,
+            device: if active { "wlp1s0".into() } else { String::new() },
         }
     }
 
@@ -660,7 +682,7 @@ docker0:u-docker:bridge:yes:activated
                'radio wifi off') sleep {up_s} ;;\n\
                *'--wait 14 connection up'*) sleep {up_s}; [ {up_exit} -ne 0 ] && echo 'Error: Timeout expired (14 seconds)' >&2; exit {up_exit} ;;\n\
                *'connection down'*) sleep $(cat '{dir}/down_s' 2>/dev/null || echo 0) ;;\n\
-               *'--wait 0 connection up'*) sleep $(cat '{dir}/rejoin_s' 2>/dev/null || echo 0) ;;\n\
+               *'--wait '[05]' connection up'*) sleep $(cat '{dir}/rejoin_s' 2>/dev/null || echo 0) ;;\n\
              esac\n\
              echo \"$@\" >> '{dir}/ends'",
             log = log.display(),
@@ -718,7 +740,7 @@ docker0:u-docker:bridge:yes:activated
                 Ok("nmcli"),
                 vec![
                     "-t -f WIFI radio".into(),
-                    "-t -f NAME,UUID,TYPE,ACTIVE,STATE connection show".into(),
+                    "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
                     "radio wifi off".into()
                 ]
             )
@@ -736,7 +758,7 @@ docker0:u-docker:bridge:yes:activated
         assert_eq!((r, c.len()), (Ok("nmcli"), 2), "listing and mode only");
         let (r, c) = run(Wifi::Disconnect);
         assert_eq!(r, Ok("nmcli"));
-        assert_eq!(c.last().map(String::as_str), Some("connection down uuid u-home"));
+        assert_eq!(c.last().map(String::as_str), Some("device disconnect wlp1s0"));
         // Unknown network: refused, and no connection is ever created.
         let (r, c) = run(Wifi::Connect("Cafe Free".into()));
         assert!(r.unwrap_err().contains("no saved Wi-Fi network"));
@@ -885,7 +907,10 @@ docker0:u-docker:bridge:yes:activated
         let c = calls(&log);
         assert_eq!(
             &c[c.len() - 2..],
-            ["connection down uuid u-office", "--wait 0 connection up uuid u-home"],
+            [
+                "--wait 14 connection up uuid u-office",
+                "--wait 0 connection up uuid u-home"
+            ],
             "{c:?}"
         );
         // A join that fails (wrong password: exit 4) after NetworkManager
@@ -900,7 +925,10 @@ docker0:u-docker:bridge:yes:activated
         let c = calls(&log);
         assert_eq!(
             &c[c.len() - 2..],
-            ["connection down uuid u-office", "--wait 0 connection up uuid u-home"],
+            [
+                "--wait 14 connection up uuid u-office",
+                "--wait 0 connection up uuid u-home"
+            ],
             "{c:?}"
         );
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
@@ -909,7 +937,7 @@ docker0:u-docker:bridge:yes:activated
     #[test]
     fn odd_listings_fail_instead_of_guessing() {
         // A localized or unknown ACTIVE value is never taken as "no".
-        let err = saved_wifi("Home:u:802-11-wireless:sí:activated\n").unwrap_err();
+        let err = saved_wifi("Home:u:802-11-wireless:sí:activated:wlp1s0\n").unwrap_err();
         assert!(err.contains("unexpected nmcli ACTIVE"), "{err}");
         assert!(saved_wifi("Home:802-11-wireless:yes\n").is_err(), "old field layout");
         // A wired profile with the same name never shadows the Wi-Fi one.
@@ -1034,12 +1062,11 @@ docker0:u-docker:bridge:yes:activated
         sw.cancel();
         assert_eq!(sw.poll(), None, "a cancelled result is never reported");
         let c = calls(&log);
-        let tail: Vec<&str> = c.iter().rev().take(3).rev().map(String::as_str).collect();
+        let tail: Vec<&str> = c.iter().rev().take(2).rev().map(String::as_str).collect();
         assert_eq!(
             tail,
             vec![
                 "--wait 14 connection up uuid u-office",
-                "connection down uuid u-office",
                 "--wait 0 connection up uuid u-home"
             ]
         );
@@ -1066,10 +1093,10 @@ docker0:u-docker:bridge:yes:activated
         use freefall_client_core::backend::Pending;
         let (prog, log) = fake("cleanup", "enabled", "0", 3);
         let dir = prog.parent().unwrap().to_path_buf();
-        std::fs::write(dir.join("down_s"), "0.15").unwrap();
+        std::fs::write(dir.join("rejoin_s"), "0.15").unwrap();
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
         let start = Instant::now();
-        while !calls(&log).iter().any(|l| l == "connection down uuid u-office") {
+        while !calls(&log).iter().any(|l| l == "--wait 0 connection up uuid u-home") {
             assert!(start.elapsed() < Duration::from_secs(10), "never rolled back");
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -1077,8 +1104,8 @@ docker0:u-docker:bridge:yes:activated
         assert_eq!(sw.poll(), None);
         let c = calls(&log);
         let count = |x: &str| c.iter().filter(|l| *l == x).count();
-        assert_eq!(count("connection down uuid u-office"), 1, "{c:?}");
         assert_eq!(count("--wait 0 connection up uuid u-home"), 1, "{c:?}");
+        assert_eq!(count("connection down uuid u-office"), 0, "{c:?}");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1088,19 +1115,18 @@ docker0:u-docker:bridge:yes:activated
         use freefall_client_core::backend::Pending;
         let (prog, log) = fake("slowundo", "enabled", "5", 0);
         let dir = prog.parent().unwrap().to_path_buf();
-        // Each step under QUICK, together past the old fixed 5 s wait.
-        std::fs::write(dir.join("down_s"), "2.7").unwrap();
-        std::fs::write(dir.join("rejoin_s"), "2.7").unwrap();
-        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        // The radio-off rejoin may take up to 7 s: past the old fixed 5 s.
+        std::fs::write(dir.join("rejoin_s"), "5.5").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false));
         let start = Instant::now();
-        while !calls(&log).iter().any(|l| l.starts_with("--wait 14")) {
+        while !calls(&log).iter().any(|l| l == "radio wifi off") {
             assert!(start.elapsed() < Duration::from_secs(5));
             std::thread::sleep(Duration::from_millis(5));
         }
         sw.cancel();
         let ends = std::fs::read_to_string(dir.join("ends")).unwrap_or_default();
         assert!(
-            ends.lines().any(|l| l == "--wait 0 connection up uuid u-home"),
+            ends.lines().any(|l| l == "--wait 5 connection up uuid u-home"),
             "cancel returned before the rejoin finished: {ends:?}"
         );
         let _ = std::fs::remove_dir_all(dir);
@@ -1113,12 +1139,62 @@ docker0:u-docker:bridge:yes:activated
         let (prog, log) = fake("budget", "enabled", "0", 0);
         // Every Wi-Fi profile active: rejoining them all needs the budget.
         let many: String = (0..9)
-            .map(|i| format!("Net{i}:u-{i}:802-11-wireless:yes:activated\n"))
+            .map(|i| format!("Net{i}:u-{i}:802-11-wireless:yes:activated:wlp{i}s0\n"))
             .collect();
         put(&prog.parent().unwrap().join("listing"), many).unwrap();
         let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
         assert!(r.unwrap_err().contains("nothing was changed"));
         assert!(calls(&log).iter().all(|l| l != "radio wifi off"));
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[test]
+    fn a_literal_name_without_letters_still_matches() {
+        let s = vec![saved("---", "dash", false), saved("Office", "o", false)];
+        assert_eq!(pick_network(&s, "---", any).map(|n| &n.uuid[..]), Ok("dash"));
+        assert!(
+            pick_network(&s, "--", any)
+                .unwrap_err()
+                .contains("name a saved network")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stopped_join_with_nothing_to_return_to_leaves_the_new_network() {
+        use freefall_client_core::backend::Pending;
+        let (prog, log) = fake("fresh", "enabled", "5", 0);
+        put(
+            &prog.parent().unwrap().join("listing"),
+            LISTING.replace("802-11-wireless:yes:activated:wlp1s0", "802-11-wireless:no::"),
+        )
+        .unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !calls(&log).iter().any(|l| l.starts_with("--wait 14")) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sw.cancel();
+        assert_eq!(
+            calls(&log).last().map(String::as_str),
+            Some("connection down uuid u-office")
+        );
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn disconnect_needs_the_interface_nmcli_reports() {
+        let (prog, log) = fake("nodev", "enabled", "0", 0);
+        put(
+            &prog.parent().unwrap().join("listing"),
+            LISTING.replace(":activated:wlp1s0", ":activated:"),
+        )
+        .unwrap();
+        let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Disconnect));
+        assert!(r.unwrap_err().contains("no interface"));
+        assert!(calls(&log).iter().all(|l| !l.contains("disconnect")));
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 }

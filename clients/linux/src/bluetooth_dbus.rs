@@ -219,8 +219,9 @@ pub struct Running {
 enum Stage {
     Waiting,
     Sent,
-    /// BlueZ answered (done, refused or timed out and already cleaned up):
-    /// nothing of ours is pending, so Stop has nothing to cancel.
+    /// BlueZ answered (done, refused or timed out and already cleaned up).
+    /// Until the session takes the result, Stop still undoes a Connect
+    /// that succeeded.
     Answered,
     Stopped,
 }
@@ -298,10 +299,19 @@ impl Pending for Running {
             &mut *self.stage.lock().unwrap_or_else(|p| p.into_inner()),
             Stage::Stopped,
         );
-        if was == Stage::Sent {
+        match was {
             // Cancel a pending Connect now; the worker repeats it once
             // Connect answers, in case this overtook it.
-            self.bluez.cancel(&call);
+            Stage::Sent => self.bluez.cancel(&call),
+            // BlueZ answered but the session never took the result: undo a
+            // Connect that succeeded, as if Stop had come a moment sooner.
+            // The worker sends right after `Answered`, so this wait is brief.
+            Stage::Answered => {
+                if let Ok(Ok(_)) = self.done.recv_timeout(std::time::Duration::from_secs(1)) {
+                    self.bluez.cancel(&call);
+                }
+            }
+            Stage::Waiting | Stage::Stopped => {}
         }
     }
 }

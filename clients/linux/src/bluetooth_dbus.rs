@@ -856,11 +856,17 @@ impl Pending for Running {
                 // is only reversed once BlueZ has answered it.
                 // Everything the worker does ends by the deadline.
                 let wait = self.deadline.saturating_duration_since(Instant::now()) + Duration::from_secs(1);
-                match self.done.recv_timeout(wait) {
-                    Ok(r) => self.result = Some(r),
+                let finished = match self.done.recv_timeout(wait) {
+                    Ok(r) => {
+                        self.result = Some(r);
+                        true
+                    }
                     // Still undoing: nothing confirms it.
-                    Err(_) => self.bluez.mark_unconfirmed(),
-                }
+                    Err(_) => {
+                        self.bluez.mark_unconfirmed();
+                        false
+                    }
+                };
                 // And for the cancel itself, so a retry cannot find the
                 // device still connected and then lose it to this cancel.
                 // Its answer shows the link is down, unless the worker
@@ -875,7 +881,9 @@ impl Pending for Running {
                         Err(_) => false,
                     }
                 });
-                let undone = *self.stage.lock().unwrap_or_else(|p| p.into_inner()) == Stage::Undone;
+                // Only a finished worker has let go of the stage: one still
+                // undoing holds it, and Stop must not wait for it here.
+                let undone = finished && *self.stage.lock().unwrap_or_else(|p| p.into_inner()) == Stage::Undone;
                 if call.connect && !confirmed && !undone {
                     self.bluez.mark_unconfirmed();
                 }

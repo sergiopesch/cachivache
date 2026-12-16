@@ -56,6 +56,15 @@ on one side and not here fails the tests.
   flag. Only full-screen app-only commands can use additional package aliases.
   Brains omit this field unless advertised and leave app-only requests with
   the planner on older clients.
+- A client advertising `capture.after_ts` puts `after_brain_ts` in
+  `media.frame.meta`: the newest brain event `ts` it had received before the
+  frame's pixels were acquired (the grab's start, or the arrival of a
+  buffered stream frame such as a PipeWire buffer on Wayland). cachivache uses it as an acquisition boundary: after the
+  stage window confirmed it hid its cards, the planner takes only frames whose
+  grab started after a brain event sent past that point. Without the
+  capability, a session refuses hosted capture while the stage is enabled.
+  On a static screen no new stream buffer may arrive after the boundary; the
+  capture is then refused after 5 s rather than using an older buffer.
 - A full-screen Linux client advertising both `open.app_only` and
   `open.brave_snap` recognises the wrapped `brave_brave.desktop` entry for
   app-only opens of Brave. The Spanish shortcut stays with the planner if
@@ -99,4 +108,15 @@ upstream client reads it.
   the same token in `X-Cachivache-Launch`; the session schema is unchanged.
 - Cards carry a kind plus data, never HTML or pixels. Actions come back as
   `card_action` and are accepted only for a live card and an action it offered.
-- Tests: `tests/test_stage.py` (schema examples, auth, routing, rejections).
+- Masking (ADR 0003): before the planner captures the screen the brain sends
+  `mask` with a sequence number. The stage hides its window, removes every card
+  from the page (and so from the accessibility tree), then answers `masked` with
+  the same number. Until every connected stage has answered, capture stays off;
+  a stage that does not answer in time is dropped and that capture is refused.
+  While masked no card is sent or replayed; live cards stay in the brain and
+  are sent again when the capture ends. Only frames taken after the answer
+  are used. Live holds the mask for as long as it streams the screen. A stage
+  dropped without confirming blocks every capture until a stage confirms a
+  mask. Answers (card or notification) wait for captures to end, and a
+  capture waits for an answer that is already going up.
+- Tests: `tests/test_stage.py` (schema examples, auth, routing, rejections, masking).

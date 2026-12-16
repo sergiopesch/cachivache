@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "open.app_only", "open.desktop_id", "answers.disclosed", "media.mpris", "open.brave_snap", "live", "voice.out", "draw", "draw.visible"],
+  "x-capabilities": ["ax.query", "ax.elements", "open.app_only", "open.desktop_id", "answers.disclosed", "media.mpris", "open.brave_snap", "capture.after_ts", "live", "voice.out", "draw", "draw.visible"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "bad_command", "draw_limit", "draw_secure_field", "draw_paused", "unknown_app", "launch_failed", "volume_failed", "bluetooth_failed", "wifi_failed", "media_failed"],
   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay", "gio-launch", "gio-open", "wpctl", "bluez-connect", "bluez-disconnect", "bluez-already-connected", "bluez-already-disconnected", "nmcli", "mpris"],
   "x-draw": {
@@ -266,9 +266,10 @@
         "scale": {"type": "number"},
         "changed_rect": {"type": "array", "items": {"type": "integer"}, "maxItems": 4},
         "region": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
-        "windows": {"type": "integer", "minimum": 0}
+        "windows": {"type": "integer", "minimum": 0},
+        "after_brain_ts": {"type": "number", "description": "capture.after_ts (cachivache): the newest brain event ts the client had received before this frame's pixels were acquired (grab start, or a buffered stream frame's arrival). Proves the pixels were acquired after that brain event."}
       },
-      "examples": [{"seq": 17, "width": 1280, "height": 800, "display": 1, "scale": 2, "changed_rect": []}]
+      "examples": [{"seq": 17, "width": 1280, "height": 800, "display": 1, "scale": 2, "changed_rect": []}, {"seq": 18, "after_brain_ts": 12.25}]
     },
     "LiveStart": {
       "x-events": ["live.start"], "x-direction": "client-to-brain", "x-swift": "LiveStart",

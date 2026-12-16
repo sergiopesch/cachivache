@@ -21,6 +21,9 @@ use crate::safety::{self, ConfirmPolicy, Decision, InputArbiter, UserEvent};
 use crate::timing::{self, Timings};
 use crate::transport::{Incoming, Transport};
 
+/// Brain event reads kept to stamp buffered frames (a few seconds' worth).
+const BRAIN_READS_KEPT: usize = 256;
+
 #[derive(Debug, Clone)]
 pub struct ClientConfig {
     /// `client` in session.create, e.g. "freefall-windows/0.1".
@@ -64,6 +67,11 @@ pub struct Client<T: Transport> {
     ids: u64,
     pub session: Option<String>,
     seq: u32,
+    /// Newest brain event `ts` received (`capture.after_ts`); -1 before any.
+    brain_ts: f64,
+    /// When each newer brain `ts` was read, to stamp a frame by when its
+    /// pixels were acquired (a buffered stream frame can predate the grab).
+    brain_reads: VecDeque<(Instant, f64)>,
     audio_seq: u32,
     frames: VecDeque<(u32, Mapping)>,
     guard: FrameGuard,
@@ -101,6 +109,8 @@ impl<T: Transport> Client<T> {
             ids: 0,
             session: None,
             seq: 0,
+            brain_ts: -1.0,
+            brain_reads: VecDeque::new(),
             audio_seq: 0,
             frames: VecDeque::new(),
             guard,
@@ -118,6 +128,16 @@ impl<T: Transport> Client<T> {
             results: Vec::new(),
             timings: Timings::default(),
         }
+    }
+
+    /// `capture.after_ts`: the newest brain `ts` read strictly before `at`.
+    fn brain_ts_before(&self, at: Instant) -> Option<f64> {
+        // Older than every kept read: claim nothing.
+        self.brain_reads
+            .iter()
+            .rev()
+            .find(|(read, _)| *read < at)
+            .map(|(_, ts)| *ts)
     }
 
     pub fn now(&self) -> f64 {
@@ -148,7 +168,11 @@ impl<T: Transport> Client<T> {
             CaptureScope::Private { name, .. } => Some(name.clone()),
             CaptureScope::FullScreen { .. } => None,
         };
-        let mut capabilities = vec![CAPABILITIES[0].to_string(), CAPABILITIES[4].to_string()];
+        let mut capabilities = vec![
+            CAPABILITIES[0].to_string(),
+            CAPABILITIES[4].to_string(),
+            CAPABILITIES[7].to_string(), // frames carry after_brain_ts
+        ];
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
         }
@@ -250,6 +274,10 @@ impl<T: Transport> Client<T> {
         };
         let t = Instant::now();
         let frame = self.b.capture.grab(display, &plan)?;
+        // The newest brain event read before the pixels were acquired: the
+        // grab's start, or earlier for a buffered stream frame (Wayland).
+        let acquired = self.b.capture.last_acquired().map_or(t, |a| a.min(t));
+        let after_brain_ts = self.brain_ts_before(acquired);
         self.timings.grab_ms.push(timing::ms(t));
         if poll_after_grab {
             self.poll_user()?;
@@ -279,6 +307,7 @@ impl<T: Transport> Client<T> {
             changed_rect: None,
             region: private.then_some(plan.region),
             windows: plan.windows,
+            after_brain_ts,
         };
         self.send(ev::FRAME_META, &meta)?;
         self.timings.send_ms.push(timing::ms(t));
@@ -361,7 +390,14 @@ impl<T: Transport> Client<T> {
             Some(Incoming::Closed) => return Err("brain closed the session".into()),
             Some(Incoming::Text(t)) => t,
         };
-        let event = BrainEvent::parse(&text)?;
+        let (event, ts) = BrainEvent::parse_with_ts(&text)?;
+        if ts > self.brain_ts {
+            self.brain_ts = ts;
+            self.brain_reads.push_back((Instant::now(), ts));
+            while self.brain_reads.len() > BRAIN_READS_KEPT {
+                self.brain_reads.pop_front();
+            }
+        }
         self.handle(&event)?;
         Ok(Some(event))
     }

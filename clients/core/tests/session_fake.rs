@@ -1073,3 +1073,78 @@ fn full_screen_background_runs_system_actions_but_never_app_input() {
         "no key or mouse events without a target app"
     );
 }
+
+#[test]
+fn frames_carry_the_newest_brain_ts_seen_before_the_grab_started() {
+    let (mut c, mut brain, _h) = session(Mode::DryRun, false);
+    let create_ts = {
+        assert!(c.capture_once().unwrap());
+        brain.expect("media");
+        brain.expect("media.frame.meta").get("after_brain_ts").cloned()
+    };
+    // The brain hides something, then sends any event past that point.
+    let env = json!({"type": "computer.label.updated", "id": "evt_b", "session": "s_1", "ts": 7.5,
+                     "data": {"label": "Thinking"}});
+    brain.0.send_text(env.to_string()).unwrap();
+    // A frame grabbed before the client read that event never claims it.
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    assert_eq!(
+        brain.expect("media.frame.meta").get("after_brain_ts").cloned(),
+        create_ts
+    );
+    c.pump(T).unwrap();
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    assert_eq!(brain.expect("media.frame.meta")["after_brain_ts"], json!(7.5));
+    // An older ts arriving later never moves the boundary back.
+    brain.say("computer.label.updated", json!({"label": "Listening"})); // ts 1.0
+    c.pump(T).unwrap();
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    assert_eq!(brain.expect("media.frame.meta")["after_brain_ts"], json!(7.5));
+}
+
+#[test]
+fn a_buffered_frame_is_stamped_by_when_its_pixels_arrived_not_by_the_grab() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    // A stream buffer that arrived before the brain hid the stage...
+    let before = std::time::Instant::now();
+    std::thread::sleep(Duration::from_millis(5));
+    let env = json!({"type": "computer.label.updated", "id": "evt_b", "session": "s_1", "ts": 9.0,
+                     "data": {"label": "Thinking"}});
+    brain.0.send_text(env.to_string()).unwrap();
+    c.pump(T).unwrap();
+    // ...handed out by a grab after the client read the boundary event.
+    h.buffered.set(Some(before));
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    let meta = brain.expect("media.frame.meta");
+    assert_ne!(meta.get("after_brain_ts"), Some(&json!(9.0)), "{meta}");
+    // A buffer that arrived after the read carries the boundary.
+    std::thread::sleep(Duration::from_millis(5));
+    h.buffered.set(Some(std::time::Instant::now()));
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    assert_eq!(brain.expect("media.frame.meta")["after_brain_ts"], json!(9.0));
+}
+
+#[test]
+fn every_session_advertises_acquisition_stamps() {
+    let (client_end, brain_end) = mem_pair();
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+    let mut c = Client::new(
+        ClientConfig::new("freefall-test/0.1"),
+        client_end,
+        fakes::backends(None).0,
+    );
+    c.start(Duration::from_secs(1)).unwrap();
+    let create = brain.expect("session.create");
+    assert!(
+        create["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("capture.after_ts"))
+    );
+}

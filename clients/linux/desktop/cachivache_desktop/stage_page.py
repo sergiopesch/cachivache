@@ -94,9 +94,21 @@ class PageState:
         self.loaded = False
         self.pending: list[dict] = []
         self.arrived: dict[str, float] = {}
+        # Between a mask and the next card nothing may show the window: a late
+        # "shown" can only belong to a card from before the mask.
+        self.masked = False
+
+    def mask(self) -> list[tuple]:
+        """The brain is about to capture the screen: hide now, forget queued
+        cards; the window then clears the page before it confirms."""
+        self.masked = True
+        self.pending.clear()
+        self.arrived.clear()
+        return [("hide",)]
 
     def from_brain(self, msg: dict) -> list[tuple]:
         if msg.get("type") == "card":
+            self.masked = False
             self.arrived[str(msg.get("id", ""))] = self.clock()
         elif msg.get("type") == "dismiss":
             self.arrived.pop(str(msg.get("id", "")), None)
@@ -122,7 +134,7 @@ class PageState:
         if kind == "empty":
             return [("hide",)]
         if kind == "shown":
-            return [("present",)]
+            return [] if self.masked else [("present",)]
         if kind == "painted":
             t0 = self.arrived.pop(msg["card"], None)
             return [] if t0 is None else [("painted", msg["card"], msg["state"], self.clock() - t0)]

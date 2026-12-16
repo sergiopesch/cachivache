@@ -177,3 +177,69 @@ def test_with_no_stage_connected_frames_from_before_still_never_reach_a_model():
         assert s.capture_after is None
 
     asyncio.run(run())
+
+
+def test_live_check_never_shows_the_decider_a_frame_from_before_the_mask():
+    async def t(hub, path, window):
+        await hub.publish(card("c_1", data={"text": "SECRET"}), owner=Owner())
+        s = _live_session(hub, {"ax.query", "capture.after_ts"})
+        await s.live_start()
+        try:
+            seen = []
+
+            async def decide(questions, images=()):
+                seen.append(list(images))
+                return []
+
+            s.live.decider.decide = decide
+            s.live.last_act_t = -1e9  # no recent action to wait for
+            assert (await s.live.tool_check("is it done?"))["ok"] is False  # only the old frame
+            assert seen == []
+            ok = Frame(jpeg(), 1280, 831, s.clock.now(), meta={"after_brain_ts": s.capture_after})
+            s.ring.push(ok)
+            await s.live.tool_check("is it done?")
+            assert seen == [[ok]]
+        finally:
+            await s.live_stop()
+
+    asyncio.run(_with_window(t))
+
+
+def test_a_live_replacement_keeps_its_own_mask_when_the_old_stream_finishes_closing():
+    from unittest.mock import AsyncMock
+
+    from freefall.live.base import LiveEvent
+
+    async def t(hub, path, window):
+        await hub.publish(card("c_1", data={"text": "SECRET"}), owner=Owner())
+        s = _live_session(hub, {"ax.query", "capture.after_ts"})
+        await s.live_start()
+        s.emit = AsyncMock()
+        old = s.live
+        closing, release = asyncio.Event(), asyncio.Event()
+
+        async def slow_close():
+            closing.set()
+            await release.wait()
+
+        old.backend.close = slow_close
+        await old.backend.q.put(LiveEvent("closed"))
+        try:
+            await asyncio.wait_for(closing.wait(), 2)
+            await s.live_stop()
+            await s.live_start()
+            replacement = s.live
+            assert replacement is not old and hub._masks == 2
+            release.set()
+            await asyncio.wait_for(old.loops[0], 2)
+            await asyncio.sleep(0.05)
+            # The old stream let go of its mask only; the replacement's holds.
+            assert s.live is replacement and hub._masks == 1
+            assert s.capture_after is not None and s.newest_allowed() is None
+        finally:
+            release.set()
+            await s.live_stop()
+        await asyncio.sleep(0.05)
+        assert hub._masks == 0 and s.capture_after is None and s.live_masks == 0
+
+    asyncio.run(_with_window(t))

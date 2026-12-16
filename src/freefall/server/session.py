@@ -173,8 +173,10 @@ class Session:
         # StageHub when this session came from the desktop launch (ADR 0004).
         self.stage = None
         self.stage_view = None  # the hub, only to clear cards before a capture
-        self.capture_after = None  # brain-clock acquisition boundary while the stage is masked
-        self.live_mask = None  # holds the stage masked while Live streams the screen
+        # Acquisition boundaries of the masks this session holds (a plan, a
+        # Live stream, a Live replacement): capture_after is the newest.
+        self.capture_bounds: list[float] = []
+        self.live_masks = 0  # Live streams of this session holding the stage masked
         self.cfg = cfg
         self.id = "s_" + uuid.uuid4().hex
         self.clock = SessionClock()
@@ -998,11 +1000,11 @@ class Session:
             # or buffered earlier but delivered late never qualifies.
             boundary = self.clock.now()
             await self.emit("computer.label.updated", label=self.status)  # carries a ts past it
-            outer, self.capture_after = self.capture_after, boundary
+            self.capture_bounds.append(boundary)
             try:
                 yield
             finally:
-                self.capture_after = outer  # a plan inside Live keeps Live's boundary
+                self.capture_bounds.remove(boundary)  # others (Live, a replacement) keep theirs
 
     @contextlib.asynccontextmanager
     async def _showing(self):
@@ -1014,11 +1016,19 @@ class Session:
         if view is None or not view.enabled:
             yield True
             return
-        if self.live_mask is not None:
+        if self.live_masks:
             yield False
             return
         async with view.showing():
             yield True
+
+    def _live_mask_released(self):
+        self.live_masks -= 1
+
+    @property
+    def capture_after(self):
+        """Brain-clock acquisition boundary while the stage is masked, or None."""
+        return max(self.capture_bounds) if self.capture_bounds else None
 
     def newest_allowed(self):
         """The newest frame a hosted model may see (frame_allowed), or None."""
@@ -1220,7 +1230,7 @@ class Session:
                 error="Voice stays on this Mac is on: Live mode would stream your voice to its model",
             )
             raise ValueError("live mode is off while voice stays on this Mac")
-        backend = None
+        backend = agent = None
         try:
             backend = make_backend(spec, cfg, silence_ms=cfg.live_silence_ms)
             grounder = None
@@ -1237,8 +1247,10 @@ class Session:
             # Live streams the screen to its model the whole time: the stage
             # stays masked until live_stop, and only frames grabbed after
             # that point are sent (frame_allowed).
-            self.live_mask = contextlib.AsyncExitStack()
-            await self.live_mask.enter_async_context(self._stage_masked())
+            mask = agent.stage_mask = contextlib.AsyncExitStack()  # this agent's own
+            await mask.enter_async_context(self._stage_masked())
+            self.live_masks += 1
+            mask.callback(self._live_mask_released)
             await agent.start()
         except Exception as exc:
             # Say why (no key, a dead proxy) instead of a bare "cannot start".
@@ -1248,7 +1260,8 @@ class Session:
             if backend is not None:
                 with suppress(Exception):  # keep the original startup error
                     await backend.close()
-            await self._end_live_mask()
+            if agent is not None and agent.stage_mask is not None:
+                await agent.stage_mask.aclose()
             name = backend.name if backend is not None else spec
             await self.emit("live.state", on=False, provider=redact(name), error=reason)
             raise LiveStartError(reason) from None
@@ -1258,19 +1271,15 @@ class Session:
         await self.emit("live.state", on=True, provider=backend.name, fps=backend.max_fps, audio_rate=24000)
         await self.label("Listening")
 
-    async def _end_live_mask(self):
-        mask, self.live_mask = self.live_mask, None
-        if mask is not None:
-            await mask.aclose()
-
     async def live_stop(self, notify=True, *, disconnected=False):
         agent, self.live = self.live, None
         if agent is None:
             return
         try:
             await agent.close()
-            await self._end_live_mask()
         finally:
+            if agent.stage_mask is not None:  # this agent's mask, never a replacement's
+                await agent.stage_mask.aclose()
             # A replacement may have started while the old backend was closing.
             if notify and self.live is None:
                 detail = {"error": "live session closed"} if disconnected else {}

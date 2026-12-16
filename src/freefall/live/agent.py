@@ -239,6 +239,10 @@ class LiveAgent:
         speak: bool = False,
     ):
         self.s = session
+        # cachivache: the stage mask this agent holds while it streams
+        # (session.live_start/live_stop); owned per agent, so a replacement's
+        # mask is never closed by the old agent's cleanup.
+        self.stage_mask = None
         self.backend = backend
         self.resolver = resolver
         self.decider = decider
@@ -594,7 +598,8 @@ class LiveAgent:
             # look at a frame taken after the last action
             await self.s.ring.wait_for(lambda f: f.t > self.last_act_t + 0.15, timeout=1.2)
         frame = self.s.ring.newest()
-        if frame is None:
+        if frame is None or not self._allowed(frame):
+            # cachivache: no frame grabbed after the stage hid its cards yet.
             return {"ok": False, "error": "no screen frame"}
         q = Question(name="check", kind="predicate", instructions=question or "Is the task done?")
         answers = await asyncio.wait_for(self.decider.decide([q], images=[frame]), 8)

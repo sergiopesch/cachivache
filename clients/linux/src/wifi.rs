@@ -843,7 +843,16 @@ fn await_shown(nm: &Nmcli, uuid: &str, ended: &AtomicBool) -> Option<bool> {
 /// once it has passed), so a check never eats into the undo's time.
 fn holds(nm: &Nmcli, undo: &Undo, joined: Option<&str>, by: Instant) -> (Option<bool>, Vec<Option<bool>>) {
     let left = || Some(by.saturating_duration_since(Instant::now())).filter(|d| !d.is_zero());
-    let saved = left().and_then(|d| nm.run(&LISTING_ARGS, d.min(QUICK)).and_then(|l| saved_wifi(&l)).ok());
+    // The listing only when a step or the join needs it.
+    let needs_listing = joined.is_some()
+        || undo
+            .iter()
+            .any(|(s, _)| matches!(s, Step::Rejoin { .. } | Step::Leave { .. }));
+    let saved = if needs_listing {
+        left().and_then(|d| nm.run(&LISTING_ARGS, d.min(QUICK)).and_then(|l| saved_wifi(&l)).ok())
+    } else {
+        None
+    };
     let radio = if undo.iter().any(|(s, _)| matches!(s, Step::RadioOn | Step::RadioOff)) {
         left()
             .and_then(|d| nm.run(&["-t", "-f", "WIFI-HW,WIFI", "radio"], d.min(QUICK)).ok())
@@ -851,9 +860,13 @@ fn holds(nm: &Nmcli, undo: &Undo, joined: Option<&str>, by: Instant) -> (Option<
     } else {
         None
     };
-    let joined_up = saved
-        .as_ref()
-        .map(|saved| joined.is_some_and(|u| saved.iter().any(|s| s.uuid == u && s.is_up())));
+    // No join to check is known not up.
+    let joined_up = match joined {
+        None => Some(false),
+        Some(u) => saved
+            .as_ref()
+            .map(|saved| saved.iter().any(|s| s.uuid == u && s.is_up())),
+    };
     let steps = undo
         .iter()
         .map(|(step, _)| match step {
@@ -926,10 +939,13 @@ fn undo_verified(
             if pending && landed(until(&seen, pending)) == Some(true) {
                 pending = false;
             }
-            // Only the steps not seen to hold, in order: they fit in the
-            // time kept for them. A join still up needs them all.
+            // Only the steps not seen to hold, in order (a join still up
+            // needs them all), and only one whose whole time still fits
+            // before the deadline: a step seen to hold earlier had its
+            // time given to the others, and must not run past Stop's wait.
             for (step, h) in undo.iter().zip(&seen) {
-                if joined_up == Some(true) || *h != Some(true) {
+                let fits = Instant::now() + step_cost(step) <= deadline;
+                if fits && (joined_up == Some(true) || *h != Some(true)) {
                     undo_step(nm, step);
                 }
             }
@@ -3482,6 +3498,35 @@ echo "$@" >> "$D/ends"
             "disabled"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_after_wifi_on_needs_no_listing_to_finish() {
+        // Undoing Wi-Fi on only turns the radio off: failing listings say
+        // nothing about it, so Stop ends once the radio reads off.
+        let (prog, _log) = fake("onlistfail", "disabled", "0", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(true));
+        let start = Instant::now();
+        while !dir.join("ends").exists()
+            || std::fs::read_to_string(dir.join("radio")).unwrap_or_default().trim() != "enabled"
+        {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64();
+        std::fs::write(dir.join("list_fail_until"), format!("{:.3}", now + 60.0)).unwrap();
+        let t = Instant::now();
+        sw.cancel();
+        let took = t.elapsed();
+        let radio = std::fs::read_to_string(dir.join("radio")).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+        assert_eq!(radio.trim(), "disabled");
+        assert!(took < Duration::from_secs(8), "cancel took {took:?}");
     }
 
     #[cfg(unix)]

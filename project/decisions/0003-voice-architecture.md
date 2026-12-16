@@ -39,11 +39,14 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    while a visible indicator shows it, with a mute shortcut; push to talk stays as an option. Local
    VAD cuts speech into utterances, local speech to text transcribes them, and audio never leaves
    the laptop. While another app is using the microphone (a call), continuous listening ignores
-   everything: that is a terminal ignore, not a reason to try the router. Each committed
+   everything: that is a terminal ignore, not a reason to try the router. Muting discards the
+   unfinished utterance; it is never committed as an ordinary end of speech. Each committed
    utterance goes through an act-or-ignore gate:
    - **Rules match and the local addressee check passes:** act (tier 0, no model). Rules run per
      clause: in a compound sentence ("open Spotify and set the volume to 30") each matched part
-     is handled by the rules, and only the unmatched rest goes to the router. Clauses run strictly
+     is handled by the rules, and only the unmatched rest goes to the router. Each unresolved
+     clause is routed on its own when its turn comes (one router call per clause, with the whole
+     utterance as context), so one reply never has to describe several actions. Clauses run strictly
      in spoken order: a later clause starts only after every earlier one has succeeded, whatever
      tier handles it, so "download the file, then turn off Wi-Fi" never disconnects first. If an
      earlier clause fails, is unclear or waits for a confirmation, the later ones do not run and are
@@ -105,8 +108,11 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    option to act on a model's guess from partial speech stays off. Automatic actions are limited to opening, showing,
    searching and reversible system settings. Closing a window uses the app's normal close, so
    unsaved work still prompts. Anything that sends, buys, deletes or touches credentials asks on the
-   panel every time, as today, confirmed by click or key, never by a spoken "yes" (a TV or another
-   person could say it).
+   panel every time, confirmed by click or key, never by a spoken "yes" (a TV or another person
+   could say it). For voice requests this confirmation does not depend on the session's confirm
+   setting: today `WireGate` inherits that setting and `SafetyGate.ordered_verdict()` turns most
+   confirmations into allows when it is off (Drive and Background modes), so voice requests force
+   it on for these actions, and deny them if the panel cannot ask.
 6. **Cloud is opt-in per step.** The router, search, text model, vision planner, the planner's
    own decider calls (`target`, `step_done`, `needs_replan`, which today share `Config.decider`
    through `Session.brain()`), cloud speech and the safety gate's own risk check each run only when

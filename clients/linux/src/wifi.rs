@@ -939,9 +939,8 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                     );
                 }
                 restorable(nmcli, &nm, &saved, None)?;
-                still_as_planned(&nm, &saved)?;
-                // Last, right before the change: an interface brought up by
-                // hand in the meantime is caught too.
+                // Right before the change: an interface brought up by hand
+                // in the meantime is caught too.
                 if let Some(dev) = nmcli.unmanaged_wifi_up(&nm)? {
                     return Err(format!(
                         "wifi_failed: {dev} is in use outside NetworkManager and would not come back after Wi-Fi off; change it in Settings. Nothing was changed"
@@ -953,6 +952,9 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                 if terse_fields(again.trim()) != [hw.clone(), soft.clone()] {
                     return Err("wifi_failed: Wi-Fi changed while checking; nothing was changed".into());
                 }
+                // Last of all, so a network that came up during any read
+                // above is not left out of the rejoin.
+                still_as_planned(&nm, &saved)?;
                 undo.extend(rejoin(&saved, None, "5", REJOIN));
             }
             Ok(Plan::Change {
@@ -1413,6 +1415,8 @@ case "$*" in
   *'DEVICE,TYPE,STATE device')
     # `radio_off_on_devices`: Wi-Fi is turned off (in Settings) during this read.
     if [ -f "$D/radio_off_on_devices" ]; then rm "$D/radio_off_on_devices"; all_down; echo disabled > "$D/radio"; fi
+    # `up_on_devices`: this profile comes up (once) during this read.
+    if [ -f "$D/up_on_devices" ]; then up "$(cat "$D/up_on_devices")" activated; rm "$D/up_on_devices"; fi
     cat "$D/device_states" 2>/dev/null || printf 'enp2s0:ethernet:connected\nwlp1s0:wifi:connected\nlo:loopback:unmanaged\n' ;;
   *'GENERAL.AUTOCONNECT device show'*) cat "$D/autoconnect" 2>/dev/null || echo yes ;;
   *'connection show')
@@ -1587,9 +1591,9 @@ echo "$@" >> "$D/ends"
                     "-t -f WIFI-HW,WIFI radio".into(),
                     "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
                     format!("-g {SECRET_FLAGS} connection show uuid u-home"),
-                    "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
                     "-t -f DEVICE,TYPE,STATE device".into(),
                     "-t -f WIFI-HW,WIFI radio".into(),
+                    "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
                     "radio wifi off".into()
                 ]
             )
@@ -2511,6 +2515,24 @@ echo "$@" >> "$D/ends"
         let (prog, log) = fake("offelsewhere", "enabled", "0", 0);
         let dir = prog.parent().unwrap();
         std::fs::write(dir.join("radio_off_on_devices"), "").unwrap();
+        let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
+        assert!(r.unwrap_err().contains("changed while checking"));
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_network_that_comes_up_during_the_last_checks_stops_wifi_off() {
+        let (prog, log) = fake("uplate", "enabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        let none_up = LISTING.replace(
+            "u-home:802-11-wireless:yes:activated:wlp1s0",
+            "u-home:802-11-wireless:no::",
+        );
+        assert_ne!(none_up, LISTING);
+        put(&dir.join("listing"), none_up).unwrap();
+        std::fs::write(dir.join("up_on_devices"), "u-home").unwrap();
         let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
         assert!(r.unwrap_err().contains("changed while checking"));
         assert_eq!(changes(&log), Vec::<String>::new());

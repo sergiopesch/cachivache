@@ -479,6 +479,37 @@ fn a_network_this_computer_shares_over_bluetooth_blocks_disconnects() {
 }
 
 #[test]
+fn the_sharing_check_runs_off_the_session_thread() {
+    // Running::start returns before the second BlueZ read, so the session
+    // keeps reading Stop; the refusal arrives through poll, nothing sent.
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    assert_eq!(Bluez::at(&address).unwrap().set(true, "sony"), Ok("bluez-connect"));
+    let net = std::env::temp_dir().join(format!("ff-bnep-worker-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&net);
+    std::fs::create_dir_all(net.join("bnep1")).unwrap();
+    let bt = Bluez::at(&address).unwrap().with_net_dir(&net);
+    let mut running = Running::start(bt, false, "sony").unwrap();
+    let start = std::time::Instant::now();
+    let r = loop {
+        if let Some(r) = running.poll() {
+            break r;
+        }
+        assert!(start.elapsed() < Duration::from_secs(3), "never answered");
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    assert!(r.unwrap_err().contains("sharing its network over Bluetooth"));
+    assert_eq!(*calls.lock().unwrap(), ["connect Sony WH-1000XM5"]);
+    let _ = std::fs::remove_dir_all(&net);
+}
+
+#[test]
 fn a_disconnect_that_times_out_is_reconnected_when_it_lands_late() {
     // BlueZ tears profiles down before answering: a Disconnect we gave up on
     // must not leave the headphones off after we reported failure.

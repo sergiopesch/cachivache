@@ -190,7 +190,10 @@ impl Bluez {
     pub fn set(&self, connect: bool, asked: &str) -> Result<&'static str, String> {
         match self.plan(connect, asked)? {
             Plan::Nothing(via) => Ok(via),
-            Plan::Call(call) => self.apply(&call),
+            Plan::Call(call) => {
+                self.preflight(&call)?;
+                self.apply(&call)
+            }
         }
     }
 
@@ -209,19 +212,27 @@ impl Bluez {
         if connect && !powered {
             return Err("bluetooth_off: Bluetooth is turned off".into());
         }
-        // Stop undoes a Disconnect with Device1.Connect, which brings back
-        // only auto-connectable profiles. A network shared over Bluetooth
-        // (PAN, either way) is not one of them: refuse rather than leave it down.
-        if !connect && let Some(why) = self.sharing(&device.path, &device.alias)? {
-            return Err(format!(
-                "bluetooth_failed: {why}; disconnect it in Settings. Nothing was changed"
-            ));
-        }
         Ok(Plan::Call(Call {
             path: device.path.clone(),
             alias: device.alias.clone(),
             connect,
         }))
+    }
+
+    /// Checks that need another read of BlueZ, made where Stop can still
+    /// win (the worker, before the call). Stop undoes a Disconnect with
+    /// Device1.Connect, which brings back only auto-connectable profiles. A
+    /// network shared over Bluetooth (PAN, either way) is not one of them:
+    /// refuse rather than leave it down.
+    pub fn preflight(&self, call: &Call) -> Result<(), String> {
+        if !call.connect
+            && let Some(why) = self.sharing(&call.path, &call.alias)?
+        {
+            return Err(format!(
+                "bluetooth_failed: {why}; disconnect it in Settings. Nothing was changed"
+            ));
+        }
+        Ok(())
     }
 
     fn call(&self, path: &str, method: &str) -> zbus::Result<zbus::Message> {
@@ -359,11 +370,15 @@ impl Running {
     }
 
     fn work(bluez: &Bluez, call: &Call, stage: &Mutex<Stage>) -> Result<&'static str, String> {
+        // On this thread, so Stop stays responsive while BlueZ answers; a
+        // Stop that came meanwhile wins below, before anything is sent.
+        let checked = bluez.preflight(call);
         {
             let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
             if *st == Stage::Stopped {
                 return Err(STOPPED.into());
             }
+            checked?;
             *st = Stage::Sent;
         }
         let r = bluez.apply(call);

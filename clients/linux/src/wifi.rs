@@ -349,9 +349,10 @@ fn words(s: &str) -> Vec<String> {
         .collect()
 }
 
-/// The saved network `query` names: the whole name, then the one name that
-/// contains every word of it. Anything unclear fails and lists the saved
-/// networks (at most ten), so the model can retry with an exact name.
+/// The saved network `query` names: the whole name (literal, then ignoring
+/// case, then the same words). A name that only contains the words is not
+/// enough. Anything unclear fails and lists the saved networks (at most
+/// ten), so the model can retry with an exact name.
 ///
 /// `is_client` says whether a profile joins networks (a hotspot profile
 /// would start an access point instead): profiles it rejects never match.
@@ -430,16 +431,8 @@ pub fn pick_network<'a>(
     if let Some(r) = pick(saved.iter().filter(|s| words(&s.name) == q).collect(), false) {
         return r;
     }
-    let all_words = saved
-        .iter()
-        .filter(|s| {
-            let w = words(&s.name);
-            q.iter().all(|x| w.contains(x))
-        })
-        .collect();
-    if let Some(r) = pick(all_words, false) {
-        return r;
-    }
+    // Never a name that only contains the words asked for: "Office" must
+    // not join "Office Guest". The error lists the names to retry with.
     if hotspots.get() {
         return Err(only_hotspots());
     }
@@ -1325,7 +1318,10 @@ docker0:u-docker:bridge:yes:activated:docker0
             pick_network(&s, "Office guest", any).map(|n| &n.name[..]),
             Ok("Office Guest")
         );
-        assert_eq!(pick_network(&s, "guest", any).map(|n| &n.name[..]), Ok("Office Guest"));
+        // Only some of the words: never another network ("Office" is not
+        // "Office Guest"); the error lists the names instead.
+        let err = pick_network(&s, "guest", any).unwrap_err();
+        assert!(err.contains("\"Office Guest\""), "{err}");
         assert_eq!(pick_network(&s, "home 5g", any).map(|n| &n.name[..]), Ok("Home:5G"));
         let err = pick_network(&s, "cafe", any).unwrap_err();
         assert!(
@@ -1338,7 +1334,11 @@ docker0:u-docker:bridge:yes:activated:docker0
                 .contains("no saved Wi-Fi networks")
         );
         let two = vec![saved("Lab North", "a", false), saved("Lab South", "b", false)];
-        assert!(pick_network(&two, "lab", any).unwrap_err().contains("several"));
+        let err = pick_network(&two, "lab", any).unwrap_err();
+        assert!(
+            err.contains("no saved Wi-Fi network matches") && err.contains("\"Lab North\""),
+            "{err}"
+        );
     }
 
     /// A fake nmcli that keeps the listing up to date like NetworkManager:
@@ -1855,7 +1855,7 @@ echo "$@" >> "$D/ends"
             Ok("client")
         );
         let s = vec![saved("Lab Hotspot", "ap", false), saved("Lab Network", "client", false)];
-        assert_eq!(pick_network(&s, "lab", client).map(|n| &n.uuid[..]), Ok("client"));
+        assert!(pick_network(&s, "lab", client).is_err(), "a partial name never joins");
         // A hotspot named exactly as asked never falls through to a lookalike.
         let s = vec![saved("Office", "ap", false), saved("Office Guest", "client", false)];
         let err = pick_network(&s, "Office", client).unwrap_err();

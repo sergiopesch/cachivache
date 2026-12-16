@@ -44,6 +44,13 @@ HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
 STAGE_FRAME_TIMEOUT_S = 5.0  # for a frame grabbed after the stage hid its cards
+# What the user is told when a screen capture is refused (CaptureRefused.cause).
+REFUSED_MESSAGES = {
+    "stage": "The cards window did not hide its cards, so the screen was not captured.",
+    "client": "This version of the screen client cannot show its frames were taken after the cards were hidden, "
+    "so the screen was not captured. Update the client.",
+    "frame": "No new screen frame arrived after the cards were hidden, so the screen was not captured.",
+}
 STAGE_MASK_SETTLE_S = 0.05  # compositor frame after the stage confirmed it is hidden
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
@@ -1004,7 +1011,7 @@ class Session:
             # captured earlier may show cards a window has since lost or
             # cleared, so none of them may reach a model.
             if "capture.after_ts" not in self.capabilities:
-                raise CaptureRefused("this client cannot show a frame was taken after the cards were hidden")
+                raise CaptureRefused("this client cannot show a frame was taken after the cards were hidden", "client")
             await asyncio.sleep(STAGE_MASK_SETTLE_S)  # the compositor's next frame
             # The acquisition boundary: a brain event sent from here on. Only a
             # frame whose pixels were acquired after the client read it
@@ -1058,7 +1065,7 @@ class Session:
                 lambda f: f.meta.get("after_brain_ts", -1.0) >= boundary, STAGE_FRAME_TIMEOUT_S
             )
             if first is None:
-                raise CaptureRefused("no frame taken after the cards were hidden arrived in time")
+                raise CaptureRefused("no frame taken after the cards were hidden arrived in time", "frame")
             self.ring.drop_before_seq(first.seq)  # frames grabbed before the boundary never reach a model
             self.fresh_after = None
             return
@@ -1105,8 +1112,8 @@ class Session:
                 self.stopped.add(t.id)
                 log(f"task {t.id} {result.status}: {message}")
                 await self.emit("error", code=result.status, message=message)
-        except CaptureRefused:
-            message = "The cards window did not hide its cards, so the screen was not captured."
+        except CaptureRefused as exc:
+            message = REFUSED_MESSAGES.get(getattr(exc, "cause", "stage"), REFUSED_MESSAGES["stage"])
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
             await self.emit("error", code="stage", message=message)

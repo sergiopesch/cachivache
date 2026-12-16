@@ -603,9 +603,11 @@ def _masked_plan(monkeypatch, late_frame_only=False, capabilities=("answers.disc
             os.chmod(tmp, 0o700)
             path = Path(tmp) / "stage.sock"
             async with await stage.serve(path):
-                for cid, text in (("c_rail", "SECRET-RAIL-7f3"), ("c_focus", "SECRET-FOCUS-9b1")):
-                    out = answers.Outcome("answer", text)
-                    await stage.publish(answer_card("earlier", out, cid=cid), owner=owner)
+                # One answer card (the stage keeps only the latest) and an info card.
+                rail = answer_card("earlier", answers.Outcome("answer", "SECRET-RAIL-7f3"), cid="c_rail")
+                await stage.publish(dict(rail, kind="info", data={"text": "SECRET-RAIL-7f3"}), owner=owner)
+                out = answers.Outcome("answer", "SECRET-FOCUS-9b1")
+                await stage.publish(answer_card("earlier", out, cid="c_focus"), owner=owner)
                 reader, writer = await _stage(path)
                 window = []
                 confirming = asyncio.create_task(_answer_masks(reader, writer, window))
@@ -655,12 +657,18 @@ def test_a_frame_grabbed_before_the_cards_were_hidden_never_reaches_the_planner(
     seen, order = _masked_plan(monkeypatch, late_frame_only=True)
     assert order == [] and not any(e["type"] == "computer.commands" for e in seen)
     assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["stage"]
+    # The window did hide its cards: the message names the missing frame.
+    (msg,) = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert msg.startswith("No new screen frame arrived")
 
 
 def test_a_client_without_acquisition_stamps_cannot_be_captured_while_cards_hide(monkeypatch):
     seen, order = _masked_plan(monkeypatch, capabilities=("answers.disclosed",))
     assert order == [] and not any(e["type"] == "computer.commands" for e in seen)
     assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["stage"]
+    # The window confirmed; the client is what cannot prove freshness.
+    (msg,) = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert "screen client" in msg and "cards window did not" not in msg
 
 
 def test_without_the_stage_confirming_it_hid_its_cards_the_planner_never_captures(monkeypatch):
@@ -698,6 +706,7 @@ def test_without_the_stage_confirming_it_hid_its_cards_the_planner_never_capture
     assert not any(e["type"] == "computer.commands" for e in seen)
     errors = [e["data"] for e in seen if e["type"] == "error"]
     assert errors and errors[0]["code"] == "stage"
+    assert errors[0]["message"].startswith("The cards window did not hide its cards")
 
 
 def _short_mask(masked):

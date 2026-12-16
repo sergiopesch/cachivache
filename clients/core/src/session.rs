@@ -64,6 +64,7 @@ pub struct Client<T: Transport> {
     ids: u64,
     pub session: Option<String>,
     seq: u32,
+    audio_seq: u32,
     frames: VecDeque<(u32, Mapping)>,
     guard: FrameGuard,
     tables: VecDeque<(String, Vec<AxElement>)>,
@@ -100,6 +101,7 @@ impl<T: Transport> Client<T> {
             ids: 0,
             session: None,
             seq: 0,
+            audio_seq: 0,
             frames: VecDeque::new(),
             guard,
             tables: VecDeque::new(),
@@ -185,9 +187,47 @@ impl<T: Transport> Client<T> {
         self.send(ev::INPUT_TEXT_APPEND, &json!({ "text": text }))
     }
 
+    /// Send speech (PCM16 mono 24 kHz, see [`crate::voice`]) in 100 ms
+    /// media frames. The brain holds it until [`Client::end_audio`].
+    pub fn send_audio(&mut self, pcm: &[u8]) -> Result<(), String> {
+        if pcm.len() % 2 != 0 {
+            return Err("audio must be whole PCM16 samples".into());
+        }
+        if self.stopped {
+            return Ok(());
+        }
+        for chunk in pcm.chunks(crate::voice::CHUNK_BYTES) {
+            // Its own count: screen frames' `seq` keeps meaning frames.
+            self.audio_seq = self.audio_seq.wrapping_add(1);
+            let frame = media::encode(MediaKind::AudioIn, self.now(), self.audio_seq, chunk);
+            self.t.send_binary(frame)?;
+        }
+        Ok(())
+    }
+
+    /// The end of an utterance: the brain transcribes what it was sent and
+    /// starts the request.
+    pub fn end_audio(&mut self) -> Result<(), String> {
+        if self.stopped {
+            return Ok(());
+        }
+        self.send(ev::INPUT_AUDIO_END, &json!({}))
+    }
+
     /// Capture and send one frame if the scope allows it, then the target's
     /// element table (Private mode). Returns whether a frame was sent.
     pub fn capture_once(&mut self) -> Result<bool, String> {
+        self.capture(false)
+    }
+
+    /// [`Self::capture_once`] that also checks the user's input after the
+    /// grab, which can take seconds on Wayland: a Stop pressed meanwhile
+    /// shares nothing. For a run's first frame, before any request.
+    pub fn capture_first(&mut self) -> Result<bool, String> {
+        self.capture(true)
+    }
+
+    fn capture(&mut self, poll_after_grab: bool) -> Result<bool, String> {
         if self.stopped || self.guard.tripped().is_some() {
             return Ok(false);
         }
@@ -204,6 +244,12 @@ impl<T: Transport> Client<T> {
         let t = Instant::now();
         let frame = self.b.capture.grab(display, &plan)?;
         self.timings.grab_ms.push(timing::ms(t));
+        if poll_after_grab {
+            self.poll_user()?;
+            if self.stopped {
+                return Ok(false);
+            }
+        }
         if !self.guard.allow(frame.owner, self.b.probe.as_ref()) {
             self.log
                 .push(format!("capture stopped: {}", self.guard.tripped().unwrap_or("guard")));
@@ -241,14 +287,29 @@ impl<T: Transport> Client<T> {
         }
         if let Some(target) = self.binding() {
             let t = Instant::now();
-            self.send_table(target, seq, plan.region, size)?;
+            self.send_table(target, seq, plan.region, size, poll_after_grab)?;
             self.timings.table_ms.push(timing::ms(t));
         }
         Ok(true)
     }
 
-    fn send_table(&mut self, target: TargetBinding, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
+    /// `poll`: check the user's input after the tree walk (which can take a
+    /// while) and send nothing if they stopped meanwhile.
+    fn send_table(
+        &mut self,
+        target: TargetBinding,
+        seq: u32,
+        region: [f64; 4],
+        size: [u32; 2],
+        poll: bool,
+    ) -> Result<(), String> {
         let tree = self.b.ax.tree(target, region, size)?;
+        if poll {
+            self.poll_user()?;
+            if self.stopped {
+                return Ok(());
+            }
+        }
         let (elements, truncated) = privacy::element_table(&tree, target, size);
         if self.last_table.as_ref() == Some(&(elements.clone(), size))
             && let Some((table, _)) = self.tables.back()

@@ -53,6 +53,10 @@ pub fn loopback_addr(url: &str) -> Result<SocketAddr, String> {
     Ok(addr)
 }
 
+/// A write the brain does not take within this fails instead of blocking,
+/// so a stalled brain cannot hold the client (and its Stop checks) up.
+pub const WRITE_TIMEOUT: Duration = Duration::from_secs(1);
+
 pub struct WsTransport {
     ws: WebSocket<TcpStream>,
 }
@@ -63,6 +67,9 @@ impl WsTransport {
         let stream = TcpStream::connect_timeout(&addr, timeout).map_err(|e| format!("cannot reach the brain: {e}"))?;
         stream.set_nodelay(true).ok();
         stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+        stream
+            .set_write_timeout(Some(WRITE_TIMEOUT))
+            .map_err(|e| e.to_string())?;
         let (ws, _resp) = tungstenite::client::client(url, stream).map_err(|e| format!("handshake failed: {e}"))?;
         Ok(WsTransport { ws })
     }
@@ -130,6 +137,35 @@ impl Transport for MemTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_brain_that_stops_reading_fails_writes_instead_of_blocking() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let ws = tungstenite::accept(stream).unwrap();
+            std::thread::sleep(Duration::from_secs(10)); // never reads again
+            drop(ws);
+        });
+        let url = format!("ws://127.0.0.1:{port}/v1/session");
+        let mut t = WsTransport::connect(&url, Duration::from_secs(2)).unwrap();
+        let start = std::time::Instant::now();
+        let err = loop {
+            if let Err(e) = t.send_binary(vec![0; 1 << 20]) {
+                break e;
+            }
+            assert!(start.elapsed() < Duration::from_secs(8), "a write blocked");
+        };
+        // Failed by its own timeout, not because the peer closed at 10 s.
+        assert!(
+            start.elapsed() < Duration::from_secs(8),
+            "a write blocked until the peer closed"
+        );
+        assert!(!err.is_empty());
+        drop(t);
+        drop(server); // detached: it ends when its sleep does
+    }
 
     #[test]
     fn only_loopback_brains() {

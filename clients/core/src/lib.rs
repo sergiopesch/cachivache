@@ -18,5 +18,6 @@ pub mod safety;
 pub mod session;
 pub mod timing;
 pub mod transport;
+pub mod voice;
 
 pub use session::{Client, ClientConfig};

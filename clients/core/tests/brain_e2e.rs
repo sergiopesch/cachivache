@@ -48,6 +48,11 @@ fn repo() -> PathBuf {
 }
 
 fn brain() -> Option<FakeBrain> {
+    brain_hearing("search")
+}
+
+/// The fake brain, transcribing any speech as `heard`.
+fn brain_hearing(heard: &str) -> Option<FakeBrain> {
     let Ok(python) = std::env::var("FREEFALL_PYTHON") else {
         eprintln!("skipped: set FREEFALL_PYTHON to a Python with the brain installed");
         return None;
@@ -59,6 +64,8 @@ fn brain() -> Option<FakeBrain> {
         .arg(root.join("clients/scripts/fake_brain.py"))
         .arg("--data-dir")
         .arg(&data)
+        .arg("--stt")
+        .arg(format!("fake:{heard}"))
         .current_dir(&root)
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
@@ -261,4 +268,113 @@ fn private_background_demo_with_the_real_brain_stays_on_the_target() {
     assert!(posted.iter().all(|(m, _)| *m == Mode::Background));
     assert!(h.ax_reads.borrow().iter().all(|r| *r == APP));
     assert!(!c.log.iter().any(|l| l.starts_with("brain error")), "{:?}", c.log);
+}
+
+#[test]
+fn a_spoken_request_from_a_wav_runs_like_a_typed_one() {
+    // The fake brain transcribes any speech as "search" (stt fake:search).
+    let Some(b) = brain() else { return };
+    let dir = repo().join(".scratch/wav-e2e");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("speech.wav");
+    let wav = tone_wav();
+    std::fs::write(&path, &wav).unwrap();
+    let args: Vec<String> = [
+        "--fake",
+        "--brain",
+        &b.url,
+        "--wav",
+        path.to_str().unwrap(),
+        "--seconds",
+        "20",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let mut a = freefall_client_core::runner::parse_args(&args).unwrap();
+    // The fake brain's speech-to-text does not count as local: refused
+    // unless asked for, before any audio is sent.
+    let refused = freefall_client_core::runner::run("freefall-test/0.1", &a, fakes::backends(None).0);
+    a.cloud_speech = true;
+    let out = freefall_client_core::runner::run("freefall-test/0.1", &a, fakes::backends(None).0);
+    // Silence starts nothing, and the reason comes back at once.
+    let mut silent: Vec<u8> = [&wav[..40], &32_000u32.to_le_bytes()[..], &[0u8; 32_000][..]].concat();
+    silent[4..8].copy_from_slice(&(36u32 + 32_000).to_le_bytes());
+    std::fs::write(&path, silent).unwrap();
+    let started = Instant::now();
+    let quiet = freefall_client_core::runner::run("freefall-test/0.1", &a, fakes::backends(None).0);
+    std::fs::remove_file(&path).unwrap(); // never keep audio
+    assert!(refused.unwrap_err().contains("--cloud-speech"));
+    let out = out.unwrap();
+    assert!(
+        out.iter()
+            .any(|l| l.starts_with("voice: this recording may be sent to")),
+        "{out:?}"
+    );
+    assert!(out.iter().any(|l| l.starts_with("say: ")), "{out:?}");
+    assert!(!out.iter().any(|l| l.contains("ok=false")), "{out:?}");
+    assert_eq!(quiet.unwrap_err(), "speech: No speech heard");
+    assert!(started.elapsed() < Duration::from_secs(10), "not the 20 s budget");
+}
+
+/// One second of a loud 220 Hz tone, 16 kHz stereo: well above silence.
+fn tone_wav() -> Vec<u8> {
+    let samples: Vec<i16> = (0..16_000)
+        .flat_map(|i| {
+            let v = ((i as f64 * 220.0 * std::f64::consts::TAU / 16_000.0).sin() * 8_000.0) as i16;
+            [v, v]
+        })
+        .collect();
+    let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let mut wav = Vec::new();
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    for v in [
+        16u32.to_le_bytes().to_vec(),
+        1u16.to_le_bytes().to_vec(),
+        2u16.to_le_bytes().to_vec(),
+    ] {
+        wav.extend_from_slice(&v);
+    }
+    wav.extend_from_slice(&16_000u32.to_le_bytes());
+    wav.extend_from_slice(&64_000u32.to_le_bytes());
+    wav.extend_from_slice(&4u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    wav.extend_from_slice(&data);
+    wav
+}
+
+#[test]
+fn a_spoken_stop_ends_the_run_at_once() {
+    // "stop" said instead of a request: the brain pauses and starts nothing.
+    let Some(b) = brain_hearing("stop") else { return };
+    let dir = repo().join(".scratch/wav-stop-e2e");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("stop.wav");
+    std::fs::write(&path, tone_wav()).unwrap();
+    let args: Vec<String> = [
+        "--fake",
+        "--brain",
+        &b.url,
+        "--wav",
+        path.to_str().unwrap(),
+        "--cloud-speech",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let a = freefall_client_core::runner::parse_args(&args).unwrap();
+    let started = Instant::now();
+    let out = freefall_client_core::runner::run("freefall-test/0.1", &a, fakes::backends(None).0);
+    std::fs::remove_file(&path).unwrap(); // never keep audio
+    let out = out.unwrap();
+    assert!(
+        out.iter()
+            .any(|l| l == "stopped: the brain paused before starting a task (a spoken or other stop)"),
+        "{out:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(10), "not the 30 s budget");
 }

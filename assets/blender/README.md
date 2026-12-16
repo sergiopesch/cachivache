@@ -43,3 +43,47 @@ Across 40 meshes on the cloud CPU, generation took 18.34 ms median and
 36.97 ms p95 per shirt. Validation took 20.58 ms median and 29.16 ms p95.
 The timings exclude Blender start-up and mesh disposal. No paid API or GPU
 was used. The cost of estimating and draping a shop garment remains unmeasured.
+
+## Could the clothes worn during capture show through?
+
+For the first avatar trial, start with a fitted base layer. The synthetic
+chest check below shows why testing only the centre of each avatar point
+can miss visible overlap. It informs the capture choice in
+[ADR 0004](../../project/decisions/0004-wardrobe-demo.md) for
+[#180](https://github.com/sergiopesch/cachivache/issues/180) and
+[#181](https://github.com/sergiopesch/cachivache/issues/181).
+
+Run the experiment from the repository root in Blender 4.3.2.
+
+```sh
+blender -b --factory-startup --offline-mode -t 2 --python-exit-code 1 \
+  -P assets/blender/clearance.py
+```
+
+The script reads each shirt's 48 chest edges, then scales a copy of the
+ring to the same 98 cm body. At each body edge midpoint it places a sample
+a fixed distance outwards to represent capture clothing. Each sample covers
+a disc of radius 3 mm, a simplified model of a Gaussian splat cut off at
+three standard deviations. For a convex ring the whole disc fits only if
+its centre is at least that radius inside every edge.
+
+The medium shirt already intersects the body at all 48 samples. A solver
+would need to stretch the fabric before testing visual overlap. The large
+shirt leaves 7.94 to 10.99 mm of space at the sampled points.
+
+| Capture layer offset, size L | Centres outside | Discs protruding |
+| --- | ---: | ---: |
+| 1 mm | 0 of 48 | 0 of 48 |
+| 7 mm | 0 of 48 | 32 of 48 |
+| 15 mm | 48 of 48 | 48 of 48 |
+
+At 7 mm, discarding only points whose centres cross the shirt would keep
+all 32 protruding discs. Removing all protruding discs could leave gaps.
+Before choosing a filter, check the avatar from several angles during a
+walk, especially at sleeves and necklines.
+
+These are hypothetical offsets and equally counted edge samples in one
+cross-section. They do not measure visible area, a real avatar's splat
+shapes, garment stretch or motion. No capture, renderer or GPU was used.
+Building and checking both meshes together took 50.17 ms median and
+65.56 ms p95 over 20 runs on the cloud CPU, excluding Blender start-up.

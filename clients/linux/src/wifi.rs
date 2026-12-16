@@ -1707,29 +1707,71 @@ impl WifiSwitch {
                 });
                 Some(!joined_up && steps_hold)
             };
+            // Whether the sent change itself is seen to have landed, by its
+            // own mark, never by a network that merely went down (which can
+            // happen on its own): the join active, even if failing; the radio at the asked
+            // setting; the adapter's autoconnect blocked, which only
+            // `device disconnect` does (a rejoin lifts it again).
+            let landed = |by: Instant| -> Option<bool> {
+                let left = Some(by.saturating_duration_since(Instant::now())).filter(|d| !d.is_zero())?;
+                match apply.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+                    ["radio", "wifi", want] => {
+                        let r = nm.run(&["-t", "-f", "WIFI-HW,WIFI", "radio"], left.min(QUICK)).ok()?;
+                        let asked = if *want == "off" { "disabled" } else { "enabled" };
+                        Some(terse_fields(r.trim()).get(1).map(String::as_str) == Some(asked))
+                    }
+                    ["device", "disconnect", dev] => {
+                        let r = nm
+                            .run(&["-g", "GENERAL.AUTOCONNECT", "device", "show", dev], left.min(QUICK))
+                            .ok()?;
+                        Some(r.trim() == "no")
+                    }
+                    _ => {
+                        let uuid = joined.as_deref()?;
+                        let saved = nm
+                            .run(&LISTING_ARGS, left.min(QUICK))
+                            .and_then(|l| saved_wifi(&l))
+                            .ok()?;
+                        // Any active state counts, a failing (deactivating) join too.
+                        Some(saved.iter().any(|s| s.uuid == uuid && s.active))
+                    }
+                }
+            };
             // A disconnect or radio switch already seen to have landed is
             // no longer pending: the undo below reverses it like any other.
             // Only in time left over before the undo's own reserve.
             let until = deadline.checked_sub(reserve).unwrap_or_else(Instant::now);
-            if unconfirmed && other_change && restored(until) == Some(false) {
+            if unconfirmed && other_change && landed(until) == Some(true) {
                 unconfirmed = false;
             }
             if undone {
                 undo_all();
             }
             // Keep recovering while the line still has time for one more
-            // full undo: a change that lands late (the join showing up, or
-            // a network we put back going down again, whatever the join
-            // looks like by then) is reversed then, and counts as handled
-            // once a read shows everything back.
+            // full undo: anything found changed (a network we put back gone
+            // again, whatever the join looks like by then) is put back each
+            // time, and the watch goes on until the pending change itself
+            // is seen to land. Then one read must show everything back.
             if unconfirmed {
-                while Instant::now() < until {
-                    if restored(until) == Some(false) {
-                        undo_all();
-                        unconfirmed = restored(deadline) != Some(true);
-                        break;
+                let mut pending = true;
+                while pending && Instant::now() < until {
+                    if landed(until) == Some(true) {
+                        pending = false;
                     }
-                    std::thread::sleep(SETTLE_POLL.min(until.saturating_duration_since(Instant::now())));
+                    if restored(until) == Some(false) {
+                        // Look once more before the undo hides it: the
+                        // change may have landed between the two reads.
+                        if pending && landed(until) == Some(true) {
+                            pending = false;
+                        }
+                        undo_all();
+                    }
+                    if pending {
+                        std::thread::sleep(SETTLE_POLL.min(until.saturating_duration_since(Instant::now())));
+                    }
+                }
+                if !pending {
+                    unconfirmed = restored(deadline) != Some(true);
                 }
             }
             let mut st = lock(&shared);
@@ -1988,6 +2030,8 @@ case "$*" in
     if [ -f "$D/off_late_s" ]; then
       echo "$@" >> "$D/applied"
       w=$(cat "$D/off_late_s"); rm "$D/off_late_s"
+      # `home_drop_s`: Home drops on its own that much later, meanwhile.
+      [ -f "$D/home_drop_s" ] && (sleep "$(cat "$D/home_drop_s")"; down u-home) >/dev/null 2>&1 &
       (sleep "$w"; all_down; echo disabled > "$D/radio") >/dev/null 2>&1 &
       sleep "$w"; exit 0
     fi
@@ -2036,10 +2080,11 @@ case "$*" in
     if [ -f "$D/disconnect_s" ]; then
       echo "$@" >> "$D/applied"
       w=$(cat "$D/disconnect_s")
-      (sleep "$w"; sed -i "s/^\(.*:802-11-wireless\):yes:[a-z]*:$3\$/\1:no::/" "$L") >/dev/null 2>&1 &
+      [ -f "$D/home_drop_s" ] && (sleep "$(cat "$D/home_drop_s")"; down u-home) >/dev/null 2>&1 &
+      (sleep "$w"; sed -i "s/^\(.*:802-11-wireless\):yes:[a-z]*:$3\$/\1:no::/" "$L"; echo no > "$D/autoconnect") >/dev/null 2>&1 &
       sleep "$w"
     else
-      sed -i "s/^\(.*:802-11-wireless\):yes:[a-z]*:$3\$/\1:no::/" "$L"
+      sed -i "s/^\(.*:802-11-wireless\):yes:[a-z]*:$3\$/\1:no::/" "$L"; echo no > "$D/autoconnect"
     fi ;;
   *'--wait '[05]' connection up'*)
     # `refuse` holds how many more attempts fail at once (adapter not ready).
@@ -2048,6 +2093,8 @@ case "$*" in
       echo $((n - 1)) > "$D/refuse"; echo "Error: device not ready" >&2; exit 4
     fi
     sleep $(cat "$D/rejoin_s" 2>/dev/null || echo 0)
+    # Joining lifts the block `device disconnect` put on the adapter.
+    [ -f "$D/autoconnect" ] && echo yes > "$D/autoconnect"
     [ "$adapters" = 1 ] && all_down
     # `rejoin_fail`: how many more accepted joins fall back down (no
     # association) shortly after nmcli returned.
@@ -3783,6 +3830,41 @@ echo "$@" >> "$D/ends"
             "the late radio off was reversed"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_network_dropping_on_its_own_does_not_end_the_watch_for_a_pending_change() {
+        use freefall_client_core::backend::Pending;
+        // The change lands at 2 s, after Stop; Home drops on its own at
+        // 0.1 s, before Stop and before it. That drop is put back, and the watch goes on
+        // until the change itself lands and is reversed too.
+        for (tag, knob, op) in [
+            ("ownradio", "off_late_s", Wifi::Radio(false)),
+            ("owndisconnect", "disconnect_s", Wifi::Disconnect),
+        ] {
+            let (prog, log) = fake(tag, "enabled", "0", 0);
+            let dir = prog.parent().unwrap().to_path_buf();
+            std::fs::write(dir.join(knob), "2").unwrap();
+            std::fs::write(dir.join("home_drop_s"), "0.1").unwrap();
+            let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), op);
+            let start = Instant::now();
+            while !applied(&log) {
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            std::thread::sleep(Duration::from_millis(400));
+            sw.cancel();
+            std::thread::sleep(Duration::from_millis(2500).saturating_sub(start.elapsed()));
+            let radio = std::fs::read_to_string(dir.join("radio")).unwrap_or_else(|_| "enabled".into());
+            assert_eq!(radio.trim(), "enabled", "{tag}");
+            let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+            assert!(
+                listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
+                "{tag}: {listing}"
+            );
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     #[cfg(unix)]

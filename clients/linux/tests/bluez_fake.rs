@@ -433,3 +433,30 @@ fn a_phone_sharing_its_connection_is_not_disconnected() {
     assert!(err.contains("sharing a network connection"), "{err}");
     assert!(calls.lock().unwrap().is_empty());
 }
+
+#[test]
+fn a_disconnect_that_times_out_is_reconnected_when_it_lands_late() {
+    // BlueZ tears profiles down before answering: a Disconnect we gave up on
+    // must not leave the headphones off after we reported failure.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    assert_eq!(Bluez::at(&address).unwrap().set(true, "sony"), Ok("bluez-connect"));
+    let bt = Bluez::at_with_timeout(&address, Duration::from_millis(150)).unwrap();
+    let err = bt.set(false, "sony").unwrap_err();
+    assert!(err.starts_with("bluetooth_failed: Disconnect"), "{err}");
+    std::thread::sleep(Duration::from_millis(300));
+    let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
+    assert!(devices.iter().find(|d| d.alias == "Sony WH-1000XM5").unwrap().connected);
+    assert_eq!(
+        *calls.lock().unwrap(),
+        [
+            "connect Sony WH-1000XM5",
+            "disconnect Sony WH-1000XM5",
+            "connect Sony WH-1000XM5"
+        ]
+    );
+}

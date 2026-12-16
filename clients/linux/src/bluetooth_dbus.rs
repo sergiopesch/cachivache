@@ -184,6 +184,11 @@ impl Bluez {
                 // for our own timeout: an error BlueZ answered (InProgress,
                 // AlreadyConnected...) may be another client's connection.
                 self.cancel(call);
+            } else if timed_out(&err) {
+                // BlueZ starts tearing profiles down before it answers, so a
+                // Disconnect we gave up on may still land after we report
+                // failure (or Stop). Watch for it and reconnect if it does.
+                self.reconnect_if_dropped(&call.path);
             }
             return Err(format!("bluetooth_failed: {method} {:?}: {err}", call.alias));
         }
@@ -192,6 +197,23 @@ impl Bluez {
         } else {
             "bluez-disconnect"
         })
+    }
+
+    /// After a Disconnect timed out: wait (up to CALL_TIMEOUT) for the
+    /// device to drop, then Connect it again. Still connected by then: the
+    /// Disconnect did not land, and nothing is done.
+    fn reconnect_if_dropped(&self, path: &str) {
+        let end = std::time::Instant::now() + CALL_TIMEOUT;
+        while std::time::Instant::now() < end {
+            let connected = self
+                .devices()
+                .map(|(devices, _)| devices.iter().any(|d| d.path == path && d.connected));
+            if connected == Ok(false) {
+                let _ = self.call(path, "Connect");
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
     }
 
     /// Stop pressed while `call` runs: a Connect is cancelled (or undone if
@@ -334,7 +356,9 @@ impl Pending for Running {
                 // Do not return (and let the client exit) before the worker
                 // has repeated the cancel or undone the call: a Disconnect
                 // is only reversed once BlueZ has answered it.
-                let wait = 2 * CALL_TIMEOUT + std::time::Duration::from_secs(1);
+                // (Up to three calls: the Disconnect, the wait for it to
+                // land after a timeout, and the Connect that undoes it.)
+                let wait = 3 * CALL_TIMEOUT + std::time::Duration::from_secs(1);
                 if let Ok(r) = self.done.recv_timeout(wait) {
                     self.result = Some(r);
                 }

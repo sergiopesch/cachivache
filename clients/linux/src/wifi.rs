@@ -103,6 +103,8 @@ pub struct Saved {
     pub connected: bool,
     /// The interface it is active on (`DEVICE`), empty when inactive.
     pub device: String,
+    /// `STATE`: activating, activated, deactivating, or empty.
+    pub state: String,
 }
 
 /// Split one `nmcli -t` line: fields end at an unescaped `:`; `\:` and
@@ -150,6 +152,7 @@ pub fn saved_wifi(listing: &str) -> Result<Vec<Saved>, String> {
             active,
             connected: active && state == "activated",
             device: device.clone(),
+            state: state.clone(),
         });
     }
     Ok(saved)
@@ -318,10 +321,15 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
             let _ = nm.run(&refs(a), *limit);
         }
         Step::Rejoin { uuid, device, wait_s } => {
-            let up = nm
-                .run(&LISTING_ARGS, QUICK)
-                .and_then(|l| saved_wifi(&l))
-                .map(|saved| saved.iter().any(|s| &s.uuid == uuid && s.active));
+            let up = nm.run(&LISTING_ARGS, QUICK).and_then(|l| saved_wifi(&l)).map(|saved| {
+                // Up only if activated or activating on the adapter it
+                // used: ACTIVE stays `yes` while it is deactivating.
+                saved.iter().any(|s| {
+                    &s.uuid == uuid
+                        && (s.connected || s.state == "activating")
+                        && (device.is_empty() || &s.device == device)
+                })
+            });
             if up == Ok(true) {
                 return;
             }
@@ -383,8 +391,20 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
     };
     match op {
         Wifi::Radio(on) => {
-            let state = nm(&["-t", "-f", "WIFI", "radio"], QUICK)?;
-            let was_on = match state.trim() {
+            let state = nm(&["-t", "-f", "WIFI-HW,WIFI", "radio"], QUICK)?;
+            let f = terse_fields(state.trim());
+            let [hw, soft] = f.as_slice() else {
+                return Err(format!("wifi_failed: unexpected radio state {:?}", state.trim()));
+            };
+            // With the hardware switch off (or no adapter), WIFI shows the
+            // effective state, not the setting NetworkManager saves: an undo
+            // could then store the wrong one. Change nothing.
+            if hw != "enabled" {
+                return Err(
+                    "wifi_failed: Wi-Fi is blocked by the hardware switch or missing; nothing was changed".into(),
+                );
+            }
+            let was_on = match soft.as_str() {
                 "enabled" => true,
                 "disabled" => false,
                 other => return Err(format!("wifi_failed: unexpected radio state {other:?}")),
@@ -686,6 +706,7 @@ docker0:u-docker:bridge:yes:activated:docker0
             active,
             connected: active,
             device: if active { "wlp1s0".into() } else { String::new() },
+            state: if active { "activated".into() } else { String::new() },
         }
     }
 
@@ -745,7 +766,7 @@ adapters=1
 [ -f "$D/devices" ] && adapters=$(grep -cx wifi "$D/devices")
 case "$*" in
   *'802-11-wireless.mode'*) [ "$6" = u-phone ] && echo ap || echo infrastructure ;;
-  *radio) echo @RADIO@ ;;
+  *radio) echo "$(cat "$D/hw" 2>/dev/null || echo enabled):@RADIO@" ;;
   *'TYPE device') cat "$D/devices" 2>/dev/null || printf 'ethernet\nwifi\nloopback\n' ;;
   *'connection show') cat "$L" ;;
   'radio wifi off') all_down; sleep @UP_S@ ;;
@@ -842,14 +863,17 @@ echo "$@" >> "$D/ends"
             (
                 Ok("nmcli"),
                 vec![
-                    "-t -f WIFI radio".into(),
+                    "-t -f WIFI-HW,WIFI radio".into(),
                     "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
                     "radio wifi off".into()
                 ]
             )
         );
         // Already on: nothing to change.
-        assert_eq!(run(Wifi::Radio(true)), (Ok("nmcli"), vec!["-t -f WIFI radio".into()]));
+        assert_eq!(
+            run(Wifi::Radio(true)),
+            (Ok("nmcli"), vec!["-t -f WIFI-HW,WIFI radio".into()])
+        );
         let (r, c) = run(Wifi::Connect("office".into()));
         assert_eq!(r, Ok("nmcli"));
         assert_eq!(
@@ -1327,6 +1351,46 @@ echo "$@" >> "$D/ends"
             "{c:?}"
         );
         assert!(c.iter().all(|l| !l.contains("u-home")), "{c:?}");
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_radio_is_left_alone_when_the_hardware_switch_blocks_it() {
+        let (prog, log) = fake("rfkill", "disabled", "0", 0);
+        std::fs::write(prog.parent().unwrap().join("hw"), "disabled").unwrap();
+        let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(true)));
+        assert!(r.unwrap_err().contains("hardware switch"));
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rejoin_restores_a_profile_still_deactivating_or_on_another_adapter() {
+        let (prog, log) = fake("deact", "enabled", "0", 0);
+        let listing = prog.parent().unwrap().join("listing");
+        let nm = Nmcli::with_program(&prog);
+        let step = (
+            Step::Rejoin {
+                uuid: "u-home".into(),
+                device: "wlp1s0".into(),
+                wait_s: "0",
+            },
+            QUICK,
+        );
+        for (line, rejoins) in [
+            ("activated:wlp1s0", false),
+            ("activating:wlp1s0", false),
+            ("deactivating:wlp1s0", true),
+            ("activated:wlp9s0", true),
+        ] {
+            put(&listing, LISTING.replace("activated:wlp1s0", line)).unwrap();
+            let _ = std::fs::remove_file(&log);
+            undo_step(&nm, &step);
+            let rejoined = changes(&log).iter().any(|l| l.contains("connection up uuid u-home"));
+            assert_eq!(rejoined, rejoins, "{line}");
+        }
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 }

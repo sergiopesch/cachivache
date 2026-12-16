@@ -59,6 +59,9 @@ pub struct Nmcli {
     state_file: PathBuf,
     /// The kernel's rfkill switches (`/sys/class/rfkill`).
     rfkill: PathBuf,
+    /// Tests: profile flags as lines `<uuid> <flags>` (missing: 0) instead
+    /// of asking NetworkManager over D-Bus.
+    profile_flags_file: Option<PathBuf>,
 }
 
 impl Default for Nmcli {
@@ -68,6 +71,7 @@ impl Default for Nmcli {
             apply_cap: None,
             state_file: "/var/lib/NetworkManager/NetworkManager.state".into(),
             rfkill: "/sys/class/rfkill".into(),
+            profile_flags_file: None,
         }
     }
 }
@@ -83,7 +87,23 @@ impl Nmcli {
             apply_cap: None,
             state_file: dir.join("NetworkManager.state"),
             rfkill: dir.join("rfkill"),
+            profile_flags_file: Some(dir.join("profile_flags")),
         }
+    }
+
+    /// NetworkManager's flags for the profile `uuid`
+    /// (`Settings.Connection.Flags`). nmcli does not show them.
+    fn profile_flags(&self, uuid: &str) -> Result<u32, String> {
+        if let Some(file) = &self.profile_flags_file {
+            let text = std::fs::read_to_string(file).unwrap_or_default();
+            return Ok(text
+                .lines()
+                .filter_map(|l| l.split_once(' '))
+                .find(|(u, _)| *u == uuid)
+                .and_then(|(_, n)| n.trim().parse().ok())
+                .unwrap_or(0));
+        }
+        profile_flags_dbus(uuid)
     }
 
     /// Whether a Wi-Fi rfkill switch is not soft-blocked. NetworkManager
@@ -567,15 +587,72 @@ const SECRET_FLAGS: &str = "802-11-wireless-security.psk-flags,802-11-wireless-s
 802-1x.private-key-password-flags,802-1x.phase2-ca-cert-password-flags,\
 802-1x.phase2-client-cert-password-flags,802-1x.phase2-private-key-password-flags";
 
-/// Refuse a change that drops a profile whose secret is not saved
-/// (NetworkManager flag `not-saved`, 2): Stop could only rejoin it by
-/// asking the user for the password again.
+/// Profile flags (`NMSettingsConnectionFlags`) for a profile that
+/// NetworkManager deletes once it goes down: NM_GENERATED (2), VOLATILE (4)
+/// and EXTERNAL (8). An in-memory profile (UNSAVED, 1) stays until reboot.
+const GONE_WHEN_DOWN: u32 = 2 | 4 | 8;
+
+#[cfg(target_os = "linux")]
+fn profile_flags_dbus(uuid: &str) -> Result<u32, String> {
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+    let e = |err: zbus::Error| {
+        format!("wifi_failed: could not read the profile from NetworkManager ({err}); nothing was changed")
+    };
+    let conn = zbus::blocking::connection::Builder::system()
+        .map_err(e)?
+        .method_timeout(QUICK)
+        .build()
+        .map_err(e)?;
+    let nm = "org.freedesktop.NetworkManager";
+    let path: OwnedObjectPath = conn
+        .call_method(
+            Some(nm),
+            "/org/freedesktop/NetworkManager/Settings",
+            Some("org.freedesktop.NetworkManager.Settings"),
+            "GetConnectionByUuid",
+            &(uuid,),
+        )
+        .map_err(e)?
+        .body()
+        .deserialize()
+        .map_err(e)?;
+    let value: OwnedValue = conn
+        .call_method(
+            Some(nm),
+            path.as_str(),
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &("org.freedesktop.NetworkManager.Settings.Connection", "Flags"),
+        )
+        .map_err(e)?
+        .body()
+        .deserialize()
+        .map_err(e)?;
+    u32::try_from(value).map_err(|err| e(err.into()))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn profile_flags_dbus(_uuid: &str) -> Result<u32, String> {
+    Err("wifi_failed: NetworkManager is Linux only; nothing was changed".into())
+}
+
+/// Refuse a change that drops a profile Stop could not bring back: one
+/// whose secret is not saved (NetworkManager flag `not-saved`, 2), which
+/// would ask the user for the password again, or a throwaway profile that
+/// NetworkManager deletes once it goes down ([`GONE_WHEN_DOWN`]).
 fn restorable(
+    nmcli: &Nmcli,
     nm: &impl Fn(&[&str], Duration) -> Result<String, String>,
     saved: &[Saved],
     except: Option<&str>,
 ) -> Result<(), String> {
     for s in saved.iter().filter(|s| s.is_up() && Some(s.uuid.as_str()) != except) {
+        if nmcli.profile_flags(&s.uuid)? & GONE_WHEN_DOWN != 0 {
+            return Err(format!(
+                "wifi_failed: {:?} is a temporary profile that disappears once it disconnects, so Stop could not rejoin it; change Wi-Fi in Settings. Nothing was changed",
+                s.name
+            ));
+        }
         if unsaved_secret(nm, &s.uuid)? {
             return Err(format!(
                 "wifi_failed: {:?} asks for its password each time, so Stop could not rejoin it; change Wi-Fi in Settings. Nothing was changed",
@@ -715,7 +792,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                 // not autoconnect: Stop turns the radio on and rejoins it
                 // (a short wait, since the device needs a moment).
                 let saved = saved_for_change(&nm(&LISTING_ARGS, QUICK)?)?;
-                restorable(&nm, &saved, None)?;
+                restorable(nmcli, &nm, &saved, None)?;
                 still_as_planned(&nm, &saved)?;
                 undo.extend(rejoin(&saved, None, "5", REJOIN));
             }
@@ -769,7 +846,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                         .into(),
                 );
             };
-            restorable(&nm, &saved, Some(&net.uuid))?;
+            restorable(nmcli, &nm, &saved, Some(&net.uuid))?;
             let mut undo = rejoin(&saved, Some(&net.uuid), "0", QUICK);
             if undo.is_empty() {
                 // Nothing to return to. An adapter the user disconnected
@@ -831,7 +908,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                     net.name
                 ));
             }
-            restorable(&nm, std::slice::from_ref(net), None)?;
+            restorable(nmcli, &nm, std::slice::from_ref(net), None)?;
             still_as_planned(&nm, &saved)?;
             // `device disconnect` keeps the adapter from joining another
             // saved network on its own (`connection down` would not).
@@ -1946,6 +2023,32 @@ echo "$@" >> "$D/ends"
                     "{field} on {uuid}"
                 );
                 assert_eq!(changes(&log), Vec::<String>::new(), "{field} on {uuid}");
+                let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_network_on_a_profile_deleted_when_it_drops_is_never_dropped() {
+        // NetworkManager deletes generated, volatile and external profiles
+        // once they go down, so Stop could not rejoin them by UUID.
+        for (flags, kept) in [("2", false), ("4", false), ("8", false), ("5", false), ("1", true)] {
+            for op in [Wifi::Disconnect, Wifi::Radio(false), Wifi::Connect("Office".into())] {
+                let (prog, log) = fake(&format!("volatile{flags}"), "enabled", "0", 0);
+                std::fs::write(
+                    prog.parent().unwrap().join("profile_flags"),
+                    format!("u-home {flags}\n"),
+                )
+                .unwrap();
+                let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), op.clone()));
+                if kept {
+                    // In memory only (unsaved): it stays until reboot.
+                    assert_eq!(r, Ok("nmcli"), "{flags} {op:?}");
+                } else {
+                    assert!(r.unwrap_err().contains("temporary profile"), "{flags} {op:?}");
+                    assert_eq!(changes(&log), Vec::<String>::new(), "{flags} {op:?}");
+                }
                 let _ = std::fs::remove_dir_all(prog.parent().unwrap());
             }
         }

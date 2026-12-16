@@ -94,6 +94,10 @@ impl FakeNetwork {
     fn connected(&self) -> bool {
         true
     }
+    #[zbus(property)]
+    fn interface(&self) -> String {
+        "bnep0".into()
+    }
 }
 
 struct FakeAdapter {
@@ -432,6 +436,46 @@ fn a_phone_sharing_its_connection_is_not_disconnected() {
     let err = Bluez::at(&address).unwrap().set(false, "pixel phone").unwrap_err();
     assert!(err.contains("sharing a network connection"), "{err}");
     assert!(calls.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_network_this_computer_shares_over_bluetooth_blocks_disconnects() {
+    // A device using this computer's connection (BlueZ's network server)
+    // has no Network1 session: only a bnep interface shows it, and not for
+    // which device. Disconnecting could drop it for good.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    assert_eq!(Bluez::at(&address).unwrap().set(true, "sony"), Ok("bluez-connect"));
+    let net = std::env::temp_dir().join(format!("ff-bnep-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&net);
+    // bnep0 is the phone's own shared network (outgoing): not ours to keep.
+    std::fs::create_dir_all(net.join("bnep0")).unwrap();
+    std::fs::create_dir_all(net.join("wlp1s0")).unwrap();
+    std::fs::create_dir_all(net.join("bnep1")).unwrap();
+    let err = Bluez::at(&address)
+        .unwrap()
+        .with_net_dir(&net)
+        .set(false, "sony")
+        .unwrap_err();
+    assert!(
+        err.contains("this computer is sharing its network over Bluetooth"),
+        "{err}"
+    );
+    let missing = Bluez::at(&address)
+        .unwrap()
+        .with_net_dir(net.join("missing"))
+        .set(false, "sony")
+        .unwrap_err();
+    assert!(missing.contains("could not check"), "{missing}");
+    assert_eq!(*calls.lock().unwrap(), ["connect Sony WH-1000XM5"]);
+    std::fs::remove_dir_all(net.join("bnep1")).unwrap();
+    let bt = Bluez::at(&address).unwrap().with_net_dir(&net);
+    assert_eq!(bt.set(false, "sony"), Ok("bluez-disconnect"));
+    let _ = std::fs::remove_dir_all(&net);
 }
 
 #[test]

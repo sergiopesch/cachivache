@@ -39,7 +39,12 @@ fn timed_out(err: &zbus::Error) -> bool {
 
 pub struct Bluez {
     conn: Connection,
+    /// The kernel's network interfaces (`/sys/class/net`), where a
+    /// Bluetooth network session shows up as `bnepN`.
+    net_dir: std::path::PathBuf,
 }
+
+const NET_DIR: &str = "/sys/class/net";
 
 impl Bluez {
     /// The system bus, where BlueZ lives.
@@ -49,7 +54,10 @@ impl Bluez {
             .method_timeout(CALL_TIMEOUT)
             .build()
             .map_err(e)?;
-        Ok(Bluez { conn })
+        Ok(Bluez {
+            conn,
+            net_dir: NET_DIR.into(),
+        })
     }
 
     /// A bus at `address` (tests run a fake BlueZ on a private bus).
@@ -64,7 +72,10 @@ impl Bluez {
             .method_timeout(timeout)
             .build()
             .map_err(e)?;
-        Ok(Bluez { conn })
+        Ok(Bluez {
+            conn,
+            net_dir: NET_DIR.into(),
+        })
     }
 
     fn managed(&self) -> Result<Managed, String> {
@@ -88,14 +99,58 @@ impl Bluez {
         reply.body().deserialize().map_err(e)
     }
 
-    /// Whether the device at `path` has a Bluetooth network (PAN) connected.
-    fn tethering(&self, path: &str) -> Result<bool, String> {
+    /// Read network interfaces from `dir` instead of `/sys/class/net` (tests).
+    pub fn with_net_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Bluez {
+        self.net_dir = dir.into();
+        self
+    }
+
+    /// Why disconnecting the device at `path` could drop a Bluetooth network
+    /// (PAN) that Stop could not bring back, or None.
+    ///
+    /// A network the device shares with us shows as its `Network1`. One this
+    /// computer shares with a device (BlueZ's network server) does not: it
+    /// is only a `bnepN` interface, and nothing says which device it is
+    /// for. So any `bnep` interface that is not an outgoing `Network1`
+    /// session blocks every disconnect, and so does not being able to look.
+    fn sharing(&self, path: &str, alias: &str) -> Result<Option<String>, String> {
         let objects = self.managed()?;
-        Ok(objects
-            .iter()
-            .filter(|(p, _)| p.as_str() == path)
-            .filter_map(|(_, i)| i.get("org.bluez.Network1"))
-            .any(|n| n.get("Connected").and_then(|v| bool::try_from(v).ok()).unwrap_or(false)))
+        let mut outgoing = std::collections::HashSet::new();
+        for (p, i) in &objects {
+            let Some(n) = i.get("org.bluez.Network1") else { continue };
+            if !n.get("Connected").and_then(|v| bool::try_from(v).ok()).unwrap_or(false) {
+                continue;
+            }
+            if p.as_str() == path {
+                return Ok(Some(format!("{alias:?} is sharing a network connection")));
+            }
+            if let Some(name) = n
+                .get("Interface")
+                .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
+            {
+                outgoing.insert(name);
+            }
+        }
+        let entries = match std::fs::read_dir(&self.net_dir) {
+            Ok(entries) => entries,
+            Err(_) => {
+                return Ok(Some(
+                    "could not check whether this computer shares its network over Bluetooth".into(),
+                ));
+            }
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                return Ok(Some(
+                    "could not check whether this computer shares its network over Bluetooth".into(),
+                ));
+            };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("bnep") && !outgoing.contains(&name) {
+                return Ok(Some("this computer is sharing its network over Bluetooth".into()));
+            }
+        }
+        Ok(None)
     }
 
     /// Every device BlueZ knows, and whether any adapter is powered.
@@ -155,11 +210,10 @@ impl Bluez {
         }
         // Stop undoes a Disconnect with Device1.Connect, which brings back
         // only auto-connectable profiles. A network shared over Bluetooth
-        // (PAN tethering) is not one of them: refuse rather than leave it down.
-        if !connect && self.tethering(&device.path)? {
+        // (PAN, either way) is not one of them: refuse rather than leave it down.
+        if !connect && let Some(why) = self.sharing(&device.path, &device.alias)? {
             return Err(format!(
-                "bluetooth_failed: {:?} is sharing a network connection; disconnect it in Settings. Nothing was changed",
-                device.alias
+                "bluetooth_failed: {why}; disconnect it in Settings. Nothing was changed"
             ));
         }
         Ok(Plan::Call(Call {

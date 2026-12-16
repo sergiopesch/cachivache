@@ -24,7 +24,6 @@ const KINDS: &[(&[&str], &[&str])] = &[
             "headphones",
             "headphone",
             "earphones",
-            "auriculares",
             "earbuds",
             "buds",
             "headset",
@@ -32,7 +31,7 @@ const KINDS: &[(&[&str], &[&str])] = &[
         ],
         &["audio-headphones", "audio-headset"],
     ),
-    (&["speaker", "speakers", "altavoz"], &["audio-speakers", "audio-card"]),
+    (&["speaker", "speakers"], &["audio-speakers", "audio-card"]),
     (&["keyboard"], &["input-keyboard"]),
     (&["mouse", "trackpad"], &["input-mouse", "input-tablet"]),
     (&["controller", "gamepad"], &["input-gaming"]),
@@ -72,15 +71,17 @@ pub fn pick<'a>(devices: &'a [Device], asked: &str) -> Result<&'a Device, String
     if let Some(r) = one(exact) {
         return r;
     }
-    if let Some((_, icons)) = KINDS.iter().find(|(words, _)| words.contains(&asked.as_str())) {
+    let by_kind = |word: &str| {
+        let (_, icons) = KINDS.iter().find(|(words, _)| words.contains(&word))?;
         let kind = paired
             .iter()
             .copied()
             .filter(|d| icons.contains(&d.icon.as_str()))
             .collect();
-        if let Some(r) = one(kind) {
-            return r;
-        }
+        one(kind)
+    };
+    if let Some(r) = by_kind(&asked) {
+        return r;
     }
     let words: Vec<&str> = asked.split_whitespace().collect();
     let partial = paired
@@ -96,6 +97,16 @@ pub fn pick<'a>(devices: &'a [Device], asked: &str) -> Result<&'a Device, String
         })
         .collect();
     if let Some(r) = one(partial) {
+        return r;
+    }
+    // Spanish kind words were already valid alias queries. Only use the
+    // icon fallback if no paired name matched, even as a whole word.
+    let spanish_kind = match asked.as_str() {
+        "auriculares" => Some("headphones"),
+        "altavoz" => Some("speaker"),
+        _ => None,
+    };
+    if let Some(r) = spanish_kind.and_then(by_kind) {
         return r;
     }
     Err(format!(
@@ -170,6 +181,20 @@ mod tests {
         );
         devices.push(dev("Auriculares", "audio-headphones", true));
         assert_eq!(pick(&devices, "auriculares").unwrap().alias, "Auriculares");
+    }
+
+    #[test]
+    fn spanish_kinds_never_override_words_in_paired_aliases() {
+        let mut devices = vec![
+            dev("Altavoz del salón", "", true),
+            dev("Kitchen", "audio-speakers", true),
+            dev("Mis auriculares azules", "", true),
+            dev("Buds", "audio-headphones", true),
+        ];
+        assert_eq!(pick(&devices, "my altavoz").unwrap().alias, "Altavoz del salón");
+        assert_eq!(pick(&devices, "auriculares").unwrap().alias, "Mis auriculares azules");
+        devices.push(dev("Altavoz de viaje", "", true));
+        assert!(pick(&devices, "altavoz").unwrap_err().starts_with("ambiguous_device"));
     }
 
     #[test]

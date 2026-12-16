@@ -99,6 +99,19 @@ _STOP_KEYS = re.compile(r"let go\. (?P<stop>.+?) stops everything")
 _DONE = re.compile(r"^✓ done \((?P<s>[0-9.]+) s\)")
 
 
+def pretty_keys(label: str) -> str:
+    """GNOME's portal label ("Press <Super>t") as people write it ("Super+T")."""
+    label = label.strip()
+    if label.startswith("Press "):
+        label = label[len("Press ") :]
+    mods = re.findall(r"<([^<>]+)>", label)
+    key = re.sub(r"<[^<>]+>", "", label).strip()
+    if not mods:
+        return label
+    key = key.upper() if len(key) == 1 else key
+    return "+".join([*mods, key])
+
+
 def apply_client_line(status: Status, stream: str, line: str) -> bool:
     """Update `status` from one line of the voice client. True if it changed."""
     line = line.strip()
@@ -107,10 +120,10 @@ def apply_client_line(status: Status, stream: str, line: str) -> bool:
     if stream == "stderr":
         m = _READY.match(line)
         if m:
-            status.talk_keys = m["talk"].strip()
+            status.talk_keys = pretty_keys(m["talk"])
             s = _STOP_KEYS.search(line)
             if s:
-                status.stop_keys = s["stop"].strip()
+                status.stop_keys = pretty_keys(s["stop"])
             status.phase, status.detail = Phase.IDLE, ""
             return True
         if line.startswith("Listening…") or line.startswith("Listening..."):

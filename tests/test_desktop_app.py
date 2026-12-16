@@ -73,6 +73,17 @@ def test_a_spoken_request_goes_ready_hearing_working_ready():
     assert (s.phase, t.ok, t.seconds, len(s.turns)) == (Phase.IDLE, True, 0.7, 1)
 
 
+def test_gnome_shortcut_labels_read_naturally():
+    s = feed(
+        Status(),
+        (
+            "stderr",
+            "Ready. Hold Press <Super>t, say your request, let go. Press <Super>Escape stops everything. Ctrl+C quits.",
+        ),
+    )
+    assert (s.talk_keys, s.stop_keys, s.hint) == ("Super+T", "Super+Escape", "Hold Super+T and speak")
+
+
 def test_failures_stops_and_slips_are_told_apart():
     s = feed(
         Status(), ("stderr", READY), ("stderr", "Listening…"), ("stderr", "(too short, hold the key while you speak)")

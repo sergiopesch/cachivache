@@ -64,7 +64,9 @@ impl Gate {
 
     /// After a recording: is the talk key still down?
     pub fn after(&mut self, end: &Hold, now: Instant) {
-        self.held = matches!(end, Hold::TooLong | Hold::PressedAgain);
+        // Only a release says the key is up; after a Stop, the cap or a
+        // second press it may still be held and repeating.
+        self.held = !matches!(end, Hold::Released);
         self.last_down = now;
     }
 }
@@ -306,6 +308,15 @@ mod tests {
         g.after(&Hold::PressedAgain, ms(0));
         assert_eq!(g.step(&Signal::TalkDown, ms(30)), Idle::Ignore);
         assert_eq!(g.step(&Signal::TalkDown, ms(2000)), Idle::Talk);
+
+        // Stop while the key is held: repeats stay ignored until a release.
+        let mut g = Gate::new(t0);
+        assert_eq!(g.step(&Signal::TalkDown, ms(0)), Idle::Talk);
+        g.after(&Hold::Stopped, ms(500));
+        assert_eq!(g.step(&Signal::TalkDown, ms(530)), Idle::Ignore);
+        assert_eq!(g.step(&Signal::TalkDown, ms(563)), Idle::Ignore);
+        assert_eq!(g.step(&Signal::TalkUp, ms(900)), Idle::Ignore);
+        assert_eq!(g.step(&Signal::TalkDown, ms(1200)), Idle::Talk);
 
         // After a normal release the next press starts at once.
         let mut g = Gate::new(t0);

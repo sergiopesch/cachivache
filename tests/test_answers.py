@@ -724,7 +724,7 @@ def test_a_broken_answer_model_still_keeps_spoken_asides_from_the_planner(monkey
 SUMMARY = "Grey all afternoon, around twelve degrees."  # in no snippet or title
 
 
-def _stage_session_answer(monkeypatch, connect_window):
+def _stage_session_answer(monkeypatch, connect_window, fake_answer=None):
     """A launch-tied session answers through a real stage hub, with or without
     a stage window on the socket. Returns the session events, the stage's
     lines and the lines a window that connects afterwards gets on replay."""
@@ -732,10 +732,10 @@ def _stage_session_answer(monkeypatch, connect_window):
 
     from test_stage import TOKEN, _next, _stage
 
-    async def fake_answer(request, provider, key, **kw):
+    async def summary(request, provider, key, **kw):
         return answers.Outcome("search", SUMMARY, "weather London", WEATHER, {"route": 1.0})
 
-    monkeypatch.setattr(answers, "answer", fake_answer)
+    monkeypatch.setattr(answers, "answer", fake_answer or summary)
 
     async def read_all(reader):
         lines = []
@@ -773,7 +773,7 @@ def _stage_session_answer(monkeypatch, connect_window):
 def test_a_launch_tied_session_shows_the_answer_as_a_card_not_a_say_line(monkeypatch):
     seen, shown, _ = _stage_session_answer(monkeypatch, connect_window=True)
     assert [e for e in seen if e["type"] == "say"] == []  # no notification as well
-    (card,) = shown
+    (card,) = shown  # no partial text given: one card, as before
     assert card["kind"] == "answer" and card["title"] == "what's the weather in London"
     # The answer itself is on the card, not only the sources it came from.
     assert card["data"]["text"] == SUMMARY and card["data"]["sources"]
@@ -953,3 +953,80 @@ def _short_mask(masked):
         return masked(self, timeout=0.2)
 
     return short
+
+
+def test_answer_reports_the_results_then_the_growing_answer_before_it_returns():
+    provider = FakeProvider(script=["SEARCH weather London\n", "Grey all afternoon, about twelve degrees."], chunk=6)
+    seen = []
+
+    async def search(q, key):
+        return WEATHER
+
+    out = asyncio.run(
+        answers.answer(
+            "what's the weather in London",
+            provider,
+            "key",
+            today="Wednesday",
+            search=search,
+            partial=lambda text, results: seen.append((text, results)),
+        )
+    )
+    assert out.text == "Grey all afternoon, about twelve degrees."
+    assert seen[0] == ("", WEATHER)  # a loading card as soon as the results are in
+    texts = [text for text, _ in seen[1:]]
+    assert texts[0] and texts[-1] == out.text
+    assert all(b.startswith(a) for a, b in zip(texts, texts[1:]))  # only ever grows
+    assert all(r is WEATHER for _, r in seen)
+    assert 0 <= out.ms["first_text"] <= out.ms["answer"]
+
+
+def test_without_a_partial_callback_answer_is_unchanged():
+    provider = FakeProvider(script=["SEARCH weather London\n", "Cloudy.\n"])
+
+    async def search(q, key):
+        return WEATHER
+
+    out = asyncio.run(answers.answer("weather in London?", provider, "key", today="x", search=search))
+    assert out.text == "Cloudy." and "first_text" not in out.ms
+
+
+def _streaming(steps, final=SUMMARY, fail=None):
+    async def fake_answer(request, provider, key, partial=None, **kw):
+        for text in steps:
+            partial(text, WEATHER)
+            await asyncio.sleep(0.2)  # longer than the update gap: each one is shown
+        if fail:
+            raise fail
+        return answers.Outcome("search", final, "weather London", WEATHER, {"route": 1.0})
+
+    return fake_answer
+
+
+def test_the_answer_streams_into_one_card_that_the_final_answer_replaces(monkeypatch):
+    seen, shown, replay = _stage_session_answer(monkeypatch, True, _streaming(["", "Grey all", "Grey all afternoon,"]))
+    assert [e for e in seen if e["type"] == "say"] == []
+    cards = [m for m in shown if m["type"] == "card"]
+    assert len({c["id"] for c in cards}) == 1, "every update and the final answer use the same card"
+    assert [c["state"] for c in cards] == ["pending", "ready", "ready", "ready"]
+    assert [c["data"].get("text") for c in cards[1:]] == ["Grey all", "Grey all afternoon,", SUMMARY]
+    assert all(c["data"]["sources"] for c in cards)
+    assert not [m for m in shown if m["type"] == "dismiss"]
+    assert [m["data"]["text"] for m in replay if m.get("type") == "card"] == [SUMMARY]
+    assert seen[-1]["data"]["state"] == "done"
+
+
+def test_a_failed_answer_takes_its_half_written_card_down(monkeypatch):
+    seen, shown, replay = _stage_session_answer(
+        monkeypatch, True, _streaming(["", "Grey all"], fail=web.SearchError("Brave Search did not answer in time"))
+    )
+    cards = [m for m in shown if m["type"] == "card"]
+    assert cards and shown[-1] == {"type": "dismiss", "id": cards[0]["id"]}
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["search"]
+    assert [m for m in replay if m.get("type") == "card"] == []
+
+
+def test_with_no_stage_window_a_streamed_answer_is_one_say_line(monkeypatch):
+    seen, shown, replay = _stage_session_answer(monkeypatch, False, _streaming(["", "Grey all"]))
+    assert [e["data"]["text"] for e in seen if e["type"] == "say"] == [SUMMARY]
+    assert replay == [{"type": "ready", "v": 1}]

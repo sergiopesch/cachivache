@@ -462,7 +462,10 @@ impl<T: Transport> Client<T> {
             return Ok(json!({ "via": "noop" }));
         }
         let target = self.binding();
-        safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, target.is_some())?;
+        // Background mode acts only inside a bound app, except system
+        // actions, which act on no app (a full-screen session can open one).
+        let bound = target.is_some() || line.is_system();
+        safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, bound)?;
         if line.is_element() {
             return self.run_element(c, &line);
         }

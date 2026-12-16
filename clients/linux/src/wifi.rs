@@ -76,6 +76,9 @@ pub struct Nmcli {
     /// Tests: profile flags as lines `<uuid> <flags>` (missing: 0) instead
     /// of asking NetworkManager over D-Bus.
     profile_flags_file: Option<PathBuf>,
+    /// Tests: UUIDs (one per line) whose saved profile differs from what
+    /// is applied, instead of comparing them over D-Bus.
+    edited_file: Option<PathBuf>,
     /// Tests: the final snapshot comes from the program (`__snapshot`:
     /// the radio line, then the listing, in one call) instead of D-Bus.
     snapshot_from_program: bool,
@@ -91,6 +94,7 @@ impl Default for Nmcli {
             net_dir: "/sys/class/net".into(),
             rfkill: "/sys/class/rfkill".into(),
             profile_flags_file: None,
+            edited_file: None,
             snapshot_from_program: false,
         }
     }
@@ -110,6 +114,7 @@ impl Nmcli {
             net_dir: dir.join("net"),
             rfkill: dir.join("rfkill"),
             profile_flags_file: Some(dir.join("profile_flags")),
+            edited_file: Some(dir.join("edited")),
             snapshot_from_program: true,
         }
     }
@@ -146,6 +151,17 @@ impl Nmcli {
                 .unwrap_or(0));
         }
         profile_flags_dbus(uuid)
+    }
+
+    /// Whether the saved profile `uuid` was edited since it was applied on
+    /// `device` (NetworkManager keeps the two apart while it is up): then a
+    /// rejoin would join the edited network, not the one left.
+    fn edited_since_joined(&self, uuid: &str, device: &str) -> Result<bool, String> {
+        if let Some(file) = &self.edited_file {
+            let text = std::fs::read_to_string(file).unwrap_or_default();
+            return Ok(text.lines().any(|l| l.trim() == uuid));
+        }
+        edited_since_joined_dbus(uuid, device)
     }
 
     /// Whether a Wi-Fi rfkill switch is not soft-blocked. NetworkManager
@@ -970,6 +986,98 @@ fn profile_flags_dbus(uuid: &str) -> Result<u32, String> {
     u32::try_from(value).map_err(|err| e(err.into()))
 }
 
+/// The settings a rejoin depends on, as (setting, key) pairs. Secrets are
+/// never asked for: both reads below leave them out.
+#[cfg(target_os = "linux")]
+const REJOIN_KEYS: [(&str, &str); 7] = [
+    ("connection", "uuid"),
+    ("802-11-wireless", "ssid"),
+    ("802-11-wireless", "mode"),
+    ("802-11-wireless", "bssid"),
+    ("802-11-wireless-security", "key-mgmt"),
+    ("802-11-wireless-security", "psk-flags"),
+    ("802-1x", "eap"),
+];
+
+/// Compare the saved profile (`Settings.Connection.GetSettings`) with what
+/// `device` has applied (`Device.GetAppliedConnection`), on [`REJOIN_KEYS`].
+#[cfg(target_os = "linux")]
+fn edited_since_joined_dbus(uuid: &str, device: &str) -> Result<bool, String> {
+    use zbus::zvariant::OwnedObjectPath;
+    type Settings = NmSettings;
+    let e = |err: zbus::Error| {
+        format!("wifi_failed: could not compare the network with its saved settings ({err}); nothing was changed")
+    };
+    let conn = zbus::blocking::connection::Builder::system()
+        .map_err(e)?
+        .method_timeout(QUICK)
+        .build()
+        .map_err(e)?;
+    let nm = "org.freedesktop.NetworkManager";
+    let profile: OwnedObjectPath = conn
+        .call_method(
+            Some(nm),
+            "/org/freedesktop/NetworkManager/Settings",
+            Some("org.freedesktop.NetworkManager.Settings"),
+            "GetConnectionByUuid",
+            &(uuid,),
+        )
+        .map_err(e)?
+        .body()
+        .deserialize()
+        .map_err(e)?;
+    let saved: Settings = conn
+        .call_method(
+            Some(nm),
+            profile.as_str(),
+            Some("org.freedesktop.NetworkManager.Settings.Connection"),
+            "GetSettings",
+            &(),
+        )
+        .map_err(e)?
+        .body()
+        .deserialize()
+        .map_err(e)?;
+    let dev: OwnedObjectPath = conn
+        .call_method(
+            Some(nm),
+            "/org/freedesktop/NetworkManager",
+            Some(nm),
+            "GetDeviceByIpIface",
+            &(device,),
+        )
+        .map_err(e)?
+        .body()
+        .deserialize()
+        .map_err(e)?;
+    let (applied, _version): (Settings, u64) = conn
+        .call_method(
+            Some(nm),
+            dev.as_str(),
+            Some("org.freedesktop.NetworkManager.Device"),
+            "GetAppliedConnection",
+            &(0u32,),
+        )
+        .map_err(e)?
+        .body()
+        .deserialize()
+        .map_err(e)?;
+    Ok(differs(&saved, &applied))
+}
+
+/// NetworkManager's settings as D-Bus returns them: setting, key, value.
+#[cfg(target_os = "linux")]
+type NmSettings = std::collections::HashMap<String, std::collections::HashMap<String, zbus::zvariant::OwnedValue>>;
+
+/// Whether any of [`REJOIN_KEYS`] differs (present in one only counts).
+#[cfg(target_os = "linux")]
+fn differs(a: &NmSettings, b: &NmSettings) -> bool {
+    fn get<'a>(m: &'a NmSettings, (s, k): (&str, &str)) -> Option<&'a zbus::zvariant::OwnedValue> {
+        m.get(s).and_then(|kv| kv.get(k))
+    }
+    REJOIN_KEYS.iter().any(|&key| get(a, key) != get(b, key))
+}
+
 /// The state file the running NetworkManager uses: its `--state-file`
 /// option, else `default`. Read from its command line in `proc`. Exactly
 /// one NetworkManager process must be found; otherwise (none visible, such
@@ -1179,6 +1287,11 @@ fn snapshot_dbus(_deadline: Instant) -> Result<(Vec<String>, UpSet), String> {
 }
 
 #[cfg(not(target_os = "linux"))]
+fn edited_since_joined_dbus(_uuid: &str, _device: &str) -> Result<bool, String> {
+    Err("wifi_failed: NetworkManager is Linux only; nothing was changed".into())
+}
+
+#[cfg(not(target_os = "linux"))]
 fn profile_flags_dbus(_uuid: &str) -> Result<u32, String> {
     Err("wifi_failed: NetworkManager is Linux only; nothing was changed".into())
 }
@@ -1197,6 +1310,12 @@ fn restorable(
         if nmcli.profile_flags(&s.uuid)? & GONE_WHEN_DOWN != 0 {
             return Err(format!(
                 "wifi_failed: {:?} is a temporary profile that disappears once it disconnects, so Stop could not rejoin it; change Wi-Fi in Settings. Nothing was changed",
+                s.name
+            ));
+        }
+        if !s.device.is_empty() && nmcli.edited_since_joined(&s.uuid, &s.device)? {
+            return Err(format!(
+                "wifi_failed: {:?} was edited in Settings since it connected, so Stop would join the edited network instead; reconnect it first. Nothing was changed",
                 s.name
             ));
         }
@@ -4011,6 +4130,61 @@ echo "$@" >> "$D/ends"
             listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
             "{listing}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_network_edited_since_it_connected_is_never_dropped() {
+        // Home's saved profile no longer matches what is applied: Stop's
+        // rejoin would join the edited network. Every change that drops
+        // Home is refused, with nothing sent.
+        for (tag, op) in [
+            ("editedoff", Wifi::Radio(false)),
+            ("editedjoin", Wifi::Connect("Office".into())),
+            ("editeddisconnect", Wifi::Disconnect),
+        ] {
+            let (prog, log) = fake(tag, "enabled", "0", 0);
+            let dir = prog.parent().unwrap().to_path_buf();
+            std::fs::write(dir.join("edited"), "u-home\n").unwrap();
+            let err = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), op)).unwrap_err();
+            assert!(err.contains("was edited in Settings"), "{tag}: {err}");
+            assert_eq!(changes(&log), Vec::<String>::new(), "{tag}");
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_the_settings_a_rejoin_uses_count_as_edited() {
+        use zbus::zvariant::{OwnedValue, Str};
+        let s = |v: &str| OwnedValue::from(Str::from(v.to_string()));
+        let mk = |ssid: &str, extra: Option<(&str, OwnedValue)>| {
+            let mut w = std::collections::HashMap::new();
+            w.insert(
+                "ssid".to_string(),
+                OwnedValue::try_from(zbus::zvariant::Value::from(ssid.as_bytes().to_vec())).unwrap(),
+            );
+            w.insert("mode".to_string(), s("infrastructure"));
+            let mut c = std::collections::HashMap::new();
+            c.insert("uuid".to_string(), s("u-home"));
+            if let Some((k, v)) = extra {
+                c.insert(k.to_string(), v);
+            }
+            let mut m = NmSettings::new();
+            m.insert("802-11-wireless".to_string(), w);
+            m.insert("connection".to_string(), c);
+            m
+        };
+        assert!(!differs(&mk("Home", None), &mk("Home", None)));
+        // A timestamp or other bookkeeping does not count.
+        assert!(!differs(
+            &mk("Home", Some(("timestamp", OwnedValue::from(5u64)))),
+            &mk("Home", None)
+        ));
+        assert!(differs(&mk("Home", None), &mk("Home2", None)));
+        let mut no_mode = mk("Home", None);
+        no_mode.get_mut("802-11-wireless").unwrap().remove("mode");
+        assert!(differs(&no_mode, &mk("Home", None)));
     }
 
     #[cfg(unix)]

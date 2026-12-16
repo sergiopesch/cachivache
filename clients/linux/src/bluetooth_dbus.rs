@@ -219,6 +219,9 @@ pub struct Running {
 enum Stage {
     Waiting,
     Sent,
+    /// BlueZ answered (done, refused or timed out and already cleaned up):
+    /// nothing of ours is pending, so Stop has nothing to cancel.
+    Answered,
     Stopped,
 }
 
@@ -259,11 +262,17 @@ impl Running {
             *st = Stage::Sent;
         }
         let r = bluez.apply(call);
-        if *stage.lock().unwrap_or_else(|p| p.into_inner()) == Stage::Stopped {
-            // Stopped while BlueZ worked: undo, now that Connect has answered.
-            bluez.cancel(call);
+        let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
+        if *st == Stage::Stopped {
+            // Stopped while BlueZ worked. Undo only a Connect that succeeded:
+            // a refused one (InProgress, AlreadyConnected) may be another
+            // client's connection, and a timed-out one was cancelled already.
+            if r.is_ok() {
+                bluez.cancel(call);
+            }
             return Err(STOPPED.into());
         }
+        *st = Stage::Answered;
         r
     }
 }

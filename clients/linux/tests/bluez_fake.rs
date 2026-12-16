@@ -329,3 +329,28 @@ fn dropping_a_running_call_stops_it() {
     let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
     assert!(!devices.iter().find(|d| d.alias == "MX Keys").unwrap().connected);
 }
+
+#[test]
+fn stopping_a_call_bluez_already_refused_disconnects_nothing() {
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    // Dropped, or stopped, after BlueZ answered InProgress but before poll.
+    let running = Running::start(Bluez::at(&address).unwrap(), true, "speaker").unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    drop(running);
+    let mut running = Running::start(Bluez::at(&address).unwrap(), true, "speaker").unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    running.cancel();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(
+        *calls.lock().unwrap(),
+        ["connect Kitchen Speaker", "connect Kitchen Speaker"],
+        "a refused Connect may be another client's: never disconnected"
+    );
+}

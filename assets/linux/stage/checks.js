@@ -19,6 +19,9 @@ function checkCards() {
     events[0].action === "undo", "wrong action envelope");
   renderCard(slot, { ...system, data: { ...system.data, undoable: false } });
   check(!slot.querySelector(".cc-action"), "offered invalid undo");
+  check(document.activeElement === slot.querySelector(".cc-close"), "lost focus when Undo disappeared");
+  renderCard(slot, { ...system, actions: [] });
+  check(document.activeElement === slot.firstChild, "lost focus when all actions disappeared");
   for (const state of ["pending", "error"]) {
     renderCard(slot, { ...system, state, data: null });
     check(!slot.querySelector(".cc-action") && slot.querySelector(".cc-close"), "state actions");

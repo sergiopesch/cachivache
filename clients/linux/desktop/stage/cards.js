@@ -147,8 +147,9 @@ function renderCard(container, card) {
   if (!update) panel.classList.add("cc-enter");
   container.replaceChildren(panel);
   if (update && previous.contains(focus)) {
-    for (const button of panel.querySelectorAll("button")) {
-      if (button.dataset.action === focus.dataset.action) button.focus({ preventScroll: true });
-    }
+    const buttons = Array.from(panel.querySelectorAll("button"));
+    const match = buttons.find(button => button.dataset.action === focus.dataset.action);
+    panel.tabIndex = -1;
+    (match ?? panel.querySelector(".cc-close") ?? panel).focus({ preventScroll: true });
   }
 }

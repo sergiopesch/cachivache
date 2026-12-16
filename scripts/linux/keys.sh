@@ -7,7 +7,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PY="${CACHIVACHE_SYSTEM_PYTHON:-/usr/bin/python3}"
 KEYS=("OPENAI_API_KEY|OpenAI API key (sk-...) for understanding free-form requests"
-      "BRAVE_SEARCH_API_KEY|Brave Search API key for web and image search")
+      "BRAVE_SEARCH_API_KEY|Brave Search API key for web and image search"
+      "SPOTIFY_CLIENT_ID|Spotify Web API client ID (optional). Leave the client secret in the dashboard.")
 gui() { [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v zenity >/dev/null; }
 say() { if gui && zenity --info --title=Cachivache --text="$1" 2>/dev/null; then :; else echo -e "$1"; fi; }
 

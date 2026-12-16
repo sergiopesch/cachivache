@@ -58,6 +58,8 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [ ] Codex (`agent/codex/speed-element-text`, #24) is measuring accessibility table
+      preparation with identical text for the planner and safety gate.
 - [x] Port `freefall bench live` to Linux (WAV from a file or a Linux TTS instead of `say`,
       AT-SPI instead of AX) so we have one end to end number per stage. Done in #41.
 - [x] A per-turn timing log in the brain: STT, planner, model call (with tokens in and out),

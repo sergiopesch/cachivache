@@ -2839,10 +2839,13 @@ echo "$@" >> "$D/ends"
         std::fs::write(dir.join("rejoin_s"), "5.5").unwrap();
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false));
         let start = Instant::now();
-        while !calls(&log).iter().any(|l| l == "radio wifi off") {
+        // Until the fake has turned the radio off (it logs the call
+        // first): a Stop before then would leave nothing to rejoin.
+        while std::fs::read_to_string(dir.join("radio")).unwrap_or_default().trim() != "disabled" {
             assert!(start.elapsed() < Duration::from_secs(5));
             std::thread::sleep(Duration::from_millis(5));
         }
+        assert!(calls(&log).iter().any(|l| l == "radio wifi off"));
         sw.cancel();
         let ends = std::fs::read_to_string(dir.join("ends")).unwrap_or_default();
         assert!(
@@ -2851,7 +2854,6 @@ echo "$@" >> "$D/ends"
             "cancel returned before the rejoin finished: {ends:?}"
         );
         let _ = std::fs::remove_dir_all(dir);
-        let _ = log;
     }
 
     #[cfg(unix)]

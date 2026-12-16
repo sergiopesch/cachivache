@@ -62,8 +62,11 @@ stage that shows all three.
      (no `/v1/session` schema change), and the brain marks only those sessions as stage
      publishers. Cards from any other session are never shown; a test proves an unrelated session's
      cards do not reach the stage.
-   - **Stage readiness.** The desktop app checks the stage socket separately from the brain port.
-     If it adopted a brain it did not start and that brain has no stage, voice keeps working,
+   - **Stage readiness.** The desktop app checks the stage separately from the brain port, and the
+     stage counts as ready only after a successful authenticated connection with this launch's
+     credential (a socket left by an earlier launch that rejects the new token is not ready). If it
+     adopted a brain it did not start and that brain has no stage, or rejects this launch's token
+     (tested), voice keeps working,
      answers fall back to notifications, and the status window says so with a restart option that
      appears only for a brain the app started itself; it never stops a process it did not start.
    - **Action checks.** The brain accepts an action only if it names a card that is still live in
@@ -124,6 +127,11 @@ stage that shows all three.
    - **Body shape:** Meta SAM 3D Body (Momentum Human Rig) as collider and measurements.
    - **3D avatar:** a Gaussian avatar from LHM (Apache 2.0) for the spinnable view and the walk.
      This one is a reconstruction, not his pixels, and the card says so; likeness is its bar.
+     Single-image LHM uses only the front frame, so the E spike verifies a multi-view path (LHM++
+     or equivalent) that takes the front, side and back frames and checks the side and back
+     renders against those captures; if no multi-view path holds up, the side and back frames are
+     references for the likeness check and the body shape, not reconstruction inputs, and the
+     card says so.
    - Until the 3D path exists, the studio set itself is the turntable (real views, no generation).
 5. **Try-on in two layers, labelled as such on the card.**
    - Layer 1, image try-on, for the look in seconds: a provider interface with FASHN (v1.6, Max)

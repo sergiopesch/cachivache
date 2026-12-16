@@ -46,6 +46,7 @@ from .instant_linux import (
     PLANNER,
     VOLUME_ACTIONS_ES,
     VOLUME_STEP,
+    as_written,
     audio_request_es,
     spanish_app,
     spanish_bluetooth,
@@ -284,7 +285,10 @@ def match(
                 and device.lower() not in _PRONOUNS
                 and not _NETWORK_WORD.search(device.replace("_", " "))  # underscore is a word character
             ):
-                return Intent("bluetooth", text=device, keys=(m.group(1).lower(),))
+                # BlueZ compares literal aliases first. Keep Jo’s distinct from Jo's.
+                written = as_written(device, text)
+                if written:
+                    return Intent("bluetooth", text=written, keys=(m.group(1).lower(),))
 
     if verb == "type" and rest:
         q = _quoted(rest)

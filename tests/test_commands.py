@@ -150,6 +150,9 @@ def test_wifi_lines():
 def test_bluetooth_lines():
     cmd = parse_line('bluetooth connect "Sony WH-1000XM5"')
     assert isinstance(cmd, Command) and cmd.args == {"op": "connect", "device": "Sony WH-1000XM5"}
+    cmd = parse_line("bluetooth(DISCONNECT “Jo’s Buds”)")
+    assert isinstance(cmd, Command) and cmd.args == {"op": "disconnect", "device": "Jo’s Buds"}
+    assert cmd.raw == 'bluetooth disconnect "Jo’s Buds"'
     cmd = parse_line("bluetooth DISCONNECT headphones")
     assert isinstance(cmd, Command) and cmd.raw == 'bluetooth disconnect "headphones"'
     for line in [

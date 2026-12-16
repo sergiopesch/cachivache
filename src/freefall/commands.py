@@ -283,15 +283,15 @@ def _unterminated_quote(text: str) -> bool:
     return True
 
 
-_RAW_WIFI_CONNECT = re.compile(r"wifi\s+connect\s+(.+)", re.I | re.S)
+_RAW_CONNECTION = re.compile(r"(?:wifi\s+connect|bluetooth\s+(?:dis)?connect)\s+(.+)", re.I | re.S)
 
 
-def _raw_wifi_name(line: str) -> str | None:
-    """The network name as written. The line is unwrapped as `_clean` does,
+def _raw_connection_name(line: str) -> str | None:
+    """The network or device name as written. The line is unwrapped as `_clean` does,
     but nothing inside the name is translated: only a matching pair of outer
     quotes is made plain, so O’Brien and James’ stay exact."""
     s = _unwrap(line)
-    m = _RAW_WIFI_CONNECT.fullmatch(s)
+    m = _RAW_CONNECTION.fullmatch(s)
     if not m:
         return None
     raw = m.group(1).strip()
@@ -577,7 +577,7 @@ def parse_line(
         bm = _BLUETOOTH.match(rest.strip())
         if not bm or _unterminated_quote(bm.group(2)):
             return bad('bluetooth needs connect or disconnect and a quoted device name: bluetooth connect "Name"')
-        device = _unquote(bm.group(2).strip())
+        device = _unquote(_raw_connection_name(line) or bm.group(2).strip())
         if not (device.strip() and len(device) <= MAX_DEVICE_CHARS and device.isprintable()):
             return bad(f"bluetooth needs a device name (1-{MAX_DEVICE_CHARS} printable chars)")
         op = bm.group(1).lower()
@@ -592,7 +592,7 @@ def parse_line(
             return Command("wifi", {"op": op}, f"wifi {op}", index)
         if _unterminated_quote(wm.group(2)):
             return bad('wifi connect needs a quoted network name: wifi connect "Name"')
-        network = _unquote(_raw_wifi_name(line) or wm.group(2).strip())
+        network = _unquote(_raw_connection_name(line) or wm.group(2).strip())
         if not (network.strip() and len(network) <= MAX_DEVICE_CHARS and network.isprintable()):
             return bad(f"wifi connect needs a network name (1-{MAX_DEVICE_CHARS} printable chars)")
         return Command("wifi", {"op": "connect", "network": network}, f"wifi connect {quote(network)}", index)

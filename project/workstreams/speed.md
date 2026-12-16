@@ -58,8 +58,10 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
-- [ ] Codex (`agent/codex/speed-device-spelling`, #24) is checking that Bluetooth
-      requests preserve the exact apostrophes in paired device names.
+- [x] Codex (`agent/codex/speed-device-spelling`, #24) preserved apostrophes
+      in Bluetooth aliases. All 100 curly-apostrophe dry runs sent the requested
+      name, up from zero. “Connect to Jo’s Headphones” took 1.24 ms median
+      and 2.79 ms p95, previously 1.16 and 2.60 ms (50 runs per version).
 - [x] Codex (`agent/codex/speed-polite-bluetooth`, #24) accepts one “por favor”
       before or after an explicit Spanish Bluetooth audio request. All 300 polite
       Linux dry runs skipped the planner. For “Por favor, conecta mis auriculares

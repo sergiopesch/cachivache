@@ -147,9 +147,24 @@ def test_wifi_lines():
     assert "wifi" in MUTATING and "wifi" in SYSTEM_VERBS and "wifi" not in GUIDE_VERBS
 
 
+def test_bluetooth_escaped_quotes_keep_the_literal_alias():
+    for escaped, expected in [
+        (r"Jo\’s Headphones", "Jo’s Headphones"),
+        (r"\‘80s Speaker", "‘80s Speaker"),
+        (r"Jo\“s\” Buds", "Jo“s” Buds"),
+        (r"Jo\\’s Buds", r"Jo\’s Buds"),
+    ]:
+        cmd = parse_line(f'bluetooth connect "{escaped}"')
+        assert isinstance(cmd, Command) and cmd.args["device"] == expected
+        assert parse_line(cmd.raw).args == cmd.args
+
+
 def test_bluetooth_lines():
     cmd = parse_line('bluetooth connect "Sony WH-1000XM5"')
     assert isinstance(cmd, Command) and cmd.args == {"op": "connect", "device": "Sony WH-1000XM5"}
+    cmd = parse_line("bluetooth(DISCONNECT “Jo’s Buds”)")
+    assert isinstance(cmd, Command) and cmd.args == {"op": "disconnect", "device": "Jo’s Buds"}
+    assert cmd.raw == 'bluetooth disconnect "Jo’s Buds"'
     cmd = parse_line("bluetooth DISCONNECT headphones")
     assert isinstance(cmd, Command) and cmd.raw == 'bluetooth disconnect "headphones"'
     for line in [

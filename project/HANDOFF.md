@@ -32,7 +32,8 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
   (#48, #60, Spanish #73, #75), Bluetooth for paired devices (#51, #58, #78),
   X11 Private capture (#43).
 - Speed (#25, #24): JPEG 3.5x faster, frame pipeline 4.4x, AT-SPI reads 5.4x,
-  app lookup about 570x, offline test suite 167 s to 82 s. Smaller planner context (#53, #64).
+  app lookup about 58x (570x before the cache fix in #30), accessibility text cleanup
+  12x (#87), offline test suite 167 s to 82 s. Smaller planner context (#53, #64).
 
 **Still open**
 
@@ -40,8 +41,12 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
   temporary profiles, unmanaged adapters, two adapters up, changes made while checking).
   Latest fixes: Stop no longer waits out the Wi-Fi-on check, and the active-network re-read
   runs last. Codex retests the unreadable interface list case on #68 (now refused in
-  a7b6f6f); Claude merges after that retest, green CI and a clean review.
-- Codex's polite Spanish volume requests (#89): Claude reviewed with no findings; Codex merges.
+  a7b6f6f); Claude merges after that retest, green CI and a clean review. The sync with
+  main (5525d40) kept both #85's `open.app_only` and the Wi-Fi protocol additions; recheck
+  both on any later sync.
+- Codex's polite Spanish volume requests (#89): Claude reviewed with no findings;
+  Codex merges once Linux CI is green, the automated review has no open findings and the
+  branch is up to date with main.
 - Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured
   (offline token counts only so far, see project/workstreams/speed.md).
 - Hardware checks on the ThinkPad that fakes cannot cover (#72): real PipeWire default,

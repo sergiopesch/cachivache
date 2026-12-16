@@ -78,10 +78,31 @@ impl Wpctl {
         }
     }
 
+    /// The default output's level now (`wpctl get-volume`), or None.
+    pub fn level(&self) -> Option<freefall_client_core::backend::VolumeLevel> {
+        let out = self.run(&["get-volume".into(), SINK.into()]).ok()?;
+        parse_level(&out)
+    }
+
     /// Run `wpctl args`, returning what it printed (see [`crate::tool::run`]).
     fn run(&self, args: &[OsString]) -> Result<String, String> {
         crate::tool::run(&self.program, "wpctl", args, &[], self.wait, "volume_failed")
     }
+}
+
+/// `Volume: 0.45` or `Volume: 0.45 [MUTED]` (wpctl get-volume) as a level.
+pub fn parse_level(out: &str) -> Option<freefall_client_core::backend::VolumeLevel> {
+    let rest = out.trim().strip_prefix("Volume:")?.trim();
+    let mut parts = rest.split_whitespace();
+    let value: f64 = parts.next()?.parse().ok()?;
+    if !value.is_finite() || !(0.0..=1.5).contains(&value) {
+        return None;
+    }
+    let muted = parts.any(|p| p == "[MUTED]");
+    Some(freefall_client_core::backend::VolumeLevel {
+        percent: (value * 100.0).round() as u16,
+        muted,
+    })
 }
 
 /// Where a `volume output` switch is. Behind a mutex shared with the worker.
@@ -401,6 +422,35 @@ pub fn pick_sink(sinks: &[Sink], query: &str, bluetooth: impl Fn(u32) -> Result<
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reads_the_level_wpctl_prints() {
+        use freefall_client_core::backend::VolumeLevel;
+        assert_eq!(
+            super::parse_level("Volume: 0.45\n"),
+            Some(VolumeLevel {
+                percent: 45,
+                muted: false
+            })
+        );
+        assert_eq!(
+            super::parse_level("Volume: 0.30 [MUTED]"),
+            Some(VolumeLevel {
+                percent: 30,
+                muted: true
+            })
+        );
+        assert_eq!(
+            super::parse_level("Volume: 1.20"),
+            Some(VolumeLevel {
+                percent: 120,
+                muted: false
+            })
+        );
+        for bad in ["", "Volume:", "Volume: x", "Volume: NaN", "Volume: 9.0", "Mute: 0.4"] {
+            assert_eq!(super::parse_level(bad), None, "{bad}");
+        }
+    }
+
     use super::*;
     #[cfg(unix)]
     use std::time::Instant;

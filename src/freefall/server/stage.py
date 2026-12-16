@@ -156,7 +156,7 @@ class CaptureRefused(Exception):
 
 # Kinds the stage shows one of at a time: a new answer replaces the last one,
 # so answers never pile up nor all come back after every capture.
-SINGLE_KINDS = frozenset({"answer"})
+SINGLE_KINDS = frozenset({"answer", "system"})
 
 
 @dataclass

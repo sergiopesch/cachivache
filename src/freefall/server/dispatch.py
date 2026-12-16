@@ -15,6 +15,7 @@ from ..commands import (
     COORD_VERBS,
     ELEMENT_REF_VERBS,
     GUIDE_VERBS,
+    MAX_DEVICE_CHARS,
     MUTATING,
     SYSTEM_VERBS,
     Command,
@@ -23,6 +24,7 @@ from ..commands import (
 )
 from ..elements import _clean_text
 from ..safety.gate import MODIFIER_KEYS, SafetyGate
+from ..types import Frame
 from .timing import timed_turn
 
 
@@ -246,11 +248,34 @@ def volume_change(observed: dict):
     return (before, after) if before and after else None
 
 
+def _name(v) -> str | None:
+    """A device name an Undo line can carry back (the line parser's limits)."""
+    return v if isinstance(v, str) and v.strip() and len(v) <= MAX_DEVICE_CHARS and v.isprintable() else None
+
+
+def bluetooth_change(op: str, observed) -> tuple[str, str] | None:
+    """(op, device alias) when the client says it made exactly this change
+    (via "bluez-<op>") and named the device; else None (no card, no Undo)."""
+    if not isinstance(observed, dict) or observed.get("via") != f"bluez-{op}":
+        return None
+    device = _name(observed.get("device"))
+    return (op, device) if device else None
+
+
+def output_change(observed: dict) -> tuple[str, str] | None:
+    """(from, to) output names of a switch that happened, else None."""
+    if observed.get("via") != "wpctl":
+        return None
+    a, b = _name(observed.get("from")), _name(observed.get("to"))
+    return (a, b) if a and b and a != b else None
+
+
 class WireSink(Executor):
     turn_timing = None
 
     volume_change = None  # (before, after) levels of the last volume line, when the client knew them
-    bluetooth_change = None  # (op, device) of the last bluetooth line that changed something
+    bluetooth_change = None  # (op, device alias) of the last bluetooth line that changed a device
+    output_change = None  # (from, to) output names of the last `volume output` switch
 
     def __init__(self, session, scripted=False):
         super().__init__(DryRunBackend(), session.clock)
@@ -340,21 +365,21 @@ class WireSink(Executor):
             self.clipboard_said = True
             await s.emit("say", text=CLIPBOARD_NOTICE)
         if cmd.verb == "volume":
+            observed = reply.get("observed")
+            observed = observed if isinstance(observed, dict) else {}
             if cmd.args.get("op") == "output":
                 # Level Undo targets the default output: once it changed, an
                 # older volume card would set the new output's level instead.
                 await s.drop_volume_card()
-            # The level around the change, for the stage card's Undo.
-            observed = reply.get("observed")
-            if isinstance(observed, dict):
+                self.output_change = output_change(observed)
+            else:
+                # The level around the change, for the stage card's Undo.
                 self.volume_change = volume_change(observed)
         if cmd.verb == "bluetooth":
-            observed = reply.get("observed")
-            via = observed.get("via") if isinstance(observed, dict) else None
-            # "already connected/disconnected": nothing changed, nothing to undo.
-            # A dry run changed nothing either.
-            changed = isinstance(via, str) and not via.startswith("bluez-already") and via != "dry-run"
-            self.bluetooth_change = (cmd.args["op"], cmd.args["device"]) if changed else None
+            # Only a call that changed the device, named by the client as the
+            # exact device it changed (never the user's "headphones", which
+            # could pick another headset by the time Undo runs).
+            self.bluetooth_change = bluetooth_change(cmd.args["op"], reply.get("observed"))
         if cmd.verb == "scroll":  # "again" / "a little more" repeat it (instant.py)
             s.last_scroll = (s.clock.now(), cmd.args["dx"], cmd.args["dy"])
         return ExecResult(cmd, posted_t=s.clock.now())
@@ -545,8 +570,14 @@ class SessionBrain(Brain):
         instant command, else "Direct commands" (an MCP or Live batch, which
         asks before a Wi-Fi change)."""
         frame = self.ring.newest()
-        if not frame or not lines:
-            raise ValueError("need a frame and at least one command")
+        if not lines:
+            raise ValueError("need at least one command")
+        if frame is None:
+            # System lines (a card's Undo) act on no pixels: a client standing
+            # by between requests sends no frames, and none is needed.
+            if not all((line.split(maxsplit=1) or [""])[0] in SYSTEM_VERBS for line in lines):
+                raise ValueError("need a frame and at least one command")
+            frame = Frame(jpeg=b"", width=1, height=1, t=self.clock.now(), seq=0)
         table = self.elements.for_frame(frame.width, frame.height) if self.elements else None
         commands = [parse_line(line, width=frame.width, height=frame.height, elements=table) for line in lines]
         if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):

@@ -197,6 +197,12 @@ pub trait Launcher {
 pub trait Pending {
     /// The outcome, once it is done (`via` or the error).
     fn poll(&mut self) -> Option<Result<&'static str, String>>;
+    /// After a successful `poll`: what the action changed, merged into the
+    /// result's `observed` so the brain can offer an exact Undo (the
+    /// Bluetooth device it connected, the output it switched from).
+    fn observed(&self) -> Option<serde_json::Value> {
+        None
+    }
     /// The user stopped the agent: undo whatever the action may still do.
     /// Returns a note for the user when the undo could not be confirmed
     /// (for example "check Wi-Fi in Settings"), carried in the result.

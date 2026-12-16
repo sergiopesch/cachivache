@@ -198,7 +198,6 @@ class Session:
         self.pending = {}
         # A Stop NACK can end both the task and Live before its result arrives.
         self._undo_targets: dict[str, tuple[int | None, bool]] = {}
-        self.volume_card_id = None  # the live volume card (Undo sets the default output's level)
         self.audio = bytearray()
         # Push to talk ran past MAX_TALK_S: the rest is dropped and input.audio.end says so.
         self.audio_overflow = False
@@ -318,62 +317,86 @@ class Session:
             log(f"answer card refused: {exc}")
             return False
 
-    def _undo_job(self, lines, task):
-        """A card's Undo: the session job, like Insert. Stop cancels it, and it
-        never runs beside another task (busy: refused, the card says it failed)."""
+    def can_run_undo(self) -> bool:
+        """A card's Undo may run here: a Linux client of this launch that acts
+        (not dry-run, not the brain's own local capture) and is free now."""
+        return (
+            self.stage is not None
+            and not self.local
+            and self.platform == "linux"
+            and self.mode != "dry-run"
+            and not self.turn_busy()
+        )
 
-        async def undo():
-            self.idle()
+    async def start_undo(self, lines, task) -> asyncio.Task:
+        """Run a card's Undo lines as this session's job, like Insert: Stop
+        cancels it, and it never runs beside another task (busy: ValueError,
+        nothing sent). The job's result is True only when every line was
+        allowed and acknowledged. System lines need no screen frame."""
+        self.idle()
 
-            async def run():
-                try:
-                    await self.fresh()
-                    return await self.brain().raw(lines, task=task)
-                finally:
-                    await self.label("Listening")
+        async def run():
+            try:
+                b = self.brain()
+                await b.raw(lines, task=task)
+                failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
+                return not failed and len(b.timings) == len(lines)
+            finally:
+                await self.label("Listening")
 
-            self.job = asyncio.create_task(run())
+        self.job = asyncio.create_task(run())
+        return self.job
 
-        return undo
+    @staticmethod
+    def _undo(lines, task):
+        """The card keeps only the lines, never this session: Undo runs on
+        whichever client session is live when it is clicked."""
+        lines = list(lines)
+        return lambda session: session.start_undo(lines, task)
 
-    async def _show_bluetooth_card(self, op, device) -> bool:
-        """A Bluetooth change with Undo (the opposite line, same device name)."""
-        from .cards import bluetooth_card, undo_bluetooth_line
-
+    async def _show_system_card(self, card, undo_lines, task, what) -> bool:
         if self.stage is None:
             return False
-        undo = self._undo_job([undo_bluetooth_line(op, device)], "Undo Bluetooth")
+        undo = self._undo(undo_lines, task) if undo_lines else None
         try:
-            return await self.show_card(bluetooth_card(op, device), undo=undo, keep_undelivered=False)
+            return await self.show_card(card, undo=undo, keep_undelivered=False)
         except ValueError as exc:
-            log(f"bluetooth card refused: {exc}")
+            log(f"{what} card refused: {exc}")
             return False
+
+    async def _show_bluetooth_card(self, op, device) -> bool:
+        """A Bluetooth change with Undo: the opposite line, for the exact
+        device the client said it changed."""
+        from .cards import bluetooth_card, undo_bluetooth_line
+
+        return await self._show_system_card(
+            bluetooth_card(op, device), [undo_bluetooth_line(op, device)], "Undo Bluetooth", "bluetooth"
+        )
+
+    async def _show_output_card(self, frm, to) -> bool:
+        """A switch of the sound output with Undo (switch back by full name)."""
+        from .cards import output_card, undo_output_line
+
+        return await self._show_system_card(output_card(frm, to), [undo_output_line(frm)], "Undo output", "output")
 
     async def _show_volume_card(self, before, after) -> bool:
         """The change on the stage with Undo, which puts the level back through
-        the same gate and mode checks as any line. Nothing changed: no card."""
+        the same gate and mode checks as any line. Nothing changed: no card.
+        A level Undo cannot honestly restore (above 100%): no Undo button."""
         from .cards import undo_volume_lines, volume_card
 
         lines = undo_volume_lines(before, after)
-        if self.stage is None or not lines:
+        if lines == []:
             return False
-
-        undo = self._undo_job(lines, "Undo volume")
-
-        card = volume_card(before, after)
-        try:
-            shown = await self.show_card(card, undo=undo, keep_undelivered=False)
-        except ValueError as exc:
-            log(f"volume card refused: {exc}")
-            return False
-        self.volume_card_id = card["id"] if shown else None
-        return shown
+        return await self._show_system_card(
+            volume_card(before, after, undo=lines is not None), lines, "Undo volume", "volume"
+        )
 
     async def drop_volume_card(self):
-        """The default output changed: the volume card's Undo no longer fits."""
-        cid, self.volume_card_id = self.volume_card_id, None
-        if cid and self.stage is not None:
-            await self.stage.dismiss(cid)
+        """The default output changed: no volume card's Undo fits any more,
+        whichever request put it up."""
+        if self.stage is not None:
+            await self.stage.dismiss_where(lambda msg: msg.get("data", {}).get("what") == "Volume")
 
     async def emit_media(self, kind, payload):
         """Binary frame to the client (kind 3 = agent voice, PCM16 24 kHz)."""
@@ -1246,6 +1269,8 @@ class Session:
             if not failed and len(b.timings) == len(lines):
                 if b.executor.volume_change:
                     await self._show_volume_card(*b.executor.volume_change)
+                elif b.executor.output_change:
+                    await self._show_output_card(*b.executor.output_change)
                 elif b.executor.bluetooth_change:
                     await self._show_bluetooth_card(*b.executor.bluetooth_change)
             if failed or len(b.timings) < len(lines):

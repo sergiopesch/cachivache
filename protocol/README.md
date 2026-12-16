@@ -126,7 +126,21 @@ upstream client reads it.
   (`{"percent": 0-150, "muted": bool}`, read with `wpctl get-volume` around the
   change). The brain then shows a `system` card (from -> to) with Undo, which
   sends the lines that restore `before` through the same gate and client path.
-  Without both levels there is no card.
+  Without both levels there is no card. A `before` above 100% gets no Undo
+  (lines never set more than 100%).
+- A `volume output` result may carry `from` and `to` (the full `wpctl` output
+  names, only when the default changed): the card's Undo sends
+  `volume output "<from>"`. A `bluetooth` result with `via` `bluez-connect` or
+  `bluez-disconnect` carries `device`, the alias of the device it changed: the
+  card names it and Undo sends the opposite line for that exact alias, never
+  the user's words ("headphones").
+- Undo belongs to the card, not the session that published it. When clicked,
+  the hub runs it on the newest live client session of this launch that acts
+  (Linux, not dry-run, idle), as that session's job: Stop cancels it. System
+  lines need no screen frame, so a client standing by between requests can run
+  it. No such client: `rejected` `no_client` (or `busy`), and Undo stays
+  offered. An Undo that is refused, fails or is stopped is offered again and
+  every stage gets `rejected` `failed`.
 - One `answer` and one `system` card at a time: publishing a new one sends
   `dismiss` for the previous one of that kind first, so answers do not pile up or all come back after a capture.
 - Tests: `tests/test_stage.py` (schema examples, auth, routing, rejections, masking).

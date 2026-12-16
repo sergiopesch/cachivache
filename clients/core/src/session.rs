@@ -706,7 +706,16 @@ impl<T: Transport> Client<T> {
                 return Err(with_note("bad_command: stopped by the user", note));
             }
             if let Some(done) = running.poll() {
-                return done.map(|via| json!({ "via": via }));
+                let via = done?;
+                let mut observed = json!({ "via": via });
+                if let Some(Value::Object(extra)) = running.observed() {
+                    for (k, v) in extra {
+                        if k != "via" {
+                            observed[k] = v;
+                        }
+                    }
+                }
+                return Ok(observed);
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }

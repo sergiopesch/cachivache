@@ -751,6 +751,9 @@ pub struct Running {
     stage: Arc<Mutex<Stage>>,
     done: mpsc::Receiver<Result<&'static str, String>>,
     result: Option<Result<&'static str, String>>,
+    /// The alias of the device a call changed, once it succeeded: the brain's
+    /// Undo names this exact device, never the user's words ("headphones").
+    changed: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -795,6 +798,7 @@ impl Running {
             stage,
             done,
             result,
+            changed: None,
         })
     }
 
@@ -845,9 +849,17 @@ impl Pending for Running {
             Err(mpsc::TryRecvError::Disconnected) => Some(Err("bluetooth_failed: the call ended".into())),
         });
         if r.is_some() {
-            self.call = None; // finished: nothing left to stop
+            let call = self.call.take(); // finished: nothing left to stop
+            if matches!(r, Some(Ok("bluez-connect" | "bluez-disconnect"))) {
+                self.changed = call.map(|c| c.alias);
+            }
         }
         r
+    }
+
+    fn observed(&self) -> Option<serde_json::Value> {
+        let alias = self.changed.as_ref()?;
+        Some(serde_json::json!({ "device": alias }))
     }
 
     fn cancel(&mut self) -> Option<String> {

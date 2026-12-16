@@ -71,6 +71,8 @@ class Hub:
                 raise ValueError
             await s.create(first["data"])
             self.sessions.add(s)
+            if s.stage is not None:
+                self.stage.attach(s)  # a card's Undo may run on this client
             async for msg in ws:
                 try:
                     await s.receive(msg)

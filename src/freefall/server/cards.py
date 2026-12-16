@@ -46,45 +46,58 @@ def _level(v: dict) -> str:
     return f"Muted ({v['percent']}%)" if v["muted"] else f"{v['percent']}%"
 
 
-def volume_card(before: dict, after: dict, cid: str | None = None) -> dict:
-    """A volume change as a system card: from -> to, with Undo."""
+def _system_card(title: str, what: str, frm: str, to: str, text: str, undo: bool, cid: str | None) -> dict:
     return {
         "id": cid or card_id(),
         "kind": "system",
         "state": "ready",
-        "title": "Volume",
-        "data": {"what": "Volume", "from": _level(before), "to": _level(after), "text": f"Volume {_level(after)}"},
-        "actions": [{"id": "undo", "label": "Undo"}],
+        "title": _cut(title, TITLE_MAX),
+        "data": {"what": what, "from": _cut(frm, 80), "to": _cut(to, 80), "text": _cut(text, TEXT_MAX)},
+        "actions": [{"id": "undo", "label": "Undo"}] if undo else [],
         "private": False,
     }
 
 
-def undo_volume_lines(before: dict, after: dict) -> list[str]:
-    """The lines that put the volume back to `before`."""
-    lines = [f"volume {min(before['percent'], 100)}"] if before["percent"] != after["percent"] else []
+def volume_card(before: dict, after: dict, cid: str | None = None, undo: bool = True) -> dict:
+    """A volume change as a system card: from -> to, with Undo when it can
+    honestly put back what the card shows (see undo_volume_lines)."""
+    return _system_card("Volume", "Volume", _level(before), _level(after), f"Volume {_level(after)}", undo, cid)
+
+
+def undo_volume_lines(before: dict, after: dict) -> list[str] | None:
+    """The lines that put the volume back to `before`: [] when nothing
+    changed, None when they cannot (a level above 100%, which lines never
+    set: the card then offers no Undo rather than a different level)."""
+    lines = []
+    if before["percent"] != after["percent"]:
+        if before["percent"] > 100:
+            return None
+        lines.append(f"volume {before['percent']}")
     if before["muted"] != after["muted"]:
         lines.append("volume mute" if before["muted"] else "volume unmute")
     return lines
 
 
+def output_card(frm: str, to: str, cid: str | None = None) -> dict:
+    """A switch of the sound output as a system card, with Undo (switch back)."""
+    return _system_card("Sound output", "Sound output", frm, to, f"Sound on {to}", True, cid)
+
+
+def undo_output_line(frm: str) -> str:
+    """Switch back to the output by its full name, as the client reported it."""
+    from ..commands import quote
+
+    return f"volume output {quote(frm)}"
+
+
 def bluetooth_card(op: str, device: str, cid: str | None = None) -> dict:
-    """A Bluetooth connect or disconnect as a system card, with Undo."""
+    """A Bluetooth connect or disconnect as a system card, with Undo. The
+    device is in the title, which the stage always shows, so two cards for
+    two headsets never look the same."""
     name = _cut(device, 80)
     done = "Connected" if op == "connect" else "Disconnected"
-    return {
-        "id": cid or card_id(),
-        "kind": "system",
-        "state": "ready",
-        "title": "Bluetooth",
-        "data": {
-            "what": "Bluetooth",
-            "from": "Disconnected" if op == "connect" else "Connected",
-            "to": done,
-            "text": f"{done} {name}",
-        },
-        "actions": [{"id": "undo", "label": "Undo"}],
-        "private": False,
-    }
+    was = "Disconnected" if op == "connect" else "Connected"
+    return _system_card(f"Bluetooth · {name}", "Bluetooth", was, done, f"{done} {name}", True, cid)
 
 
 def undo_bluetooth_line(op: str, device: str) -> str:

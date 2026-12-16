@@ -38,14 +38,15 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
 1. **Continuous listening, everything decided on the laptop first.** The microphone is open only
    while a visible indicator shows it, with a mute shortcut; push to talk stays as an option. Local
    VAD cuts speech into utterances, local speech to text transcribes them, and audio never leaves
-   the laptop. Each committed utterance goes through an act-or-ignore gate:
+   the laptop. While another app is using the microphone (a call), continuous listening ignores
+   everything: that is a terminal ignore, not a reason to try the router. Each committed
+   utterance goes through an act-or-ignore gate:
    - **Rules match and the local addressee check passes:** act (tier 0, no model). Rules run per
      clause: in a compound sentence ("open Spotify and set the volume to 30") each matched part
      runs, and only the unmatched rest goes on. Every rules dispatch goes through the existing gated path
      (`Session.run_instant()`: dry run, safety gate, Stop), never straight to a system tool. The addressee check is local (a heuristic today, a
      small classifier later) and runs on every utterance, rules matches included, because "turn the
-     volume down" can be said to another person. While another app is using the microphone (a
-     call), rules matches do not act. Every automatic action gets a one-click undo on the panel. If
+     volume down" can be said to another person. Every automatic action gets a one-click undo on the panel. If
      the benchmark shows false triggers, an optional "cachivache, ..." name prefix becomes the
      activation signal; that is Sergio's choice.
    - **Local intent filter fails** (no request verb or known tool word, English or Spanish): ignore.
@@ -87,7 +88,12 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    "luego" plus a verb), and no qualifier follows it ("if", "only", "when", "unless", "after",
    "before", "si", "solo", "cuando", "después"). Early commit applies only to local actions that can
    be undone (open an app, volume), never to searches, which send a query. Everything else waits
-   for the end of the utterance. Upstream's
+   for the end of the utterance.
+   Each utterance is one cancellable request. Its early clauses, the final transcript, pending
+   router replies and tool calls all belong to it, and Stop discards every part not yet run. The
+   request records which clauses already ran; at the end of the utterance only the remainder is
+   processed, so nothing runs twice and nothing after an early clause is dropped (the current
+   single `_fired` flag in `audio/voice.py` is replaced). Upstream's
    option to act on a model's guess from partial speech stays off. Automatic actions are limited to opening, showing,
    searching and reversible system settings. Closing a window uses the app's normal close, so
    unsaved work still prompts. Anything that sends, buys, deletes or touches credentials asks on the

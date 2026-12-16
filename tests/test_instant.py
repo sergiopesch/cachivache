@@ -598,6 +598,9 @@ def test_bluetooth_is_linux_only():
         ("connect to my home wifi network", 'wifi connect "home"'),
         ("connect to wifi Office Guest", 'wifi connect "Office Guest"'),
         ("connect to the Office wireless network", 'wifi connect "Office"'),
+        ("connect to the O’Brien wi-fi", 'wifi connect "O’Brien"'),
+        ("connect to the O'Brien wi-fi", 'wifi connect "O\'Brien"'),
+        ("Please connect to the O’Brien’s wifi.", 'wifi connect "O’Brien’s"'),
     ],
 )
 def test_wifi_phrases_are_instant_on_linux(text, line):
@@ -621,6 +624,12 @@ def test_wifi_phrases_are_instant_on_linux(text, line):
 )
 def test_unclear_wifi_requests_go_to_the_model(text):
     assert instant.match(text, platform="linux") is None
+
+
+def test_wifi_names_keep_their_apostrophes_or_go_to_the_model():
+    # A saved network is matched exactly, so O’Brien must not become O'Brien.
+    assert instant._as_written("O'Brien", "connect to the O’Brien wifi") == "O’Brien"
+    assert instant._as_written("O'Brien", "O’Brien or O'Brien") is None
 
 
 def test_wifi_is_linux_only():

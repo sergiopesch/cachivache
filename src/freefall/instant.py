@@ -151,6 +151,16 @@ class Intent:
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
 
 
+def _as_written(name: str, text: str) -> str | None:
+    """`name` (found in the cleaned text) with its apostrophes as `text` has
+    them, since a saved network is matched exactly: O’Brien is not O'Brien.
+    None when that is unclear."""
+    if "’" not in text:
+        return name
+    found = set(re.findall(re.escape(name).replace("'", "['’]"), text))
+    return found.pop() if len(found) == 1 else None
+
+
 def _clean(text: str) -> str:
     s = text.strip().replace("’", "'")
     s = _POLITE.sub("", s)
@@ -239,7 +249,10 @@ def match(
                 and not re.search(r"\bbluetooth\b", network, re.I)
                 and not _NETWORK_WORD.search(network.replace("_", " "))
             ):
-                return Intent("wifi", text="connect " + quote(network))
+                network = _as_written(network, text)
+                if network:
+                    return Intent("wifi", text="connect " + quote(network))
+                return None
         m = _BLUETOOTH.match(s)
         if m:
             device = re.sub(r"\s+(?:over|via|with)\s+bluetooth$|\s+bluetooth$", "", m.group(2).strip(), flags=re.I)

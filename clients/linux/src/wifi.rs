@@ -174,6 +174,24 @@ pub fn saved_wifi(listing: &str) -> Result<Vec<Saved>, String> {
 
 const LISTING_ARGS: [&str; 5] = ["-t", "-f", "NAME,UUID,TYPE,ACTIVE,STATE,DEVICE", "connection", "show"];
 
+/// The saved Wi-Fi profiles, for a change that can take the network down.
+/// A NetworkManager VPN started by hand (type `vpn`) drops with the device
+/// under it and does not come back on its own, so Stop could not restore
+/// it: refuse while one is active. WireGuard has its own device and stays.
+fn saved_for_change(listing: &str) -> Result<Vec<Saved>, String> {
+    let saved = saved_wifi(listing)?;
+    for l in listing.lines().filter(|l| !l.trim().is_empty()) {
+        if let [name, _, kind, active, ..] = terse_fields(l).as_slice() {
+            if kind == "vpn" && active == "yes" {
+                return Err(format!(
+                    "wifi_failed: the VPN {name:?} is connected and would drop; disconnect it first. Nothing was changed"
+                ));
+            }
+        }
+    }
+    Ok(saved)
+}
+
 fn words(s: &str) -> Vec<String> {
     s.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
@@ -366,6 +384,13 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
                 // NetworkManager may still be tearing it down for the
                 // change we just stopped: only trust "up" once it has
                 // stayed up for SETTLE.
+                // A read that failed proves nothing: `connection up` on a
+                // profile that is in fact up would bounce it. Read again.
+                if up.is_err() {
+                    up_since = None;
+                    std::thread::sleep(SETTLE_POLL.min(end.saturating_duration_since(Instant::now())));
+                    continue;
+                }
                 if up == Ok(true) {
                     let since = *up_since.get_or_insert_with(Instant::now);
                     if since.elapsed() >= SETTLE || Instant::now() + SETTLE_POLL >= end {
@@ -472,7 +497,7 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
                 // Turning the radio off drops the network in use, which may
                 // not autoconnect: Stop turns the radio on and rejoins it
                 // (a short wait, since the device needs a moment).
-                let saved = saved_wifi(&nm(&LISTING_ARGS, QUICK)?)?;
+                let saved = saved_for_change(&nm(&LISTING_ARGS, QUICK)?)?;
                 undo.extend(rejoin(&saved, None, "5", REJOIN));
             }
             Ok(Plan::Change {
@@ -482,7 +507,7 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
             })
         }
         Wifi::Connect(name) => {
-            let saved = saved_wifi(&nm(&LISTING_ARGS, QUICK)?)?;
+            let saved = saved_for_change(&nm(&LISTING_ARGS, QUICK)?)?;
             let net = pick_network(&saved, name, |s| joins_networks(&nm, &s.uuid))?;
             if net.connected {
                 return Ok(Plan::Nothing);
@@ -541,7 +566,7 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
             })
         }
         Wifi::Disconnect => {
-            let saved = saved_wifi(&nm(&LISTING_ARGS, QUICK)?)?;
+            let saved = saved_for_change(&nm(&LISTING_ARGS, QUICK)?)?;
             let active: Vec<&Saved> = saved.iter().filter(|s| s.is_up()).collect();
             let net = match active.as_slice() {
                 [] => return Err("wifi_failed: not connected to a Wi-Fi network".into()),
@@ -858,7 +883,13 @@ case "$*" in
   *radio) echo "$(cat "$D/hw" 2>/dev/null || echo enabled):@RADIO@" ;;
   *'DEVICE,TYPE device') cat "$D/devices" 2>/dev/null || printf 'enp2s0:ethernet\nwlp1s0:wifi\nlo:loopback\n' ;;
   *'GENERAL.AUTOCONNECT device show'*) cat "$D/autoconnect" 2>/dev/null || echo yes ;;
-  *'connection show') cat "$L" ;;
+  *'connection show')
+    # `list_fail`: how many more listings fail (NetworkManager busy).
+    n=$(cat "$D/list_fail" 2>/dev/null || echo 0)
+    if [ "$n" -gt 0 ]; then
+      echo $((n - 1)) > "$D/list_fail"; echo "Error: NetworkManager is busy" >&2; exit 8
+    fi
+    cat "$L" ;;
   'radio wifi off') all_down; sleep @UP_S@ ;;
   *'--wait 14 connection up'*)
     # `drop_s`: NetworkManager drops the old network only that much later
@@ -1469,6 +1500,44 @@ echo "$@" >> "$D/ends"
             Wifi::Connect("Office".into()),
         ));
         assert!(r.unwrap_err().contains("more than one Wi-Fi adapter"));
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn no_wifi_change_while_a_hand_started_vpn_is_connected() {
+        let (prog, log) = fake("vpn", "enabled", "0", 0);
+        let listing = prog.parent().unwrap().join("listing");
+        put(&listing, format!("{LISTING}Work VPN:u-vpn:vpn:yes:activated:wlp1s0\n")).unwrap();
+        for op in [Wifi::Radio(false), Wifi::Connect("Office".into()), Wifi::Disconnect] {
+            let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), op));
+            assert!(r.unwrap_err().contains("VPN \"Work VPN\" is connected"));
+        }
+        assert_eq!(changes(&log), Vec::<String>::new());
+        // An inactive VPN profile, or WireGuard (its own device), is fine.
+        put(
+            &listing,
+            format!("{LISTING}Work VPN:u-vpn:vpn:no::\nwg0:u-wg:wireguard:yes:activated:wg0\n"),
+        )
+        .unwrap();
+        assert!(wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Disconnect)).is_ok());
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rejoin_never_reactivates_a_profile_it_could_not_read() {
+        // Home is up; the first listings fail. A rejoin must read again,
+        // not run `connection up` (which would bounce a working network).
+        let (prog, log) = fake("listfail", "enabled", "0", 0);
+        std::fs::write(prog.parent().unwrap().join("list_fail"), "3").unwrap();
+        let step = Step::Rejoin {
+            uuid: "u-home".into(),
+            device: "wlp1s0".into(),
+            wait_s: "0",
+        };
+        undo_step(&Nmcli::with_program(&prog), &(step, QUICK));
         assert_eq!(changes(&log), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }

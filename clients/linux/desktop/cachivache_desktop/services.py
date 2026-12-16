@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .config import AppConfig, ServiceConfig, state_dir
-from .state import Redactor
+from .state import ClientRedactor, Redactor
 
 LOG_LIMIT = 5 * 1024 * 1024  # a log past this is started afresh
 
@@ -48,7 +48,12 @@ class Service:
         self.last_error = ""
         self._log_lock = threading.Lock()
         self._log = None
-        self._redact = {"stdout": Redactor(keep_transcripts), "stderr": Redactor(keep_transcripts)}
+        # The client prints what was heard; its log keeps only known status
+        # lines. Other parts get the quote and "heard" filter.
+        if cfg.name == "client":
+            self._redact = {st: ClientRedactor(st, keep_transcripts) for st in ("stdout", "stderr")}
+        else:
+            self._redact = {"stdout": Redactor(keep_transcripts), "stderr": Redactor(keep_transcripts)}
         self.pid_path = state_dir() / f"{cfg.name}.pid"
         self.adopted_pgid: int | None = None  # ours from an earlier run of the app
 

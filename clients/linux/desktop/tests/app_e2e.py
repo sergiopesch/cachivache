@@ -166,7 +166,7 @@ def drive():
         wait(lambda: "Ready: Hold Super+T and speak" in labels(), "the ready line")
         assert port_open(brain_port), "brain not started"
         log = (tmp / "state" / "cachivache" / "logs" / "client.log").read_text()
-        assert "open firefox" not in log and "heard: <3 words, not kept>" in log, log
+        assert "open firefox" not in log and "<4 words, not kept>" in log, log
         click("Pause listening")
         wait(lambda: prop("IconName").endswith("-muted-symbolic"), "the paused icon")
         wait(lambda: not client_pids(), "the client to stop")

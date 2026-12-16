@@ -44,7 +44,9 @@ clients/linux/desktop/install.sh --uninstall
   registers with GNOME's portals, so the stop and talk shortcuts GNOME saved
   stay with the app. The installer keeps a previous entry it did not write as
   `….desktop.before-app`.
-- **Privacy**: logs keep no transcripts (`heard: <N words, not kept>`) unless
+- **Privacy**: the client log keeps only its own fixed status lines (everything
+  else becomes `<N words, not kept>`); other logs lose quoted text and anything
+  after "heard". Both unless
   `keep_transcripts = true`. API keys stay in the keyring (`scripts/linux/keys.sh`).
 - **Icons**: plain placeholders in `icons/` until the designed set lands in
   `assets/linux/icons/` (issue #166); the installer prefers that folder.

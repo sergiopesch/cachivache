@@ -249,6 +249,41 @@ class Redactor:
         return line
 
 
+# The voice client's own status lines on stderr, matched whole. With
+# transcripts off, these are the only client lines written as they are.
+_KEYS = r"[\w+ ]{1,40}"
+_CLIENT_STATUS = [
+    re.compile(p)
+    for p in (
+        rf"Ready\. Hold {_KEYS}, say your request, let go\. {_KEYS} stops everything\. Ctrl\+C quits\.",
+        rf"Ready\. Hold {_KEYS} to talk again\.",
+        rf"Listening… let go \(or press {_KEYS} again\) to send\.",
+        r"Stopped\. Nothing was sent\.",
+        r"\(too short, hold the key while you speak\)",
+        r"✓ done \(\d{1,4}\.\d s\)",
+        r"exited with code -?\d{1,3}",
+    )
+]
+
+
+class ClientRedactor:
+    """Strict log filter for the voice client: whole known status lines on
+    stderr are kept; any other line becomes a mark and a word count, so no
+    free text (which may be speech, on any line) reaches the disk."""
+
+    def __init__(self, stream: str, keep_transcripts: bool = False):
+        self.stream = stream
+        self.keep = keep_transcripts
+
+    def __call__(self, line: str) -> str:
+        if self.keep:
+            return line
+        if self.stream == "stderr" and any(p.fullmatch(line) for p in _CLIENT_STATUS):
+            return line
+        mark = "✗ " if line.startswith("✗") else ""
+        return f"{mark}<{len(line.split())} words, not kept>"
+
+
 def redact(stream: str, line: str, keep_transcripts: bool) -> str:
     """One line on its own (see `Redactor` for text that spans lines)."""
     return Redactor(keep_transcripts)(line)

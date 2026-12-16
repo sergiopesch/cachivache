@@ -22,6 +22,7 @@ from cachivache_desktop import menu as menu_mod  # noqa: E402
 from cachivache_desktop.config import ConfigError, parse  # noqa: E402
 from cachivache_desktop.services import Service, Supervisor, port_open  # noqa: E402
 from cachivache_desktop.state import (  # noqa: E402
+    ClientRedactor,
     Phase,
     Redactor,
     Status,
@@ -128,6 +129,26 @@ def test_speech_that_runs_on_after_heard_stays_out_of_the_logs():
     out = [r(x) for x in lines]
     assert out == ["heard: <2 words, not kept>", "<3 words, not kept>", "<4 words, not kept>", "✓ done (1.0 s)"]
     assert r("Using the brain") == "Using the brain"  # after a status line, free text is logged again
+
+
+def test_the_client_log_keeps_only_its_own_status_lines():
+    out, err = ClientRedactor("stdout"), ClientRedactor("stderr")
+    # A continuation that looks like a status line, on either stream.
+    assert out("heard: first line") == "<3 words, not kept>"
+    assert out("Got it. synthetic private text") == "<5 words, not kept>"
+    assert out("Ready. Hold Super+T to talk again.") == "<6 words, not kept>"  # status is never on stdout
+    assert err("Ready. Hold Super+T to talk again. and private words") == "<10 words, not kept>"
+    for line in (
+        READY,
+        "Ready. Hold Super+T to talk again.",
+        "Listening… let go (or press Super+T again) to send.",
+        "Stopped. Nothing was sent.",
+        "(too short, hold the key while you speak)",
+        "✓ done (0.8 s)",
+    ):
+        assert err(line) == line
+    assert err('✗ speech: Heard "abre firefox"') == "✗ <4 words, not kept>"
+    assert ClientRedactor("stdout", keep_transcripts=True)("heard: x") == "heard: x"
 
 
 def test_a_quote_that_spans_lines_is_taken_out_on_every_line():
@@ -240,7 +261,7 @@ def test_the_supervisor_starts_in_order_pauses_the_client_and_stops_what_it_star
         assert sup.resume()
         assert sup.services["client"].alive()
         log = tmp_path / "logs" / "client.log"
-        assert _wait(lambda: "heard: <3 words, not kept>" in log.read_text(encoding="utf-8"))
+        assert _wait(lambda: "<4 words, not kept>" in log.read_text(encoding="utf-8"))
         assert "open firefox" not in log.read_text(encoding="utf-8")
     finally:
         sup.stop()

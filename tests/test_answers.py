@@ -303,6 +303,10 @@ def test_the_answer_tier_counts_against_the_task_limit(monkeypatch):
         ("¿Qué tiempo hace en Madrid?", "¿Qué tiempo hace en Madrid?"),
         ("Abre la calculadora. Solo si ha terminado la reunión.", None),
         ("Open the calculator. Cancel that.", None),
+        ("Open the calculator, cancel that.", None),
+        ("Open the calculator. Don\u2019t do that.", None),
+        ("Summarize this page.", "Summarize this page."),
+        ("Write a reply to this email.", "Write a reply to this email."),
         ("Open the calculator. Forget it.", None),
         ("Nevermind. Open the calculator.", None),
         ("Abre la calculadora. Olvídalo.", None),
@@ -394,6 +398,8 @@ def test_a_spoken_aside_stays_out_of_the_planner_fallback_and_unclear_speech_sen
         "PRIVATE_ASIDE. ANOTHER_ASIDE.",
         "My appointment with PRIVATE_ASIDE is on Tuesday.",
         "Open the calculator PRIVATE_ASIDE. Cancel that.",
+        "Open the calculator PRIVATE_ASIDE, cancel that.",
+        "Open the calculator PRIVATE_ASIDE. Don\u2019t do that.",
     ):
         router.calls.clear()
         providers.clear()

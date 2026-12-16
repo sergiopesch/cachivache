@@ -80,7 +80,8 @@ _REQUEST = re.compile(
     r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|did|can|"
     r"could|would|should|tell|show|find|search|look|open|close|play|pause|resume|skip|next|mute|unmute|"
     r"set|turn|give|convert|check|launch|start|stop|connect|disconnect|put|go|take|make|translate|"
-    r"calculate|i want|i'd like|id like|i need|let's|lets|"
+    r"calculate|i want|i'd like|id like|i need|let's|lets|summarize|summarise|write|reply|draft|"
+    r"read|copy|paste|save|click|type|scroll|select|fill|create|add|remove|delete|send|cancel|"
     # Spanish (Sergio speaks both): question words and common imperatives.
     r"qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cuánto|cuanto|cuánta|cuanta|cómo|como|"
     r"por qué|dime|dame|muéstrame|muestrame|enséñame|enseñame|busca|buscar|abre|abrir|cierra|pon|"
@@ -99,8 +100,7 @@ _QUALIFIER = re.compile(
 )
 
 
-# A multi-clause utterance with a cancellation or reversal in any clause sends
-# nothing. A single clause (even with commas) is judged as one whole request.
+# Cancellations and reversals (see spoken_clause for where they count).
 _CANCEL = re.compile(
     r"\b(?:cancel|cancel that|forget it|forget that|forget about it|never ?mind|nevermind|don't|do not|"
     r"undo|scratch that|disregard|ignore that|stop that|"
@@ -124,8 +124,12 @@ def spoken_clause(text: str) -> str | None:
     a request, when another clause qualifies or corrects it ("only if",
     "unless", "actually"), or when any clause cancels ("cancel that",
     "forget it"), since dropping that would change the request."""
-    parts = [p.strip(" ,") for p in _BREAK.split(text.strip()) if p and p.strip(" ,")]
-    if len(parts) > 1 and any(_CANCEL.search(p) for p in parts):
+    text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
+    parts = [p.strip(" ,") for p in _BREAK.split(text) if p and p.strip(" ,")]
+    # A reversal anywhere after the start ("…, cancel that") or in any of
+    # several clauses sends nothing. Only a request that opens with one
+    # ("Cancel my 3 pm reminder") stands as a whole.
+    if any(m.start() > 0 for m in _CANCEL.finditer(text)) or (len(parts) > 1 and any(_CANCEL.search(p) for p in parts)):
         return None
     requests = [p for p in parts if _is_request(p)]
     if len(requests) != 1:

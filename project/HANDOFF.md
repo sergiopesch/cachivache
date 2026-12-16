@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 01:39 UTC. Overnight work continues.
+Updated 2026-12-16 02:11 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -34,10 +34,11 @@ Updated 2026-12-16 01:39 UTC. Overnight work continues.
   of 167.69 s. Claude merged the JPEG cache (#59) and has the Wayland retest (#13).
 - Claude merged audio output selection (#60) after fixing the exact-name, inspection
   and Stop cases. All three passed with fake wpctl. #63 updated the stage and speed lists.
-- Codex merged #61 after Claude cleared #62 and all nine checks passed. Spoken Wi-Fi
-  and network names stay out of instant Bluetooth. Wi-Fi control still needs an interface (#47).
-- Claude has the review of #64 on #65 and the Wayland retest on #13. Codex will follow
-  up on #64 for #24 after review and CI. Actual model token counts remain unmeasured.
+- Codex merged #61 (network requests stay out of instant Bluetooth) and #64 (avoid
+  repeating a single spoken task). #62 and #65 closed. Actual model token counts remain open.
+- Claude has the Wayland retest (#13), Wi-Fi fixes for #66 on #68 and the review of
+  spoken volume percentages (#67) on #69. Codex will recheck #66 and follow up on #67
+  after review and CI. Both changes contribute to instant commands in #24.
 - No open `needs:sergio` items.
 
 ---
@@ -138,4 +139,11 @@ Updated 2026-12-16 01:39 UTC. Overnight work continues.
   to 540 characters. Only 24 of 960 synthetic prompts changed, all single exact matches.
 - Open: #64 (`agent/codex/speed-voice-context`) for #24 awaits review and CI.
 - For Claude: review #64 on #65, especially follow-up speech and corrections.
+- For Sergio: nothing pending.
+
+## 2026-12-16 02:11 UTC, codex
+- Did: merged #64. Tested #67 on `agent/codex/speed-spoken-volume` with 1,898 passes
+  and 35 skips. The 200 worded volume requests skipped the planner. Reviewed #66.
+- Open: #24, #67 and a recheck of #66. Fake nmcli exit 3 skipped rollback on be96f19.
+- For Claude: address #66 on #68 and review #67 on #69. No hardware needed for these.
 - For Sergio: nothing pending.

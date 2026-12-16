@@ -54,8 +54,9 @@ pub struct Nmcli {
     /// Tests shorten the change's own call (the join, the radio switch)
     /// to this; discovery and rollback keep their limits.
     apply_cap: Option<Duration>,
-    /// The kernel's rfkill switches (`/sys/class/rfkill`).
-    rfkill: PathBuf,
+    /// NetworkManager's state file, which keeps the Wi-Fi setting it
+    /// saves (`WirelessEnabled`) apart from blocks it does not own.
+    state_file: PathBuf,
 }
 
 impl Default for Nmcli {
@@ -63,47 +64,57 @@ impl Default for Nmcli {
         Nmcli {
             program: "nmcli".into(),
             apply_cap: None,
-            rfkill: "/sys/class/rfkill".into(),
+            state_file: "/var/lib/NetworkManager/NetworkManager.state".into(),
         }
     }
 }
 
 impl Nmcli {
-    /// Another nmcli (tests): its rfkill switches are read from an
-    /// `rfkill` folder next to it, like `/sys/class/rfkill`.
+    /// Another nmcli (tests): its state file is read from next to it.
     pub fn with_program(program: impl Into<PathBuf>) -> Self {
         let program: PathBuf = program.into();
-        let rfkill = program.parent().unwrap_or(std::path::Path::new(".")).join("rfkill");
+        let state_file = program
+            .parent()
+            .unwrap_or(std::path::Path::new("."))
+            .join("NetworkManager.state");
         Nmcli {
             program,
             apply_cap: None,
-            rfkill,
+            state_file,
         }
     }
 
-    /// Whether a Wi-Fi rfkill switch is soft-blocked (airplane mode, the
-    /// `rfkill` tool). NetworkManager never sets that block itself, and
-    /// reports it as Wi-Fi off. No rfkill folder means no switches.
-    fn wifi_soft_blocked(&self) -> Result<bool, String> {
-        let entries = match std::fs::read_dir(&self.rfkill) {
-            Ok(e) => e,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-            Err(e) => return Err(format!("wifi_failed: could not read the rfkill switches: {e}")),
+    /// The Wi-Fi setting NetworkManager saves (`WirelessEnabled` in its
+    /// state file; on when the file or key is missing, its default).
+    /// NetworkManager reports Wi-Fi off both when this is off and when an
+    /// outside switch blocks it (airplane mode), and turning it off itself
+    /// also sets the kernel rfkill block, so only this tells them apart.
+    fn saved_wifi_setting(&self) -> Result<bool, String> {
+        let text = match std::fs::read_to_string(&self.state_file) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+            Err(e) => {
+                return Err(format!(
+                    "wifi_failed: could not read NetworkManager's saved Wi-Fi setting ({e}); turn Wi-Fi on in Settings. Nothing was changed"
+                ));
+            }
         };
-        let read = |p: PathBuf| {
-            std::fs::read_to_string(&p)
-                .map(|s| s.trim().to_string())
-                .map_err(|e| format!("wifi_failed: could not read {}: {e}", p.display()))
-        };
-        for entry in entries {
-            let dir = entry
-                .map_err(|e| format!("wifi_failed: could not read the rfkill switches: {e}"))?
-                .path();
-            if read(dir.join("type"))? == "wlan" && read(dir.join("soft"))? != "0" {
-                return Ok(true);
+        let mut in_main = false;
+        let mut value = None;
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('[') {
+                in_main = line == "[main]";
+            } else if in_main && let Some(v) = line.strip_prefix("WirelessEnabled=") {
+                value = Some(v.trim().to_ascii_lowercase());
             }
         }
-        Ok(false)
+        match value.as_deref() {
+            None | Some("true") => Ok(true),
+            Some("false") => Ok(false),
+            Some(other) => Err(format!(
+                "wifi_failed: unexpected saved Wi-Fi setting {other:?}; turn Wi-Fi on in Settings. Nothing was changed"
+            )),
+        }
     }
 
     /// Cap the change's own call (tests).
@@ -631,15 +642,6 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                     "wifi_failed: Wi-Fi is blocked by the hardware switch or missing; nothing was changed".into(),
                 );
             }
-            // A block outside NetworkManager (airplane mode, rfkill) also
-            // reads as WIFI disabled, while the setting NetworkManager saves
-            // may be on: an undo would then save "off". Change nothing.
-            if nmcli.wifi_soft_blocked()? {
-                return Err(
-                    "wifi_failed: Wi-Fi is blocked by airplane mode or another switch outside NetworkManager; turn that off in Settings. Nothing was changed"
-                        .into(),
-                );
-            }
             let was_on = match soft.as_str() {
                 "enabled" => true,
                 "disabled" => false,
@@ -647,6 +649,16 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
             };
             if was_on == *on {
                 return Ok(Plan::Nothing);
+            }
+            // Off, but the saved setting is on: something outside
+            // NetworkManager blocks Wi-Fi (airplane mode, rfkill). Turning
+            // it on would lift that block, and Stop's "radio wifi off" would
+            // then save "off". Leave it to Settings.
+            if !was_on && nmcli.saved_wifi_setting()? {
+                return Err(
+                    "wifi_failed: Wi-Fi is blocked outside NetworkManager (airplane mode or a switch); turn it on in Settings. Nothing was changed"
+                        .into(),
+                );
             }
             let word = |on: bool| if on { "on" } else { "off" };
             let mut undo = vec![run_step(&["radio", "wifi", word(was_on)], QUICK)];
@@ -1064,7 +1076,7 @@ case "$*" in
       v=$(grep "^$6 $f " "$D/flags" 2>/dev/null | cut -d' ' -f3-)
       echo "${v:-0 (none)}"
     done ;;
-  *radio) echo "$(cat "$D/hw" 2>/dev/null || echo enabled):@RADIO@" ;;
+  *radio) echo "$(cat "$D/hw" 2>/dev/null || echo enabled):$(cat "$D/radio" 2>/dev/null || echo @RADIO@)" ;;
   networking) cat "$D/networking" 2>/dev/null || echo enabled ;;
   *'DEVICE,TYPE device') cat "$D/devices" 2>/dev/null || printf 'enp2s0:ethernet\nwlp1s0:wifi\nlo:loopback\n' ;;
   *'GENERAL.AUTOCONNECT device show'*) cat "$D/autoconnect" 2>/dev/null || echo yes ;;
@@ -1075,7 +1087,10 @@ case "$*" in
       echo $((n - 1)) > "$D/list_fail"; echo "Error: NetworkManager is busy" >&2; exit 8
     fi
     cat "$L" ;;
-  'radio wifi off') all_down; sleep @UP_S@ ;;
+  'radio wifi off') all_down; echo disabled > "$D/radio"
+    printf '[main]\nWirelessEnabled=false\n' > "$D/NetworkManager.state"; sleep @UP_S@ ;;
+  'radio wifi on') echo enabled > "$D/radio"
+    printf '[main]\nWirelessEnabled=true\n' > "$D/NetworkManager.state" ;;
   *'--wait 14 connection up'*)
     # `drop_s`: NetworkManager drops the old network only that much later
     # (in the daemon, so killing nmcli does not stop it).
@@ -1124,6 +1139,15 @@ echo "$@" >> "$D/ends"
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("listing"), LISTING).unwrap();
+        // NetworkManager's saved setting matches the radio it reports.
+        std::fs::write(
+            dir.join("NetworkManager.state"),
+            format!(
+                "[main]\nNetworkingEnabled=true\nWirelessEnabled={}\n",
+                radio == "enabled"
+            ),
+        )
+        .unwrap();
         let log = dir.join("calls");
         let body = FAKE_NMCLI
             .replace("@DIR@", &dir.display().to_string())
@@ -1193,6 +1217,8 @@ echo "$@" >> "$D/ends"
         let nm = Nmcli::with_program(&prog);
         let run = |op: Wifi| {
             let _ = std::fs::remove_file(&log);
+            // Each line starts from the same state: radio on, Home joined.
+            let _ = std::fs::remove_file(prog.parent().unwrap().join("radio"));
             put(&prog.parent().unwrap().join("listing"), LISTING.into()).unwrap();
             let r = wait_done(WifiSwitch::start(nm.clone(), op));
             (r, calls(&log))
@@ -1870,27 +1896,28 @@ echo "$@" >> "$D/ends"
 
     #[cfg(unix)]
     #[test]
-    fn a_radio_change_under_airplane_mode_is_refused() {
-        let (prog, log) = fake("rfkill", "disabled", "0", 0);
-        let sw = prog.parent().unwrap().join("rfkill");
-        for (n, kind, soft) in [("rfkill0", "bluetooth", "1"), ("rfkill1", "wlan", "1")] {
-            std::fs::create_dir_all(sw.join(n)).unwrap();
-            std::fs::write(sw.join(n).join("type"), format!("{kind}\n")).unwrap();
-            std::fs::write(sw.join(n).join("soft"), format!("{soft}\n")).unwrap();
-        }
-        for on in [true, false] {
-            let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(on)));
-            assert!(r.unwrap_err().contains("airplane mode"), "{on}");
-        }
-        assert_eq!(changes(&log), Vec::<String>::new());
-        // Only the Bluetooth switch blocked: Wi-Fi on goes ahead.
-        std::fs::write(sw.join("rfkill1").join("soft"), "0\n").unwrap();
-        assert_eq!(
-            wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(true))),
-            Ok("nmcli")
-        );
-        assert_eq!(changes(&log), vec!["radio wifi on".to_string()]);
+    fn wifi_turned_off_here_turns_back_on_but_airplane_mode_is_left_alone() {
+        // Off then on: NetworkManager saved "off" itself, so "on" is fine.
+        let (prog, log) = fake("roundtrip", "enabled", "0", 0);
+        let nm = || Nmcli::with_program(&prog);
+        assert_eq!(wait_done(WifiSwitch::start(nm(), Wifi::Radio(false))), Ok("nmcli"));
+        assert_eq!(wait_done(WifiSwitch::start(nm(), Wifi::Radio(true))), Ok("nmcli"));
+        assert_eq!(changes(&log).iter().filter(|l| l.starts_with("radio wifi")).count(), 2);
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+        // Off while the saved setting is on (or the file is missing, which
+        // means on): an outside block. Nothing changes.
+        for state in [Some("[main]\nWirelessEnabled=true\n"), Some("[main]\n"), None] {
+            let (prog, log) = fake("airplane", "disabled", "0", 0);
+            let file = prog.parent().unwrap().join("NetworkManager.state");
+            match state {
+                Some(s) => std::fs::write(&file, s).unwrap(),
+                None => std::fs::remove_file(&file).unwrap(),
+            }
+            let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(true)));
+            assert!(r.unwrap_err().contains("blocked outside NetworkManager"), "{state:?}");
+            assert_eq!(changes(&log), Vec::<String>::new());
+            let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+        }
     }
 
     #[cfg(unix)]

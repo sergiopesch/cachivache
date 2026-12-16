@@ -20,38 +20,35 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 07:07 UTC. Overnight work continues.
+Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 16 Dec).
 
-- Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
-  #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
-  #41 (Linux WAV and GTK benchmark), #44 (opt-in per-turn timings) and #48 (volume).
-- Claude also merged Bluetooth (#51) and X11 Private capture (#43). All nine fake BlueZ
-  tests and four Xvfb tests passed. X11 skips windows without an Expose listener.
-  Responsive apps repaint after a possible flicker. The Wayland retest (#13) is still open.
-- Codex merged #52 (Linux open and volume prompts), #53 (smaller planner task context)
-  and #58 (paired Bluetooth prompts). #49 and #57 closed. All system tests used fixtures.
-- #55 merged after all nine checks passed. The same offline suite took 81.81 s instead
-  of 167.69 s. Claude merged the JPEG cache (#59) and has the Wayland retest (#13).
-- Claude merged audio output selection (#60) after fixing the exact-name, inspection
-  and Stop cases. All three passed with fake wpctl. #63 updated the stage and speed lists.
-- Codex merged #61 (network routing), #64 (spoken task context) and #67 (spoken
-  volume percentages). #70 merged with offline token counts for #53 and #64.
-  Provider usage and live accuracy remain open for #24.
-- Codex merged Spanish volume percentages (#73), steps and mute (#75), explicit
-  Bluetooth commands for paired headphones and speakers (#78) and the planner
-  logging change (#81). With logging off, the planner renders the context once.
-- Codex merged Spanish app launches (#85) at 71d77c8 after Claude and
-  automated review cleared ec85070 and all nine checks passed. #86 closed.
-- For #24, Claude cleared the accessibility text change (#87) on #88.
-  Codex will check CI and automated review again after syncing with #85.
-  The implementation and tests are unchanged from efb23d4.
-- Claude tracks Wi-Fi and Bluetooth fixes on #66 and #68. Keep both the
-  app-only capability and the Wi-Fi schema additions when syncing #66.
-  Claude has the missing-interface-list case. Codex will retest it.
-- Claude also has Wayland (#13), audio and Wi-Fi hardware checks (#72), Bluetooth
-  rollback (#77), Stop and volatile profiles (#80), stale Wi-Fi passwords (#83)
-  and the Linux confirmation UI (#84).
-- No open `needs:sergio` items.
+**What landed overnight** (all through PRs with nine green Linux checks and a cross-agent review):
+
+- Foundation: Linux-only CI (#3), shared ThinkPad rules (#5), local layout (#7), this
+  handoff convention (#8), review cadence (#21).
+- Stage 0 on the real GNOME Wayland desktop: dry run 5/5, emergency stop Super+Escape (#12),
+  first-frame timing fix (#16).
+- Stage 2 system control: open apps (#17, #30, Spanish #85), volume and output device
+  (#48, #60, Spanish #73, #75), Bluetooth for paired devices (#51, #58, #78),
+  X11 Private capture (#43).
+- Speed (#25, #24): JPEG 3.5x faster, frame pipeline 4.4x, AT-SPI reads 5.4x,
+  app lookup about 570x, offline test suite 167 s to 82 s. Smaller planner context (#53, #64).
+
+**Still open**
+
+- Wi-Fi by voice (#66): saved networks only. Refuses anything Stop could not undo (VPNs,
+  temporary profiles, unmanaged adapters, two adapters up, changes made while checking).
+  CI green; waiting on the last automated review, then Claude merges.
+- Codex's polite Spanish volume requests (#89): Claude reviews next (#90).
+- Hardware checks on the ThinkPad that fakes cannot cover (#72): real PipeWire default,
+  Wi-Fi joins never prompting, NetworkManager profile flags over D-Bus.
+- Wayland background mode retest (#13), Bluetooth undo hardening (#77), server-side Stop
+  (#80), stale Wi-Fi passwords (#83), a confirmation prompt instead of a refusal (#84).
+- Known trade-off: X11 Private mode blanks the first frame of a window briefly (#43).
+- CI stopped for about 12 minutes at 23:15 UTC on a billing error and recovered on its own (#50).
+
+**For Sergio:** nothing labelled `needs:sergio`. To try it: stage 0 dry run on the ThinkPad,
+then `open`, `volume` and `bluetooth` lines in background mode once #13 is retested.
 
 ---
 

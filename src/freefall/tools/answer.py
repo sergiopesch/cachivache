@@ -16,6 +16,7 @@ falls back to the planner (see answer()). No screenshot is sent here.
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import dataclass, field
 from time import perf_counter
 
@@ -65,6 +66,22 @@ async def _complete(provider, system: str, user: str, max_tokens: int) -> str:
     ):
         parts.append(delta)
     return "".join(parts).strip()
+
+
+_BREAK = re.compile(r"(?<=[.!?;])\s+|,?\s+\b(?:anyway|anyways|so anyway|right so|ok so|okay so)\b[,\s]*", re.I)
+
+
+def spoken_clause(text: str) -> str:
+    """The last clause of a spoken transcript: what a hosted answer model may
+    see. Earlier sentences (asides, rambling) stay on the laptop. A clause
+    under three words joins the one before it ("What's the weather. In London?")."""
+    parts = [p.strip(" ,") for p in _BREAK.split(text.strip()) if p and p.strip(" ,")]
+    if not parts:
+        return text.strip()
+    out = parts.pop()
+    while parts and len(out.split()) < 3:
+        out = f"{parts.pop()} {out}"
+    return out
 
 
 def route(reply: str) -> tuple[str, str]:

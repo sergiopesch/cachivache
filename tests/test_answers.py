@@ -274,3 +274,58 @@ def test_the_answer_tier_counts_against_the_task_limit(monkeypatch):
     errors = [e["data"] for e in seen if e["type"] == "error"]
     assert errors and "time limit" in errors[0]["message"]
     assert not any(e["type"] == "computer.commands" for e in seen)
+
+
+@pytest.mark.parametrize(
+    "text,clause",
+    [
+        ("PRIVATE_ASIDE. What is the weather in London?", "What is the weather in London?"),
+        (
+            "Um, so I was thinking about dinner, anyway, who won the last Formula One race?",
+            "who won the last Formula One race?",
+        ),
+        ("What's the weather. In London?", "What's the weather. In London?"),
+        ("how many centimetres are 12 inches", "how many centimetres are 12 inches"),
+        ("", ""),
+    ],
+)
+def test_only_the_last_spoken_clause_is_kept(text, clause):
+    assert answers.spoken_clause(text) == clause
+
+
+def test_a_spoken_aside_never_reaches_the_answer_model_or_brave(monkeypatch):
+    """Every outbound call (route, search, answer) for a spoken request with an
+    aside before it carries only the last clause (Codex review of #171)."""
+    import freefall.server.session as session_mod
+
+    provider = FakeProvider(script=["SEARCH London weather\n", "Sunny, 12°C.\n"])
+    queries = []
+
+    async def search(query, key):
+        queries.append(query)
+        return WEATHER
+
+    monkeypatch.setattr(session_mod, "get_provider", lambda spec, cfg: provider)
+    monkeypatch.setattr(web, "search", search)
+    real_answer = answers.answer
+
+    async def answer(*a, **kw):
+        kw["search"] = search
+        return await real_answer(*a, **kw)
+
+    monkeypatch.setattr(answers, "answer", answer)
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "test-key")
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            await s.start("PRIVATE_ASIDE. What is the weather in London?", user=True, stt_ms=5)
+            return await _events(ws)
+
+    seen = asyncio.run(go())
+    assert any(e["type"] == "say" for e in seen)
+    assert len(provider.calls) == 2
+    for call in provider.calls:
+        for m in call["messages"]:
+            assert "PRIVATE_ASIDE" not in m.content
+    assert queries == ["London weather"]

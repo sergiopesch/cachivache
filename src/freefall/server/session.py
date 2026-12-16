@@ -829,10 +829,12 @@ class Session:
         # Only for clients that tell the user where the answer model and web
         # search send the request (session.created answers/web_search).
         answers = self.cfg.answers and key is None and provider is None and "answers.disclosed" in self.capabilities
-        self.job = asyncio.create_task(self.answer_or_plan(b, t) if answers else self.plan(b, t))
+        self.job = asyncio.create_task(
+            self.answer_or_plan(b, t, spoken=stt_ms is not None) if answers else self.plan(b, t)
+        )
         return self.describe(t)
 
-    async def answer_or_plan(self, b, t):
+    async def answer_or_plan(self, b, t, spoken=False):
         """Questions are answered by a text model and Brave Search, shown as
         a say line; anything else (or a failed route) goes to the planner."""
         from ..tools import answer as answers
@@ -854,7 +856,10 @@ class Session:
             # One deadline for the whole request: routing and search count
             # against the same task limit as the planner that may follow.
             async with asyncio.timeout(self.cfg.max_seconds):
-                out = await answers.answer(t.title, provider, self.cfg.api_key("brave"), today=today, why=why)
+                # Speech can carry asides before the request: only its last
+                # clause goes to the hosted answer model (#173 for the planner).
+                request = answers.spoken_clause(t.title) if spoken else t.title
+                out = await answers.answer(request, provider, self.cfg.api_key("brave"), today=today, why=why)
         except Exception as exc:
             reason = (
                 "the task time limit was reached"

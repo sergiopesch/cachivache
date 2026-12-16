@@ -81,7 +81,8 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    Router commands go through the safety gate with their origin and the accepted clause as
    context, and never authorise themselves. The full utterance stays on the laptop: the gate's
    risk check runs locally for voice, and if Sergio ever opts it into a cloud checker, that
-   checker gets the same payload as the router (accepted clause and permitted context only).
+   checker gets the accepted clause and permitted context plus the chosen command and its
+   resolved target, so it scores the action that will actually run; never the transcript.
 3. **Tools and APIs first; GUI control last.**
    - Apps and windows: desktop launcher (exists); close and focus through the app's own interfaces,
      to be checked on GNOME Wayland.
@@ -102,11 +103,18 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
 4. **A fast visual result surface instead of a spoken reply.** A local results panel, started once
    and kept ready, loopback only: the live transcript line, what it is doing, and the result
    (search cards, images, answers, created content), plus confirmations and "did you mean" chips.
-   Results that belong in an app open in that app.
+   Results that belong in an app open in that app. Loopback keeps the connection local but not
+   the pixels: while a hosted planner turn captures the screen, the panel hides its transcript line
+   (frames captured before it is hidden are dropped), tested with the panel visible.
 5. **Act only on the final utterance, and only harmless things without asking.** Nothing is
    dispatched before the utterance ends at a pause (the silence window), because words still to
    come can qualify or correct anything said before them: "open Spotify and play jazz only if the
-   meeting has ended" qualifies both actions, and no stable prefix can rule that out. While he is
+   meeting has ended" qualifies both actions, and no stable prefix can rule that out. A VAD pause
+   is only a transcription boundary: a qualifier or correction that starts within a short grace
+   window after it ("... only if", "wait", "no") joins the same request and cancels clauses not yet
+   run. A qualifier said after a longer pause is accepted as too late, which is the price of
+   speed: Undo covers reversible local changes and risky actions wait for a click anyway. The
+   grace window is tuned against latency in the benchmark. While he is
    still speaking, local work may be prepared (rules parsed, app lookups, connections warmed), but
    nothing runs and nothing is sent. Each utterance is one cancellable request: its transcript,
    clauses, pending router replies and tool calls all belong to it, and Stop discards every part

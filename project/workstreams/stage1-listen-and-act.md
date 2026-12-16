@@ -25,10 +25,14 @@ option; its spoken-replies step is dropped by ADR 0003.
       "did you mean" chips, click-or-key confirmations
 - [ ] Nothing dispatched before the utterance ends; a test checks that a later condition or
       correction ("... only if the meeting has ended") causes no earlier dispatch, and that no
-      clause it covers runs after the pause when the condition is false or unknown
+      clause it covers runs after the pause when the condition is false or unknown; and a
+      qualifier spoken after a pause long enough to end a VAD segment, inside the grace window,
+      still stops the covered clauses
 - [ ] Router input, and any cloud risk check Sergio opts into, holds only the accepted clause
       and permitted context; a synthetic mixed-utterance test (private aside, then a search)
-      inspects every outbound payload, router and safety gate
+      inspects every outbound payload, router and safety gate (the gate payload carries the
+      chosen command and target, never the transcript)
+- [ ] Hosted planner screenshots never show the panel's transcript line (test with it visible)
 - [ ] Benchmark from end of speech (median and p95): heard, rules command started, panel render;
       synthetic speech for repeat runs, including rambling that must be ignored
 - [ ] Checked on the ThinkPad (GNOME Wayland): requests acted on, rambling ignored, mute works

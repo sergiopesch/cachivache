@@ -3,7 +3,9 @@
 
     secret.py store NAME   < key     save (replaces), the key read from stdin
     secret.py lookup NAME            print the key to stdout (for with-keys.sh)
-    secret.py has NAME               exit 0 if saved, 1 if not (prints nothing)
+    secret.py has NAME               exit 0 if saved, 1 if not (prints nothing;
+                                     reads only metadata, never the key)
+    Exit 3 means the keyring itself could not be used (reason on stderr).
     secret.py clear NAME             remove it
 
 NAME is the environment variable the brain reads (OPENAI_API_KEY, ...).
@@ -50,16 +52,18 @@ def main(argv: list[str]) -> int:
         if op == "clear":
             Secret.password_clear_sync(schema, attrs, None)
             return 0
-        key = Secret.password_lookup_sync(schema, attrs, None)
         if op == "has":
-            return 0 if key else 1
+            # Metadata only: the secret itself is not loaded.
+            found = Secret.password_search_sync(schema, attrs, Secret.SearchFlags.NONE, None)
+            return 0 if found else 1
+        key = Secret.password_lookup_sync(schema, attrs, None)
         if not key:
             return 1
         sys.stdout.write(key)
         return 0
     except Exception as e:  # GLib.Error: locked keyring, no service, dismissed prompt
         print(f"keyring: {getattr(e, 'message', None) or type(e).__name__}", file=sys.stderr)
-        return 1
+        return 3
 
 
 if __name__ == "__main__":

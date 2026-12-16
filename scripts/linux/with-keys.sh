@@ -22,16 +22,26 @@ PROVIDERS=("OPENAI_API_KEY"
            "ANTHROPIC_API_KEY CLAUDE_API_KEY"
            "GEMINI_API_KEY GOOGLE_API_KEY"
            "OPENROUTER_API_KEY")
+failed=()
+errf="$(mktemp)"
 for names in "${PROVIDERS[@]}"; do
   name="${names%% *}"
   set_already=""
   for alias in $names; do [ -n "${!alias:-}" ] && set_already=1; done
   [ -n "$set_already" ] && continue
-  if value="$("$PY" -I "$HERE/secret.py" lookup "$name" 2>/dev/null)" && [ -n "$value" ]; then
+  rc=0
+  value="$("$PY" -I "$HERE/secret.py" lookup "$name" 2>"$errf")" || rc=$?
+  if [ $rc -eq 0 ] && [ -n "$value" ]; then
     export "$name=$value"
     loaded+=("$name")
+  elif [ $rc -ne 1 ]; then
+    # Not "no such key": the keyring could not be read. secret.py's
+    # messages never contain a key.
+    failed+=("$name ($(head -c 200 "$errf" | tr '\n' ' '))")
   fi
   unset value
 done
+rm -f "$errf"
 echo "keys: ${loaded[*]:-none} from the keyring" >&2
+for f in "${failed[@]}"; do echo "keys: could not read $f" >&2; done
 exec "$@"

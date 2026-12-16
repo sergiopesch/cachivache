@@ -11,6 +11,10 @@ KEYS=("OPENAI_API_KEY|OpenAI API key (sk-...) for understanding free-form reques
 gui() { [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v zenity >/dev/null; }
 say() { if gui; then zenity --info --title=Cachivache --text="$1" 2>/dev/null; else echo "$1"; fi; }
 
+if [ -n "${CACHIVACHE_NO_KEYRING:-}" ]; then
+  echo "CACHIVACHE_NO_KEYRING is set: this window would touch the keyring, so it does nothing" >&2
+  exit 2
+fi
 if ! gui && [ ! -t 0 ] && [ -z "${CACHIVACHE_KEYS_STDIN:-}" ]; then
   # Started from the app grid with no window toolkit: say so, do not pretend.
   # (CACHIVACHE_KEYS_STDIN=1 lets tests pipe answers in.)

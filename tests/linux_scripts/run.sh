@@ -8,6 +8,7 @@ fail=0; check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1
 
 cat > "$T/ok" <<'P'
 #!/bin/bash
+echo "$3 $4" >> "${CALLS:-/dev/null}"
 case "$3" in lookup) printf 'SYNTH-%s' "$4";; has) exit 1;; store) cat >/dev/null;; esac
 P
 cat > "$T/reject" <<'P'
@@ -33,7 +34,18 @@ for pair in OPENAI_API_KEY:OPENAI_API_KEY GEMINI_API_KEY:GOOGLE_API_KEY ANTHROPI
   saved="${pair%%:*}"; alias="${pair#*:}"
   check "$alias set wins over saved $saved" "! w $alias=mine | grep -q '^$saved=SYNTH'"
 done
-check "CACHIVACHE_NO_KEYRING reads nothing" '! w CACHIVACHE_NO_KEYRING=1 | grep -q SYNTH'
+: > "$T/calls"
+out="$(env -i PATH="$PATH" CALLS="$T/calls" CACHIVACHE_NO_KEYRING=1 CACHIVACHE_SYSTEM_PYTHON="$T/ok" bash "$S/with-keys.sh" echo RAN 2>/dev/null)"; rc=$?
+check "CACHIVACHE_NO_KEYRING never calls the keyring and runs the command" '[ $rc -eq 0 ] && [ "$out" = RAN ] && [ ! -s "$T/calls" ]'
+out="$(env -u DISPLAY -u WAYLAND_DISPLAY CALLS="$T/calls" CACHIVACHE_NO_KEYRING=1 CACHIVACHE_KEYS_STDIN=1 CACHIVACHE_SYSTEM_PYTHON="$T/ok" bash "$S/keys.sh" <<<$'k1\nk2' 2>&1)"; rc=$?
+check "key window refuses in no-keyring mode without touching the keyring" '[ $rc -eq 2 ] && [ ! -s "$T/calls" ]'
+cat > "$T/broken" <<'P'
+#!/bin/bash
+echo "the keyring library is not available: test" >&2; exit 3
+P
+chmod +x "$T/broken"
+err="$(env -i PATH="$PATH" CACHIVACHE_SYSTEM_PYTHON="$T/broken" bash "$S/with-keys.sh" true 2>&1 >/dev/null)"
+check "an unusable keyring is reported, not shown as no keys" 'grep -q "could not read OPENAI_API_KEY (the keyring library is not available" <<<"$err"'
 out="$(env -u DISPLAY -u WAYLAND_DISPLAY CACHIVACHE_SYSTEM_PYTHON="$T/ok" bash "$S/keys.sh" </dev/null 2>&1)"; rc=$?
 check "no window and no terminal fails visibly" '[ $rc -ne 0 ] && grep -q zenity <<<"$out"'
 tr="$(env -i PATH="$PATH" CACHIVACHE_SYSTEM_PYTHON="$T/ok" bash -x "$S/with-keys.sh" true 2>&1)"

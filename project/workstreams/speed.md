@@ -58,6 +58,8 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [ ] Codex (`agent/codex/speed-stage-tests`, #24) is measuring the offline
+      stage link tests and checking the hub closes cleanly after each test.
 - [x] Codex (`agent/codex/speed-brave-es`, #24, #179) routed three Spanish
       Brave requests locally with the wrapped Snap launcher from #168. In
       100 Linux dry runs per phrase, planner calls fell from 300 to zero.

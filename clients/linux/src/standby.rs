@@ -27,15 +27,30 @@ pub const POLL: Duration = Duration::from_millis(250);
 /// push-to-talk loop owns the shortcut channel; it bumps this so the
 /// standby session sees every stop too.
 #[derive(Clone, Default, Debug)]
-pub struct Stops(Arc<AtomicU64>);
+pub struct Stops {
+    count: Arc<AtomicU64>,
+    /// The shortcut session is gone for good: nothing can stop an action
+    /// any more, so no standby session may run one.
+    lost: Arc<AtomicBool>,
+}
 
 impl Stops {
     pub fn press(&self) {
-        self.0.fetch_add(1, Ordering::SeqCst);
+        self.count.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// The stop shortcut went away: stop now and never serve again.
+    pub fn lose(&self) {
+        self.lost.store(true, Ordering::SeqCst);
+        self.press();
+    }
+
+    pub fn lost(&self) -> bool {
+        self.lost.load(Ordering::SeqCst)
     }
 
     fn count(&self) -> u64 {
-        self.0.load(Ordering::SeqCst)
+        self.count.load(Ordering::SeqCst)
     }
 
     /// A user monitor for one session: Esc twice for each stop pressed
@@ -45,7 +60,8 @@ impl Stops {
         let mut seen = stops.count();
         Box::new(move || {
             let now = stops.count();
-            if now == seen {
+            // With no shortcut left, every poll is a stop.
+            if now == seen && !stops.lost() {
                 return Vec::new();
             }
             seen = now;
@@ -65,9 +81,11 @@ pub enum End {
 
 /// Answer the brain until the client quits, the user stops, or the
 /// connection fails (an error).
-pub fn serve<T: Transport>(c: &mut Client<T>, quit: &AtomicBool) -> Result<End, String> {
+pub fn serve<T: Transport>(c: &mut Client<T>, quit: &AtomicBool, stops: &Stops) -> Result<End, String> {
     loop {
-        if quit.load(Ordering::SeqCst) {
+        if quit.load(Ordering::SeqCst) || stops.lost() {
+            // Lost: the monitor has already stopped whatever was running.
+            c.poll_user()?;
             return Ok(End::Quit);
         }
         c.poll_user()?;
@@ -104,15 +122,17 @@ pub fn forward(
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for signal in shortcuts {
-            if matches!(signal, Signal::Stop | Signal::Lost) {
-                stops.press();
+            match signal {
+                Signal::Stop => stops.press(),
+                Signal::Lost => stops.lose(),
+                _ => {}
             }
             if tx.send(signal).is_err() {
                 return;
             }
         }
         // The shortcut session is gone: no way to stop from here on.
-        stops.press();
+        stops.lose();
     });
     rx
 }
@@ -209,13 +229,13 @@ mod linux {
         Some(std::thread::spawn(move || {
             let mut failures = 0u32;
             let mut said_down = false;
-            while !quit.load(Ordering::SeqCst) {
+            while !quit.load(Ordering::SeqCst) && !stops.lost() {
                 let outcome = open(&brain, mode, &launch, &stops).and_then(|mut c| {
                     failures = 0;
                     if std::mem::take(&mut said_down) {
                         eprintln!("(standby: back on the brain; card Undo works again)");
                     }
-                    let end = serve(&mut c, &quit);
+                    let end = serve(&mut c, &quit, &stops);
                     c.release_input();
                     end
                 });
@@ -249,6 +269,10 @@ mod tests {
     use serde_json::{Value, json};
 
     fn standby() -> (Client<MemTransport>, MemTransport, Stops) {
+        standby_with(&Stops::default())
+    }
+
+    fn standby_with(stops: &Stops) -> (Client<MemTransport>, MemTransport, Stops) {
         let (client_end, mut brain) = mem_pair();
         let (backends, h) = fakes::backends(None);
         let mut cfg = ClientConfig::new("freefall-linux/0.1");
@@ -259,7 +283,7 @@ mod tests {
         brain.send_text(env.to_string()).unwrap();
         let mut c = Client::new(cfg, client_end, backends);
         c.set_launcher(Box::new(h.launcher()));
-        let stops = Stops::default();
+        let stops = stops.clone();
         c.set_user_monitor(stops.monitor(Instant::now()));
         c.start(Duration::from_secs(1)).unwrap();
         (c, brain, stops)
@@ -294,10 +318,10 @@ mod tests {
         let (mut c, mut brain, stops) = standby();
         assert_eq!(sent(&mut brain), ["session.create"]);
         let quit = AtomicBool::new(true);
-        assert_eq!(serve(&mut c, &quit), Ok(End::Quit));
+        assert_eq!(serve(&mut c, &quit, &stops), Ok(End::Quit));
         quit.store(false, Ordering::SeqCst);
         stops.press();
-        assert_eq!(serve(&mut c, &quit), Ok(End::Stopped));
+        assert_eq!(serve(&mut c, &quit, &stops), Ok(End::Stopped));
         assert!(c.stopped());
         let after = sent(&mut brain);
         // Only what the brain accepts from a standby session (no frames, text or audio).
@@ -312,9 +336,44 @@ mod tests {
 
     #[test]
     fn serve_ends_with_an_error_when_the_brain_goes_away() {
-        let (mut c, brain, _stops) = standby();
+        let (mut c, brain, stops) = standby();
         drop(brain);
-        assert!(serve(&mut c, &AtomicBool::new(false)).is_err());
+        assert!(serve(&mut c, &AtomicBool::new(false), &stops).is_err());
+    }
+
+    #[test]
+    fn a_lost_shortcut_session_stops_every_standby_session_for_good() {
+        use crate::monitor::Signal;
+        let (tx, shortcuts) = std::sync::mpsc::channel();
+        let stops = Stops::default();
+        let _stalled = forward(shortcuts, stops.clone());
+        // Ordinary Stop stays restartable.
+        tx.send(Signal::Stop).unwrap();
+        assert!(wait_for(&stops, 1));
+        assert!(!stops.lost());
+        let (mut c, _brain, _) = standby_with(&stops);
+        assert!(!c.stopped(), "a fresh session after Stop serves again");
+        // Lost, with the loop's receiver still unread.
+        tx.send(Signal::Lost).unwrap();
+        assert!(wait_for(&stops, 2));
+        assert!(stops.lost());
+        assert_eq!(serve(&mut c, &AtomicBool::new(false), &stops), Ok(End::Quit));
+        assert!(c.stopped(), "the running session is stopped, not just left");
+        // A session made after the loss (a reconnect) is stopped at its first poll.
+        let (mut late, _brain, _) = standby_with(&stops);
+        late.poll_user().unwrap();
+        assert!(late.stopped());
+        assert_eq!(serve(&mut late, &AtomicBool::new(false), &stops), Ok(End::Quit));
+    }
+
+    #[test]
+    fn a_closed_shortcut_channel_counts_as_lost() {
+        let (tx, shortcuts) = std::sync::mpsc::channel::<crate::monitor::Signal>();
+        let stops = Stops::default();
+        let _stalled = forward(shortcuts, stops.clone());
+        drop(tx);
+        assert!(wait_for(&stops, 1));
+        assert!(stops.lost());
     }
 
     #[test]
@@ -373,6 +432,7 @@ mod tests {
         assert_eq!(stops.count(), 2);
         drop(tx);
         assert!(wait_for(&stops, 3), "a closed shortcut session stops the standby too");
+        assert!(stops.lost());
     }
 
     #[test]
@@ -412,7 +472,7 @@ mod tests {
                 .to_string(),
             )
             .unwrap();
-        let end = serve(&mut c, &AtomicBool::new(false));
+        let end = serve(&mut c, &AtomicBool::new(false), &stops);
         assert_eq!(end, Ok(End::Stopped));
         assert!(h.volume.borrow().is_empty(), "the Undo must not run after Stop");
     }

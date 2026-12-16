@@ -60,8 +60,12 @@ def _clean_text(v: Any) -> str | None:
     the safety gate instead of "Se nd"."""
     if not isinstance(v, str):
         return None
-    kept = (ch for ch in v if unicodedata.category(ch) != "Cf")
-    s = " ".join("".join(ch if ch.isprintable() else " " for ch in kept).split())
+    # Printable strings cannot contain format characters. Only scan
+    # individual characters when there is something to drop or replace.
+    if not v.isprintable():
+        kept = (ch for ch in v if unicodedata.category(ch) != "Cf")
+        v = "".join(ch if ch.isprintable() else " " for ch in kept)
+    s = " ".join(v.split())
     return s[:MAX_TEXT] or None
 
 

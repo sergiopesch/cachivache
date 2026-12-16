@@ -2044,18 +2044,26 @@ impl WifiSwitch {
             if unconfirmed && !pending {
                 unconfirmed = restored(&nm, &undo, joined.as_deref(), deadline) != Some(true);
             }
+            if unconfirmed {
+                // Kept for a Stop that comes now or just after this finished:
+                // `cancel` carries it into the stopped command's result (#80).
+                let why = if other_change { UNCONFIRMED_CHANGE } else { UNCONFIRMED };
+                *noting.lock().unwrap_or_else(|e| e.into_inner()) = Some(why.to_string());
+            }
             let mut st = lock(&shared);
             if matches!(*st, State::Stopped) {
                 drop(st);
                 if sent && !undone {
                     undo_verified(&nm, &undo, None, deadline, false, &|_| None);
                 }
-                if unconfirmed {
-                    // Also in the client log; `cancel` carries it into the
-                    // stopped command's result (#80).
-                    let why = if other_change { UNCONFIRMED_CHANGE } else { UNCONFIRMED };
-                    eprintln!("{why}");
-                    *noting.lock().unwrap_or_else(|e| e.into_inner()) = Some(why.to_string());
+                let mut note = noting.lock().unwrap_or_else(|e| e.into_inner());
+                // Seen to land, then undone: say so too if the old state
+                // never shows back (the old network out of range, say).
+                if note.is_none() && sent && restored(&nm, &undo, joined.as_deref(), deadline) != Some(true) {
+                    *note = Some(UNDO_UNCONFIRMED.to_string());
+                }
+                if let Some(why) = note.as_deref() {
+                    eprintln!("{why}"); // also in the client log
                 }
                 return;
             }
@@ -2107,7 +2115,9 @@ impl Pending for WifiSwitch {
                 }
             }
         };
-        let mut note = None;
+        // A warning the worker kept (a failure that finished just before
+        // Stop), or what the undo below finds.
+        let mut note = self.note.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(undo) = undo {
             // Verified and redone, keeping each unfinished step's own time.
             undo_verified(&self.nm, &undo, None, self.deadline, false, &|_| None);
@@ -2897,6 +2907,27 @@ echo "$@" >> "$D/ends"
         assert_eq!(r, Ok("nmcli"));
         assert!(calls(&log).iter().all(|l| !l.contains("down")));
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_whose_rejoin_never_holds_says_so() {
+        use freefall_client_core::backend::Pending;
+        // The join shows at once (so NetworkManager clearly had it), Stop
+        // takes it down, but every rejoin of the old network falls back
+        // down: Stop says the change could not be confirmed undone.
+        let (prog, log) = fake("rejoinnever", "enabled", "2", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        std::fs::write(dir.join("rejoin_fail"), "1000").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !applied(&log) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(sw.cancel().as_deref(), Some(UNDO_UNCONFIRMED));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[cfg(unix)]

@@ -1,0 +1,41 @@
+"""Linux-only phrases for instant system commands."""
+
+import re
+
+# Only absolute percentages. "Sube el volumen un 30%" is relative, and
+# "volumen uno" could refer to a book. Leave both to the planner.
+_VOLUME_SET_ES = re.compile(
+    r"(?:(?:pon|ajusta) el )?volumen al (?:([0-9]{1,3})(?: *%| por ciento)|([a-záéíóú]+(?: y [a-z]+)?) por ciento)"
+)
+
+
+def _volume_words_es() -> dict[str, int]:
+    small = (
+        "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince "
+        "dieciséis diecisiete dieciocho diecinueve veinte veintiuno veintidós veintitrés veinticuatro "
+        "veinticinco veintiséis veintisiete veintiocho veintinueve"
+    ).split()
+    levels = {word: n for n, word in enumerate(small)}
+    levels.update({"un": 1, "veintiún": 21, "cien": 100})
+    tens = "treinta cuarenta cincuenta sesenta setenta ochenta noventa".split()
+    for n, ten in enumerate(tens, start=3):
+        levels[ten] = n * 10
+        levels[f"{ten} y un"] = n * 10 + 1
+        for i, unit in enumerate(small[1:10], start=1):
+            levels[f"{ten} y {unit}"] = n * 10 + i
+    return levels
+
+
+_VOLUME_WORDS_ES = _volume_words_es()
+
+
+def spanish_volume(text: str) -> int | None:
+    """Match a lowercased Spanish request to set an absolute volume."""
+    match = _VOLUME_SET_ES.fullmatch(text)
+    if not match:
+        return None
+    digits, words = match.groups()
+    if digits:
+        level = int(digits)
+        return level if level <= 100 else None
+    return _VOLUME_WORDS_ES.get(words)

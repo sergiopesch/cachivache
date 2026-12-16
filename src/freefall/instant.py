@@ -1,8 +1,9 @@
-"""Instant commands: a small English grammar matched before any model call.
+"""Instant commands: a small grammar matched before any model call.
 
     open <app or folder>       -> open "<name>"
     set volume to N | volume N [percent] -> volume N        (Linux)
     set volume to thirty percent | volume forty-five percent -> volume N  (Linux)
+    pon el volumen al treinta por ciento | volumen al 30% -> volume 30 (Linux)
     volume up|down | turn the volume up|down | louder | quieter -> volume +10 | volume -10
     mute | unmute [the sound]  -> volume mute | volume unmute
     switch the audio to X | play the sound through X -> volume output "X"   (Linux)
@@ -36,6 +37,7 @@ import re
 from dataclasses import dataclass
 
 from .act.keys import parse_combo
+from .instant_linux import spanish_volume
 from .platforms import resolve_platform
 from .commands import MAX_TYPE_CHARS, quote
 
@@ -208,6 +210,9 @@ def match(
             level = int(digits) if digits else _VOLUME_WORDS.get(words.replace("-", " "))
             if level is not None and level <= 100:
                 return Intent("volume", text=str(level))
+        level = spanish_volume(low)
+        if level is not None:
+            return Intent("volume", text=str(level))
         m = _VOLUME_STEP.match(low)
         if m:
             word = next(g for g in m.groups() if g)

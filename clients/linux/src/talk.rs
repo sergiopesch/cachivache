@@ -175,6 +175,18 @@ fn run(a: Args) -> Result<(), String> {
     let talk_keys = keys(&talk_keys.unwrap_or_default());
     let stop_keys = keys(&stop_keys);
     let rx = Arc::new(Mutex::new(rx));
+    // Between requests a capture-free standby session keeps card Undo
+    // working (#239). Every stop below is also counted for it.
+    let stops = crate::standby::Stops::default();
+    let quit = Arc::new(AtomicBool::new(false));
+    let _quit_standby = crate::standby::QuitOnDrop(quit.clone());
+    let _standby = crate::standby::spawn(
+        a.brain.clone(),
+        a.mode,
+        freefall_client_core::transport::launch_token_from_env(),
+        stops.clone(),
+        quit,
+    );
     // Said before any request: with a saved restore token GNOME may share
     // the screen again with no picker.
     eprintln!("{}", crate::disclosure(&a));
@@ -187,6 +199,9 @@ fn run(a: Args) -> Result<(), String> {
         let Ok(signal) = signal else {
             return Err(LOST.into());
         };
+        if matches!(signal, Signal::Stop | Signal::Lost) {
+            stops.press();
+        }
         match gate.step(&signal, Instant::now()) {
             Idle::Talk => {}
             Idle::Ignore => continue,
@@ -217,6 +232,7 @@ fn run(a: Args) -> Result<(), String> {
         match end {
             Hold::Released | Hold::PressedAgain => {}
             Hold::Stopped => {
+                stops.press();
                 eprintln!("Stopped. Nothing was sent.");
                 continue;
             }
@@ -227,7 +243,10 @@ fn run(a: Args) -> Result<(), String> {
                 );
                 continue;
             }
-            Hold::Lost => return Err(format!("{LOST}; nothing was sent")),
+            Hold::Lost => {
+                stops.press();
+                return Err(format!("{LOST}; nothing was sent"));
+            }
         }
         let pcm = match pcm {
             Ok(p) => p,
@@ -255,13 +274,19 @@ fn run(a: Args) -> Result<(), String> {
         let lost = Arc::new(AtomicBool::new(false));
         let lost_in_task = lost.clone();
         let t0 = Instant::now();
+        let stops_in_task = stops.clone();
         let hooks = RunHooks {
             target: real.target.unwrap_or(FAKE_TARGET),
             user_events: Box::new(move || {
                 let Ok(rx) = monitor_rx.lock() else {
+                    stops_in_task.press();
                     return monitor::stop_events(t0.elapsed().as_secs_f64()).to_vec();
                 };
-                task_events(&rx, &lost_in_task, t0.elapsed().as_secs_f64())
+                let events = task_events(&rx, &lost_in_task, t0.elapsed().as_secs_f64());
+                if !events.is_empty() {
+                    stops_in_task.press();
+                }
+                events
             }),
         };
         let mut printed = Vec::new();

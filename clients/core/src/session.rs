@@ -35,6 +35,9 @@ pub struct ClientConfig {
     /// `platform` in session.create (macos, windows, linux): the brain plans
     /// ctrl shortcuts on Windows and Linux. From the client name by default.
     pub platform: Option<String>,
+    /// `standby` in session.create: no capture, no requests, and only
+    /// system lines run (see [`crate::protocol::SessionCreate::standby`]).
+    pub standby: bool,
 }
 
 impl ClientConfig {
@@ -46,6 +49,7 @@ impl ClientConfig {
             drive_consent: false,
             confirm: ConfirmPolicy::Deny,
             platform: platform_of(client_name).map(str::to_string),
+            standby: false,
         }
     }
 }
@@ -203,6 +207,7 @@ impl<T: Transport> Client<T> {
             capabilities,
             drive_consent: (self.cfg.mode == Mode::Drive).then_some(self.cfg.drive_consent),
             platform: self.cfg.platform.clone(),
+            standby: self.cfg.standby,
         };
         self.send(ev::SESSION_CREATE, &create)?;
         let deadline = Instant::now() + timeout;
@@ -450,6 +455,8 @@ impl<T: Transport> Client<T> {
                     },
                 )?;
             }
+            // A standby session reads no app's elements and may not answer.
+            BrainEvent::AxQuery(_) if self.cfg.standby => self.log.push("standby: element query ignored".into()),
             BrainEvent::AxQuery(q) => {
                 // Only the bound target's elements; without one, nothing (no other app is read).
                 let (elements, frame) = match (self.binding(), self.frames.back().map(|(_, m)| *m)) {
@@ -506,6 +513,11 @@ impl<T: Transport> Client<T> {
             return Err("bad_command: stopped by the user".into());
         }
         let line = lines::parse(&c.line).map_err(|e| format!("bad_command: {e}"))?;
+        // Standby runs only system actions (open, volume, Bluetooth, Wi-Fi,
+        // media): it has no frame, so nothing that aims at the screen.
+        if self.cfg.standby && !line.is_system() {
+            return Err("bad_command: a standby session runs system actions only".into());
+        }
         if !line.posts_input() {
             return Ok(json!({ "via": "noop" }));
         }

@@ -195,6 +195,11 @@ pub struct SessionCreate {
     /// macos, windows or linux; absent: the brain assumes its own OS.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
+    /// A standby session: it sends no media, text or audio and only answers
+    /// `computer.commands` for system lines (a card's Undo after the request
+    /// that showed it has closed). Absent when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub standby: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

@@ -21,6 +21,7 @@ CASES = [
     ("Pon el volumen a 30%.", "volume 30"),
     ("Ajusta el volumen a treinta por ciento, por favor.", "volume 30"),
     ("Cambia el volumen al 30%.", "volume 30"),
+    ("Turn the volume to thirty per cent", "volume 30"),
     ("Set the volume to thirty per cent", "volume 30"),
     ("Switch the audio to my headphones", 'volume output "headphones"'),
     ("Por favor, conecta mis auriculares Bluetooth.", 'bluetooth connect "auriculares"'),

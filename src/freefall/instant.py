@@ -5,6 +5,7 @@
     set volume to N | volume N [percent] -> volume N        (Linux)
     set volume to thirty percent | volume forty-five per cent -> volume N  (Linux)
     pon el volumen al treinta por ciento | volumen al 30% -> volume 30 (Linux)
+    pon el volumen a 30% | cambia el volumen al 30% -> volume 30 (Linux)
     por favor, baja el volumen | volumen al 30%, por favor  (Linux)
     sube el volumen | baja el volumen  -> volume +10 | volume -10  (Linux)
     silencia el sonido | activa el sonido -> volume mute | volume unmute (Linux)

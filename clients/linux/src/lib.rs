@@ -35,10 +35,12 @@ pub mod bluetooth;
 pub mod display;
 pub mod input;
 pub mod keysyms;
+pub mod mic;
 pub mod monitor;
 pub mod pixels;
 pub mod portal;
 pub mod proc;
+pub mod talk;
 pub mod target;
 pub mod tool;
 pub mod wifi;
@@ -51,6 +53,8 @@ pub mod bluetooth_dbus;
 #[cfg(target_os = "linux")]
 mod capture_log;
 #[cfg(target_os = "linux")]
+pub mod instance;
+#[cfg(target_os = "linux")]
 pub mod portal_dbus;
 #[cfg(all(target_os = "linux", feature = "pipewire"))]
 pub mod pw;
@@ -62,6 +66,7 @@ use freefall_client_core::fakes;
 use freefall_client_core::privacy::TargetBinding;
 use freefall_client_core::protocol::Mode;
 use freefall_client_core::runner::{self, Args, FAKE_TARGET, RunHooks};
+use freefall_client_core::safety::InputArbiter;
 use freefall_client_core::session::UserMonitor;
 
 use crate::monitor::ChannelMonitor;
@@ -76,7 +81,8 @@ pub fn disclosure(a: &Args) -> String {
     };
     format!(
         "Freefall is sharing {what} with the brain at {} until this run ends. \
-         Press Esc twice to stop everything (on Wayland: the stop shortcut you confirm).",
+         Press Esc twice to stop everything (on Wayland: the stop shortcut you confirm). \
+         On Wayland, GNOME may reuse the screen you shared last time without asking again.",
         a.brain
     )
 }
@@ -102,9 +108,19 @@ pub fn require_monitor(mode: Mode, monitor: Option<ChannelMonitor>) -> Result<Ch
 }
 
 /// Run against the brain with the real Linux backends.
-pub fn run_real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
+pub fn run_real(a: &Args, mut output: impl FnMut(String)) -> Result<(), String> {
+    let mut a = a.clone();
+    #[cfg(target_os = "linux")]
+    let _instance = instance::claim()?;
     let real = real_backends(a.mode, a.private.as_deref())?;
-    let monitor = require_monitor(a.mode, real.monitor)?;
+    let mut monitor = require_monitor(a.mode, real.monitor)?;
+    // The stop key is live before the microphone opens: a Stop while
+    // speaking discards the recording.
+    if a.listen.is_some() && !listen(&mut a, &mut monitor)? {
+        output("stopped: nothing was sent".into());
+        return Ok(());
+    }
+    let a = &a;
     let hooks = RunHooks {
         // Unused without --private (full screen binds nothing).
         target: real.target.unwrap_or(FAKE_TARGET),
@@ -129,7 +145,35 @@ pub fn user_monitor(mut monitor: ChannelMonitor) -> UserMonitor {
 /// The binary: `--fake` runs the fake backends on any OS; otherwise the real
 /// Linux backends (Linux only).
 pub fn main() -> i32 {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // Both switches count only as the first argument, so request text such
+    // as `--text --push-to-talk` is never read as one.
+    if args.first().is_some_and(|x| x == "--install-desktop-entry") {
+        #[cfg(target_os = "linux")]
+        let r = portal_dbus::install_desktop_entry();
+        #[cfg(not(target_os = "linux"))]
+        let r: Result<String, String> = Err("the desktop entry is for Linux".into());
+        return match r {
+            Ok(m) => {
+                println!("{m}");
+                0
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                1
+            }
+        };
+    }
+    if args.first().is_some_and(|x| x == "--push-to-talk") {
+        args.remove(0);
+        return match runner::parse_args(&args) {
+            Ok(a) => runner::exit_code(talk::push_to_talk(a)),
+            Err(e) => {
+                eprintln!("{e}");
+                2
+            }
+        };
+    }
     let a = match runner::parse_args(&args) {
         Ok(a) => a,
         Err(e) => {
@@ -148,15 +192,73 @@ pub fn main() -> i32 {
     runner::exit_code(result)
 }
 
+/// `--listen N`: record the request from the microphone while the stop
+/// key is watched. The microphone is open only meanwhile. False when the
+/// user pressed Stop (the recording is dropped).
+/// Whether these events fire the kill switch (state kept across calls).
+/// The last user Esc seen is kept in `last_esc` so it can be handed on.
+fn cancels(
+    arbiter: &mut InputArbiter,
+    last_esc: &mut Option<freefall_client_core::safety::UserEvent>,
+    events: &[freefall_client_core::safety::UserEvent],
+) -> bool {
+    use freefall_client_core::safety::{Decision, EVENT_TAG, UserEventKind};
+    events.iter().any(|e| {
+        if e.tag != EVENT_TAG && e.kind == (UserEventKind::KeyDown { escape: true }) {
+            *last_esc = Some(*e);
+        }
+        arbiter.observe(*e, false) == Decision::KillAll
+    })
+}
+
+fn listen(a: &mut Args, monitor: &mut ChannelMonitor) -> Result<bool, String> {
+    use std::sync::atomic::Ordering;
+    let Some(seconds) = a.listen else { return Ok(true) };
+    eprintln!("Listening: say your request, then press Enter (or wait {seconds} s).");
+    let done = mic::enter_pressed();
+    let recorder = {
+        let done = done.clone();
+        std::thread::spawn(move || mic::record_until(mic::pw_record(), std::time::Duration::from_secs(seconds), &done))
+    };
+    // Only the kill switch (Esc twice, or the stop shortcut) cancels: Enter,
+    // other keys and the mouse are just the user at their computer.
+    let mut arbiter = InputArbiter::new();
+    let mut last_esc = None;
+    let mut stopped = false;
+    while !recorder.is_finished() {
+        if cancels(&mut arbiter, &mut last_esc, &monitor.drain()) {
+            stopped = true;
+            done.store(true, Ordering::SeqCst);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let pcm = recorder.join().map_err(|_| "microphone thread failed")?;
+    if stopped || cancels(&mut arbiter, &mut last_esc, &monitor.drain()) {
+        return Ok(false);
+    }
+    // A single Esc so far: the request's own kill switch starts from it, so
+    // a second Esc within the window still stops everything.
+    monitor.hand_on(last_esc);
+    a.speech = Some(pcm?);
+    eprintln!("Got it. Sending it to the brain.");
+    Ok(true)
+}
+
 /// The Linux backends for this session.
 pub fn real_backends(mode: Mode, private: Option<&str>) -> Result<Real, String> {
+    real_backends_with(mode, private, true)
+}
+
+/// [`real_backends`]; `monitor` false leaves the stop key to the caller (push
+/// to talk keeps one shortcut session for every request).
+pub fn real_backends_with(mode: Mode, private: Option<&str>, monitor: bool) -> Result<Real, String> {
     #[cfg(target_os = "linux")]
     {
-        linux::build(mode, private)
+        linux::build(mode, private, monitor)
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (mode, private);
+        let _ = (mode, private, monitor);
         Err("the real Linux backends run on Linux only; use --fake here".into())
     }
 }
@@ -187,7 +289,7 @@ mod linux {
             .collect()
     }
 
-    pub fn build(mode: Mode, private: Option<&str>) -> Result<Real, String> {
+    pub fn build(mode: Mode, private: Option<&str>, with_monitor: bool) -> Result<Real, String> {
         let server = display::detect(&|k| std::env::var(k).ok());
         let probe = ProcProbe;
         let (monitor, tx) = ChannelMonitor::new();
@@ -218,7 +320,11 @@ mod linux {
                 } else {
                     Box::new(input::ElementsOnly)
                 };
-                let monitor = x11::start_monitor(tx).ok().map(|_| monitor);
+                let monitor = if with_monitor {
+                    x11::start_monitor(tx).ok().map(|_| monitor)
+                } else {
+                    None
+                };
                 Ok(Real {
                     backends: Backends {
                         capture: Box::new(capture),
@@ -245,7 +351,14 @@ mod linux {
                     Box::new(input::ElementsOnly)
                 };
                 // No bound stop shortcut means no monitor: acting modes are refused.
-                let monitor = portal_dbus::start_shortcut_monitor(tx).ok().map(|_| monitor);
+                let monitor = match with_monitor.then(|| portal_dbus::start_shortcut_monitor(tx)) {
+                    None => None,
+                    Some(Ok(())) => Some(monitor),
+                    Some(Err(why)) => {
+                        eprintln!("stop shortcut: not available ({why})");
+                        None
+                    }
+                };
                 Ok(Real {
                     backends: Backends {
                         capture: Box::new(capture),
@@ -294,6 +407,66 @@ mod linux {
 mod tests {
     use super::*;
     use freefall_client_core::protocol::platform_of;
+
+    #[test]
+    fn an_esc_while_listening_and_one_just_after_still_stop_the_request() {
+        use crate::monitor::{self, Signal, XI_RAW_KEY_PRESS};
+        let (mut m, tx) = monitor::ChannelMonitor::new();
+        let (mut arb, mut last) = (InputArbiter::new(), None);
+        tx.send(Signal::User(
+            monitor::from_raw(XI_RAW_KEY_PRESS, 9, 1, &[9], &[], 1.0).unwrap(),
+        ))
+        .unwrap();
+        assert!(!cancels(&mut arb, &mut last, &m.drain()));
+        m.hand_on(last);
+        // The request's runner: a fresh arbiter, as Client::new makes.
+        let mut runner = InputArbiter::new();
+        tx.send(Signal::User(
+            monitor::from_raw(XI_RAW_KEY_PRESS, 9, 1, &[9], &[], 1.3).unwrap(),
+        ))
+        .unwrap();
+        assert!(
+            m.drain()
+                .iter()
+                .any(|e| runner.observe(*e, true) == freefall_client_core::safety::Decision::KillAll)
+        );
+    }
+
+    #[test]
+    fn while_listening_only_the_kill_switch_cancels() {
+        use crate::monitor::{self, Signal, XI_RAW_KEY_PRESS};
+        let (mut m, tx) = monitor::ChannelMonitor::new();
+        let mut arb = InputArbiter::new();
+        // Enter (keycode 36), a click and mouse motion: the user, not a stop.
+        tx.send(Signal::User(
+            monitor::from_raw(XI_RAW_KEY_PRESS, 36, 1, &[9], &[], 0.1).unwrap(),
+        ))
+        .unwrap();
+        for t in [0.2, 0.21, 0.22, 0.23] {
+            tx.send(Signal::User(freefall_client_core::safety::UserEvent {
+                kind: freefall_client_core::safety::UserEventKind::MouseMove,
+                tag: 0,
+                t,
+            }))
+            .unwrap();
+        }
+        assert!(!cancels(&mut arb, &mut None, &m.drain()));
+        // Esc, then Esc again in the next poll: state carries across drains.
+        tx.send(Signal::User(
+            monitor::from_raw(XI_RAW_KEY_PRESS, 9, 1, &[9], &[], 1.0).unwrap(),
+        ))
+        .unwrap();
+        assert!(!cancels(&mut arb, &mut None, &m.drain()));
+        tx.send(Signal::User(
+            monitor::from_raw(XI_RAW_KEY_PRESS, 9, 1, &[9], &[], 1.3).unwrap(),
+        ))
+        .unwrap();
+        assert!(cancels(&mut arb, &mut None, &m.drain()));
+        // The stop shortcut cancels on its own.
+        let mut arb = InputArbiter::new();
+        tx.send(Signal::Stop).unwrap();
+        assert!(cancels(&mut arb, &mut None, &m.drain()));
+    }
 
     #[test]
     fn disclosure_platform_and_the_stop_monitor_rule() {

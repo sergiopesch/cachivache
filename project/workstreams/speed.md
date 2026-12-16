@@ -77,11 +77,9 @@ Live backend still need separate measurements.
       and output selection (#60) are instant too. Wi-Fi waits for a command interface (#47).
 - [ ] Cut the tokens per planning step (prompt size, element tables instead of full frames
       where possible), with the accuracy suite showing no loss.
-      Codex (`agent/codex/speed-token-baseline`, #24) is measuring text tokens saved by #53 and #64.
-      #53 removed the duplicate active task title. Codex (`agent/codex/speed-voice-context`,
-      #24) also skips the transcript line when the only utterance matches the task exactly.
-      A sample CLI voice prompt fell from 646 to 540 characters. With a correction, it stayed
-      at 672. These are user message lengths. Model token counts and live accuracy remain open.
+      #53 removed the repeated active task title. #64 skips a lone transcript identical
+      to the task. See [planner text tokens](#planner-text-tokens) for the offline comparison.
+      Live accuracy and provider usage remain open.
 - [x] Make `make test-brain` faster. Codex (`agent/codex/speed-tests`, #24) shortened
       the HTTP fixtures’ shutdown poll and the static screen fixture’s wait for changes.
       The same 1,811 tests passed with 35 skips in 81.81 s, down from 167.69 s on cloud Linux
@@ -123,3 +121,30 @@ Each planner turn or instant dispatch records the task ID, turn number and these
 
 Stages can overlap during streaming and concurrent assessment. Use `turn_ms` for elapsed
 time instead of adding the stage durations.
+
+## Planner text tokens
+
+Codex measured #53 and #64 for #24 on `agent/codex/speed-token-baseline`. Across 30
+single-utterance requests, the median user message fell from 167 to 135 tokens with
+`o200k_base`. The same Linux CLI system message added 650 tokens in every case,
+so the median for both messages fell from 817 to 785 (3.9%).
+
+Each cell gives the median and nearest-rank p95 for the user message alone.
+
+| Input | Before #53 | After #53 | After #64 |
+| --- | ---: | ---: | ---: |
+| Typed request | 148 / 158 | 135 / 140 | 135 / 140 |
+| Single spoken request | 167 / 182 | 154 / 164 | 135 / 140 |
+| Spoken request with a correction | 175 / 190 | 162 / 172 | 162 / 172 |
+| Active task differs from the request | 138 / 143 | 138 / 143 | 138 / 143 |
+
+The second tokenizer, `cl100k_base`, gave 169.5 / 192, 156 / 171 and 136.5 / 144
+for the single spoken request. Both tokenizers came from `js-tiktoken@1.0.21`
+in a temporary benchmark directory. The app has no new dependency.
+
+The offline dry runs used 15 English and 15 Spanish requests per row, one queued task,
+a fixed synthetic frame and a fake provider. The comparison checked the exact text sent
+to the provider on both sides of each change. Only duplicate lines or titles disappeared.
+All corrections, queued titles and switched task titles stayed intact. The script and
+revisions are in the measurement PR. These counts exclude images and chat formatting.
+They measure prompt size. They cannot establish billed usage or live model accuracy.

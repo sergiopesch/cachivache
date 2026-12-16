@@ -23,6 +23,20 @@ pub fn run(
     wait: Duration,
     prefix: &str,
 ) -> Result<String, String> {
+    run_until(program, name, args, env, wait, prefix, None)
+}
+
+/// [`run`], also killed and reaped as soon as `stop` is set (the user
+/// pressed Stop): the error then reads `{prefix}: {name} stopped`.
+pub fn run_until(
+    program: &Path,
+    name: &str,
+    args: &[OsString],
+    env: &[(&str, &str)],
+    wait: Duration,
+    prefix: &str,
+    stop: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<String, String> {
     let spawn = || {
         Command::new(program)
             .args(args)
@@ -68,6 +82,11 @@ pub fn run(
                 ));
             }
             Err(e) => return Err(format!("{prefix}: {name}: {e}")),
+            Ok(None) if stop.is_some_and(|s| s.load(std::sync::atomic::Ordering::SeqCst)) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("{prefix}: {name} stopped"));
+            }
             Ok(None) if start.elapsed() >= wait => {
                 // Kill and reap before reporting: a call left running could
                 // still act after Stop.
@@ -77,5 +96,38 @@ pub fn run(
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
         }
+    }
+}
+
+/// Set when a background worker has finished everything it does, undo
+/// included. `cancel` waits on it (bounded), so the client never exits on
+/// Stop while a rollback is still to be started.
+#[derive(Clone, Default)]
+pub struct Finished(std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>);
+
+impl Finished {
+    /// A guard for the worker: marks finished when dropped, on every path.
+    pub fn guard(&self) -> FinishGuard {
+        FinishGuard(self.clone())
+    }
+
+    /// Wait until the worker finished, at most `limit`. True if it did.
+    pub fn wait(&self, limit: Duration) -> bool {
+        let (lock, cv) = &*self.0;
+        let done = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let (done, _) = cv
+            .wait_timeout_while(done, limit, |d| !*d)
+            .unwrap_or_else(|e| e.into_inner());
+        *done
+    }
+}
+
+pub struct FinishGuard(Finished);
+
+impl Drop for FinishGuard {
+    fn drop(&mut self) {
+        let (lock, cv) = &*(self.0).0;
+        *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        cv.notify_all();
     }
 }

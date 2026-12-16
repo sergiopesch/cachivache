@@ -102,6 +102,7 @@ enum Switch {
 /// after it ran, the previous default output is restored.
 pub struct OutputSwitch {
     state: std::sync::Arc<std::sync::Mutex<Switch>>,
+    finished: crate::tool::Finished,
 }
 
 impl OutputSwitch {
@@ -109,7 +110,10 @@ impl OutputSwitch {
         let state = std::sync::Arc::new(std::sync::Mutex::new(Switch::Finding));
         let shared = state.clone();
         let device = device.to_string();
+        let finished = crate::tool::Finished::default();
+        let guard = finished.guard();
         std::thread::spawn(move || {
+            let _guard = guard;
             let lock = || shared.lock().unwrap_or_else(|e| e.into_inner());
             let found = wpctl.run(&["status".into()]).and_then(|status| {
                 let sinks = audio_sinks(&status);
@@ -158,7 +162,7 @@ impl OutputSwitch {
             }
             *st = Switch::Done(result.map(|_| "wpctl"));
         });
-        OutputSwitch { state }
+        OutputSwitch { state, finished }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Switch> {
@@ -179,9 +183,18 @@ impl freefall_client_core::backend::Pending for OutputSwitch {
     }
 
     fn cancel(&mut self) {
-        let mut st = self.lock();
-        if matches!(*st, Switch::Finding | Switch::Applying) {
-            *st = Switch::Stopped;
+        let stopped = {
+            let mut st = self.lock();
+            let running = matches!(*st, Switch::Finding | Switch::Applying);
+            if running {
+                *st = Switch::Stopped;
+            }
+            running
+        };
+        if stopped {
+            // Do not return (and let the client exit) before the switch
+            // back has run. Every wpctl call is capped at 2 s.
+            self.finished.wait(Duration::from_secs(5));
         }
     }
 }
@@ -670,7 +683,7 @@ Settings
             std::thread::sleep(Duration::from_millis(5));
         }
         sw.cancel();
-        std::thread::sleep(Duration::from_millis(1200));
+        // cancel returns only after the switch back ran (the client may exit next).
         let c = calls(&log);
         assert_eq!(c.lines().last(), Some("set-default 58"), "back to the old default: {c}");
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());

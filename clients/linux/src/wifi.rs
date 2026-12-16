@@ -13,6 +13,7 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -26,6 +27,8 @@ const QUICK: Duration = Duration::from_secs(3);
 const JOIN_WAIT_S: u64 = 20;
 const JOIN: Duration = Duration::from_secs(JOIN_WAIT_S + 5);
 const MAX_LISTED: usize = 10;
+/// How long Stop waits for a rollback to finish before the client may exit.
+const ROLLBACK_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone)]
 pub struct Nmcli {
@@ -58,12 +61,16 @@ impl Nmcli {
     }
 
     fn run(&self, args: &[&str], wait: Duration) -> Result<String, String> {
+        self.run_until(args, wait, None)
+    }
+
+    fn run_until(&self, args: &[&str], wait: Duration, stop: Option<&AtomicBool>) -> Result<String, String> {
         let wait = self.cap.map_or(wait, |c| c.min(wait));
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         // The states parsed below ("enabled", "yes") are only English in
         // the C locale.
         let env = [("LC_ALL", "C.UTF-8"), ("LANG", "C.UTF-8")];
-        crate::tool::run(&self.program, "nmcli", &args, &env, wait, "wifi_failed")
+        crate::tool::run_until(&self.program, "nmcli", &args, &env, wait, "wifi_failed", stop)
     }
 }
 
@@ -206,10 +213,11 @@ fn args(a: &[&str]) -> Vec<String> {
 }
 
 /// Read the state `op` depends on and decide what to run.
-fn plan(nm: &Nmcli, op: &Wifi) -> Result<Plan, String> {
+fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool) -> Result<Plan, String> {
+    let nm = |args: &[&str], wait| nm.run_until(args, wait, Some(stop));
     match op {
         Wifi::Radio(on) => {
-            let state = nm.run(&["-t", "-f", "WIFI", "radio"], QUICK)?;
+            let state = nm(&["-t", "-f", "WIFI", "radio"], QUICK)?;
             let was_on = match state.trim() {
                 "enabled" => true,
                 "disabled" => false,
@@ -226,7 +234,7 @@ fn plan(nm: &Nmcli, op: &Wifi) -> Result<Plan, String> {
             })
         }
         Wifi::Connect(name) => {
-            let saved = saved_wifi(&nm.run(&LISTING_ARGS, QUICK)?)?;
+            let saved = saved_wifi(&nm(&LISTING_ARGS, QUICK)?)?;
             let net = pick_network(&saved, name)?;
             if net.active {
                 return Ok(Plan::Nothing);
@@ -239,7 +247,7 @@ fn plan(nm: &Nmcli, op: &Wifi) -> Result<Plan, String> {
             })
         }
         Wifi::Disconnect => {
-            let saved = saved_wifi(&nm.run(&LISTING_ARGS, QUICK)?)?;
+            let saved = saved_wifi(&nm(&LISTING_ARGS, QUICK)?)?;
             let active: Vec<&Saved> = saved.iter().filter(|s| s.active).collect();
             let net = match active.as_slice() {
                 [] => return Err("wifi_failed: not connected to a Wi-Fi network".into()),
@@ -278,6 +286,9 @@ enum State {
 /// A `wifi` line on a worker thread (see the module docs).
 pub struct WifiSwitch {
     state: Arc<Mutex<State>>,
+    /// Set on Stop: kills the running nmcli call at once.
+    stop: Arc<AtomicBool>,
+    finished: crate::tool::Finished,
 }
 
 fn lock(m: &Mutex<State>) -> MutexGuard<'_, State> {
@@ -288,8 +299,13 @@ impl WifiSwitch {
     pub fn start(nm: Nmcli, op: Wifi) -> Self {
         let state = Arc::new(Mutex::new(State::Finding));
         let shared = state.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
+        let finished = crate::tool::Finished::default();
+        let guard = finished.guard();
         std::thread::spawn(move || {
-            let planned = plan(&nm, &op);
+            let _guard = guard;
+            let planned = plan(&nm, &op, &stopping);
             let (apply, undo, wait) = {
                 let mut st = lock(&shared);
                 if matches!(*st, State::Stopped) {
@@ -310,7 +326,8 @@ impl WifiSwitch {
                     }
                 }
             };
-            let result = nm.run(&refs(&apply), wait);
+            // Stop kills this call at once; the undo below then runs.
+            let result = nm.run_until(&refs(&apply), wait, Some(&stopping));
             // A killed call can still be finished by NetworkManager: put
             // things back before reporting, so nothing lands after a failure.
             // Our watchdog, or nmcli's own `--wait` running out (exit 3).
@@ -330,7 +347,7 @@ impl WifiSwitch {
             }
             *st = State::Done(result.map(|_| "nmcli"));
         });
-        WifiSwitch { state }
+        WifiSwitch { state, stop, finished }
     }
 }
 
@@ -347,9 +364,19 @@ impl Pending for WifiSwitch {
     }
 
     fn cancel(&mut self) {
-        let mut st = lock(&self.state);
-        if matches!(*st, State::Finding | State::Applying) {
-            *st = State::Stopped;
+        let stopped = {
+            let mut st = lock(&self.state);
+            let running = matches!(*st, State::Finding | State::Applying);
+            if running {
+                *st = State::Stopped;
+            }
+            running
+        };
+        if stopped {
+            self.stop.store(true, Ordering::SeqCst);
+            // Do not return (and let the client exit) before the undo has
+            // run: a killed join could otherwise still land.
+            self.finished.wait(ROLLBACK_WAIT);
         }
     }
 }
@@ -531,11 +558,34 @@ docker0:u-docker:bridge:yes
             calls(&log)
         );
 
-        // A join that outlives the limit is undone, then reported.
-        std::fs::remove_file(&log).unwrap();
+        // A join that outlives the limit is undone, then reported. (Stop
+        // may have killed the listing before it logged anything.)
+        let _ = std::fs::remove_file(&log);
         let nm = Nmcli::with_program(&prog).with_cap(Duration::from_millis(150));
         let err = wait_done(WifiSwitch::start(nm, Wifi::Connect("Office".into()))).unwrap_err();
         assert!(err.contains("did not answer"), "{err}");
+        assert_eq!(
+            calls(&log).last().map(String::as_str),
+            Some("connection down uuid u-office")
+        );
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_kills_a_slow_join_and_returns_only_after_leaving_it() {
+        use freefall_client_core::backend::Pending;
+        let (prog, log) = fake("slowjoin", "enabled", "5", 0);
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !calls(&log).iter().any(|l| l.contains("connection up")) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let t = Instant::now();
+        sw.cancel();
+        // The client may exit right after cancel: the undo must be done by now.
+        assert!(t.elapsed() < Duration::from_secs(2), "Stop waited {:?}", t.elapsed());
         assert_eq!(
             calls(&log).last().map(String::as_str),
             Some("connection down uuid u-office")

@@ -2,6 +2,7 @@
 
     open <app or folder>       -> open "<name>"
     set volume to N | volume N [percent] -> volume N        (Linux)
+    set volume to thirty percent | volume forty-five percent -> volume N  (Linux)
     volume up|down | turn the volume up|down | louder | quieter -> volume +10 | volume -10
     mute | unmute [the sound]  -> volume mute | volume unmute
     switch the audio to X | play the sound through X -> volume output "X"   (Linux)
@@ -65,7 +66,31 @@ _PAGE_SCROLL = re.compile(
 )
 _PAGE_KEY = re.compile(r"^page\s+(up|down)$", re.I)
 VOLUME_STEP = 10
-_VOLUME_SET = re.compile(r"^(?:set\s+)?(?:the\s+)?volume\s+(?:to\s+)?(\d{1,3})\s*(?:%|percent)?$", re.I)
+# A recognizer may spell out the amount. Require an explicit percentage for
+# words so "volume one" (a book or album) still goes to the planner.
+_VOLUME_SET = re.compile(
+    r"^(?:set\s+)?(?:the\s+)?volume\s+(?:to\s+)?"
+    r"(?:(\d{1,3})\s*(?:%|percent)?|([a-z]+(?:[ -][a-z]+)?)\s+percent)$",
+    re.I,
+)
+
+
+def _volume_words() -> dict[str, int]:
+    small = (
+        "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+        "fifteen sixteen seventeen eighteen nineteen"
+    ).split()
+    tens = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+    levels = {word: n for n, word in enumerate(small)}
+    for n, ten in enumerate(tens, start=2):
+        levels[ten] = n * 10
+        for i, unit in enumerate(small[1:10], start=1):
+            levels[f"{ten} {unit}"] = n * 10 + i
+    levels["one hundred"] = 100
+    return levels
+
+
+_VOLUME_WORDS = _volume_words()
 _VOLUME_STEP = re.compile(
     r"^(?:(?:turn|put)\s+(?:the\s+)?volume\s+(up|down)|(?:turn|put)\s+(up|down)\s+the\s+volume"
     r"|(raise|lower)\s+the\s+volume|volume\s+(up|down)|(louder|quieter|softer))$",
@@ -155,8 +180,11 @@ def match(
     # Volume: Linux clients only (the others have no `volume` line yet).
     if resolve_platform(platform) == "linux":
         m = _VOLUME_SET.match(low)
-        if m and int(m.group(1)) <= 100:
-            return Intent("volume", text=str(int(m.group(1))))
+        if m:
+            digits, words = m.groups()
+            level = int(digits) if digits else _VOLUME_WORDS.get(words.replace("-", " "))
+            if level is not None and level <= 100:
+                return Intent("volume", text=str(level))
         m = _VOLUME_STEP.match(low)
         if m:
             word = next(g for g in m.groups() if g)

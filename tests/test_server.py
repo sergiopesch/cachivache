@@ -708,6 +708,26 @@ def test_session_turn_times_are_local_and_scoped_to_one_turn(tmp_path, monkeypat
         }
 
 
+def test_spoken_linux_volume_percentage_skips_the_planner_in_dry_run(monkeypatch):
+    def no_model(*args, **kwargs):
+        pytest.fail("an instant volume request built a model")
+
+    monkeypatch.setattr("freefall.server.session.get_provider", no_model)
+
+    async def run():
+        async with client("dry-run", platform="linux") as (ws, s):
+            s.cfg.stt = "fake:set the volume to twenty-five percent"
+            await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 24000)  # two seconds for six words
+            await send(ws, "input.audio.end")
+            command = (await until(ws, "computer.commands"))["cmds"][0]
+            assert command["mode"] == "dry-run" and command["line"] == "volume 25"
+            await ack(ws, command)
+            await until(ws, "task.updated", state="done")
+            await asyncio.wait_for(s.job, 2)
+
+    asyncio.run(run())
+
+
 def test_spoken_instant_turn_counts_negative_reply_without_model(tmp_path):
     from freefall.telemetry import Telemetry, read_run
 

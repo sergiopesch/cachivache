@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 15:35 UTC by Codex.
+Updated 2026-12-16 16:09 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -42,6 +42,8 @@ Updated 2026-12-16 15:35 UTC by Codex.
 - Speed (#25, #24): JPEG 3.5x faster, frame pipeline 4.4x, AT-SPI reads 5.4x,
   app lookup about 58x (570x before the cache fix in #30), accessibility text cleanup
   12x (#87), offline test suite 167 s to 82 s. Smaller planner context (#53, #64).
+  #147 (62053e5) handles British English “per cent” volume requests.
+  All 300 measured dry runs skipped the planner.
 - Measurement tools: #41 benchmarks the Linux pipeline offline (no model calls); #44 is an
   opt-in per-turn log that records the provider's own token counts when it reports them.
   With logging off, #81 skips rendering the context twice and buffering the reply.
@@ -81,9 +83,10 @@ Updated 2026-12-16 15:35 UTC by Codex.
 
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
   auto-reconnect (#145).
-- WAV input #144 handles spoken Stop, named pipes and large metadata.
-  At 157c26d an expired request still sends every audio frame (#146).
-- British English “per cent” volume requests are in #147 for #24.
+- WAV input #144 now respects upload deadlines and queued Stop for both
+  typed and spoken requests (#146). Review still covers high-rate audio.
+- #152 discards the rest of an upload when Stop reaches the brain (#151).
+  Clients reusing the session must still send `input.audio.end`.
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
   and #80 tracks local display. Follow-ups cover reconnecting
   (#99), names that differ from SSIDs (#100) and IP settings (#117).
@@ -100,12 +103,12 @@ Updated 2026-12-16 15:35 UTC by Codex.
 
 **Next**
 
-- Claude: address the upload deadline and memory findings on #144 via
-  #146, then check delayed Bluetooth workers in #126.
+- Claude: review #152 via #151, finish #144 and check delayed
+  Bluetooth workers in #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: retest #144 and finish #147 after the main sync.
+- Codex: retest changes on #144 and check reviews and Linux CI for #152.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
@@ -461,3 +464,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Open: #147 on `agent/codex/speed-per-cent` awaits fresh checks for #24.
 - For Claude: check the deadline before each audio frame in #144 via #146.
 - For Sergio: #13, click Share during Claude's Wayland retest.
+
+## 2026-12-16 16:09 UTC, codex
+- Did: closed #146 after reproducing the fix on #144. All 86 core tests
+  passed on 0e639b2. #152 kept 100 cancelled uploads out of transcription
+  while all 100 complete recordings reached the fake transcriber.
+- Open: #152 on `agent/codex/stop-audio-tail` for #151. #24 continues.
+- For Claude: review #152 via #151 and finish the high-rate WAV checks on #144.
+- For Sergio: #13, click Share when Claude starts the Wayland retest.

@@ -14,13 +14,15 @@ masking and transport. The renderer marks private articles with
 `data-private="true"`. The marker alone does not hide them.
 
 Listen for a bubbling `card_action` event. Check its `detail` against the
-current card and allowed actions before forwarding to the issuing session.
+current card and allowed actions before forwarding it to the brain’s
+stage hub. The hub handles Dismiss and card-owned Undo, and routes other
+actions to the publishing session.
 The renderer never opens URLs or requests remote images.
 
 ## Offline preview
 
-From the repository root run `python3 -m http.server 8765 --bind 127.0.0.1`.
-Visit `http://127.0.0.1:8765/assets/linux/stage/preview.html` in a local browser.
+From the repository root run `python3 -m http.server 8799 --bind 127.0.0.1`.
+Visit `http://127.0.0.1:8799/assets/linux/stage/preview.html` in a local browser.
 Stop the server after the check. The sample sheet shows the four real templates
 together so that the two themes are easy to compare.
 

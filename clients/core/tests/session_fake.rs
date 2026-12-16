@@ -998,3 +998,31 @@ fn a_stop_during_the_first_tree_walk_sends_no_element_table() {
         }
     }
 }
+
+#[test]
+fn full_screen_background_runs_system_actions_but_never_app_input() {
+    use freefall_client_core::lines::Volume;
+    let (mut c, mut brain, h) = session(Mode::Background, false);
+    let cmd =
+        |id: &str, l: &str| json!({"cmd_id": id, "line": l, "frame_seq": 1, "mode": "background", "app_only": true});
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            cmd("c1", "open \"Calculator\""),
+            cmd("c2", "volume 30"),
+            cmd("c3", "click 640 360"),
+            cmd("c4", "type \"hello\""),
+        ]),
+    );
+    assert_eq!(r[0]["observed"], json!({"via": "launcher"}), "{r:?}");
+    assert_eq!(r[1]["observed"], json!({"via": "launcher"}), "{r:?}");
+    assert_eq!(r[2]["error"], json!("no_target_app"));
+    assert_eq!(r[3]["error"], json!("no_target_app"));
+    assert_eq!(*h.opened.borrow(), vec![("Calculator".into(), OpenScope::AppOnly)]);
+    assert_eq!(*h.volume.borrow(), vec![Volume::Set(30)]);
+    assert!(
+        h.posted.borrow().is_empty(),
+        "no key or mouse events without a target app"
+    );
+}

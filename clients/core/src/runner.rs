@@ -1,7 +1,7 @@
 //! The command line both client binaries share.
 //!
 //! ```text
-//! freefall-windows --fake [--brain ws://127.0.0.1:8765/v1/session] [--text "..." | --wav FILE]
+//! freefall-windows --fake [--brain ws://127.0.0.1:8765/v1/session] [--text "..." | --wav FILE | --listen SECONDS]
 //!                  [--mode dry-run|background|drive] [--private NAME] [--seconds N]
 //! ```
 //!
@@ -9,7 +9,9 @@
 //! scripted accessibility tree, input recorder): nothing on this machine is
 //! captured or touched. Without `--fake` the OS backends are used once they
 //! exist. A headless client denies every confirmation. `--wav` sends a
-//! recorded request (16-bit PCM WAV) as speech, as push to talk would.
+//! recorded request (16-bit PCM WAV) as speech, as push to talk would;
+//! `--listen` records one from the microphone (clients that can record set
+//! [`Args::speech`] before running).
 
 use std::time::{Duration, Instant};
 
@@ -29,6 +31,11 @@ pub struct Args {
     /// Allow sending speech to a brain whose speech-to-text is not local
     /// (a cloud service): off unless asked for.
     pub cloud_speech: bool,
+    /// Record a spoken request from the microphone for this many seconds.
+    pub listen: Option<u64>,
+    /// The recorded request (PCM16 mono 24 kHz), set by a client that
+    /// recorded it for `--listen`; never parsed from the command line.
+    pub speech: Option<Vec<u8>>,
     pub mode: Mode,
     pub private: Option<String>,
     pub fake: bool,
@@ -41,6 +48,8 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         text: None,
         wav: None,
         cloud_speech: false,
+        listen: None,
+        speech: None,
         mode: Mode::DryRun,
         private: None,
         fake: false,
@@ -54,6 +63,13 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--text" => a.text = Some(value()?),
             "--wav" => a.wav = Some(value()?),
             "--cloud-speech" => a.cloud_speech = true,
+            "--listen" => {
+                let seconds: u64 = value()?.parse().map_err(|_| "listen takes whole seconds")?;
+                if !(1..=u64::from(crate::voice::MAX_SECONDS)).contains(&seconds) {
+                    return Err(format!("--listen takes 1 to {} seconds", crate::voice::MAX_SECONDS));
+                }
+                a.listen = Some(seconds);
+            }
             "--mode" => a.mode = Mode::parse(&value()?).ok_or("mode is dry-run, background, guide or drive")?,
             "--private" => a.private = Some(value()?),
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
@@ -76,13 +92,18 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     if a.text.as_ref().is_some_and(|text| text.trim().is_empty()) {
         return Err("--text needs a non-empty request".into());
     }
-    if a.text.is_some() && a.wav.is_some() {
-        return Err("--text and --wav are two requests: give one".into());
+    if [a.text.is_some(), a.wav.is_some(), a.listen.is_some()]
+        .iter()
+        .filter(|&&x| x)
+        .count()
+        > 1
+    {
+        return Err("--text, --wav and --listen are each a request: give one".into());
     }
     Ok(a)
 }
 
-pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT | --wav FILE] [--cloud-speech] [--mode dry-run|background|guide] [--private NAME] [--seconds N]";
+pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT | --wav FILE | --listen SECONDS] [--cloud-speech] [--mode dry-run|background|guide] [--private NAME] [--seconds N]";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
@@ -187,9 +208,15 @@ pub fn run_with_launcher(
 ) -> Result<(), String> {
     // Don't submit a task the client would abandon at once.
     // Read the recording before connecting: a bad file costs no session.
-    let speech = match &a.wav {
-        Some(path) => Some(crate::voice::read_wav_file(path.as_ref()).map_err(|e| format!("--wav {path}: {e}"))?),
-        None => None,
+    let speech = match (&a.wav, &a.speech) {
+        (_, Some(pcm)) => Some(pcm.clone()),
+        (Some(path), None) => {
+            Some(crate::voice::read_wav_file(path.as_ref()).map_err(|e| format!("--wav {path}: {e}"))?)
+        }
+        (None, None) if a.listen.is_some() => {
+            return Err("this client cannot record from a microphone; use --wav".into());
+        }
+        (None, None) => None,
     };
     if (a.text.is_some() || speech.is_some()) && a.seconds == 0 {
         return Err(TASK_TIMEOUT.into());
@@ -242,7 +269,13 @@ pub fn run_with_launcher(
             if !send_speech(&mut c, pcm, deadline)? {
                 Ok(()) // the user's own stop, reported below
             } else {
-                match wait_for(&mut c, Duration::from_secs(a.seconds), || start.elapsed(), true) {
+                match wait_for(
+                    &mut c,
+                    Duration::from_secs(a.seconds),
+                    || start.elapsed(),
+                    true,
+                    |h| output(format!("heard: {h}")),
+                ) {
                     Err(e) if e == SPOKEN_STOP => {
                         output("stopped: the brain paused before starting a task (a spoken or other stop)".into());
                         Ok(())
@@ -326,7 +359,7 @@ fn wait_for_task<T: Transport>(
     budget: Duration,
     elapsed: impl FnMut() -> Duration,
 ) -> Result<(), String> {
-    wait_for(c, budget, elapsed, false)
+    wait_for(c, budget, elapsed, false, |_| {})
 }
 
 /// The brain heard "stop" (in any language) and stopped instead of
@@ -340,6 +373,7 @@ fn wait_for<T: Transport>(
     budget: Duration,
     mut elapsed: impl FnMut() -> Duration,
     spoken: bool,
+    mut heard: impl FnMut(&str),
 ) -> Result<(), String> {
     let mut started = false;
     let mut last_frame = Duration::ZERO;
@@ -358,6 +392,9 @@ fn wait_for<T: Transport>(
         }
         match event {
             Some(BrainEvent::TaskUpdated(t)) => {
+                if spoken && !started && !t.title.is_empty() {
+                    heard(&t.title);
+                }
                 started = true;
                 match t.state.as_str() {
                     "done" => return Ok(()),
@@ -448,6 +485,32 @@ mod tests {
         let a = parse_args(&s(&["--fake", "--wav", "hi.wav"])).unwrap();
         assert_eq!((a.wav.as_deref(), a.text.as_deref()), (Some("hi.wav"), None));
         assert!(parse_args(&s(&["--text", "hi", "--wav", "hi.wav"])).is_err());
+        assert_eq!(parse_args(&s(&["--listen", "5"])).unwrap().listen, Some(5));
+        for bad in [
+            &["--listen", "0"][..],
+            &["--listen", "121"],
+            &["--listen", "x"],
+            &["--listen", "5", "--wav", "a"],
+        ] {
+            assert!(parse_args(&s(bad)).is_err(), "{bad:?}");
+        }
+        // A client that cannot record says so, before connecting anywhere.
+        let mut listen = parse_args(&s(&[
+            "--fake",
+            "--brain",
+            "ws://127.0.0.1:1/v1/session",
+            "--listen",
+            "5",
+        ]))
+        .unwrap();
+        let err = run("test", &listen, fakes::backends(None).0).unwrap_err();
+        assert!(err.contains("cannot record"), "{err}");
+        listen.speech = Some(vec![0; 4]);
+        let err = run("test", &listen, fakes::backends(None).0).unwrap_err();
+        assert!(
+            !err.contains("cannot record"),
+            "recorded speech goes to the brain: {err}"
+        );
 
         let (transport, mut brain) = mem_pair();
         let mut c = Client::new(ClientConfig::new("test"), transport, fakes::backends(None).0);

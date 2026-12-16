@@ -494,6 +494,11 @@ class Session:
         except LocalSpeechError as exc:
             self.last_error = str(exc)
             await self.emit("error", code="audio", message=str(exc))
+        except DryRunOnly as exc:
+            # Heard fine, but the scripted demo planner may not act: say so
+            # instead of a transcription error.
+            self.last_error = str(exc)
+            await self.emit("error", code="audio", message=f'Heard "{text}". {exc}')
         except Exception as exc:
             self.last_error = f"{type(exc).__name__}: {exc}"[:300]  # local only, for logs and benches
             await self.emit("error", code="audio", message="Cannot transcribe or start task")

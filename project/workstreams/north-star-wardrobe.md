@@ -56,6 +56,8 @@ ThinkPad: E after D, F after E (ROADMAP rule).
 - [ ] Any profile-derived result (GPU job, studio portrait, image try-on) whose profile revision is
       no longer current is dropped, not saved or shown (tested by deleting the profile during an
       in-flight GPU job and an in-flight step D request)
+- [ ] Recapture or deletion dismisses every card built from the old revision on every connected
+      stage, rail included (tested with a result already displayed)
 - [ ] The E/F spikes settle how capture clothing is kept out of the drape (fitted base layer or
       suppressing avatar splats outside the collider) before the avatar design is fixed
 - [ ] Tests offline (fake providers, synthetic images)

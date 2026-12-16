@@ -119,7 +119,9 @@ stage that shows all three.
    job. Every profile-derived request (GPU jobs, and hosted studio portrait and image try-on
    calls) carries the profile revision it was started for; the orchestrator drops a late result
    whose revision is no longer current (recapture or deletion while it ran) instead of saving or
-   showing it. Targets with a saved profile, from the end of
+   showing it. A recapture or deletion also tells every connected stage to dismiss and drop
+   cards built from the old revision (portrait, try-on, drape, avatar), including cards in the
+   rail, so nothing from the old body stays visible or can be reopened. Targets with a saved profile, from the end of
    his sentence: product cards under 5 s, first try-on under 20 s, first physics turntable under
    90 s. Measured as median and p95 over 20 runs per AGENTS.md.
 

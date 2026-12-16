@@ -535,26 +535,32 @@ fn radio_back_off(nm: &Nmcli, limit: Duration) {
     let off = ["radio", "wifi", "off"];
     await_radio(nm, "enabled", Instant::now() + limit);
     let _ = nm.run(&off, left().min(limit));
-    let blocked = |by: Instant| loop {
-        if matches!(nm.wifi_switch_unblocked(), Ok(false)) {
-            return true;
-        }
+    // Done once the saved setting is off and no Wi-Fi switch is unblocked.
+    let saved_off = || matches!(nm.saved_wifi_setting(), Ok(false));
+    let done = || saved_off() && matches!(nm.wifi_switch_unblocked(), Ok(false));
+    let by = (Instant::now() + SETTLE).min(end);
+    while !done() {
         if Instant::now() >= by {
-            return false;
+            break;
         }
         std::thread::sleep(SETTLE_POLL);
-    };
-    if blocked((Instant::now() + SETTLE).min(end)) {
+    }
+    if done() {
         return;
     }
     // The last "off" keeps a whole `limit` of its own, and runs even when
-    // the "on" failed or timed out: that "on" may still have taken effect.
+    // an "on" before it failed or timed out: that "on" may have taken effect.
     let off_by = end.checked_sub(limit).unwrap_or(end);
-    let _ = nm.run(
-        &["radio", "wifi", "on"],
-        off_by.saturating_duration_since(Instant::now()).min(limit),
-    );
-    await_radio(nm, "enabled", off_by);
+    if saved_off() {
+        // Saved off but the kernel block missed: on and off again, so
+        // NetworkManager sees each change and writes the block.
+        let _ = nm.run(
+            &["radio", "wifi", "on"],
+            off_by.saturating_duration_since(Instant::now()).min(limit),
+        );
+        await_radio(nm, "enabled", off_by);
+    }
+    // Otherwise the first "off" did not take: send it again.
     let _ = nm.run(&off, left().max(limit / 2));
 }
 
@@ -1320,7 +1326,10 @@ case "$*" in
       echo $((n - 1)) > "$D/list_fail"; echo "Error: NetworkManager is busy" >&2; exit 8
     fi
     cat "$L" ;;
-  'radio wifi off') all_down; echo disabled > "$D/radio"
+  'radio wifi off')
+    # `off_fails_once`: this "off" fails and changes nothing (once).
+    if [ -f "$D/off_fails_once" ]; then rm "$D/off_fails_once"; echo "Error: timeout" >&2; exit 1; fi
+    all_down; echo disabled > "$D/radio"
     printf '[main]\nWirelessEnabled=false\n' > "$D/NetworkManager.state"
     # `off_misses_rfkill`: this "off" (once) came before NetworkManager saw
     # the kernel's unblock, so it leaves the kernel block off.
@@ -2338,6 +2347,25 @@ echo "$@" >> "$D/ends"
             assert_eq!(changes(&log), want, "{missed} {slow_on}");
             let _ = std::fs::remove_dir_all(dir);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn undoing_radio_on_retries_an_off_that_failed() {
+        // No rfkill switch at all: only the saved setting shows the radio
+        // is still on after a failed "off".
+        let (prog, log) = fake("offfails", "enabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        std::fs::write(dir.join("NetworkManager.state"), "[main]\nWirelessEnabled=true\n").unwrap();
+        std::fs::write(dir.join("off_fails_once"), "").unwrap();
+        undo_step(&Nmcli::with_program(&prog), &(Step::RadioOff, QUICK));
+        assert!(
+            std::fs::read_to_string(dir.join("NetworkManager.state"))
+                .unwrap()
+                .contains("WirelessEnabled=false")
+        );
+        assert_eq!(changes(&log), ["radio wifi off", "radio wifi off"]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[cfg(unix)]

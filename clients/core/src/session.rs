@@ -287,14 +287,29 @@ impl<T: Transport> Client<T> {
         }
         if let Some(target) = self.binding() {
             let t = Instant::now();
-            self.send_table(target, seq, plan.region, size)?;
+            self.send_table(target, seq, plan.region, size, poll_after_grab)?;
             self.timings.table_ms.push(timing::ms(t));
         }
         Ok(true)
     }
 
-    fn send_table(&mut self, target: TargetBinding, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
+    /// `poll`: check the user's input after the tree walk (which can take a
+    /// while) and send nothing if they stopped meanwhile.
+    fn send_table(
+        &mut self,
+        target: TargetBinding,
+        seq: u32,
+        region: [f64; 4],
+        size: [u32; 2],
+        poll: bool,
+    ) -> Result<(), String> {
         let tree = self.b.ax.tree(target, region, size)?;
+        if poll {
+            self.poll_user()?;
+            if self.stopped {
+                return Ok(());
+            }
+        }
         let (elements, truncated) = privacy::element_table(&tree, target, size);
         if self.last_table.as_ref() == Some(&(elements.clone(), size))
             && let Some((table, _)) = self.tables.back()

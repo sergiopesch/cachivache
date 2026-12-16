@@ -229,7 +229,12 @@ pub fn resample(samples: &[i16], from: u32, to: u32) -> Vec<i16> {
             let j = pos as usize;
             let frac = pos - j as f64;
             let a = at(j);
-            let b = if j < samples.len() - 1 { at(j + 1) } else { a };
+            // At a whole input position the next sample has no weight.
+            let b = if frac == 0.0 || j + 1 >= samples.len() {
+                a
+            } else {
+                at(j + 1)
+            };
             (a + (b - a) * frac).round().clamp(-32768.0, 32767.0) as i16
         })
         .collect()

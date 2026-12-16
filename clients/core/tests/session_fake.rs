@@ -962,3 +962,39 @@ fn wifi_is_planned_without_names_in_dry_run_refused_in_guide_and_posts_no_input(
         "{r:?}"
     );
 }
+
+#[test]
+fn a_stop_during_the_first_tree_walk_sends_no_element_table() {
+    use freefall_client_core::safety::{UserEvent, UserEventKind};
+    for stop_at in [0, 2] {
+        let (mut c, mut brain, h) = session(Mode::DryRun, true);
+        h.tree.borrow_mut().push(button("Search", [600, 300, 80, 30], true));
+        let mut polls = 0;
+        c.set_user_monitor(Box::new(move || {
+            polls += 1;
+            let esc = |t| UserEvent {
+                kind: UserEventKind::KeyDown { escape: true },
+                tag: 0,
+                t,
+            };
+            if polls == stop_at {
+                vec![esc(0.0), esc(0.1)]
+            } else {
+                vec![]
+            }
+        }));
+        // Poll 1 follows the grab, poll 2 the tree walk.
+        assert!(c.capture_first().unwrap());
+        brain.expect("media");
+        brain.expect("media.frame.meta");
+        if stop_at == 0 {
+            brain.expect("ax.elements");
+        } else {
+            while let Some(m) = brain.0.recv(Duration::from_millis(50)).unwrap() {
+                if let Incoming::Text(t) = m {
+                    assert!(!t.contains("\"ax.elements\""), "{t}");
+                }
+            }
+        }
+    }
+}

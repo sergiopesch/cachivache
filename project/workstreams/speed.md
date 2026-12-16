@@ -77,6 +77,7 @@ Live backend still need separate measurements.
       and output selection (#60) are instant too. Wi-Fi waits for a command interface (#47).
 - [ ] Cut the tokens per planning step (prompt size, element tables instead of full frames
       where possible), with the accuracy suite showing no loss.
+      Codex (`agent/codex/speed-token-baseline`, #24) is measuring text tokens saved by #53 and #64.
       #53 removed the duplicate active task title. Codex (`agent/codex/speed-voice-context`,
       #24) also skips the transcript line when the only utterance matches the task exactly.
       A sample CLI voice prompt fell from 646 to 540 characters. With a correction, it stayed

@@ -19,6 +19,7 @@ content.
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import hmac
 import json
 import os
@@ -184,6 +185,7 @@ class StageHub:
     def __init__(self, token: str | None):
         self.token = token
         self.cards: dict[str, _Live] = {}
+        self.closed: deque[str] = deque(maxlen=64)  # recently dismissed or replaced card ids
         self.stages: set[_Stage] = set()
         # This launch's client sessions (token checked), oldest first: Undo
         # runs on the newest one that can act.
@@ -366,7 +368,14 @@ class StageHub:
 
     async def _dismiss_locked(self, card_id: str) -> None:
         if self.cards.pop(card_id, None) is not None:
+            # Taken down on purpose (Dismiss, a newer answer, the brain): not
+            # a card that was dropped because no window took it.
+            self.closed.append(card_id)
             await self._broadcast({"type": "dismiss", "id": card_id})
+
+    def was_closed(self, card_id: str) -> bool:
+        """The card was dismissed or replaced, as opposed to never delivered."""
+        return card_id in self.closed
 
     def attach(self, session) -> None:
         """A client session of this launch opened: card Undo may run on it."""

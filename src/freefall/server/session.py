@@ -1077,12 +1077,14 @@ class Session:
             return await self._answer(b, t, request, provider, today, started, stream)
         finally:
             if stream is not None:
-                await stream.close()
-                if stream.shown and not stream.final:
-                    # Stopped, failed or fell back to a notification: no
-                    # half-written answer is left on the stage.
-                    with suppress(Exception):
-                        await self.stage.dismiss(stream.cid)
+                try:
+                    await stream.close()  # re-raises a Stop that cancelled us
+                finally:
+                    if stream.shown and not stream.final:
+                        # Stopped, failed or fell back to a notification: no
+                        # half-written answer is left on the stage.
+                        with suppress(Exception):
+                            await self.stage.dismiss(stream.cid)
 
     async def _answer(self, b, t, request, provider, today, started, stream):
         from ..tools import answer as answers

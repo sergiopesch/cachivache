@@ -44,10 +44,12 @@ class AnswerStream:
         self._task: asyncio.Task | None = None
 
     def dismissed(self) -> bool:
-        """The streamed card was shown and is no longer up: the user closed
-        it, or another answer replaced it."""
+        """The streamed card was shown and then taken down on purpose: the
+        user closed it, or another answer replaced it. A card dropped because
+        no window took an update is not dismissed (the answer then falls back
+        to a notification)."""
         stage = self.session.stage
-        return self.shown and (stage is None or self.cid not in stage.cards)
+        return self.shown and stage is not None and stage.was_closed(self.cid)
 
     def update(self, text: str, results: list) -> None:
         """From answer(): never blocks the model's stream."""

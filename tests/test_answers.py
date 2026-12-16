@@ -1038,6 +1038,8 @@ class _FakeStageSession:
     def __init__(self, block=None):
         self.stage = type("Hub", (), {})()
         self.stage.cards = {}
+        self.stage.closed = []
+        self.stage.was_closed = lambda cid: cid in self.stage.closed
         self.block = block
         self.published = []
 
@@ -1081,6 +1083,7 @@ def test_a_closed_stream_is_not_brought_back_by_later_updates():
         await asyncio.sleep(0.05)
         assert stream.shown and not stream.dismissed()
         del s.stage.cards[stream.cid]  # the user pressed Dismiss
+        s.stage.closed.append(stream.cid)
         stream.update("Grey all", WEATHER)
         await asyncio.sleep(0.05)
         await stream.close()
@@ -1123,3 +1126,38 @@ def test_dismissing_a_streaming_answer_keeps_it_closed_with_no_notification(monk
     assert [e for e in seen if e["type"] == "say"] == []  # no fallback notification either
     assert [m for m in replay if m.get("type") == "card"] == []
     assert seen[-1]["data"]["state"] == "done"
+
+
+def test_a_stop_between_updates_takes_the_half_written_card_down(monkeypatch):
+    async def fake_answer(request, provider, key, partial=None, **kw):
+        stream = partial.__self__
+        partial("", WEATHER)
+        await asyncio.sleep(0.05)  # shown; now inside the gap between updates
+        partial("Grey all", WEATHER)
+        asyncio.get_running_loop().create_task(stream.session.stop())
+        await asyncio.sleep(5)  # the provider is still writing when Stop lands
+        return answers.Outcome("search", SUMMARY, "weather London", WEATHER, {"route": 1.0})
+
+    seen, shown, replay = _stage_session_answer(monkeypatch, True, fake_answer)
+    assert shown and shown[0]["type"] == "card"
+    assert shown[-1] == {"type": "dismiss", "id": shown[0]["id"]}, shown
+    assert [m for m in replay if m.get("type") == "card"] == []
+    assert [e for e in seen if e["type"] == "say"] == []
+
+
+def test_a_card_no_window_took_is_not_a_dismissal_so_the_answer_still_arrives():
+    from freefall.server.answer_stream import AnswerStream
+
+    async def go():
+        s = _FakeStageSession()
+        stream = AnswerStream(s, "weather in London", gap_s=0.01)
+        stream.update("", WEATHER)
+        await asyncio.sleep(0.05)
+        del s.stage.cards[stream.cid]  # the window went away: dropped, not closed
+        stream.update("Grey all", WEATHER)
+        await asyncio.sleep(0.05)
+        await stream.close()
+        return stream
+
+    stream = asyncio.run(go())
+    assert stream.shown and not stream.dismissed()  # the session falls back to a say line

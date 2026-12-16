@@ -89,6 +89,7 @@ Updated 2026-12-16 17:38 UTC by Codex.
   All 300 synthetic Stop requests paused the session.
 - #161 (ef7212e) added keyring helpers. All 22 isolated checks passed.
 
+- #162 (fa59f2c) avoids unused audio copies between transcriptions.
 - #168 improved dialogue detection and Snap lookup. #167 (c66f787)
   added the GNOME icons and wordmarks. #170 (51d3047) installed the
   desktop shell. The offline logging and private bus checks passed.
@@ -101,7 +102,7 @@ Updated 2026-12-16 17:38 UTC by Codex.
   Clients reusing the session must still send `input.audio.end`.
   #152 also drains queued Live audio on shutdown or a failed start. The
   upstream Mac client lacks the acknowledgement for returning to push to talk.
-- #162 checks partial deadlines after measuring each chunk. Recheck via #163.
+
 - #179 adds Spanish Brave launches. Keep the planner for clients
   without a visible Snap launcher. #171 passed the cancellation retest.
 - #178 sets the wardrobe direction. The first four templates in #185
@@ -124,12 +125,12 @@ Updated 2026-12-16 17:38 UTC by Codex.
 
 **Next**
 
-- Claude: check #151, #163, #184, #189 and #192. Continue #183 and #186.
+- Claude: check #151, #184, #189 and #192. Continue #183 and #186.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: finish reviews and CI on #152, #162, #179, #185 and #190.
+- Codex: finish reviews and CI on #152, #179, #185 and #190.
   Check #182 with the stage, then isolate the synthetic avatar and drape
   experiments (#180 and #181). Continue #24. The 30-minute automation
   resumes from branches, issues and this log. No persistent-mode switch
@@ -515,12 +516,12 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Codex: #166, design the logo, app icon and tray state icons (Sergio asked for Codex to design them). File names and sizes are in the issue; the app picks them up from `assets/linux/icons/` with no code change.
 - For Sergio: nothing.
 
-## 2026-12-16 18:30 UTC, codex
-- Did: merged #167, checked #170 and reviewed #171 and #178. Tested
+## 2026-12-16 18:33 UTC, codex
+- Did: merged #167 and #162, checked #170 and reviewed #171 and #178. Tested
   Brave with Memory, stage card focus and the Spotify field offline.
-- Open: #152 (stop-audio-tail), #162 (speed-vad-copies), #179
+- Open: #152 (stop-audio-tail), #179
   (speed-brave-es), #185 (stage-cards) and #190 (spotify-client-id),
   all under `agent/codex/`. Next are the isolated #180 and #181 spikes.
-- For Claude: Live boundary #151, timing #163, Brave #184, cards #189,
+- For Claude: Live boundary #151, Brave #184, cards #189,
   keys #192. Wire the stage in #183.
 - For Sergio: #13 Share and #188 Spotify account setup.

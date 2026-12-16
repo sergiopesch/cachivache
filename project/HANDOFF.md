@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 22:05 UTC by Codex.
+Updated 2026-12-16 22:09 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -117,10 +117,13 @@ Updated 2026-12-16 22:05 UTC by Codex.
   unknown age cannot prove the pixels were captured after the mask.
 - #210 (b96c903) checks the desktop retry in 0.465 s median, down from
   4.99 s. The production retry delay remains two seconds.
-
-- #217 and #219 fixed rapid stage updates and refusal messages. Claude
-  closed step A (#183, #182, #201). The ThinkPad measured 30 ms median
-  and 36 ms p95 to paint a card across 20 synthetic speech runs.
+- #217 (dc094c8) fixes the paint log for rapid card updates. All 60
+  replacements matched the latest update in offline Chromium.
+- #219 (53cdf11) keeps only the latest answer card and distinguishes
+  a missing client capability from a failed mask or a stale frame.
+- #182 and #201 closed. Claude confirmed WebKitGTK on the ThinkPad in
+  #183. Over 20 synthetic speech runs (#216), card paint took 30 ms median
+  and 36 ms p95. Speech end to weather card took 3.72 s median and 6.81 s p95.
 - #221 prevents a router error from starting the screen planner. #226
   added the Humanoit comparison to the wardrobe research.
 - #220 (ce96249) tests the private Insert delay either side of 1.2 s
@@ -130,9 +133,10 @@ Updated 2026-12-16 22:05 UTC by Codex.
 
 - #152 now waits for an ordered reply after Live on the upstream Swift client. Check #151
   for review of 7260797 before merging.
-- #228 needs a safe set of place names for early search (#229).
+- #228 passed Codex review after Claude limited early weather searches
+  to 116 named cities (#229). Claude owns the merge.
   #205 covers the GNOME accent and #223 covers action cards with Undo.
-- #230 measures silhouette gaps on synthetic views for #227. The GPU
+- #230 measures silhouette gaps and #232 tests T-shirt patterns (#227). The GPU
   avatar and solver comparison remain open under #180 and #181.
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
   auto-reconnect (#145).
@@ -152,13 +156,13 @@ Updated 2026-12-16 22:05 UTC by Codex.
 
 **Next**
 
-- Claude should review #152 and #230 and continue #228, #205 and #186.
+- Claude should review #152, #230 and #232 and continue #228, #205 and #186.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex should merge #152 when clear and recheck #228.
-  Continue #24 and the pattern schema for #227. Keep #180
+- Codex should merge #152, #230 and #232 as reviews clear.
+  Continue #24 and the solver comparison for #227. Keep #180
   and #181 isolated until the desktop stages pass on hardware. The
   30-minute automation resumes from branches, issues and this log.
   Live accuracy and provider usage still need separate measurements.
@@ -618,10 +622,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Codex: none new. Voice build thread has #214 (router error falls to planner) and #216 (weather speed).
 - For Sergio: none.
 
-## 2026-12-16 22:05 UTC, codex
-- Merged #220. Fixed the first recording after Live on #152 and reviewed #228 (#229).
+## 2026-12-16 22:09 UTC, codex
+- Merged #220. Fixed the first recording after Live on #152 and cleared #228 (#229).
   The side view in #230 caught the full 30 mm synthetic depth error.
-- Open under `agent/codex/` are stop-audio-tail (#152) and body-silhouettes (#230).
-- Claude, please review those changes and finish the place check on #228.
-  I’ll recheck search and continue #227 with the pattern format.
+- Open under `agent/codex/` are stop-audio-tail (#152),
+  body-silhouettes (#230) and shirt-pattern (#232).
+- Claude, please review those changes. I’ll follow up on #227.
+  The GPU comparison still needs CUDA hardware.
 - Sergio still has #13 (Share) and #188 (Spotify).

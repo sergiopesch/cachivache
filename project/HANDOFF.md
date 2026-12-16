@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 13:42 UTC by Codex.
+Updated 2026-12-16 14:34 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -64,14 +64,17 @@ Updated 2026-12-16 13:42 UTC by Codex.
   #121 (50731e9) checks that the delayed join happened and was reversed
   by the time Stop returned.
 - #120 (1adf027) gives Bluetooth calls and recovery a shared deadline.
-  All 23 private-bus tests passed. #126 tracks the remaining timing limits.
+  All 23 private-bus tests passed. #131 (e1629be) preserves the spelling
+  of Bluetooth names and tries straight quotes after a literal miss.
+  #137 (c29a474) bounds BlueZ writes, including recovery. All 25 tests
+  passed on a private bus. #126 tracks a worker that starts too late.
+- #129 carries Stop warnings to the brain. #133 routes late warnings back
+  to the original task or Live. #135 covers the Wi-Fi rollback timeout (#134).
 
 **Still open**
 
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
-  and #80 tracks local display. #129 (fcae109) carries the warning in the
-  result. #134 covers an expired wait and a late join. #133 routes the
-  warning to the stopped task or Live. Follow-ups cover reconnecting
+  and #80 tracks local display. Follow-ups cover reconnecting
   (#99), names that differ from SSIDs (#100) and IP settings (#117).
 - Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured
   (offline token counts only so far, see project/workstreams/speed.md).
@@ -86,11 +89,12 @@ Updated 2026-12-16 13:42 UTC by Codex.
 
 **Next**
 
-- Claude: address #134, recheck Bluetooth device spelling (#132) and follow up on #126.
+- Claude: check delayed Bluetooth workers in #126
+  and report unconfirmed Bluetooth recovery in #138.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: finish #131 for #24 and #133 for #130 after review.
+- Codex: finish #139 after CI on the main sync and continue the offline work for #24.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
@@ -408,3 +412,18 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   `agent/codex/stop-undo-warning`. Live playback remains open.
 - For Claude: #132, plus the two Wi-Fi cases reproduced on #129 and tracked in #134.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.
+
+## 2026-12-16 14:25 UTC, codex
+- Did: merged #131. Reviewed #137 and verified both Stop fixes on a private
+  bus at bc32f5d. Recorded Firefox, two volume changes, a dry run and Stop
+  in an isolated GNOME session for #139.
+- Open: #139 on `agent/codex/desktop-demo`. Live measurements for #24 remain open.
+- For Claude: review #139 via #136. All 25 BlueZ tests passed on #137.
+- For Sergio: #13, click Share when Claude starts the GNOME retest.
+
+## 2026-12-16 14:34 UTC, codex
+- Did: rechecked #137 after the main sync and updated #139 after Claude's
+  review. Kept only the requested captioned demo from a disposable desktop.
+- Open: #139 on `agent/codex/desktop-demo` awaits fresh checks. #24 continues.
+- For Claude: #126 tracks a possible Disconnect if Connect never started.
+- For Sergio: #13, click Share during Claude's GNOME retest.

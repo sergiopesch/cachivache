@@ -33,6 +33,10 @@ struct FakeDevice {
     /// The next Disconnect fails with org.bluez.Error.Failed, leaving a
     /// pending Connect to finish (a transient error).
     fails_once: AtomicBool,
+    /// Connect answers the bus's NoReply (connecting nothing), but only
+    /// once the transient Disconnect error above has been given: the test
+    /// decides the order, not the clock.
+    no_reply_after_refusal: bool,
     /// Disconnects asked for so far (counted when they arrive).
     asked: AtomicU32,
     disconnects: AtomicU32,
@@ -61,6 +65,13 @@ impl FakeDevice {
         self.calls.lock().unwrap().push(format!("connect {}", self.alias));
         if self.busy {
             return Err(BluezError::InProgress("In Progress".into()));
+        }
+        if self.no_reply_after_refusal {
+            let until = std::time::Instant::now() + Duration::from_secs(5);
+            while self.fails_once.load(Ordering::SeqCst) && std::time::Instant::now() < until {
+                async_io::Timer::after(Duration::from_millis(5)).await;
+            }
+            return Err(BluezError::NoReply("Did not receive a reply".into()));
         }
         if self.aborts {
             self.connected.store(true, Ordering::SeqCst);
@@ -192,6 +203,7 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
         aborts: false,
         disconnect_error: None,
         fails_once: AtomicBool::new(false),
+        no_reply_after_refusal: false,
         asked: AtomicU32::new(0),
         disconnects: AtomicU32::new(0),
         calls: calls.clone(),
@@ -276,6 +288,15 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
         )
         .unwrap()
         .serve_at(
+            "/org/bluez/hci0/dev_KK",
+            FakeDevice {
+                fails_once: AtomicBool::new(true),
+                no_reply_after_refusal: true,
+                ..device("Porch Speaker", "", true)
+            },
+        )
+        .unwrap()
+        .serve_at(
             "/org/bluez/hci0/dev_JJ",
             FakeDevice {
                 // The bus gives up on Disconnect at once (NoReply); it stays
@@ -313,7 +334,7 @@ fn connects_and_disconnects_only_paired_devices_and_never_pairs() {
 
     let (devices, powered) = bt.devices().unwrap();
     assert!(powered);
-    assert_eq!(devices.len(), 10);
+    assert_eq!(devices.len(), 11);
     assert_eq!(bt.set(true, "my headphones"), Ok("bluez-connect"));
     assert_eq!(bt.set(true, "Sony WH-1000XM5"), Ok("bluez-already-connected"));
     assert_eq!(bt.set(false, "sony"), Ok("bluez-disconnect"));
@@ -872,6 +893,7 @@ fn one_device(
         aborts: false,
         disconnect_error: None,
         fails_once: AtomicBool::new(false),
+        no_reply_after_refusal: false,
         asked: AtomicU32::new(0),
         disconnects: AtomicU32::new(0),
         calls: calls.clone(),
@@ -1251,10 +1273,12 @@ fn a_cancel_that_fails_once_is_forgiven_when_the_timeout_cleanup_lands() {
     };
     let calls = Arc::new(Mutex::new(Vec::new()));
     let _bluez = fake_bluez(&address, true, &calls);
-    let bt = Bluez::at_with_timeout(&address, Duration::from_millis(120))
+    // Connect stays unanswered until Stop's cancel has been refused, then
+    // the bus gives up on it (NoReply): the worker cancels it again.
+    let bt = Bluez::at_with_timeout(&address, Duration::from_secs(2))
         .unwrap()
-        .with_budget(Duration::from_secs(1));
-    let mut running = Running::start(bt, true, "hall speaker").unwrap();
+        .with_budget(Duration::from_secs(8));
+    let mut running = Running::start(bt, true, "porch speaker").unwrap();
     let until = std::time::Instant::now() + Duration::from_secs(2);
     while calls.lock().unwrap().is_empty() {
         assert!(std::time::Instant::now() < until);
@@ -1265,13 +1289,12 @@ fn a_cancel_that_fails_once_is_forgiven_when_the_timeout_cleanup_lands() {
     assert_eq!(
         got,
         [
-            "connect Hall Speaker",
-            "disconnect Hall Speaker",
-            "disconnect Hall Speaker"
+            "connect Porch Speaker",
+            "disconnect Porch Speaker",
+            "disconnect Porch Speaker"
         ],
         "{got:?}"
     );
-    std::thread::sleep(Duration::from_millis(400)); // past the slow Connect
     let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
-    assert!(devices.iter().any(|d| d.alias == "Hall Speaker" && !d.connected));
+    assert!(devices.iter().any(|d| d.alias == "Porch Speaker" && !d.connected));
 }

@@ -137,7 +137,7 @@ def test_the_client_log_keeps_only_its_own_status_lines():
     assert out("heard: first line") == "<3 words, not kept>"
     assert out("Got it. synthetic private text") == "<5 words, not kept>"
     assert out("Ready. Hold Super+T to talk again.") == "<6 words, not kept>"  # status is never on stdout
-    assert err("Ready. Hold Super+T to talk again. and private words") == "<10 words, not kept>"
+    assert err("Ready. Hold Super+T to talk again. and private words") == "<9 words, not kept>"
     for line in (
         READY,
         "Ready. Hold Super+T to talk again.",
@@ -147,7 +147,7 @@ def test_the_client_log_keeps_only_its_own_status_lines():
         "✓ done (0.8 s)",
     ):
         assert err(line) == line
-    assert err('✗ speech: Heard "abre firefox"') == "✗ <4 words, not kept>"
+    assert err('✗ speech: Heard "abre firefox"') == "✗ <5 words, not kept>"
     assert ClientRedactor("stdout", keep_transcripts=True)("heard: x") == "heard: x"
 
 

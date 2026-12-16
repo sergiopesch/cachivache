@@ -58,8 +58,11 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
-- [ ] Codex (`agent/codex/speed-absolute-volume`, #24) is measuring Spanish
-      requests that set the system volume to an absolute percentage.
+- [x] Codex (`agent/codex/speed-absolute-volume`, #24) added “pon el volumen
+      a un 30%” and “establece el volumen al 30%”. All 300 dry runs skipped
+      the planner. The first phrase reached the client in 1.27 ms median
+      and 3.24 ms p95, down from 1.70 and 3.88 ms with a local fake planner
+      (100 runs each, no simulated model delay).
 - [x] Codex (`agent/codex/speed-device-spelling`, #24) preserved apostrophes
       in Bluetooth aliases. All 100 curly-apostrophe dry runs sent the requested
       name, up from zero. “Connect to Jo’s Headphones” took 1.24 ms median

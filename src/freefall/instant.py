@@ -237,7 +237,7 @@ def match(
         audio_es = low if guide else audio_request_es(low)
         if not guide and audio_es in VOLUME_ACTIONS_ES:
             return Intent("volume", text=VOLUME_ACTIONS_ES[audio_es])
-        level = spanish_volume(audio_es)
+        level = spanish_volume(audio_es, guide=guide)
         if level is not None:
             return Intent("volume", text=str(level))
         m = _VOLUME_STEP.match(low)

@@ -58,6 +58,7 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [ ] Codex (`agent/codex/speed-per-cent`, #24) measure and handle British English volume percentages.
 - [x] Codex (`agent/codex/speed-absolute-volume`, #24) added “pon el volumen
       a un 30%” and “establece el volumen al 30%”. All 300 dry runs skipped
       the planner. The first phrase reached the client in 1.27 ms median

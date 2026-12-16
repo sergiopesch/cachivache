@@ -123,7 +123,7 @@ function renderCard(container, card) {
   for (const action of actions) {
     const dismiss = action.id === "dismiss";
     if (!dismiss && state !== "ready") continue;
-    if (action.id === "undo" && !data.undoable) continue;
+    if (action.id === "undo" && data.undoable === false) continue;
     if (!dismiss) footer ??= add(panel, "footer", "cc-actions");
     const button = add(dismiss ? header : footer, "button", dismiss ? "cc-close" : "cc-action");
     button.type = "button";

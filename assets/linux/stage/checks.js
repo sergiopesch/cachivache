@@ -29,6 +29,9 @@ function checkCards() {
     check(status && status === slot.querySelector(":scope > [role=status]"), "lost status region");
     check(slot.firstChild.ariaBusy === String(state === "pending"), "busy state");
   }
+  // A v1 system card may offer Undo without a separate data flag.
+  renderCard(slot, { ...system, data: { text: "Volume set to 30%" } });
+  check(slot.querySelector(".cc-action")?.dataset.action === "undo", "lost offered Undo");
   const title = "<img src=x onerror=alert(1)>";
   const url = "https://demo:secret@weather.example/private?key=private";
   const items = [{ title, url, thumb: url }, { title, url: "javascript:alert(1)" }];
@@ -48,23 +51,26 @@ async function measureCards() {
   // not a measurement of display presentation or the voice pipeline.
   const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
   const results = [];
-  await document.fonts.ready;
   const slot = slots[0];
+  let interrupted = document.hidden;
+  const interrupt = () => { interrupted = true; };
+  document.addEventListener("visibilitychange", interrupt);
   try {
+    await document.fonts.ready;
     for (const card of samples) {
       const times = [];
       for (let i = 0; i < 35; i++) {
         renderCard(slot, { ...card, state: "pending", data: {} });
         await frame();
         await frame();
-        if (document.hidden) throw new Error("Keep the preview visible");
+        if (interrupted || document.hidden) throw new Error("Keep the preview visible");
         const start = performance.now();
         renderCard(slot, card);
         await frame();
         await frame();
         const elapsed = performance.now() - start;
         const rect = slot.getBoundingClientRect();
-        if (document.hidden || rect.top < 0 || rect.left < 0 || rect.bottom > innerHeight || rect.right > innerWidth) {
+        if (interrupted || document.hidden || rect.top < 0 || rect.left < 0 || rect.bottom > innerHeight || rect.right > innerWidth) {
           throw new Error("Keep the full first card visible and enlarge the preview");
         }
         if (i >= 5) times.push(elapsed);
@@ -74,6 +80,7 @@ async function measureCards() {
         median: (times[14] + times[15]) / 2, p95: times[28] });
     }
   } finally {
+    document.removeEventListener("visibilitychange", interrupt);
     renderCard(slot, samples[0]);
   }
   return results;
@@ -83,7 +90,16 @@ async function runChecks() {
   const output = document.createElement("pre");
   document.body.append(output);
   try {
-    output.textContent = checkCards();
+    const result = checkCards();
+    if (location.search === "?test") {
+      // Simulate switching away and back before the next frame arrives.
+      const run = measureCards();
+      document.dispatchEvent(new Event("visibilitychange"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      const error = await run.catch(e => e.message);
+      if (error !== "Keep the preview visible") throw new Error("accepted interrupted timings");
+    }
+    output.textContent = result;
     if (location.search === "?measure") {
       output.textContent += "\n" + JSON.stringify(await measureCards(), null, 2);
     }

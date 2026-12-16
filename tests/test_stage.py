@@ -225,7 +225,7 @@ def test_undo_belongs_to_the_card_and_runs_once_after_the_session_ended():
         hub.owner_ended(owner)
         assert await hub.action("c_vol", "undo") is None
         assert undone == [1]
-        assert await hub.action("c_vol", "undo") == "session_ended"  # undone once only
+        assert await hub.action("c_vol", "undo") == "not_offered"  # undone once only
         assert undone == [1]
 
     asyncio.run(run())
@@ -315,3 +315,55 @@ def test_cards_outlive_their_session_but_its_actions_do_not(monkeypatch):
     assert published
     live = stage.cards["c_0"]
     assert live.owner is None and live.on_action is None  # session closed with the socket
+
+
+def test_a_claimed_undo_never_falls_through_to_the_live_session():
+    async def run():
+        hub = StageHub(TOKEN)
+        owner, undone, gate = Owner(), [], asyncio.Event()
+
+        async def undo():
+            undone.append(1)
+            await gate.wait()
+
+        actions = [{"id": "undo", "label": "Undo"}]
+        await hub.publish(
+            card("c_vol", kind="system", actions=actions), owner=owner, on_action=owner.on_action, undo=undo
+        )
+        first = asyncio.create_task(hub.action("c_vol", "undo"))
+        await asyncio.sleep(0)
+        assert await hub.action("c_vol", "undo") == "not_offered"  # while the first still runs
+        gate.set()
+        assert await first is None
+        assert await hub.action("c_vol", "undo") == "not_offered"
+        assert undone == [1] and owner.actions == []
+
+    asyncio.run(run())
+
+
+def test_changes_during_replay_reach_the_connecting_stage_in_order():
+    async def t(hub, path):
+        owner = Owner()
+        for i in range(50):
+            await hub.publish(card(f"c_{i}"), owner=owner)
+        reader, writer = await _stage(path)
+
+        async def churn():
+            await asyncio.sleep(0)
+            await hub.dismiss("c_0")
+            await hub.publish(card("c_late"), owner=owner)
+
+        churner = asyncio.create_task(churn())
+        shown = set()
+        async with asyncio.timeout(5):
+            while "c_late" not in shown:
+                msg = await _next(reader)
+                if msg["type"] == "card":
+                    shown.add(msg["id"])
+                elif msg["type"] == "dismiss":
+                    shown.discard(msg["id"])
+        await churner
+        assert shown == set(hub.cards)
+        writer.close()
+
+    _with_stage(t)

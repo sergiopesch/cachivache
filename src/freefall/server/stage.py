@@ -148,6 +148,7 @@ class _Live:
     owner: object | None
     on_action: ActionHandler | None
     undo: Callable[[], Awaitable[None]] | None
+    card_undo: bool = False  # Undo is the card's own: once claimed it is gone
 
 
 @dataclass(eq=False)
@@ -163,6 +164,9 @@ class StageHub:
         self.stages: set[_Stage] = set()
         self.uid = os.getuid() if hasattr(os, "getuid") else None
         self.peer_uid = peer_uid
+        # Orders card changes against a stage's replay-then-subscribe, so a
+        # stage never misses a change made while it was catching up.
+        self._order = asyncio.Lock()
 
     @property
     def enabled(self) -> bool:
@@ -187,13 +191,15 @@ class StageHub:
         offered = frozenset(a["id"] for a in msg["actions"]) | {"dismiss"}
         if undo is not None and "undo" not in offered:
             raise ValueError("an undo handler needs an undo action")
-        self.cards.pop(msg["id"], None)
-        self.cards[msg["id"]] = _Live(msg, offered, owner, on_action, undo)
-        await self._broadcast(msg)
+        async with self._order:
+            self.cards.pop(msg["id"], None)
+            self.cards[msg["id"]] = _Live(msg, offered, owner, on_action, undo, card_undo=undo is not None)
+            await self._broadcast(msg)
 
     async def dismiss(self, card_id: str) -> None:
-        if self.cards.pop(card_id, None) is not None:
-            await self._broadcast({"type": "dismiss", "id": card_id})
+        async with self._order:
+            if self.cards.pop(card_id, None) is not None:
+                await self._broadcast({"type": "dismiss", "id": card_id})
 
     async def dismiss_revisions_except(self, current: str | None) -> None:
         """Drop every profile-derived card built for another profile revision."""
@@ -220,8 +226,11 @@ class StageHub:
         if action_id == "dismiss":
             await self.dismiss(card_id)
             return None
-        if action_id == "undo" and live.undo is not None:
-            undo, live.undo = live.undo, None  # one undo per card
+        if action_id == "undo" and live.card_undo:
+            # Claimed before it runs: a second click, even mid-undo, is refused
+            # and never falls through to the session's own action handler.
+            undo, live.undo = live.undo, None
+            live.offered = live.offered - {"undo"}
             try:
                 await undo()
             except Exception as exc:  # the stage only learns that it failed
@@ -257,10 +266,11 @@ class StageHub:
                 log("refused a connection with a missing or wrong token")
                 return
             stage = _Stage(writer)
-            await self._send(stage, {"type": "ready", "v": 1})
-            for live in list(self.cards.values()):
-                await self._send(stage, live.msg)
-            self.stages.add(stage)
+            async with self._order:
+                await self._send(stage, {"type": "ready", "v": 1})
+                for live in list(self.cards.values()):
+                    await self._send(stage, live.msg)
+                self.stages.add(stage)
             while True:
                 try:
                     raw = await reader.readline()

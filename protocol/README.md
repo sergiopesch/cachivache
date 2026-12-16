@@ -70,6 +70,12 @@ on one side and not here fails the tests.
   flag. Only full-screen app-only commands can use additional package aliases.
   Brains omit this field unless advertised and leave app-only requests with
   the planner on older clients.
+- A full-screen Linux client advertising both `open.app_only` and
+  `open.brave_snap` recognises the wrapped `brave_brave.desktop` entry for
+  app-only opens of Brave. The Spanish shortcut stays with the planner if
+  either capability is missing. Gio advertises the alias only if the Snap
+  entry is visible at session start. Native-only installations stay with
+  the planner. Private lookup is unchanged.
 - A full-screen Linux client may also advertise `open.desktop_id` alongside
   `open.app_only`. With both capabilities, the brain can offer an explicit
   choice after an ambiguous lookup and send `open "Firefox (firefox.desktop)"`

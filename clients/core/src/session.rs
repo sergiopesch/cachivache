@@ -157,6 +157,9 @@ impl<T: Transport> Client<T> {
             if target_app.is_none() && self.launcher.supports_desktop_id() {
                 capabilities.push(CAPABILITIES[3].to_string());
             }
+            if target_app.is_none() && self.launcher.supports_brave_snap() {
+                capabilities.push(CAPABILITIES[6].to_string());
+            }
         }
         // Music is a whole-computer action: full-screen sessions only.
         if self.cfg.platform.as_deref() == Some("linux") && target_app.is_none() && self.launcher.supports_media() {

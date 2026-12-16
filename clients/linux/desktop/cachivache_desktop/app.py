@@ -69,6 +69,8 @@ class CachivacheApp(BaseApp):
         self.launch: LaunchToken | None = None
         self.stage: StageLink | None = None
         self.stage_ready = False
+        self.stage_window = None
+        self.stage_port: int | None = None
         self.quitting = False
         self.started = False
         self.launcher = os.environ.get("CACHIVACHE_LAUNCHER") or str(Path(sys.argv[0]).resolve())
@@ -92,14 +94,18 @@ class CachivacheApp(BaseApp):
             launch_env = self.launch.env() if self.launch else None
             self.supervisor = Supervisor(self.config, self._line_from_thread, self._state_from_thread, launch_env)
             brain = next((s for s in self.config.services if s.name == "brain"), None)
-            if self.launch is not None and brain is not None and brain.port is not None:
-                self.stage = StageLink(
-                    stage_socket(brain.port),
-                    self.launch.value,
-                    self._stage_msg_from_thread,
-                    self._stage_ready_from_thread,
-                )
-                self.stage.start()
+            # The stage needs a GTK app (not tray-only), WebKitGTK 6.0, a launch
+            # token and a brain port. The link to the brain starts only once
+            # the page has loaded with its renderer: until then the brain sees
+            # no stage and answers fall back to notifications.
+            if Adw is not None and self.launch is not None and brain is not None and brain.port is not None:
+                self.stage_port = brain.port
+                try:
+                    from . import stage_window
+
+                    self.stage_window = stage_window.create(self, self._stage_action, self._stage_page)
+                except (ValueError, ImportError) as e:
+                    print(f"stage off: {e}", file=sys.stderr)
             for svc in self.config.services:
                 self.status.services[svc.name] = "stopped"
         else:
@@ -136,14 +142,38 @@ class CachivacheApp(BaseApp):
         GLib.idle_add(self._stage_ready, ready)
 
     def _stage_msg(self, msg: dict) -> bool:
-        # The stage window (next step) renders these; until then nothing is shown.
+        if self.stage_window is not None:
+            self.stage_window.show(msg)
         return False
+
+    def _stage_page(self, loaded: bool) -> None:
+        """The page confirmed it can render (True) or went away (False)."""
+        if loaded and self.stage is None and not self.quitting:
+            self.stage = StageLink(
+                stage_socket(self.stage_port),
+                self.launch.value,
+                self._stage_msg_from_thread,
+                self._stage_ready_from_thread,
+            )
+            self.stage.start()
+        elif not loaded and self.stage is not None:
+            link, self.stage = self.stage, None
+            # Off the main loop: stop() joins the worker. The brain then sees
+            # no stage and answers fall back until the page loads again.
+            threading.Thread(target=link.stop, daemon=True).start()
+
+    def _stage_action(self, card: str, action: str) -> None:
+        # Checked again by the brain's hub: live card, offered action.
+        if self.stage is not None:
+            self.stage.send_action(card, action)
 
     def _stage_ready(self, ready: bool) -> bool:
         # Ready only after the brain accepted this launch's token; an adopted
         # brain without a stage, or one from an earlier launch, never is, and
         # answers stay as notifications.
         self.stage_ready = ready
+        if not ready and self.stage_window is not None:
+            self.stage_window.clear()  # the brain replays live cards on reconnect
         self.refresh()
         return False
 

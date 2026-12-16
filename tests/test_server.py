@@ -765,6 +765,7 @@ def test_session_turn_times_are_local_and_scoped_to_one_turn(tmp_path, monkeypat
     "text, target, line, app_only",
     [
         ("set the volume to twenty-five percent", None, "volume 25", None),
+        ("Por favor, abre Brave.", None, 'open "Brave"', True),
         ("abre Spotify", None, 'open "Spotify"', True),
         ("open Spotify.desktop", None, 'open "Spotify.desktop"', None),
         ("abre Spotify", "Spotify", 'open "Spotify"', True),
@@ -779,7 +780,9 @@ def test_spoken_linux_command_skips_the_planner_in_dry_run(monkeypatch, text, ta
     monkeypatch.setattr("freefall.server.session.get_provider", no_model)
 
     async def run():
-        async with client("dry-run", platform="linux", target_app=target, capabilities=["open.app_only"]) as (ws, s):
+        async with client(
+            "dry-run", platform="linux", target_app=target, capabilities=["open.app_only", "open.brave_snap"]
+        ) as (ws, s):
             s.cfg.stt = f"fake:{text}"
             await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 24000)  # two seconds of synthetic audio
             await send(ws, "input.audio.end")

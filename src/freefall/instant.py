@@ -235,6 +235,7 @@ def match(
     supports_app_only: bool = False,
     supports_desktop_id: bool = False,
     supports_media: bool = False,
+    supports_brave_snap: bool = False,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
 
@@ -261,7 +262,15 @@ def match(
             # Private capture checks the target before resolving aliases.
             if private_target is not None and private_target.strip().lower() != app.lower():
                 return None
-            return Intent("open", text=app, app_only=True)
+            # Older app-only clients lack the wrapped Brave Snap alias.
+            # The capability only vouches for one case-sensitive desktop ID.
+            name, _, choice = app.partition(" ")
+            brave = name.lower() == "brave"
+            if brave and (
+                not supports_brave_snap or private_target is not None or choice not in ("", "(brave_brave.desktop)")
+            ):
+                return None
+            return Intent("open", text=app, app_only=True, remember_outcome=brave)
 
         # Music: the Spotify app over MPRIS, for clients with `media.mpris`.
         # In Guide the planner explains instead (Guide never acts).

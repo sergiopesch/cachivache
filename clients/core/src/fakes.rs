@@ -212,6 +212,10 @@ impl crate::backend::Pending for FakeRunning {
 }
 
 impl Launcher for FakeLauncher {
+    fn supports_brave_snap(&self) -> bool {
+        true
+    }
+
     fn supports_desktop_id(&self) -> bool {
         true
     }

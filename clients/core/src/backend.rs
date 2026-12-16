@@ -98,6 +98,10 @@ pub trait Launcher {
         false
     }
 
+    fn supports_brave_snap(&self) -> bool {
+        false
+    }
+
     /// An explicit desktop ID can narrow an app-only lookup.
     fn supports_desktop_id(&self) -> bool {
         false

@@ -86,9 +86,35 @@ pub fn backoff(n: u32) -> Duration {
     Duration::from_secs(1u64 << n.min(5)).min(Duration::from_secs(30))
 }
 
-/// Whether to open a standby session at all.
-pub fn wanted(mode: freefall_client_core::protocol::Mode, launch: Option<&str>) -> bool {
-    !mode.posts_nothing() && launch.is_some_and(|t| !t.is_empty())
+/// Whether to open a standby session at all. Never for a Private launch:
+/// that client acts on one app only, and a second full-screen session
+/// would run media and other apps' `open` that it refuses.
+pub fn wanted(mode: freefall_client_core::protocol::Mode, private: bool, launch: Option<&str>) -> bool {
+    !mode.posts_nothing() && !private && launch.is_some_and(|t| !t.is_empty())
+}
+
+/// Pass the shortcut signals on to the push-to-talk loop, counting each
+/// stop (and a lost shortcut session) in `stops` before it is queued, so
+/// the standby session stops even while the loop is not reading.
+pub fn forward(
+    shortcuts: std::sync::mpsc::Receiver<crate::monitor::Signal>,
+    stops: Stops,
+) -> std::sync::mpsc::Receiver<crate::monitor::Signal> {
+    use crate::monitor::Signal;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for signal in shortcuts {
+            if matches!(signal, Signal::Stop | Signal::Lost) {
+                stops.press();
+            }
+            if tx.send(signal).is_err() {
+                return;
+            }
+        }
+        // The shortcut session is gone: no way to stop from here on.
+        stops.press();
+    });
+    rx
 }
 
 /// Sets the quit flag when push to talk returns, however it returns.
@@ -171,11 +197,12 @@ mod linux {
     pub fn spawn(
         brain: String,
         mode: Mode,
+        private: bool,
         launch: Option<String>,
         stops: Stops,
         quit: Arc<AtomicBool>,
     ) -> Option<std::thread::JoinHandle<()>> {
-        if !wanted(mode, launch.as_deref()) {
+        if !wanted(mode, private, launch.as_deref()) {
             return None;
         }
         let launch = launch?;
@@ -297,12 +324,96 @@ mod tests {
     }
 
     #[test]
-    fn only_an_acting_mode_started_by_the_desktop_app_stands_by() {
-        assert!(wanted(Mode::Background, Some("tok")));
-        assert!(wanted(Mode::Drive, Some("tok")));
-        assert!(!wanted(Mode::DryRun, Some("tok")));
-        assert!(!wanted(Mode::Guide, Some("tok")));
-        assert!(!wanted(Mode::Background, None));
-        assert!(!wanted(Mode::Background, Some("")));
+    fn only_an_acting_full_screen_launch_by_the_desktop_app_stands_by() {
+        assert!(wanted(Mode::Background, false, Some("tok")));
+        assert!(wanted(Mode::Drive, false, Some("tok")));
+        assert!(
+            !wanted(Mode::Background, true, Some("tok")),
+            "never beside a Private client"
+        );
+        assert!(!wanted(Mode::Drive, true, Some("tok")));
+        assert!(!wanted(Mode::DryRun, false, Some("tok")));
+        assert!(!wanted(Mode::Guide, false, Some("tok")));
+        assert!(!wanted(Mode::Background, false, None));
+        assert!(!wanted(Mode::Background, false, Some("")));
+    }
+
+    fn wait_for(stops: &Stops, n: u64) -> bool {
+        let until = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < until {
+            if stops.count() == n {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        false
+    }
+
+    #[test]
+    fn stops_reach_the_standby_session_while_the_loop_reads_nothing() {
+        use crate::monitor::Signal;
+        let (tx, shortcuts) = std::sync::mpsc::channel();
+        let stops = Stops::default();
+        // The loop is stalled: `rx` is not read until the end.
+        let rx = forward(shortcuts, stops.clone());
+        let mut standby = stops.monitor(Instant::now());
+        tx.send(Signal::TalkDown).unwrap();
+        tx.send(Signal::Stop).unwrap();
+        assert!(wait_for(&stops, 1), "Stop counted before the loop reads it");
+        assert_eq!(standby().len(), 2, "the standby session sees Esc twice");
+        tx.send(Signal::Lost).unwrap();
+        assert!(wait_for(&stops, 2), "Lost counted before the loop reads it");
+        assert_eq!(standby().len(), 2);
+        // Each event is counted once, and the loop still gets every signal.
+        let got: Vec<_> = (0..3).map(|_| rx.recv().unwrap()).collect();
+        assert!(
+            matches!(got[..], [Signal::TalkDown, Signal::Stop, Signal::Lost]),
+            "{got:?}"
+        );
+        assert_eq!(stops.count(), 2);
+        drop(tx);
+        assert!(wait_for(&stops, 3), "a closed shortcut session stops the standby too");
+    }
+
+    #[test]
+    fn a_pending_standby_action_is_stopped_while_the_loop_is_stalled() {
+        use crate::monitor::Signal;
+        use freefall_client_core::backend::VolumeLevel;
+        let (client_end, mut brain) = mem_pair();
+        let (backends, h) = fakes::backends(None);
+        let mut cfg = ClientConfig::new("freefall-linux/0.1");
+        cfg.mode = Mode::Background;
+        cfg.standby = true;
+        brain
+            .send_text(
+                json!({"type": "session.created", "id": "e", "session": "s_1", "ts": 1.0,
+                "data": {"session": "s_1", "brain": "freefall/0.2"}})
+                .to_string(),
+            )
+            .unwrap();
+        let mut c = Client::new(cfg, client_end, backends);
+        c.set_launcher(Box::new(h.launcher()));
+        let (tx, shortcuts) = std::sync::mpsc::channel();
+        let stops = Stops::default();
+        let _stalled = forward(shortcuts, stops.clone());
+        c.set_user_monitor(stops.monitor(Instant::now()));
+        c.start(Duration::from_secs(1)).unwrap();
+        h.level.set(Some(VolumeLevel {
+            percent: 45,
+            muted: false,
+        }));
+        // Stop arrives before the Undo line is run; nobody reads `_stalled`.
+        tx.send(Signal::Stop).unwrap();
+        assert!(wait_for(&stops, 1));
+        brain
+            .send_text(
+                json!({"type": "computer.commands", "id": "e2", "session": "s_1", "ts": 2.0,
+                "data": {"cmds": [{"cmd_id": "u1", "line": "volume 45", "frame_seq": 0, "mode": "background"}]}})
+                .to_string(),
+            )
+            .unwrap();
+        let end = serve(&mut c, &AtomicBool::new(false));
+        assert_eq!(end, Ok(End::Stopped));
+        assert!(h.volume.borrow().is_empty(), "the Undo must not run after Stop");
     }
 }

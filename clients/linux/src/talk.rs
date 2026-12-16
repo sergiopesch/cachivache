@@ -167,7 +167,12 @@ fn run(a: Args) -> Result<(), String> {
         return Err("--push-to-talk takes no request of its own (no --text, --wav, --listen or --fake)".into());
     }
     let _instance = crate::instance::claim()?;
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, shortcuts) = std::sync::mpsc::channel();
+    // Every stop reaches the standby session (#239) the moment GNOME sends
+    // it, even while this loop is busy (joining the recorder, waiting for
+    // the screen chooser): it is counted here, before it is queued.
+    let stops = crate::standby::Stops::default();
+    let rx = crate::standby::forward(shortcuts, stops.clone());
     let (stop_keys, talk_keys) = crate::portal_dbus::start_shortcuts(tx, true)
         .map_err(|e| format!("push to talk needs GNOME's global shortcuts: {e}"))?;
     // GNOME describes triggers as "Press <Super>t"; the prompts say the verb.
@@ -176,13 +181,13 @@ fn run(a: Args) -> Result<(), String> {
     let stop_keys = keys(&stop_keys);
     let rx = Arc::new(Mutex::new(rx));
     // Between requests a capture-free standby session keeps card Undo
-    // working (#239). Every stop below is also counted for it.
-    let stops = crate::standby::Stops::default();
+    // working (#239).
     let quit = Arc::new(AtomicBool::new(false));
     let _quit_standby = crate::standby::QuitOnDrop(quit.clone());
     let _standby = crate::standby::spawn(
         a.brain.clone(),
         a.mode,
+        a.private.is_some(),
         freefall_client_core::transport::launch_token_from_env(),
         stops.clone(),
         quit,
@@ -199,9 +204,6 @@ fn run(a: Args) -> Result<(), String> {
         let Ok(signal) = signal else {
             return Err(LOST.into());
         };
-        if matches!(signal, Signal::Stop | Signal::Lost) {
-            stops.press();
-        }
         match gate.step(&signal, Instant::now()) {
             Idle::Talk => {}
             Idle::Ignore => continue,
@@ -232,7 +234,6 @@ fn run(a: Args) -> Result<(), String> {
         match end {
             Hold::Released | Hold::PressedAgain => {}
             Hold::Stopped => {
-                stops.press();
                 eprintln!("Stopped. Nothing was sent.");
                 continue;
             }
@@ -243,10 +244,7 @@ fn run(a: Args) -> Result<(), String> {
                 );
                 continue;
             }
-            Hold::Lost => {
-                stops.press();
-                return Err(format!("{LOST}; nothing was sent"));
-            }
+            Hold::Lost => return Err(format!("{LOST}; nothing was sent")),
         }
         let pcm = match pcm {
             Ok(p) => p,
@@ -274,19 +272,13 @@ fn run(a: Args) -> Result<(), String> {
         let lost = Arc::new(AtomicBool::new(false));
         let lost_in_task = lost.clone();
         let t0 = Instant::now();
-        let stops_in_task = stops.clone();
         let hooks = RunHooks {
             target: real.target.unwrap_or(FAKE_TARGET),
             user_events: Box::new(move || {
                 let Ok(rx) = monitor_rx.lock() else {
-                    stops_in_task.press();
                     return monitor::stop_events(t0.elapsed().as_secs_f64()).to_vec();
                 };
-                let events = task_events(&rx, &lost_in_task, t0.elapsed().as_secs_f64());
-                if !events.is_empty() {
-                    stops_in_task.press();
-                }
-                events
+                task_events(&rx, &lost_in_task, t0.elapsed().as_secs_f64())
             }),
         };
         let mut printed = Vec::new();

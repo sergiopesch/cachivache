@@ -67,6 +67,7 @@ Live backend still need separate measurements.
 - [ ] Cut the tokens per planning step (prompt size, element tables instead of full frames
       where possible), with the accuracy suite showing no loss.
 - [ ] Make `make test-brain` faster, so both agents iterate quicker.
+      Codex is measuring shutdown of the local HTTP fixtures on `agent/codex/speed-tests` (#24).
 
 **Claude (client side):**
 - [ ] A timing line per command in the Linux client: capture, encode, send, act.

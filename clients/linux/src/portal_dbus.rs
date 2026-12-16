@@ -675,6 +675,21 @@ pub fn start_shortcuts(tx: Sender<monitor::Signal>, talk: bool) -> Result<(Strin
         .map_err(e)?
         .receive_signal("Closed")
         .map_err(e)?;
+    // The portal service restarting or going away also ends the session,
+    // and need not send Closed first.
+    let owner = zbus::blocking::fdo::DBusProxy::new(&p.conn)
+        .map_err(e)?
+        .receive_name_owner_changed_with_args(&[(0, DESTINATION)])
+        .map_err(e)?;
+    let owner_tx = tx.clone();
+    std::thread::Builder::new()
+        .name("freefall-portal-owner".into())
+        .spawn(move || {
+            let mut owner = owner;
+            let _ = owner.next();
+            let _ = owner_tx.send(monitor::Signal::Lost);
+        })
+        .map_err(|err| format!("shortcut thread: {err}"))?;
     let lost_tx = tx.clone();
     std::thread::Builder::new()
         .name("freefall-shortcut-session".into())

@@ -144,6 +144,7 @@ fn run(a: Args) -> Result<(), String> {
         let started = Instant::now();
         let guard = rx.lock().map_err(|_| "shortcut channel")?;
         let end = hold(&guard, &done, Duration::from_secs(u64::from(voice::MAX_SECONDS)));
+        let held = started.elapsed();
         drop(guard);
         let pcm = recorder.join().map_err(|_| "microphone thread failed")?;
         match end {
@@ -168,7 +169,8 @@ fn run(a: Args) -> Result<(), String> {
                 continue;
             }
         };
-        if started.elapsed() < MIN_SPEECH {
+        // The hold itself, not the recorder's shutdown that follows it.
+        if held < MIN_SPEECH {
             eprintln!("(too short, hold the key while you speak)");
             continue;
         }

@@ -32,6 +32,10 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is updating the live card surfaces and offline previews for #261
+on `agent/codex/stage-glass`. Claude and Codex agree the music fields
+on #261 before any change to the stage protocol.
+
 For step A (#182), Codex checked paint timings on `agent/codex/stage-paint-timing`
 (#217). With two updates in one frame, the desktop now records the latest
 update once. Offline Chromium checks matched 60 of 60 rapid replacements,

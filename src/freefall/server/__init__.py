@@ -22,6 +22,7 @@ from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgra
 
 from .dispatch import DryRunOnly
 from .session import Session
+from .stage import LAUNCH_HEADER, TOKEN_ENV, StageHub, read_token, stage_path
 
 
 def socket_path(port):
@@ -42,15 +43,20 @@ def socket_path(port):
 
 
 class Hub:
-    def __init__(self, cfg):
+    def __init__(self, cfg, stage=None):
         self.cfg = cfg
         self.sessions = set()
+        # Cards for the stage window (ADR 0004). Off unless the desktop app
+        # handed this brain a launch token.
+        self.stage = stage if stage is not None else StageHub(None)
 
     async def websocket(self, ws):
         if ws.request.path != "/v1/session":
             await ws.close(1008, "expected /v1/session")
             return
         s = Session(self.cfg, ws)
+        if self.stage.is_publisher(ws.request.headers.get(LAUNCH_HEADER)):
+            s.stage = self.stage
         try:
             raw = await asyncio.wait_for(ws.recv(), 10)
             if not isinstance(raw, str):
@@ -89,6 +95,7 @@ class Hub:
             pass
         finally:
             self.sessions.discard(s)
+            self.stage.owner_ended(s)
             await s.close()
 
     async def control(self, reader, writer, *, token=None):
@@ -176,7 +183,8 @@ def ws_logger() -> logging.Logger:
 
 
 async def serve(host, port, cfg):
-    hub = Hub(cfg)
+    token = None if sys.platform == "win32" else read_token(os.environ.get(TOKEN_ENV))
+    hub = Hub(cfg, StageHub(token))
     path = socket_path(port)
     async with listen(hub.websocket, host, port, max_size=8 << 20, origins=[None], logger=ws_logger()):
         if sys.platform == "win32":
@@ -184,4 +192,8 @@ async def serve(host, port, cfg):
         else:
             control = await asyncio.start_unix_server(hub.control, path)
         async with control:
-            await asyncio.Future()
+            if hub.stage.enabled:
+                async with await hub.stage.serve(stage_path(path, port)):
+                    await asyncio.Future()
+            else:
+                await asyncio.Future()

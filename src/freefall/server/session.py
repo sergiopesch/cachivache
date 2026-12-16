@@ -166,6 +166,8 @@ class Session:
     def __init__(self, cfg, ws=None):
         self.ws = ws
         self.local = ws is None
+        # StageHub when this session came from the desktop launch (ADR 0004).
+        self.stage = None
         self.cfg = cfg
         self.id = "s_" + uuid.uuid4().hex
         self.clock = SessionClock()
@@ -270,6 +272,16 @@ class Session:
                     allow_nan=False,
                 )
             )
+
+    async def show_card(self, card, *, on_action=None, undo=None) -> bool:
+        """Publish a card to the stage window. True only when at least one
+        connected stage received it; False when this session may not publish
+        (not from the desktop launch) or no stage is connected right now, so
+        the caller falls back to a notification. The card still replays to a
+        stage that connects later."""
+        if self.stage is None:
+            return False
+        return await self.stage.publish(card, owner=self, on_action=on_action, undo=undo) > 0
 
     async def emit_media(self, kind, payload):
         """Binary frame to the client (kind 3 = agent voice, PCM16 24 kHz)."""

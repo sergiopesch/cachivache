@@ -999,7 +999,7 @@ class Brain:
             held=self.executor.held.describe(),
             confirmed=self.confirmed,
             feedback=self.feedback,
-            tasks_summary=self.tasks.summary(),
+            tasks_summary=self.tasks.summary(current_title=self.task),
             notes=self.tasks.notes(a.id if a else None),
             transcript=self.transcript,
             cursor_px=cursor_px,

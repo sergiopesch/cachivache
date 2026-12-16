@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   created REAL NOT NULL,
   updated REAL NOT NULL
 );
+-- Planner turns read the active task and the open list in ID order.
+CREATE INDEX IF NOT EXISTS tasks_open ON tasks(id) WHERE status = 'active' OR status = 'queued';
 CREATE TABLE IF NOT EXISTS notes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   task_id INTEGER,
@@ -125,9 +127,16 @@ class TaskStore:
         )
         self.db.commit()
 
-    def summary(self) -> str:
+    def summary(self, *, current_title: str | None = None) -> str:
+        """Open tasks in ID order. The planner already shows its request above the list."""
+        rows = self.db.execute(
+            "SELECT id, status, title FROM tasks WHERE status = 'active' OR status = 'queued' ORDER BY id"
+        )
         lines = []
-        for t in self.list():
-            if t.status != "done":
-                lines.append(f"#{t.id} [{t.status}] {t.title}")
+        for task_id, status, title in rows:
+            # A switch or updated transcript can make the active title different.
+            if status == "active" and title == current_title:
+                lines.append(f"#{task_id} [active]")
+            else:
+                lines.append(f"#{task_id} [{status}] {title}")
         return "\n".join(lines) if lines else "none"

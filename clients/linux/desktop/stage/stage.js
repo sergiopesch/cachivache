@@ -47,7 +47,9 @@
     // Skipped if the card was dismissed meanwhile, so a late "painted" never
     // shows the window after the "empty" that followed it.
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (slots.get(msg.id) === slot) post({ type: "painted", card: msg.id, state: msg.state });
+      if (slots.get(msg.id) === slot) {
+        post({ type: "painted", card: msg.id, state: msg.state, paint_seq: msg.paint_seq });
+      }
     }));
   }
 

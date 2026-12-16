@@ -2,8 +2,9 @@
 
 A voice assistant for Sergio's Linux computer that:
 
-1. **Understands him.** Push to talk or always-listening, accurate speech recognition (English and
-   Spanish), spoken replies.
+1. **Understands him.** Always listening (push to talk as an option), accurate speech recognition
+   (English and Spanish). It acts only on requests and shows results on screen; it never speaks
+   back (Sergio, 2026-12-16; ADR 0003).
 2. **Uses the whole computer for him.** Opens programs, connects Bluetooth devices, changes audio
    and network settings, and does multi-step tasks in apps, with the safety gate in front of every
    action.

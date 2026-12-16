@@ -33,7 +33,10 @@ function checkCards() {
   renderCard(slot, { ...system, data: { text: "Volume set to 30%" } });
   check(slot.querySelector(".cc-action")?.dataset.action === "undo", "lost offered Undo");
   const title = "<img src=x onerror=alert(1)>";
-  const url = "https://demo:secret@weather.example/private?key=private";
+  const source = new URL("https://weather.example/private?key=private");
+  source.username = "demo";
+  source.password = "secret";
+  const url = source.href;
   const items = [{ title, url, thumb: url }, { title, url: "javascript:alert(1)" }];
   renderCard(slot, { ...samples[3], private: true, data: { items } });
   check(slot.firstChild.dataset.private === "true", "private marker");

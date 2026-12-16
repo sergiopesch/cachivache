@@ -985,24 +985,24 @@ class Session:
         if view is None or not view.enabled:  # no stage this launch: nothing to hide
             yield
             return
-        async with view.masked() as hid:
-            if hid:
-                if "capture.after_ts" not in self.capabilities:
-                    raise CaptureRefused("this client cannot show a frame was taken after the cards were hidden")
-                await asyncio.sleep(STAGE_MASK_SETTLE_S)  # the compositor's next frame
-                # The acquisition boundary: a brain event sent from here on.
-                # Only a frame whose grab started after the client received it
-                # (after_brain_ts >= boundary) can reach the planner; a frame
-                # grabbed earlier but delivered late never qualifies.
-                boundary = self.clock.now()
-                await self.emit("computer.label.updated", label=self.status)  # carries a ts past it
-                outer, self.capture_after = self.capture_after, boundary
-                try:
-                    yield
-                finally:
-                    self.capture_after = outer  # a plan inside Live keeps Live's boundary
-                return
-            yield
+        async with view.masked():
+            # Always, even with no stage connected now: frames this session
+            # captured earlier may show cards a window has since lost or
+            # cleared, so none of them may reach a model.
+            if "capture.after_ts" not in self.capabilities:
+                raise CaptureRefused("this client cannot show a frame was taken after the cards were hidden")
+            await asyncio.sleep(STAGE_MASK_SETTLE_S)  # the compositor's next frame
+            # The acquisition boundary: a brain event sent from here on. Only a
+            # frame whose pixels were acquired after the client read it
+            # (after_brain_ts >= boundary) can reach a model; a frame grabbed
+            # or buffered earlier but delivered late never qualifies.
+            boundary = self.clock.now()
+            await self.emit("computer.label.updated", label=self.status)  # carries a ts past it
+            outer, self.capture_after = self.capture_after, boundary
+            try:
+                yield
+            finally:
+                self.capture_after = outer  # a plan inside Live keeps Live's boundary
 
     @contextlib.asynccontextmanager
     async def _showing(self):

@@ -413,19 +413,18 @@ def test_link_passes_a_mask_on_and_confirms_it(private_dir):
     token = os.urandom(32).hex()
     brain = _Brain(token, private_dir)
     try:
-        link, msgs, ready = _link(brain.path, token)
-        assert ready.get(timeout=5) is True
+        with _link(brain.path, token) as (link, msgs, ready):
+            assert ready.get(timeout=5) is True
 
-        async def capture():
-            async with brain.hub.masked(timeout=3):
-                return "captured"
+            async def capture():
+                async with brain.hub.masked(timeout=3):
+                    return "captured"
 
-        fut = asyncio.run_coroutine_threadsafe(capture(), brain.loop)
-        mask = msgs.get(timeout=5)
-        assert mask["type"] == "mask" and isinstance(mask["seq"], int)
-        assert not fut.done()  # nothing is captured before the stage confirms
-        assert link.send_masked(mask["seq"])
-        assert fut.result(5) == "captured"
-        link.stop()
+            fut = asyncio.run_coroutine_threadsafe(capture(), brain.loop)
+            mask = msgs.get(timeout=5)
+            assert mask["type"] == "mask" and isinstance(mask["seq"], int)
+            assert not fut.done()  # nothing is captured before the stage confirms
+            assert link.send_masked(mask["seq"])
+            assert fut.result(5) == "captured"
     finally:
         brain.close()

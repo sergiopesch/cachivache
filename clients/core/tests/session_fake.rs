@@ -1106,6 +1106,30 @@ fn frames_carry_the_newest_brain_ts_seen_before_the_grab_started() {
 }
 
 #[test]
+fn a_buffered_frame_is_stamped_by_when_its_pixels_arrived_not_by_the_grab() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    // A stream buffer that arrived before the brain hid the stage...
+    let before = std::time::Instant::now();
+    std::thread::sleep(Duration::from_millis(5));
+    let env = json!({"type": "computer.label.updated", "id": "evt_b", "session": "s_1", "ts": 9.0,
+                     "data": {"label": "Thinking"}});
+    brain.0.send_text(env.to_string()).unwrap();
+    c.pump(T).unwrap();
+    // ...handed out by a grab after the client read the boundary event.
+    h.buffered.set(Some(before));
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    let meta = brain.expect("media.frame.meta");
+    assert_ne!(meta.get("after_brain_ts"), Some(&json!(9.0)), "{meta}");
+    // A buffer that arrived after the read carries the boundary.
+    std::thread::sleep(Duration::from_millis(5));
+    h.buffered.set(Some(std::time::Instant::now()));
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    assert_eq!(brain.expect("media.frame.meta")["after_brain_ts"], json!(9.0));
+}
+
+#[test]
 fn every_session_advertises_acquisition_stamps() {
     let (client_end, brain_end) = mem_pair();
     let mut brain = Brain(brain_end);

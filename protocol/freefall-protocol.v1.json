@@ -267,7 +267,7 @@
         "changed_rect": {"type": "array", "items": {"type": "integer"}, "maxItems": 4},
         "region": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
         "windows": {"type": "integer", "minimum": 0},
-        "after_brain_ts": {"type": "number", "description": "capture.after_ts (cachivache): the newest brain event ts the client had received when it started this grab. Proves the pixels were acquired after that brain event."}
+        "after_brain_ts": {"type": "number", "description": "capture.after_ts (cachivache): the newest brain event ts the client had received before this frame's pixels were acquired (grab start, or a buffered stream frame's arrival). Proves the pixels were acquired after that brain event."}
       },
       "examples": [{"seq": 17, "width": 1280, "height": 800, "display": 1, "scale": 2, "changed_rect": []}, {"seq": 18, "after_brain_ts": 12.25}]
     },

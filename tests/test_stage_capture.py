@@ -158,3 +158,22 @@ def test_live_without_acquisition_stamps_does_not_start_while_cards_would_hide()
         assert s.live is None and hub._masks == 0
 
     asyncio.run(_with_window(t))
+
+
+def test_with_no_stage_connected_frames_from_before_still_never_reach_a_model():
+    """A window that showed an answer may be gone (closed, lost after a mask
+    timeout): frames this session took while it was up must not be used."""
+
+    async def run():
+        hub = StageHub(TOKEN)  # enabled, nothing connected
+        s = _live_session(hub, {"ax.query", "capture.after_ts"})
+        old = s.ring.newest()  # taken before, possibly with a card on screen
+        async with s._stage_masked():
+            assert s.capture_after is not None
+            assert not s.frame_allowed(old) and s.newest_allowed() is None
+            new = Frame(jpeg(), 1280, 831, s.clock.now(), meta={"after_brain_ts": s.capture_after})
+            s.ring.push(new)
+            assert s.newest_allowed() is new
+        assert s.capture_after is None
+
+    asyncio.run(run())

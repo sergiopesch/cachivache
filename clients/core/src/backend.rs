@@ -26,6 +26,12 @@ pub trait Capture {
     /// Windows: Windows.Graphics.Capture (per window in Private mode).
     /// Linux: X11 per-window capture, or the ScreenCast portal on Wayland.
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String>;
+    /// When the pixels of the last grabbed frame were acquired, if earlier
+    /// than the call to `grab` (a stream that hands out a buffered frame).
+    /// None: acquired during `grab`, so its start is the acquisition time.
+    fn last_acquired(&self) -> Option<std::time::Instant> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

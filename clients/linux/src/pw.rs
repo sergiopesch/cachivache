@@ -134,6 +134,7 @@ impl PipeWireFrames {
                             stride,
                             format,
                             data: bytes[offset..end].to_vec(),
+                            arrived: std::time::Instant::now(),
                         };
                         if let Ok(mut l) = shared.lock() {
                             *l = Some(frame);

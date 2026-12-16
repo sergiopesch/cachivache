@@ -438,6 +438,8 @@ pub struct RawFrame {
     pub stride: usize,
     pub format: PixelFormat,
     pub data: Vec<u8>,
+    /// When PipeWire delivered the buffer: when its pixels were acquired.
+    pub arrived: std::time::Instant,
 }
 
 pub trait FrameSource {
@@ -452,6 +454,8 @@ pub struct PortalCapture {
     frames: Box<dyn FrameSource>,
     /// Private mode: the app instance the user picked the window for.
     target: Option<TargetBinding>,
+    /// When the last grabbed frame's buffer arrived (it may be older than the grab).
+    acquired: Option<std::time::Instant>,
 }
 
 impl PortalCapture {
@@ -462,6 +466,7 @@ impl PortalCapture {
             session,
             frames,
             target,
+            acquired: None,
         }
     }
 
@@ -481,6 +486,10 @@ impl PortalCapture {
 }
 
 impl Capture for PortalCapture {
+    fn last_acquired(&self) -> Option<std::time::Instant> {
+        self.acquired
+    }
+
     fn displays(&self) -> Vec<DisplayInfo> {
         let Some(b) = self.bounds() else { return Vec::new() };
         let scale = self.frame_size().map(|f| f[0] as f64 / b[2]).unwrap_or(1.0);
@@ -507,6 +516,8 @@ impl Capture for PortalCapture {
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
         let f = portal::wait_for(|| self.frames.latest(), portal::FIRST_FRAME_WAIT)
             .ok_or("no frame from the compositor yet")?;
+        // A cached buffer: its pixels are as old as its arrival, not this grab.
+        self.acquired = Some(f.arrived);
         let bounds = self.bounds().ok_or("unknown stream size")?;
         // The plan's region in buffer pixels (HiDPI buffers are larger than points).
         let region = [

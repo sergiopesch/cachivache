@@ -57,11 +57,14 @@ on one side and not here fails the tests.
   Brains omit this field unless advertised and leave app-only requests with
   the planner on older clients.
 - A client advertising `capture.after_ts` puts `after_brain_ts` in
-  `media.frame.meta`: the newest brain event `ts` it had received when it
-  started that grab. cachivache uses it as an acquisition boundary: after the
+  `media.frame.meta`: the newest brain event `ts` it had received before the
+  frame's pixels were acquired (the grab's start, or the arrival of a
+  buffered stream frame such as a PipeWire buffer on Wayland). cachivache uses it as an acquisition boundary: after the
   stage window confirmed it hid its cards, the planner takes only frames whose
   grab started after a brain event sent past that point. Without the
-  capability, a session refuses hosted capture while a stage hid cards.
+  capability, a session refuses hosted capture while the stage is enabled.
+  On a static screen no new stream buffer may arrive after the boundary; the
+  capture is then refused after 5 s rather than using an older buffer.
 - A full-screen Linux client advertising both `open.app_only` and
   `open.brave_snap` recognises the wrapped `brave_brave.desktop` entry for
   app-only opens of Brave. The Spanish shortcut stays with the planner if

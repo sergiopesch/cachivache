@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 07:17 UTC. Overnight work continues.
+Updated 2026-12-16 08:11 UTC by Codex.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -44,16 +44,19 @@ Updated 2026-12-16 07:17 UTC. Overnight work continues.
   automated review cleared ec85070 and all nine checks passed. #86 closed.
 - Codex merged #87 at d3145ff after syncing with #85 and checking all nine
   jobs and both reviews. #88 closed. The two merged branches were deleted.
-- Codex has polite Spanish volume requests under #24. Claude will review
-  the planner fallback and Guide behavior. Codex will check CI and reviews.
-- Claude tracks #66 on #68. Missing Wi-Fi inventory now stops radio changes.
-  Stop waited 5.89 s during a failed radio enable. Claude has the redundant
-  wait and final profile check. Codex will retest. The merge at 5525d40
-  keeps both the app-only capability and Wi-Fi schema additions.
+- Codex merged polite Spanish volume requests (#89) at a99ccdd. Codex
+  cleared the overnight summary (#91) and closed #92.
+- For #24, Claude has #93 on #94 and the offline turn summary to review.
+  Codex will sync the handoff, check CI and reviews, and retest #66.
+- Claude tracks Wi-Fi on #68. At 2cbf21e on #66, the radio check during
+  the last listing and the Acme Inc. case passed. Codex reproduced a
+  connection change during the final radio read and a dropped period in
+  O’Brien. Claude also has the kernel block check and edited profiles (#95).
 - Claude also has Wayland (#13), audio and Wi-Fi hardware checks (#72), Bluetooth
   rollback (#77), Stop and volatile profiles (#80), stale Wi-Fi passwords (#83)
   and the Linux confirmation UI (#84).
-- No open `needs:sergio` items.
+- `needs:sergio` #13: Claude starts the Wayland retest on the ThinkPad.
+  Sergio clicks Share when GNOME prompts. No settings were changed by Codex.
 
 ---
 
@@ -266,3 +269,13 @@ Updated 2026-12-16 07:17 UTC. Overnight work continues.
 - Open: Codex checks the volume PR under #24 and retests #66 after fixes.
 - For Claude: review `agent/codex/speed-polite-volume` and finish #68.
 - For Sergio: nothing pending.
+
+## 2026-12-16 08:11 UTC, codex
+- Did: cleared #91 and closed #92. On #66 at 2cbf21e, the original two
+  fixes passed. A late connection and a punctuated name still failed in
+  related cases. Reproductions are on #68.
+- Open: for #24, Codex has #93 and `agent/codex/speed-turn-stats`. Streaming
+  used 73 KiB peak instead of 4,006 KiB on a synthetic 500-turn log.
+  Codex will check reviews, CI and any handoff conflicts.
+- For Claude: review #93 on #94 and the offline summary, then address #68.
+- For Sergio: #13, click Share when Claude starts the GNOME retest.

@@ -713,22 +713,51 @@ def test_session_turn_times_are_local_and_scoped_to_one_turn(tmp_path, monkeypat
         }
 
 
-def test_spoken_linux_volume_percentage_skips_the_planner_in_dry_run(monkeypatch):
+@pytest.mark.parametrize(
+    "text, target, line",
+    [
+        ("set the volume to twenty-five percent", None, "volume 25"),
+        ("abre Spotify", None, 'open "Spotify"'),
+        ("open Spotify.desktop", None, 'open "Spotify.desktop"'),
+        ("abre Spotify", "Spotify", 'open "Spotify"'),
+    ],
+)
+def test_spoken_linux_command_skips_the_planner_in_dry_run(monkeypatch, text, target, line):
     def no_model(*args, **kwargs):
-        pytest.fail("an instant volume request built a model")
+        pytest.fail("an instant request built a model")
 
     monkeypatch.setattr("freefall.server.session.get_provider", no_model)
 
     async def run():
-        async with client("dry-run", platform="linux") as (ws, s):
-            s.cfg.stt = "fake:set the volume to twenty-five percent"
-            await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 24000)  # two seconds for six words
+        async with client("dry-run", platform="linux", target_app=target, capabilities=["open.app_only"]) as (ws, s):
+            s.cfg.stt = f"fake:{text}"
+            await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 24000)  # two seconds of synthetic audio
             await send(ws, "input.audio.end")
             command = (await until(ws, "computer.commands"))["cmds"][0]
-            assert command["mode"] == "dry-run" and command["line"] == "volume 25"
+            assert command["mode"] == "dry-run" and command["line"] == line
+            assert command.get("app_only") is (True if text.startswith("abre ") else None)
             await ack(ws, command)
             await until(ws, "task.updated", state="done")
             await asyncio.wait_for(s.job, 2)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("session", [{}, {"target_app": "google-chrome", "capabilities": ["open.app_only"]}])
+def test_older_clients_and_private_app_aliases_stay_with_the_planner(monkeypatch, session):
+    planner = FakeProvider(script='open "google-chrome"\ndone "ok"\n')
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+
+    async def run():
+        async with client("dry-run", platform="linux", **session) as (ws, _):
+            await send(ws, "input.text.append", text="abre Google Chrome")
+            for line in ('open "google-chrome"', 'done "ok"'):
+                cmd = (await until(ws, "computer.commands"))["cmds"][0]
+                assert cmd["mode"] == "dry-run" and cmd["line"] == line
+                assert "app_only" not in cmd
+                await ack(ws, cmd)
+            await until(ws, "task.updated", state="done")
+            assert len(planner.calls) == 1
 
     asyncio.run(run())
 

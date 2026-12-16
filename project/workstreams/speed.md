@@ -58,10 +58,20 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [x] Codex (`agent/codex/speed-element-text`, #24) skips per-character cleanup
+      for printable accessibility text. With 150 synthetic English and Spanish
+      controls, cleanup took 0.21 ms median and 0.41 ms p95, down from 2.51
+      and 3.99 ms. Parsing the entire table took 0.48 and 0.86 ms, down from
+      2.97 and 4.58 ms (200 runs per version). All parsed fields, planner
+      lines and decision text matched. This measures new tables only.
 - [x] Port `freefall bench live` to Linux (WAV from a file or a Linux TTS instead of `say`,
       AT-SPI instead of AX) so we have one end to end number per stage. Done in #41.
 - [x] A per-turn timing log in the brain: STT, planner, model call (with tokens in and out),
       decision, ack. Done in #44 (opt-in).
+      Codex (#81, #24) skips the second context render and reply buffer when logging
+      is off. With 150 synthetic controls, rendering took 12.69 µs median and 14.54 µs
+      p95, down from 19.90 and 53.15 µs over 100 dry turns per version. The model
+      received identical messages. See #81 for the script and the empty-screen case.
 - [ ] Widen the instant grammar to the stage 2 commands (open, volume, Bluetooth, Wi-Fi) so
       common requests never wait for a model. Target: under 50 ms from text to command line.
       Codex (`agent/codex/speed-instant-network`, #24) checked the boundary between
@@ -86,6 +96,16 @@ Live backend still need separate measurements.
       Bluetooth request. In 100 Linux dry runs each, the first took 1.27 ms median and
       3.25 ms p95 (from 2.26 and 6.23 ms with a fake planner), the second 1.28 and
       3.90 ms (from 2.20 and 5.94 ms). Guide still uses the planner.
+      Codex (#85, #24) added “abre” with Spotify, Firefox, Google Chrome, Chromium,
+      Thunderbird or VLC on Linux clients advertising `open.app_only`. This flag
+      excludes folders. Full-screen app-only lookups recognize main Snap IDs such as
+      `chromium_chromium` and refuse ambiguous installations. Firefox falls
+      back to the exact `firefox-esr` ID if no match exists. Private mode
+      keeps its normal app lookup without either fallback. Older clients,
+      Private aliases, Guide, questions and extra steps keep the planner route.
+      The first three apps skipped the planner in 300 dry runs. “Abre Spotify”
+      reached the client in 1.94 ms median and 7.90 ms p95, compared with 2.03
+      and 7.64 ms with a fake planner (100 runs each, no simulated model delay).
       Volume done: "set volume to 30", "louder", "mute" go from text to a checked line in
       7.7 us median, 10 us p95 (6,000 runs, cloud container). Open, Bluetooth (#51, #61)
       and output selection (#60) are instant too, and Wi-Fi now has a typed `wifi` line and

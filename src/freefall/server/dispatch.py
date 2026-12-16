@@ -209,6 +209,7 @@ class WireSink(Executor):
         self.s = session
         # Set when a scripted planner drives this sink: its lines never leave dry-run.
         self.scripted = scripted
+        self.app_only = False
         self.clipboard_said = False
 
     async def execute(self, cmd, frame):
@@ -242,6 +243,8 @@ class WireSink(Executor):
             frame_seq=frame.seq,
             mode=s.mode,
         )
+        if cmd.verb == "open" and self.app_only:
+            item["app_only"] = True
         if point := target(cmd, frame):
             item["target"] = point
         if cmd.verb == "copy":

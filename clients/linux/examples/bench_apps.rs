@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
+use freefall_client_core::backend::OpenScope;
 use freefall_linux::apps::{AppIndex, app_dirs, load_apps, resolve};
 
 /// Median (mean of the middle two when even) and nearest-rank p95.
@@ -48,7 +49,7 @@ fn main() {
     let mut cached = Vec::new();
     for _ in 0..runs {
         let t = Instant::now();
-        let _ = index.resolve(&dirs, &name, &[], false);
+        let _ = index.resolve(&dirs, &name, &[], OpenScope::Normal);
         cached.push(t.elapsed().as_secs_f64() * 1e6);
     }
     let (fm, fp) = stats(full);

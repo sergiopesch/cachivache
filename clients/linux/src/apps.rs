@@ -14,6 +14,8 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use freefall_client_core::backend::OpenScope;
+
 /// One application desktop entry.
 #[derive(Debug, Clone, PartialEq)]
 pub struct App {
@@ -143,14 +145,42 @@ pub fn folders(home: &Path, user_dirs: &[(String, PathBuf)]) -> Vec<(String, Pat
 /// itself ("Downloads"), never by accident. Two different apps answering to the
 /// same name are refused rather than guessed.
 pub fn resolve(query: &str, apps: &[App], folders: &[(String, PathBuf)]) -> Result<Target, String> {
+    resolve_scoped(query, apps, folders, OpenScope::Normal)
+}
+
+/// [`resolve`] for a session's scope: with AppOnly or Private, folders
+/// are not candidates, so an app and a folder sharing a name ("Music") open
+/// the app, never a file manager.
+pub fn resolve_scoped(
+    query: &str,
+    apps: &[App],
+    folders: &[(String, PathBuf)],
+    scope: OpenScope,
+) -> Result<Target, String> {
     let q = norm(query);
     if q.is_empty() {
         return Err("bad_command: open needs a name".into());
     }
-    if let Some((_, p)) = folders.iter().find(|(n, _)| *n == q) {
+    if scope == OpenScope::Normal
+        && let Some((_, p)) = folders.iter().find(|(n, _)| *n == q)
+    {
         return Ok(Target::Folder(p.clone()));
     }
-    let mut hits: Vec<&App> = apps.iter().filter(|a| a.names.contains(&q)).collect();
+    // Snap desktop entries may have a longer display name and Exec=env.
+    // Match only the main entry, never a helper or a package prefix.
+    let snap_id = match (scope, q.as_str()) {
+        (OpenScope::AppOnly, "chromium" | "firefox" | "thunderbird" | "spotify" | "vlc") => Some(format!("{q}_{q}")),
+        _ => None,
+    };
+    let mut hits: Vec<&App> = apps
+        .iter()
+        .filter(|a| a.names.contains(&q) || snap_id.as_ref() == Some(&a.id))
+        .collect();
+    // Debian's Firefox ESR has its own name, executable and desktop ID.
+    // Prefer a normal Firefox match when both editions are installed.
+    if hits.is_empty() && scope == OpenScope::AppOnly && q == "firefox" {
+        hits.extend(apps.iter().find(|a| a.id == "firefox-esr"));
+    }
     // Same id from two data dirs: the first one (higher priority) wins.
     let mut seen = std::collections::HashSet::new();
     hits.retain(|a| seen.insert(a.id.clone()));
@@ -166,18 +196,6 @@ pub fn resolve(query: &str, apps: &[App], folders: &[(String, PathBuf)]) -> Resu
             ))
         }
     }
-}
-
-/// [`resolve`] for a session's scope: with `apps_only` (Private mode) folders
-/// are not candidates, so an app and a folder sharing a name ("Music") open
-/// the app, never a file manager.
-pub fn resolve_scoped(
-    query: &str,
-    apps: &[App],
-    folders: &[(String, PathBuf)],
-    apps_only: bool,
-) -> Result<Target, String> {
-    resolve(query, apps, if apps_only { &[] } else { folders })
 }
 
 /// Application directories in priority order (user first), from the XDG
@@ -289,16 +307,16 @@ impl AppIndex {
         dirs: &[PathBuf],
         query: &str,
         folders: &[(String, PathBuf)],
-        apps_only: bool,
+        scope: OpenScope,
     ) -> Result<Target, String> {
-        let target = resolve_scoped(query, self.apps(dirs), folders, apps_only)?;
+        let target = resolve_scoped(query, self.apps(dirs), folders, scope)?;
         if let Target::App(app) = &target {
             let now = std::fs::read_to_string(&app.path)
                 .ok()
                 .and_then(|text| parse_entry(&app.id, &app.path, &text));
             if now.as_ref() != Some(app) {
                 self.loaded = false;
-                return resolve_scoped(query, self.apps(dirs), folders, apps_only);
+                return resolve_scoped(query, self.apps(dirs), folders, scope);
             }
         }
         Ok(target)
@@ -357,6 +375,10 @@ pub struct GioLauncher {
 }
 
 impl freefall_client_core::backend::Launcher for GioLauncher {
+    fn supports_app_only(&self) -> bool {
+        true
+    }
+
     fn volume(&self, change: &freefall_client_core::lines::Volume) -> Result<&'static str, String> {
         self.audio.apply(change)
     }
@@ -389,7 +411,7 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         Ok(Box::new(crate::audio::OutputSwitch::start(self.audio.clone(), device)))
     }
 
-    fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String> {
+    fn open(&self, name: &str, scope: OpenScope) -> Result<&'static str, String> {
         let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("no HOME")?;
         let data_home = std::env::var("XDG_DATA_HOME").ok();
         let data_dirs = std::env::var("XDG_DATA_DIRS").ok();
@@ -404,7 +426,7 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
             match self
                 .index
                 .borrow_mut()
-                .resolve(&dirs, name, &folders(&home, &user_dirs), apps_only)?
+                .resolve(&dirs, name, &folders(&home, &user_dirs), scope)?
             {
                 Target::App(app) => (vec!["launch".into(), app.path.into_os_string()], "gio-launch"),
                 Target::Folder(p) => {
@@ -492,6 +514,97 @@ mod tests {
     }
 
     #[test]
+    fn gio_supports_app_only_launches() {
+        use freefall_client_core::backend::Launcher;
+        assert!(GioLauncher::default().supports_app_only());
+    }
+
+    #[test]
+    fn app_only_queries_exclude_xdg_folders_without_reserving_a_suffix() {
+        let home = Path::new("/home/u");
+        let spotify = app(
+            "com.spotify.Client",
+            "[Desktop Entry]\nType=Application\nName=Spotify\n",
+        );
+        let apps = [spotify.clone()];
+        for name in ["Spotify", "Spotify.desktop"] {
+            let path = home.join(name);
+            let f = folders(home, &[("music".into(), path.clone())]);
+            assert_eq!(
+                resolve_scoped(name, &apps, &f, OpenScope::Normal).unwrap(),
+                Target::Folder(path)
+            );
+            assert_eq!(
+                resolve_scoped("Spotify", &apps, &f, OpenScope::AppOnly).unwrap(),
+                Target::App(spotify.clone())
+            );
+            assert!(
+                resolve_scoped("Spotify", &[], &f, OpenScope::AppOnly)
+                    .unwrap_err()
+                    .starts_with("unknown_app")
+            );
+        }
+    }
+
+    #[test]
+    fn plain_private_open_ignores_folders_and_new_package_aliases() {
+        let native = app("chromium", "[Desktop Entry]\nType=Application\nName=Chromium\n");
+        let snap = app(
+            "chromium_chromium",
+            "[Desktop Entry]\nType=Application\nName=Chromium Web Browser\nExec=env chromium\n",
+        );
+        let apps = [native.clone(), snap];
+        let folders = [("chromium".into(), PathBuf::from("/home/u/Chromium"))];
+        assert_eq!(
+            resolve_scoped("Chromium", &apps, &folders, OpenScope::Private).unwrap(),
+            Target::App(native)
+        );
+        assert!(resolve_scoped("Chromium", &apps[1..], &folders, OpenScope::Private).is_err());
+    }
+
+    #[test]
+    fn app_only_recognizes_the_packaged_browser_but_not_a_helper() {
+        let entry = "[Desktop Entry]\nType=Application\nName=Chromium Web Browser\nExec=env BAMF_DESKTOP_FILE_HINT=x /snap/bin/chromium %U\n";
+        let snap = app("chromium_chromium", entry);
+        let helper = app("chromium_helper", entry);
+        let mut apps = vec![helper];
+        assert!(resolve_scoped("Chromium", &apps, &[], OpenScope::AppOnly).is_err());
+        apps.push(snap.clone());
+        assert_eq!(
+            resolve_scoped("Chromium", &apps, &[], OpenScope::AppOnly).unwrap(),
+            Target::App(snap)
+        );
+        assert!(resolve("Chromium", &apps, &[]).is_err());
+        apps.push(app("chromium", entry));
+        assert!(
+            resolve_scoped("Chromium", &apps, &[], OpenScope::AppOnly)
+                .unwrap_err()
+                .starts_with("ambiguous_app")
+        );
+    }
+
+    #[test]
+    fn app_only_falls_back_to_the_exact_firefox_esr_id() {
+        let entry = "[Desktop Entry]\nType=Application\nName=Firefox ESR\nExec=/usr/lib/firefox-esr/firefox-esr %u\n";
+        let mut apps = vec![app("firefox-esr-helper", entry)];
+        assert!(resolve_scoped("Firefox", &apps, &[], OpenScope::AppOnly).is_err());
+        let esr = app("firefox-esr", entry);
+        apps.push(esr.clone());
+        assert_eq!(
+            resolve_scoped("Firefox", &apps, &[], OpenScope::AppOnly).unwrap(),
+            Target::App(esr)
+        );
+        assert!(resolve("Firefox", &apps, &[]).is_err());
+        assert!(resolve_scoped("Firefox", &apps, &[], OpenScope::Private).is_err());
+        let regular = app("firefox", "[Desktop Entry]\nType=Application\nName=Firefox\n");
+        apps.push(regular.clone());
+        assert_eq!(
+            resolve_scoped("Firefox", &apps, &[], OpenScope::AppOnly).unwrap(),
+            Target::App(regular)
+        );
+    }
+
+    #[test]
     fn app_dirs_follow_xdg_and_ids_use_dashes() {
         let home = Path::new("/home/u");
         assert_eq!(
@@ -575,13 +688,16 @@ mod tests {
         let f = vec![("music".to_string(), PathBuf::from("/home/s/Music"))];
         let apps = [music.clone()];
         assert_eq!(
-            resolve_scoped("Music", &apps, &f, false).unwrap(),
+            resolve_scoped("Music", &apps, &f, OpenScope::Normal).unwrap(),
             Target::Folder(PathBuf::from("/home/s/Music"))
         );
-        assert_eq!(resolve_scoped("Music", &apps, &f, true).unwrap(), Target::App(music));
+        assert_eq!(
+            resolve_scoped("Music", &apps, &f, OpenScope::Private).unwrap(),
+            Target::App(music)
+        );
         // Only a folder by that name: Private mode refuses rather than opening it.
         assert!(
-            resolve_scoped("Music", &[], &f, true)
+            resolve_scoped("Music", &[], &f, OpenScope::Private)
                 .unwrap_err()
                 .starts_with("unknown_app")
         );
@@ -621,15 +737,18 @@ mod tests {
         std::fs::write(&file, entry("Music", "player")).unwrap();
         let dirs = vec![dir.clone()];
         let mut index = AppIndex::default();
-        assert!(matches!(index.resolve(&dirs, "music", &[], true), Ok(Target::App(_))));
+        assert!(matches!(
+            index.resolve(&dirs, "music", &[], OpenScope::Private),
+            Ok(Target::App(_))
+        ));
         {
             use std::io::{Seek, Write};
             let mut f = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
             f.rewind().unwrap();
             f.write_all(entry("Edits", "editor").as_bytes()).unwrap();
         }
-        let after = index.resolve(&dirs, "music", &[], true);
-        let renamed = index.resolve(&dirs, "edits", &[], true);
+        let after = index.resolve(&dirs, "music", &[], OpenScope::Private);
+        let renamed = index.resolve(&dirs, "edits", &[], OpenScope::Private);
         std::fs::remove_dir_all(&root).unwrap();
         assert!(matches!(after, Err(e) if e.starts_with("unknown_app")));
         assert!(matches!(renamed, Ok(Target::App(a)) if a.name == "Edits"));

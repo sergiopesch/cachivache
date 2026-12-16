@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::backend::{AxAction, Backends, Launcher, NoLauncher};
+use crate::backend::{AxAction, Backends, Launcher, NoLauncher, OpenScope};
 use crate::lines::{self, Line, Volume};
 use crate::media::{self, MediaKind};
 use crate::plan::{self, Mapping};
@@ -149,6 +149,9 @@ impl<T: Transport> Client<T> {
         let mut capabilities = vec![CAPABILITIES[0].to_string()];
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
+        }
+        if self.cfg.platform.as_deref() == Some("linux") && self.launcher.supports_app_only() {
+            capabilities.push(CAPABILITIES[2].to_string());
         }
         let create = SessionCreate {
             client: self.cfg.client_name.clone(),
@@ -408,7 +411,7 @@ impl<T: Transport> Client<T> {
             return Ok(json!({ "via": "hid-events", "released": released }));
         }
         if let Line::Open { target } = &line {
-            return self.open(target);
+            return self.open(target, c.app_only == Some(true));
         }
         if let Line::Volume { change } = &line {
             if self.cfg.mode == Mode::DryRun {
@@ -558,18 +561,23 @@ impl<T: Transport> Client<T> {
         }
     }
 
-    fn open(&self, name: &str) -> Result<Value, String> {
+    fn open(&self, name: &str, app_only: bool) -> Result<Value, String> {
         let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
-        if let CaptureScope::Private { name: target, .. } = &self.cfg.scope
-            && app(name) != app(target)
-        {
-            return Err("off_target_app".into());
-        }
+        let scope = match &self.cfg.scope {
+            CaptureScope::Private { name: target, .. } => {
+                if app(name) != app(target) {
+                    return Err("off_target_app".into());
+                }
+                // A package alias could launch a different installation.
+                OpenScope::Private
+            }
+            CaptureScope::FullScreen { .. } if app_only => OpenScope::AppOnly,
+            CaptureScope::FullScreen { .. } => OpenScope::Normal,
+        };
         if self.cfg.mode == Mode::DryRun {
             return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
         }
-        let private = matches!(self.cfg.scope, CaptureScope::Private { .. });
-        let via = self.launcher.open(name, private)?;
+        let via = self.launcher.open(name, scope)?;
         Ok(json!({ "via": via }))
     }
 

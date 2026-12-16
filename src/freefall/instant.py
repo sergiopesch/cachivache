@@ -1,6 +1,7 @@
 """Instant commands: a small grammar matched before any model call.
 
     open <app or folder>       -> open "<name>"
+    abre Spotify | abre Firefox -> open the named app only (Linux)
     set volume to N | volume N [percent] -> volume N        (Linux)
     set volume to thirty percent | volume forty-five percent -> volume N  (Linux)
     pon el volumen al treinta por ciento | volumen al 30% -> volume 30 (Linux)
@@ -40,7 +41,7 @@ import re
 from dataclasses import dataclass
 
 from .act.keys import parse_combo
-from .instant_linux import VOLUME_ACTIONS_ES, VOLUME_STEP, spanish_bluetooth, spanish_volume
+from .instant_linux import OPEN_APPS_ES, VOLUME_ACTIONS_ES, VOLUME_STEP, spanish_bluetooth, spanish_volume
 from .platforms import resolve_platform
 from .commands import MAX_TYPE_CHARS, quote
 
@@ -153,6 +154,7 @@ class Intent:
     button: str = "left"
     count: int = 1
     scale: float = 1.0  # repeat: 1 = again, 0.5 = a little more
+    app_only: bool = False  # open: never select a same-named folder
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
 
 
@@ -189,6 +191,8 @@ def match(
     now: float | None = None,
     platform: str | None = None,
     guide: bool = False,
+    private_target: str | None = None,
+    supports_app_only: bool = False,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
 
@@ -206,8 +210,14 @@ def match(
     verb = verb.lower()
     rest = rest.strip()
 
-    # Volume: Linux clients only (the others have no `volume` line yet).
     if resolve_platform(platform) == "linux":
+        if supports_app_only and not guide and verb == "abre" and rest.lower() in OPEN_APPS_ES:
+            # Private capture checks the target before resolving aliases.
+            if private_target is not None and private_target.strip().lower() != rest.lower():
+                return None
+            return Intent("open", text=rest, app_only=True)
+
+        # Volume: Linux clients only (the others have no `volume` line yet).
         m = _VOLUME_SET.match(low)
         if m:
             digits, words = m.groups()

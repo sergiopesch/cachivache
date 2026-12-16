@@ -121,6 +121,26 @@ def test_table_privacy_and_validation():
     assert len(many) == 150 and many.truncated
 
 
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("  Ver   más  🧥 ", "Ver más 🧥"),
+        ("   ", None),
+        ("a" * 199 + "   b", "a" * 199 + " "),
+        ("Se\u200b\u00adnd", "Send"),
+        ("Se\u200fnd\nnow\x00please", "Send now please"),
+        ("Pago\u00a0pendiente", "Pago pendiente"),
+    ],
+)
+def test_element_text_normalizes_spaces_and_format_characters_before_capping(raw, expected):
+    el = table(dict(FIELD, title=raw, help=raw, dialog=raw)).get(1)
+    for key in ("title", "help", "dialog"):
+        if expected is None:
+            assert key not in el
+        else:
+            assert el[key] == expected
+
+
 def test_prompt_lists_elements_in_the_models_space():
     t = table(FIELD, SEARCH, RESULT, dict(SEND, enabled=False))
     lines = t.lines()

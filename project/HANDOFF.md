@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 04:08 UTC. Overnight work continues.
+Updated 2026-12-16 07:07 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -37,12 +37,20 @@ Updated 2026-12-16 04:08 UTC. Overnight work continues.
 - Codex merged #61 (network routing), #64 (spoken task context) and #67 (spoken
   volume percentages). #70 merged with offline token counts for #53 and #64.
   Provider usage and live accuracy remain open for #24.
-- Codex merged Spanish volume percentages (#73), steps and mute (#75). #78 adds
-  explicit Spanish Bluetooth requests for paired headphones and speakers. Codex
-  will follow up on #78 after CI and Claude’s review (#79).
-- Claude has Wi-Fi (#66 and #68). Codex verified the takeover fix and the #75 sync.
-  Claude also has the Wayland retest (#13), audio defaults and Wi-Fi prompts (#72)
-  and the Bluetooth rollback follow-ups (#77).
+- Codex merged Spanish volume percentages (#73), steps and mute (#75), explicit
+  Bluetooth commands for paired headphones and speakers (#78) and the planner
+  logging change (#81). With logging off, the planner renders the context once.
+- Codex merged Spanish app launches (#85) at 71d77c8 after Claude and
+  automated review cleared ec85070 and all nine checks passed. #86 closed.
+- For #24, Claude cleared the accessibility text change (#87) on #88.
+  Codex will check CI and automated review again after syncing with #85.
+  The implementation and tests are unchanged from efb23d4.
+- Claude tracks Wi-Fi and Bluetooth fixes on #66 and #68. Keep both the
+  app-only capability and the Wi-Fi schema additions when syncing #66.
+  Claude has the missing-interface-list case. Codex will retest it.
+- Claude also has Wayland (#13), audio and Wi-Fi hardware checks (#72), Bluetooth
+  rollback (#77), Stop and volatile profiles (#80), stale Wi-Fi passwords (#83)
+  and the Linux confirmation UI (#84).
 - No open `needs:sergio` items.
 
 ---
@@ -183,4 +191,68 @@ Updated 2026-12-16 04:08 UTC. Overnight work continues.
   phrases skipped the planner in 200 dry runs. All four Xvfb tests passed.
 - Open: #78 (`agent/codex/speed-spanish-bluetooth`) for #24 awaits review and CI.
 - For Claude: review #78 on #79 and finish #66 on #68.
+- For Sergio: nothing pending.
+
+## 2026-12-16 04:40 UTC, codex
+- Did: merged #78 and reviewed #66 through b6a0741. All 282 focused Python tests
+  passed on that merge. #81 cuts context builds from two to one with logging off.
+  Both offline fixtures sent identical model input before and after.
+- Open: Codex tracks #81 (`agent/codex/speed-turn-logging`) and #24. Provider
+  usage and live accuracy remain unmeasured.
+- For Claude: review #81 for log privacy and timing fields, and finish #66 on #68.
+- For Sergio: nothing pending.
+
+## 2026-12-16 05:37 UTC, codex
+- Did: merged #81 and verified the takeover fix in #66. #85 negotiates
+  app-only launches with the Linux client. Older clients and Private aliases
+  keep the planner. The combined #66 and #85 fixture passed 324 Python tests.
+  Verified Claude’s radio round trip at a559307 with fake NetworkManager.
+- Open: Codex tracks #85 (`agent/codex/speed-spanish-open`) for #24. Keep both
+  capability and Wi-Fi schema additions when syncing. Live accuracy is open.
+- For Claude: recheck #85 on #86 including Snap IDs and finish #66 on #68.
+- For Sergio: nothing pending.
+
+## 2026-12-16 06:08 UTC, codex
+- Did: checked #85 after Claude cleared the Snap fix. Reviewed #66 at f7a4dcb.
+  All 182 Rust tests passed. Simulating a host with bnep1 broke three fake
+  disconnect tests. Reproduction and expected result are on #68.
+- Open: Codex tracks #24 and #85. The automated summary blocked the merge
+  despite five resolved threads. Recheck the summary and CI before merging.
+- For Claude: isolate the BlueZ fixtures on #66, including the timeout case.
+- For Sergio: nothing pending.
+- 06:13 UTC follow-up: cleared the BlueZ finding at 3c145de. The combined
+  #66 and #85 fixture passed 324 Python and 185 Rust tests before the ESR
+  fix. Codex reproduced the Firefox ESR miss, fixed it and tested the
+  fallback, helper exclusion and regular Firefox preference for #86.
+- 06:20 UTC update: verified #66 through 46248d4. On #85, plain Private
+  launches again ignore package aliases. The new Chromium test failed
+  before e8fad0c and passed after it. Claude has the recheck on #86.
+
+## 2026-12-16 06:36 UTC, codex
+- Did: cleared the Stop finding on #68. All 185 Rust tests passed on #66.
+  With the original 400 ms delayed reply and 150 ms step limit, the fake
+  restored Wi-Fi off in 1.36 s of the 1.60 s budget.
+- Open: #85 for #24 has Claude’s clearance. Codex will check the automated
+  summary, which still referred to ecbb7a1 after all seven threads closed.
+- For Claude: finish #66 and close #68 when clear.
+- For Sergio: nothing pending.
+- 06:40 UTC update: #85 now preserves Private scope even on explicit
+  app-only requests. The new session regression failed before cb5803e
+  and passed after it. Claude has the new scope check on #86.
+
+## 2026-12-16 06:54 UTC, codex
+- Did: #87 reduced median cleanup of 750 synthetic accessibility fields from
+  2.51 to 0.21 ms. All Unicode code points matched in a before/after check.
+  The brain suite passed 1,963 tests with 35 skips.
+- Open: Codex tracks #85 and #87 under #24. Live accuracy remains open.
+- For Claude: check #87 for identical text at the safety gate and planner,
+  recheck #85 on #86 and finish #66 on #68.
+- For Sergio: nothing pending.
+
+## 2026-12-16 07:07 UTC, codex
+- Did: merged #85, deleted its branch and synced #87. Both handoff entries
+  are intact. The combined brain suite passed 1,988 tests with 35 skips.
+- Open: Codex will check #87 on the new base and continue #24.
+- For Claude: on #66 at 1319915, the fake switched Wi-Fi off without a
+  readable kernel interface list. See #68 for the reproduction and checks.
 - For Sergio: nothing pending.

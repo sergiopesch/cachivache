@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use freefall_client_core::backend::OpenScope;
 use freefall_client_core::fakes::{self, FakeHandles};
 use freefall_client_core::media;
 use freefall_client_core::privacy::{AxNode, CaptureScope, TargetBinding};
@@ -287,7 +288,14 @@ fn session_create_carries_the_platform() {
         fakes::backends(None).0,
     );
     c.start(Duration::from_secs(1)).unwrap();
-    assert_eq!(brain.expect("session.create")["platform"], json!("windows"));
+    let create = brain.expect("session.create");
+    assert_eq!(create["platform"], json!("windows"));
+    assert!(
+        !create["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("open.app_only"))
+    );
     let (_, mut brain2) = {
         let (client_end, brain_end) = mem_pair();
         let mut b = Brain(brain_end);
@@ -304,6 +312,63 @@ fn session_create_carries_the_platform() {
         brain2.expect("session.create").get("platform"),
         None,
         "absent means macos"
+    );
+}
+
+#[test]
+fn linux_without_a_launcher_omits_app_only_even_in_dry_run() {
+    for mode in [Mode::DryRun, Mode::Background] {
+        let (client_end, brain_end) = mem_pair();
+        let mut brain = Brain(brain_end);
+        brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+        let mut cfg = ClientConfig::new("freefall-linux/0.2");
+        cfg.mode = mode;
+        cfg.scope = CaptureScope::Private {
+            display: 1,
+            binding: APP,
+            name: "Spotify".into(),
+        };
+        // Like the --fake runner, leave the default NoLauncher installed.
+        let mut c = Client::new(cfg, client_end, fakes::backends(Some(APP)).0);
+        c.start(T).unwrap();
+        let create = brain.expect("session.create");
+        assert!(
+            !create["capabilities"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("open.app_only"))
+        );
+    }
+}
+
+#[test]
+fn linux_advertises_app_only_and_keeps_plain_open_unchanged() {
+    let (client_end, brain_end) = mem_pair();
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+    let (backends, h) = fakes::backends(None);
+    let mut cfg = ClientConfig::new("freefall-linux/0.2");
+    cfg.mode = Mode::Drive;
+    cfg.drive_consent = true;
+    let mut c = Client::new(cfg, client_end, backends);
+    c.set_launcher(Box::new(h.launcher()));
+    c.start(T).unwrap();
+    let create = brain.expect("session.create");
+    assert!(
+        create["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("open.app_only"))
+    );
+    let mut app = cmd("c1", r#"open "Spotify""#);
+    app["app_only"] = json!(true);
+    command(&mut brain, &mut c, json!([app, cmd("c2", r#"open "Spotify.desktop""#)]));
+    assert_eq!(
+        *h.opened.borrow(),
+        vec![
+            ("Spotify".into(), OpenScope::AppOnly),
+            ("Spotify.desktop".into(), OpenScope::Normal)
+        ]
     );
 }
 
@@ -551,8 +616,27 @@ fn open_is_planned_in_dry_run_and_never_leaves_the_target() {
     let r = command(&mut brain, &mut c, open("fixtureapp.exe", "background"));
     assert_eq!(r[0]["observed"], json!({"via": "launcher"}));
     // Private mode: the launcher may only open the app, never a folder.
-    assert_eq!(*h.opened.borrow(), vec![("fixtureapp.exe".to_string(), true)]);
+    assert_eq!(
+        *h.opened.borrow(),
+        vec![("fixtureapp.exe".to_string(), OpenScope::Private)]
+    );
     assert!(h.posted.borrow().is_empty());
+}
+
+#[test]
+fn explicit_app_only_never_widens_private_scope() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    let open = |name: &str| {
+        json!([{
+            "cmd_id": "c1", "line": format!("open \"{name}\""), "frame_seq": 1,
+            "mode": "background", "app_only": true
+        }])
+    };
+    let r = command(&mut brain, &mut c, open("Firefox"));
+    assert_eq!(r[0]["error"], json!("off_target_app"));
+    let r = command(&mut brain, &mut c, open("FixtureApp"));
+    assert_eq!(r[0]["observed"], json!({"via": "launcher"}));
+    assert_eq!(*h.opened.borrow(), vec![("FixtureApp".into(), OpenScope::Private)]);
 }
 
 #[test]

@@ -269,7 +269,13 @@ pub fn run_with_launcher(
             if !send_speech(&mut c, pcm, deadline)? {
                 Ok(()) // the user's own stop, reported below
             } else {
-                match wait_for(&mut c, Duration::from_secs(a.seconds), || start.elapsed(), true) {
+                match wait_for(
+                    &mut c,
+                    Duration::from_secs(a.seconds),
+                    || start.elapsed(),
+                    true,
+                    |h| output(format!("heard: {h}")),
+                ) {
                     Err(e) if e == SPOKEN_STOP => {
                         output("stopped: the brain paused before starting a task (a spoken or other stop)".into());
                         Ok(())
@@ -353,7 +359,7 @@ fn wait_for_task<T: Transport>(
     budget: Duration,
     elapsed: impl FnMut() -> Duration,
 ) -> Result<(), String> {
-    wait_for(c, budget, elapsed, false)
+    wait_for(c, budget, elapsed, false, |_| {})
 }
 
 /// The brain heard "stop" (in any language) and stopped instead of
@@ -367,6 +373,7 @@ fn wait_for<T: Transport>(
     budget: Duration,
     mut elapsed: impl FnMut() -> Duration,
     spoken: bool,
+    mut heard: impl FnMut(&str),
 ) -> Result<(), String> {
     let mut started = false;
     let mut last_frame = Duration::ZERO;
@@ -385,6 +392,9 @@ fn wait_for<T: Transport>(
         }
         match event {
             Some(BrainEvent::TaskUpdated(t)) => {
+                if spoken && !started && !t.title.is_empty() {
+                    heard(&t.title);
+                }
                 started = true;
                 match t.state.as_str() {
                     "done" => return Ok(()),

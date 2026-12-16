@@ -132,28 +132,57 @@ impl Nmcli {
     }
 
     /// A Wi-Fi interface NetworkManager does not manage but that is up (an
-    /// access point started by hand, say). Turning the radio off closes it,
-    /// and nothing here could open it again.
+    /// access point started by hand, or a monitor-mode capture, which
+    /// NetworkManager does not even list). Turning the radio off closes it,
+    /// and nothing here could open it again. Looks at both NetworkManager's
+    /// unmanaged Wi-Fi devices and the kernel's wireless interfaces.
     fn unmanaged_wifi_up(
         &self,
         nm: &impl Fn(&[&str], Duration) -> Result<String, String>,
     ) -> Result<Option<String>, String> {
         let out = nm(&["-t", "-f", "DEVICE,TYPE,STATE", "device"], QUICK)?;
+        let mut managed = std::collections::HashSet::new();
+        let mut candidates = Vec::new();
         for l in out.lines() {
             let f = terse_fields(l);
             let [dev, kind, state] = f.as_slice() else {
                 return Err(format!("wifi_failed: unexpected nmcli line {l:?}"));
             };
-            if kind != "wifi" || state != "unmanaged" {
+            if kind != "wifi" {
                 continue;
             }
+            if state == "unmanaged" {
+                candidates.push(dev.clone());
+            } else {
+                managed.insert(dev.clone());
+            }
+        }
+        let fail = |e: std::io::Error| {
+            format!("wifi_failed: could not read the network interfaces ({e}); nothing was changed")
+        };
+        match std::fs::read_dir(&self.net_dir) {
+            Ok(entries) => {
+                for entry in entries {
+                    let entry = entry.map_err(fail)?;
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    // Wireless interfaces have a `phy80211` link.
+                    if entry.path().join("phy80211").exists() && !managed.contains(&name) && !candidates.contains(&name)
+                    {
+                        candidates.push(name);
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(fail(e)),
+        }
+        for dev in candidates {
             // IFF_UP (0x1) in the interface flags; unreadable counts as up.
-            let up = std::fs::read_to_string(self.net_dir.join(dev).join("flags"))
+            let up = std::fs::read_to_string(self.net_dir.join(&dev).join("flags"))
                 .ok()
                 .and_then(|t| u32::from_str_radix(t.trim().trim_start_matches("0x"), 16).ok())
                 .is_none_or(|flags| flags & 1 != 0);
             if up {
-                return Ok(Some(dev.clone()));
+                return Ok(Some(dev));
             }
         }
         Ok(None)
@@ -2497,6 +2526,35 @@ echo "$@" >> "$D/ends"
         assert!(r.unwrap_err().contains("more than one Wi-Fi adapter is connected"));
         assert_eq!(changes(&log), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_monitor_interface_networkmanager_does_not_list_stops_wifi_off() {
+        for (flags, refused) in [("0x1003", true), ("0x1002", false)] {
+            let (prog, log) = fake(&format!("monitor{refused}"), "enabled", "0", 0);
+            let dir = prog.parent().unwrap();
+            for dev in ["wlp1s0", "mon0", "enp2s0"] {
+                std::fs::create_dir_all(dir.join("net").join(dev)).unwrap();
+            }
+            // wlp1s0 is managed (listed), enp2s0 is not wireless.
+            std::fs::create_dir_all(dir.join("net/wlp1s0/phy80211")).unwrap();
+            std::fs::write(dir.join("net/wlp1s0/flags"), "0x1003\n").unwrap();
+            std::fs::write(dir.join("net/enp2s0/flags"), "0x1003\n").unwrap();
+            std::fs::create_dir_all(dir.join("net/mon0/phy80211")).unwrap();
+            std::fs::write(dir.join("net/mon0/flags"), format!("{flags}\n")).unwrap();
+            let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
+            if refused {
+                assert!(
+                    r.unwrap_err().contains("mon0 is in use outside NetworkManager"),
+                    "{flags}"
+                );
+                assert_eq!(changes(&log), Vec::<String>::new(), "{flags}");
+            } else {
+                assert_eq!(r, Ok("nmcli"), "{flags}");
+            }
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     #[cfg(unix)]

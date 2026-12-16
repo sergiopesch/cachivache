@@ -11,7 +11,7 @@ KEYS=("OPENAI_API_KEY|OpenAI API key (sk-...) for understanding free-form reques
 gui() { [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v zenity >/dev/null; }
 say() { if gui; then zenity --info --title=Cachivache --text="$1" 2>/dev/null; else echo "$1"; fi; }
 
-saved=(); skipped=()
+saved=(); skipped=(); failed=()
 for entry in "${KEYS[@]}"; do
   name="${entry%%|*}"; what="${entry#*|}"
   status="not saved yet"
@@ -27,8 +27,12 @@ for entry in "${KEYS[@]}"; do
   if printf '%s' "$key" | "$PY" -I "$HERE/secret.py" store "$name"; then
     saved+=("$name")
   else
-    say "Could not save $name in the keyring. Is the keyring unlocked?"
+    failed+=("$name")
   fi
   unset key
 done
-say "Saved: ${saved[*]:-nothing}. Kept as they were: ${skipped[*]:-nothing}.\nRestart Cachivache to use new keys."
+msg="Saved: ${saved[*]:-nothing}. Kept as they were: ${skipped[*]:-nothing}."
+[ ${#failed[@]} -gt 0 ] && msg="$msg\nCould NOT save: ${failed[*]} (is the keyring unlocked?)."
+[ ${#saved[@]} -gt 0 ] && msg="$msg\nRestart Cachivache to use the new keys."
+say "$msg"
+[ ${#failed[@]} -eq 0 ]

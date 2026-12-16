@@ -128,7 +128,9 @@ _STOP_WORDS = {
 }
 _STOP_WORDS = {_norm(w) for w in _STOP_WORDS}
 _POLITE = r"hey|ok|okay|please|freefall|s'il te plait|por favor|bitte|من فضلك"
-_LEAD = re.compile(rf"^(?:(?:{_POLITE})\s+)+")
+# Recognise the assistant's name as an address only at the start.
+# In Spanish, “para Cachivache” can mean “for Cachivache”.
+_LEAD = re.compile(rf"^(?:(?:{_POLITE}|(?:oye )?cachivache)\s+)+")
 _TRAIL = re.compile(rf"(?:\s+(?:{_POLITE}))+$")
 
 

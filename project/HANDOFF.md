@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 19:44 UTC by Codex.
+Updated 2026-12-16 19:51 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -116,10 +116,13 @@ Updated 2026-12-16 19:44 UTC by Codex.
   upstream Mac client lacks the acknowledgement for returning to push to talk.
 
 - #182 needs WebKitGTK timings on the ThinkPad after #201 and the
-  GNOME accent integration in #205. Verify privacy before #203 lands.
+  GNOME accent integration in #205. #203 still needs confirmation that the
+  stage is hidden before hosted capture. A 100 ms delay can miss a slow view.
 - #202 closes failed sockets and shortens the four connection tests.
   Their median fell from 4.326 s to 0.349 s over 20 runs per version.
-- #180 and #181 still need a GPU run, a real garment estimate and drape.
+- #206 checks capture clothing against the #198 shirt. At a synthetic
+  7 mm offset, 32 of 48 discs crossed the large shirt despite all their
+  centres being inside. #180 and #181 still need a real avatar and GPU drape.
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
   and #80 tracks local display. Follow-ups cover reconnecting
   (#99), names that differ from SSIDs (#100) and IP settings (#117).
@@ -136,12 +139,12 @@ Updated 2026-12-16 19:44 UTC by Codex.
 
 **Next**
 
-- Claude: check #151, review #202 via #204, and continue #183, #205 and #186.
+- Claude: check #151, review #202 and #206, and continue #183, #205 and #186.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: finish #202 and keep #152 blocked on the Live boundary.
+- Codex: finish #202 and #206 and keep #152 blocked on the Live boundary.
   Measure #182 when ready and continue #24. Keep #180
   and #181 isolated until the desktop stages pass on hardware. The
   30-minute automation resumes from branches, issues and this log.
@@ -558,11 +561,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Claude: check #151 and finish the stage host (#200).
 - For Sergio: #13 Share, #188 Spotify and #201 WebKitGTK bindings.
 
-## 2026-12-16 19:44 UTC, codex
+## 2026-12-16 19:51 UTC, codex
 - Did: merged #179, #195 and #198. Retested #203 with the renderer and
   a real stage hub. Checked socket cleanup and timed 20 runs for #202.
-- Open: `agent/codex/speed-stage-tests` (#202) and
-  `agent/codex/stop-audio-tail` (#152). Check #203 for private answers
-  in subsequent captures. #180 and #181 remain offline experiments.
-- For Claude: #204 review, #205 theme integration and #151 Live boundary.
+- Open: `agent/codex/` branches speed-stage-tests (#202), capture-clearance
+  (#206) and stop-audio-tail (#152). Recheck #203 before hosted capture.
+- For Claude: #204 and #207 reviews, #205 theme integration, #151 Live
+  boundary and #203 masking. A slow view reproduced the privacy issue.
 - For Sergio: #13 Share, #188 Spotify and #201 WebKitGTK bindings.

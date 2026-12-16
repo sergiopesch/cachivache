@@ -2044,10 +2044,19 @@ impl WifiSwitch {
             if unconfirmed && !pending {
                 unconfirmed = restored(&nm, &undo, joined.as_deref(), deadline) != Some(true);
             }
-            if unconfirmed {
+            // Rolled back (a failure, or Stop while applying) but the old
+            // state never shows back: the old network out of range, say.
+            let not_back = undone && !unconfirmed && restored(&nm, &undo, joined.as_deref(), deadline) != Some(true);
+            if unconfirmed || not_back {
                 // Kept for a Stop that comes now or just after this finished:
                 // `cancel` carries it into the stopped command's result (#80).
-                let why = if other_change { UNCONFIRMED_CHANGE } else { UNCONFIRMED };
+                let why = if not_back {
+                    UNDO_UNCONFIRMED
+                } else if other_change {
+                    UNCONFIRMED_CHANGE
+                } else {
+                    UNCONFIRMED
+                };
                 *noting.lock().unwrap_or_else(|e| e.into_inner()) = Some(why.to_string());
             }
             let mut st = lock(&shared);
@@ -2057,9 +2066,9 @@ impl WifiSwitch {
                     undo_verified(&nm, &undo, None, deadline, false, &|_| None);
                 }
                 let mut note = noting.lock().unwrap_or_else(|e| e.into_inner());
-                // Seen to land, then undone: say so too if the old state
-                // never shows back (the old network out of range, say).
-                if note.is_none() && sent && restored(&nm, &undo, joined.as_deref(), deadline) != Some(true) {
+                // Finished, then undone here: the same check.
+                if note.is_none() && sent && !undone && restored(&nm, &undo, joined.as_deref(), deadline) != Some(true)
+                {
                     *note = Some(UNDO_UNCONFIRMED.to_string());
                 }
                 if let Some(why) = note.as_deref() {
@@ -2073,6 +2082,10 @@ impl WifiSwitch {
                 } else {
                     "; NetworkManager may still join that network later, check Wi-Fi in Settings"
                 });
+            }
+            if not_back && let Err(f) = &mut result {
+                f.message
+                    .push_str("; the previous Wi-Fi state could not be confirmed back, check Wi-Fi in Settings");
             }
             *st = match result {
                 Ok(_) => State::Done(Ok("nmcli"), Some(undo)),
@@ -2116,8 +2129,13 @@ impl Pending for WifiSwitch {
             }
         };
         // A warning the worker kept (a failure that finished just before
-        // Stop), or what the undo below finds.
-        let mut note = self.note.lock().unwrap_or_else(|e| e.into_inner()).take();
+        // Stop), or what the undo below finds. Still running: the worker
+        // may yet set or change it, so it is read only once it is done.
+        let mut note = if stopped {
+            None
+        } else {
+            self.note.lock().unwrap_or_else(|e| e.into_inner()).take()
+        };
         if let Some(undo) = undo {
             // Verified and redone, keeping each unfinished step's own time.
             undo_verified(&self.nm, &undo, None, self.deadline, false, &|_| None);

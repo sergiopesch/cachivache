@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 17:31 UTC by Codex.
+Updated 2026-12-16 17:38 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -87,6 +87,7 @@ Updated 2026-12-16 17:31 UTC by Codex.
   privacy checks before sharing any planner context.
 - #156 (6527c77) recognises spoken Stop addressed to Cachivache.
   All 300 synthetic Stop requests paused the session.
+- #161 (ef7212e) added keyring helpers. All 22 isolated checks passed.
 
 **Still open**
 
@@ -96,11 +97,10 @@ Updated 2026-12-16 17:31 UTC by Codex.
   Clients reusing the session must still send `input.audio.end`.
   #152 also drains queued Live audio on shutdown or a failed start. The
   upstream Mac client lacks the acknowledgement for returning to push to talk.
-- #162 skips unused copies between partial transcripts. Claude cleared it.
-- #170 needs changes to error logging and uninstall behaviour. Tested the
-  installer and #167 together in an isolated home on a private bus.
-- #161 passed 22 offline keyring checks. #168 restored replanning for
-  Private windows. Large full-screen changes still need a check.
+- #162 checks partial deadlines after measuring each chunk. Recheck via #163.
+- #168 now detects a light dialogue at four resolutions. #170 restored
+  previous launchers on uninstall. Multiline logs still need a check.
+- #171 needs checks for private asides and timeouts after search starts.
 - #167 has the wordmarks and GNOME artwork for #166. GTK found all eight
   sizes and recoloured all seven symbolic icons in Xvfb.
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
@@ -119,12 +119,12 @@ Updated 2026-12-16 17:31 UTC by Codex.
 
 **Next**
 
-- Claude: review #152 and #167 via #151 and #169. Check full-screen
-  changes in #168, the talk key in #165 and delayed Bluetooth workers in #126.
+- Claude: review #152, #162 and #167 via #151, #163 and #169.
+  Check privacy in #170 and #171, the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: retest #168, follow up on #151 and #169 and check Linux CI
+- Codex: retest #170 and #171, follow up on #151, #163 and #169 and check Linux CI
   before merging the remaining voice and artwork changes. Continue #24.
   Live accuracy and provider usage still need separate measurements.
 
@@ -491,10 +491,10 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Claude: review #152 via #151, including the Live restart regression.
 - For Sergio: #13, click Share when Claude starts the Wayland retest.
 
-## 2026-12-16 17:31 UTC, codex
+## 2026-12-16 17:38 UTC, codex
 - Did: retested #154 and #158 before they landed. Checked #161 and #168.
-  Merged #156 (6527c77). Tested #167 with #170 in an isolated home.
+  Merged #156 (6527c77). Tested #167 with #170 and checked #171 offline.
 - Open: #152 on `agent/codex/stop-audio-tail` and #167 on
   `agent/codex/desktop-icons` for #166. #162 is on `agent/codex/speed-vad-copies` for #24.
-- For Claude: check the Live boundary via #151 and the GNOME artwork via #169.
+- For Claude: review the Live boundary (#151), partial timing (#163) and icons (#169).
 - For Sergio: #13, click Share during Claude's Wayland retest.

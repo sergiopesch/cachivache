@@ -30,6 +30,9 @@ struct FakeDevice {
     aborts: bool,
     /// Disconnect is refused with this BlueZ error (after being counted).
     disconnect_error: Option<&'static str>,
+    /// The next Disconnect fails with org.bluez.Error.Failed, leaving a
+    /// pending Connect to finish (a transient error).
+    fails_once: AtomicBool,
     /// Disconnects asked for so far (counted when they arrive).
     asked: AtomicU32,
     disconnects: AtomicU32,
@@ -77,8 +80,15 @@ impl FakeDevice {
     async fn disconnect(&self) -> Result<(), BluezError> {
         self.calls.lock().unwrap().push(format!("disconnect {}", self.alias));
         self.asked.fetch_add(1, Ordering::SeqCst);
+        if self.fails_once.swap(false, Ordering::SeqCst) {
+            return Err(BluezError::Failed("Operation failed".into()));
+        }
         match self.disconnect_error {
-            Some("NotConnected") => return Err(BluezError::NotConnected("Not Connected".into())),
+            Some("NotConnected") => {
+                // It dropped by itself before the undo came.
+                self.connected.store(false, Ordering::SeqCst);
+                return Err(BluezError::NotConnected("Not Connected".into()));
+            }
             Some(_) => return Err(BluezError::Failed("Operation failed".into())),
             None => {}
         }
@@ -172,6 +182,7 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
         slow_disconnect: None,
         aborts: false,
         disconnect_error: None,
+        fails_once: AtomicBool::new(false),
         asked: AtomicU32::new(0),
         disconnects: AtomicU32::new(0),
         calls: calls.clone(),
@@ -245,6 +256,17 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
         )
         .unwrap()
         .serve_at(
+            "/org/bluez/hci0/dev_II",
+            FakeDevice {
+                // Connects slowly; Stop's cancel meets a transient error,
+                // so the Connect lands and must be undone.
+                slow: Some(Duration::from_millis(300)),
+                fails_once: AtomicBool::new(true),
+                ..device("Hall Speaker", "", true)
+            },
+        )
+        .unwrap()
+        .serve_at(
             "/org/bluez/hci0/dev_FF",
             FakeDevice {
                 // Connected, but another client holds it once it drops:
@@ -271,7 +293,7 @@ fn connects_and_disconnects_only_paired_devices_and_never_pairs() {
 
     let (devices, powered) = bt.devices().unwrap();
     assert!(powered);
-    assert_eq!(devices.len(), 8);
+    assert_eq!(devices.len(), 9);
     assert_eq!(bt.set(true, "my headphones"), Ok("bluez-connect"));
     assert_eq!(bt.set(true, "Sony WH-1000XM5"), Ok("bluez-already-connected"));
     assert_eq!(bt.set(false, "sony"), Ok("bluez-disconnect"));
@@ -829,6 +851,7 @@ fn one_device(
         slow_disconnect,
         aborts: false,
         disconnect_error: None,
+        fails_once: AtomicBool::new(false),
         asked: AtomicU32::new(0),
         disconnects: AtomicU32::new(0),
         calls: calls.clone(),
@@ -1057,6 +1080,8 @@ fn a_stop_whose_reconnect_is_refused_says_so() {
     calls.lock().unwrap().clear();
     let mut running = Running::start(Bluez::at(&address).unwrap(), true, "old mouse").unwrap();
     assert_eq!(answered(&mut running), None);
+    let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
+    assert!(devices.iter().any(|d| d.alias == "Old Mouse" && !d.connected));
     calls.lock().unwrap().clear();
     let mut running = Running::start(Bluez::at(&address).unwrap(), true, "sony").unwrap();
     assert_eq!(answered(&mut running), None);
@@ -1133,4 +1158,37 @@ fn stop_before_a_late_disconnect_warns() {
     let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
     assert!(devices.iter().any(|d| d.alias.starts_with("Sony") && !d.connected));
     assert_eq!(note.as_deref(), Some(UNDO_UNCONFIRMED));
+}
+
+#[test]
+fn a_cancel_that_fails_once_is_forgiven_when_the_undo_lands() {
+    // Stop's cancel gets a transient error, so the Connect lands; the
+    // worker then disconnects it and BlueZ confirms: no note.
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let mut running = Running::start(Bluez::at(&address).unwrap(), true, "hall speaker").unwrap();
+    let until = std::time::Instant::now() + Duration::from_secs(2);
+    while calls.lock().unwrap().is_empty() {
+        assert!(std::time::Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(running.cancel(), None);
+    let got = calls.lock().unwrap().clone();
+    assert_eq!(
+        got,
+        [
+            "connect Hall Speaker",
+            "disconnect Hall Speaker",
+            "disconnect Hall Speaker"
+        ],
+        "{got:?}"
+    );
+    let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
+    assert!(devices.iter().any(|d| d.alias == "Hall Speaker" && !d.connected));
 }

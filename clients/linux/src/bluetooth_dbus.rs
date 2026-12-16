@@ -656,9 +656,10 @@ impl Bluez {
         }
         match self.dispatch(&call.path, "Disconnect", deadline) {
             Ok(answer) => Some(answer),
+            // Sent without waiting. Not confirmed, unless the worker
+            // undoes a Connect that succeeds after all.
             Err(_) => {
                 self.send(&call.path, "Disconnect");
-                self.mark_unconfirmed();
                 None
             }
         }
@@ -752,6 +753,10 @@ enum Stage {
     /// that succeeded.
     Answered,
     Stopped,
+    /// Stopped, and the worker undid the call, which had succeeded: the
+    /// undo's own answer says whether the device was put back, whatever
+    /// became of Stop's earlier cancel.
+    Undone,
 }
 
 const STOPPED: &str = "bad_command: stopped by the user";
@@ -811,6 +816,7 @@ impl Running {
             // client's connection, and a timed-out one was cancelled already.
             if r.is_ok() {
                 bluez.undo(call, deadline);
+                *st = Stage::Undone;
             }
             return Err(STOPPED.into());
         }
@@ -855,13 +861,21 @@ impl Pending for Running {
                 }
                 // And for the cancel itself, so a retry cannot find the
                 // device still connected and then lose it to this cancel.
-                // Answered with an error: the device was not connected.
-                if let Some(cancelled) = cancelled {
+                // Its answer shows the link is down, unless the worker
+                // undid the Connect: then the undo's answer counts, and
+                // a cancel that failed before it does not. Answered with
+                // NotConnected: the device was not connected. A Disconnect
+                // has no cancel: the worker's watch and undo judge it.
+                let confirmed = cancelled.is_some_and(|cancelled| {
                     match cancelled.recv_timeout(self.deadline.saturating_duration_since(Instant::now())) {
-                        Ok(Ok(())) => {}
-                        Ok(Err((_, err))) if not_connected(&err) => {}
-                        _ => self.bluez.mark_unconfirmed(),
+                        Ok(Ok(())) => true,
+                        Ok(Err((_, err))) => not_connected(&err),
+                        Err(_) => false,
                     }
+                });
+                let undone = *self.stage.lock().unwrap_or_else(|p| p.into_inner()) == Stage::Undone;
+                if call.connect && !confirmed && !undone {
+                    self.bluez.mark_unconfirmed();
                 }
             }
             // BlueZ answered but the session never took the result: undo a
@@ -873,7 +887,7 @@ impl Pending for Running {
                 }
                 self.result = Some(Err(STOPPED.into()));
             }
-            Stage::Waiting | Stage::Stopped => return None,
+            Stage::Waiting | Stage::Stopped | Stage::Undone => return None,
         }
         self.bluez.was_unconfirmed().then(|| UNDO_UNCONFIRMED.to_string())
     }

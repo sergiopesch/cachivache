@@ -1,80 +1,57 @@
 # Cachivache
 
-Cachivache is a Linux assistant that opens apps, adjusts sound, connects paired Bluetooth devices
-and switches between saved Wi-Fi networks.
-It recognises common typed requests in English and Spanish. **Dry-run mode** is on by default,
-so you can try a request without changing your desktop.
+A Linux assistant that does things on your desktop when you ask: open apps, set the volume,
+switch audio output, connect paired Bluetooth devices and join saved Wi-Fi networks.
+It understands typed requests in English and Spanish. **Dry run is the default**, so nothing
+on your desktop changes until you switch it off.
 
-![Cachivache running on Linux. All five steps return ok=true and the client confirms that it sent no input.](assets/cachivache-linux.png)
+![All five steps return ok=true and the client confirms that it sent no input.](assets/cachivache-linux.png)
 
-*The Linux client and Python server running locally with a simulated desktop and a scripted model.*
+## Try it (offline, no API key)
 
-## Try it on Linux
-
-Install Git, Make, Python 3.11 or later with `venv`, and Rust 1.98.1 with Cargo (the version
-we test in CI). The first build downloads dependencies. The demo then runs offline without
-an API key.
-
-**In the first terminal**, build the client and start the server. Leave it running on
-`127.0.0.1:8765`.
+You need Git, Make, Python 3.11+ with `venv`, and Rust 1.98.1. In one terminal:
 
 ```sh
-git clone https://github.com/sergiopesch/cachivache.git
-cd cachivache
+git clone https://github.com/sergiopesch/cachivache.git && cd cachivache
 make venv
 cargo build --locked --manifest-path clients/Cargo.toml -p freefall-linux
 .venv/bin/freefall serve --provider fake:demo --decider fake --stt fake:search
 ```
 
-**In a second terminal**, run this from the same `cachivache` directory.
+In a second terminal, from the same folder:
 
 ```sh
 clients/target/debug/freefall-linux --fake --mode dry-run --text "Show me a dry run"
 ```
 
-Look for five `ok=true` lines and the message shown above. The `--fake` flag supplies a simulated
-desktop, so the client never reads your screen. Dry-run mode prevents clicks, typing and system
-changes. Press **Ctrl+C** in the first terminal to stop the server.
+Look for five `ok=true` lines. `--fake` uses a simulated desktop, so your screen is never read.
+Then try a real request in place of the text: `Open Firefox`, `Set the volume to 30%`,
+`Switch the audio to Speakers`, `Connect my headphones` or `Connect to Wi-Fi Office`.
 
-## What can I ask?
+To run against your real desktop, drop `--fake`. The client then captures your screen (even in
+dry run) and a hosted model may receive screenshots and your request. On Wayland, install the
+PipeWire development headers and Clang, build with `--features pipewire` and stop with **Super+Esc**; on X11, press **Esc twice**. Details are in the
+[Linux client guide](clients/README.md#linux-client).
 
-Replace the text after `--text` with one of these requests. A successful dry run doesn’t tell
-you whether the app or device is available.
+## Status
 
-| Request | What Cachivache uses on a real desktop |
+| Works today | Not built yet |
 | --- | --- |
-| Open Firefox | The app’s Linux desktop entry |
-| Set the volume to 30% | PipeWire’s default audio output |
-| Switch the audio to Speakers | A named output selected with `wpctl` |
-| Connect my headphones | BlueZ, for a device you’ve already paired |
-| Connect to Wi-Fi Office | NetworkManager, for a network you’ve already saved |
+| Desktop capture on GNOME Wayland and X11, with a stop shortcut | Voice: push to talk and spoken replies |
+| Apps, volume, audio output, Bluetooth, Wi-Fi through system tools | Camera outfit feedback |
+| Typed requests in English and Spanish | Shopping and virtual try-on |
 
-## Using your own desktop
-
-Without `--fake`, the client captures your screen even in dry-run mode. A hosted model can
-receive screenshots and your request. With `--private NAME`, capture is limited to one app,
-but the model can also receive text from its accessibility tree, including labels and field values.
-
-- **X11** — Press **Esc twice** to stop. Private capture can briefly black out the target window.
-  If the app freezes, the window can stay black until it redraws.
-- **Wayland** — Install the PipeWire development headers and Clang, then add `--features pipewire`
-  to the build command. In private mode, check that you select the right window in the sharing
-  dialogue. Use the stop shortcut your desktop assigns, usually **Super+Esc**.
-
-If the shortcut is unavailable, press **Ctrl+C in the client terminal** to stop capture.
-See the [Linux client guide](clients/README.md#linux-client) for details.
-
-## Where we’re heading
-
-We’re testing desktop capture on Linux before adding [push-to-talk](project/workstreams/stage1-push-to-talk.md).
-The longer-term goal is a dressing assistant that can use the camera to comment on fit and colour,
-find clothes in your size and budget, and show a virtual try-on. These features are on the
-[roadmap](project/ROADMAP.md). Checkout will always need your confirmation.
+The goal is a voice-driven dressing assistant that looks at your outfit through the camera,
+finds clothes in your size and budget and shows them on you. Checkout always waits for your
+confirmation. See the [goal](project/GOAL.md), [roadmap](project/ROADMAP.md) and latest
+[handoff notes](project/HANDOFF.md).
 
 ## Contributing
 
-Read the [project goals](project/GOAL.md) and [contributor guide](AGENTS.md).
-Run `make test-brain` and `make test-linux` to check both parts locally.
+Start with [AGENTS.md](AGENTS.md). Run `make test-brain` and `make test-linux` before you push.
+
+## Licence
 
 Cachivache is a Linux-only fork of [Freefall](https://github.com/walidboulanouar/freefall)
-under the [MIT licence](LICENSE). The executables still use the names `freefall` and `freefall-linux`.
+by the Freefall contributors, under the [MIT licence](LICENSE). The commands are still called
+`freefall` and `freefall-linux`.

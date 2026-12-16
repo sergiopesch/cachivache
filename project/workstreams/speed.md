@@ -58,6 +58,12 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [x] Codex (`agent/codex/speed-realtime-usage`, #24) preserved the reported
+      input and output token totals for the single-turn `openai-realtime` planner.
+      The opt-in turn log captured both totals in 5,000 of 5,000 synthetic replies,
+      up from zero. Median / p95 adapter and timing overhead was 30.05 / 142.64 µs
+      versus 29.50 / 143.68 µs before. The test used a fake WebSocket without TLS.
+      Live usage, pricing and accuracy remain unmeasured.
 - [x] Codex (`agent/codex/speed-polite-volume`, #24) added “por favor” before
       or after a Spanish volume command. “Por favor, baja el volumen” reached
       the Linux dry-run client in 1.31 ms median and 2.69 ms p95, down from

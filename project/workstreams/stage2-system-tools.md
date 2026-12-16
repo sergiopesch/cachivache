@@ -4,7 +4,7 @@
 - Status: claimed (app launching in progress; Bluetooth and audio next)
 - Agent: claude
 - Branch: `agent/claude/open-apps` (apps), later `agent/claude/system-tools`
-- Paths in scope: `src/freefall/system/` (new), `src/freefall/commands.py`, `src/freefall/safety/`, `clients/core/src/plan.rs`
+- Paths in scope: `src/freefall/system/` (new), `src/freefall/commands.py`, `src/freefall/instant*.py`, `src/freefall/safety/`, `src/freefall/server/` (dispatch, session), `clients/core/`, `clients/linux/`, and the `x-client-errors` / `x-observed-via` lists and examples in `protocol/freefall-protocol.v1.json` for the errors and `via` values these tools return
 
 ## Outcome
 

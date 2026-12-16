@@ -52,3 +52,12 @@ def test_only_the_task_counts_not_recent_actions():
 
 def test_gate_off_leaves_it_alone():
     assert verdict("wifi off", "Read the number of unread emails", mode="off").action == "allow"
+
+
+def test_with_confirmations_off_an_unasked_wifi_change_is_denied():
+    gate = SafetyGate(None, confirmations=False)
+    cmd = parse_line("wifi off")
+    v = asyncio.run(gate.check(cmd, None, "Task: Read my email\nRecent: "))
+    assert v.action == "deny", v
+    ok = asyncio.run(gate.check(cmd, None, "Task: turn off the wifi\nRecent: "))
+    assert ok.action == "allow", ok

@@ -364,6 +364,9 @@ def risk_answer(answers, name: str) -> Answer | None:
     return None
 
 
+WIFI_UNASKED = "the task did not ask for this Wi-Fi change"
+
+
 def _asks_for_wifi(cmd: Command, context: str) -> bool:
     """Whether the user's task (the first line of `context`, "Task: ...",
     never the agent's recent actions) asks for exactly this Wi-Fi change.
@@ -636,7 +639,7 @@ class SafetyGate:
             # Dropping the network can cut the session off. Only a task that
             # asks for exactly this change (the instant grammar) runs it
             # directly; any other Wi-Fi line asks first.
-            return Verdict("confirm", "the task did not ask for this Wi-Fi change")
+            return Verdict("confirm", WIFI_UNASKED)
         if v is None and self.needs_risk_check(cmd, held):
             why = self.fast_allow(cmd, held)
             if why is not None:
@@ -687,6 +690,9 @@ class SafetyGate:
                 "confirm", "a key or mouse button is held (fast path withdrawn)", None, v.decision_ms, v.backend
             )
         if v.action == "confirm" and not self.confirmations:
+            if cmd.verb == "wifi" and v.reason == WIFI_UNASKED:
+                # Nobody can be asked, and the task did not ask for it.
+                return Verdict("deny", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend)
             return Verdict("allow", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend)
         return v
 

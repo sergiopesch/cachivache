@@ -21,6 +21,7 @@ ASSETS = {
 }
 
 _ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_STATES = ("pending", "ready", "error")
 
 
 def asset(path: str, root: Path = STAGE_DIR) -> tuple[bytes, str] | None:
@@ -42,7 +43,7 @@ def allowed_navigation(uri: str) -> bool:
 
 def page_message(raw: str) -> dict | None:
     """A validated message from the page, or None. Kinds: loaded, shown,
-    empty, painted {card, state}, card_action {card, action}."""
+    empty, painted {card, state, paint_seq}, card_action {card, action}."""
     try:
         msg = json.loads(raw)
     except (TypeError, ValueError):
@@ -55,11 +56,13 @@ def page_message(raw: str) -> dict | None:
     if kind == "card_action" and set(msg) == {"type", "card", "action"}:
         if all(isinstance(msg[k], str) and _ID.fullmatch(msg[k]) for k in ("card", "action")):
             return msg
-    if kind == "painted" and set(msg) == {"type", "card", "state"}:
+    if kind == "painted" and set(msg) == {"type", "card", "state", "paint_seq"}:
         if (
             isinstance(msg["card"], str)
             and _ID.fullmatch(msg["card"])
-            and msg["state"] in ("pending", "ready", "error")
+            and msg["state"] in _STATES
+            and type(msg["paint_seq"]) is int
+            and msg["paint_seq"] > 0
         ):
             return msg
     return None
@@ -93,7 +96,8 @@ class PageState:
         self.clock = clock
         self.loaded = False
         self.pending: list[dict] = []
-        self.arrived: dict[str, float] = {}
+        self.paint_seq = 0
+        self.arrived: dict[str, tuple[int, str, float]] = {}
         # Between a mask and the next card nothing may show the window: a late
         # "shown" can only belong to a card from before the mask.
         self.masked = False
@@ -108,8 +112,15 @@ class PageState:
 
     def from_brain(self, msg: dict) -> list[tuple]:
         if msg.get("type") == "card":
+            cid = msg.get("id")
+            if not isinstance(cid, str) or not _ID.fullmatch(cid) or msg.get("state") not in _STATES:
+                return []
             self.masked = False
-            self.arrived[str(msg.get("id", ""))] = self.clock()
+            # Two updates can share both id and state before the first paint.
+            # Only the local page needs the sequence, never the stage hub.
+            self.paint_seq += 1
+            msg = dict(msg, paint_seq=self.paint_seq)
+            self.arrived[cid] = (self.paint_seq, msg["state"], self.clock())
         elif msg.get("type") == "dismiss":
             self.arrived.pop(str(msg.get("id", "")), None)
         if self.loaded:
@@ -136,8 +147,11 @@ class PageState:
         if kind == "shown":
             return [] if self.masked else [("present",)]
         if kind == "painted":
-            t0 = self.arrived.pop(msg["card"], None)
-            return [] if t0 is None else [("painted", msg["card"], msg["state"], self.clock() - t0)]
+            arrival = self.arrived.get(msg["card"])
+            if arrival is None or arrival[:2] != (msg["paint_seq"], msg["state"]):
+                return []
+            del self.arrived[msg["card"]]
+            return [("painted", msg["card"], msg["state"], self.clock() - arrival[2])]
         return [("action", msg["card"], msg["action"])]
 
     def gone(self) -> list[tuple]:

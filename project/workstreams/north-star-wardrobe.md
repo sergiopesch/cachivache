@@ -32,8 +32,10 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
-Codex is checking warm card paint timing for step A (#182) on
-`agent/codex/stage-paint-timing`.
+For step A (#182), Codex checked paint timings on `agent/codex/stage-paint-timing`
+(#217). With two updates in one frame, the desktop now records the latest
+update once. Offline Chromium checks matched 60 of 60 rapid replacements,
+up from 0 of 60. Warm WebKitGTK presentation still needs a ThinkPad check.
 
 | Step | What | Owner | Done when |
 | --- | --- | --- | --- |

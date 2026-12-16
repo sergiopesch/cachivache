@@ -351,13 +351,7 @@ impl Bluez {
         Ok(())
     }
 
-    /// Call `method` on the device and wait for the answer, for at most
-    /// `timeout`.
-    fn call(&self, path: &str, method: &str, timeout: Duration) -> zbus::Result<zbus::Message> {
-        let conn = self.conn_with(timeout).map_err(zbus::Error::Failure)?;
-        Bluez::call_on(&conn, path, method)
-    }
-
+    /// Call `method` on the device on `conn` and wait for the answer.
     fn call_on(conn: &Connection, path: &str, method: &str) -> zbus::Result<zbus::Message> {
         conn.call_method(Some("org.bluez"), path, Some("org.bluez.Device1"), method, &())
     }
@@ -472,10 +466,14 @@ impl Bluez {
         let left = deadline
             .saturating_duration_since(Instant::now())
             .min(self.call_timeout);
-        if left.is_zero() {
-            self.send(&call.path, method);
-        } else {
-            let _ = self.call(&call.path, method, left);
+        // Without a connection of its own in time (no time left, or the bus
+        // refused or stalled the handshake, which is bounded too), it goes
+        // on the connection already open, without waiting.
+        match (!left.is_zero()).then(|| self.conn_with(left)) {
+            Some(Ok(conn)) => {
+                let _ = Bluez::call_on(&conn, &call.path, method);
+            }
+            _ => self.send(&call.path, method),
         }
     }
 }

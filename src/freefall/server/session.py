@@ -201,6 +201,7 @@ class Session:
         self.audio = bytearray()
         # Push to talk ran past MAX_TALK_S: the rest is dropped and input.audio.end says so.
         self.audio_overflow = False
+        self.audio_cancelled = False
         self.job = None
         # live_act is in progress. idle() watches this as well as `job`:
         # Live does not use `job`, and a second turn would share one cmd_id.
@@ -222,6 +223,10 @@ class Session:
         self.transcription = None
         self.display = 0
         self.live = None
+        self._closing_live = None
+        self._swift_live = False
+        self._live_off_marker = None
+        self._draining_live = False
         # Set from session.create: the app the client aims input at, if any.
         self.target_app = None
         # What the client's frames show: "screen" (the whole display, the
@@ -436,6 +441,11 @@ class Session:
         key = result["cmd_id"]
         if not isinstance(key, str):
             return
+        if key == self._live_off_marker:
+            # Even a refusal after Esc means the client has processed off.
+            self._live_off_marker = None
+            self._draining_live = False
+            return
         if key == getattr(self, "cmd_id", None):
             self.resolve(key, result)
         target = self._undo_targets.pop(key, None)
@@ -502,6 +512,7 @@ class Session:
         if platform is not None and platform not in PLATFORMS:
             raise ValueError("invalid platform")
         self.platform = platform
+        self._swift_live = data.get("client") == "Freefall.app/0.2"
         if data.get("app_notes") is False:
             self.app_notes = False
         await self.emit(
@@ -525,15 +536,15 @@ class Session:
         if not math.isfinite(ts) or ts < 0:
             raise ValueError("invalid timestamp")
         payload = msg[HEADER.size :]
-        if kind == 2 and self.live is not None:
-            if len(payload) % 2:
-                raise ValueError("invalid PCM16")
-            self.live.feed_audio(payload)
-            return
         if kind == 2:
             if len(payload) % 2:
                 self.audio.clear()
                 raise ValueError("invalid PCM16")
+            if self.audio_cancelled or self._draining_live:
+                return  # neither a cancelled upload nor a closing Live mic is a new request
+            if self.live is not None:
+                self.live.feed_audio(payload)
+                return
             if self.audio_overflow:
                 return  # past the cap: dropped until input.audio.end, which says so
             if len(self.audio) + len(payload) > 24000 * 2 * MAX_TALK_S:
@@ -661,6 +672,14 @@ class Session:
                         if type(after) in (int, float) and math.isfinite(after):
                             f.meta["after_brain_ts"] = float(after)
             case "input.audio.end":
+                if self.audio_cancelled:
+                    self.audio_cancelled = False
+                    self._draining_live = False
+                    return
+                if self._draining_live:
+                    self._draining_live = False
+                    await self.emit("error", code="audio", message="Live ended. Nothing was sent. Please speak again.")
+                    return
                 if self.audio_overflow:
                     self.audio_overflow = False
                     self.audio.clear()
@@ -735,7 +754,8 @@ class Session:
                 with suppress(LiveStartError):
                     await self.live_start(d.get("provider"), speak=d.get("speak") is True)
             case "live.stop":
-                await self.live_stop()
+                await self.live_stop(client_stop=True)
+                self._draining_live = False  # the client has finished sending mic frames
             case "ax.result":
                 self.resolve(d["query_id"], d)
             case "ax.elements":
@@ -1323,6 +1343,12 @@ class Session:
 
         if self.live is not None or self.guard_tripped():
             return
+        # Some clients start streaming before the handshake. Even if
+        # startup fails, those frames must never become push to talk.
+        self._draining_live = True
+        self._live_off_marker = None
+        self.audio.clear()
+        self.audio_overflow = False
         cfg = self.cfg
         if provider is not None and not isinstance(provider, str):
             raise ValueError("invalid live provider")
@@ -1330,9 +1356,7 @@ class Session:
         if voice_stays_local(cfg) and split_spec(spec)[0] != "fake":
             # Live streams the microphone to its model; "voice stays on this
             # Mac" (stt = whisper-local) rules that out, so refuse in code.
-            await self.emit(
-                "live.state",
-                on=False,
+            await self._live_off(
                 provider=spec,
                 error="Voice stays on this Mac is on: Live mode would stream your voice to its model",
             )
@@ -1370,28 +1394,51 @@ class Session:
             if agent is not None and agent.stage_mask is not None:
                 await agent.stage_mask.aclose()  # a failed start keeps no mask
             name = backend.name if backend is not None else spec
-            await self.emit("live.state", on=False, provider=redact(name), error=reason)
+            await self._live_off(provider=redact(name), error=reason)
             raise LiveStartError(reason) from None
         self.live = agent
-        self.audio.clear()
-        self.audio_overflow = False
+        self._closing_live = None
+        self._draining_live = False
         await self.emit("live.state", on=True, provider=backend.name, fps=backend.max_fps, audio_rate=24000)
         await self.label("Listening")
 
-    async def live_stop(self, notify=True, *, disconnected=False):
+    async def _live_off(self, *, provider, client_stop=False, **detail):
+        marker_id = None
+        if self._swift_live and not client_stop and self._draining_live:
+            # Swift handles events in order on its main queue. It flushes the
+            # mic on off, then replies to this no-op even when stopped. Use a
+            # separate id so the reply cannot complete a pending action.
+            self.serial += 1
+            marker_id = self._live_off_marker = f"c_{self.serial:012d}"
+        await self.emit("live.state", on=False, provider=provider, **detail)
+        # A new start can invalidate this marker while off is in flight.
+        if marker_id and marker_id == self._live_off_marker:
+            marker = dict(cmd_id=marker_id, line="wait 0", mode="dry-run")
+            await self.emit("computer.commands", cmds=[marker])
+
+    async def live_stop(self, notify=True, *, disconnected=False, client_stop=False):
         agent, self.live = self.live, None
         if agent is None:
             return
+        # The client may still stream until it receives live.state off. Track
+        # the closing agent so late cleanup cannot mute or stop a replacement.
+        self._closing_live = agent
+        # The receive loop may be awaiting this very call. Even after close()
+        # returns, queued frames belong to Live until a client boundary.
+        self._draining_live = True
         try:
-            await agent.close()
+            try:
+                await agent.close()
+            finally:
+                if notify and self._closing_live is agent:
+                    detail = {"error": "live session closed"} if disconnected else {}
+                    await self._live_off(provider=agent.backend.name, client_stop=client_stop, **detail)
         finally:
+            if self._closing_live is agent:
+                self._closing_live = None
             mask = getattr(agent, "stage_mask", None)  # this agent's, never a replacement's
             if mask is not None:
                 await mask.aclose()
-            # A replacement may have started while the old backend was closing.
-            if notify and self.live is None:
-                detail = {"error": "live session closed"} if disconnected else {}
-                await self.emit("live.state", on=False, provider=agent.backend.name, **detail)
 
     async def ax_query(self):
         """Actionable elements of the session's target app (only that app when
@@ -1484,6 +1531,10 @@ class Session:
 
     async def stop(self, notify=True):
         self.stopping = True
+        # A separate control channel can stop push-to-talk mid-upload.
+        # Only the end marker separates the remaining frames from a new request.
+        if self.audio or self.audio_overflow:
+            self.audio_cancelled = True
         self.audio.clear()
         self.audio_overflow = False
         if self.live is not None:

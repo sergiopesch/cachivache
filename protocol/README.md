@@ -42,6 +42,25 @@ on one side and not here fails the tests.
 ## Rules every client keeps
 
 - Dry-run is the default mode: plan every event, post nothing.
+- Push to talk uses `audio_in` frames followed by `input.audio.end`. If Stop
+  interrupts a recording, the brain discards its remaining frames through
+  that end marker. A client keeping the connection open must still send
+  the marker before another recording or a switch to Live. A client
+  closing the connection can simply disconnect.
+- Live uses continuous `audio_in` between Live start and stop. It needs
+  no `input.audio.end`. When the brain ends Live (including double Esc)
+  or startup fails,
+  audio may already be queued behind Stop. The brain discards it until
+  the client stops its mic and sends `live.stop` or starts a fresh stream
+  with `live.start`. Before switching back to push to talk, send `live.stop`
+  on the same socket after the last Live frame. Without that acknowledgement
+  the first `input.audio.end` discards the ambiguous recording, asks for
+  a repeat and resets the stream. Reconnecting also starts clean.
+- Compatibility with `Freefall.app/0.2` only. This client flushes its mic
+  on `live.state` off but sends no `live.stop` in response. The brain follows
+  off with a single dry-run `wait 0`. The matching result (including refusal
+  after Esc) shows that the client processed off. Audio before that reply
+  stays discarded. A new Live session invalidates any outstanding reply.
 - Guide mode never acts: the client itself refuses every input-posting line
   (click, press, type, element lines) in a guide session, whatever the brain sends.
 - `session.create.platform` (`macos`, `windows`, `linux`; absent: the brain

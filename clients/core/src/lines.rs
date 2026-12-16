@@ -11,6 +11,8 @@
 //! volume output "Device"
 //! bluetooth connect "Device" | bluetooth disconnect "Device"
 //! wifi on | wifi off | wifi connect "Network" | wifi disconnect
+//! media play | media pause | media toggle | media next | media previous
+//! media open "spotify:playlist:ID"
 //! inspect/say/done/note/task/point ...   (no input: acknowledged as noop)
 //! ```
 //!
@@ -105,6 +107,11 @@ pub enum Line {
     Wifi {
         op: Wifi,
     },
+    /// The music app (Spotify) over MPRIS: play, pause, skip, or play one
+    /// Spotify item. Posts no input events, but it acts.
+    Media {
+        op: Media,
+    },
     /// say, done, note, task, inspect, point: nothing is posted.
     NoInput {
         verb: String,
@@ -186,6 +193,64 @@ fn wifi(rest: &str) -> Result<Wifi, String> {
     }
 }
 
+/// A `media` line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Media {
+    Play,
+    Pause,
+    Toggle,
+    Next,
+    Previous,
+    /// A Spotify URI: `spotify:<kind>:<22 base62 chars>`, nothing else.
+    Open(String),
+}
+
+impl std::fmt::Display for Media {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Media::Play => f.write_str("media play"),
+            Media::Pause => f.write_str("media pause"),
+            Media::Toggle => f.write_str("media toggle"),
+            Media::Next => f.write_str("media next"),
+            Media::Previous => f.write_str("media previous"),
+            Media::Open(_) => f.write_str("media open"),
+        }
+    }
+}
+
+/// `spotify:track:…` and the other playable kinds, with a 22-char base62 ID.
+pub fn spotify_uri_ok(uri: &str) -> bool {
+    let mut parts = uri.split(':');
+    let (Some("spotify"), Some(kind), Some(id), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    matches!(kind, "track" | "album" | "playlist" | "artist" | "show" | "episode")
+        && id.len() == 22
+        && id.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+fn media(rest: &str) -> Result<Media, String> {
+    let bad = || "media needs play, pause, toggle, next, previous or open \"spotify:…\"".to_string();
+    let arg = rest.trim();
+    let (sub, tail) = arg.split_once(char::is_whitespace).unwrap_or((arg, ""));
+    let none = tail.trim().is_empty();
+    match sub.to_ascii_lowercase().as_str() {
+        "play" if none => Ok(Media::Play),
+        "pause" if none => Ok(Media::Pause),
+        "toggle" if none => Ok(Media::Toggle),
+        "next" if none => Ok(Media::Next),
+        "previous" if none => Ok(Media::Previous),
+        "open" => {
+            let uri = unquote(tail)?;
+            if !spotify_uri_ok(&uri) {
+                return Err("media open needs a Spotify URI".into());
+            }
+            Ok(Media::Open(uri))
+        }
+        _ => Err(bad()),
+    }
+}
+
 /// `30`, `30%`, `+10`, `-10`, `mute`, `unmute`, `output "Device"` (the
 /// brain's grammar).
 fn volume(rest: &str) -> Result<Volume, String> {
@@ -246,7 +311,7 @@ impl Line {
     pub fn is_system(&self) -> bool {
         matches!(
             self,
-            Line::Open { .. } | Line::Volume { .. } | Line::Bluetooth { .. } | Line::Wifi { .. }
+            Line::Open { .. } | Line::Volume { .. } | Line::Bluetooth { .. } | Line::Wifi { .. } | Line::Media { .. }
         )
     }
     pub fn posts_input(&self) -> bool {
@@ -489,6 +554,7 @@ pub fn parse(line: &str) -> Result<Line, String> {
             Line::Bluetooth { connect, device }
         }
         "wifi" => Line::Wifi { op: wifi(rest)? },
+        "media" => Line::Media { op: media(rest)? },
         "inspect" | "say" | "done" | "note" | "task" | "point" => Line::NoInput { verb: verb.into() },
         "" => return Err("empty line".into()),
         other => return Err(format!("unknown verb {other}")),
@@ -628,6 +694,37 @@ mod tests {
             }
         );
         assert!(open.posts_input(), "open acts, so the mode gate applies");
+    }
+
+    #[test]
+    fn parses_media() {
+        let id = "37i9dQZF1DXcBWIGoYBM5M";
+        for (line, op) in [
+            ("media play", Media::Play),
+            ("media PAUSE", Media::Pause),
+            ("media toggle", Media::Toggle),
+            ("media next", Media::Next),
+            ("media previous", Media::Previous),
+            (
+                &format!("media open \"spotify:playlist:{id}\"") as &str,
+                Media::Open(format!("spotify:playlist:{id}")),
+            ),
+        ] {
+            let parsed = parse(line).unwrap();
+            assert_eq!(parsed, Line::Media { op: op.clone() }, "{line}");
+            assert!(parsed.posts_input() && parsed.is_system(), "media acts on the computer");
+        }
+        for bad in [
+            "media",
+            "media stop",
+            "media play now",
+            "media open \"https://open.spotify.com/x\"",
+            "media open \"spotify:playlist:short\"",
+            "media open \"spotify:user:37i9dQZF1DXcBWIGoYBM5M\"",
+            "media open \"spotify:track:37i9dQZF1DXcBWIGoYBM5M:extra\"",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

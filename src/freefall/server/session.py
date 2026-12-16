@@ -810,6 +810,7 @@ class Session:
                 private_target=self.target_app if self.private_capture else None,
                 supports_app_only="open.app_only" in self.capabilities,
                 supports_desktop_id="open.desktop_id" in self.capabilities,
+                supports_media="media.mpris" in self.capabilities,
             )
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user, stt_ms=stt_ms)

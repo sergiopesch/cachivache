@@ -147,6 +147,12 @@ if "wifi" in VERBS and "wifi" in MUTATING:
     )
     LINUX_BACKGROUND_HINT += " Use wifi only when the user asks to change Wi-Fi."
 
+if "media" in VERBS and "media" in MUTATING:
+    _LINUX_COMMANDS += (
+        "media play | media pause | media next | media previous  (the music app, Spotify; only on request)\n"
+    )
+    LINUX_BACKGROUND_HINT += " For music use media lines, never click through the music app."
+
 _LINUX_APP_PROMPT = _TEMPLATE.format(
     os_name="Linux",
     modifier="ctrl",

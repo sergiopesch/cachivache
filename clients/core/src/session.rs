@@ -158,6 +158,10 @@ impl<T: Transport> Client<T> {
                 capabilities.push(CAPABILITIES[3].to_string());
             }
         }
+        // Music is a whole-computer action: full-screen sessions only.
+        if self.cfg.platform.as_deref() == Some("linux") && target_app.is_none() && self.launcher.supports_media() {
+            capabilities.push(CAPABILITIES[5].to_string());
+        }
         let create = SessionCreate {
             client: self.cfg.client_name.clone(),
             displays: self.b.capture.displays(),
@@ -495,6 +499,13 @@ impl<T: Transport> Client<T> {
             }
             let via = self.launcher.volume(change)?;
             return Ok(json!({ "via": via }));
+        }
+        if let Line::Media { op } = &line {
+            if self.cfg.mode == Mode::DryRun {
+                return Ok(json!({ "via": "dry-run", "planned": [op.to_string()] }));
+            }
+            let running = self.launcher.media(op)?;
+            return self.finish(running);
         }
         if let Line::Wifi { op } = &line {
             if self.cfg.mode == Mode::DryRun {

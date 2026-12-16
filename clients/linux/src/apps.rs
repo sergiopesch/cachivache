@@ -428,6 +428,33 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         Ok(Box::new(crate::wifi::WifiSwitch::start(self.wifi.clone(), op.clone())))
     }
 
+    fn supports_media(&self) -> bool {
+        cfg!(target_os = "linux")
+    }
+
+    fn media(
+        &self,
+        op: &freefall_client_core::lines::Media,
+    ) -> Result<Box<dyn freefall_client_core::backend::Pending>, String> {
+        #[cfg(target_os = "linux")]
+        {
+            use crate::media::{MediaRun, Mpris, Player, START_WAIT, starts_app};
+            let player = std::sync::Arc::new(Mpris::session()?);
+            // Start Spotify only for a play, and only when it is not running.
+            let launched = starts_app(op) && !player.running()?;
+            if launched {
+                self.open("Spotify", OpenScope::AppOnly)
+                    .map_err(|e| format!("media_failed: could not start Spotify: {e}"))?;
+            }
+            Ok(Box::new(MediaRun::start(player, op.clone(), launched, START_WAIT)))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = op;
+            Err("bad_command: music control needs Linux".into())
+        }
+    }
+
     fn audio_output(&self, device: &str) -> Result<Box<dyn freefall_client_core::backend::Pending>, String> {
         Ok(Box::new(crate::audio::OutputSwitch::start(self.audio.clone(), device)))
     }

@@ -93,11 +93,14 @@ stage that shows all three.
    picture"; the camera card shows a live preview and a pose outline, and the shutter fires by
    itself when a local pose check sees him in the right position and still (a short countdown is
    shown, not spoken); "again" retakes. The USB webcam route allows this; GSConnect sharing needs a
-   tap on the phone, so it stays a fallback only. An armed shutter (waiting for a pose or counting down) is a
+   tap on the phone, so it stays a fallback only. Arming the shutter is an action that saves photos
+   of him, so it needs a live-mode decision from the safety gate first, taken when the capture
+   request is accepted; in dry run the camera card shows the preview and pose check and a
+   successful pose check saves nothing (tested). An armed shutter (waiting for a pose or counting down) is a
    pending action: the existing Stop shortcut disarms it through the desktop app even after the
    voice request has returned, and a test stops during the countdown and checks no photo exists. The frames are not literally stitched: cloud
-   models reconstruct from them. The studio view is his real pixels: a matting model cuts him out
-   and he is placed on white, and the body shape and the Gaussian avatar come from the GPU worker,
+   models reconstruct from them. The studio view is his real pixels: a matting model (local on the
+   laptop first, set up and validated in step B) cuts him out and he is placed on white, and the body shape and the Gaussian avatar come from the GPU worker,
    all from the same three frames.
    **Likeness is the acceptance bar:** skin tone, hair (colour, texture, line), face and build must
    read as him. The avatar card shows his captured front frame next to the render, and an avatar
@@ -160,7 +163,7 @@ stage that shows all three.
      avatar design is fixed: either a capture base layer (fitted clothes, guided by the camera card)
      or suppressing avatar splats that fall outside the body collider where a garment is draped.
 6. **Where things run.** Laptop: voice, router, capture, orchestrator, profile, stage (the 780M only
-   renders). Hosted APIs: shop data, vision and ranking, studio portrait, image try-on. A cloud GPU
+   renders). Hosted APIs: shop data, vision and ranking, image try-on (and hosted matting only if the local matting model misses the step B checks). A cloud GPU
    worker that scales to zero, with a job API and no data retention: body shape, avatar, garment
    estimate, drape, render. The worker is woken when the router picks the wardrobe tool, so its cold
    start overlaps the shop search. Every cloud step is opt-in and named on its card.
@@ -171,7 +174,7 @@ stage that shows all three.
    walk clip and the body revision, so changing any garment in the outfit, its size or the motion
    never replays an old walk. Every body-dependent artefact lives only in the encrypted local profile; it is
    invalidated when the profile is replaced or deleted, and the GPU worker retains nothing after a
-   job. Every profile-derived request (GPU jobs, and hosted studio portrait and image try-on
+   job. Every profile-derived request (GPU jobs, and hosted matting and image try-on
    calls) carries the profile revision it was started for; the orchestrator drops a late result
    whose revision is no longer current (recapture or deletion while it ran) instead of saving or
    showing it. A recapture or deletion also tells every connected stage to dismiss and drop
@@ -187,9 +190,9 @@ stage that shows all three.
 | Step | What | Owner |
 | --- | --- | --- |
 | A | stage contract (`/v1/stage`, `protocol/stage.v1.json`), brain-side stage hub and card publisher, stage window, today's answers and actions as cards | Claude; card look and motion by Codex |
-| B | capture, profile, style read | Claude |
+| B | capture, profile, style read, and matting onto white (local model first) | Claude |
 | C | shop providers, product record, ranking, product and outfit cards | Claude |
-| D | image try-on providers, studio portrait, try-on and compare cards: first 2D demo end to end | Claude |
+| D | image try-on providers, try-on and compare cards: first 2D demo end to end | Claude |
 | E | GPU worker, body shape, Gaussian avatar, 3D card viewer | Codex |
 | F | garment estimate, Newton drape, fit map, render, Blender pipeline | Codex; Claude wires it in |
 | G | live mirror spike | Codex, later |

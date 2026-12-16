@@ -10,9 +10,9 @@
   profile tests live there), `clients/linux/src/` and `clients/core/src/transport.rs` plus its caller in
   `clients/core/src/runner.rs` (an optional handshake header for the launch credential, kept in its
   own commit; `/v1/session` schema unchanged), `clients/linux/desktop/` (stage window),
-  `src/freefall/stylist/`, `src/freefall/shop/`, `tryon/` (new), `gpu-worker/` (new, Codex),
+  `src/freefall/stylist/`, `src/freefall/shop/`, `src/freefall/tryon/` (laptop try-on adapters, inside the installed `freefall` package), `gpu-worker/` (new, Codex),
   `scripts/linux/keys.sh` and `scripts/linux/with-keys.sh` (each provider step adds its key: Channel3
-  in C, FASHN and Gemini in D, the GPU provider in E)
+  in C, FASHN and Gemini in D, the GPU provider in E, a matting provider in B only if the local model fails its checks)
 
 ## Demo story
 
@@ -32,7 +32,7 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 | Step | What | Owner | Done when |
 | --- | --- | --- | --- |
 | A | stage contract (`/v1/stage`, `protocol/stage.v1.json`), stage hub that routes cards from any session (the voice client's included) to the stage, stage window, answers and actions as cards | Claude (look: Codex) | a spoken weather question shows an Info card on the ThinkPad, timed |
-| B | camera card, webcam portal, phone as USB webcam, hands-free three-pose capture (auto shutter on a local pose check), matting onto a white studio background with no repainting, encrypted profile, style read | Claude | three good photos by voice alone, nothing touched; studio set on white within 2 s, pixels inside the matte identical to the capture (checked); profile deletable |
+| B | camera card, webcam portal, phone as USB webcam, hands-free three-pose capture (auto shutter on a local pose check), matting onto a white studio background with no repainting (a local matting model, for example BiRefNet or RMBG as ONNX on the laptop, validated in B; a hosted matting provider only if the local one misses the checks, set up in B), shutter armed only after a live-mode gate decision, encrypted profile, style read | Claude | three good photos by voice alone, nothing touched; studio set on white within 2 s, pixels inside the matte identical to the capture (checked); profile deletable; in dry run a successful pose check saves no photo (tested) |
 | C | Channel3 spike, Brave site search, product-page data, product record, ranking, cards | Claude | three brands in parallel, first cards under 5 s |
 | D | try-on providers (FASHN, Gemini) with garment-region compositing onto his real pixels, try-on and compare cards (jacket, T-shirt, jeans, shoes) | Claude | first 2D demo end to end, first try-on under 20 s |
 | E | GPU worker, SAM 3D Body, LHM avatar with likeness as the bar (skin tone, hair, face, build, no beautifying) aligned to the body (MHR to SMPL-X conversion), Avatar 3D card viewer | Codex | avatar spins at 60 fps in the stage on the 780M; body collider and avatar share one aligned rig; Sergio compares the render with his capture on the ThinkPad and accepts it (a rejected avatar is rebuilt, F does not start until one is accepted) |
@@ -68,7 +68,7 @@ ThinkPad: E after D, F after E (ROADMAP rule).
 - [ ] Drapes, fit maps and baked cycles carry the profile body revision, live only in the encrypted
       local profile, and are invalidated on recapture or profile deletion (tested); the GPU worker
       keeps nothing after a job
-- [ ] Any profile-derived result (GPU job, studio portrait, image try-on) whose profile revision is
+- [ ] Any profile-derived result (GPU job, hosted matting if used, image try-on) whose profile revision is
       no longer current is dropped, not saved or shown (tested by deleting the profile during an
       in-flight GPU job and an in-flight step D request)
 - [ ] Recapture or deletion dismisses every card built from the old revision on every connected

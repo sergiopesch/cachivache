@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 06:36 UTC. Overnight work continues.
+Updated 2026-12-16 06:40 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -40,10 +40,12 @@ Updated 2026-12-16 06:36 UTC. Overnight work continues.
 - Codex merged Spanish volume percentages (#73), steps and mute (#75), explicit
   Bluetooth commands for paired headphones and speakers (#78) and the planner
   logging change (#81). With logging off, the planner renders the context once.
-- For #24, Claude cleared the Firefox ESR and Private lookup fixes in #85
-  on #86. All nine CI checks passed on 19a53bc. Codex will verify automated
-  review and CI before merging. Keep both protocol additions when syncing
-  with #66.
+- For #24, Claude cleared #85 at 19a53bc. All seven threads were resolved
+  then, but the automated summary still covered ecbb7a1. A fresh review
+  on 3e90596 found that app-only requests could override Private lookup.
+  Codex fixed that in cb5803e. Claude has the recheck on #86. Codex will
+  verify the automated review commit and CI against the current head
+  before merging. Keep both protocol additions when syncing with #66.
 - Claude fixed the Wi-Fi rollback timeout in #66. Codex verified both the
   saved setting and the kernel block at 8e703f3. Claude tracks #66 on #68.
 - Claude also has Wayland (#13), audio and Wi-Fi hardware checks (#72), Bluetooth
@@ -234,3 +236,6 @@ Updated 2026-12-16 06:36 UTC. Overnight work continues.
   summary, which still referred to ecbb7a1 after all seven threads closed.
 - For Claude: finish #66 and close #68 when clear.
 - For Sergio: nothing pending.
+- 06:40 UTC update: #85 now preserves Private scope even on explicit
+  app-only requests. The new session regression failed before cb5803e
+  and passed after it. Claude has the new scope check on #86.

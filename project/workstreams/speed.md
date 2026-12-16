@@ -92,9 +92,10 @@ Live backend still need separate measurements.
       3.90 ms (from 2.20 and 5.94 ms). Guide still uses the planner.
       Codex (#85, #24) added “abre” with Spotify, Firefox, Google Chrome, Chromium,
       Thunderbird or VLC on Linux clients advertising `open.app_only`. This flag
-      excludes folders. App-only lookups recognize main Snap IDs such as
+      excludes folders. Full-screen app-only lookups recognize main Snap IDs such as
       `chromium_chromium` and refuse ambiguous installations. Firefox falls
-      back to the exact `firefox-esr` ID if no match exists. Older clients,
+      back to the exact `firefox-esr` ID if no match exists. Private mode
+      keeps its normal app lookup without either fallback. Older clients,
       Private aliases, Guide, questions and extra steps keep the planner route.
       The first three apps skipped the planner in 300 dry runs. “Abre Spotify”
       reached the client in 1.94 ms median and 7.90 ms p95, compared with 2.03

@@ -69,3 +69,66 @@ def receive_script(msg: dict) -> str:
     """JavaScript that hands one brain message to the page. JSON is a JS
     literal; the page renders text with textContent only."""
     return "window.cachivacheStage && window.cachivacheStage.receive(" + json.dumps(msg, ensure_ascii=True) + ");"
+
+
+class PageState:
+    """What the stage window does, decided without GTK so it is tested offline.
+
+    Each method returns effects in order, for the window to apply:
+      ("run", msg)            hand a brain message to the page
+      ("present",) ("hide",)  window visibility
+      ("page", bool)          page usable (renderer loaded) or gone: the app
+                              starts or stops its link to the brain on this
+      ("action", card, id)    a checked click to forward to the brain
+      ("painted", card, state, seconds)  card-to-paint time, for the speed log
+
+    Visibility follows only the page's own ordered messages (painted shows,
+    empty hides), so a late "empty" can never hide a newer card and queued
+    messages flushed on load do not show the window by themselves.
+    """
+
+    def __init__(self, clock):
+        self.clock = clock
+        self.loaded = False
+        self.pending: list[dict] = []
+        self.arrived: dict[str, float] = {}
+
+    def from_brain(self, msg: dict) -> list[tuple]:
+        if msg.get("type") == "card":
+            self.arrived[str(msg.get("id", ""))] = self.clock()
+        if self.loaded:
+            return [("run", msg)]
+        self.pending.append(msg)
+        return []
+
+    def from_page(self, raw: str) -> list[tuple]:
+        msg = page_message(raw)
+        if msg is None:
+            return []
+        kind = msg["type"]
+        if kind == "loaded":
+            if self.loaded:
+                return []
+            self.loaded = True
+            out = [("run", m) for m in self.pending]
+            self.pending.clear()
+            return out + [("page", True)]
+        if not self.loaded:
+            return []  # nothing counts before the page said it can render
+        if kind == "empty":
+            return [("hide",)]
+        if kind == "painted":
+            t0 = self.arrived.pop(msg["card"], None)
+            out = [("present",)]
+            if t0 is not None:
+                out.append(("painted", msg["card"], msg["state"], self.clock() - t0))
+            return out
+        return [("action", msg["card"], msg["action"])]
+
+    def gone(self) -> list[tuple]:
+        """The web process died or the page started loading again."""
+        was = self.loaded
+        self.loaded = False
+        self.pending.clear()
+        self.arrived.clear()
+        return [("hide",)] + ([("page", False)] if was else [])

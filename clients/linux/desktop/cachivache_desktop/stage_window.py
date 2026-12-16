@@ -19,7 +19,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
-from .stage_page import SCHEME, START_URI, allowed_navigation, asset, page_message, receive_script  # noqa: E402
+from .stage_page import SCHEME, START_URI, PageState, allowed_navigation, asset, receive_script  # noqa: E402
 
 try:
     gi.require_version("WebKit", "6.0")
@@ -28,6 +28,7 @@ except (ValueError, ImportError):
     WebKit = None
 
 OnAction = Callable[[str, str], None]
+OnPage = Callable[[bool], None]  # True: page loaded and renderer present; False: page gone
 
 
 def available() -> bool:
@@ -35,11 +36,10 @@ def available() -> bool:
 
 
 class StageWindow:
-    def __init__(self, app: Gtk.Application, on_action: OnAction):
+    def __init__(self, app: Gtk.Application, on_action: OnAction, on_page: OnPage):
         self.on_action = on_action
-        self.loaded = False
-        self.pending: list[dict] = []
-        self.arrived: dict[str, float] = {}  # card id -> monotonic time it reached the host
+        self.on_page = on_page
+        self.state = PageState(time.monotonic)
 
         self.session = WebKit.NetworkSession.new_ephemeral()  # nothing kept on disk
         self.view = WebKit.WebView(network_session=self.session)
@@ -55,6 +55,10 @@ class StageWindow:
         manager.register_script_message_handler("stage", None)
         self.view.connect("decide-policy", self._policy)
         self.view.connect("context-menu", lambda *_: True)  # no Reload or Inspect
+        # The page is gone if its web process dies or it starts loading again:
+        # the app stops counting as a stage until "loaded" comes back.
+        self.view.connect("web-process-terminated", lambda *_: self._apply(self.state.gone()))
+        self.view.connect("load-changed", self._load_changed)
 
         self.window = Gtk.ApplicationWindow(application=app, title="Cachivache")
         self.window.set_default_size(960, 600)
@@ -80,57 +84,48 @@ class StageWindow:
                 return True
         return False
 
-    def _from_page(self, _manager, value) -> None:
-        msg = page_message(value.to_string() if value is not None else "")
-        if msg is None:
-            return
-        kind = msg["type"]
-        if kind == "loaded":
-            self.loaded = True
-            for queued in self.pending:
-                self._run(queued)
-            if any(m.get("type") == "card" for m in self.pending):
-                self.window.present()
-            self.pending.clear()
-        elif kind == "empty":
-            self.window.set_visible(False)
-        elif kind == "painted":
-            t0 = self.arrived.pop(msg["card"], None)
-            if t0 is not None:
-                # Card ids only, never content: for the speed log.
-                print(
-                    f"stage: card {msg['card']} {msg['state']} painted in {(time.monotonic() - t0) * 1000:.0f} ms",
-                    file=sys.stderr,
-                )
-        elif kind == "card_action":
-            self.on_action(msg["card"], msg["action"])
+    def _load_changed(self, _view, event) -> None:
+        if event == WebKit.LoadEvent.STARTED and self.state.loaded:
+            self._apply(self.state.gone())
 
-    def _run(self, msg: dict) -> None:
-        self.view.evaluate_javascript(receive_script(msg), -1, None, None, None, None, None)
+    def _from_page(self, _manager, value) -> None:
+        self._apply(self.state.from_page(value.to_string() if value is not None else ""))
+
+    def _apply(self, effects) -> None:
+        for effect in effects:
+            what = effect[0]
+            if what == "run":
+                self.view.evaluate_javascript(receive_script(effect[1]), -1, None, None, None, None, None)
+            elif what == "present":
+                self.window.present()
+            elif what == "hide":
+                self.window.set_visible(False)
+            elif what == "page":
+                self.on_page(effect[1])
+            elif what == "action":
+                self.on_action(effect[1], effect[2])
+            elif what == "painted":
+                # Card ids only, never content: for the speed log.
+                print(f"stage: card {effect[1]} {effect[2]} painted in {effect[3] * 1000:.0f} ms", file=sys.stderr)
 
     # -- from the brain -----------------------------------------------------
     def show(self, msg: dict) -> None:
         """A card, dismiss or rejected message from StageLink (main thread)."""
-        if msg.get("type") == "card":
-            self.arrived[msg.get("id", "")] = time.monotonic()
-        if self.loaded:
-            self._run(msg)
-            if msg.get("type") == "card":
-                self.window.present()
-        else:
-            self.pending.append(msg)
+        self._apply(self.state.from_brain(msg))
 
     def clear(self) -> None:
-        if self.loaded:
+        if self.state.loaded:
             self.view.evaluate_javascript(
                 "window.cachivacheStage && window.cachivacheStage.clear();", -1, None, None, None, None, None
             )
-        self.pending.clear()
+        self.state.pending.clear()
         self.window.set_visible(False)
 
 
-def create(app: Gtk.Application, on_action: OnAction) -> StageWindow | None:
+def create(app, on_action: OnAction, on_page: OnPage) -> StageWindow | None:
     if WebKit is None:
         print("stage off: WebKitGTK 6.0 (gir1.2-webkit-6.0) is not installed", file=sys.stderr)
         return None
-    return StageWindow(app, on_action)
+    if not isinstance(app, Gtk.Application):  # tray-only app (no GTK 4 / libadwaita)
+        return None
+    return StageWindow(app, on_action, on_page)

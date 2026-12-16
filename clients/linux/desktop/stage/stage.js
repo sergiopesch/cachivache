@@ -41,7 +41,11 @@
     renderCard(slot, withDismiss(msg));
     toFocus(slot);
     // After the next frame has been produced: close to when it is on screen.
-    requestAnimationFrame(() => requestAnimationFrame(() => post({ type: "painted", card: msg.id, state: msg.state })));
+    // Skipped if the card was dismissed meanwhile, so a late "painted" never
+    // shows the window after the "empty" that followed it.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (slots.get(msg.id) === slot) post({ type: "painted", card: msg.id, state: msg.state });
+    }));
   }
 
   function dismiss(id) {

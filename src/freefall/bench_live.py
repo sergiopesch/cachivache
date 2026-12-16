@@ -293,6 +293,7 @@ class Bench:
         """Send the WAV in 40 ms chunks at real-time pace, then silence."""
         step = int(rate * CHUNK_S) * 2
         seq = 0
+        sent_bytes = 0
         t0 = time.monotonic()
         silence = b"\0" * step
         n_tail = int(tail_s / CHUNK_S)
@@ -302,7 +303,9 @@ class Bench:
                 return
             seq += 1
             s.media(HEADER.pack(2, s.clock.now(), seq) + c)
-            delay = t0 + (i + 1) * CHUNK_S - time.monotonic()
+            # The final PCM16 packet can be shorter than 40 ms.
+            sent_bytes += len(c)
+            delay = t0 + sent_bytes / (2 * rate) - time.monotonic()
             if delay > 0:
                 await asyncio.sleep(delay)
 

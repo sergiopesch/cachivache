@@ -1,6 +1,7 @@
 """Per-run bridge from the streaming planner to an acknowledging client."""
 
 import base64
+import time
 import uuid
 from io import BytesIO
 
@@ -10,9 +11,19 @@ from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import Brain
 from ..clock import ActionTiming
-from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, Command, describe_command, parse_line
+from ..commands import (
+    COORD_VERBS,
+    ELEMENT_REF_VERBS,
+    GUIDE_VERBS,
+    MUTATING,
+    SYSTEM_VERBS,
+    Command,
+    describe_command,
+    parse_line,
+)
 from ..elements import _clean_text
 from ..safety.gate import MODIFIER_KEYS, SafetyGate
+from .timing import timed_turn
 
 
 def target(cmd, frame):
@@ -74,6 +85,18 @@ def stale(cmd, frame, latest, now):
 
 
 class WireGate(SafetyGate):
+    turn_timing = None
+
+    async def assess(self, *args, **kwargs):
+        timing = self.turn_timing
+        if timing is None:
+            return await super().assess(*args, **kwargs)
+        started = time.monotonic()
+        verdict = await super().assess(*args, **kwargs)
+        timing.decisions += 1
+        timing.decision_s += time.monotonic() - started
+        return verdict
+
     def __init__(self, session, decider):
         self.s = session
         cfg = session.cfg
@@ -174,6 +197,8 @@ def scripted(spec: str | None) -> bool:
 
 
 class WireSink(Executor):
+    turn_timing = None
+
     def __init__(self, session, scripted=False):
         super().__init__(DryRunBackend(), session.clock)
         self.s = session
@@ -184,6 +209,9 @@ class WireSink(Executor):
     async def execute(self, cmd, frame):
         s = self.s
         if self.scripted and not s.scripted_ok(s.mode):
+            return ExecResult(cmd, error="dry_run_only")
+        if self.scripted and cmd.verb in SYSTEM_VERBS and s.mode != "dry-run":
+            # The fixture exception covers one app; these act outside it.
             return ExecResult(cmd, error="dry_run_only")
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:
             # The brain refuses these first; this holds even if a caller skips it.
@@ -225,7 +253,13 @@ class WireSink(Executor):
             item["element"] = dict(table=cmd.args["table"], n=cmd.args["el"])
         decided = s.clock.now()
         await s.label("Working")
+        timing = self.turn_timing
+        if timing is not None:
+            started = time.monotonic()
         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
+        if timing is not None and reply is not None:
+            timing.acks += 1
+            timing.ack_s += time.monotonic() - started
         if not reply or reply.get("ok") is not True:
             return ExecResult(cmd, error=(reply or {}).get("error") or "no acknowledgement")
         if cmd.verb in MUTATING:
@@ -292,6 +326,7 @@ def client_to_session(at, frame):
 
 
 class SessionBrain(Brain):
+    stt_ms = None
     _recoveries = 0
     stops_on_refused_line = False  # _dispatch below stops or recovers on each line
 
@@ -417,7 +452,8 @@ class SessionBrain(Brain):
                 t.extra["reported"] = (t.app_response_t, t.feedback_t)
 
     async def _turn(self, turn):
-        result = await super()._turn(turn)
+        with timed_turn(self, turn):
+            result = await super()._turn(turn)
         await self.report_updates()
         return result
 

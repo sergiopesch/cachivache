@@ -1,6 +1,7 @@
 """No TCP, external services or real OS input. Exercise actual WebSocket frames."""
 
 import asyncio
+import contextlib
 import json
 import sys
 from contextlib import asynccontextmanager
@@ -615,3 +616,132 @@ def test_push_to_talk_over_the_cap_says_so_and_sends_nothing(monkeypatch):
 
     asyncio.run(run())
     assert sent == []
+
+
+@pytest.mark.parametrize("line", ["volume 75", 'open "Terminal"'])
+def test_a_scripted_fixture_planner_never_sends_system_actions(monkeypatch, line):
+    """The scripted planner may act in background only inside its target app:
+    a system-wide line (volume, opening an app) is refused before the wire."""
+    monkeypatch.setattr("freefall.providers.fake.DEFAULT_SCRIPT", f'{line}\ndone "fixture"\n')
+
+    async def run():
+        async with client("background", platform="linux", target_app="SyntheticFixture") as (ws, s):
+            sent = []
+
+            async def drain():
+                with contextlib.suppress(Exception):  # until the socket closes
+                    while True:
+                        sent.append(json.loads(await ws.recv()))
+
+            reader = asyncio.create_task(drain())
+            await s.start("set things up for the fixture", user=True)
+            async with asyncio.timeout(5):
+                await s.job
+            await asyncio.sleep(0.05)
+            reader.cancel()
+            lines = [c["line"] for e in sent if e["type"] == "computer.commands" for c in e["data"]["cmds"]]
+            assert lines == [], lines
+
+    asyncio.run(run())
+
+
+def test_session_turn_times_are_local_and_scoped_to_one_turn(tmp_path, monkeypatch):
+    from freefall.telemetry import Telemetry, read_run
+
+    class Metered(FakeProvider):
+        async def stream(self, *args, **kwargs):
+            async for chunk in super().stream(*args, **kwargs):
+                yield chunk
+            if len(self.calls) == 1:
+                self.timing.input_tokens = 73
+                self.timing.output_tokens = 6
+
+    planner = Metered(script=["move 2 3\n", 'done "fixture-result"\n'])
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+
+    async def run():
+        async with client() as (ws, s):
+            assert s.telemetry is None
+            log = s.telemetry = Telemetry(tmp_path, s.clock)
+            await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 40)
+            await send(ws, "input.audio.end")
+            for _ in range(2):
+                await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
+            await until(ws, "task.updated", state="done")
+            await s.job
+            await send(ws, "input.text.append", text="next tab")
+            await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
+            await asyncio.wait_for(s.job, 2)
+            return log.path
+
+    rows = [r for r in read_run(asyncio.run(run())) if r["type"] == "turn_timing"]
+    first, second, instant = rows
+    assert [r["turn"] for r in rows] == [1, 2, 1]
+    assert first["task_id"] == second["task_id"] != instant["task_id"]
+    assert first["stt_ms"] >= 0 and second["stt_ms"] is instant["stt_ms"] is None
+    assert (first["input_tokens"], first["output_tokens"]) == (73, 6)
+    for row in [second, instant]:
+        assert row["input_tokens"] is row["output_tokens"] is None
+    for row in [first, second]:
+        assert not row["instant"] and 0 <= row["model_ms"] <= row["turn_ms"]
+        assert 0 <= row["planner_ms"] <= row["turn_ms"]
+    assert instant["instant"] and instant["model_ms"] is instant["planner_ms"] is None
+    for row in rows:
+        assert row["decisions"] == row["acks"] == 1
+        assert row["decision_ms"] >= 0 and row["ack_ms"] >= 0
+        assert set(row) == {
+            "t",
+            "type",
+            "task_id",
+            "turn",
+            "instant",
+            "stt_ms",
+            "turn_ms",
+            "planner_ms",
+            "model_ms",
+            "input_tokens",
+            "output_tokens",
+            "decisions",
+            "decision_ms",
+            "acks",
+            "ack_ms",
+        }
+
+
+def test_spoken_instant_turn_counts_negative_reply_without_model(tmp_path):
+    from freefall.telemetry import Telemetry, read_run
+
+    async def run():
+        async with client() as (ws, s):
+            log = s.telemetry = Telemetry(tmp_path, s.clock)
+            s.cfg.stt = "fake:next tab"
+            await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 12000)  # one second for both fake STT words
+            await send(ws, "input.audio.end")
+            command = (await until(ws, "computer.commands"))["cmds"][0]
+            await send(
+                ws, "computer.command.results", results=[dict(cmd_id=command["cmd_id"], ok=False, error="failed")]
+            )
+            await asyncio.wait_for(s.job, 2)
+            return log.path
+
+    (row,) = [r for r in read_run(asyncio.run(run())) if r["type"] == "turn_timing"]
+    assert row["instant"] and row["stt_ms"] >= 0
+    assert row["acks"] == 1 and row["model_ms"] is None
+
+
+def test_mcp_cannot_supply_speech_time_and_canceled_command_is_not_acked(tmp_path):
+    from freefall.telemetry import Telemetry, read_run
+
+    async def run():
+        async with client() as (ws, s):
+            log = s.telemetry = Telemetry(tmp_path, s.clock)
+            await s.call("run_task", text="next tab", stt_ms="spoofed")
+            await until(ws, "computer.commands")
+            await send(ws, "computer.input.nack", scope="user-input", cmd_ids=[])
+            await until(ws, "computer.label.updated", label="Paused")
+            await asyncio.wait_for(asyncio.gather(s.job, return_exceptions=True), 2)
+            return log.path
+
+    (row,) = [r for r in read_run(asyncio.run(run())) if r["type"] == "turn_timing"]
+    assert row["stt_ms"] is None
+    assert row["decisions"] == 1 and row["acks"] == row["ack_ms"] == 0

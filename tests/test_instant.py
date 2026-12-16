@@ -457,3 +457,45 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
 
     asyncio.run(run())
     assert built == ["openai:gpt-6-luna", "openai:gpt-6-luna"]
+
+
+@pytest.mark.parametrize(
+    "text,line",
+    [
+        ("set volume to 30", "volume 30"),
+        ("volume 45 percent", "volume 45"),
+        ("set the volume to 100%", "volume 100"),
+        ("volume 0", "volume 0"),
+        ("volume up", "volume +10"),
+        ("turn the volume down", "volume -10"),
+        ("turn up the volume", "volume +10"),
+        ("raise the volume", "volume +10"),
+        ("louder", "volume +10"),
+        ("quieter", "volume -10"),
+        ("please mute", "volume mute"),
+        ("unmute the sound", "volume unmute"),
+    ],
+)
+def test_volume_phrases_are_instant_on_linux(text, line):
+    intent = instant.match(text, platform="linux")
+    assert intent is not None and instant.plan(intent, 640, 400) == [line]
+    cmd = parse_line(line)
+    assert isinstance(cmd, Command) and cmd.raw == line
+    # The default output's volume: no risk call, but Guide mode refuses it
+    # like every acting line.
+    assert not SafetyGate().needs_risk_check(cmd)
+    assert asyncio.run(SafetyGate().check(cmd)).action == "allow"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["mute the call in zoom", "volume 150", "set volume to 30 and open spotify", "turn it up", "volume"],
+)
+def test_volume_tasks_and_out_of_range_go_to_the_model(text):
+    assert instant.match(text, platform="linux") is None
+
+
+def test_volume_is_linux_only():
+    for platform in ("macos", "windows"):
+        assert instant.match("mute", platform=platform) is None
+        assert instant.match("set volume to 30", platform=platform) is None

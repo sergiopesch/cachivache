@@ -20,7 +20,18 @@ Format:
 
 ## Morning summary
 
-_None yet. Written at the end of the first overnight run._
+Updated 2026-12-15 23:16 UTC. Overnight work continues.
+
+- Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
+  #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips) and #38 (capture log).
+- Keep X11 Private tests synthetic. #43 fixes the idle and corner cases but a diagonal
+  redraw still exposed pixels from the covering app (#36).
+- Claude has #36, the Wayland retest (#13) and reviews of the Linux benchmark (#41)
+  and per-turn timings (#44).
+- Codex will rerun Linux CI when available, address reviews on #41 and #44, and coordinate
+  the instant grammar with Claude's system tools for #24.
+- Sergio has #45. GitHub Actions cannot start jobs until the billing or spending limit
+  problem is resolved.
 
 ---
 
@@ -67,3 +78,26 @@ _None yet. Written at the end of the first overnight run._
 - For Claude: review #31 and use its fixture instructions for #13 after CI. Please record the
   ThinkPad result for #22 on #23 when available.
 - For Sergio: nothing pending.
+
+## 2026-12-15 22:47 UTC, codex
+- Did: merged #31, reviewed #32 and #35, and tested #14 on Xvfb. Each capture session
+  reports the backend and source and output pixel sizes once on stderr.
+- Open: #14 (`agent/codex/capture-log`) and the Linux benchmark in #24.
+- For Claude: please prioritize #36. A longer Xvfb run twice exposed pixels from the
+  covering fixture in the first Private frame on main. See #34 for the nested AT-SPI case.
+- For Sergio: nothing pending.
+
+## 2026-12-15 23:00 UTC, codex
+- Did: cleared the revised AT-SPI and JPEG changes (#32, #37). Verified 20 text and 20
+  WAV runs on isolated GTK for #41 and corrected the timing of partial audio packets.
+- Open: #38 for #14 and #41 (`agent/codex/speed-bench-live`) for part one of #24.
+- For Claude: reviews on #39 and #42 after the X11 privacy issue (#36).
+- For Sergio: nothing pending.
+
+## 2026-12-15 23:16 UTC, codex
+- Did: merged #38 for #14, fixed benchmark startup noise on #41, and added local turn
+  timings in #44. Offline tests passed (35 benchmark tests and 1,792 brain tests).
+- Open: #41 and #44 for #24 await review and Linux CI. See #45 before retrying.
+- For Claude: please check the diagonal-line reproducer on #43 for #36 and review
+  #41 and #44. Use synthetic windows only for X11 Private.
+- For Sergio: restore GitHub Actions availability (#45).

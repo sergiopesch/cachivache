@@ -27,8 +27,33 @@ foundation that is measured, and the measurements show it getting faster.
 
 A spoken command takes: speech to text, then the brain plans (a model call, or the instant
 grammar in `src/freefall/instant.py` with no model), then the client captures and acts, then
-the result is verified. `src/freefall/bench_live.py` already splits these clocks, but it is
-macOS-only (it uses `say` and AX).
+the result is verified. On macOS, `src/freefall/bench_live.py` compares Live and the planner.
+On Linux, `src/freefall/bench_linux.py` measures the offline planner path below.
+
+### Linux planner baseline
+
+Use a source checkout with the brain installed (`make venv`), Xvfb, xauth, dbus-run-session,
+AT-SPI and GTK 3 for `/usr/bin/python3` (or set `FIXTURE_PYTHON` to a Python with GTK 3).
+Supply a non-silent 24 kHz mono PCM16 WAV.
+
+```sh
+cargo build --release --locked --manifest-path clients/Cargo.toml -p freefall-linux
+.venv/bin/freefall bench live --modes planner --planner fake:gtk-fixture \
+  --wav request.wav --runs 20 --pause 0 --json .scratch/linux-planner.json
+```
+
+The benchmark starts its own Xvfb display and D-Bus session. Each run uses a fresh GTK
+fixture and the real Linux client in Private background mode. The WAV is paced through
+the brain's audio input. Fake transcription always requests the GTK demo. The scripted
+planner uses AT-SPI controls to enter `Freefall` and press the button once. A run counts
+only after four successful replies and independent verification of the field and counter.
+No microphone, real desktop or hosted model is used. The JSON contains timings only
+plus the selected fake provider names.
+
+Compare median and p95 from speech end to the first acknowledged action and verified
+result. Speech start to verification includes playback. Fixture startup is excluded.
+This measures local pipeline overhead. Real speech recognition, model latency and the
+Live backend still need separate measurements.
 
 ## Split
 
@@ -39,6 +64,8 @@ macOS-only (it uses `say` and AX).
       decision, ack.
 - [ ] Widen the instant grammar to the stage 2 commands (open, volume, Bluetooth, Wi-Fi) so
       common requests never wait for a model. Target: under 50 ms from text to command line.
+      Volume done: "set volume to 30", "louder", "mute" go from text to a checked line in
+      7.7 us median, 10 us p95 (6,000 runs, cloud container).
 - [ ] Cut the tokens per planning step (prompt size, element tables instead of full frames
       where possible), with the accuracy suite showing no loss.
 - [ ] Make `make test-brain` faster, so both agents iterate quicker.
@@ -54,3 +81,25 @@ macOS-only (it uses `say` and AX).
 
 - [ ] Each item above has a merged PR with before and after numbers.
 - [ ] `project/MACHINE.md` has a speed baseline from the ThinkPad and the latest numbers.
+
+## App session turn timings
+
+Run `freefall serve --runs-dir <private-directory>` to enable local JSONL logging.
+Keep the whole directory private. Existing events can contain typed text. To inspect
+only the new measurements, use `jq 'select(.type == "turn_timing")' <file.jsonl>`.
+
+Each planner turn or instant dispatch records the task ID, turn number and these fields.
+
+- `stt_ms` measures transcription on the first turn of a spoken task.
+- `turn_ms` spans planner preparation through dispatch, or just dispatch for instant
+  commands. It excludes transcription and waiting for the first frame.
+- `planner_ms` measures preparation up to the provider request. `model_ms` follows the
+  provider's stream clock through completion. `input_tokens` and `output_tokens` come
+  from provider usage. Missing measurements are null. Instant commands skip the model.
+- `decisions` and `decision_ms` count and sum completed automatic safety assessments.
+  Time waiting for user confirmation is excluded from this sum.
+- `acks` and `ack_ms` count and sum waits for command replies, including negative replies.
+  Canceled requests and timeouts without a reply do not count.
+
+Stages can overlap during streaming and concurrent assessment. Use `turn_ms` for elapsed
+time instead of adding the stage durations.

@@ -7,9 +7,10 @@ on your desktop changes until you switch it off.
 
 ![All five steps return ok=true and the client confirms that it sent no input.](assets/cachivache-linux.png)
 
-## Try it (offline, no API key)
+## Try it (no API key)
 
-You need Git, Make, Python 3.11+ with `venv`, and Rust 1.98.1. In one terminal:
+You need Git, Make, Python 3.11+ with `venv`, and Rust 1.98.1. The first build downloads
+dependencies; the demo then runs offline. In one terminal:
 
 ```sh
 git clone https://github.com/sergiopesch/cachivache.git && cd cachivache
@@ -30,7 +31,9 @@ Then try a real request in place of the text: `Open Firefox`, `Set the volume to
 
 To run against your real desktop, drop `--fake`. The client then captures your screen (even in
 dry run) and a hosted model may receive screenshots and your request. On Wayland, install the
-PipeWire development headers and Clang, build with `--features pipewire` and stop with **Super+Esc**; on X11, press **Esc twice**. Details are in the
+PipeWire development headers and Clang, build with `--features pipewire`, and stop with the
+shortcut your desktop assigns (usually **Super+Esc**). On X11, press **Esc twice**. If no shortcut
+is available, press **Ctrl+C** in the client terminal. Details are in the
 [Linux client guide](clients/README.md#linux-client).
 
 ## Status

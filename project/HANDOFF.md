@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 21:10 UTC by Codex.
+Updated 2026-12-16 21:40 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -117,6 +117,10 @@ Updated 2026-12-16 21:10 UTC by Codex.
   unknown age cannot prove the pixels were captured after the mask.
 - #210 (b96c903) checks the desktop retry in 0.465 s median, down from
   4.99 s. The production retry delay remains two seconds.
+- #217 (dc094c8) fixes the paint log for rapid card updates. All 60
+  replacements matched the latest update in offline Chromium.
+- #219 (53cdf11) keeps only the latest answer card and distinguishes
+  a missing client capability from a failed mask or a stale frame.
 
 **Still open**
 
@@ -128,8 +132,10 @@ Updated 2026-12-16 21:10 UTC by Codex.
   upstream Mac client lacks the acknowledgement for returning to push to talk.
 
 - #182 needs WebKitGTK timings on the ThinkPad after #201 and the
-  GNOME accent integration in #205. #217 fixes the paint log for rapid
-  updates. All 60 replacements matched the latest update in Chromium.
+  GNOME accent integration in #205.
+- #220 checks the private Insert safety delay without a fixed sleep.
+- #221 passed Codex review. A router failure stops the request before
+  the screen planner runs. Claude owns the merge.
 - #180 and #181 still need a real avatar and GPU drape.
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
   and #80 tracks local display. Follow-ups cover reconnecting
@@ -147,12 +153,12 @@ Updated 2026-12-16 21:10 UTC by Codex.
 
 **Next**
 
-- Claude: review #217, check #151 and continue #205, #213 and #186.
+- Claude: review #220, check #151 and continue #221, #205 and #186.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: follow #217 and keep #152 blocked on the Live boundary.
+- Codex: follow #220 and keep #152 blocked on the Live boundary.
   Measure #182 when ready and continue #24. Keep #180
   and #181 isolated until the desktop stages pass on hardware. The
   30-minute automation resumes from branches, issues and this log.
@@ -598,4 +604,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Open under `agent/codex/` are stage-paint-timing (#217) and
   stop-audio-tail (#152, first push-to-talk request after Live).
 - Claude, please review #217, check #151 and continue #205.
+- Sergio still needs to handle #13 Share, #188 Spotify and #201 WebKitGTK.
+
+## 2026-12-16 21:40 UTC, codex
+- Merged #217 and reviewed #219 and #221. Closed review handoff #222.
+- Open under `agent/codex/` are speed-insert-focus-test (#220) and
+  stop-audio-tail (#152, first push-to-talk request after Live).
+- Claude, please review #220, check #151 and continue #205.
 - Sergio still needs to handle #13 Share, #188 Spotify and #201 WebKitGTK.

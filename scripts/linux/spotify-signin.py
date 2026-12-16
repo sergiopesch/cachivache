@@ -112,6 +112,7 @@ def wait_for_code(server: http.server.HTTPServer, state: str, timeout: float = W
     (monotonic, idle connections included). Returns (code, error)."""
     got: dict[str, str] = {}
     done = threading.Event()
+    end = time.monotonic() + timeout  # absolute: the wait and the read share it
 
     class Handler(http.server.BaseHTTPRequestHandler):
         timeout = 5  # an idle or slow connection cannot hold the sign-in open
@@ -125,7 +126,14 @@ def wait_for_code(server: http.server.HTTPServer, state: str, timeout: float = W
                 self.send_error(404)
                 return
             q = dict(urllib.parse.parse_qsl(url.query))
-            if not secrets.compare_digest(q.get("state", ""), state):
+            if time.monotonic() > end:
+                ok, title, text = (
+                    False,
+                    "Sign-in timed out",
+                    "This answer came after the two-minute limit. Start the sign-in again.",
+                )
+                got.setdefault("error", "timeout")
+            elif not secrets.compare_digest(q.get("state", ""), state):
                 ok, title, text = False, "Sign-in not accepted", "This answer was not for this sign-in."
                 got.setdefault("error", "state_mismatch")
             elif "error" in q:
@@ -151,7 +159,6 @@ def wait_for_code(server: http.server.HTTPServer, state: str, timeout: float = W
             done.set()
 
     server.RequestHandlerClass = Handler
-    end = time.monotonic() + timeout
     while not done.is_set():
         left = end - time.monotonic()
         if left <= 0:

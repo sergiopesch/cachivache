@@ -142,3 +142,25 @@ def test_an_idle_connection_cannot_hold_the_wait_past_its_limit(signin, monkeypa
     finally:
         idle.close()
         server.server_close()
+
+
+def test_a_reply_that_completes_after_the_deadline_is_refused(signin, monkeypatch):
+    import socket
+
+    monkeypatch.setattr(signin, "PORT", 18799)
+    server = signin.listen()
+    result = {}
+    t = threading.Thread(target=lambda: result.update(r=signin.wait_for_code(server, "s", 0.45)))
+    t.start()
+    try:
+        time.sleep(0.3)
+        conn = socket.create_connection(("127.0.0.1", 18799))  # connects in time...
+        time.sleep(0.3)  # ...but finishes the request after the 0.45 s limit
+        conn.sendall(b"GET /callback?code=late&state=s HTTP/1.0\r\n\r\n")
+        reply = conn.recv(200)
+        conn.close()
+        t.join(5)
+    finally:
+        server.server_close()
+    assert result["r"] == (None, "timeout")
+    assert b" 400 " in reply.split(b"\r\n")[0] + b" "

@@ -1,0 +1,87 @@
+// Bridge between the GTK host and Codex's renderCard (cards.js). The host owns
+// the brain connection: it calls window.cachivacheStage.receive(msg) with
+// card / dismiss / rejected messages and gets clicks back through the
+// "stage" script message handler. Nothing here reaches the network.
+"use strict";
+(() => {
+  const focus = document.getElementById("focus");
+  const rail = document.getElementById("rail");
+  const slots = new Map(); // card id -> slot element
+  const RAIL_MAX = 8;
+
+  function post(msg) {
+    const handler = window.webkit?.messageHandlers?.stage;
+    if (handler) handler.postMessage(JSON.stringify(msg));
+  }
+
+  function withDismiss(card) {
+    const actions = (card.actions || []).filter(a => a.id !== "dismiss");
+    return { ...card, actions: [...actions, { id: "dismiss", label: "Dismiss" }] };
+  }
+
+  function toFocus(slot) {
+    const current = focus.firstElementChild;
+    if (current === slot) return;
+    if (current) rail.prepend(current);
+    focus.replaceChildren(slot);
+    while (rail.children.length > RAIL_MAX) {
+      const old = rail.lastElementChild;
+      slots.delete(old.dataset.slotFor);
+      old.remove();
+    }
+  }
+
+  function card(msg) {
+    let slot = slots.get(msg.id);
+    if (!slot) {
+      slot = document.createElement("div");
+      slot.dataset.slotFor = msg.id;
+      slots.set(msg.id, slot);
+    }
+    renderCard(slot, withDismiss(msg));
+    toFocus(slot);
+    // Visibility: sent at once, in order with "empty", because a hidden view
+    // may hold animation frames back. "painted" below is for timing only.
+    post({ type: "shown" });
+    // After the next frame has been produced: close to when it is on screen.
+    // Skipped if the card was dismissed meanwhile, so a late "painted" never
+    // shows the window after the "empty" that followed it.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (slots.get(msg.id) === slot) post({ type: "painted", card: msg.id, state: msg.state });
+    }));
+  }
+
+  function dismiss(id) {
+    const slot = slots.get(id);
+    if (!slot) return;
+    slots.delete(id);
+    const wasFocus = slot.parentNode === focus;
+    slot.remove();
+    if (wasFocus && rail.firstElementChild) focus.replaceChildren(rail.firstElementChild);
+    if (!slots.size) post({ type: "empty" });
+  }
+
+  document.addEventListener("card_action", event => {
+    const d = event.detail || {};
+    if (typeof d.card === "string" && typeof d.action === "string") {
+      post({ type: "card_action", card: d.card, action: d.action });
+    }
+  });
+
+  window.cachivacheStage = {
+    receive(msg) {
+      if (!msg || typeof msg !== "object") return;
+      if (msg.type === "card") card(msg);
+      else if (msg.type === "dismiss") dismiss(msg.id);
+      // "rejected": the card stays; the host logs it.
+    },
+    clear() {
+      slots.clear();
+      focus.replaceChildren();
+      rail.replaceChildren();
+    },
+  };
+  // Without Codex's renderer (cards.js) there is nothing to show: never
+  // report loaded, so the host keeps the window hidden.
+  if (typeof renderCard === "function") post({ type: "loaded" });
+})();

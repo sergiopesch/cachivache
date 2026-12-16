@@ -48,7 +48,13 @@ on one side and not here fails the tests.
   the marker before another recording or a switch to Live. A client
   closing the connection can simply disconnect.
 - Live uses continuous `audio_in` between Live start and stop. It needs
-  no `input.audio.end`. The brain discards late Live frames during shutdown.
+  no `input.audio.end`. When the brain ends Live (including double Esc),
+  audio may already be queued behind Stop. The brain discards it until
+  the client stops its mic and sends `live.stop` or starts a fresh stream
+  with `live.start`. Before switching back to push to talk, send `live.stop`
+  on the same socket after the last Live frame. Without that acknowledgement
+  the first `input.audio.end` discards the ambiguous recording and resets
+  the stream. Reconnecting also starts clean.
 - Guide mode never acts: the client itself refuses every input-posting line
   (click, press, type, element lines) in a guide session, whatever the brain sends.
 - `session.create.platform` (`macos`, `windows`, `linux`; absent: the brain

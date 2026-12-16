@@ -375,6 +375,35 @@ def test_live_ax_poll_still_finds_a_target_missing_from_the_table():
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("boundary", ["live.start", "live.stop", "input.audio.end"])
+def test_escape_drops_queued_live_audio_until_client_boundary(boundary):
+    async def run():
+        s, _ = local_session()
+        s.emit = AsyncMock()
+        await s.live_start()
+        pcm = tone(0.04)
+        audio = bytes([2]) + bytes(12) + pcm
+        escape = json.dumps({"type": "computer.input.nack", "data": {"scope": "escape"}})
+        # The same socket processes these frames only AFTER live_stop returns.
+        await s.receive(escape)
+        await s.receive(audio)
+        assert not s.audio
+        await s.receive(escape)
+        await s.receive(audio)
+        await s.receive(json.dumps({"type": boundary, "data": {}}))
+        try:
+            assert not s.audio and s.transcription is None
+            await s.receive(audio)
+            if boundary == "live.start":
+                assert s.live.audio_q.get_nowait() == pcm
+            else:
+                assert s.audio == pcm
+        finally:
+            await s.live_stop()
+
+    asyncio.run(run())
+
+
 def test_late_disconnect_cleanup_does_not_turn_off_replacement():
     async def run():
         s, _ = local_session()

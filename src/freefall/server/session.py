@@ -200,6 +200,7 @@ class Session:
         self.display = 0
         self.live = None
         self._closing_live = None
+        self._draining_live = False
         # Set from session.create: the app the client aims input at, if any.
         self.target_app = None
         # What the client's frames show: "screen" (the whole display, the
@@ -396,7 +397,7 @@ class Session:
             if len(payload) % 2:
                 self.audio.clear()
                 raise ValueError("invalid PCM16")
-            if self.audio_cancelled or self._closing_live is not None:
+            if self.audio_cancelled or self._draining_live:
                 return  # neither a cancelled upload nor a closing Live mic is a new request
             if self.live is not None:
                 self.live.feed_audio(payload)
@@ -525,8 +526,9 @@ class Session:
                             {k: d[k] for k in ("display", "scale", "changed_rect", "region", "windows") if k in d}
                         )
             case "input.audio.end":
-                if self.audio_cancelled:
+                if self.audio_cancelled or self._draining_live:
                     self.audio_cancelled = False
+                    self._draining_live = False
                     return
                 if self.audio_overflow:
                     self.audio_overflow = False
@@ -603,6 +605,7 @@ class Session:
                     await self.live_start(d.get("provider"), speak=d.get("speak") is True)
             case "live.stop":
                 await self.live_stop()
+                self._draining_live = False  # the client has finished sending mic frames
             case "ax.result":
                 self.resolve(d["query_id"], d)
             case "ax.elements":
@@ -1031,6 +1034,7 @@ class Session:
             raise LiveStartError(reason) from None
         self.live = agent
         self._closing_live = None
+        self._draining_live = False
         self.audio.clear()
         self.audio_overflow = False
         await self.emit("live.state", on=True, provider=backend.name, fps=backend.max_fps, audio_rate=24000)
@@ -1043,6 +1047,9 @@ class Session:
         # The client may still stream until it receives live.state off. Track
         # the closing agent so late cleanup cannot mute or stop a replacement.
         self._closing_live = agent
+        # The receive loop may be awaiting this very call. Even after close()
+        # returns, queued frames belong to Live until a client boundary.
+        self._draining_live = True
         try:
             try:
                 await agent.close()

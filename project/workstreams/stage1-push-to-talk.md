@@ -20,5 +20,7 @@ locally, and the request runs. Works on Sergio's desktop session.
 
 ## Stop during upload
 
-- [ ] Codex (`agent/codex/stop-audio-tail`, #151) will check that the brain
-  discards a cancelled recording through its end and accepts the next one.
+- [x] Codex (`agent/codex/stop-audio-tail`, #151) verified that Stop discards
+  buffered audio and ignores further chunks until `input.audio.end`. A client
+  reusing the session must finish that recording with its end marker before
+  starting another. An idle Stop leaves the next recording alone.

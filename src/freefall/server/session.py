@@ -178,6 +178,7 @@ class Session:
         self.audio = bytearray()
         # Push to talk ran past MAX_TALK_S: the rest is dropped and input.audio.end says so.
         self.audio_overflow = False
+        self.audio_cancelled = False
         self.job = None
         # live_act is in progress. idle() watches this as well as `job`:
         # Live does not use `job`, and a second turn would share one cmd_id.
@@ -390,15 +391,15 @@ class Session:
         if not math.isfinite(ts) or ts < 0:
             raise ValueError("invalid timestamp")
         payload = msg[HEADER.size :]
-        if kind == 2 and self.live is not None:
-            if len(payload) % 2:
-                raise ValueError("invalid PCM16")
-            self.live.feed_audio(payload)
-            return
         if kind == 2:
             if len(payload) % 2:
                 self.audio.clear()
                 raise ValueError("invalid PCM16")
+            if self.audio_cancelled:
+                return  # never forward a cancelled tail, even if Live starts
+            if self.live is not None:
+                self.live.feed_audio(payload)
+                return
             if self.audio_overflow:
                 return  # past the cap: dropped until input.audio.end, which says so
             if len(self.audio) + len(payload) > 24000 * 2 * MAX_TALK_S:
@@ -518,6 +519,9 @@ class Session:
                             {k: d[k] for k in ("display", "scale", "changed_rect", "region", "windows") if k in d}
                         )
             case "input.audio.end":
+                if self.audio_cancelled:
+                    self.audio_cancelled = False
+                    return
                 if self.audio_overflow:
                     self.audio_overflow = False
                     self.audio.clear()
@@ -1128,6 +1132,10 @@ class Session:
 
     async def stop(self, notify=True):
         self.stopping = True
+        # A separate control channel can stop push-to-talk mid-upload.
+        # Only the end marker separates the remaining frames from a new request.
+        if self.audio or self.audio_overflow:
+            self.audio_cancelled = True
         self.audio.clear()
         self.audio_overflow = False
         if self.live is not None:

@@ -35,6 +35,7 @@ pub mod bluetooth;
 pub mod display;
 pub mod input;
 pub mod keysyms;
+pub mod mic;
 pub mod monitor;
 pub mod pixels;
 pub mod portal;
@@ -130,7 +131,7 @@ pub fn user_monitor(mut monitor: ChannelMonitor) -> UserMonitor {
 /// Linux backends (Linux only).
 pub fn main() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let a = match runner::parse_args(&args) {
+    let mut a = match runner::parse_args(&args) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("{e}");
@@ -143,9 +144,19 @@ pub fn main() -> i32 {
         runner::run_with_output(CLIENT_NAME, &a, backends, RunHooks::fake(), print)
     } else {
         eprintln!("{}", disclosure(&a));
-        run_real(&a, print)
+        listen(&mut a).and_then(|()| run_real(&a, print))
     };
     runner::exit_code(result)
+}
+
+/// `--listen N`: record the request from the microphone first, so no
+/// session waits on the speaker. The microphone is open only meanwhile.
+fn listen(a: &mut Args) -> Result<(), String> {
+    let Some(seconds) = a.listen else { return Ok(()) };
+    eprintln!("Listening for {seconds} s: say your request now.");
+    a.speech = Some(mic::record(mic::pw_record(), std::time::Duration::from_secs(seconds))?);
+    eprintln!("Got it. Sending it to the brain.");
+    Ok(())
 }
 
 /// The Linux backends for this session.

@@ -636,7 +636,9 @@ def test_a_scripted_fixture_planner_never_sends_system_actions(monkeypatch, line
                         sent.append(json.loads(await ws.recv()))
 
             reader = asyncio.create_task(drain())
-            await s.start("set things up for the fixture", user=True)
+            # The task names the network so the gate lets `wifi` through
+            # (a task that does not asks first): the fixture rule must refuse it.
+            await s.start("set things up for the fixture network", user=True)
             async with asyncio.timeout(5):
                 await s.job
             await asyncio.sleep(0.05)

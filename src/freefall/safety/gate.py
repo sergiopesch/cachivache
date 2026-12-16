@@ -364,6 +364,20 @@ def risk_answer(answers, name: str) -> Answer | None:
     return None
 
 
+_WIFI_WORDS = re.compile(
+    r"\b(?:wi[\s-]?fi|wlan|wireless|network|internet|hotspot|offline|online"
+    r"|(?:la|una|otra|mi) red|redes|conexi[oó]n|inal[aá]mbric\w*)\b",
+    re.I,
+)
+
+
+def _asks_for_wifi(context: str) -> bool:
+    """Whether the task line of `context` ("Task: ...\nRecent: ...") is about
+    the network. Only the user's task counts, not what the agent did."""
+    task = context.split("\nRecent:", 1)[0]
+    return bool(_WIFI_WORDS.search(task))
+
+
 class SafetyGate:
     def __init__(
         self,
@@ -607,6 +621,10 @@ class SafetyGate:
         v = self.rule_check(cmd, held)
         if v is not None and v.action == "deny":
             return v
+        if v is None and self.mode != "off" and cmd.verb == "wifi" and not _asks_for_wifi(context):
+            # Dropping the network can cut the session off. The prompt says
+            # to change Wi-Fi only when asked; a planner that strays asks.
+            return Verdict("confirm", "the task did not ask to change Wi-Fi")
         if v is None and self.needs_risk_check(cmd, held):
             why = self.fast_allow(cmd, held)
             if why is not None:

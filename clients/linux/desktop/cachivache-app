@@ -1,0 +1,5 @@
+#!/bin/sh
+# Cachivache's desktop app. Runs with the system Python, which has GNOME's
+# PyGObject (GTK 4, libadwaita, Gio); the brain keeps its own environment.
+here=$(dirname "$(readlink -f "$0")")
+CACHIVACHE_LAUNCHER=$(readlink -f "$0") exec "${CACHIVACHE_PYTHON:-/usr/bin/python3}" -I "$here/cachivache_app.py" "$@"

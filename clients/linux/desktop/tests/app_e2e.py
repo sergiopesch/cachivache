@@ -1,0 +1,204 @@
+"""The whole app on a private session bus with fake parts: it starts them in
+order, the top bar item follows the client's lines, Pause stops only the
+client, and Quit stops everything it started and nothing else.
+
+    dbus-run-session -- /usr/bin/python3 clients/linux/desktop/tests/app_e2e.py
+(add xvfb-run for the window; without a display it runs tray-only).
+"""
+
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+
+import gi  # noqa: E402
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def port_open(port):
+    try:
+        socket.create_connection(("127.0.0.1", port), 0.2).close()
+        return True
+    except OSError:
+        return False
+
+
+tmp = Path(tempfile.mkdtemp(prefix="cv-app-"))
+os.environ["XDG_CONFIG_HOME"] = str(tmp / "config")
+os.environ["XDG_STATE_HOME"] = str(tmp / "state")
+os.environ["XDG_DATA_HOME"] = str(tmp / "data")
+# The external one: already running before the app starts, must survive Quit.
+ext_port, brain_port = free_port(), free_port()
+fake = [sys.executable, str(HERE / "fake_service.py")]
+external = subprocess.Popen([*fake, "server", str(ext_port)])
+while not port_open(ext_port):
+    time.sleep(0.05)
+cfg = tmp / "config" / "cachivache" / "app.toml"
+cfg.parent.mkdir(parents=True)
+q = lambda xs: "[" + ", ".join(f'"{x}"' for x in xs) + "]"  # noqa: E731
+cfg.write_text(
+    f"""
+[services.whisper]
+port = {ext_port}
+command = {q([*fake, "server", str(ext_port)])}
+[services.brain]
+port = {brain_port}
+command = {q([*fake, "server", str(brain_port)])}
+[services.client]
+command = {q([*fake, "client"])}
+[keys]
+command = ["/bin/true"]
+"""
+)
+
+WATCHER_XML = """<node><interface name="org.kde.StatusNotifierWatcher">
+<method name="RegisterStatusNotifierItem"><arg type="s" direction="in"/></method>
+</interface></node>"""
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+item = {}
+
+
+def watcher_call(_c, _s, _p, _i, _m, params, invocation):
+    item["name"] = params.unpack()[0]
+    invocation.return_value(None)
+
+
+bus.register_object(
+    "/StatusNotifierWatcher", Gio.DBusNodeInfo.new_for_xml(WATCHER_XML).interfaces[0], watcher_call, None, None
+)
+Gio.bus_own_name_on_connection(bus, "org.kde.StatusNotifierWatcher", Gio.BusNameOwnerFlags.NONE, None, None)
+
+from cachivache_desktop.app import main  # noqa: E402
+
+errors = []
+client = Gio.DBusConnection.new_for_address_sync(
+    Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION, None),
+    Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+    None,
+    None,
+)
+
+
+def prop(name):
+    v = client.call_sync(
+        item["name"],
+        "/StatusNotifierItem",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        GLib.Variant("(ss)", ("org.kde.StatusNotifierItem", name)),
+        None,
+        0,
+        2000,
+        None,
+    )
+    return v.unpack()[0]
+
+
+def labels():
+    _rev, (_r, _p, children) = client.call_sync(
+        item["name"],
+        "/MenuBar",
+        "com.canonical.dbusmenu",
+        "GetLayout",
+        GLib.Variant("(iias)", (0, -1, [])),
+        None,
+        0,
+        2000,
+        None,
+    ).unpack()
+    return {c[1].get("label"): c[0] for c in children if "label" in c[1]}
+
+
+def click(label):
+    ids = labels()
+    client.call_sync(
+        item["name"],
+        "/MenuBar",
+        "com.canonical.dbusmenu",
+        "Event",
+        GLib.Variant("(isvu)", (ids[label], "clicked", GLib.Variant("s", ""), 0)),
+        None,
+        0,
+        2000,
+        None,
+    )
+
+
+def wait(cond, what, timeout=10):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            if cond():
+                return
+        except GLib.Error:
+            pass
+        time.sleep(0.05)
+    raise AssertionError(
+        f"timed out waiting for {what}; icon={prop('IconName') if 'name' in item else None} menu={list(labels()) if 'name' in item else None}"
+    )
+
+
+def client_pids():
+    out = subprocess.run(["pgrep", "-f", "fake_service.py client"], capture_output=True, text=True).stdout
+    return [int(p) for p in out.split()]
+
+
+def drive():
+    try:
+        wait(lambda: "name" in item, "the tray item")
+        wait(lambda: prop("IconName").endswith("-idle-symbolic"), "the idle icon")
+        wait(lambda: "✓ “open firefox please” 0.8 s" in labels(), "the finished request in the menu")
+        wait(lambda: "Ready: Hold Super+T and speak" in labels(), "the ready line")
+        assert port_open(brain_port), "brain not started"
+        log = (tmp / "state" / "cachivache" / "logs" / "client.log").read_text()
+        assert "open firefox" not in log and "<4 words, not kept>" in log, log
+        click("Pause listening")
+        wait(lambda: prop("IconName").endswith("-muted-symbolic"), "the paused icon")
+        wait(lambda: not client_pids(), "the client to stop")
+        assert port_open(brain_port), "pause must keep the brain warm"
+        click("Resume listening")
+        wait(lambda: prop("IconName").endswith("-idle-symbolic"), "idle after resume")
+        click("Start at login")
+        auto = tmp / "config" / "autostart" / "io.github.sergiopesch.Cachivache.desktop"
+        wait(auto.exists, "the autostart entry")
+        assert "--background" in auto.read_text()
+        click("Quit Cachivache")
+    except BaseException as e:  # noqa: BLE001
+        errors.append(e)
+        import traceback
+
+        traceback.print_exc()
+        subprocess.run(["pkill", "-f", "fake_service.py"])
+        os._exit(1)
+
+
+threading.Thread(target=drive, daemon=True).start()
+timer = threading.Timer(30, lambda: (print("app e2e: timed out"), os._exit(1)))
+timer.start()
+code = main(["cachivache-app", "--background"])
+timer.cancel()
+try:
+    assert code == 0, code
+    assert not errors, errors
+    assert not port_open(brain_port), "Quit must stop the brain it started"
+    assert not client_pids(), "Quit must stop the client"
+    assert port_open(ext_port) and external.poll() is None, "Quit must leave a service it did not start"
+    print("app e2e: OK")
+finally:
+    external.kill()
+    subprocess.run(["pkill", "-f", "fake_service.py"])

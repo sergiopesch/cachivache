@@ -1,6 +1,7 @@
 """Offline three-view geometry check. Both masks must use the same camera and pixel grid."""
 
 import math
+from bisect import bisect_left
 from dataclasses import dataclass
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
@@ -22,8 +23,37 @@ def _edge(mask):
     return [(i % mask.width, i // mask.width) for i, v in enumerate(outline.get_flattened_data()) if v]
 
 
+def _squared_gaps(source, target):
+    """Exact squared distance from each source pixel to its nearest target."""
+    rows = {}
+    for x, y in target:
+        rows.setdefault(y, []).append(x)
+    for xs in rows.values():
+        xs.sort()
+    ys = sorted(rows)
+
+    for x, y in source:
+        pivot = bisect_left(ys, y)
+        best = math.inf
+        # Walk away from y on each side. The vertical distance alone
+        # rules out this row and all later rows in the same direction.
+        for indices in (range(pivot, len(ys)), range(pivot - 1, -1, -1)):
+            for i in indices:
+                dy2 = (ys[i] - y) ** 2
+                if dy2 >= best:
+                    break
+                xs = rows[ys[i]]
+                # Only the immediate neighbours of x can win on this row.
+                j = bisect_left(xs, x)
+                if j < len(xs):
+                    best = min(best, dy2 + (xs[j] - x) ** 2)
+                if j:
+                    best = min(best, dy2 + (xs[j - 1] - x) ** 2)
+        yield best
+
+
 def score(reference: Image.Image, projected: Image.Image, mm_per_pixel: float) -> Score:
-    """Compare small binary L masks. Measure both directions to catch missing and extra tissue."""
+    """Compare binary L masks. Measure both directions to catch missing and extra tissue."""
     if not math.isfinite(mm_per_pixel) or mm_per_pixel <= 0:
         raise ValueError("a positive finite pixel scale is required")
     if reference.size != projected.size:
@@ -35,9 +65,9 @@ def score(reference: Image.Image, projected: Image.Image, mm_per_pixel: float) -
     either = ImageChops.lighter(reference, projected).histogram()[255]
     a, b = _edge(reference), _edge(projected)
     gaps = sorted(
-        math.sqrt(min((x - u) ** 2 + (y - v) ** 2 for u, v in target)) * mm_per_pixel
+        math.sqrt(distance) * mm_per_pixel
         for source, target in ((a, b), (b, a))
-        for x, y in source
+        for distance in _squared_gaps(source, target)
     )
     return Score(both / either, math.fsum(gaps) / len(gaps), gaps[math.ceil(0.95 * len(gaps)) - 1], gaps[-1])
 

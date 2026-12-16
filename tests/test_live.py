@@ -391,9 +391,17 @@ def test_late_disconnect_cleanup_does_not_turn_off_replacement():
         await old.backend.q.put(LiveEvent("closed"))
         try:
             await asyncio.wait_for(closing.wait(), 2)
+            # The mic keeps streaming until the client learns of the disconnect.
+            pcm = tone(0.04)
+            audio = bytes([2]) + bytes(12) + pcm
+            s.media(audio)
+            assert not s.audio
+            await s.call("stop")
             await s.live_stop()
             await s.live_start()
             replacement = s.live
+            s.media(audio)
+            assert replacement.audio_q.get_nowait() == pcm
             release.set()
             await asyncio.wait_for(old.loops[0], 2)
             assert replacement is not None and s.live is replacement and replacement is not old

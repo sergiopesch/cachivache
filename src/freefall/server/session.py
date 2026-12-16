@@ -199,6 +199,7 @@ class Session:
         self.transcription = None
         self.display = 0
         self.live = None
+        self._closing_live = None
         # Set from session.create: the app the client aims input at, if any.
         self.target_app = None
         # What the client's frames show: "screen" (the whole display, the
@@ -395,8 +396,8 @@ class Session:
             if len(payload) % 2:
                 self.audio.clear()
                 raise ValueError("invalid PCM16")
-            if self.audio_cancelled:
-                return  # never forward a cancelled tail, even if Live starts
+            if self.audio_cancelled or self._closing_live is not None:
+                return  # neither a cancelled upload nor a closing Live mic is a new request
             if self.live is not None:
                 self.live.feed_audio(payload)
                 return
@@ -1024,6 +1025,7 @@ class Session:
             await self.emit("live.state", on=False, provider=redact(name), error=reason)
             raise LiveStartError(reason) from None
         self.live = agent
+        self._closing_live = None
         self.audio.clear()
         self.audio_overflow = False
         await self.emit("live.state", on=True, provider=backend.name, fps=backend.max_fps, audio_rate=24000)
@@ -1033,13 +1035,19 @@ class Session:
         agent, self.live = self.live, None
         if agent is None:
             return
+        # The client may still stream until it receives live.state off. Track
+        # the closing agent so late cleanup cannot mute or stop a replacement.
+        self._closing_live = agent
         try:
-            await agent.close()
+            try:
+                await agent.close()
+            finally:
+                if notify and self._closing_live is agent:
+                    detail = {"error": "live session closed"} if disconnected else {}
+                    await self.emit("live.state", on=False, provider=agent.backend.name, **detail)
         finally:
-            # A replacement may have started while the old backend was closing.
-            if notify and self.live is None:
-                detail = {"error": "live session closed"} if disconnected else {}
-                await self.emit("live.state", on=False, provider=agent.backend.name, **detail)
+            if self._closing_live is agent:
+                self._closing_live = None
 
     async def ax_query(self):
         """Actionable elements of the session's target app (only that app when

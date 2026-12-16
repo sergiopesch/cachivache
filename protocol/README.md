@@ -42,6 +42,13 @@ on one side and not here fails the tests.
 ## Rules every client keeps
 
 - Dry-run is the default mode: plan every event, post nothing.
+- Push to talk uses `audio_in` frames followed by `input.audio.end`. If Stop
+  interrupts a recording, the brain discards its remaining frames through
+  that end marker. A client keeping the connection open must still send
+  the marker before another recording or a switch to Live. A client
+  closing the connection can simply disconnect.
+- Live uses continuous `audio_in` between Live start and stop. It needs
+  no `input.audio.end`. The brain discards late Live frames during shutdown.
 - Guide mode never acts: the client itself refuses every input-posting line
   (click, press, type, element lines) in a guide session, whatever the brain sends.
 - `session.create.platform` (`macos`, `windows`, `linux`; absent: the brain

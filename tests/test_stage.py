@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -50,12 +51,16 @@ async def _stage(path, token=TOKEN):
     return reader, writer
 
 
-async def _closed(reader) -> bool:
+async def _closed(reader, writer) -> bool:
     """The brain hung up without sending anything."""
     try:
         return await asyncio.wait_for(reader.read(), 2) == b""
     except ConnectionResetError:
         return True
+    finally:
+        writer.close()
+        with suppress(ConnectionResetError):
+            await writer.wait_closed()
 
 
 async def _next(reader, timeout=2):
@@ -148,7 +153,7 @@ def test_wrong_or_missing_token_is_refused_and_sees_no_cards(token):
             hello["token"] = token
         writer.write(json.dumps(hello).encode() + b"\n")
         await writer.drain()
-        assert await _closed(reader)
+        assert await _closed(reader, writer)
         assert not hub.stages
 
     _with_stage(t)
@@ -159,7 +164,7 @@ def test_another_users_peer_is_refused():
         hub.peer_uid = lambda sock: os.getuid() + 1
         await hub.publish(card(), owner=Owner())
         reader, writer = await _stage(path)
-        assert await _closed(reader)
+        assert await _closed(reader, writer)
         assert not hub.stages
 
     _with_stage(t)

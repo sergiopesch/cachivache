@@ -7,8 +7,10 @@ from __future__ import annotations
 import asyncio
 import os
 import queue
+import socket
 import sys
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -55,32 +57,29 @@ class _Brain:
     def __init__(self, token, directory):
         self.hub = StageHub(token)
         self.path = Path(directory) / "stage.sock"
-        self.loop = asyncio.new_event_loop()
         self._started = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
         assert self._started.wait(5)
 
     def _run(self):
-        asyncio.set_event_loop(self.loop)
-
         async def main():
-            self.server = await self.hub.serve(self.path)
-            self._started.set()
-            await asyncio.Event().wait()
+            self.loop = asyncio.get_running_loop()
+            self._shutdown = asyncio.Event()
+            async with await self.hub.serve(self.path):
+                self._started.set()
+                await self._shutdown.wait()
 
-        try:
-            self.loop.run_until_complete(main())
-        except RuntimeError:
-            pass
+        # Finish connection cleanup while the loop is still alive.
+        asyncio.run(main())
 
     def call(self, coro):
         return asyncio.run_coroutine_threadsafe(coro, self.loop).result(5)
 
     def close(self):
-        self.loop.call_soon_threadsafe(self.server.close)
-        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.loop.call_soon_threadsafe(self._shutdown.set)
         self.thread.join(5)
+        assert not self.thread.is_alive() and self.loop.is_closed()
 
 
 @pytest.fixture
@@ -92,11 +91,34 @@ def private_dir():
         yield d
 
 
+class _TestLink(StageLink):
+    # Keep the real socket, handshake and retry loop. Skip production backoff.
+    RETRY_S = (0.005,)
+
+    def _session(self):
+        accepted = super()._session()
+        self.attempts.put(accepted)
+        return accepted
+
+
+@contextmanager
 def _link(path, token):
     msgs, ready = queue.Queue(), queue.Queue()
-    link = StageLink(path, token, msgs.put, ready.put)
+    link = _TestLink(path, token, msgs.put, ready.put)
+    link.attempts = queue.Queue()
     link.start()
-    return link, msgs, ready
+    try:
+        yield link, msgs, ready
+    finally:
+        link.stop()
+
+
+def _assert_retries_without_ready(path):
+    with _link(path, os.urandom(32).hex()) as (link, _, ready):
+        for _ in range(3):
+            assert link.attempts.get(timeout=5) is False
+        assert not link.ready and not link.send_action("c_1", "open")
+    assert ready.empty()  # no transient success during any attempt
 
 
 def test_link_gets_ready_cards_and_sends_actions(private_dir):
@@ -123,16 +145,15 @@ def test_link_gets_ready_cards_and_sends_actions(private_dir):
                 on_action=on_action,
             )
         )
-        link, msgs, ready = _link(brain.path, token)
-        assert ready.get(timeout=5) is True
-        msg = msgs.get(timeout=5)
-        assert msg["type"] == "card" and msg["id"] == "c_1"
-        assert link.send_action("c_1", "open")
-        assert link.send_action("c_1", "pay")
-        rejected = msgs.get(timeout=5)
-        assert rejected == {"type": "rejected", "card": "c_1", "reason": "not_offered"}
-        assert clicked == ["open"]
-        link.stop()
+        with _link(brain.path, token) as (link, msgs, ready):
+            assert ready.get(timeout=5) is True
+            msg = msgs.get(timeout=5)
+            assert msg["type"] == "card" and msg["id"] == "c_1"
+            assert link.send_action("c_1", "open")
+            assert link.send_action("c_1", "pay")
+            rejected = msgs.get(timeout=5)
+            assert rejected == {"type": "rejected", "card": "c_1", "reason": "not_offered"}
+            assert clicked == ["open"]
         assert ready.get(timeout=5) is False
     finally:
         brain.close()
@@ -141,20 +162,24 @@ def test_link_gets_ready_cards_and_sends_actions(private_dir):
 def test_a_brain_with_another_launch_token_never_counts_as_ready(private_dir):
     brain = _Brain(os.urandom(32).hex(), private_dir)  # left over from an earlier launch
     try:
-        link, msgs, ready = _link(brain.path, os.urandom(32).hex())
-        with pytest.raises(queue.Empty):
-            ready.get(timeout=1.5)
-        assert not link.ready and not link.send_action("c_1", "open")
-        link.stop()
+        _assert_retries_without_ready(brain.path)
     finally:
         brain.close()
 
 
-def test_no_brain_stage_means_not_ready_and_no_crash(private_dir):
-    link, msgs, ready = _link(Path(private_dir) / "missing.sock", os.urandom(32).hex())
-    with pytest.raises(queue.Empty):
-        ready.get(timeout=1)
-    link.stop()
+def test_no_brain_stage_means_not_ready_and_no_crash(private_dir, monkeypatch):
+    # Keep references so the garbage collector cannot close leaked sockets for us.
+    opened = []
+    factory = socket.socket
+
+    def track(*args, **kwargs):
+        sock = factory(*args, **kwargs)
+        opened.append(sock)
+        return sock
+
+    monkeypatch.setattr(socket, "socket", track)
+    _assert_retries_without_ready(Path(private_dir) / "missing.sock")
+    assert len(opened) >= 3 and all(sock.fileno() == -1 for sock in opened)
 
 
 CONFIG = """
@@ -215,10 +240,9 @@ def test_link_needs_the_v1_ready_and_retries_after_a_silent_peer(private_dir, mo
     path = Path(private_dir) / "fake.sock"
     fake = _FakeStage(path, [b'{"type":"ready","v":2}\n', None, b'{"type":"ready","v":1}\n'])
     try:
-        link, msgs, ready = _link(path, os.urandom(32).hex())
-        assert ready.get(timeout=5) is True  # only on the third, compatible answer
-        assert not fake.replies and len(fake.conns) == 3
-        link.stop()
+        with _link(path, os.urandom(32).hex()) as (link, _, ready):
+            assert ready.get(timeout=5) is True  # only on the third, compatible answer
+            assert not fake.replies and len(fake.conns) == 3
     finally:
         fake.close()
 

@@ -2232,6 +2232,10 @@ echo "$@" >> "$D/calls"
 down() { sed -i "s/^\(.*:$1:802-11-wireless\):yes:[a-z]*:[^:]*\$/\1:no::/" "$L"; }
 up() { sed -i "s/^\(.*:$1:802-11-wireless\):[a-z]*:[a-z]*:[^:]*\$/\1:yes:$2:wlp1s0/" "$L"; }
 all_down() { sed -i 's/^\(.*:802-11-wireless\):yes:[a-z]*:[^:]*$/\1:no::/' "$L"; }
+# The join of $1 replaces every other Wi-Fi network in one write, as
+# NetworkManager does on one adapter: no read sees the old one down before
+# the new one is up.
+switch_to() { sed -i -e 's/^\(.*:802-11-wireless\):yes:[a-z]*:[^:]*$/\1:no::/' -e "s/^\(.*:$1:802-11-wireless\):[a-z]*:[a-z]*:[^:]*\$/\1:yes:$2:wlp1s0/" "$L"; }
 adapters=1
 [ -f "$D/devices" ] && adapters=$(grep -c ':wifi$' "$D/devices")
 case "$*" in
@@ -2338,7 +2342,7 @@ case "$*" in
       # `late_state`: the state the join shows then (default activating).
       # `landed` records that it happened.
       st=$(cat "$D/late_state" 2>/dev/null || echo activating)
-      [ "$adapters" = 1 ] && (sleep "$(cat "$D/drop_s")"; all_down; up "$6" "$st"; : > "$D/landed") >/dev/null 2>&1 &
+      [ "$adapters" = 1 ] && (sleep "$(cat "$D/drop_s")"; switch_to "$6" "$st"; : > "$D/landed") >/dev/null 2>&1 &
     else
       [ "$adapters" = 1 ] && all_down
       up "$6" activating
@@ -4046,27 +4050,22 @@ echo "$@" >> "$D/ends"
             assert!(start.elapsed() < Duration::from_secs(5));
             std::thread::sleep(Duration::from_millis(5));
         }
+        let stopping = Instant::now();
         sw.cancel();
-        // The rollback finishes in the background once the join lands: wait
-        // for it (a loaded CI runner can take longer than a fixed sleep).
-        let rolled_back = |listing: &str| {
-            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0")
-                && listing.contains("u-office:802-11-wireless:no::")
-        };
-        // The listing starts out as the rollback leaves it, so only a
-        // listing read after the join landed counts.
-        let since = Instant::now();
-        let read = || {
-            let landed = dir.join("landed").exists();
-            (landed, std::fs::read_to_string(dir.join("listing")).unwrap())
-        };
-        let (mut landed, mut listing) = read();
-        while !(landed && rolled_back(&listing)) && since.elapsed() < Duration::from_secs(10) {
-            std::thread::sleep(Duration::from_millis(20));
-            (landed, listing) = read();
-        }
-        assert!(landed, "the late join never landed");
-        assert!(rolled_back(&listing), "{listing}");
+        // Stop returns only once the rollback is done (the client may exit
+        // then): the join has landed and been reversed by this point.
+        let landed = dir.join("landed").exists();
+        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        assert!(
+            landed,
+            "Stop returned before the late join landed ({:?})",
+            stopping.elapsed()
+        );
+        assert!(
+            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
+            "{listing}"
+        );
+        assert!(listing.contains("u-office:802-11-wireless:no::"), "{listing}");
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -201,16 +201,13 @@ def _words(text: str) -> str:
     return f"<{len(text.split())} words, not kept>"
 
 
-# Lines that start a new message: they end a transcript that ran on.
-_NEW_MESSAGE = ("✗", "✓", "stopped:", "heard:", "say:", "portal:", "Using ", "=== ")
-
-
 class Redactor:
     """Takes transcripts out of one stream's lines, across line breaks.
 
     After "heard" or an opening quote, every following line is treated as
-    more of what was said until the quote closes or a line starts a new
-    message (a status line, ✓, ✗, ...).
+    more of what was said until the quote closes or one of the client's own
+    status lines (`SAFE_PREFIXES`, such as "Ready." after every request)
+    comes. Nothing in free text counts as a boundary.
     """
 
     def __init__(self, keep_transcripts: bool = False):
@@ -221,17 +218,16 @@ class Redactor:
     def __call__(self, line: str) -> str:
         if self.keep:
             return line
-        if line.startswith(SAFE_PREFIXES) or line.startswith(_NEW_MESSAGE):
+        if line.startswith(SAFE_PREFIXES):
             self.open_quote, self.run_on = "", False
-            if line.startswith(SAFE_PREFIXES):
-                return line
-        elif self.open_quote:
+            return line
+        if self.open_quote:
             end = line.find(self.open_quote)
             if end < 0:
                 return _words(line)
             self.open_quote = ""
             return _words(line[:end]) + line[end] + self(line[end + 1 :])
-        elif self.run_on:
+        if self.run_on:
             return _words(line)
         m = _HEARD.search(line)
         if m:

@@ -58,6 +58,8 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [ ] Codex (`agent/codex/speed-brave-es`, #24) is measuring Spanish
+      Brave requests with the wrapped Snap launcher from #168.
 - [x] Codex (`agent/codex/speed-spoken-stop`, #24) recognises “Cachivache,
       stop” and “Oye Cachivache, para” before planning. “Cachivache, stop Freefall” also
       pauses because both names address the assistant. All 300 Linux dry

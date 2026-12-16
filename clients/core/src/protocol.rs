@@ -90,12 +90,13 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
 /// `answers.disclosed`: the client tells the user where an answer model and
 /// web search send the request (runner prints session.created's `answers`).
-pub const CAPABILITIES: [&str; 5] = [
+pub const CAPABILITIES: [&str; 6] = [
     "ax.query",
     "ax.elements",
     "open.app_only",
     "open.desktop_id",
     "answers.disclosed",
+    "media.mpris",
 ];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]

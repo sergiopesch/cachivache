@@ -926,3 +926,37 @@ def test_timing_words_after_connect_to_wifi_go_to_the_planner(text):
     # A reconnect with no network named: never join a saved network
     # called "now" or "again" without asking.
     assert instant.match(text, platform="linux") is None
+
+
+@pytest.mark.parametrize(
+    "text,op",
+    [
+        ("play some music", "play"),
+        ("Play music on Spotify.", "play"),
+        ("turn on some music", "play"),
+        ("pause the music", "pause"),
+        ("stop the music, please", "pause"),
+        ("next song", "next"),
+        ("skip this track", "next"),
+        ("previous song", "previous"),
+        ("pon música", "play"),
+        ("Por favor, pon algo de música", "play"),
+        ("pausa la música", "pause"),
+        ("pasa la canción", "next"),
+        ("canción anterior", "previous"),
+    ],
+)
+def test_music_requests_are_instant_media_lines_on_linux(text, op):
+    intent = instant.match(text, platform="linux", supports_media=True)
+    assert intent == instant.Intent("media", text=op)
+    assert instant.match(text, platform="linux") is None  # older clients: the planner
+    assert instant.match(text, platform="linux", supports_media=True, guide=True) is None
+    assert instant.match(text, platform="linux", supports_media=True, private_target="Firefox") is None
+
+
+@pytest.mark.parametrize(
+    "text", ["stop", "pause", "next", "skip", "pause the video", "play the next level", "stop the build"]
+)
+def test_bare_or_unrelated_words_never_drive_music(text):
+    intent = instant.match(text, platform="linux", supports_media=True)
+    assert intent is None or intent.kind != "media"

@@ -47,7 +47,7 @@ you whether the app or device is available.
 | Set the volume to 30% | PipeWire’s default audio output |
 | Switch the audio to Speakers | A named output selected with `wpctl` |
 | Connect my headphones | BlueZ, for a device you’ve already paired |
-| Connect to Wi-Fi Office | NetworkManager, for a network you’ve already saved (Stop rejoins the previous one) |
+| Connect to Wi-Fi Office | NetworkManager, for a network you’ve already saved |
 
 ## Using your own desktop
 

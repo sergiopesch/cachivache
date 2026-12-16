@@ -368,18 +368,11 @@ fn saved_for_change(listing: &str) -> Result<Vec<Saved>, String> {
     Ok(saved)
 }
 
-fn words(s: &str) -> Vec<String> {
-    s.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(String::from)
-        .collect()
-}
-
-/// The saved network `query` names: the whole name (literal, then ignoring
-/// case, then the same words). A name that only contains the words is not
-/// enough. Anything unclear fails and lists the saved networks (at most
-/// ten), so the model can retry with an exact name.
+/// The saved network `query` names: the whole name, literal, then trimmed,
+/// then ignoring case. Nothing looser: a name that shares the words, or
+/// differs in punctuation ("O’Brien" for "O'Brien"), is another network
+/// the user did not name. Anything else fails and lists the saved networks
+/// (at most ten), so the model can retry with an exact name.
 ///
 /// `is_client` says whether a profile joins networks (a hotspot profile
 /// would start an access point instead): profiles it rejects never match.
@@ -399,7 +392,6 @@ pub fn pick_network<'a>(
     if saved.is_empty() {
         return Err("wifi_failed: there are no saved Wi-Fi networks; join one in Settings first".into());
     }
-    let q = words(query);
     let only_hotspots = || {
         format!(
             "wifi_failed: {query:?} only matches hotspot profiles, which share this computer's connection instead of joining a network; saved: {}",
@@ -433,7 +425,7 @@ pub fn pick_network<'a>(
     };
     // The literal name first, spaces and all, so "Office-Guest" or
     // "Office " can pick that profile even when "Office Guest" or "Office"
-    // is saved too; then trimmed; then ignoring case; then words.
+    // is saved too; then trimmed; then ignoring case.
     if let Some(r) = pick(saved.iter().filter(|s| s.name == query).collect(), true) {
         return r;
     }
@@ -450,16 +442,8 @@ pub fn pick_network<'a>(
     ) {
         return r;
     }
-    // Past the literal names, a query with no letters or digits ("---")
-    // would match everything.
-    if q.is_empty() {
-        return Err(format!("wifi_failed: name a saved network: {}", listed()));
-    }
-    if let Some(r) = pick(saved.iter().filter(|s| words(&s.name) == q).collect(), false) {
-        return r;
-    }
-    // Never a name that only contains the words asked for: "Office" must
-    // not join "Office Guest". The error lists the names to retry with.
+    // Never a name that only shares the words asked for ("Office" is not
+    // "Office Guest"). The error lists the names to retry with.
     if hotspots.get() {
         return Err(only_hotspots());
     }
@@ -1206,7 +1190,22 @@ impl WifiSwitch {
             }
             // Stop kills this call at once; the undo below then runs.
             let apply_wait = nm.apply_cap.map_or(apply_wait, |c| c.min(apply_wait));
-            let result = nm.run_until(&refs(&apply), apply_wait, Some(&stopping));
+            let apply_started = Instant::now();
+            let mut result = nm.run_until(&refs(&apply), apply_wait, Some(&stopping));
+            // nmcli exits 0 even when NetworkManager could not lift the
+            // kernel block (it only logs that): "on" counts once the radio
+            // reads enabled, within the same apply time.
+            if result.is_ok() && apply == args(&["radio", "wifi", "on"]) {
+                let by = apply_started + apply_wait.max(MIN_APPLY);
+                if !await_radio(&nm, "enabled", by) {
+                    result = Err(crate::tool::Failure {
+                        code: None,
+                        timed_out: false,
+                        started: true,
+                        message: "wifi_failed: Wi-Fi did not turn on (still blocked)".into(),
+                    });
+                }
+            }
             // Any failure after the change was sent (a timeout, nmcli's own
             // `--wait` running out, a failed join that already dropped the
             // old network) is undone before it is reported: NetworkManager
@@ -1349,7 +1348,11 @@ docker0:u-docker:bridge:yes:activated:docker0
         // "Office Guest"); the error lists the names instead.
         let err = pick_network(&s, "guest", any).unwrap_err();
         assert!(err.contains("\"Office Guest\""), "{err}");
-        assert_eq!(pick_network(&s, "home 5g", any).map(|n| &n.name[..]), Ok("Home:5G"));
+        // Same words, other punctuation: not the name the user gave.
+        assert!(pick_network(&s, "home 5g", any).unwrap_err().contains("\"Home:5G\""));
+        assert_eq!(pick_network(&s, "home:5g", any).map(|n| &n.name[..]), Ok("Home:5G"));
+        let apostrophes = vec![saved("O'Brien", "ob", false)];
+        assert!(pick_network(&apostrophes, "O\u{2019}Brien", any).is_err());
         let err = pick_network(&s, "cafe", any).unwrap_err();
         assert!(
             err.contains("no saved Wi-Fi network matches") && err.contains("\"Office\""),
@@ -1432,6 +1435,8 @@ case "$*" in
   'radio wifi on')
     # `on_fails_once`: this "on" fails and changes nothing (once).
     if [ -f "$D/on_fails_once" ]; then rm "$D/on_fails_once"; echo "Error: timeout" >&2; exit 1; fi
+    # `on_noop`: exits 0 but the kernel block stays (NetworkManager only logs it).
+    if [ -f "$D/on_noop" ]; then exit 0; fi
     echo enabled > "$D/radio"
     printf '[main]\nWirelessEnabled=true\n' > "$D/NetworkManager.state"
     for f in "$D"/rfkill/*/soft; do [ -f "$f" ] && echo 0 > "$f"; done
@@ -1604,7 +1609,7 @@ echo "$@" >> "$D/ends"
             Some("--wait 14 connection up uuid u-office ifname wlp1s0")
         );
         // Already joined: nothing to change.
-        let (r, c) = run(Wifi::Connect("Home 5G".into()));
+        let (r, c) = run(Wifi::Connect("Home:5G".into()));
         assert_eq!((r, c.len()), (Ok("nmcli"), 2), "listing and mode only");
         let (r, c) = run(Wifi::Disconnect);
         assert_eq!(r, Ok("nmcli"));
@@ -2022,7 +2027,7 @@ echo "$@" >> "$D/ends"
         assert!(
             pick_network(&s, "--", any)
                 .unwrap_err()
-                .contains("name a saved network")
+                .contains("no saved Wi-Fi network matches")
         );
     }
 
@@ -2374,7 +2379,7 @@ echo "$@" >> "$D/ends"
         put(&listing, format!("{LISTING}Work VPN:u-vpn:vpn:yes:activated:wlp1s0\n")).unwrap();
         let r = wait_done(WifiSwitch::start(
             Nmcli::with_program(&prog),
-            Wifi::Connect("Home 5G".into()),
+            Wifi::Connect("Home:5G".into()),
         ));
         assert_eq!(r, Ok("nmcli"));
         assert_eq!(changes(&log), Vec::<String>::new());
@@ -2526,6 +2531,21 @@ echo "$@" >> "$D/ends"
         let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
         assert!(r.unwrap_err().contains("more than one Wi-Fi adapter is connected"));
         assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wifi_on_that_leaves_the_radio_blocked_is_a_failure() {
+        let (prog, _log) = fake("onnoop", "disabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        std::fs::write(dir.join("on_noop"), "").unwrap();
+        let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(true)));
+        assert!(r.unwrap_err().contains("did not turn on"));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("radio")).unwrap_or_default().trim(),
+            "disabled"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2763,7 +2783,7 @@ echo "$@" >> "$D/ends"
         let err = plan(&nm, &Wifi::Disconnect, &stop, deadline).unwrap_err();
         assert!(err.contains("not connected"), "{err}");
         // Joining the profile that is going down: refused, not watched.
-        let err = plan(&nm, &Wifi::Connect("Home 5G".into()), &stop, deadline).unwrap_err();
+        let err = plan(&nm, &Wifi::Connect("Home:5G".into()), &stop, deadline).unwrap_err();
         assert!(err.contains("still disconnecting"), "{err}");
         // While it is activating, it is watched.
         put(
@@ -2772,7 +2792,7 @@ echo "$@" >> "$D/ends"
         )
         .unwrap();
         assert_eq!(
-            plan(&nm, &Wifi::Connect("Home 5G".into()), &stop, deadline),
+            plan(&nm, &Wifi::Connect("Home:5G".into()), &stop, deadline),
             Ok(Plan::Observe { uuid: "u-home".into() })
         );
         assert_eq!(changes(&log), Vec::<String>::new());

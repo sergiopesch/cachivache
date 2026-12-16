@@ -197,6 +197,8 @@ pub struct FakeLauncher {
     pub media: Rc<RefCell<Vec<crate::lines::Media>>>,
     /// What a cancelled `bluetooth` call reports (an unconfirmed undo).
     pub bluetooth_stop_note: Rc<RefCell<Option<String>>>,
+    /// The fake output level: `volume` changes move it; None reads unknown.
+    pub level: Rc<std::cell::Cell<Option<crate::backend::VolumeLevel>>>,
 }
 
 /// A fake `bluetooth` call: done at once, or hanging until cancelled.
@@ -236,8 +238,22 @@ impl Launcher for FakeLauncher {
     }
 
     fn volume(&self, change: &crate::lines::Volume) -> Result<&'static str, String> {
+        use crate::lines::Volume;
         self.volume.borrow_mut().push(change.clone());
+        if let Some(mut l) = self.level.get() {
+            match change {
+                Volume::Set(n) => l.percent = (*n).into(),
+                Volume::Step(n) => l.percent = (l.percent as i32 + *n as i32).clamp(0, 100) as u16,
+                Volume::Mute(on) => l.muted = *on,
+                Volume::Output(_) => {}
+            }
+            self.level.set(Some(l));
+        }
         Ok("launcher")
+    }
+
+    fn volume_level(&self) -> Option<crate::backend::VolumeLevel> {
+        self.level.get()
     }
 
     fn bluetooth(&self, connect: bool, device: &str) -> Result<Box<dyn crate::backend::Pending>, String> {
@@ -289,6 +305,7 @@ impl FakeHandles {
             wifi: self.wifi.clone(),
             media: self.media.clone(),
             bluetooth_stop_note: self.bluetooth_stop_note.clone(),
+            level: self.level.clone(),
         }
     }
 }
@@ -320,6 +337,8 @@ pub struct FakeHandles {
     pub media: Rc<RefCell<Vec<crate::lines::Media>>>,
     /// What a cancelled `bluetooth` call reports (an unconfirmed undo).
     pub bluetooth_stop_note: Rc<RefCell<Option<String>>>,
+    /// The fake output level (see `FakeLauncher::level`).
+    pub level: Rc<std::cell::Cell<Option<crate::backend::VolumeLevel>>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -349,6 +368,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         wifi: Default::default(),
         media: Default::default(),
         bluetooth_stop_note: Default::default(),
+        level: Default::default(),
         grabs: capture.grabs.clone(),
         buffered: capture.buffered.clone(),
         tree: ax.tree.clone(),

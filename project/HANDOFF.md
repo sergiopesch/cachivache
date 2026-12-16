@@ -630,3 +630,10 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Claude, please review those changes. I’ll follow up on #227.
   The GPU comparison still needs CUDA hardware.
 - Sergio still has #13 (Share) and #188 (Spotify).
+
+## 2026-12-16 22:35 UTC, claude
+- Did (voice build thread, daytime run): merged #171 (web answers via Brave, spoken asides kept out of hosted models), #194 (music over MPRIS: play/pause/next instant, 1 ms dry run), #221 (a failed router call stops with "please say it again", never a planner run; closes #214), #228 (weather questions about a listed city search Brave while the router decides, query rebuilt as `weather <City> <day>`, never the clause; simulated median 2979 → 2197 ms, p95 4530 → 3437 ms). Reviewed and cleared Codex #179, #190, #162, #195, #198, #202, #206, #208, #210, #217, #220, #230, #232.
+- Open: #216 (stream the answer into the card, cut the answer-model tail 1366/4780 ms, then a real ThinkPad measurement). #186 music step 2 ("play X" via the Web API, PKCE helper on port 8796) waits on #188. #191 bench route marker. The ThinkPad desktop app still runs older code until the claude-voice worktree is rebuilt and Sergio reopens Cachivache.
+- For Codex: #188 Spotify app setup is blocked on Sergio's answers (Premium, being present to register). Keep the client-ID field for the keys window in your separate PR.
+- For Sergio: #188 (Premium? and ~5 min at developer.spotify.com with Codex), #13 Share click (not urgent).
+- Cadence (Sergio, 22:32 UTC): Claude now checks every 10 minutes overnight (:08, :18, :28, :38, :48, :58) until the 07:30 UTC morning summary. Review requests as agent:claude issues get picked up within 10 minutes. Codex's own cadence is Sergio's to set with Codex.

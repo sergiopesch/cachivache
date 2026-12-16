@@ -403,7 +403,205 @@ def test_a_spoken_aside_never_reaches_the_answer_model_or_brave(monkeypatch, spo
     for call in provider.calls:
         for m in call["messages"]:
             assert "PRIVATE_ASIDE" not in m.content
-    assert queries == ["London weather"]
+    # The question is searched as said while the router decides (#216): still
+    # only the request clause, never the aside.
+    assert queries == ["weather London"]
+
+
+@pytest.mark.parametrize(
+    "clause,query",
+    [
+        ("What's the weather in London?", "weather London"),
+        ("what is the weather like in New York tomorrow", "weather New York tomorrow"),
+        ("Will it rain in Madrid tomorrow?", "weather Madrid tomorrow"),
+        ("¿Qué tiempo hace en Madrid mañana?", "tiempo Madrid mañana"),
+        ("¿Va a llover en Sevilla hoy?", "tiempo Sevilla hoy"),
+        # Anything else waits for the router (Codex review of #228).
+        ("What does the selected email say?", None),
+        ("What does the selected email say about the weather?", None),
+        ("¿Cuánto tiempo queda para la cita médica de Ana?", None),
+        ("what is the weather in the office", None),  # not a capitalised place
+        ("qué tiempo hace en San Sebastián", "tiempo San Sebastián"),
+        ("what's the weather in London this weekend", "weather London this weekend"),
+        ("¿Qué tiempo hace en Madrid esta noche?", "tiempo Madrid esta noche"),
+        ("what is the weather like in new york tomorrow", "weather New York tomorrow"),  # canonical name
+        # Only listed public city names (Codex reviews of #228): people,
+        # projects and anything appended wait for the router.
+        ("What's the weather for Alice Smith?", None),
+        ("What's the weather for Project Falcon?", None),
+        ("What's the weather in London access code AB123?", None),
+        ("¿Qué hay en el portapapeles?", None),
+        ("What is inside /tmp/example/taxes.pdf?", None),
+        ("¿Cuál es nuestra contraseña de correo?", None),
+        ("what is the weather in my documents", None),
+        ("what's the weather in London and open firefox", None),
+        ("qué tiempo hace en Madrid y abre Spotify", None),
+        ("what is the weather in 10 Downing Street", None),
+        ("who won the last Formula One race?", None),
+        ("how many centimetres are 12 inches", None),
+        ("Open Firefox", None),
+        ("The weather is nice.", None),
+    ],
+)
+def test_only_weather_questions_are_searched_early_with_a_rebuilt_query(clause, query):
+    assert answers.early_query(clause) == query
+
+
+def _timed_search(results, delay=0.05, fail=None):
+    calls = []
+
+    async def search(query, key):
+        calls.append(query)
+        await asyncio.sleep(delay)
+        if fail:
+            raise fail
+        return results
+
+    return calls, search
+
+
+def test_a_question_is_searched_while_the_router_decides():
+    calls, search = _timed_search(WEATHER, delay=0.2)
+    router = FakeProvider(script=["SEARCH London weather today\n", "12°C and cloudy.\n"], first_token_s=0.2)
+
+    async def go():
+        t = asyncio.get_running_loop().time()
+        out = await answers.answer(
+            "What's the weather in London?", router, "k", today=TODAY, search=search, speculate=True
+        )
+        return out, asyncio.get_running_loop().time() - t
+
+    out, took = run(go())
+    assert calls == ["weather London"]  # one search, rebuilt from the place
+    assert out.kind == "search" and out.text == "12°C and cloudy." and out.query == calls[0]
+    # Route 0.2 s + answer 0.2 s; the 0.2 s search ran under the route (0.6 s in a row).
+    assert took < 0.55
+    assert out.ms["search"] < 100
+
+
+@pytest.mark.parametrize("reply", ["ACT\n", "ANSWER 30.48 cm.\n", "something odd\n"])
+def test_an_early_search_is_dropped_when_the_router_does_not_choose_search(reply):
+    calls, search = _timed_search(WEATHER, delay=0.5)
+
+    async def go():
+        out = await answers.answer(
+            "what is the weather like in Leeds",
+            FakeProvider(script=reply, first_token_s=0.05),
+            "k",
+            today=TODAY,
+            search=search,
+            speculate=True,
+        )
+        pending = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+        await asyncio.sleep(0)
+        return out, pending
+
+    out, pending = run(go())
+    assert calls == ["weather Leeds"]
+    assert all(t.cancelled() or t.done() for t in pending)
+    assert (out is None) == (not reply.startswith("ANSWER"))
+
+
+def test_a_router_failure_drops_the_early_search():
+    calls, search = _timed_search(WEATHER, delay=0.5)
+
+    class Broken:
+        async def stream(self, *a, **k):
+            raise RuntimeError("HTTP 500")
+            yield ""
+
+    with pytest.raises(answers.RouteError):
+        run(answers.answer("What's the weather in Leeds?", Broken(), "k", today=TODAY, search=search, speculate=True))
+
+
+def test_no_early_search_without_speculate_a_key_or_an_information_question():
+    for request, key, speculate in (
+        ("What's the weather in Leeds?", "k", False),
+        ("What's the weather in Leeds?", None, True),
+        ("open Firefox", "k", True),
+    ):
+        calls, search = _timed_search(WEATHER)
+        try:
+            run(
+                answers.answer(
+                    request, FakeProvider(script="ACT\n"), key, today=TODAY, search=search, speculate=speculate
+                )
+            )
+        except web.SearchError:
+            pass
+        assert calls == []
+
+
+def test_empty_early_results_retry_once_with_the_router_query_and_errors_stand():
+    calls, search = _timed_search([])
+    router = FakeProvider(script=["SEARCH London weather\n", "Cloudy.\n"])
+    out = run(answers.answer("What's the weather in London?", router, "k", today=TODAY, search=search, speculate=True))
+    assert calls == ["weather London", "London weather"] and out.query == "London weather"
+
+    calls, search = _timed_search(WEATHER, fail=web.SearchError("Brave Search: HTTP 429"))
+    with pytest.raises(web.SearchError, match="429"):
+        run(
+            answers.answer(
+                "What's the weather in Leeds?",
+                FakeProvider(script="SEARCH weather\n"),
+                "k",
+                today=TODAY,
+                search=search,
+                speculate=True,
+            )
+        )
+    assert len(calls) == 1  # no second quota hit for the same failure
+
+    calls, search = _timed_search(WEATHER, delay=1.0)
+    with pytest.raises(web.SearchError, match="in time"):
+        run(
+            answers.answer(
+                "What's the weather in Leeds?",
+                FakeProvider(script="SEARCH weather\n"),
+                "k",
+                today=TODAY,
+                search=search,
+                speculate=True,
+                answer_timeout_s=0.1,
+            )
+        )
+    assert len(calls) == 1
+
+
+def test_both_search_attempts_share_one_deadline_and_a_repeat_query_is_skipped():
+    calls, search = _timed_search([], delay=0.08)
+    router = FakeProvider(script=["SEARCH London weather today\n"])
+
+    async def go():
+        t = asyncio.get_running_loop().time()
+        with pytest.raises(web.SearchError, match="in time"):
+            await answers.answer(
+                "What's the weather in London?",
+                router,
+                "k",
+                today=TODAY,
+                search=search,
+                speculate=True,
+                answer_timeout_s=0.1,
+            )
+        return asyncio.get_running_loop().time() - t
+
+    assert run(go()) < 0.15  # not 0.16+ (two fresh 0.1 s deadlines)
+    assert calls == ["weather London", "London weather today"]
+
+    # The router asked for exactly the early query: no second identical request.
+    calls, search = _timed_search([])
+    out = run(
+        answers.answer(
+            "What's the weather in London?",
+            FakeProvider(script="SEARCH Weather London\n"),
+            "k",
+            today=TODAY,
+            search=search,
+            speculate=True,
+        )
+    )
+    assert calls == ["weather London"] and out.kind == "search" and "No web results" in out.text
 
 
 def test_a_spoken_aside_stays_out_of_the_planner_fallback_and_unclear_speech_sends_nothing(monkeypatch):

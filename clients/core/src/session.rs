@@ -541,8 +541,32 @@ impl<T: Transport> Client<T> {
                 let running = self.launcher.audio_output(device)?;
                 return self.finish(running);
             }
+            // Read around the change: the brain shows "45% -> 35%" and
+            // offers Undo (set back to `before`) only when both are known.
+            let before = self.launcher.volume_level();
+            // The read can take a moment: a Stop or takeover meanwhile wins,
+            // and the change never runs.
+            match self.poll_user() {
+                Err(e) => {
+                    self.taken_over = true;
+                    return Err(e);
+                }
+                Ok(Decision::Interrupt) if !self.stopped => {
+                    self.taken_over = true;
+                    return Err("bad_command: interrupted by the user".into());
+                }
+                Ok(_) => {}
+            }
+            if self.stopped {
+                return Err("bad_command: stopped by the user".into());
+            }
             let via = self.launcher.volume(change)?;
-            return Ok(json!({ "via": via }));
+            let mut observed = json!({ "via": via });
+            if let (Some(b), Some(a)) = (before, self.launcher.volume_level()) {
+                observed["before"] = b.to_json();
+                observed["after"] = a.to_json();
+            }
+            return Ok(observed);
         }
         if let Line::Media { op } = &line {
             // Music acts on the whole computer: never from a Private session

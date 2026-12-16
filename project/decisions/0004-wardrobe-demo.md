@@ -150,6 +150,12 @@ stage that shows all three.
      on his body mesh with NVIDIA Newton's cloth solver (VBD) on a cloud GPU, baked as a short cycle
      with a fit map, rendered with the product texture and optionally refined by an image model that
      keeps the simulated shape. The stage plays it back; spinning is local.
+     Solver candidates (amended 2026-12-16 after the Humanoit review,
+     `project/research/2026-12-16-humanoit.md`): Newton VBD and NeDO (Neural Deformable Optimizer,
+     Apache 2.0, reported about 65 fps for a two-layer outfit, coming to Newton as `SolverNeDO`);
+     the F spike measures both on the same garment and body and keeps the faster one that passes
+     the visual check. The garment estimate targets a 2D pattern format with curved panel edges and
+     seams defined on edge spans (not mesh indices), so the drape mesh resolution can change.
    - **Finale: the catwalk.** The avatar walks a short loop (about 5 to 8 s) in the chosen outfit:
      a walk motion clip drives the LHM avatar (SMPL-X motion), the garments are simulated frame by
      frame along the walk on the GPU worker and baked, and the stage plays it back with a slow

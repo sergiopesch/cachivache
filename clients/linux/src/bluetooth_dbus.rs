@@ -549,6 +549,9 @@ impl Bluez {
         // stayed connected: a Disconnect can land after an early read.
         let mut seen: Option<Instant> = None;
         let mut started = Instant::now();
+        // Whether the Disconnect may still land after the watch: until
+        // BlueZ refuses it, a connected read does not rule that out.
+        let mut pending = late.is_some();
         let dropped = loop {
             // Answers already queued count even if the clock has just
             // run out: they came in time.
@@ -556,8 +559,14 @@ impl Bluez {
                 match rx.try_recv() {
                     Ok(Ok(())) => break true,
                     Err(mpsc::TryRecvError::Empty) => {}
-                    // Refused or timed out after all: only the reads can tell.
-                    _ => late = None,
+                    // Refused: it will not land, only the reads can tell
+                    // whether it did. Timed out or gone: it still may.
+                    answer => {
+                        if let Ok(Err((false, _))) = answer {
+                            pending = false;
+                        }
+                        late = None;
+                    }
                 }
             }
             if let Some(rx) = &read {
@@ -595,7 +604,7 @@ impl Bluez {
         };
         if !dropped {
             // Reads start every 100 ms: a connected one should be this fresh.
-            if !seen.is_some_and(|at| deadline.saturating_duration_since(at) <= Duration::from_secs(1)) {
+            if pending || !seen.is_some_and(|at| deadline.saturating_duration_since(at) <= Duration::from_secs(1)) {
                 self.mark_unconfirmed();
             }
             return;
@@ -691,7 +700,8 @@ fn write_within(conn: &Connection, msg: &zbus::Message, write_by: Instant, stall
 
 /// Whether a call's error is BlueZ saying the device is not connected.
 fn not_connected(err: &str) -> bool {
-    err.starts_with("org.bluez.Error.NotConnected")
+    const NAME: &str = "org.bluez.Error.NotConnected";
+    err == NAME || err.strip_prefix(NAME).is_some_and(|rest| rest.starts_with(':'))
 }
 
 /// What `Bluez::plan` decided.

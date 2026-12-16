@@ -1106,3 +1106,31 @@ fn a_stalled_write_fails_in_half_a_second_and_never_lands() {
     let got = calls.lock().unwrap().clone();
     assert!(got.is_empty(), "{got:?}");
 }
+
+#[test]
+fn stop_before_a_late_disconnect_warns() {
+    // The watch saw it connected all along, but the Disconnect was never
+    // answered and lands after Stop: Stop must not claim it was undone.
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    assert_eq!(Bluez::at(&address).unwrap().set(true, "sony"), Ok("bluez-connect"));
+    let bt = Bluez::at_with_timeout(&address, Duration::from_millis(120))
+        .unwrap()
+        .with_budget(Duration::from_millis(340));
+    let mut running = Running::start(bt, false, "sony").unwrap();
+    let until = std::time::Instant::now() + Duration::from_secs(1);
+    while calls.lock().unwrap().len() < 2 {
+        assert!(std::time::Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let note = running.cancel();
+    std::thread::sleep(Duration::from_millis(300));
+    let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
+    assert!(devices.iter().any(|d| d.alias.starts_with("Sony") && !d.connected));
+    assert_eq!(note.as_deref(), Some(UNDO_UNCONFIRMED));
+}

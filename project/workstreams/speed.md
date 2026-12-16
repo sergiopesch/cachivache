@@ -81,6 +81,8 @@ Live backend still need separate measurements.
       runs skipped the planner. “Baja el volumen” took 1.17 ms median and 3.53 ms p95,
       down from 2.08 and 5.30 ms with the fake planner (100 runs each). In Guide, the
       planner explains these four requests without changing the audio.
+      Codex (`agent/codex/speed-spanish-bluetooth`, #24) is measuring explicit
+      Spanish Bluetooth requests for paired headphones and speakers.
       Volume done: "set volume to 30", "louder", "mute" go from text to a checked line in
       7.7 us median, 10 us p95 (6,000 runs, cloud container). Open, Bluetooth (#51, #61)
       and output selection (#60) are instant too. Wi-Fi waits for a command interface (#47).

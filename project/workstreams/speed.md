@@ -93,7 +93,8 @@ Live backend still need separate measurements.
       Codex (#85, #24) added “abre” with Spotify, Firefox, Google Chrome, Chromium,
       Thunderbird or VLC on Linux clients advertising `open.app_only`. This flag
       excludes folders. App-only lookups recognize main Snap IDs such as
-      `chromium_chromium` and refuse ambiguous installations. Older clients,
+      `chromium_chromium` and refuse ambiguous installations. Firefox falls
+      back to the exact `firefox-esr` ID if no match exists. Older clients,
       Private aliases, Guide, questions and extra steps keep the planner route.
       The first three apps skipped the planner in 300 dry runs. “Abre Spotify”
       reached the client in 1.94 ms median and 7.90 ms p95, compared with 2.03

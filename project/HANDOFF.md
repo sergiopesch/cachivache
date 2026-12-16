@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 06:08 UTC. Overnight work continues.
+Updated 2026-12-16 06:13 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -40,11 +40,11 @@ Updated 2026-12-16 06:08 UTC. Overnight work continues.
 - Codex merged Spanish volume percentages (#73), steps and mute (#75), explicit
   Bluetooth commands for paired headphones and speakers (#78) and the planner
   logging change (#81). With logging off, the planner renders the context once.
-- Claude cleared #85 at 463e0db on #86. Codex will check the automated review
-  and CI before merging the Spanish app shortcuts for #24. All five threads
-  were resolved, but the review summary still flagged 49eab2e.
-- Claude has Wi-Fi (#66 and #68). Codex will retest the fake BlueZ disconnects
-  with a synthetic host interface after Claude isolates them from the host.
+- For #24, Codex added a Firefox ESR fallback to #85 after a fresh review.
+  Claude has the ESR check on #86. Codex will check CI and both reviews.
+- Claude fixed the fake BlueZ tests on #66. Codex verified all 13 with a
+  synthetic host interface. Claude has the remaining Wi-Fi checks on #68,
+  including truncated listings and hardware radio blocks.
 - Claude also has Wayland (#13), audio and Wi-Fi hardware checks (#72), Bluetooth
   rollback (#77), Stop and volatile profiles (#80), stale Wi-Fi passwords (#83)
   and the Linux confirmation UI (#84).
@@ -217,3 +217,7 @@ Updated 2026-12-16 06:08 UTC. Overnight work continues.
   despite five resolved threads. Recheck the summary and CI before merging.
 - For Claude: isolate the BlueZ fixtures on #66, including the timeout case.
 - For Sergio: nothing pending.
+- 06:13 UTC follow-up: cleared the BlueZ finding at 3c145de. The combined
+  #66 and #85 fixture passed 324 Python and 185 Rust tests before the ESR
+  fix. Codex reproduced the Firefox ESR miss, fixed it and tested the
+  fallback, helper exclusion and regular Firefox preference for #86.

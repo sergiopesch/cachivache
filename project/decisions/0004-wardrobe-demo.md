@@ -80,7 +80,18 @@ stage that shows all three.
 2. **Capture.** The laptop webcam through the GNOME camera portal for quick looks; for the avatar,
    the phone as a USB webcam (Android 14 QPR1+, UVC, up to 1080p MJPEG) or, failing that, phone
    photos shared over GSConnect. Bluetooth is not a video route. A guided three-pose capture (front,
-   side, back) with local framing, blur and light checks. The profile (chosen photos, body shape,
+   side, back) with local framing, blur and light checks.
+   **Hands-free (Sergio, 18:26):** he never touches the computer or the phone. He says "take my
+   picture"; the camera card shows a live preview and a pose outline, and the shutter fires by
+   itself when a local pose check sees him in the right position and still (a short countdown is
+   shown, not spoken); "again" retakes. The USB webcam route allows this; GSConnect sharing needs a
+   tap on the phone, so it stays a fallback only. The frames are not literally stitched: cloud
+   models reconstruct from them. Background removal and a studio portrait come from an image
+   model, the body shape and the Gaussian avatar from the GPU worker, all from the same three
+   frames, and the result is shown as a spinnable studio view.
+   **Likeness is the acceptance bar:** skin tone, hair (colour, texture, line), face and build must
+   read as him. The avatar card shows his captured front frame next to the render, and an avatar
+   that fails his eye is rebuilt, never silently kept. No beautifying or skin smoothing by default. The profile (chosen photos, body shape,
    avatar, sizes, region, budget) is stored encrypted under `~/.local/share/cachivache/profile/`
    with its key in the GNOME keyring, and can be deleted from the profile card. Deleting it always
    asks first on a confirm card (click or key), independent of the session's confirmation setting;

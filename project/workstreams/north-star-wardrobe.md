@@ -31,10 +31,10 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 | Step | What | Owner | Done when |
 | --- | --- | --- | --- |
 | A | stage contract (`/v1/stage`, `protocol/stage.v1.json`), stage hub that routes cards from any session (the voice client's included) to the stage, stage window, answers and actions as cards | Claude (look: Codex) | a spoken weather question shows an Info card on the ThinkPad, timed |
-| B | camera card, webcam portal, phone as USB webcam, three-pose capture, encrypted profile, style read | Claude | three good photos by voice, profile deletable |
+| B | camera card, webcam portal, phone as USB webcam, hands-free three-pose capture (auto shutter on a local pose check), background removal, encrypted profile, style read | Claude | three good photos by voice alone, nothing touched; profile deletable |
 | C | Channel3 spike, Brave site search, product-page data, product record, ranking, cards | Claude | three brands in parallel, first cards under 5 s |
 | D | try-on providers (FASHN, Gemini), studio portrait, try-on and compare cards, 2D turntable | Claude | first 2D demo end to end, first try-on under 20 s |
-| E | GPU worker, SAM 3D Body, LHM avatar aligned to the body (MHR to SMPL-X conversion), Avatar 3D card viewer | Codex | avatar spins at 60 fps in the stage on the 780M; body collider and avatar share one aligned rig |
+| E | GPU worker, SAM 3D Body, LHM avatar with likeness as the bar (skin tone, hair, face, build, no beautifying) aligned to the body (MHR to SMPL-X conversion), Avatar 3D card viewer | Codex | avatar spins at 60 fps in the stage on the 780M; body collider and avatar share one aligned rig |
 | F | garment estimate, Newton drape, fit map, baked cycle, render, Blender pipeline | Codex | one T-shirt draped on his body under 90 s and rendered on the actual avatar through a full rotation without clipping; garment estimate cached by product and size; drape, fit map and baked cycle keyed by an opaque profile body revision |
 | G | Decart Lucy VTON live mirror spike (stretch, not a prerequisite for E or F) | Codex, later | garment on live video at 720p, cost per minute known |
 

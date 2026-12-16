@@ -152,6 +152,9 @@ impl<T: Transport> Client<T> {
         }
         if self.cfg.platform.as_deref() == Some("linux") && self.launcher.supports_app_only() {
             capabilities.push(CAPABILITIES[2].to_string());
+            if target_app.is_none() && self.launcher.supports_desktop_id() {
+                capabilities.push(CAPABILITIES[3].to_string());
+            }
         }
         let create = SessionCreate {
             client: self.cfg.client_name.clone(),

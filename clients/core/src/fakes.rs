@@ -207,6 +207,10 @@ impl crate::backend::Pending for FakeRunning {
 }
 
 impl Launcher for FakeLauncher {
+    fn supports_desktop_id(&self) -> bool {
+        true
+    }
+
     fn supports_app_only(&self) -> bool {
         true
     }

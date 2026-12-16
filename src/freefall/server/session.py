@@ -24,6 +24,7 @@ from ..brain import BrainConfig
 from ..brain.prompt import BACKGROUND_HINT, LINUX_BACKGROUND_HINT
 from ..commands import PIXELS
 from ..config import split_spec
+from ..instant_linux import app_choice_es
 from ..platforms import PLATFORMS, resolve_platform  # `platform` in session.create (platforms.py)
 from ..capture.ring import FrameRing
 from ..clock import SessionClock
@@ -761,6 +762,7 @@ class Session:
                 guide=(mode or self.mode) == "guide",
                 private_target=self.target_app if self.private_capture else None,
                 supports_app_only="open.app_only" in self.capabilities,
+                supports_desktop_id="open.desktop_id" in self.capabilities,
             )
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user, stt_ms=stt_ms)
@@ -908,8 +910,14 @@ class Session:
                         else "stopped"
                     )
                 )
-                why = self.INSTANT_ERRORS.get(why.split(":")[0], why)
-                await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])
+                if intent.app_only and not self.private_capture and why.startswith("ambiguous_app:"):
+                    # The launcher refused before acting. Never guess or retry the launch.
+                    await self.emit(
+                        "say", text=app_choice_es(intent.text, why, exact="open.desktop_id" in self.capabilities)
+                    )
+                else:
+                    why = self.INSTANT_ERRORS.get(why.split(":")[0], why)
+                    await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])
         except instant.InstantError as exc:
             self.stopped.add(t.id)
             self.tasks.note(str(exc), t.id)

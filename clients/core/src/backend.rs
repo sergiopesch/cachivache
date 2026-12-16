@@ -98,6 +98,11 @@ pub trait Launcher {
         false
     }
 
+    /// An explicit desktop ID can narrow an app-only lookup.
+    fn supports_desktop_id(&self) -> bool {
+        false
+    }
+
     /// Launch or bring forward `name`. Returns how it was done (for `via`).
     /// Only `OpenScope::Normal` may resolve to a folder.
     fn open(&self, name: &str, scope: OpenScope) -> Result<&'static str, String>;

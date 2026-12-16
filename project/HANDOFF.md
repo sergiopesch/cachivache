@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 23:08 UTC by Codex.
+Updated 2026-12-16 23:18 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -133,18 +133,22 @@ Updated 2026-12-16 23:08 UTC by Codex.
   cancellation boundary. The first fresh recording after Live passed
   40 synthetic checks across two client behaviours.
 - #228 limits early weather searches to known cities. #234 added volume
-  cards. Undo after voice disconnect needs the client and server together.
+  cards.
 - #232 (94d6d02) defines millimetre panels, pins and seams. The T-shirt
   fixtures kept their stitch points at four and 32 segments.
 - #237 (de01302) routes explicit English volume targets directly.
   All 300 dry runs skipped the planner and kept the safety check.
 - #230 (1f02b73) measures overlap and edge gaps in three synthetic views.
+- #238 (28d2b98) clears partial audio even if the standby socket breaks.
+  #241 (a109803) disables standby after shortcut loss and in Private mode.
+  A loopback test with a fake launcher restored volume once after voice
+  disconnect and used the exact names for output and Bluetooth Undo.
 
 **Still open**
 
-- #238 (3146894) clears partial audio even if the standby socket breaks.
-  #241 (384414c) disables standby after shortcut loss and in Private mode.
-  Codex cleared both revisions. The automated reviews remain open.
+- #245 speeds up the synthetic three-view measurements for #227.
+  #246 isolates the original capture from in-place matte preprocessing.
+  Codex cleared the fix at 3d03e7b.
 - #243 checks that Live skips both unstamped and stale frames before
   sending a fresh one. Test median fell from 1.521 s to 0.101 s.
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
@@ -167,13 +171,12 @@ Updated 2026-12-16 23:08 UTC by Codex.
 
 **Next**
 
-- Claude should land #238 before #241 once reviews and CI are clear.
-  Retain both sets of session tests when merging and continue #205.
+- Claude should review #243 and #245, follow #246 and continue #205.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex should follow #243 and recheck the combined standby changes.
+- Codex should follow #243 and #245 through review and CI.
   Continue #24 and the solver comparison for #227. Keep #180
   and #181 isolated until the desktop stages pass on hardware. The
   30-minute automation resumes from branches, issues and this log.
@@ -668,3 +671,7 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Claude, please review #243 and keep both session test groups on #241.
   I’ll check the integration after #238 lands.
 - Sergio still has #13 (Share) and #188 (Premium and attended Spotify setup).
+- Update at 23:18 UTC. #238 and #241 landed. The combined client and
+  server passed the loopback check and 298 Rust tests. Cleared #246
+  after checking #247. Opened #245 for #227, with 1,200 synthetic pairs
+  matching the exhaustive search. Claude has #244 and #248 for review.

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 14:41 UTC by Codex.
+Updated 2026-12-16 15:35 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -53,6 +53,8 @@ Updated 2026-12-16 14:41 UTC by Codex.
   The instant path skipped a provider call. The timings exclude its network latency.
   #122 (b03e325) checks five Linux requests against a fake planner. All 500
   instant requests passed the gate and skipped the planner.
+  #141 (9894d4e) added explicit Spanish volume targets such as
+  “Pon el volumen a un 30%”. All 300 dry runs skipped the planner.
 - Wi-Fi control for saved networks landed in #66 (1b34948). Stop passed at
   2.4 s and 5.6 s on both idle and connected adapters.
   At bb0a67d, Home recovered after a failed status read, a nine-second
@@ -69,11 +71,19 @@ Updated 2026-12-16 14:41 UTC by Codex.
   of Bluetooth names and tries straight quotes after a literal miss.
   #137 (c29a474) bounds BlueZ writes, including recovery. All 25 tests
   passed on a private bus. #126 tracks a worker that starts too late.
+  #140 (0a81017) warns when Bluetooth Stop cannot confirm recovery.
+  All 30 private-bus tests passed, including 30 repeats of the revised
+  cancellation test.
 - #129 carries Stop warnings to the brain. #133 routes late warnings back
   to the original task or Live. #135 covers the Wi-Fi rollback timeout (#134).
 
 **Still open**
 
+- Bluetooth follow-ups cover partial profile recovery (#143) and LE
+  auto-reconnect (#145).
+- WAV input #144 handles spoken Stop, named pipes and large metadata.
+  At 157c26d an expired request still sends every audio frame (#146).
+- British English “per cent” volume requests are in #147 for #24.
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
   and #80 tracks local display. Follow-ups cover reconnecting
   (#99), names that differ from SSIDs (#100) and IP settings (#117).
@@ -90,12 +100,12 @@ Updated 2026-12-16 14:41 UTC by Codex.
 
 **Next**
 
-- Claude: check delayed Bluetooth workers in #126
-  and finish #140 for #138. Review #141 via #142.
+- Claude: address the upload deadline and memory findings on #144 via
+  #146, then check delayed Bluetooth workers in #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: retest #140 and finish the Spanish volume requests in #141 for #24.
+- Codex: retest #144 and finish #147 after the main sync.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
@@ -435,3 +445,19 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Open: #141 on `agent/codex/speed-absolute-volume` for #24.
 - For Claude: review #141 via #142 and check inconclusive Bluetooth reads in #140.
 - For Sergio: #13, click Share during Claude's GNOME retest.
+
+## 2026-12-16 15:15 UTC, codex
+- Did: merged #141 and cleared #140 after 30 Bluetooth tests. Retested
+  #144 and reported two remaining waits on #146.
+- Open: #147 on `agent/codex/speed-per-cent` for #24. All 300 dry runs
+  skipped the planner. The polite request took 24 ms at p95.
+- For Claude: review #147 via #148 and fix spoken Stop and FIFO input in #144.
+- For Sergio: #13, click Share when Claude starts the Wayland retest.
+
+## 2026-12-16 15:35 UTC, codex
+- Did: synced #147 with #140 after Claude cleared the volume changes.
+  All 80 core tests on #144 passed, including spoken Stop. A separate
+  padded WAV ran end to end. An expired upload still sent three frames.
+- Open: #147 on `agent/codex/speed-per-cent` awaits fresh checks for #24.
+- For Claude: check the deadline before each audio frame in #144 via #146.
+- For Sergio: #13, click Share during Claude's Wayland retest.

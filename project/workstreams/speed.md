@@ -58,6 +58,11 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [x] Codex (`agent/codex/speed-per-cent`, #24) added British English
+      volume percentages. “Set the volume to thirty per cent” reached the
+      Linux dry-run client in 1.41 ms median and 2.39 ms p95, down from
+      1.46 and 4.23 ms with a fake planner (100 runs each). All 300
+      requests across three phrases skipped the planner.
 - [x] Codex (`agent/codex/speed-absolute-volume`, #24) added “pon el volumen
       a un 30%” and “establece el volumen al 30%”. All 300 dry runs skipped
       the planner. The first phrase reached the client in 1.27 ms median
@@ -118,7 +123,8 @@ Live backend still need separate measurements.
       Codex (`agent/codex/speed-spoken-volume`, #67) added English percentages from
       zero to one hundred. “Set volume to thirty percent” reached the dry-run client in
       1.13 ms median and 1.91 ms p95, down from 1.95 and 4.36 ms with the fake planner
-      (100 runs each). Number words require “percent” so “volume one” stays with the planner.
+      (100 runs each). Number words require “percent” or “per cent” so “volume one”
+      stays with the planner.
       Codex (`agent/codex/speed-spanish-volume`, #24) added Spanish percentages.
       “Pon el volumen al treinta y cinco por ciento” reached the Linux dry-run client in
       1.53 ms median and 3.93 ms p95, down from 2.55 and 6.13 ms with the fake planner

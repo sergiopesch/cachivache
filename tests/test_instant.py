@@ -526,6 +526,9 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
     "text,line",
     [
         ("set volume to 30", "volume 30"),
+        ("volume 0 per cent", "volume 0"),
+        ("Please set the volume to forty-two per cent.", "volume 42"),
+        ("volume one hundred PER  CENT", "volume 100"),
         ("volume 45 percent", "volume 45"),
         ("set volume to zero percent", "volume 0"),
         ("Please set the volume to thirteen percent.", "volume 13"),
@@ -635,6 +638,12 @@ def test_volume_phrases_are_instant_on_linux(text, line):
         "silencia",
         "volume one",
         "volume one hundred and one percent",
+        "volume 101 per cent",
+        "volume thirty point five per cent",
+        "set volume to 30 per cent more",
+        "volume 30per cent",
+        "volume thirty per cent?",
+        "set volume to thirty per cent and mute",
         "volume two hundred percent",
         "volume twenty zero percent",
         "volume thirty point five percent",
@@ -659,16 +668,20 @@ def test_volume_tasks_and_out_of_range_go_to_the_model(text):
         "pon el volumen al 30%, por favor",
         "pon el volumen a un 30%",
         "establece el volumen al 30%",
+        "set volume to 30 per cent",
+        "volume thirty per cent",
     ],
 )
-def test_spanish_volume_variants_keep_the_planner_in_guide_and_off_linux(text):
+def test_volume_variants_keep_the_planner_in_guide_and_off_linux(text):
     assert instant.match(text, platform="linux", guide=True) is None
     for platform in ("macos", "windows"):
         assert instant.match(text, platform=platform) is None
 
 
-def test_por_favor_is_preserved_in_other_commands():
+def test_volume_phrasing_is_preserved_in_other_commands():
     for text, expected in [
+        ("type thirty per cent", 'type "thirty per cent"'),
+        ("switch the audio to Per Cent", 'volume output "Per Cent"'),
         ("type gracias por favor", 'type "gracias por favor"'),
         ("connect Altavoz por favor", 'bluetooth connect "Altavoz por favor"'),
     ]:

@@ -143,14 +143,35 @@ pub fn folders(home: &Path, user_dirs: &[(String, PathBuf)]) -> Vec<(String, Pat
 /// itself ("Downloads"), never by accident. Two different apps answering to the
 /// same name are refused rather than guessed.
 pub fn resolve(query: &str, apps: &[App], folders: &[(String, PathBuf)]) -> Result<Target, String> {
+    resolve_scoped(query, apps, folders, false)
+}
+
+/// [`resolve`] for a session's scope: with `apps_only` (explicit or Private) folders
+/// are not candidates, so an app and a folder sharing a name ("Music") open
+/// the app, never a file manager.
+pub fn resolve_scoped(
+    query: &str,
+    apps: &[App],
+    folders: &[(String, PathBuf)],
+    apps_only: bool,
+) -> Result<Target, String> {
     let q = norm(query);
     if q.is_empty() {
         return Err("bad_command: open needs a name".into());
     }
-    if let Some((_, p)) = folders.iter().find(|(n, _)| *n == q) {
+    if !apps_only && let Some((_, p)) = folders.iter().find(|(n, _)| *n == q) {
         return Ok(Target::Folder(p.clone()));
     }
-    let mut hits: Vec<&App> = apps.iter().filter(|a| a.names.contains(&q)).collect();
+    // Snap desktop entries may have a longer display name and Exec=env.
+    // Match only the main entry, never a helper or a package prefix.
+    let snap_id = match (apps_only, q.as_str()) {
+        (true, "chromium" | "firefox" | "thunderbird" | "spotify" | "vlc") => Some(format!("{q}_{q}")),
+        _ => None,
+    };
+    let mut hits: Vec<&App> = apps
+        .iter()
+        .filter(|a| a.names.contains(&q) || snap_id.as_ref() == Some(&a.id))
+        .collect();
     // Same id from two data dirs: the first one (higher priority) wins.
     let mut seen = std::collections::HashSet::new();
     hits.retain(|a| seen.insert(a.id.clone()));
@@ -166,18 +187,6 @@ pub fn resolve(query: &str, apps: &[App], folders: &[(String, PathBuf)]) -> Resu
             ))
         }
     }
-}
-
-/// [`resolve`] for a session's scope: with `apps_only` (explicit or Private) folders
-/// are not candidates, so an app and a folder sharing a name ("Music") open
-/// the app, never a file manager.
-pub fn resolve_scoped(
-    query: &str,
-    apps: &[App],
-    folders: &[(String, PathBuf)],
-    apps_only: bool,
-) -> Result<Target, String> {
-    resolve(query, apps, if apps_only { &[] } else { folders })
 }
 
 /// Application directories in priority order (user first), from the XDG
@@ -505,6 +514,24 @@ mod tests {
                     .starts_with("unknown_app")
             );
         }
+    }
+
+    #[test]
+    fn app_only_recognizes_the_packaged_browser_but_not_a_helper() {
+        let entry = "[Desktop Entry]\nType=Application\nName=Chromium Web Browser\nExec=env BAMF_DESKTOP_FILE_HINT=x /snap/bin/chromium %U\n";
+        let snap = app("chromium_chromium", entry);
+        let helper = app("chromium_helper", entry);
+        let mut apps = vec![helper];
+        assert!(resolve_scoped("Chromium", &apps, &[], true).is_err());
+        apps.push(snap.clone());
+        assert_eq!(resolve_scoped("Chromium", &apps, &[], true).unwrap(), Target::App(snap));
+        assert!(resolve("Chromium", &apps, &[]).is_err());
+        apps.push(app("chromium", entry));
+        assert!(
+            resolve_scoped("Chromium", &apps, &[], true)
+                .unwrap_err()
+                .starts_with("ambiguous_app")
+        );
     }
 
     #[test]

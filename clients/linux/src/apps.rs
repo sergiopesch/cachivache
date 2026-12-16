@@ -508,6 +508,9 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
             // Start Spotify only for a play, and only when it is not running.
             let launched = starts_app(op) && !player.running()?;
             if launched {
+                // Music plays in the background: the window we start is
+                // minimised as soon as it maps (Sergio, 16 Dec).
+                crate::hide::spawn("spotify");
                 self.open("Spotify", OpenScope::AppOnly)
                     .map_err(|e| format!("media_failed: could not start Spotify: {e}"))?;
             }

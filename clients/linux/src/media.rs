@@ -24,7 +24,17 @@ pub trait Player: Send + Sync + 'static {
     fn running(&self) -> Result<bool, String>;
     /// `org.mpris.MediaPlayer2.Player.<method>`, with the URI for OpenUri.
     fn call(&self, method: &str, uri: Option<&str>) -> Result<(), String>;
+    /// `PlaybackStatus` ("Playing", "Paused", "Stopped"), if the player says.
+    fn status(&self) -> Option<String> {
+        None
+    }
 }
+
+/// A Spotify that was just started can own its bus name before it has
+/// restored the last session, and then ignores Play. Keep asking until it
+/// says Playing, for this long.
+pub const SETTLE: Duration = Duration::from_secs(6);
+const RETRY: Duration = Duration::from_millis(400);
 
 fn method(op: &Media) -> &'static str {
     match op {
@@ -115,7 +125,37 @@ fn run(
     // so a Stop after this point always tries to undo it.
     *done = true;
     p.call(method(op), uri)?;
+    drop(done);
+    if launched && matches!(op, Media::Play) {
+        settle(p, cancelled, acted, SETTLE)?;
+    }
     Ok("mpris")
+}
+
+/// After a play on a freshly started player: repeat Play until it reports
+/// Playing. A player that never reports a status is taken at its word.
+fn settle(p: &dyn Player, cancelled: &AtomicBool, acted: &Mutex<bool>, within: Duration) -> Result<(), String> {
+    let end = Instant::now() + within;
+    loop {
+        match p.status().as_deref() {
+            None | Some("Playing") => return Ok(()),
+            Some(_) => {}
+        }
+        if cancelled.load(Ordering::SeqCst) {
+            return Err("media_failed: stopped before the music started".into());
+        }
+        if Instant::now() >= end {
+            return Err("media_failed: Spotify started but did not begin playing".into());
+        }
+        std::thread::sleep(RETRY);
+        // Held across the call, as for the first one: a Stop either comes
+        // first (and no Play is sent) or pauses after it.
+        let _held = acted.lock().unwrap_or_else(|e| e.into_inner());
+        if cancelled.load(Ordering::SeqCst) {
+            return Err("media_failed: stopped before the music started".into());
+        }
+        p.call("Play", None)?;
+    }
 }
 
 impl Pending for MediaRun {
@@ -185,8 +225,32 @@ impl Player for Mpris {
             Some(u) => self.conn.call_method(Some(self.name), path, iface, method, &(u,)),
             None => self.conn.call_method(Some(self.name), path, iface, method, &()),
         };
-        r.map(|_| ())
-            .map_err(|e| format!("media_failed: Spotify did not take {method}: {e}"))
+        r.map(|_| ()).map_err(|e| {
+            let e = e.to_string();
+            if e.contains("AppArmor") {
+                // Spotify's snap only takes media calls from plainly
+                // unconfined processes; a client started under another
+                // AppArmor label (an agent shell, say) is refused.
+                format!("media_failed: Spotify refused {method} (AppArmor): start Cachivache from the app menu")
+            } else {
+                format!("media_failed: Spotify did not take {method}: {e}")
+            }
+        })
+    }
+
+    fn status(&self) -> Option<String> {
+        let reply = self
+            .conn
+            .call_method(
+                Some(self.name),
+                "/org/mpris/MediaPlayer2",
+                Some("org.freedesktop.DBus.Properties"),
+                "Get",
+                &("org.mpris.MediaPlayer2.Player", "PlaybackStatus"),
+            )
+            .ok()?;
+        let v: zbus::zvariant::OwnedValue = reply.body().deserialize().ok()?;
+        String::try_from(v).ok()
     }
 }
 
@@ -201,9 +265,19 @@ mod tests {
         up_after: AtomicUsize, // running() returns true once this many checks have passed
         checks: AtomicUsize,
         calls: Mutex<Vec<(String, Option<String>)>>,
+        /// Statuses reported in turn (the last repeats); empty: none.
+        statuses: Mutex<Vec<&'static str>>,
     }
 
     impl Player for Fake {
+        fn status(&self) -> Option<String> {
+            let mut s = self.statuses.lock().unwrap();
+            match s.len() {
+                0 => None,
+                1 => Some(s[0].to_string()),
+                _ => Some(s.remove(0).to_string()),
+            }
+        }
         fn running(&self) -> Result<bool, String> {
             Ok(self.checks.fetch_add(1, Ordering::SeqCst) >= self.up_after.load(Ordering::SeqCst))
         }
@@ -324,5 +398,37 @@ mod tests {
         for op in [Media::Pause, Media::Next, Media::Previous] {
             assert!(!starts_app(&op));
         }
+    }
+
+    #[test]
+    fn a_just_started_player_is_asked_again_until_it_plays() {
+        let f = Arc::new(Fake::default());
+        *f.statuses.lock().unwrap() = vec!["Stopped", "Paused", "Playing"];
+        let mut r = MediaRun::start(f.clone(), Media::Play, true, START_WAIT);
+        assert_eq!(wait(&mut r), Ok("mpris"));
+        let methods: Vec<String> = calls(&f).into_iter().map(|c| c.0).collect();
+        assert_eq!(methods, ["Play", "Play", "Play"]);
+    }
+
+    #[test]
+    fn an_already_running_player_is_not_pressed_twice() {
+        let f = Arc::new(Fake::default());
+        *f.statuses.lock().unwrap() = vec!["Paused"];
+        let mut r = MediaRun::start(f.clone(), Media::Play, false, START_WAIT);
+        assert_eq!(wait(&mut r), Ok("mpris"));
+        assert_eq!(calls(&f).len(), 1);
+    }
+
+    #[test]
+    fn a_stop_while_settling_sends_no_more_plays_and_pauses() {
+        let f = Arc::new(Fake::default());
+        *f.statuses.lock().unwrap() = vec!["Stopped"];
+        let mut r = MediaRun::start(f.clone(), Media::Play, true, START_WAIT);
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(r.cancel(), None);
+        assert!(wait(&mut r).is_err());
+        let methods: Vec<String> = calls(&f).into_iter().map(|c| c.0).collect();
+        assert_eq!(methods.last().map(String::as_str), Some("Pause"));
+        assert_eq!(methods.iter().filter(|m| *m == "Play").count(), 1);
     }
 }

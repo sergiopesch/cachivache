@@ -33,6 +33,7 @@ pub mod audio;
 pub mod ax;
 pub mod bluetooth;
 pub mod display;
+pub mod hide;
 pub mod input;
 pub mod keysyms;
 pub mod media;

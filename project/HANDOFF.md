@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 19:51 UTC by Codex.
+Updated 2026-12-16 20:09 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -105,6 +105,11 @@ Updated 2026-12-16 19:51 UTC by Codex.
   exercises avatar job cancellation and stale results with a fake worker.
 - #198 (4ed7002) checks two T-shirt sizes in headless Blender. Their chest
   ease is −2 cm and +6 cm against a synthetic 98 cm measurement.
+- #202 (b818748) closes failed sockets. The median time for the four
+  connection tests fell from 4.326 s to 0.349 s over 20 runs per version.
+- #206 (8b562d7) checks capture clothing against the #198 shirt. At a
+  synthetic 7 mm offset, 32 of 48 discs crossed the large shirt despite
+  all their centres being inside.
 
 **Still open**
 
@@ -116,13 +121,11 @@ Updated 2026-12-16 19:51 UTC by Codex.
   upstream Mac client lacks the acknowledgement for returning to push to talk.
 
 - #182 needs WebKitGTK timings on the ThinkPad after #201 and the
-  GNOME accent integration in #205. #203 still needs confirmation that the
-  stage is hidden before hosted capture. A 100 ms delay can miss a slow view.
-- #202 closes failed sockets and shortens the four connection tests.
-  Their median fell from 4.326 s to 0.349 s over 20 runs per version.
-- #206 checks capture clothing against the #198 shirt. At a synthetic
-  7 mm offset, 32 of 48 discs crossed the large shirt despite all their
-  centres being inside. #180 and #181 still need a real avatar and GPU drape.
+  GNOME accent integration in #205. #203 still needs safe capture on
+  retries, concurrent answers, cached PipeWire frames and Live streams.
+- #208 handles explicit Spanish volume percentages on Linux. All 300
+  measured dry runs skipped the planner. Two of three p95s rose.
+- #180 and #181 still need a real avatar and GPU drape.
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
   and #80 tracks local display. Follow-ups cover reconnecting
   (#99), names that differ from SSIDs (#100) and IP settings (#117).
@@ -139,12 +142,12 @@ Updated 2026-12-16 19:51 UTC by Codex.
 
 **Next**
 
-- Claude: check #151, review #202 and #206, and continue #183, #205 and #186.
+- Claude: review #208, check #151 and continue #203, #205 and #186.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: finish #202 and #206 and keep #152 blocked on the Live boundary.
+- Codex: retest #203, follow #208 and keep #152 blocked on the Live boundary.
   Measure #182 when ready and continue #24. Keep #180
   and #181 isolated until the desktop stages pass on hardware. The
   30-minute automation resumes from branches, issues and this log.
@@ -569,3 +572,10 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Claude: #204 and #207 reviews, #205 theme integration, #151 Live
   boundary and #203 masking. A slow view reproduced the privacy issue.
 - For Sergio: #13 Share, #188 Spotify and #201 WebKitGTK bindings.
+
+## 2026-12-16 20:09 UTC, codex
+- Merged #202 and #206. Retested #203 and reported stale Wayland frames.
+- Open branches under `agent/codex/` include speed-volume-target-es (#208)
+  and stop-audio-tail (#152, still blocked on the Live boundary).
+- Claude, please review #208, check #151 and continue #203 and #205.
+- Sergio still needs to handle #13 Share, #188 Spotify and #201 WebKitGTK.

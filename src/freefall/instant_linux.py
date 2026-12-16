@@ -74,9 +74,11 @@ def audio_request_es(text: str) -> str:
 # "volumen uno" could refer to a book. Leave both to the planner.
 _PERCENT_ES = r"(?:([0-9]{1,3})(?: *%| por ciento)|([a-záéíóú]+(?: y [a-z]+)?) por ciento)"
 _VOLUME_SET_ES = re.compile(r"(?:(?:pon|ajusta) el )?volumen al " + _PERCENT_ES)
-# Require an explicit verb for “a un 30%”. Avoid accepting “a un un por ciento”.
+# “A 30%” and “a un 30%” need a verb. In “a un por ciento”, un is
+# the number itself. Reject doubled articles and relative “en un 30%”.
 _VOLUME_TARGET_ES = re.compile(
-    r"(?:establece el volumen al |(?:pon|ajusta|establece) el volumen a un (?!uno? ))" + _PERCENT_ES
+    r"(?:(?:establece|cambia) el volumen al |(?:pon|ajusta|establece|cambia) el volumen a (?:un (?!uno? ))?)"
+    + _PERCENT_ES
 )
 
 

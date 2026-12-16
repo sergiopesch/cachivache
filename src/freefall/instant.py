@@ -291,6 +291,8 @@ def match(
                     stop = re.search(r"[.!]+$", said)
                     if stop and said[: stop.start()].endswith(network):
                         network += stop.group(0)
+                        if len(network) > MAX_DEVICE_CHARS:
+                            return None
                 if network:
                     return Intent("wifi", text="connect " + quote(network))
                 return None

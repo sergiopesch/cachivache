@@ -787,3 +787,9 @@ def test_spanish_bluetooth_stays_with_the_planner_in_guide_and_off_linux(text):
     assert instant.match(text, platform="linux", guide=True) is None
     for platform in ("macos", "windows"):
         assert instant.match(text, platform=platform) is None
+
+
+def test_a_restored_full_stop_keeps_the_instant_name_cap():
+    name = "A" * instant.MAX_DEVICE_CHARS
+    assert instant.match(f"connect to wifi {name}", platform="linux") is not None
+    assert instant.match(f"connect to wifi {name}.", platform="linux") is None

@@ -99,7 +99,8 @@ _QUALIFIER = re.compile(
 )
 
 
-# Any cancellation or reversal anywhere in the utterance: nothing is sent.
+# A multi-clause utterance with a cancellation or reversal in any clause sends
+# nothing. A single clause (even with commas) is judged as one whole request.
 _CANCEL = re.compile(
     r"\b(?:cancel|cancel that|forget it|forget that|forget about it|never ?mind|nevermind|don't|do not|"
     r"undo|scratch that|disregard|ignore that|stop that|"

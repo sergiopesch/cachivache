@@ -544,6 +544,22 @@ impl<T: Transport> Client<T> {
             // Read around the change: the brain shows "45% -> 35%" and
             // offers Undo (set back to `before`) only when both are known.
             let before = self.launcher.volume_level();
+            // The read can take a moment: a Stop or takeover meanwhile wins,
+            // and the change never runs.
+            match self.poll_user() {
+                Err(e) => {
+                    self.taken_over = true;
+                    return Err(e);
+                }
+                Ok(Decision::Interrupt) if !self.stopped => {
+                    self.taken_over = true;
+                    return Err("bad_command: interrupted by the user".into());
+                }
+                Ok(_) => {}
+            }
+            if self.stopped {
+                return Err("bad_command: stopped by the user".into());
+            }
             let via = self.launcher.volume(change)?;
             let mut observed = json!({ "via": via });
             if let (Some(b), Some(a)) = (before, self.launcher.volume_level()) {

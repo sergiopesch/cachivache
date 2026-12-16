@@ -24,6 +24,12 @@ struct FakeDevice {
     busy: bool,
     /// Disconnect takes this long before the device is disconnected.
     slow_disconnect: Option<Duration>,
+    /// As BlueZ once the link is up: Connect connects at once, then is
+    /// answered with an error as soon as a Disconnect arrives (before
+    /// that Disconnect has torn the link down).
+    aborts: bool,
+    /// Disconnects asked for so far (counted when they arrive).
+    asked: AtomicU32,
     disconnects: AtomicU32,
     calls: Arc<Mutex<Vec<String>>>,
 }
@@ -34,6 +40,7 @@ enum BluezError {
     #[zbus(error)]
     ZBus(zbus::Error),
     InProgress(String),
+    Failed(String),
 }
 
 #[zbus::interface(name = "org.bluez.Device1")]
@@ -42,6 +49,18 @@ impl FakeDevice {
         self.calls.lock().unwrap().push(format!("connect {}", self.alias));
         if self.busy {
             return Err(BluezError::InProgress("In Progress".into()));
+        }
+        if self.aborts {
+            self.connected.store(true, Ordering::SeqCst);
+            let asked = self.asked.load(Ordering::SeqCst);
+            let until = std::time::Instant::now() + self.slow.unwrap_or_default();
+            while std::time::Instant::now() < until {
+                if self.asked.load(Ordering::SeqCst) != asked {
+                    return Err(BluezError::Failed("Operation canceled".into()));
+                }
+                async_io::Timer::after(Duration::from_millis(5)).await;
+            }
+            return Ok(());
         }
         let before = self.disconnects.load(Ordering::SeqCst);
         if let Some(slow) = self.slow {
@@ -54,6 +73,7 @@ impl FakeDevice {
     }
     async fn disconnect(&self) {
         self.calls.lock().unwrap().push(format!("disconnect {}", self.alias));
+        self.asked.fetch_add(1, Ordering::SeqCst);
         if let Some(slow) = self.slow_disconnect {
             async_io::Timer::after(slow).await;
         }
@@ -141,6 +161,8 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
         slow: None,
         busy: false,
         slow_disconnect: None,
+        aborts: false,
+        asked: AtomicU32::new(0),
         disconnects: AtomicU32::new(0),
         calls: calls.clone(),
     };
@@ -522,9 +544,18 @@ fn a_call_that_could_not_answer_in_time_is_never_sent() {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let _bluez = fake_bluez(&address, true, &calls);
     assert_eq!(Bluez::at(&address).unwrap().set(true, "sony"), Ok("bluez-connect"));
-    let late = || Bluez::at(&address).unwrap().with_send_by(Duration::ZERO);
+    let late = || Bluez::at(&address).unwrap().with_budget(Duration::ZERO);
+    // No time at all: refused before even reading BlueZ.
     assert!(late().set(false, "sony").unwrap_err().contains("too slowly"));
-    let mut running = Running::start(late(), false, "sony").unwrap();
+    let err = Running::start(late(), false, "sony").err().unwrap();
+    assert!(err.contains("too slowly"), "{err}");
+    // Just enough for the reads, not for the call: refused after them.
+    let mut running = Running::start(
+        Bluez::at(&address).unwrap().with_budget(Duration::from_secs(4)),
+        false,
+        "sony",
+    )
+    .unwrap();
     let start = std::time::Instant::now();
     let r = loop {
         if let Some(r) = running.poll() {
@@ -535,6 +566,78 @@ fn a_call_that_could_not_answer_in_time_is_never_sent() {
     };
     assert!(r.unwrap_err().contains("too slowly"));
     assert_eq!(*calls.lock().unwrap(), ["connect Sony WH-1000XM5"]);
+}
+
+/// A BlueZ whose object list takes `delay` to answer, with one connected
+/// pair of headphones and no device methods at all.
+struct SlowObjects {
+    delay: Duration,
+    /// Whether the headphones show as connected.
+    connected: bool,
+}
+
+type Objects = std::collections::HashMap<
+    zbus::zvariant::OwnedObjectPath,
+    std::collections::HashMap<String, std::collections::HashMap<String, zbus::zvariant::OwnedValue>>,
+>;
+
+#[zbus::interface(name = "org.freedesktop.DBus.ObjectManager")]
+impl SlowObjects {
+    async fn get_managed_objects(&self) -> Objects {
+        use zbus::zvariant::{OwnedObjectPath, OwnedValue, Str};
+        async_io::Timer::after(self.delay).await;
+        let s = |v: &str| OwnedValue::from(Str::from(v.to_string()));
+        let device = [
+            ("Alias".to_string(), s("Sony WH-1000XM5")),
+            ("Name".to_string(), s("Sony WH-1000XM5")),
+            ("Icon".to_string(), s("audio-headphones")),
+            ("Paired".to_string(), OwnedValue::from(true)),
+            ("Connected".to_string(), OwnedValue::from(self.connected)),
+        ];
+        let adapter = [("Powered".to_string(), OwnedValue::from(true))];
+        [
+            (
+                OwnedObjectPath::try_from("/org/bluez/hci0").unwrap(),
+                [("org.bluez.Adapter1".to_string(), adapter.into())].into(),
+            ),
+            (
+                OwnedObjectPath::try_from("/org/bluez/hci0/dev_AA").unwrap(),
+                [("org.bluez.Device1".to_string(), device.into())].into(),
+            ),
+        ]
+        .into()
+    }
+}
+
+#[test]
+fn slow_reads_before_a_disconnect_end_by_the_deadline() {
+    // Each read of BlueZ's objects takes 250 ms. The lookup and the sharing
+    // check before a Disconnect are both cut to the 300 ms budget, so the
+    // answer comes by then and nothing is sent.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let _bluez = zbus::blocking::connection::Builder::address(address.as_str())
+        .unwrap()
+        .name("org.bluez")
+        .unwrap()
+        .serve_at(
+            "/",
+            SlowObjects {
+                delay: Duration::from_millis(250),
+                connected: true,
+            },
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    let bt = Bluez::at(&address).unwrap().with_budget(Duration::from_millis(300));
+    let start = std::time::Instant::now();
+    let err = bt.set(false, "sony").unwrap_err();
+    let took = start.elapsed();
+    assert!(!err.contains("Disconnect"), "nothing may be sent: {err}");
+    assert!(took < Duration::from_millis(300 + 150), "took {took:?}");
 }
 
 #[test]
@@ -561,5 +664,292 @@ fn a_disconnect_that_times_out_is_reconnected_when_it_lands_late() {
             "disconnect Sony WH-1000XM5",
             "connect Sony WH-1000XM5"
         ]
+    );
+}
+
+#[test]
+fn a_disconnect_that_times_out_ends_by_the_deadline() {
+    // The call, the watch for a late Disconnect and the reconnect share one
+    // deadline: the answer always comes in time for the brain's wait, even
+    // when the Disconnect lands only after the watch has ended.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    assert_eq!(Bluez::at(&address).unwrap().set(true, "sony"), Ok("bluez-connect"));
+    // Calls give up after 150 ms; the Disconnect lands at 400 ms, after
+    // the 350 ms budget.
+    let bt = Bluez::at_with_timeout(&address, Duration::from_millis(150))
+        .unwrap()
+        .with_budget(Duration::from_millis(350));
+    let start = std::time::Instant::now();
+    let err = bt.set(false, "sony").unwrap_err();
+    let took = start.elapsed();
+    assert!(err.starts_with("bluetooth_failed: Disconnect"), "{err}");
+    assert!(took < Duration::from_millis(350 + 150), "took {took:?}");
+}
+
+#[test]
+fn a_disconnect_without_time_for_its_whole_wait_and_recovery_is_never_sent() {
+    // BlueZ may finish a Disconnect as late as the bus lets the call wait,
+    // and the watch that undoes a late one must still be running then. Two
+    // slow reads leave 7.2 s of the 8 s budget: less than the 4 s call plus
+    // the 4 s reserve, so the Disconnect is refused with nothing sent.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = zbus::blocking::connection::Builder::address(address.as_str())
+        .unwrap()
+        .name("org.bluez")
+        .unwrap()
+        .serve_at(
+            "/",
+            SlowObjects {
+                delay: Duration::from_millis(400),
+                connected: true,
+            },
+        )
+        .unwrap()
+        .serve_at(
+            "/org/bluez/hci0/dev_AA",
+            one_device(&calls, None, Some(Duration::from_millis(3500))),
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    let bt = Bluez::at_with_timeout(&address, Duration::from_secs(4))
+        .unwrap()
+        .with_budget(Duration::from_secs(8));
+    let err = bt.set(false, "sony").unwrap_err();
+    assert!(err.contains("too slowly"), "{err}");
+    assert!(calls.lock().unwrap().is_empty(), "{:?}", calls.lock().unwrap());
+}
+
+#[test]
+fn a_timed_out_connect_is_cancelled_before_the_failure_is_reported() {
+    // The cancelling Disconnect is waited for, so a retry cannot find the
+    // device connected and then lose it to the cancel.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = zbus::blocking::connection::Builder::address(address.as_str())
+        .unwrap()
+        .name("org.bluez")
+        .unwrap()
+        .serve_at("/", zbus::fdo::ObjectManager)
+        .unwrap()
+        .serve_at("/org/bluez/hci0", FakeAdapter { powered: true })
+        .unwrap()
+        .serve_at(
+            "/org/bluez/hci0/dev_AA",
+            one_device(
+                &calls,
+                Some(Duration::from_millis(800)),
+                Some(Duration::from_millis(100)),
+            ),
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    let bt = Bluez::at_with_timeout(&address, Duration::from_millis(150)).unwrap();
+    let start = std::time::Instant::now();
+    let err = bt.set(true, "sony").unwrap_err();
+    let took = start.elapsed();
+    assert!(err.starts_with("bluetooth_failed: Connect"), "{err}");
+    // 150 ms for the Connect, then the 100 ms Disconnect, answered.
+    assert!(
+        took >= Duration::from_millis(240),
+        "returned before the cancel finished: {took:?}"
+    );
+    assert_eq!(
+        *calls.lock().unwrap(),
+        ["connect Sony WH-1000XM5", "disconnect Sony WH-1000XM5"]
+    );
+}
+
+/// Headphones on their own, connected unless `slow` (a slow Connect) is set.
+fn one_device(
+    calls: &Arc<Mutex<Vec<String>>>,
+    slow: Option<Duration>,
+    slow_disconnect: Option<Duration>,
+) -> FakeDevice {
+    FakeDevice {
+        alias: "Sony WH-1000XM5".into(),
+        icon: "audio-headphones".into(),
+        paired: true,
+        connected: AtomicBool::new(slow.is_none()),
+        slow,
+        busy: false,
+        slow_disconnect,
+        aborts: false,
+        asked: AtomicU32::new(0),
+        disconnects: AtomicU32::new(0),
+        calls: calls.clone(),
+    }
+}
+
+#[test]
+fn a_connect_without_time_for_its_whole_wait_is_never_sent() {
+    // A shorter wait than the bus's could miss a late refusal (another
+    // client's attempt in progress) and cancel that client's connection.
+    // Two slow reads leave 7.2 s of the 8 s budget, less than the 4 s call
+    // plus the 4 s reserve: refused, nothing sent.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = zbus::blocking::connection::Builder::address(address.as_str())
+        .unwrap()
+        .name("org.bluez")
+        .unwrap()
+        .serve_at(
+            "/",
+            SlowObjects {
+                delay: Duration::from_millis(400),
+                connected: false,
+            },
+        )
+        .unwrap()
+        .serve_at(
+            "/org/bluez/hci0/dev_AA",
+            one_device(&calls, Some(Duration::from_millis(3500)), None),
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    let bt = Bluez::at_with_timeout(&address, Duration::from_secs(4))
+        .unwrap()
+        .with_budget(Duration::from_secs(8));
+    let err = bt.set(true, "sony").unwrap_err();
+    assert!(err.contains("too slowly"), "{err}");
+    assert!(calls.lock().unwrap().is_empty(), "{:?}", calls.lock().unwrap());
+}
+
+#[test]
+fn stop_just_before_a_call_that_runs_out_of_time_sends_nothing() {
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    // The worker holds the Stop lock from its last time check to the send.
+    // Here it pauses there until the call no longer fits: it is refused,
+    // and the Stop that came meanwhile must not cancel a call never sent
+    // (the Disconnect could end another client's connection).
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    // A 1 s call and 1 s reserve fit the 2.3 s budget at first; after the
+    // 500 ms pause only 1.8 s are left.
+    let bt = Bluez::at_with_timeout(&address, Duration::from_secs(1))
+        .unwrap()
+        .with_budget(Duration::from_millis(2300))
+        .with_pause_before_send(Duration::from_millis(500));
+    let mut running = Running::start(bt, true, "sony").unwrap();
+    std::thread::sleep(Duration::from_millis(150));
+    running.cancel();
+    std::thread::sleep(Duration::from_millis(300)); // anything sent lands
+    assert!(calls.lock().unwrap().is_empty(), "{:?}", calls.lock().unwrap());
+}
+
+/// Headphones whose Disconnect is never answered.
+struct Silent;
+
+#[zbus::interface(name = "org.bluez.Device1")]
+impl Silent {
+    async fn disconnect(&self) {
+        std::future::pending::<()>().await;
+    }
+}
+
+#[test]
+fn a_call_bluez_never_answers_leaves_nothing_running_after_the_deadline() {
+    // The listener for the answer ends by the deadline, letting go of the
+    // connection: nothing stays connected to the bus once the request and
+    // its watch are over.
+    use zbus::blocking::fdo::DBusProxy;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let _bluez = zbus::blocking::connection::Builder::address(address.as_str())
+        .unwrap()
+        .name("org.bluez")
+        .unwrap()
+        .serve_at(
+            "/",
+            SlowObjects {
+                delay: Duration::ZERO,
+                connected: true,
+            },
+        )
+        .unwrap()
+        .serve_at("/org/bluez/hci0/dev_AA", Silent)
+        .unwrap()
+        .build()
+        .unwrap();
+    let watcher = zbus::blocking::connection::Builder::address(address.as_str())
+        .unwrap()
+        .build()
+        .unwrap();
+    let bus = DBusProxy::new(&watcher).unwrap();
+    let clients = || bus.list_names().unwrap().iter().filter(|n| n.starts_with(':')).count();
+    let before = clients();
+    let bt = Bluez::at_with_timeout(&address, Duration::from_millis(300))
+        .unwrap()
+        .with_budget(Duration::from_millis(800));
+    let err = bt.set(false, "sony").unwrap_err();
+    assert!(err.starts_with("bluetooth_failed: Disconnect"), "{err}");
+    drop(bt);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(clients(), before, "a listener kept the connection open");
+}
+
+#[test]
+fn stop_while_connecting_returns_only_once_the_cancel_has_finished() {
+    // BlueZ answers the Connect it cancels before the link is torn down:
+    // Stop waits for its Disconnect's own answer, so a retry cannot find
+    // the device connected and then lose it to this cancel.
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = zbus::blocking::connection::Builder::address(address.as_str())
+        .unwrap()
+        .name("org.bluez")
+        .unwrap()
+        .serve_at("/", zbus::fdo::ObjectManager)
+        .unwrap()
+        .serve_at("/org/bluez/hci0", FakeAdapter { powered: true })
+        .unwrap()
+        .serve_at(
+            "/org/bluez/hci0/dev_AA",
+            FakeDevice {
+                aborts: true,
+                connected: AtomicBool::new(false),
+                ..one_device(&calls, Some(Duration::from_secs(3)), Some(Duration::from_millis(500)))
+            },
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    let mut running = Running::start(Bluez::at(&address).unwrap(), true, "sony").unwrap();
+    std::thread::sleep(Duration::from_millis(150));
+    running.cancel();
+    let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
+    assert!(!devices[0].connected, "Stop returned with the cancel still running");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        ["connect Sony WH-1000XM5", "disconnect Sony WH-1000XM5"]
     );
 }

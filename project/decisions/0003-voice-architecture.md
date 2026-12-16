@@ -1,110 +1,126 @@
-# 0003. Voice architecture: rules, then a Decisions router, then a vision planner
+# 0003. Voice architecture: listen, decide locally, act through tools, show the result
 
-- Status: accepted (Sergio asked on 2026-12-16 for the architecture to be decided on speed and performance; reviewed by Codex in #158)
+- Status: accepted (Sergio asked on 2026-12-16 for the architecture to be decided on speed and
+  performance, then set the brief: no voice back, continuous listening, act only when there is
+  something to act on, tools and APIs instead of human-style computer use, results shown visually;
+  reviewed by Codex in #158)
 - Date: 2026-12-16
 - Full write-up with sources: https://claude.ai/artifact/2ppULJHYVsMacQ3t22Dam1
 
 ## Context
 
-Sergio wants the assistant "really really fast" and asked whether a decision model should be the
-first layer, with another model executing. Most parts already exist: the instant grammar
-(`src/freefall/instant.py`, `instant_linux.py`, 1.3 ms median from text to command, #104),
-the Decisions API adapter (`src/freefall/decide/openai_decisions.py`), the planner loop
-(`src/freefall/brain/loop.py`), Live mode (`src/freefall/live/`, OpenAI Realtime, Gemini Live)
-and local speech to text (whisper.cpp base 0.15 s, turbo 1.45 s on the ThinkPad).
+Sergio's brief, in short: he talks, possibly rambling; the assistant never speaks back; it acts
+only when something he said is a request, as fast as a computer can (open or close windows, search
+with an API such as Brave, show information, create things), and shows him the result in the most
+intuitive visual way. It should not browse or click like a human would.
+
+What already exists: the instant grammar (`src/freefall/instant.py`, `instant_linux.py`, 1.3 ms from
+text to command with a dry-run client, #104); system tools for apps, volume, Bluetooth and Wi-Fi;
+a continuous voice pipeline (`src/freefall/audio/voice.py`: energy VAD, partial and final STT, an
+`addressed_to_agent` decision, and an upstream option to act on partial speech); a local heuristic
+decider (`decide/local.py`); the Decisions API adapter (`decide/openai_decisions.py`); the vision
+planner loop (`brain/loop.py`); local speech to text (whisper.cpp base 0.15 s, turbo 1.45 s on the
+ThinkPad).
 
 Latency evidence (vendor claim vs measured is kept apart in the write-up):
 
 | Stage | Time | Evidence |
 | --- | --- | --- |
-| End of speech, push to talk | about 0 s | key release |
-| End of speech, hands-free | 0.3 to 0.7 s | typical silence windows, to measure |
-| Local speech to text, whisper.cpp base | 0.15 s | measured on the ThinkPad |
-| Rules tier | 1.3 ms | measured from text with a dry-run client (#104), not from key release |
-| Decisions API, `gpt-6-luna` | 0.13 to 0.22 s median | third-party beta tests from the US |
-| Responses API, `gpt-6-luna` | about 0.6 to 0.8 s to first token | Artificial Analysis |
-| Planner step, `gpt-6.1-terra` + screenshot | 1.5 to 3 s | estimate, to measure |
-| GPT-Live / Realtime first audio | 0.8 to 1.1 s | vendor chart / Artificial Analysis |
+| End of a spoken request (silence window) | 0.3 to 0.5 s | design choice, to tune on his speech |
+| Local speech to text, whisper.cpp base | 0.15 s per utterance | measured on the ThinkPad |
+| Rules tier | 1.3 ms | measured from text with a dry-run client (#104), not end to end |
+| Decisions API router, `gpt-6-luna` | 0.13 to 0.22 s median | third-party beta tests from the US |
+| Brave Search API | about 0.5 to 0.6 s mean | third-party Openbenchmarks boards, Sep and Oct 2026 |
+| Vision planner step, `gpt-6.1-terra` | 1.5 to 3 s | estimate, to measure |
 
 ## Decision
 
-1. **Pipeline, not speech to speech, as the base.** Push to talk, local speech to text, then:
-   - **Tier 0, rules:** known commands (apps, volume, Bluetooth, Wi-Fi) with no model. Works with
-     every cloud step turned off.
-   - **Tier 1, router:** when rules miss, one Decisions API call on the *final* transcript picks the
-     route and the slots (app, device, level) from live lists. Routes:
-     - `system` with enough confidence: a command, which goes through the safety gate like any
-       other, carrying Sergio's original words and its origin (router). The router's answer never
-       authorises itself; confirmations are asked exactly as for a planner command (Wi-Fi included).
-     - `question`: a short text answer from a text model, no screenshot.
-     - `screen` or `dressing` with enough confidence: the vision planner.
-     - `not sure`, or any route below its threshold: ask Sergio a short clarifying question
-       ("did you mean ...?") and act on nothing. Vision is never the fallback for uncertainty.
-     - The router call has a hard deadline (1.5 s including connect, to tune from measurements).
-       On timeout, HTTP error or no connection, the assistant says locally that it could not
-       understand the request in time, asks him to repeat or rephrase, and acts on nothing.
-   - **Tier 2, planner:** `gpt-6.1-terra` (escalate to `gpt-6.2-sol` on failure) for screen and
-     camera work only.
-2. **Cloud is opt-in per step.** Keeping speech to text local does not keep the transcript local:
-   the router posts text, and the planner posts screen or camera frames. Each hosted step (router,
-   text answers, planner, escalation, cloud speech, and the safety gate's own risk check) runs only
-   when Sergio has picked a cloud model for that step and the UI shows it, as the safety rules
-   require. Today `Config.decider` defaults to `openai:gpt-6-luna` and `SafetyGate.risk()` sends the
-   action, context and frame to it; voice requests use the local risk checker unless Sergio
-   separately selects a hosted one. With cloud off, the fallback is
-   rules plus a spoken "I can only do system commands offline right now", and a local planner where
-   one is configured.
-3. **Acknowledge at once:** a short local sound at key release; spoken replies stream sentence by
-   sentence from local text to speech.
-4. **Speculate locally, never act early.** While the key is held: chunked local transcription,
-   local rules on partial text, a warm TLS connection to an opted-in provider (no content sent),
-   and a frame grab kept in memory. Nothing hosted sees partial speech: the router is called only
-   after release, after a Stop check, and only when the final text missed the rules. No action, and
-   nothing that sends, buys, deletes or touches credentials, runs before the final transcript, and
-   everything still goes through the safety gate.
-5. **Speech to speech (GPT-Live, Realtime) is a stage 4 conversation mode** for the dressing
-   assistant, adopted only if it beats the pipeline on measured latency and accuracy.
-6. **Local router later, only with Sergio's yes.** Training a local router needs labelled examples
-   of his real requests. None are stored by default; collecting them (text and route only, no
-   audio) needs his explicit opt-in, and synthetic phrasings come first.
+1. **Continuous listening, everything decided on the laptop first.** The microphone is open only
+   while a visible indicator shows it, with a mute shortcut; push to talk stays as an option. Local
+   VAD cuts speech into utterances, local speech to text transcribes them, and audio never leaves
+   the laptop. Each committed utterance goes through an act-or-ignore gate:
+   - **Rules match:** act (tier 0, no model).
+   - **Local intent filter fails** (no request verb or known tool word, English or Spanish): ignore.
+     Nothing leaves the laptop, nothing is stored.
+   - **Otherwise:** the router decides, if Sergio has turned the router on.
+2. **Router (tier 1): one Decisions API call on the final utterance.** It answers independent
+   questions together: is this addressed to the assistant, which tool, and the slots (app, window,
+   query, device, level) from live lists. Low "addressed" probability: ignore silently. `not sure`
+   or low tool confidence: show a small "did you mean ...?" chip on the result panel and act on
+   nothing. A hard deadline (1.5 s including connect, to tune) and any error end the same way.
+   Router commands go through the safety gate with Sergio's original words and origin, and never
+   authorise themselves.
+3. **Tools and APIs first; GUI control last.**
+   - Apps and windows: desktop launcher (exists); close and focus through the app's own interfaces,
+     to be checked on GNOME Wayland.
+   - Web and images: Brave Search API (web, images, news), rendered on the result panel; a link
+     opens in the browser only when he asks.
+   - Information: computed locally or from an API and rendered (time, dates, conversions, facts).
+   - System: volume, audio output, Bluetooth, Wi-Fi (exist).
+   - Compound or creative requests ("find X and open it", "create this"): a text model with
+     function tools (tier 2a), no screenshots.
+   - The vision planner that clicks and types (tier 2b, `gpt-6.1-terra`) runs only when no tool
+     exists for the request.
+4. **A fast visual result surface instead of a spoken reply.** A local results panel, started once
+   and kept ready, loopback only: the live transcript line, what it is doing, and the result
+   (search cards, images, answers, created content), plus confirmations and "did you mean" chips.
+   Results that belong in an app open in that app.
+5. **Act only on a committed utterance, and only harmless things without asking.** Upstream's
+   option to act on partial speech stays off. Automatic actions are limited to opening, showing,
+   searching and reversible system settings. Closing a window uses the app's normal close, so
+   unsaved work still prompts. Anything that sends, buys, deletes or touches credentials asks on the
+   panel every time, as today.
+6. **Cloud is opt-in per step.** The router, search, text model, vision planner, cloud speech and
+   the safety gate's own risk check each run only when Sergio has picked them and the panel shows
+   it. Today `Config.decider` defaults to `openai:gpt-6-luna` and `SafetyGate.risk()` sends the
+   action, context and frame to it; voice requests use the local risk checker unless he separately
+   selects a hosted one. With cloud off, rules and local tools still work.
+7. **Speculate only locally or on final text.** While he speaks: streaming local transcription,
+   local rules on partial text, a warm connection to opted-in services (no content sent). On the
+   final utterance, a search can be sent to Brave in parallel with the router when the local filter
+   already sees a search request; the result is discarded if the router disagrees.
 
-## Latency targets and how they are measured
+## Latency targets (from the end of the spoken request)
 
-Two endpoints, both from key release, reported separately:
+These are targets, not measurements; the end-to-end path is measured on the ThinkPad.
 
-- **Acknowledged:** the acknowledgement sound starts. Target under 0.1 s.
-- **Done:** the client confirms the action ran (or the first word of a spoken answer).
-  Targets: under 0.3 s for rules, under 0.7 s for router requests, first planner action under 4 s.
+- **Heard:** the panel shows the transcript line. Target under 0.3 s.
+- **Rules command started** (open an app, volume): under 0.7 s, most of it the silence window.
+- **Router command started:** under 1 s.
+- **Search results visible:** under 1.5 s (router and Brave in parallel, render under 0.05 s).
+- **Vision planner first action:** under 4 s, rare by design.
 
-These are targets, not measurements. The 1.3 ms rules figure (#104) starts from text with a
-dry-run client; the real path also includes audio flush, connecting to the brain and waiting for a
-frame, which must be measured end to end on the ThinkPad.
+## Dropped from the earlier plan
+
+- Spoken replies, local text to speech and the acknowledgement sound (now visual).
+- GPT-Live and Realtime speech to speech as a stage 4 mode: there is no voice back to speak.
+- Spoken clarifying questions (now a chip on the panel, or silence).
+- Push to talk as the main mode (kept as an option).
+- Browsing and clicking through websites as the default for web tasks (replaced by APIs).
 
 ## Build order
 
-1. A voice benchmark with per-stage median and p95 for both endpoints above. Repeat runs use
-   synthetic audio (local text to speech) and text labels only. Accuracy on Sergio's own voice is
-   measured live during a hardware session: recordings and transcripts exist only for that session
-   and are scored during it; only scores and timings are kept by default. Keeping transcripts is a
-   separate choice for Sergio. No key needed.
-2. Instant acknowledgement sound and local text to speech, chosen by time to first audio.
-3. Router tier: a `route` question set in `src/freefall/decide/`, called from the session when
-   `instant.match` misses on the final text; clarify path for `not sure`; offline tests with the
-   fake decider.
-4. Local speculation while the key is held (chunked local STT, local rules, warm connection).
-5. With an OpenAI key and cloud picked for the step: Decisions vs Responses router,
-   `gpt-live-transcribe` vs local STT, Terra/Sol planner steps, on synthetic and live inputs.
-6. Local router (only with Sergio's opt-in for labelled examples). 7. GPT-Live comparison in stage 4.
+1. Benchmark from end of speech, per stage, median and p95, for the endpoints above. Repeat runs
+   use synthetic speech and text labels, including rambling that must be ignored. Accuracy on his
+   own voice is measured live in a hardware session: recordings and transcripts exist only for that
+   session and are scored during it; only scores and timings are kept by default.
+2. Result panel (local, prewarmed) with the transcript line and the listening indicator.
+3. Act-or-ignore gate: committed utterances only, rules, local intent filter, mute shortcut.
+4. Tools: Brave web and image search rendered on the panel; window close and focus on GNOME
+   Wayland; local information cards.
+5. Router tier with addressed, tool and slot questions; offline tests with the fake decider.
+6. Tier 2a text model with function tools for compound and creative requests.
+7. Later: speaker check so only Sergio's voice can trigger actions; a local router trained on
+   synthetic phrasings (his real requests only with his opt-in).
 
 ## Consequences
 
-- Everyday commands stay local and work offline; the target is under 0.3 s from key release.
-- The router adds about 0.2 s plus network, only for final transcripts the rules miss, and only
-  when Sergio has turned that cloud step on.
-- Audio and camera frames stay on the laptop by default (privacy rules unchanged); no recordings,
-  transcripts or personal request labels are kept by default.
-- Implementing this changes a default outside the voice code: the risk check for voice requests
-  becomes local unless a hosted checker is picked. That change gets its own PR on the safety gate.
-- Needs from Sergio: an OpenAI API key and his choice of which steps may use it; a hardware
-  session where he speaks the test requests live.
-- Vendor latency claims are not trusted until reproduced on the ThinkPad from his network.
+- Most requests are decided on the laptop; the silence window, not a model, becomes the largest
+  wait, so it is the first thing to tune.
+- Rambling and background talk cost nothing and leave nothing behind unless they pass the local
+  filter and he has turned on the router.
+- New outside services: a Brave Search API key (and OpenAI for the router and text model), each a
+  separate opt-in.
+- Implementing this changes defaults outside the voice code (the risk check for voice requests
+  becomes local; acting on partial speech stays off). Those changes get their own PRs.
+- Vendor and third-party latency figures are not trusted until reproduced on the ThinkPad.

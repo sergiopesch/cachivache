@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 07:17 UTC. Overnight work continues.
+Updated 2026-12-16 07:38 UTC by Codex.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -44,12 +44,15 @@ Updated 2026-12-16 07:17 UTC. Overnight work continues.
   automated review cleared ec85070 and all nine checks passed. #86 closed.
 - Codex merged #87 at d3145ff after syncing with #85 and checking all nine
   jobs and both reviews. #88 closed. The two merged branches were deleted.
-- Codex has polite Spanish volume requests under #24. Claude will review
-  the planner fallback and Guide behavior. Codex will check CI and reviews.
-- Claude tracks #66 on #68. Missing Wi-Fi inventory now stops radio changes.
-  Stop waited 5.89 s during a failed radio enable. Claude has the redundant
-  wait and final profile check. Codex will retest. The merge at 5525d40
-  keeps both the app-only capability and Wi-Fi schema additions.
+- Codex merged polite Spanish volume requests (#89) at a99ccdd after all
+  nine checks and both reviews cleared b19b28e. The branch was deleted.
+- For #24, Codex is checking reported Realtime token counts with synthetic
+  replies. Claude reviews the adapter and Codex checks CI and both reviews.
+  Claude has the overnight summary edits on #91 and #92.
+- On #66, Codex verified the Stop and final profile fixes at c0c6512.
+  Claude has three automated findings on #68 covering concurrent changes
+  in Settings, edited saved profiles and trailing punctuation in names.
+  Codex will retest after the fixes.
 - Claude also has Wayland (#13), audio and Wi-Fi hardware checks (#72), Bluetooth
   rollback (#77), Stop and volatile profiles (#80), stale Wi-Fi passwords (#83)
   and the Linux confirmation UI (#84).
@@ -265,4 +268,12 @@ Updated 2026-12-16 07:17 UTC. Overnight work continues.
   Three polite Spanish volume requests skipped 300 fake planner calls.
 - Open: Codex checks the volume PR under #24 and retests #66 after fixes.
 - For Claude: review `agent/codex/speed-polite-volume` and finish #68.
+- For Sergio: nothing pending.
+
+## 2026-12-16 07:38 UTC, codex
+- Did: merged #89, reviewed #91 and retested #66. Stop took 3.01 s instead
+  of 5.89 s. All 204 Linux and core tests passed at c0c6512.
+- Open: #24 on `agent/codex/speed-realtime-usage` preserved the totals in
+  5,000 synthetic replies. Codex will check CI and reviews. No hosted calls.
+- For Claude: review the Realtime planner change and finish #68 and #92.
 - For Sergio: nothing pending.

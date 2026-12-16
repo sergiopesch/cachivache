@@ -190,6 +190,38 @@ class AdapterTests(IsolatedAsyncioTestCase):
             ["input_audio_buffer.append"] * 2 + ["input_audio_buffer.commit", "response.create"],
         )
 
+    async def test_realtime_usage_is_scoped_to_the_current_response(self):
+        provider = OpenAIRealtime(api_key="test")
+        with patch("freefall.providers.openai_realtime.connect") as connect:
+            ws = connect.return_value.__aenter__.return_value
+            for fields, expected in [
+                ({"usage": {"input_tokens": 73, "output_tokens": 6, "total_tokens": 79}}, (73, 6)),
+                ({}, (None, None)),
+                ({"usage": {"input_tokens": 0}}, (0, None)),
+                ({"usage": {"input_tokens": "private", "output_tokens": 0}}, (None, 0)),
+                ({"usage": {"input_tokens": True, "output_tokens": -1}}, (None, None)),
+                ({"usage": None}, (None, None)),
+                ({"usage": ["unexpected"]}, (None, None)),
+            ]:
+                with self.subTest(fields=fields):
+                    ws.recv.side_effect = [
+                        '{"type":"response.output_text.delta","delta":"OK"}',
+                        json.dumps({"type": "response.done", "response": {"status": "completed", **fields}}),
+                    ]
+                    self.assertEqual([x async for x in provider.stream([])], ["OK"])
+                    self.assertEqual((provider.timing.input_tokens, provider.timing.output_tokens), expected)
+
+    async def test_realtime_incomplete_keeps_reported_usage_and_raises(self):
+        provider = OpenAIRealtime(api_key="test")
+        with patch("freefall.providers.openai_realtime.connect") as connect:
+            ws = connect.return_value.__aenter__.return_value
+            ws.recv.return_value = json.dumps(
+                {"type": "response.done", "response": {"status": "incomplete", "usage": {"output_tokens": 8}}}
+            )
+            with self.assertRaisesRegex(ProviderError, "Realtime response: incomplete"):
+                await anext(provider.stream([]))
+            self.assertEqual((provider.timing.input_tokens, provider.timing.output_tokens), (None, 8))
+
     async def test_responses_missing_key_is_a_provider_error_before_connection(self):
         with patch.dict("os.environ", {}, clear=True), patch("httpx.AsyncClient") as client:
             stream = OpenAIResponses().stream([Message("user", "Hello")])

@@ -2135,15 +2135,17 @@ impl Pending for WifiSwitch {
     }
 
     fn cancel(&mut self) -> Option<String> {
-        let (stopped, undo) = {
+        // `applying`: a change may have been sent (Finding only reads).
+        let (stopped, applying, undo) = {
             let mut st = lock(&self.state);
             match std::mem::replace(&mut *st, State::Stopped) {
-                State::Finding | State::Applying => (true, None),
+                State::Finding => (true, false, None),
+                State::Applying => (true, true, None),
                 // Finished, but the session never took the result: undo it.
-                State::Done(_, undo) => (false, undo),
+                State::Done(_, undo) => (false, false, undo),
                 other => {
                     *st = other;
-                    (false, None)
+                    (false, false, None)
                 }
             }
         };
@@ -2170,7 +2172,7 @@ impl Pending for WifiSwitch {
                 .wait(self.deadline.saturating_duration_since(Instant::now()) + EXIT_SLACK);
             note = self.note.lock().unwrap_or_else(|e| e.into_inner()).take();
             // Still undoing when the wait ran out: nothing confirms it.
-            if !done && note.is_none() {
+            if applying && !done && note.is_none() {
                 note = Some(UNDO_UNCONFIRMED.to_string());
             }
         }
@@ -3014,7 +3016,7 @@ echo "$@" >> "$D/ends"
         use freefall_client_core::backend::Pending;
         // The worker never finishes within Stop's wait: nothing confirms the
         // change was undone. Stopped while still finding the network (no
-        // change sent yet) stays quiet only once the worker is done.
+        // change sent yet) stays quiet.
         let make = |state| WifiSwitch {
             state: Arc::new(Mutex::new(state)),
             stop: Arc::new(AtomicBool::new(false)),
@@ -3025,6 +3027,9 @@ echo "$@" >> "$D/ends"
         };
         let mut sw = make(State::Applying);
         assert_eq!(sw.cancel().as_deref(), Some(UNDO_UNCONFIRMED));
+        // Still finding: nothing was sent, so nothing to warn about.
+        let mut sw = make(State::Finding);
+        assert_eq!(sw.cancel(), None);
         let mut sw = make(State::Applying);
         *sw.note.lock().unwrap() = Some(UNCONFIRMED.to_string());
         assert_eq!(sw.cancel().as_deref(), Some(UNCONFIRMED));

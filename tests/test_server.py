@@ -803,3 +803,19 @@ def test_a_direct_wifi_batch_still_asks():
             assert "denied" in (await work)[-1]
 
     asyncio.run(run())
+
+
+def test_a_model_run_task_asking_for_wifi_still_asks():
+    """An MCP run_task is the caller's text, not the user's request: even
+    "turn off the wifi" asks before the change."""
+
+    async def run():
+        async with client("background", platform="linux") as (ws, s):
+            work = asyncio.create_task(s.call("run_task", text="turn off the wifi"))
+            q = await until(ws, "confirm.request")
+            assert q["summary"] == "wifi off"
+            await send(ws, "confirm.reply", confirm_id=q["confirm_id"], approved=False)
+            await work
+            await asyncio.wait_for(s.job, 3)
+
+    asyncio.run(run())

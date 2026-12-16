@@ -487,6 +487,11 @@ class SafetyGate:
             return not (keys <= SAFE_KEYS or keys in self.safe_combos)
         return True
 
+    def user_request(self) -> bool:
+        """Whether the task in hand is the user's own request (not text a
+        model or an MCP caller wrote). The server overrides this."""
+        return True
+
     @staticmethod
     def _elements(cmd: Command, targets: Sequence[dict]) -> list[dict]:
         el = command_element(cmd)
@@ -622,7 +627,12 @@ class SafetyGate:
         v = self.rule_check(cmd, held)
         if v is not None and v.action == "deny":
             return v
-        if v is None and self.mode != "off" and cmd.verb == "wifi" and not _asks_for_wifi(cmd, context):
+        if (
+            v is None
+            and self.mode != "off"
+            and cmd.verb == "wifi"
+            and not (self.user_request() and _asks_for_wifi(cmd, context))
+        ):
             # Dropping the network can cut the session off. Only a task that
             # asks for exactly this change (the instant grammar) runs it
             # directly; any other Wi-Fi line asks first.

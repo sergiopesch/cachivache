@@ -87,6 +87,11 @@ def stale(cmd, frame, latest, now):
 class WireGate(SafetyGate):
     turn_timing = None
 
+    def user_request(self):
+        # Only a task the user started in the app speaks for the user: an
+        # MCP run_task (origin "model") cannot authorize a Wi-Fi change.
+        return self.s.current is not None and self.s.current in self.s.user_tasks
+
     async def assess(self, *args, **kwargs):
         timing = self.turn_timing
         if timing is None:

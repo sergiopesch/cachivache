@@ -147,6 +147,12 @@ def test_the_client_log_keeps_only_its_own_status_lines():
         "✓ done (0.8 s)",
     ):
         assert err(line) == line
+    # GNOME's own shortcut labels, as the ThinkPad prints them.
+    for line in (
+        "Ready. Hold Press <Super>t, say your request, let go. Press <Super>Escape stops everything. Ctrl+C quits.",
+        "Ready. Hold Press <Super>t to talk again.",
+    ):
+        assert err(line) == line
     assert err('✗ speech: Heard "abre firefox"') == "✗ <5 words, not kept>"
     assert ClientRedactor("stdout", keep_transcripts=True)("heard: x") == "heard: x"
 

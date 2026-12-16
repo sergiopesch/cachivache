@@ -251,7 +251,7 @@ class Redactor:
 
 # The voice client's own status lines on stderr, matched whole. With
 # transcripts off, these are the only client lines written as they are.
-_KEYS = r"[\w+ ]{1,40}"
+_KEYS = r"[\w+<> ]{1,40}"  # e.g. "Super+T" or the portal's "Press <Super>t"
 _CLIENT_STATUS = [
     re.compile(p)
     for p in (

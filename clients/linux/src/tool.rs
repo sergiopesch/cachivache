@@ -34,6 +34,9 @@ pub struct Failure {
     pub code: Option<i32>,
     /// Our own time limit ran out (the call was killed).
     pub timed_out: bool,
+    /// The tool was started, so it may have acted. False when Stop came
+    /// first or it could not be run: nothing was sent, nothing to undo.
+    pub started: bool,
     pub message: String,
 }
 
@@ -47,7 +50,15 @@ fn fail(message: String) -> Failure {
     Failure {
         code: None,
         timed_out: false,
+        started: true,
         message,
+    }
+}
+
+fn not_started(message: String) -> Failure {
+    Failure {
+        started: false,
+        ..fail(message)
     }
 }
 
@@ -74,13 +85,18 @@ pub fn run_until(
     // "Text file busy" (ETXTBSY) is transient: another thread's fork can
     // briefly hold a just-written executable open (tests write fake tools).
     let mut tries = 0;
+    let stopped = || stop.is_some_and(|s| s.load(std::sync::atomic::Ordering::SeqCst));
     let mut child = loop {
+        // Stop before the tool starts: never start it.
+        if stopped() {
+            return Err(not_started(format!("{prefix}: {name} stopped")));
+        }
         match spawn() {
             Err(e) if e.raw_os_error() == Some(26) && tries < 5 => {
                 tries += 1;
                 std::thread::sleep(Duration::from_millis(20));
             }
-            other => break other.map_err(|e| fail(format!("{prefix}: could not run {name}: {e}")))?,
+            other => break other.map_err(|e| not_started(format!("{prefix}: could not run {name}: {e}")))?,
         }
     };
     // Drain stdout on the side so a long listing never blocks the child.
@@ -104,6 +120,7 @@ pub fn run_until(
                 return Err(Failure {
                     code: st.code(),
                     timed_out: false,
+                    started: true,
                     message: format!(
                         "{prefix}: {name} exited with {st}{}{err}",
                         if err.is_empty() { "" } else { ": " }
@@ -111,7 +128,7 @@ pub fn run_until(
                 });
             }
             Err(e) => return Err(fail(format!("{prefix}: {name}: {e}"))),
-            Ok(None) if stop.is_some_and(|s| s.load(std::sync::atomic::Ordering::SeqCst)) => {
+            Ok(None) if stopped() => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(fail(format!("{prefix}: {name} stopped")));
@@ -124,6 +141,7 @@ pub fn run_until(
                 return Err(Failure {
                     code: None,
                     timed_out: true,
+                    started: true,
                     message: format!("{prefix}: {name} did not answer in {} ms", wait.as_millis()),
                 });
             }
@@ -162,5 +180,42 @@ impl Drop for FinishGuard {
         let (lock, cv) = &*(self.0).0;
         *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
         cv.notify_all();
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn a_tool_is_never_started_once_stop_is_set() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("freefall-tool-stop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ran = dir.join("ran");
+        let prog = dir.join("tool");
+        std::fs::write(&prog, format!("#!/bin/sh\ntouch '{}'\n", ran.display())).unwrap();
+        std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let stop = AtomicBool::new(true);
+        let err = run_until(&prog, "tool", &[], &[], Duration::from_secs(2), "x_failed", Some(&stop)).unwrap_err();
+        assert!(!err.started && err.message == "x_failed: tool stopped", "{err:?}");
+        assert!(!ran.exists(), "the tool must not have run");
+        // Without Stop it runs; a missing program is reported as not started.
+        stop.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(run_until(&prog, "tool", &[], &[], Duration::from_secs(2), "x_failed", Some(&stop)).is_ok());
+        assert!(ran.exists());
+        let missing = run_until(
+            &dir.join("nope"),
+            "nope",
+            &[],
+            &[],
+            Duration::from_secs(2),
+            "x_failed",
+            None,
+        );
+        assert!(!missing.unwrap_err().started);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

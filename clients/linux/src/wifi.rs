@@ -494,11 +494,17 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
                 // (autoconnect off) is disconnected again, which keeps it
                 // off; otherwise only the new profile is left.
                 let auto = nm(&["-g", "GENERAL.AUTOCONNECT", "device", "show", adapter], QUICK)?;
-                undo.push(match auto.trim() {
-                    "no" => run_step(&["device", "disconnect", adapter], QUICK),
-                    "yes" => run_step(&["connection", "down", "uuid", &net.uuid], QUICK),
+                match auto.trim() {
+                    // `device disconnect` fails on an adapter already idle
+                    // (a join that failed), so autoconnect is also set off
+                    // explicitly.
+                    "no" => undo.extend([
+                        run_step(&["device", "disconnect", adapter], QUICK),
+                        run_step(&["device", "set", adapter, "autoconnect", "no"], QUICK),
+                    ]),
+                    "yes" => undo.push(run_step(&["connection", "down", "uuid", &net.uuid], QUICK)),
                     other => return Err(format!("wifi_failed: unexpected adapter autoconnect {other:?}")),
-                });
+                }
             }
             let wait = JOIN_WAIT_S.to_string();
             Ok(Plan::Change {
@@ -661,14 +667,17 @@ impl WifiSwitch {
                     undo_step(&nm, step);
                 }
             };
-            let undone = result.is_err() || stopping.load(Ordering::SeqCst);
+            // Nothing was sent when Stop came before nmcli started (or it
+            // could not run): then there is nothing to undo either.
+            let sent = !matches!(&result, Err(f) if !f.started);
+            let undone = sent && (result.is_err() || stopping.load(Ordering::SeqCst));
             if undone {
                 undo_all();
             }
             let mut st = lock(&shared);
             if matches!(*st, State::Stopped) {
                 drop(st);
-                if !undone {
+                if sent && !undone {
                     undo_all();
                 }
                 return;
@@ -1509,9 +1518,11 @@ echo "$@" >> "$D/ends"
             std::thread::sleep(Duration::from_millis(5));
         }
         sw.cancel();
+        let c = changes(&log);
         assert_eq!(
-            changes(&log).last().map(String::as_str),
-            Some("device disconnect wlp1s0")
+            &c[c.len() - 2..],
+            ["device disconnect wlp1s0", "device set wlp1s0 autoconnect no"],
+            "{c:?}"
         );
         let _ = std::fs::remove_dir_all(dir);
     }

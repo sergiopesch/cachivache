@@ -813,3 +813,13 @@ def test_a_network_word_after_a_leading_wifi_goes_to_the_planner():
 def test_an_article_before_a_trailing_wifi_goes_to_the_planner(text):
     # "The Office" and "Office" could both be saved: the planner asks.
     assert instant.match(text, platform="linux") is None
+
+
+def test_a_bare_please_after_a_wifi_name_goes_to_the_planner():
+    # "Office Please" may be the saved name: the planner asks.
+    assert instant.match("connect to Wi-Fi Office Please", platform="linux") is None
+    assert instant.match("connect to wifi Office please.", platform="linux") is None
+    # Set off by a comma or a full stop, it is politeness.
+    assert instant.plan(instant.match("connect to wifi Office, please", platform="linux"), 1, 1) == [
+        'wifi connect "Office"'
+    ]

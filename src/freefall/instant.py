@@ -291,6 +291,8 @@ def match(
             ):
                 plain = network
                 network = _as_written(network, text)
+                if network and s.endswith(plain) and re.search(r"[^\s,.!]\s+please[.!]*$", text.strip(), re.I):
+                    return None  # "Office Please": a name, or politeness? The planner asks.
                 if network and s.endswith(plain):
                     # Cleaning dropped the sentence's end: "Acme Inc." may be
                     # the saved name. The client tries it as said first.

@@ -920,34 +920,42 @@ fn snapshot_dbus(deadline: Instant) -> Result<(Vec<String>, UpSet), String> {
     };
     let nm = "org.freedesktop.NetworkManager";
     let props = "org.freedesktop.DBus.Properties";
-    let all: HashMap<String, OwnedValue> = conn
-        .call_method(
-            Some(nm),
-            "/org/freedesktop/NetworkManager",
-            Some(props),
-            "GetAll",
-            &(nm,),
-        )
-        .map_err(e)?
-        .body()
-        .deserialize()
-        .map_err(e)?;
-    let flag = |key: &str| -> Result<String, String> {
-        let v = all
-            .get(key)
-            .ok_or_else(|| e(zbus::Error::Failure(format!("no {key}"))))?;
-        let on = bool::try_from(v).map_err(|err| e(err.into()))?;
-        Ok(if on { "enabled" } else { "disabled" }.to_string())
+    // The radio and the active connections, read in one GetAll.
+    let top = || -> Result<(Vec<String>, Vec<OwnedObjectPath>), String> {
+        in_time()?;
+        let all: HashMap<String, OwnedValue> = conn
+            .call_method(
+                Some(nm),
+                "/org/freedesktop/NetworkManager",
+                Some(props),
+                "GetAll",
+                &(nm,),
+            )
+            .map_err(e)?
+            .body()
+            .deserialize()
+            .map_err(e)?;
+        let flag = |key: &str| -> Result<String, String> {
+            let v = all
+                .get(key)
+                .ok_or_else(|| e(zbus::Error::Failure(format!("no {key}"))))?;
+            let on = bool::try_from(v).map_err(|err| e(err.into()))?;
+            Ok(if on { "enabled" } else { "disabled" }.to_string())
+        };
+        let radio = vec![flag("WirelessHardwareEnabled")?, flag("WirelessEnabled")?];
+        let active = all
+            .get("ActiveConnections")
+            .ok_or_else(|| e(zbus::Error::Failure("no ActiveConnections".into())))?;
+        let mut paths: Vec<OwnedObjectPath> = active
+            .try_clone()
+            .map_err(|err| e(err.into()))?
+            .try_into()
+            .map_err(|err: zbus::zvariant::Error| e(err.into()))?;
+        paths.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        Ok((radio, paths))
     };
-    let radio = vec![flag("WirelessHardwareEnabled")?, flag("WirelessEnabled")?];
-    let active = all
-        .get("ActiveConnections")
-        .ok_or_else(|| e(zbus::Error::Failure("no ActiveConnections".into())))?;
-    let paths: Vec<OwnedObjectPath> = active
-        .try_clone()
-        .map_err(|err| e(err.into()))?
-        .try_into()
-        .map_err(|err: zbus::zvariant::Error| e(err.into()))?;
+    let (radio, paths) = top()?;
+    let first = paths.clone();
     let mut up = Vec::new();
     let ac = "org.freedesktop.NetworkManager.Connection.Active";
     for path in paths {
@@ -1001,6 +1009,12 @@ fn snapshot_dbus(deadline: Instant) -> Result<(Vec<String>, UpSet), String> {
                 .map_err(|err: zbus::zvariant::Error| e(err.into()))?;
             up.push((uuid, iface));
         }
+    }
+    // A connection that came up (or went) while the details above were
+    // read is not in `paths`: read the radio and the set again, and refuse
+    // unless both are as they were.
+    if top()? != (radio.clone(), first) {
+        return Err("wifi_failed: Wi-Fi changed while checking; nothing was changed".into());
     }
     up.sort();
     Ok((radio, up))

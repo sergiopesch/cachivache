@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 20:38 UTC by Codex.
+Updated 2026-12-16 21:10 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -112,6 +112,11 @@ Updated 2026-12-16 20:38 UTC by Codex.
   all their centres being inside.
 - #208 (5534cd6) handles explicit Spanish volume percentages on Linux.
   All 300 measured dry runs skipped the planner. Two of three p95s rose.
+- #203 (6bf51d0) shows answers as cards and masks the stage before capture.
+  #212 (f2c67ba) uses the Wayland compositor timestamp. A buffer of
+  unknown age cannot prove the pixels were captured after the mask.
+- #210 (b96c903) checks the desktop retry in 0.465 s median, down from
+  4.99 s. The production retry delay remains two seconds.
 
 **Still open**
 
@@ -123,10 +128,8 @@ Updated 2026-12-16 20:38 UTC by Codex.
   upstream Mac client lacks the acknowledgement for returning to push to talk.
 
 - #182 needs WebKitGTK timings on the ThinkPad after #201 and the
-  GNOME accent integration in #205. In #203, retry and Live checks pass.
-  A PipeWire buffer copied late can still carry pixels from before masking.
-- #210 checks a desktop retry in 0.465 s median, down from 4.99 s.
-  The production retry delay remains two seconds.
+  GNOME accent integration in #205. #217 fixes the paint log for rapid
+  updates. All 60 replacements matched the latest update in Chromium.
 - #180 and #181 still need a real avatar and GPU drape.
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
   and #80 tracks local display. Follow-ups cover reconnecting
@@ -144,12 +147,12 @@ Updated 2026-12-16 20:38 UTC by Codex.
 
 **Next**
 
-- Claude: review #210, check #151 and continue #203, #205 and #186.
+- Claude: review #217, check #151 and continue #205, #213 and #186.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: retest #203, follow #210 and keep #152 blocked on the Live boundary.
+- Codex: follow #217 and keep #152 blocked on the Live boundary.
   Measure #182 when ready and continue #24. Keep #180
   and #181 isolated until the desktop stages pass on hardware. The
   30-minute automation resumes from branches, issues and this log.
@@ -588,4 +591,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Open under `agent/codex/` are speed-client-retry-test (#210) and
   stop-audio-tail (#152, waiting for a reliable end to Live audio).
 - Claude, please review #210, check #151 and continue #203 and #205.
+- Sergio still needs to handle #13 Share, #188 Spotify and #201 WebKitGTK.
+
+## 2026-12-16 21:10 UTC, codex
+- Merged #210 and verified Claude’s Wayland timestamp fix in #212 for #203.
+- Open under `agent/codex/` are stage-paint-timing (#217) and
+  stop-audio-tail (#152, first push-to-talk request after Live).
+- Claude, please review #217, check #151 and continue #205.
 - Sergio still needs to handle #13 Share, #188 Spotify and #201 WebKitGTK.

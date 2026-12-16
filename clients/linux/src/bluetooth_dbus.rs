@@ -205,6 +205,13 @@ impl Bluez {
         self.dispatch(path, method, until).map(drop)
     }
 
+    /// Send `method` without waiting for an answer, as a recovery with no
+    /// time left does (tests).
+    #[doc(hidden)]
+    pub fn send_for_test(&self, path: &str, method: &str) {
+        self.send(path, method);
+    }
+
     /// Finish everything this soon after the request (tests).
     pub fn with_budget(mut self, budget: Duration) -> Bluez {
         self.budget = budget;
@@ -380,15 +387,14 @@ impl Bluez {
         let Ok(msg) = msg else {
             return;
         };
-        // Best effort, never holding the caller on a bus that stopped
-        // taking writes (the connection closes with the process).
-        let conn = self.conn.clone();
+        // Bounded as any call's write: never left to land later.
+        let write_by = Instant::now() + WRITE_WAIT;
+        let (conn, stall) = (self.conn.clone(), self.write_stall);
         let (wrote, written) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = conn.send(&msg);
-            let _ = wrote.send(());
+            let _ = wrote.send(write_within(&conn, &msg, write_by, stall));
         });
-        let _ = written.recv_timeout(WRITE_WAIT);
+        let _ = written.recv_timeout(WRITE_WAIT + Duration::from_secs(1));
     }
 
     /// Send `method` to the device on the connection already open: on its
@@ -417,25 +423,7 @@ impl Bluez {
         std::thread::spawn(move || {
             // Listening before sending, so the answer cannot be missed.
             let mut incoming = zbus::MessageStream::from(conn.inner());
-            let write = async {
-                if !stall.is_zero() {
-                    async_io::Timer::after(stall).await;
-                }
-                Some(conn.inner().send(&msg).await.map_err(e))
-            };
-            let late = async {
-                async_io::Timer::at(write_by).await;
-                None
-            };
-            // Time first: once it is up, the write is not even tried.
-            let Some(sent) = zbus::block_on(futures_lite::future::or(late, write)) else {
-                // Not written in time: drop it, and close the connection
-                // so a partly written call is never completed (the bus only
-                // delivers whole messages).
-                let _ = zbus::block_on(conn.inner().clone().close());
-                let _ = wrote.send(Err(NOT_TAKING.to_string()));
-                return;
-            };
+            let sent = write_within(&conn, &msg, write_by, stall);
             let failed = sent.is_err();
             let _ = wrote.send(sent);
             if failed {
@@ -632,6 +620,31 @@ impl Bluez {
     pub fn undo(&self, call: &Call, deadline: Instant) {
         let method = if call.connect { "Disconnect" } else { "Connect" };
         self.settle(&call.path, method, deadline);
+    }
+}
+
+/// Write `msg` to the bus if that is done by `write_by` (after `stall`,
+/// tests). Time is checked first: once it is up, the write is not even
+/// tried. Not done in time: the write is dropped and the connection closed,
+/// so a partly written call is never completed (the bus only delivers
+/// whole messages), and it never reaches BlueZ.
+fn write_within(conn: &Connection, msg: &zbus::Message, write_by: Instant, stall: Duration) -> Result<(), String> {
+    let write = async {
+        if !stall.is_zero() {
+            async_io::Timer::after(stall).await;
+        }
+        Some(conn.inner().send(msg).await.map_err(e))
+    };
+    let late = async {
+        async_io::Timer::at(write_by).await;
+        None
+    };
+    match zbus::block_on(futures_lite::future::or(late, write)) {
+        Some(sent) => sent,
+        None => {
+            let _ = zbus::block_on(conn.inner().clone().close());
+            Err(NOT_TAKING.to_string())
+        }
     }
 }
 

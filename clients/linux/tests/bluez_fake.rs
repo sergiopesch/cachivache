@@ -1010,6 +1010,11 @@ fn a_stalled_write_fails_in_half_a_second_and_never_lands() {
         .dispatch_for_test(path, "Connect", std::time::Instant::now())
         .unwrap_err();
     assert!(err.contains("nothing was changed"), "{err}");
+    // The no-reply send of a recovery with no time left: the same bound.
+    let bt = Bluez::at(&address).unwrap().with_write_stall(Duration::from_secs(2));
+    let start = std::time::Instant::now();
+    bt.send_for_test(path, "Connect");
+    assert!(start.elapsed() < Duration::from_millis(900), "{:?}", start.elapsed());
     std::thread::sleep(Duration::from_millis(2500));
     let got = calls.lock().unwrap().clone();
     assert!(got.is_empty(), "{got:?}");

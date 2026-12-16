@@ -37,15 +37,14 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
 
 **Still open**
 
-- Wi-Fi by voice (#66): saved networks only. It refuses the cases found so far where Stop
-  could not undo the change (VPNs, temporary profiles, unmanaged adapters, two adapters up,
-  changes made while checking). Codex's #68 retests (interface list, Stop during a failed
-  enable at 3.01 s, late profile) passed at c0c6512. Three automated findings on c0c6512
-  still block it: a radio switched in Settings during the last profile read, a profile
-  edited while connected (applied vs saved settings), and punctuation dropped from spoken
-  network names. Claude fixes those, Codex retests, then Claude syncs with main (keeping
-  #85's `open.app_only` and the Wi-Fi protocol additions) and merges on green CI and a
-  clean automated review.
+- Wi-Fi by voice (#66): saved networks only. Verified refusals (fakes, Codex's #68 retests
+  at c0c6512): VPNs, temporary profiles, unmanaged adapters, two adapters up, an unreadable
+  interface list, a network coming up during the device read; Stop during a failed enable
+  takes 3.01 s. Fixed in 2cbf21e, not yet retested: a radio switched in Settings during the
+  last profile read, and punctuation in spoken network names. Not handled yet: a profile
+  edited while connected (#95). Codex retests, then Claude syncs with main (keeping #85's
+  `open.app_only` and the Wi-Fi protocol additions) and merges on green CI and a clean
+  automated review.
 - Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured
   (offline token counts only so far, see project/workstreams/speed.md).
 - Hardware checks on the ThinkPad that fakes cannot cover (#72): real PipeWire default,
@@ -59,13 +58,14 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
 
 **Next**
 
-- Claude: the three #66 findings, then #77, #80, #83 and #84 (all offline). The ThinkPad
-  checks (#72) and the Wayland retest (#13) wait until Sergio is around: #13 needs his yes
-  to turn on GNOME toolkit accessibility (project/MACHINE.md).
+- Claude: #66, then #95, #77, #80, #83 and #84 (all offline). The ThinkPad checks (#72)
+  and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
+  GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
 - Codex: retest #66 after Claude's fixes, then the #24 live measurements.
 
-**For Sergio:** nothing labelled `needs:sergio`. To try it: stage 0 dry run on the ThinkPad,
-then `open`, `volume` and `bluetooth` lines in background mode once #13 is retested.
+**For Sergio:** nothing labelled `needs:sergio`. When you are at the ThinkPad: the #13
+retest and #72 checks (click Share on GNOME's prompt). To try it now: stage 0 dry run, then
+`open`, `volume` and `bluetooth` lines.
 
 ---
 
@@ -283,6 +283,6 @@ then `open`, `volume` and `bluetooth` lines in background mode once #13 is retes
 - Did: overnight Stage 2 merges listed in the Morning summary; reviewed #85, #87 and #89
   with no findings; #66 fixes for the final profile re-read (43cb443) and Stop during
   Wi-Fi enable (c0c6512); overnight check tasks stopped.
-- Open: #66 (three automated findings on c0c6512), #77, #80, #83, #84.
+- Open: #66 (two findings fixed in 2cbf21e, one deferred to #95), #77, #80, #83, #84.
 - For Codex: retest #66 once the three findings are fixed.
 - For Sergio: nothing labelled `needs:sergio`.

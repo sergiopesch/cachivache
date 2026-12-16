@@ -625,6 +625,9 @@ def test_a_scripted_fixture_planner_never_sends_system_actions(monkeypatch, line
     """The scripted planner may act in background only inside its target app:
     a system-wide line (volume, opening an app) is refused before the wire."""
     monkeypatch.setattr("freefall.providers.fake.DEFAULT_SCRIPT", f'{line}\ndone "fixture"\n')
+    # Let the gate pass `wifi` (it would otherwise ask, as the task does not
+    # request it): the fixture rule itself must refuse the line.
+    monkeypatch.setattr("freefall.safety.gate._asks_for_wifi", lambda *_: True)
 
     async def run():
         async with client("background", platform="linux", target_app="SyntheticFixture") as (ws, s):
@@ -636,9 +639,7 @@ def test_a_scripted_fixture_planner_never_sends_system_actions(monkeypatch, line
                         sent.append(json.loads(await ws.recv()))
 
             reader = asyncio.create_task(drain())
-            # The task names the network so the gate lets `wifi` through
-            # (a task that does not asks first): the fixture rule must refuse it.
-            await s.start("set things up for the fixture network", user=True)
+            await s.start("set things up for the fixture", user=True)
             async with asyncio.timeout(5):
                 await s.job
             await asyncio.sleep(0.05)

@@ -1,4 +1,5 @@
-"""A Wi-Fi change the user's task never asked for is confirmed, not run."""
+"""A Wi-Fi change is run without asking only when the user's task asks for
+exactly that change; anything else is confirmed first."""
 
 import asyncio
 
@@ -8,34 +9,45 @@ from freefall.commands import parse_line
 from freefall.safety.gate import SafetyGate
 
 
-def verdict(line: str, task: str, mode: str = "mutating"):
-    return asyncio.run(SafetyGate(None, mode=mode).assess(parse_line(line), None, f"Task: {task}\nRecent: "))
-
-
-@pytest.mark.parametrize("line", ["wifi off", "wifi disconnect", 'wifi connect "Office"'])
-def test_an_unrelated_task_cannot_change_wifi_without_asking(line):
-    v = verdict(line, "Read the number of unread emails")
-    assert v.action == "confirm" and "Wi-Fi" in v.reason
+def verdict(line: str, task: str, mode: str = "mutating", recent: str = ""):
+    gate = SafetyGate(None, mode=mode)
+    return asyncio.run(gate.assess(parse_line(line), None, f"Task: {task}\nRecent: {recent}"))
 
 
 @pytest.mark.parametrize(
-    "task",
+    "line,task",
     [
-        "turn off the wifi",
-        "connect to the Office wi-fi",
-        "disconnect from the wireless network",
-        "apaga el wifi",
-        "conéctate a la red de la oficina",
+        ("wifi off", "turn off the wifi"),
+        ("wifi on", "Turn on the Wi-Fi."),
+        ("wifi disconnect", "disconnect from the wifi"),
+        ('wifi connect "Office"', "connect to the Office wi-fi"),
     ],
 )
-def test_a_task_about_the_network_runs(task):
-    assert verdict("wifi off", task).action == "allow"
+def test_a_task_asking_for_exactly_this_change_runs(line, task):
+    assert verdict(line, task).action == "allow"
+
+
+@pytest.mark.parametrize(
+    "line,task",
+    [
+        ("wifi off", "Read the number of unread emails"),
+        ("wifi off", "Look up the jacket price online"),
+        ("wifi off", "Is my Wi-Fi on?"),
+        ("wifi off", "No apagues el wifi"),
+        ("wifi off", "Turn on the Wi-Fi"),
+        ("wifi off", "connect to the Office wi-fi"),
+        ('wifi connect "Home"', "connect to the Office wi-fi"),
+        ("wifi disconnect", "turn on the wifi"),
+        ("wifi off", "apaga el wifi"),  # no Spanish Wi-Fi grammar yet: ask
+    ],
+)
+def test_anything_else_asks_first(line, task):
+    v = verdict(line, task)
+    assert v.action == "confirm" and "Wi-Fi" in v.reason, (line, task, v)
 
 
 def test_only_the_task_counts_not_recent_actions():
-    ctx = "Task: Read the number of unread emails\nRecent: wifi on"
-    v = asyncio.run(SafetyGate(None).assess(parse_line("wifi off"), None, ctx))
-    assert v.action == "confirm"
+    assert verdict("wifi off", "Read my email", recent="wifi off").action == "confirm"
 
 
 def test_gate_off_leaves_it_alone():

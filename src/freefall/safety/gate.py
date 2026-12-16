@@ -364,18 +364,19 @@ def risk_answer(answers, name: str) -> Answer | None:
     return None
 
 
-_WIFI_WORDS = re.compile(
-    r"\b(?:wi[\s-]?fi|wlan|wireless|network|internet|hotspot|offline|online"
-    r"|(?:la|una|otra|mi) red|redes|conexi[oó]n|inal[aá]mbric\w*)\b",
-    re.I,
-)
+def _asks_for_wifi(cmd: Command, context: str) -> bool:
+    """Whether the user's task (the first line of `context`, "Task: ...",
+    never the agent's recent actions) asks for exactly this Wi-Fi change.
+    Only the narrow instant grammar counts ("turn off the wifi", "connect
+    to the Office wi-fi"): a word like "online" or "wifi" alone, a question,
+    a negation or another network is not a request, and asks first."""
+    from .. import instant  # the grammar; imported here to keep the gate light
 
-
-def _asks_for_wifi(context: str) -> bool:
-    """Whether the task line of `context` ("Task: ...\nRecent: ...") is about
-    the network. Only the user's task counts, not what the agent did."""
-    task = context.split("\nRecent:", 1)[0]
-    return bool(_WIFI_WORDS.search(task))
+    task = context.split("\nRecent:", 1)[0].removeprefix("Task:").strip()
+    intent = instant.match(task, platform="linux")
+    if intent is None or intent.kind != "wifi":
+        return False
+    return instant.plan(intent, 1, 1) == [cmd.raw]
 
 
 class SafetyGate:
@@ -621,10 +622,11 @@ class SafetyGate:
         v = self.rule_check(cmd, held)
         if v is not None and v.action == "deny":
             return v
-        if v is None and self.mode != "off" and cmd.verb == "wifi" and not _asks_for_wifi(context):
-            # Dropping the network can cut the session off. The prompt says
-            # to change Wi-Fi only when asked; a planner that strays asks.
-            return Verdict("confirm", "the task did not ask to change Wi-Fi")
+        if v is None and self.mode != "off" and cmd.verb == "wifi" and not _asks_for_wifi(cmd, context):
+            # Dropping the network can cut the session off. Only a task that
+            # asks for exactly this change (the instant grammar) runs it
+            # directly; any other Wi-Fi line asks first.
+            return Verdict("confirm", "the task did not ask for this Wi-Fi change")
         if v is None and self.needs_risk_check(cmd, held):
             why = self.fast_allow(cmd, held)
             if why is not None:

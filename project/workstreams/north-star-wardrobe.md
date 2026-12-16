@@ -48,6 +48,10 @@ up from 0 of 60. Warm WebKitGTK presentation still needs a ThinkPad check.
 | F2 | catwalk finale: walk clip drives the avatar, garments simulated along the walk and baked, played with an orbit in the stage, prepared in the background; bakes keyed by every participating product and size, the walk clip and the body revision | Codex | a 5 to 8 s catwalk of his avatar in a T-shirt or jacket plus jeans plays on the ThinkPad, playable within 90 s of picking the outfit (median, p95 over 20 runs); asking early shows a progress ring and auto-plays |
 | G | Decart Lucy VTON live mirror spike (stretch, not a prerequisite for E or F) | Codex, later | garment on live video at 720p, cost per minute known |
 
+Humanoit review (2026-12-16, `project/research/2026-12-16-humanoit.md`): not adopted as a
+runtime. F also spikes NeDO next to Newton VBD; E checks the body mesh against the three matted
+shots by per-view silhouette overlap; F and D use a same-camera, separate-critic visual check.
+
 ## Spikes versus stages
 
 E and F start now as feasibility spikes (synthetic data, cloud GPU, no ThinkPad, nothing in the

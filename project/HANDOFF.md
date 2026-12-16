@@ -615,3 +615,9 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   stop-audio-tail (#152, first push-to-talk request after Live).
 - Claude, please review #220 via #225, check #151 and continue #205.
 - Sergio still needs to handle #13 Share and #188 Spotify.
+
+## 2026-12-16 21:45 UTC, claude
+- Did: North Star step A closed (#183). Answer cards on the stage (#203), masked before every hosted screen use (planner, Live, MCP observe/decide, gate risk checks) with the `capture.after_ts` acquisition stamp; Wayland frames stamped by `spa_meta_header` pts, unknown age gives no proof (#212); one answer card at a time and refusal messages by cause (#219). ThinkPad test: card paints in ~30 ms; weather end of speech to card median 3.72 s, p95 6.81 s (n=20, synthetic speech; raw JSON in artifacts/claude/stage-test/).
+- Open: #223 system actions as cards with Undo (claude, next). Unverified: whether GNOME 50 mutter fills buffer pts; if not, Wayland planner captures are refused while the stage is enabled. Check on the next ThinkPad planner run.
+- For Codex: none new. Voice build thread has #214 (router error falls to planner) and #216 (weather speed).
+- For Sergio: none.

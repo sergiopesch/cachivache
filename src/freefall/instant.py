@@ -174,6 +174,40 @@ def _wifi_name_ok(network: str) -> bool:
     )
 
 
+_MUSIC = r"(?:(?:the|some|my)\s+)?(?:music|song|songs|track|spotify)"
+# Each phrase names the music: a bare "stop", "pause" or "next" stays with
+# the Stop shortcut and the planner ("next tab", "pause the video").
+_MEDIA_EN = [
+    (re.compile(rf"^(?:play|put\s+on|start|resume|turn\s+on|unpause)\s+{_MUSIC}(?:\s+on\s+spotify)?$"), "play"),
+    (re.compile(rf"^(?:pause|stop|turn\s+off)\s+{_MUSIC}$"), "pause"),
+    (re.compile(r"^(?:next|skip)(?:\s+(?:this|the))?\s+(?:song|track)$|^play\s+the\s+next\s+(?:song|track)$"), "next"),
+    (
+        re.compile(
+            r"^(?:previous|last)\s+(?:song|track)$|^(?:play|go\s+back\s+to)\s+the\s+(?:previous|last)\s+(?:song|track)$"
+        ),
+        "previous",
+    ),
+]
+_MUSICA = r"(?:(?:la|algo\s+de|un\s+poco\s+de)\s+)?(?:m[uú]sica|canci[oó]n|spotify)"
+_MEDIA_ES = [
+    (re.compile(rf"^(?:pon|ponme|reproduce|toca|activa|enciende)\s+{_MUSICA}$"), "play"),
+    (re.compile(rf"^(?:para|pausa|det[eé]n|quita|apaga)\s+{_MUSICA}$"), "pause"),
+    (re.compile(r"^(?:pasa|salta)\s+(?:la\s+|esta\s+)?canci[oó]n$|^(?:la\s+)?siguiente\s+canci[oó]n$"), "next"),
+    (re.compile(r"^(?:pon\s+)?(?:la\s+)?canci[oó]n\s+anterior$"), "previous"),
+]
+_POLITE_ES = re.compile(r"^(?:por\s+favor,?\s+)|,?\s+por\s+favor$")
+
+
+def media_op(low: str) -> str | None:
+    """play / pause / next / previous for an exact music request, else None.
+    Only whole phrases: "play the next level" or "stop the build" never match."""
+    low = _POLITE_ES.sub("", low.strip()).strip(" .!,")
+    for pattern, op in (*_MEDIA_EN, *_MEDIA_ES):
+        if pattern.match(low):
+            return op
+    return None
+
+
 def _clean(text: str) -> str:
     s = text.strip().replace("’", "'")
     s = _POLITE.sub("", s)
@@ -200,6 +234,8 @@ def match(
     private_target: str | None = None,
     supports_app_only: bool = False,
     supports_desktop_id: bool = False,
+    supports_media: bool = False,
+    supports_brave_snap: bool = False,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
 
@@ -226,7 +262,22 @@ def match(
             # Private capture checks the target before resolving aliases.
             if private_target is not None and private_target.strip().lower() != app.lower():
                 return None
-            return Intent("open", text=app, app_only=True)
+            # Older app-only clients lack the wrapped Brave Snap alias.
+            # The capability only vouches for one case-sensitive desktop ID.
+            name, _, choice = app.partition(" ")
+            brave = name.lower() == "brave"
+            if brave and (
+                not supports_brave_snap or private_target is not None or choice not in ("", "(brave_brave.desktop)")
+            ):
+                return None
+            return Intent("open", text=app, app_only=True, remember_outcome=brave)
+
+        # Music: the Spotify app over MPRIS, for clients with `media.mpris`.
+        # In Guide the planner explains instead (Guide never acts).
+        if supports_media and not guide and private_target is None:
+            op = media_op(low)
+            if op is not None:
+                return Intent("media", text=op)
 
         # Volume: Linux clients only (the others have no `volume` line yet).
         # Normalise the unit only for this match. Keep names and typed text literal.
@@ -439,6 +490,8 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
         return ["volume " + intent.text]
     if k == "wifi":
         return ["wifi " + intent.text]
+    if k == "media":
+        return ["media " + intent.text]
     if k == "bluetooth":
         return [f"bluetooth {intent.keys[0]} " + quote(intent.text)]
     if k == "click":

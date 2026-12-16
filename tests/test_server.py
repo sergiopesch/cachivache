@@ -717,6 +717,7 @@ def test_session_turn_times_are_local_and_scoped_to_one_turn(tmp_path, monkeypat
     "text, target, line, app_only",
     [
         ("set the volume to twenty-five percent", None, "volume 25", None),
+        ("Por favor, abre Brave.", None, 'open "Brave"', True),
         ("abre Spotify", None, 'open "Spotify"', True),
         ("open Spotify.desktop", None, 'open "Spotify.desktop"', None),
         ("abre Spotify", "Spotify", 'open "Spotify"', True),
@@ -731,7 +732,9 @@ def test_spoken_linux_command_skips_the_planner_in_dry_run(monkeypatch, text, ta
     monkeypatch.setattr("freefall.server.session.get_provider", no_model)
 
     async def run():
-        async with client("dry-run", platform="linux", target_app=target, capabilities=["open.app_only"]) as (ws, s):
+        async with client(
+            "dry-run", platform="linux", target_app=target, capabilities=["open.app_only", "open.brave_snap"]
+        ) as (ws, s):
             s.cfg.stt = f"fake:{text}"
             await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 24000)  # two seconds of synthetic audio
             await send(ws, "input.audio.end")
@@ -990,5 +993,45 @@ def test_late_results_without_an_undo_warning_stay_quiet(ok, error):
                 event = json.loads(await ws.recv())
                 assert event["type"] == "live.state"
             assert s.tasks.notes(stopped["task_id"]) == []
+
+    asyncio.run(run())
+
+
+def test_media_lines_reach_only_clients_that_advertise_music():
+    from freefall.brain.prompt import _LINUX_APP_PROMPT, MEDIA_HINT
+    from freefall.server.dispatch import WireSink
+
+    # The static Linux prompt never offers media: only the per-session hint does.
+    assert "media play" not in _LINUX_APP_PROMPT
+    s = Session(Config())
+    try:
+        s.mode = "background"
+        s.capabilities = ["open.app_only"]
+        res = asyncio.run(WireSink(s).execute(parse_line("media play"), None))
+        assert res.error and "cannot control music" in res.error
+        s.platform, s.mode, s.local = "linux", "background", False
+        b = s.brain(None, None, planning=True)
+        assert MEDIA_HINT not in b.hints
+        s.capabilities = ["open.app_only", "media.mpris"]
+        b = s.brain(None, None, planning=True)
+        assert MEDIA_HINT in b.hints
+    finally:
+        s.tasks.close()
+
+
+def test_a_media_stop_warning_reaches_the_stopped_task():
+    warning = "the music may still be playing: pause it in Spotify"
+
+    async def run():
+        async with client(platform="linux", capabilities=["open.app_only", "media.mpris"]) as (ws, s):
+            await send(ws, "input.text.append", text="play some music")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == "media play"
+            key = cmd["cmd_id"]
+            await send(ws, "computer.input.nack", scope="escape", cmd_ids=[key], released=[])
+            stopped = await until(ws, "task.updated", state="stopped")
+            error = f"bad_command: stopped by the user; {warning}"
+            await send(ws, "computer.command.results", results=[dict(cmd_id=key, ok=False, error=error, at=1)])
+            await until(ws, "task.updated", task_id=stopped["task_id"], state="stopped", notes=[warning])
 
     asyncio.run(run())

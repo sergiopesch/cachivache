@@ -178,3 +178,18 @@ def test_bluetooth_lines():
     from freefall.commands import GUIDE_VERBS, MUTATING
 
     assert "bluetooth" in MUTATING and "bluetooth" not in GUIDE_VERBS
+
+
+def test_media_lines():
+    from freefall.commands import Command, parse_line
+
+    uri = "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"
+    for line, args, raw in [
+        ("media play", {"op": "play"}, "media play"),
+        ("media NEXT", {"op": "next"}, "media next"),
+        (f'media open "{uri}"', {"op": "open", "uri": uri}, f'media open "{uri}"'),
+    ]:
+        c = parse_line(line)
+        assert isinstance(c, Command) and c.verb == "media" and c.args == args and c.raw == raw
+    for bad in ["media", "media stop", 'media open "https://open.spotify.com/x"', 'media open "spotify:user:x"']:
+        assert not isinstance(parse_line(bad), Command), bad

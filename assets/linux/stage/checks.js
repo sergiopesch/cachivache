@@ -1,0 +1,114 @@
+// Run on the offline fixture page only.
+function checkCards() {
+  function check(ok, message) {
+    if (!ok) throw new Error(message);
+  }
+  const slot = slots[1];
+  const system = samples[1];
+  const events = [];
+  slot.parentNode.addEventListener("card_action", e => events.push(e.detail), { once: true });
+  const status = slot.querySelector("[role=status]");
+  const undo = slot.querySelector(".cc-action");
+  undo.focus();
+  renderCard(slot, { ...system, data: { ...system.data, to: "50%" } });
+  check(document.activeElement === slot.querySelector(".cc-action"), "lost Undo focus");
+  check(slot.textContent.includes("50%") && !slot.textContent.includes("30%"), "stale value");
+  undo.click();
+  check(!events.length, "detached action");
+  document.activeElement.click();
+  check(events[0]?.type === "card_action" && events[0].card === system.id &&
+    events[0].action === "undo", "wrong action envelope");
+  renderCard(slot, { ...system, data: { ...system.data, undoable: false } });
+  check(!slot.querySelector(".cc-action"), "offered invalid undo");
+  check(document.activeElement === slot.querySelector(".cc-close"), "lost focus when Undo disappeared");
+  renderCard(slot, { ...system, actions: [] });
+  check(document.activeElement === slot.firstChild, "lost focus when all actions disappeared");
+  for (const state of ["pending", "error"]) {
+    renderCard(slot, { ...system, state, data: null });
+    check(!slot.querySelector(".cc-action") && slot.querySelector(".cc-close"), "state actions");
+    check(status && status === slot.querySelector(":scope > [role=status]"), "lost status region");
+    check(slot.firstChild.ariaBusy === String(state === "pending"), "busy state");
+  }
+  // A v1 system card may offer Undo without a separate data flag.
+  renderCard(slot, { ...system, data: { text: "Volume set to 30%" } });
+  check(slot.querySelector(".cc-action")?.dataset.action === "undo", "lost offered Undo");
+  const title = "<img src=x onerror=alert(1)>";
+  const source = new URL("https://weather.example/private?key=private");
+  source.username = "demo";
+  source.password = "secret";
+  const url = source.href;
+  const items = [{ title, url, thumb: url }, { title, url: "javascript:alert(1)" }];
+  renderCard(slot, { ...samples[3], private: true, data: { items } });
+  check(slot.firstChild.dataset.private === "true", "private marker");
+  check(!slot.querySelector("a,img,script") && slot.textContent.includes(title), "active markup");
+  check(slot.textContent.includes("weather.example") && !/secret|private|javascript/.test(slot.textContent),
+    "source metadata");
+  renderCard(slot, system);
+  check(!slot.textContent.includes(title) && slot.firstChild.dataset.private === "false", "stale result");
+  check(document.documentElement.scrollWidth <= innerWidth, "horizontal overflow");
+  return "Passed";
+}
+
+async function measureCards() {
+  // A second animation frame is a conservative proxy for a paint opportunity,
+  // not a measurement of display presentation or the voice pipeline.
+  const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  const results = [];
+  const slot = slots[0];
+  let interrupted = document.hidden;
+  const interrupt = () => { interrupted = true; };
+  document.addEventListener("visibilitychange", interrupt);
+  try {
+    await document.fonts.ready;
+    for (const card of samples) {
+      const times = [];
+      for (let i = 0; i < 35; i++) {
+        renderCard(slot, { ...card, state: "pending", data: {} });
+        await frame();
+        await frame();
+        if (interrupted || document.hidden) throw new Error("Keep the preview visible");
+        const start = performance.now();
+        renderCard(slot, card);
+        await frame();
+        await frame();
+        const elapsed = performance.now() - start;
+        const rect = slot.getBoundingClientRect();
+        if (interrupted || document.hidden || rect.top < 0 || rect.left < 0 || rect.bottom > innerHeight || rect.right > innerWidth) {
+          throw new Error("Keep the full first card visible and enlarge the preview");
+        }
+        if (i >= 5) times.push(elapsed);
+      }
+      times.sort((a, b) => a - b);
+      results.push({ kind: card.kind, n: times.length,
+        median: (times[14] + times[15]) / 2, p95: times[28] });
+    }
+  } finally {
+    document.removeEventListener("visibilitychange", interrupt);
+    renderCard(slot, samples[0]);
+  }
+  return results;
+}
+
+async function runChecks() {
+  const output = document.createElement("pre");
+  document.body.append(output);
+  try {
+    const result = checkCards();
+    if (location.search === "?test") {
+      // Simulate switching away and back before the next frame arrives.
+      const run = measureCards();
+      document.dispatchEvent(new Event("visibilitychange"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      const error = await run.catch(e => e.message);
+      if (error !== "Keep the preview visible") throw new Error("accepted interrupted timings");
+    }
+    output.textContent = result;
+    if (location.search === "?measure") {
+      output.textContent += "\n" + JSON.stringify(await measureCards(), null, 2);
+    }
+  } catch (error) {
+    output.textContent = String(error);
+    throw error;
+  }
+}
+if (["?test", "?measure"].includes(location.search)) runChecks();

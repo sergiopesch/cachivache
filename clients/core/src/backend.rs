@@ -98,6 +98,10 @@ pub trait Launcher {
         false
     }
 
+    fn supports_brave_snap(&self) -> bool {
+        false
+    }
+
     /// An explicit desktop ID can narrow an app-only lookup.
     fn supports_desktop_id(&self) -> bool {
         false
@@ -112,6 +116,18 @@ pub trait Launcher {
     /// only outside dry-run, after the mode checks.
     fn volume(&self, _change: &crate::lines::Volume) -> Result<&'static str, String> {
         Err("bad_command: this client cannot change the volume yet".into())
+    }
+
+    /// Drive the music app (`media` lines). Starting the app can take a
+    /// few seconds, so it runs in the background like Bluetooth. Called only
+    /// outside dry-run, after the mode checks.
+    fn media(&self, _op: &crate::lines::Media) -> Result<Box<dyn Pending>, String> {
+        Err("bad_command: this client cannot control music yet".into())
+    }
+
+    /// The client can run `media` lines (advertised as `media.mpris`).
+    fn supports_media(&self) -> bool {
+        false
     }
 
     /// Connect (or disconnect) the already paired Bluetooth device `device`

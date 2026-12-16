@@ -35,6 +35,7 @@ pub mod bluetooth;
 pub mod display;
 pub mod input;
 pub mod keysyms;
+pub mod media;
 pub mod mic;
 pub mod monitor;
 pub mod notify;

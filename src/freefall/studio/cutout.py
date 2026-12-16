@@ -94,8 +94,10 @@ def check_unaltered(capture: Image.Image, studio: Image.Image, alpha: Image.Imag
 def studio(capture: Image.Image, matter: Matter) -> tuple[Image.Image, Check]:
     """Matte the capture, cut it out onto white and check it. Raises
     Unaltered when the check fails, so a bad cut-out is never shown."""
-    capture = capture.convert("RGB")
-    alpha = matter.alpha(capture)
+    capture = capture.convert("RGB")  # our own copy: the caller's image is never touched
+    # The model gets a copy too: whatever it does to its input in place
+    # never reaches the pixels composited and checked here.
+    alpha = matter.alpha(capture.copy())
     if alpha.size != capture.size:
         alpha = alpha.resize(capture.size, Image.Resampling.BILINEAR)
     alpha = clean_matte(alpha.convert("L"))

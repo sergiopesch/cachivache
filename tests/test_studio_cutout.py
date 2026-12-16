@@ -58,6 +58,20 @@ def test_the_check_catches_a_single_changed_pixel_under_the_matte():
     assert not check_unaltered(cap, out, alpha).ok
 
 
+def test_a_model_that_edits_its_input_in_place_never_changes_the_studio_image():
+    class Meddler:
+        def alpha(self, image):
+            image.putpixel((4, 4), (222, 0, 0))  # in-place preprocessing gone wrong
+            m = Image.new("L", image.size, 0)
+            ImageDraw.Draw(m).rectangle([2, 2, 7, 7], fill=255)
+            return m
+
+    cap = Image.new("RGB", (10, 10), (12, 34, 56))
+    out, check = studio(cap, Meddler())
+    assert out.getpixel((4, 4)) == (12, 34, 56) and check.ok and check.altered == 0
+    assert cap.getpixel((4, 4)) == (12, 34, 56)  # the caller's image too
+
+
 def test_a_repainting_matter_never_reaches_the_screen():
     """A model that hands back an empty or full-frame matte is refused."""
 

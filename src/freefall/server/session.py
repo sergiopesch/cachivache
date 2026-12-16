@@ -888,7 +888,8 @@ class Session:
 
     async def answer_or_plan(self, b, t, spoken=False):
         """Questions are answered by a text model and Brave Search, shown as
-        a say line; anything else (or a failed route) goes to the planner."""
+        a say line; ACT or an unrecognised route goes to the planner. A
+        router call that fails stops the task without planning (#214)."""
         from ..tools import answer as answers
         from ..tools.web import SearchError
 

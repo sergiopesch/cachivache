@@ -44,7 +44,7 @@ from ..tasks import TaskStore
 from ..telemetry import Telemetry
 from ..types import Frame
 from ..platforms import resolve_platform
-from .prompt import build_context, system_prompt
+from .prompt import LINUX_BACKGROUND_HINT, build_context, system_prompt
 
 DEICTIC = re.compile(r"\b(this|that|these|those|here|there|it)\b", re.I)
 # How long a run or batch that ends on an error, a cancel or a closed
@@ -414,12 +414,13 @@ class Brain:
             else:
                 self._refused_turn = True
                 self.confirmed.append(f"{cmd.as_written} (refused: background mode)")
-                can_open = self.cfg.app_client and resolve_platform(self.cfg.platform) == "macos"
-                how = (
-                    'To launch or switch to an app write open "App Name".'
-                    if can_open
-                    else "Work inside the app you are given, or click inside one of its windows."
-                )
+                platform = resolve_platform(self.cfg.platform) if self.cfg.app_client else None
+                if platform == "linux":
+                    how = LINUX_BACKGROUND_HINT
+                elif platform == "macos":
+                    how = 'To launch or switch to an app write open "App Name".'
+                else:
+                    how = "Work inside the app you are given, or click inside one of its windows."
                 self.feedback.append(
                     f"{cmd.as_written} refused: in Background mode keys reach only the app in front, so system "
                     f"shortcuts (app search, the app switcher) do nothing. {how} The rest of that turn was skipped."

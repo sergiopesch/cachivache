@@ -92,6 +92,35 @@ pub trait Launcher {
     fn volume(&self, _change: crate::lines::Volume) -> Result<&'static str, String> {
         Err("bad_command: this client cannot change the volume yet".into())
     }
+
+    /// Connect (or disconnect) the already paired Bluetooth device `device`
+    /// names (`bluetooth` lines). Never pairs. Called only outside dry-run,
+    /// after the mode checks.
+    /// The call can take seconds, so it runs in the background: the session
+    /// polls it and keeps reading the stop shortcut meanwhile.
+    fn bluetooth(&self, _connect: bool, _device: &str) -> Result<Box<dyn Pending>, String> {
+        Err("bad_command: this client cannot use Bluetooth yet".into())
+    }
+}
+
+/// A system action still running. The session polls it between checks of
+/// the user's input, and cancels it when the user stops the agent.
+pub trait Pending {
+    /// The outcome, once it is done (`via` or the error).
+    fn poll(&mut self) -> Option<Result<&'static str, String>>;
+    /// The user stopped the agent: undo whatever the action may still do.
+    fn cancel(&mut self);
+}
+
+/// An action that finished before it was returned.
+pub struct Done(pub Option<Result<&'static str, String>>);
+
+impl Pending for Done {
+    fn poll(&mut self) -> Option<Result<&'static str, String>> {
+        self.0.take()
+    }
+
+    fn cancel(&mut self) {}
 }
 
 /// For clients that cannot open apps yet: says so instead of acknowledging.

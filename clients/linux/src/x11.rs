@@ -9,7 +9,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use freefall_client_core::backend::{Capture, Frame, Input};
 use freefall_client_core::plan::PlannedEvent;
@@ -311,6 +311,9 @@ impl X11 {
 
 // ------------------------------------------------------------------ capture
 
+/// How long a listing waits for windows it just asked to repaint.
+const REPAINT_WAIT: Duration = Duration::from_millis(1000);
+
 pub struct X11Capture {
     log: crate::capture_log::CaptureLog,
     x: X11,
@@ -372,35 +375,96 @@ impl X11Capture {
                 self.paint.borrow_mut().update_client(w.frame, client);
                 continue;
             }
-            let c = &self.x.conn;
-            // Read before the redirect: a resize in between leaves a stale
-            // size, so the next ConfigureNotify resets (never the reverse).
-            let geo = c.get_geometry(w.frame).map_err(e)?.reply().map_err(e)?;
-            c.composite_redirect_window(w.frame, composite::Redirect::AUTOMATIC)
-                .map_err(e)?
-                .check()
-                .map_err(e)?;
-            c.change_window_attributes(
-                w.frame,
-                &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY),
-            )
-            .map_err(e)?;
-            // Created after the redirect: the server's seed copy is never
-            // reported, only drawing that happens from now on.
-            let damage = c.generate_id().map_err(e)?;
-            c.damage_create(damage, w.frame, damage::ReportLevel::BOUNDING_BOX)
-                .map_err(e)?;
-            c.clear_area(true, w.id, 0, 0, 0, 0).map_err(e)?;
-            self.redirected.borrow_mut().insert(w.frame, damage);
-            self.paint
-                .borrow_mut()
-                .track(w.frame, client, [geo.width as i32, geo.height as i32]);
+            // The redirect seeds the new pixmap from the screen, and no
+            // seeded pixel can be trusted: where the window is covered or off
+            // screen it is other apps' pixels, and even where it shows, a
+            // window with no background keeps a departed cover's pixels
+            // until it repaints. So the whole client area is painted black
+            // before anything is read, and the app is asked to repaint. The
+            // user sees black there until the app redraws, which an app that
+            // handles Expose (every toolkit) does at once.
+            //
+            // A window no client listens to Expose on would stay black: leave
+            // it alone, unredirected and unpainted, so it is never captured
+            // and the user's screen never changes.
+            if !self.listens_for_expose(w.id)? {
+                continue;
+            }
+            self.redirect_trusted(w.frame, w.id, client)?;
         }
         Ok(())
     }
 
-    /// Apply every pending Damage, map and configure event.
+    /// Does any client select Exposure on `window` (the repaint request
+    /// that `redirect_trusted` relies on)? A window that vanished: no.
+    fn listens_for_expose(&self, window: Window) -> Result<bool, String> {
+        let attrs = self.x.conn.get_window_attributes(window).map_err(e)?.reply();
+        Ok(attrs.is_ok_and(|a| a.all_event_masks.contains(EventMask::EXPOSURE)))
+    }
+
+    /// `track_target` for one frame.
+    fn redirect_trusted(&self, frame: Window, window: Window, client: [i32; 4]) -> Result<(), String> {
+        let c = &self.x.conn;
+        let geo = c.get_geometry(frame).map_err(e)?.reply().map_err(e)?;
+        // The whole client area, frame-inside coordinates. Even the part
+        // that was on screen can hold another app's pixels: a window with no
+        // background keeps whatever a departed cover left there until the
+        // app repaints, so no seeded pixel is trusted.
+        let seeded = [xproto::Rectangle {
+            x: client[0] as i16,
+            y: client[1] as i16,
+            width: client[2].max(0) as u16,
+            height: client[3].max(0) as u16,
+        }];
+        c.composite_redirect_window(frame, composite::Redirect::AUTOMATIC)
+            .map_err(e)?
+            .check()
+            .map_err(e)?;
+        c.change_window_attributes(
+            frame,
+            &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY),
+        )
+        .map_err(e)?;
+        // Each newly drawn rectangle, so a frame counts as painted (complete
+        // enough to send) once the app has drawn over all of it.
+        let damage = c.generate_id().map_err(e)?;
+        c.damage_create(damage, frame, damage::ReportLevel::DELTA_RECTANGLES)
+            .map_err(e)?;
+        self.fill_black(frame, &seeded)?;
+        self.redirected.borrow_mut().insert(frame, damage);
+        self.paint
+            .borrow_mut()
+            .track(frame, window, client, [geo.width as i32, geo.height as i32]);
+        Ok(())
+    }
+
+    /// Paint `rects` (frame coordinates, child windows included) black in
+    /// the frame's pixmap, and wait until the server has done it.
+    fn fill_black(&self, frame: Window, rects: &[xproto::Rectangle]) -> Result<(), String> {
+        if rects.is_empty() {
+            return Ok(());
+        }
+        let c = &self.x.conn;
+        let gc = c.generate_id().map_err(e)?;
+        c.create_gc(
+            gc,
+            frame,
+            &xproto::CreateGCAux::new()
+                .foreground(0)
+                .subwindow_mode(xproto::SubwindowMode::INCLUDE_INFERIORS)
+                .graphics_exposures(0),
+        )
+        .map_err(e)?;
+        let filled = c.poly_fill_rectangle(frame, gc, rects).map_err(e)?.check().map_err(e);
+        let _ = c.free_gc(gc);
+        filled
+    }
+
+    /// Apply every pending Damage, map and configure event, then ask every
+    /// window whose pixmap is new to repaint.
     fn pump(&self) -> Result<(), String> {
+        // Every event from requests the server handled before this round
+        // trip, seed copies included, is queued ahead of its reply.
         self.x.conn.sync().map_err(e)?;
         while let Some(event) = self.x.conn.poll_for_event().map_err(e)? {
             let mut paint = self.paint.borrow_mut();
@@ -415,8 +479,6 @@ impl X11Capture {
                             d.area.height as i32,
                         ],
                     );
-                    // Re-arm: with a bounding-box level the next report comes only after a subtract.
-                    let _ = self.x.conn.damage_subtract(d.damage, x11rb::NONE, x11rb::NONE);
                 }
                 Event::MapNotify(m) => paint.on_map_change(m.window),
                 Event::UnmapNotify(u) => paint.on_map_change(u.window),
@@ -428,7 +490,43 @@ impl X11Capture {
                 _ => {}
             }
         }
+        let repaint = self.paint.borrow_mut().settle();
+        for windows::Settled { frame, window, fill } in repaint {
+            // A pixmap seeded while nobody could look (map, resize): none of
+            // it is trusted until the app draws it, so it starts black.
+            if let Some(r) = fill {
+                let rect = xproto::Rectangle {
+                    x: r[0] as i16,
+                    y: r[1] as i16,
+                    width: r[2].clamp(0, u16::MAX as i32) as u16,
+                    height: r[3].clamp(0, u16::MAX as i32) as u16,
+                };
+                self.fill_black(frame, &[rect])?;
+            }
+            // Forget what is accumulated (the seed): with delta rectangles,
+            // only area outside it would be reported again.
+            if let Some(damage) = self.redirected.borrow().get(&frame) {
+                self.x
+                    .conn
+                    .damage_subtract(*damage, x11rb::NONE, x11rb::NONE)
+                    .map_err(e)?;
+            }
+            self.x.conn.clear_area(true, window, 0, 0, 0, 0).map_err(e)?;
+        }
         self.x.conn.flush().map_err(e)
+    }
+
+    /// `pump`, then give windows just asked to repaint a moment to do it,
+    /// so a new Private session's first listing is not empty. A window that
+    /// does not repaint in time stays unpainted (no frame of it).
+    fn await_repaint(&self) -> Result<(), String> {
+        self.pump()?;
+        let deadline = Instant::now() + REPAINT_WAIT;
+        while self.paint.borrow().awaiting_repaint(REPAINT_WAIT) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            self.pump()?;
+        }
+        Ok(())
     }
 
     fn full(&self, plan: &CapturePlan) -> Result<Canvas, String> {
@@ -566,7 +664,11 @@ impl Capture for X11Capture {
         // over its whole pixmap after the redirect (Damage). Until then
         // Private mode sends no frame of it; on any X error, none at all.
         let tracked = self.target.is_some_and(|target| {
-            self.private_ok && self.track_target(&owned, target).and_then(|_| self.pump()).is_ok()
+            self.private_ok
+                && self
+                    .track_target(&owned, target)
+                    .and_then(|_| self.await_repaint())
+                    .is_ok()
         });
         let paint = self.paint.borrow();
         windows::private_infos(&owned, self.target, |frame| tracked && paint.painted(frame))
@@ -729,7 +831,7 @@ impl Input for XTestInput {
                 Op::Key { keysym, press } => self.key(keysym, press)?,
                 Op::Sleep { ms } => {
                     self.x.conn.flush().map_err(e)?;
-                    std::thread::sleep(std::time::Duration::from_millis(ms));
+                    std::thread::sleep(Duration::from_millis(ms));
                 }
             }
         }

@@ -51,3 +51,20 @@ def test_invalid_masks(geometry):
     for bad in (a.convert("RGB"), a.resize((1, 1)), Image.new("L", a.size), Image.new("L", a.size, 128)):
         with pytest.raises(ValueError):
             geometry.score(a, bad, 1)
+
+
+def test_nearest_edges_match_exhaustive_search_with_holes_and_detached_pixels(geometry):
+    from PIL import ImageDraw
+
+    a = Image.new("L", (24, 31))
+    draw = ImageDraw.Draw(a)
+    draw.rectangle((0, 3, 17, 17), fill=255)
+    draw.rectangle((4, 6, 10, 14), fill=0)
+    a.putpixel((21, 28), 255)
+    b = Image.new("L", a.size)
+    ImageDraw.Draw(b).polygon([(1, 0), (20, 10), (15, 23)], fill=255)
+    b.putpixel((23, 30), 255)
+    for left, right in ((a, b), (b, a)):
+        source, target = geometry._edge(left), geometry._edge(right)
+        expected = [min((x - u) ** 2 + (y - v) ** 2 for u, v in target) for x, y in source]
+        assert list(geometry._squared_gaps(source, target)) == expected

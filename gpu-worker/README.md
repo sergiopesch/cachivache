@@ -74,8 +74,25 @@ foreground edge pixel, the check measures the distance to the nearest edge
 pixel in the other mask. It pools both directions and uses the nearest rank
 for the 95th percentile. Edges include holes and the image border.
 
-This is a small-mask CPU reference. Its nearest-neighbour search compares
-every pair of edge pixels. Use binary masks from the same calibrated view
-and crop. A perspective photo needs camera calibration before a pixel gap
-can be interpreted in millimetres. A real body fit and a separate visual
-review are still outstanding.
+Use binary masks from the same calibrated view and crop. A perspective
+photo needs camera calibration before a pixel gap can be interpreted in
+millimetres. A real body fit and a separate visual review are still outstanding.
+
+### CPU cost of the three-view check
+
+The search groups edge pixels by row. Within a row, only the closest pixel
+on either side of the query can minimise the gap. Once the vertical distance
+alone reaches the best gap, the search skips further rows in that direction.
+Widely separated outlines can still require checking many rows.
+
+Each timing covers all three views on a cloud Linux CPU. The larger masks
+use nearest-neighbour enlargement with the pixel scale divided by three.
+The median and p95 come from 20 runs per version, excluding mask creation.
+
+| Mask size | Exhaustive median / p95 | Indexed median / p95 |
+| --- | ---: | ---: |
+| 101 × 181 | 213 / 227 ms | 13 / 16 ms |
+| 303 × 543 | 2,096 / 2,232 ms | 91 / 98 ms |
+
+The two searches returned identical scores at each resolution. Both caught
+the 30 mm side error. The mean gap changes slightly with raster resolution.

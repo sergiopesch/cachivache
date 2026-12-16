@@ -196,10 +196,19 @@ pub fn main() -> i32 {
 /// key is watched. The microphone is open only meanwhile. False when the
 /// user pressed Stop (the recording is dropped).
 /// Whether these events fire the kill switch (state kept across calls).
-fn cancels(arbiter: &mut InputArbiter, events: &[freefall_client_core::safety::UserEvent]) -> bool {
-    events
-        .iter()
-        .any(|e| arbiter.observe(*e, false) == freefall_client_core::safety::Decision::KillAll)
+/// The last user Esc seen is kept in `last_esc` so it can be handed on.
+fn cancels(
+    arbiter: &mut InputArbiter,
+    last_esc: &mut Option<freefall_client_core::safety::UserEvent>,
+    events: &[freefall_client_core::safety::UserEvent],
+) -> bool {
+    use freefall_client_core::safety::{Decision, EVENT_TAG, UserEventKind};
+    events.iter().any(|e| {
+        if e.tag != EVENT_TAG && e.kind == (UserEventKind::KeyDown { escape: true }) {
+            *last_esc = Some(*e);
+        }
+        arbiter.observe(*e, false) == Decision::KillAll
+    })
 }
 
 fn listen(a: &mut Args, monitor: &mut ChannelMonitor) -> Result<bool, String> {
@@ -214,18 +223,22 @@ fn listen(a: &mut Args, monitor: &mut ChannelMonitor) -> Result<bool, String> {
     // Only the kill switch (Esc twice, or the stop shortcut) cancels: Enter,
     // other keys and the mouse are just the user at their computer.
     let mut arbiter = InputArbiter::new();
+    let mut last_esc = None;
     let mut stopped = false;
     while !recorder.is_finished() {
-        if cancels(&mut arbiter, &monitor.drain()) {
+        if cancels(&mut arbiter, &mut last_esc, &monitor.drain()) {
             stopped = true;
             done.store(true, Ordering::SeqCst);
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     let pcm = recorder.join().map_err(|_| "microphone thread failed")?;
-    if stopped || cancels(&mut arbiter, &monitor.drain()) {
+    if stopped || cancels(&mut arbiter, &mut last_esc, &monitor.drain()) {
         return Ok(false);
     }
+    // A single Esc so far: the request's own kill switch starts from it, so
+    // a second Esc within the window still stops everything.
+    monitor.hand_on(last_esc);
     a.speech = Some(pcm?);
     eprintln!("Got it. Sending it to the brain.");
     Ok(true)
@@ -396,6 +409,30 @@ mod tests {
     use freefall_client_core::protocol::platform_of;
 
     #[test]
+    fn an_esc_while_listening_and_one_just_after_still_stop_the_request() {
+        use crate::monitor::{self, Signal, XI_RAW_KEY_PRESS};
+        let (mut m, tx) = monitor::ChannelMonitor::new();
+        let (mut arb, mut last) = (InputArbiter::new(), None);
+        tx.send(Signal::User(
+            monitor::from_raw(XI_RAW_KEY_PRESS, 9, 1, &[9], &[], 1.0).unwrap(),
+        ))
+        .unwrap();
+        assert!(!cancels(&mut arb, &mut last, &m.drain()));
+        m.hand_on(last);
+        // The request's runner: a fresh arbiter, as Client::new makes.
+        let mut runner = InputArbiter::new();
+        tx.send(Signal::User(
+            monitor::from_raw(XI_RAW_KEY_PRESS, 9, 1, &[9], &[], 1.3).unwrap(),
+        ))
+        .unwrap();
+        assert!(
+            m.drain()
+                .iter()
+                .any(|e| runner.observe(*e, true) == freefall_client_core::safety::Decision::KillAll)
+        );
+    }
+
+    #[test]
     fn while_listening_only_the_kill_switch_cancels() {
         use crate::monitor::{self, Signal, XI_RAW_KEY_PRESS};
         let (mut m, tx) = monitor::ChannelMonitor::new();
@@ -413,22 +450,22 @@ mod tests {
             }))
             .unwrap();
         }
-        assert!(!cancels(&mut arb, &m.drain()));
+        assert!(!cancels(&mut arb, &mut None, &m.drain()));
         // Esc, then Esc again in the next poll: state carries across drains.
         tx.send(Signal::User(
             monitor::from_raw(XI_RAW_KEY_PRESS, 9, 1, &[9], &[], 1.0).unwrap(),
         ))
         .unwrap();
-        assert!(!cancels(&mut arb, &m.drain()));
+        assert!(!cancels(&mut arb, &mut None, &m.drain()));
         tx.send(Signal::User(
             monitor::from_raw(XI_RAW_KEY_PRESS, 9, 1, &[9], &[], 1.3).unwrap(),
         ))
         .unwrap();
-        assert!(cancels(&mut arb, &m.drain()));
+        assert!(cancels(&mut arb, &mut None, &m.drain()));
         // The stop shortcut cancels on its own.
         let mut arb = InputArbiter::new();
         tx.send(Signal::Stop).unwrap();
-        assert!(cancels(&mut arb, &m.drain()));
+        assert!(cancels(&mut arb, &mut None, &m.drain()));
     }
 
     #[test]

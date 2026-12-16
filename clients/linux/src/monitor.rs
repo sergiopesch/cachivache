@@ -129,6 +129,9 @@ pub struct ChannelMonitor {
     rx: Receiver<Signal>,
     start: Instant,
     dead: bool,
+    /// Events handed back by an earlier reader (see `hand_on`), returned
+    /// first by the next `drain`.
+    pending: Vec<UserEvent>,
     /// `idle()` keeps its own sender, so the channel never disconnects.
     _keep: Option<Sender<Signal>>,
 }
@@ -141,6 +144,7 @@ impl ChannelMonitor {
                 rx,
                 start: Instant::now(),
                 dead: false,
+                pending: Vec::new(),
                 _keep: None,
             },
             tx,
@@ -156,13 +160,22 @@ impl ChannelMonitor {
             rx,
             start: Instant::now(),
             dead: false,
+            pending: Vec::new(),
             _keep: Some(tx),
         }
     }
 
+    /// Give events back so the next `drain` returns them first. The
+    /// recording step hands on its last Esc, so an Esc pressed while
+    /// listening and one pressed just after still make "Esc twice" for the
+    /// request that follows.
+    pub fn hand_on(&mut self, events: impl IntoIterator<Item = UserEvent>) {
+        self.pending.extend(events);
+    }
+
     /// Events since the last call, for `RunHooks.user_events`. Never blocks.
     pub fn drain(&mut self) -> Vec<UserEvent> {
-        let mut out = Vec::new();
+        let mut out = std::mem::take(&mut self.pending);
         loop {
             match self.rx.try_recv() {
                 Ok(Signal::User(e)) => out.push(e),

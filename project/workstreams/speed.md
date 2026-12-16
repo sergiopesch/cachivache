@@ -141,6 +141,8 @@ Live backend still need separate measurements.
 
 ## App session turn timings
 
+Codex (`agent/codex/speed-turn-stats`, #24) is measuring offline timing summaries.
+
 Run `freefall serve --runs-dir <private-directory>` to enable local JSONL logging.
 Keep the whole directory private. Existing events can contain typed text. To inspect
 only the new measurements, use `jq 'select(.type == "turn_timing")' <file.jsonl>`.

@@ -726,7 +726,8 @@ fn a_disconnect_without_time_for_its_whole_wait_and_recovery_is_never_sent() {
         .with_budget(Duration::from_secs(8));
     let err = bt.set(false, "sony").unwrap_err();
     assert!(err.contains("too slowly"), "{err}");
-    assert!(calls.lock().unwrap().is_empty(), "{:?}", calls.lock().unwrap());
+    let got = calls.lock().unwrap().clone();
+    assert!(got.is_empty(), "{got:?}");
 }
 
 #[test]
@@ -829,7 +830,8 @@ fn a_connect_without_time_for_its_whole_wait_is_never_sent() {
         .with_budget(Duration::from_secs(8));
     let err = bt.set(true, "sony").unwrap_err();
     assert!(err.contains("too slowly"), "{err}");
-    assert!(calls.lock().unwrap().is_empty(), "{:?}", calls.lock().unwrap());
+    let got = calls.lock().unwrap().clone();
+    assert!(got.is_empty(), "{got:?}");
 }
 
 #[test]
@@ -856,7 +858,8 @@ fn stop_just_before_a_call_that_runs_out_of_time_sends_nothing() {
     std::thread::sleep(Duration::from_millis(150));
     running.cancel();
     std::thread::sleep(Duration::from_millis(300)); // anything sent lands
-    assert!(calls.lock().unwrap().is_empty(), "{:?}", calls.lock().unwrap());
+    let got = calls.lock().unwrap().clone();
+    assert!(got.is_empty(), "{got:?}");
 }
 
 /// Headphones whose Disconnect is never answered.
@@ -952,4 +955,67 @@ fn stop_while_connecting_returns_only_once_the_cancel_has_finished() {
         *calls.lock().unwrap(),
         ["connect Sony WH-1000XM5", "disconnect Sony WH-1000XM5"]
     );
+}
+
+#[test]
+fn a_bus_that_stops_taking_writes_holds_stop_only_until_the_deadline() {
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    // Every write to the bus stalls far past the deadline. The worker
+    // gives up waiting for its write (it counts as sent), so Stop gets the
+    // lock at once and everything returns by the deadline, not the stall.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let bt = Bluez::at_with_timeout(&address, Duration::from_secs(1))
+        .unwrap()
+        .with_budget(Duration::from_millis(2500))
+        .with_write_stall(Duration::from_secs(60));
+    let start = std::time::Instant::now();
+    let mut running = Running::start(bt, true, "sony").unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    running.cancel();
+    assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_stalled_write_fails_in_half_a_second_and_never_lands() {
+    // The caller (the worker, holding the Stop lock) gets an error after
+    // 500 ms even with 10 s left. The write is dropped with the
+    // connection: BlueZ never gets it, even once the stall ends. One whose
+    // time is already up is not even tried.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let path = "/org/bluez/hci0/dev_AA";
+    let bt = Bluez::at(&address).unwrap().with_write_stall(Duration::from_secs(2));
+    let start = std::time::Instant::now();
+    let err = bt
+        .dispatch_for_test(path, "Connect", start + Duration::from_secs(10))
+        .unwrap_err();
+    assert!(err.contains("nothing was changed"), "{err}");
+    let held = start.elapsed();
+    assert!(
+        held >= Duration::from_millis(450) && held < Duration::from_millis(900),
+        "{held:?}"
+    );
+    let bt = Bluez::at(&address).unwrap();
+    let err = bt
+        .dispatch_for_test(path, "Connect", std::time::Instant::now())
+        .unwrap_err();
+    assert!(err.contains("nothing was changed"), "{err}");
+    // The no-reply send of a recovery with no time left: the same bound.
+    let bt = Bluez::at(&address).unwrap().with_write_stall(Duration::from_secs(2));
+    let start = std::time::Instant::now();
+    bt.send_for_test(path, "Connect");
+    assert!(start.elapsed() < Duration::from_millis(900), "{:?}", start.elapsed());
+    std::thread::sleep(Duration::from_millis(2500));
+    let got = calls.lock().unwrap().clone();
+    assert!(got.is_empty(), "{got:?}");
 }

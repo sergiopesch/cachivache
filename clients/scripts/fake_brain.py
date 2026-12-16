@@ -26,7 +26,7 @@ from freefall.server import Hub
 
 
 async def main(args) -> None:
-    cfg = Config(provider=args.provider, decider="fake", stt="fake:search", data_dir=args.data_dir)
+    cfg = Config(provider=args.provider, decider="fake", stt=args.stt, data_dir=args.data_dir)
     hub = Hub(cfg)
     async with serve(hub.websocket, "127.0.0.1", 0, max_size=8 << 20, origins=[None]) as server:
         port = server.sockets[0].getsockname()[1]
@@ -38,4 +38,5 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--provider", default="fake:demo")
     ap.add_argument("--data-dir", required=True)
+    ap.add_argument("--stt", default="fake:search", help="speech-to-text spec (fake:<text> hears <text>)")
     asyncio.run(main(ap.parse_args()))

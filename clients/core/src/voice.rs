@@ -40,6 +40,9 @@ fn header(prefix: &[u8], file_len: u64) -> Result<Header, String> {
         if id == b"data" {
             let (channels, rate) = format.ok_or("WAV data comes before its format")?;
             let frame = 2 * channels as usize;
+            if size == 0 {
+                return Err("WAV has no audio data".into());
+            }
             if size % frame != 0 {
                 return Err("WAV ends partway through a sample".into());
             }
@@ -85,6 +88,10 @@ pub fn read_wav(bytes: &[u8]) -> Result<Vec<u8>, String> {
 /// not loaded.
 pub fn read_wav_file(path: &std::path::Path) -> Result<Vec<u8>, String> {
     use std::io::{Read, Seek, SeekFrom};
+    // Checked before opening: opening a FIFO with no writer would block.
+    if !std::fs::metadata(path).map_err(|e| e.to_string())?.is_file() {
+        return Err("not a regular file".into());
+    }
     let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let meta = f.metadata().map_err(|e| e.to_string())?;
     if !meta.is_file() {
@@ -243,6 +250,26 @@ mod tests {
         f.set_len(44 + 8_000 * 2 * 180).unwrap(); // sparse: nothing to read
         assert_eq!(read_wav_file(&path).unwrap_err(), "WAV is longer than 120 s");
         assert_eq!(read_wav_file(&dir).unwrap_err(), "not a regular file");
+        #[cfg(unix)]
+        {
+            // A FIFO with no writer: refused at once, never opened.
+            let fifo = dir.join("fifo.wav");
+            assert!(
+                std::process::Command::new("mkfifo")
+                    .arg(&fifo)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            let (tx, rx) = std::sync::mpsc::channel();
+            let p = fifo.clone();
+            std::thread::spawn(move || tx.send(read_wav_file(&p)).unwrap());
+            let got = rx
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .expect("did not block");
+            assert_eq!(got.unwrap_err(), "not a regular file");
+        }
+        assert_eq!(read_wav(&wav(24_000, 1, &[])).unwrap_err(), "WAV has no audio data");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

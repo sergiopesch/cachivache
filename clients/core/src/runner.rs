@@ -232,10 +232,16 @@ pub fn run_with_launcher(
             // The clock starts with the speech: transcription is part of
             // the request's time.
             let start = Instant::now();
-            if send_speech(&mut c, pcm)? {
-                wait_for_task(&mut c, Duration::from_secs(a.seconds), || start.elapsed())
-            } else {
+            if !send_speech(&mut c, pcm)? {
                 Ok(()) // the user's own stop, reported below
+            } else {
+                match wait_for(&mut c, Duration::from_secs(a.seconds), || start.elapsed(), true) {
+                    Err(e) if e == SPOKEN_STOP => {
+                        output("stopped: you said stop".into());
+                        Ok(())
+                    }
+                    other => other,
+                }
             }
         }
     };
@@ -292,8 +298,24 @@ fn send_speech<T: Transport>(c: &mut Client<T>, pcm: &[u8]) -> Result<bool, Stri
 fn wait_for_task<T: Transport>(
     c: &mut Client<T>,
     budget: Duration,
-    mut elapsed: impl FnMut() -> Duration,
+    elapsed: impl FnMut() -> Duration,
 ) -> Result<(), String> {
+    wait_for(c, budget, elapsed, false)
+}
+
+/// The brain heard "stop" (in any language) and stopped instead of
+/// starting a task.
+const SPOKEN_STOP: &str = "spoken stop";
+
+/// [`wait_for_task`]; for speech (`spoken`), the brain pausing before any
+/// task started means the user said stop: [`SPOKEN_STOP`].
+fn wait_for<T: Transport>(
+    c: &mut Client<T>,
+    budget: Duration,
+    mut elapsed: impl FnMut() -> Duration,
+    spoken: bool,
+) -> Result<(), String> {
+    let mut started = false;
     let mut last_frame = Duration::ZERO;
     loop {
         let remaining = budget.saturating_sub(elapsed());
@@ -309,11 +331,17 @@ fn wait_for_task<T: Transport>(
             return Ok(()); // Esc twice while a batch ran
         }
         match event {
-            Some(BrainEvent::TaskUpdated(t)) => match t.state.as_str() {
-                "done" => return Ok(()),
-                "stopped" => return Err("task stopped".into()),
-                _ => {}
-            },
+            Some(BrainEvent::TaskUpdated(t)) => {
+                started = true;
+                match t.state.as_str() {
+                    "done" => return Ok(()),
+                    "stopped" => return Err("task stopped".into()),
+                    _ => {}
+                }
+            }
+            Some(BrainEvent::Label(l)) if spoken && !started && l.label == "Paused" => {
+                return Err(SPOKEN_STOP.into());
+            }
             // Speech that started no task (silence, no key, too long,
             // still busy): say why now instead of waiting out the budget.
             Some(BrainEvent::Error(e)) if e.code.starts_with("audio") => {

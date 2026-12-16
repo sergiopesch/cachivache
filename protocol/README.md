@@ -157,7 +157,9 @@ upstream client reads it.
   the hub runs it on the newest live client session of this launch that acts
   (Linux, not dry-run, idle), as that session's job: Stop cancels it. System
   lines need no screen frame, so a client standing by between requests can run
-  it. No such client: `rejected` `no_client` (or `busy`), and Undo stays
+  it: a `session.create` with `standby: true` (capture-free, refuses every
+  event but command results, nacks, confirm replies and client state) is
+  preferred. No such client: `rejected` `no_client` (or `busy`), and Undo stays
   offered. An Undo that is refused, fails or is stopped is offered again and
   every stage gets `rejected` `failed`.
 - One `answer` and one `system` card at a time: publishing a new one sends

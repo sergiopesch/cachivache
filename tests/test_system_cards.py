@@ -114,7 +114,14 @@ async def _standby(hub, mode="background"):
     server = Hub(Config(provider="fake", decider="fake", stt="fake:search"))
     with socket_dir() as tmp:
         async with ws_connection(server.websocket, tmp + "/ws") as ws:
-            await send(ws, "session.create", mode=mode, modes=["dry-run", "background", "drive"], platform="linux")
+            await send(
+                ws,
+                "session.create",
+                mode=mode,
+                modes=["dry-run", "background", "drive"],
+                platform="linux",
+                standby=True,
+            )
             await until(ws, "session.created", brain="freefall/0.2")
             s = next(iter(server.sessions))
             s.stage = hub
@@ -341,3 +348,24 @@ def test_a_bluetooth_change_without_an_exact_report_shows_no_undo():
 
     for observed in ({"via": "bluez-already-connected"}, {"via": "bluez-connect"}, {"via": "bluez"}):
         _bluetooth(observed, t)
+
+
+def test_a_standby_session_only_answers_commands_and_is_preferred_for_undo():
+    async def run():
+        async with _stage_hub() as (hub, reader), _client(hub) as (ws, s):
+            card = await _volume_down(hub, reader, ws, s)
+            async with _standby(hub) as (ws2, s2):
+                assert s2.standby and not s.standby
+                await send(ws2, "input.text.append", text="open the terminal")
+                await until(ws2, "error", code="bad_event")
+                await ws2.send(b"not a frame")
+                await until(ws2, "error", code="bad_event")
+                assert s2.ring.newest() is None and s2.job is None
+                # Both could run it: the standby session does, not the request one.
+                assert await hub.action(card["id"], "undo") is None
+                back = (await until(ws2, "computer.commands"))["cmds"][0]
+                assert back["line"] == "volume 45"
+                await send(ws2, "computer.command.results", results=[dict(cmd_id=back["cmd_id"], at=2, ok=True)])
+                assert await asyncio.wait_for(s2.job, 2) is True
+
+    asyncio.run(run())

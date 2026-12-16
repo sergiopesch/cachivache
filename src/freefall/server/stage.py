@@ -428,12 +428,11 @@ class StageHub:
         return None
 
     def _runner(self):
-        """The newest live client session that can run an Undo now."""
-        for s in reversed(self.clients):
-            ready = getattr(s, "can_run_undo", None)
-            if ready is not None and ready():
-                return s
-        return None
+        """The live client session to run an Undo now: a standby session
+        first (it exists for this), else the newest request session."""
+        ready = [s for s in self.clients if getattr(s, "can_run_undo", lambda: False)()]
+        standby = [s for s in ready if getattr(s, "standby", False)]
+        return (standby or ready or [None])[-1]
 
     async def _undo_ended(self, card_id: str, live: _Live, undo, job: asyncio.Task) -> None:
         """An Undo that did not complete (refused, failed, stopped) changed

@@ -44,6 +44,8 @@ HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
 STAGE_FRAME_TIMEOUT_S = 5.0  # for a frame grabbed after the stage hid its cards
+# What a standby session (session.create standby) may send.
+STANDBY_EVENTS = frozenset({"computer.command.results", "computer.input.nack", "confirm.reply", "client.state"})
 # What the user is told when a screen capture is refused (CaptureRefused.cause).
 REFUSED_MESSAGES = {
     "stage": "The cards window did not hide its cards, so the screen was not captured.",
@@ -241,6 +243,7 @@ class Session:
         self.app_notes = getattr(cfg, "app_notes", True)  # per-app notes in the prompt
         self.last_error = None
         self.capabilities = set()
+        self.standby = False  # session.create standby: answers system lines only
         # (t, verb, line) per acknowledged mutating command, newest ACTION_TIMES_KEPT
         # only: the lines hold typed text, and benches read just their own run.
         self.acted: deque[tuple] = deque(maxlen=ACTION_TIMES_KEPT)
@@ -496,6 +499,7 @@ class Session:
             self.display = data["displays"][0]["id"]
         self.displays = {d["id"]: d for d in displays if isinstance(d, dict) and type(d.get("id")) is int}
         self.capabilities = {c for c in data.get("capabilities", []) if isinstance(c, str)}
+        self.standby = data.get("standby") is True
         target = data.get("target_app")
         if target is not None and not (isinstance(target, str) and len(target) <= 256 and target.isprintable()):
             raise ValueError("invalid target_app")
@@ -651,12 +655,18 @@ class Session:
 
     async def receive(self, msg):
         if isinstance(msg, bytes):
+            if self.standby:
+                raise ValueError("a standby session sends no media")
             self.media(msg)
             return
         event = json.loads(msg)
         d = event["data"]
         if not isinstance(d, dict):
             raise ValueError("invalid event data")
+        if self.standby and event["type"] not in STANDBY_EVENTS:
+            # It only answers system lines (a card's Undo): no frames,
+            # speech, tasks, Live or memory reach the brain through it.
+            raise ValueError("a standby session only answers commands")
         match event["type"]:
             case "media.frame.meta":
                 if type(d["seq"]) is not int or (

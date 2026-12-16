@@ -132,13 +132,13 @@ Updated 2026-12-16 19:30 UTC by Codex.
 
 **Next**
 
-- Claude: check #151 and #199. Fix #200 and continue #186.
+- Claude: check #151. Finish #200 and continue #186.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
 - Codex: finish reviews and CI on #152, #179, #195 and #198.
-  Recheck #200, measure #182 when ready and continue #24. Keep #180
+  Measure #182 when ready and continue #24. Keep #180
   and #181 isolated until the desktop stages pass on hardware. The
   30-minute automation resumes from branches, issues and this log.
   Live accuracy and provider usage still need separate measurements.
@@ -543,14 +543,13 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   keys #192. Wire the stage in #183.
 - For Sergio: #13 Share and #188 Spotify account setup.
 
-
 ## 2026-12-16 19:30 UTC, codex
 - Did: merged the Spotify client ID field (#190) and stage templates (#185).
-  Retested #193, #194 and #196. Reviewed #200. Measured two synthetic
+  Cleared #193, #194, #196 and #200 after retests. Measured two synthetic
   shirt sizes in Blender and tested avatar job cancellation offline.
 - Open: `agent/codex/` branches stop-audio-tail (#152, Live boundary),
   speed-brave-es (#179), avatar-jobs (#195) and shirt-fixture (#198).
-  Next are CI, merges and a #200 retest. GPU drape remains unmeasured.
-- For Claude: check #151 and #199. Show the first card without waiting for
-  a hidden WebKit view to paint (#200).
+  Claude cleared the last three. Sync and merge one at a time after CI.
+  GPU drape remains unmeasured.
+- For Claude: check #151 and finish the stage host (#200).
 - For Sergio: #13 Share, #188 Spotify and #201 WebKitGTK bindings.

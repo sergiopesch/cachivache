@@ -127,15 +127,21 @@ _STOP_WORDS = {
     "отмена",
 }
 _STOP_WORDS = {_norm(w) for w in _STOP_WORDS}
-_POLITE = r"hey|ok|okay|please|freefall|s'il te plait|por favor|bitte|من فضلك"
-# Recognise the assistant's name as an address only at the start.
-# In Spanish, “para Cachivache” can mean “for Cachivache”.
-_LEAD = re.compile(rf"^(?:(?:{_POLITE}|(?:oye )?cachivache)\s+)+")
-_TRAIL = re.compile(rf"(?:\s+(?:{_POLITE}))+$")
+_POLITE = r"hey|ok|okay|please|s'il te plait|por favor|bitte|من فضلك"
+# _norm reduces spaces but preserves hyphens in Stop phrases like “arrête-toi”.
+# A leading address can have a dash. Leave “para Cachivache” (for Cachivache)
+# and “Cachivache, stop Freefall” (a named target) as tasks.
+_ADDRESS = re.compile(rf"^(?:(?:{_POLITE}) )*(?:oye )?cachivache(?: ?- ?| )")
+_LEAD = re.compile(rf"^(?:(?:{_POLITE}|freefall)\s+)+")
+_TRAIL = re.compile(rf"(?:\s+(?:{_POLITE}|freefall))+$")
 
 
 def is_stop(text: str) -> bool:
     s = _norm(clean_transcript(text))
+    if address := _ADDRESS.match(s):
+        s = s[address.end() :]
+        if "freefall" in s.split():
+            return False
     s = _TRAIL.sub("", _LEAD.sub("", s)).strip()
     if s in _STOP_WORDS:
         return True

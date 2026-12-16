@@ -59,11 +59,11 @@ Live backend still need separate measurements.
 
 **Codex (brain side):**
 - [x] Codex (`agent/codex/speed-spoken-stop`, #24) recognises “Cachivache,
-      stop” and “Oye Cachivache, para” before planning. Across 200 Linux dry
-      runs, both requests now pause the session, down from 200 fake planner
-      calls to zero. From the end of audio to the first response, the English
-      request took 0.76 ms median and 2.07 ms p95 (previously 1.95 and 3.97 ms).
-      “Cachivache, stop the timer” still goes to the planner.
+      stop” and “Oye Cachivache, para” before planning. All 200 Linux dry runs
+      paused the session. Planner calls fell from 200 to zero. For the English
+      request, audio end to `Paused` took 0.63 ms median and 1.75 ms p95.
+      Previously, audio end to the first `computer.commands` took 1.95 and
+      3.97 ms with a fake planner. “Cachivache, stop the timer” remains a task.
 - [x] Codex (`agent/codex/speed-per-cent`, #24) added British English
       volume percentages. “Set the volume to thirty per cent” reached the
       Linux dry-run client in 1.41 ms median and 2.39 ms p95, down from

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Cachivache</title>
+  <defs>
+    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="8" y1="62" x2="110" y2="62">
+      <stop stop-color="#124f99"/>
+      <stop offset=".39" stop-color="#302487"/>
+      <stop offset=".8" stop-color="#4d28b8"/>
+      <stop offset="1" stop-color="#321581"/>
+    </linearGradient>
+    <linearGradient id="band" gradientUnits="userSpaceOnUse" x1="50" y1="8" x2="74" y2="116">
+      <stop stop-color="#53ffe2"/>
+      <stop offset=".29" stop-color="#08cdd5"/>
+      <stop offset=".65" stop-color="#3079ff"/>
+      <stop offset="1" stop-color="#7750fa"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="24" y1="21" x2="30" y2="99">
+      <stop stop-color="#8dfff0"/>
+      <stop offset=".5" stop-color="#16dbe1"/>
+      <stop offset="1" stop-color="#3881ff"/>
+    </linearGradient>
+    <linearGradient id="pulse" gradientUnits="userSpaceOnUse" x1="70" y1="41" x2="83" y2="84">
+      <stop stop-color="#905aff"/>
+      <stop offset="1" stop-color="#5147ed"/>
+    </linearGradient>
+    <path id="c" d="M105 24C95 13 80 6 64 6a56 56 0 1 0 0 112c16 0 31-7 41-18 11-12-5-27-17-17-7 6-14 9-24 9a30 30 0 0 1 0-60c10 0 17 3 24 9 12 10 28-5 17-17Z"/>
+    <path id="wave" d="M51 58a6 6 0 0 1 12 0v8a6 6 0 0 1-12 0Zm19-12a6 6 0 0 1 12 0v32a6 6 0 0 1-12 0Zm19 11a6 6 0 0 1 12 0v10a6 6 0 0 1-12 0Zm19 5a6 6 0 1 1 12 0 6 6 0 1 1-12 0Z"/>
+  </defs>
+  <g xmlns:xlink="http://www.w3.org/1999/xlink">
+    <g fill="url(#edge)">
+      <use xlink:href="#c" y="4"/>
+      <use xlink:href="#c" y="2"/>
+      <use xlink:href="#wave" y="3"/>
+      <use xlink:href="#wave" y="1"/>
+    </g>
+    <use xlink:href="#c" fill="url(#band)"/>
+    <path fill="url(#fold)" d="M105 24C95 13 80 6 64 6a56 56 0 0 0-32 102C7 76 28 32 64 32c10 0 17 3 24 9 12 10 28-5 17-17Z"/>
+    <path fill="#fff" opacity=".4" d="M8 62a56 56 0 0 1 97-38C69-12 11 16 8 62Z"/>
+    <use xlink:href="#wave" fill="url(#pulse)"/>
+  </g>
+</svg>

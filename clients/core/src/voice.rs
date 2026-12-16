@@ -228,7 +228,7 @@ pub fn to_bytes(samples: &[i16]) -> Vec<u8> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A 16-bit PCM WAV of `samples` (interleaved).

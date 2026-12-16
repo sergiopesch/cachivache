@@ -222,6 +222,8 @@ pub fn run_with_launcher(
     }
     first_frame(&mut c)?;
     let outcome = match (&a.text, &speech) {
+        // Stopped before the request went out: it never goes.
+        _ if c.stopped() => Ok(()),
         (None, None) => Ok(()), // a connection check
         (Some(text), _) => {
             c.send_text(text)?;
@@ -504,6 +506,69 @@ mod tests {
             }
         }
         assert!(ended);
+    }
+
+    #[test]
+    fn a_stop_queued_before_the_request_sends_no_request() {
+        use crate::protocol::{encode, ev};
+        use tungstenite::Message;
+
+        let pcm = crate::voice::tests::wav(24_000, 1, &[100; 2_400]);
+        let wav = std::env::temp_dir().join(format!("stop-first-{}.wav", std::process::id()));
+        std::fs::write(&wav, pcm).unwrap();
+        for request in [["--text", "search"], ["--wav", wav.to_str().unwrap()]] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let brain = std::thread::spawn(move || {
+                let (stream, _) = listener.accept().unwrap();
+                stream.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+                let mut ws = tungstenite::accept(stream).unwrap();
+                let _create = ws.read().unwrap();
+                let created = serde_json::json!({"session": "s_1", "brain": "test", "voice_local": true});
+                ws.send(Message::text(encode(
+                    ev::SESSION_CREATED,
+                    Some("s_1"),
+                    0.0,
+                    1,
+                    &created,
+                )))
+                .unwrap();
+                let mut seen = Vec::new();
+                while let Ok(m) = ws.read() {
+                    match m {
+                        Message::Binary(_) => seen.push("binary".to_string()),
+                        Message::Text(t) => seen.push(t.to_string()),
+                        Message::Close(_) => break,
+                        _ => {}
+                    }
+                }
+                seen
+            });
+            let mut argv = vec!["--fake".to_string(), "--brain".into()];
+            argv.push(format!("ws://127.0.0.1:{port}/v1/session"));
+            argv.extend(request.iter().map(|s| s.to_string()));
+            let a = parse_args(&argv).unwrap();
+            let mut first = true;
+            let hooks = RunHooks {
+                target: FAKE_TARGET,
+                user_events: Box::new(move || {
+                    let esc = |t| crate::safety::UserEvent {
+                        kind: crate::safety::UserEventKind::KeyDown { escape: true },
+                        tag: 0,
+                        t,
+                    };
+                    let queued = if first { vec![esc(0.0), esc(0.1)] } else { vec![] };
+                    first = false;
+                    queued
+                }),
+            };
+            let lines = run_with("test", &a, fakes::backends(None).0, hooks).unwrap();
+            assert!(lines.iter().any(|l| l.contains("Esc pressed twice")), "{lines:?}");
+            let seen = brain.join().unwrap();
+            assert!(!seen.iter().any(|m| m == "binary"), "{request:?}: {seen:?}");
+            assert!(!seen.iter().any(|m| m.contains("\"input.")), "{request:?}: {seen:?}");
+        }
+        let _ = std::fs::remove_file(&wav);
     }
 
     #[test]

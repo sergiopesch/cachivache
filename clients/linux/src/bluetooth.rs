@@ -71,15 +71,17 @@ pub fn pick<'a>(devices: &'a [Device], asked: &str) -> Result<&'a Device, String
     if let Some(r) = one(exact) {
         return r;
     }
-    if let Some((_, icons)) = KINDS.iter().find(|(words, _)| words.contains(&asked.as_str())) {
+    let by_kind = |word: &str| {
+        let (_, icons) = KINDS.iter().find(|(words, _)| words.contains(&word))?;
         let kind = paired
             .iter()
             .copied()
             .filter(|d| icons.contains(&d.icon.as_str()))
             .collect();
-        if let Some(r) = one(kind) {
-            return r;
-        }
+        one(kind)
+    };
+    if let Some(r) = by_kind(&asked) {
+        return r;
     }
     let words: Vec<&str> = asked.split_whitespace().collect();
     let partial = paired
@@ -96,6 +98,26 @@ pub fn pick<'a>(devices: &'a [Device], asked: &str) -> Result<&'a Device, String
         .collect();
     if let Some(r) = one(partial) {
         return r;
+    }
+    // Spanish kind words were already valid alias queries. Only use the
+    // icon fallback if no paired name matched, even as a whole word.
+    let spanish_kind = match asked.as_str() {
+        "auriculares" => Some("headphones"),
+        "altavoz" => Some("speaker"),
+        _ => None,
+    };
+    if let Some(kind) = spanish_kind {
+        // Never substitute a different speaker or headset when BlueZ knows
+        // the requested device by that exact name but it is not paired.
+        if devices
+            .iter()
+            .any(|d| !d.paired && (norm(&d.alias) == asked || norm(&d.name) == asked))
+        {
+            return Err(format!("unknown_device: {asked:?} is not paired"));
+        }
+        if let Some(r) = by_kind(kind) {
+            return r;
+        }
     }
     Err(format!(
         "unknown_device: no paired device called {asked:?} (paired: {})",
@@ -150,6 +172,55 @@ mod tests {
         let err = alias("stranger's buds").unwrap_err();
         assert!(err.starts_with("unknown_device"), "{err}");
         assert!(alias("so").is_err(), "a whole word, not a prefix");
+    }
+
+    #[test]
+    fn spanish_audio_kinds_require_one_paired_match_and_prefer_an_exact_name() {
+        let mut devices = vec![
+            dev("Sony", "audio-headset", true),
+            dev("Kitchen", "audio-speakers", true),
+            dev("Other", "audio-headphones", false),
+        ];
+        assert_eq!(pick(&devices, "auriculares").unwrap().alias, "Sony");
+        assert_eq!(pick(&devices, "altavoz").unwrap().alias, "Kitchen");
+        devices.push(dev("Buds", "audio-headphones", true));
+        assert!(
+            pick(&devices, "auriculares")
+                .unwrap_err()
+                .starts_with("ambiguous_device")
+        );
+        devices.push(dev("Auriculares", "audio-headphones", true));
+        assert_eq!(pick(&devices, "auriculares").unwrap().alias, "Auriculares");
+    }
+
+    #[test]
+    fn spanish_kinds_never_override_words_in_paired_aliases() {
+        let mut devices = vec![
+            dev("Altavoz del salón", "", true),
+            dev("Kitchen", "audio-speakers", true),
+            dev("Mis auriculares azules", "", true),
+            dev("Buds", "audio-headphones", true),
+        ];
+        assert_eq!(pick(&devices, "my altavoz").unwrap().alias, "Altavoz del salón");
+        assert_eq!(pick(&devices, "auriculares").unwrap().alias, "Mis auriculares azules");
+        devices.push(dev("Altavoz de viaje", "", true));
+        assert!(pick(&devices, "altavoz").unwrap_err().starts_with("ambiguous_device"));
+    }
+
+    #[test]
+    fn an_unpaired_spanish_name_does_not_select_another_paired_device() {
+        let devices = [
+            dev("Altavoz", "", false),
+            dev("Kitchen", "audio-speakers", true),
+            Device {
+                name: "Auriculares".into(),
+                ..dev("Old buds", "", false)
+            },
+            dev("Sony", "audio-headphones", true),
+        ];
+        for asked in ["my altavoz", "auriculares"] {
+            assert!(pick(&devices, asked).unwrap_err().starts_with("unknown_device"));
+        }
     }
 
     #[test]

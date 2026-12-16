@@ -81,6 +81,11 @@ Live backend still need separate measurements.
       runs skipped the planner. “Baja el volumen” took 1.17 ms median and 3.53 ms p95,
       down from 2.08 and 5.30 ms with the fake planner (100 runs each). In Guide, the
       planner explains these four requests without changing the audio.
+      Codex (`agent/codex/speed-spanish-bluetooth`, #24) added “conecta mis auriculares
+      Bluetooth” and “desconecta el altavoz por Bluetooth”. Both require an explicit
+      Bluetooth request. In 100 Linux dry runs each, the first took 1.27 ms median and
+      3.25 ms p95 (from 2.26 and 6.23 ms with a fake planner), the second 1.28 and
+      3.90 ms (from 2.20 and 5.94 ms). Guide still uses the planner.
       Volume done: "set volume to 30", "louder", "mute" go from text to a checked line in
       7.7 us median, 10 us p95 (6,000 runs, cloud container). Open, Bluetooth (#51, #61)
       and output selection (#60) are instant too. Wi-Fi waits for a command interface (#47).

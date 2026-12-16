@@ -574,6 +574,10 @@ def test_volume_is_linux_only():
 @pytest.mark.parametrize(
     "text,line",
     [
+        ("Conecta mis auriculares Bluetooth.", 'bluetooth connect "auriculares"'),
+        ("desconecta los auriculares por bluetooth", 'bluetooth disconnect "auriculares"'),
+        ("conecta mi altavoz por Bluetooth", 'bluetooth connect "altavoz"'),
+        ("desconecta el altavoz bluetooth", 'bluetooth disconnect "altavoz"'),
         ("connect my Plantronics", 'bluetooth connect "Plantronics"'),
         ("disconnect the Hi-Fi_Speaker", 'bluetooth disconnect "Hi-Fi_Speaker"'),
         ("connect my headphones", 'bluetooth connect "headphones"'),
@@ -596,6 +600,15 @@ def test_bluetooth_phrases_are_instant_on_linux(text, line):
 @pytest.mark.parametrize(
     "text",
     [
+        "conecta mis auriculares",
+        "conecta el altavoz wifi",
+        "desconecta el bluetooth",
+        "conecta mi teléfono por bluetooth",
+        "conecta mis auriculares Sony por bluetooth",
+        "no conectes mis auriculares bluetooth",
+        "desconecta el altavoz por bluetooth y abre Firefox",
+        "conecta mis auriculares bluetooth al teléfono",
+        "¿conecta el altavoz bluetooth?",
         "connect to wifi",
         "connect to the server and deploy",
         "connect",
@@ -621,3 +634,10 @@ def test_bluetooth_lookalikes_go_to_the_model(text):
 
 def test_bluetooth_is_linux_only():
     assert instant.match("connect my headphones", platform="macos") is None
+
+
+@pytest.mark.parametrize("text", ["conecta mis auriculares bluetooth", "desconecta el altavoz por bluetooth"])
+def test_spanish_bluetooth_stays_with_the_planner_in_guide_and_off_linux(text):
+    assert instant.match(text, platform="linux", guide=True) is None
+    for platform in ("macos", "windows"):
+        assert instant.match(text, platform=platform) is None

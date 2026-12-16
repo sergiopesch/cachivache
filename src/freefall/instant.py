@@ -11,6 +11,7 @@
     volume up|down | turn the volume up|down | louder | quieter -> volume +10 | volume -10
     mute | unmute [the sound]  -> volume mute | volume unmute
     switch the audio to X | play the sound through X -> volume output "X"   (Linux)
+    turn wi-fi on|off | disconnect from the wi-fi | connect to the X wi-fi -> wifi ...   (Linux)
     conecta mis auriculares bluetooth | desconecta el altavoz por bluetooth (Linux)
     connect [to] [my] <device> | disconnect [from] [my] <device>
                                -> bluetooth connect "<device>"   (Linux; paired devices only)
@@ -42,12 +43,14 @@ from dataclasses import dataclass
 
 from .act.keys import parse_combo
 from .instant_linux import (
+    PLANNER,
     VOLUME_ACTIONS_ES,
     VOLUME_STEP,
     spanish_app,
     spanish_bluetooth,
     spanish_volume,
     volume_request_es,
+    wifi_request,
 )
 from .platforms import resolve_platform
 from .commands import MAX_TYPE_CHARS, quote
@@ -140,7 +143,7 @@ class InstantError(ValueError):
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # open | volume | bluetooth | scroll | press | click | type | repeat
+    kind: str  # open | volume | bluetooth | wifi | scroll | press | click | type | repeat
     text: str = ""  # open: the name; type: the text
     keys: tuple[str, ...] = ()
     dx: int = 0
@@ -150,6 +153,21 @@ class Intent:
     scale: float = 1.0  # repeat: 1 = again, 0.5 = a little more
     app_only: bool = False  # open: never select a same-named folder
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
+
+
+def _wifi_name_ok(network: str) -> bool:
+    """The checks every spoken device name gets, plus no network words."""
+    return bool(
+        network
+        and len(network) <= MAX_DEVICE_CHARS
+        and len(network.split()) <= 4
+        and _OPEN_NAME.match(network)
+        and not _TASKY.search(network)
+        and network.lower() not in _PRONOUNS
+        and not _ARTICLE.match(network)
+        and not re.search(r"\bbluetooth\b", network, re.I)
+        and not _NETWORK_WORD.search(network.replace("_", " "))
+    )
 
 
 def _clean(text: str) -> str:
@@ -241,6 +259,14 @@ def match(
                 and not re.fullmatch(r"[\d\s%]+(?:percent)?", device, re.I)
             ):
                 return Intent("volume", text="output " + quote(device))
+        # Wi-Fi before Bluetooth: "connect to the office wi-fi" is a network.
+        # In Guide the planner explains the steps instead (Guide never acts).
+        if not guide:
+            wifi = wifi_request(s, low, text, name_ok=_wifi_name_ok, max_chars=MAX_DEVICE_CHARS)
+            if wifi is PLANNER:
+                return None
+            if wifi:
+                return Intent("wifi", text=wifi)
         if not guide and (audio := spanish_bluetooth(low)):
             operation, device = audio
             return Intent("bluetooth", text=device, keys=(operation,))
@@ -400,6 +426,8 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
         return ["open " + quote(intent.text)]
     if k == "volume":
         return ["volume " + intent.text]
+    if k == "wifi":
+        return ["wifi " + intent.text]
     if k == "bluetooth":
         return [f"bluetooth {intent.keys[0]} " + quote(intent.text)]
     if k == "click":

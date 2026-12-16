@@ -72,6 +72,9 @@ pub struct Client<T: Transport> {
     arbiter: InputArbiter,
     in_flight: Vec<String>,
     stopped: bool,
+    /// A takeover NACKed the batch while a pending action ran (`finish`
+    /// consumed it): the rest of the batch must not run either.
+    taken_over: bool,
     /// The OS user-input monitor (low-level hooks on Windows), polled between
     /// brain messages and before every command, so takeover and Esc twice
     /// fire while a batch runs.
@@ -105,6 +108,7 @@ impl<T: Transport> Client<T> {
             arbiter: InputArbiter::new(),
             in_flight: Vec::new(),
             stopped: false,
+            taken_over: false,
             monitor: None,
             log: Vec::new(),
             said: Vec::new(),
@@ -302,12 +306,14 @@ impl<T: Transport> Client<T> {
             BrainEvent::Error(e) => self.log.push(format!("brain error {}: {}", e.code, e.message)),
             BrainEvent::Commands(c) => {
                 let mut results: Vec<CommandResult> = Vec::new();
+                self.taken_over = false;
                 for (i, cmd) in c.cmds.iter().enumerate() {
                     // In flight: this command and the ones after it.
                     self.in_flight = c.cmds[i..].iter().map(|c| c.cmd_id.clone()).collect();
                     // The user moves first: a takeover or Esc twice since the
-                    // last command NACKs the rest, which then never run.
-                    if self.poll_user()? != Decision::Ignore {
+                    // last command (or during a pending action, which
+                    // `finish` read) NACKs the rest, which then never run.
+                    if std::mem::take(&mut self.taken_over) || self.poll_user()? != Decision::Ignore {
                         let at = self.now();
                         results.extend(c.cmds[i..].iter().map(|c| CommandResult {
                             cmd_id: c.cmd_id.clone(),
@@ -426,6 +432,13 @@ impl<T: Transport> Client<T> {
             let via = self.launcher.volume(change)?;
             return Ok(json!({ "via": via }));
         }
+        if let Line::Wifi { op } = &line {
+            if self.cfg.mode == Mode::DryRun {
+                return Ok(json!({ "via": "dry-run", "planned": [op.to_string()] }));
+            }
+            let running = self.launcher.wifi(op)?;
+            return self.finish(running);
+        }
         if let Line::Bluetooth { connect, device } = &line {
             if self.cfg.mode == Mode::DryRun {
                 let what = if *connect { "connect" } else { "disconnect" };
@@ -521,16 +534,31 @@ impl<T: Transport> Client<T> {
     /// it never lands afterwards.
     fn finish(&mut self, mut running: Box<dyn crate::backend::Pending>) -> Result<Value, String> {
         loop {
-            if let Some(done) = running.poll() {
-                return done.map(|via| json!({ "via": via }));
-            }
-            if let Err(e) = self.poll_user() {
-                running.cancel();
-                return Err(e);
+            // Read the shortcut before taking a result: a Stop queued while
+            // the action finished still cancels (and so undoes) it.
+            match self.poll_user() {
+                Err(e) => {
+                    // The user's input was read but its NACK could not be
+                    // sent (brain gone): treat it as a takeover all the same.
+                    running.cancel();
+                    self.taken_over = true;
+                    return Err(e);
+                }
+                // A takeover NACKed this command: the brain has moved on,
+                // so the action must not land (or stay) afterwards.
+                Ok(Decision::Interrupt) if !self.stopped => {
+                    running.cancel();
+                    self.taken_over = true;
+                    return Err("bad_command: interrupted by the user".into());
+                }
+                Ok(_) => {}
             }
             if self.stopped {
                 running.cancel();
                 return Err("bad_command: stopped by the user".into());
+            }
+            if let Some(done) = running.poll() {
+                return done.map(|via| json!({ "via": via }));
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }

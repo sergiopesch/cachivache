@@ -2,6 +2,9 @@
 
 import json
 import re
+from collections.abc import Callable
+
+from .commands import quote
 
 # “Abre” also introduces requests like “abre una pestaña”. Only match
 # complete app names. The client still resolves the original name locally.
@@ -118,3 +121,81 @@ def spanish_bluetooth(text: str) -> tuple[str, str] | None:
         return None
     verb, headphones, speaker = match.groups()
     return ("connect" if verb == "conecta" else "disconnect", headphones or speaker)
+
+
+# Wi-Fi (NetworkManager, saved networks only). Matching returns the
+# `wifi` line's argument, None when this is not a Wi-Fi request, or
+# PLANNER when it is one but unclear, so the planner (and the gate) ask.
+PLANNER = object()
+_WIFI_WORD = r"wi[\s-]?fi"
+_WIFI_RADIO = re.compile(
+    rf"^(?:(?:turn|switch)\s+(on|off)\s+(?:the\s+|my\s+)?{_WIFI_WORD}"
+    rf"|(?:turn|switch)\s+(?:the\s+|my\s+)?{_WIFI_WORD}\s+(on|off)"
+    rf"|{_WIFI_WORD}\s+(on|off)|(enable|disable)\s+(?:the\s+|my\s+)?{_WIFI_WORD})$",
+    re.I,
+)
+_WIFI_LEAVE = re.compile(rf"^disconnect\s+(?:from\s+)?(?:the\s+|my\s+)?{_WIFI_WORD}$", re.I)
+_WIFI_JOIN = re.compile(
+    # The article is kept apart: before a trailing "Wi-Fi" it may be part
+    # of the name ("The Office"), so such a join goes to the planner.
+    rf"^connect\s+to\s+(?:(?P<art>the|my)\s+)?(?:(.+?)\s+(?:{_WIFI_WORD}(?:\s+network)?|wireless\s+network)"
+    # "Wi-Fi Network 42" could be "Network 42" or "42": no optional
+    # "network" after a leading Wi-Fi, so the name keeps it and the
+    # network-word check sends it to the planner.
+    rf"|{_WIFI_WORD}\s+(.+))$",
+    re.I,
+)
+
+
+# Timing and repetition words after "connect to Wi-Fi" ask to reconnect,
+# they do not name a network (even if a saved one is called that).
+_WIFI_WHEN = re.compile(
+    r"(?:right\s+)?(?:now|away)|again|back(?:\s+again|\s+on)?|once\s+more|immediately|asap|quickly|soon",
+    re.I,
+)
+
+
+def as_written(name: str, text: str) -> str | None:
+    """`name` (found in the cleaned text) with its apostrophes as `text` has
+    them, since a saved network is matched exactly: O’Brien is not O'Brien.
+    None when that is unclear."""
+    if "’" not in text:
+        return name
+    found = set(re.findall(re.escape(name).replace("'", "['’]"), text))
+    return found.pop() if len(found) == 1 else None
+
+
+def wifi_request(s: str, low: str, text: str, *, name_ok: Callable[[str], bool], max_chars: int):
+    """`s` is the cleaned request, `low` its lower case, `text` as said."""
+    m = _WIFI_RADIO.match(low)
+    if m:
+        word = next(g for g in m.groups() if g)
+        return "on" if word in {"on", "enable"} else "off"
+    if _WIFI_LEAVE.match(low):
+        return "disconnect"
+    m = _WIFI_JOIN.match(s)
+    if not m:
+        return None
+    if m.group("art") and m.group(2):
+        return PLANNER  # "The Office Wi-Fi": "The Office" or "Office"?
+    network = (m.group(2) or m.group(3) or "").strip()
+    if _WIFI_WHEN.fullmatch(network):
+        return PLANNER  # "connect to Wi-Fi again": reconnect, but to which?
+    if not name_ok(network):
+        return None
+    plain = network
+    network = as_written(network, text)
+    if network and s.endswith(plain) and re.search(r"[^\s,.!]\s+please[.!]*$", text.strip(), re.I):
+        return PLANNER  # "Office Please": a name, or politeness?
+    if network and s.endswith(plain):
+        # Cleaning dropped the sentence's end: "Acme Inc." may be the saved
+        # name. The client tries it as said first.
+        said = re.sub(r",?\s+please[.!]*$", "", text.strip(), flags=re.I).rstrip()
+        stop = re.search(r"[.!]+$", said)
+        if stop:
+            if not said[: stop.start()].endswith(network):
+                return PLANNER  # "Studio !": unclear
+            network += stop.group(0)
+            if len(network) > max_chars:
+                return PLANNER
+    return "connect " + quote(network) if network else PLANNER

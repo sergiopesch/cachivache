@@ -379,11 +379,12 @@ pub fn run_helper(program: &str, args: &[std::ffi::OsString], wait: std::time::D
 /// Plain std, so it also builds in the Windows cross-check (where `run_real`
 /// fails earlier, before any launch).
 /// Opens apps with `gio launch <desktop file>` and folders with `gio open`,
-/// and sets the volume with `wpctl` (`audio`).
+/// sets the volume with `wpctl` (`audio`), and Wi-Fi with `nmcli` (`wifi`).
 #[derive(Default)]
 pub struct GioLauncher {
     index: std::cell::RefCell<AppIndex>,
     audio: crate::audio::Wpctl,
+    wifi: crate::wifi::Nmcli,
 }
 
 impl freefall_client_core::backend::Launcher for GioLauncher {
@@ -414,6 +415,13 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
             let _ = (connect, device);
             Err("bad_command: Bluetooth needs Linux".into())
         }
+    }
+
+    fn wifi(
+        &self,
+        op: &freefall_client_core::lines::Wifi,
+    ) -> Result<Box<dyn freefall_client_core::backend::Pending>, String> {
+        Ok(Box::new(crate::wifi::WifiSwitch::start(self.wifi.clone(), op.clone())))
     }
 
     fn audio_output(&self, device: &str) -> Result<Box<dyn freefall_client_core::backend::Pending>, String> {

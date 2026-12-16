@@ -140,6 +140,12 @@ if "bluetooth" in VERBS and "bluetooth" in MUTATING:
         'bluetooth connect "Name" | bluetooth disconnect "Name"  (only on explicit request, '
         'already paired devices only, use the name or kind the user gave, e.g. "headphones")\n'
     )
+if "wifi" in VERBS and "wifi" in MUTATING:
+    _LINUX_COMMANDS += (
+        'wifi on | wifi off | wifi disconnect | wifi connect "Name"  (only on explicit request; '
+        "saved networks only, new networks are joined in Settings; wifi off can cut your own connection)\n"
+    )
+    LINUX_BACKGROUND_HINT += " Use wifi only when the user asks to change Wi-Fi."
 
 _LINUX_APP_PROMPT = _TEMPLATE.format(
     os_name="Linux",

@@ -13,7 +13,7 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from freefall import instant
+from freefall import instant, instant_linux
 from freefall.commands import Command, Rejected, parse_line
 from freefall.config import Config
 from freefall.safety.gate import SafetyGate
@@ -722,11 +722,84 @@ def test_bluetooth_phrases_are_instant_on_linux(text, line):
     ],
 )
 def test_bluetooth_lookalikes_go_to_the_model(text):
-    assert instant.match(text, platform="linux") is None
+    # Never Bluetooth. A plain Wi-Fi join is now its own instant command.
+    intent = instant.match(text, platform="linux")
+    # "connect to the office wi-fi" too: the article may be part of the name.
+    assert intent is None
 
 
 def test_bluetooth_is_linux_only():
     assert instant.match("connect my headphones", platform="macos") is None
+
+
+@pytest.mark.parametrize(
+    "text,line",
+    [
+        ("turn off the wifi", "wifi off"),
+        ("turn the wi-fi on", "wifi on"),
+        ("wi fi off", "wifi off"),
+        ("enable wi-fi", "wifi on"),
+        ("Please turn off my Wi-Fi", "wifi off"),
+        ("switch my wi-fi on", "wifi on"),
+        ("disable my wifi", "wifi off"),
+        ("disconnect from the wifi", "wifi disconnect"),
+        ("connect to wifi Office Guest", 'wifi connect "Office Guest"'),
+        ("connect to Wi-Fi Acme Inc. please", 'wifi connect "Acme Inc."'),
+        ("connect to Office wi-fi", 'wifi connect "Office"'),
+        ("connect to O’Brien’s wifi.", 'wifi connect "O’Brien’s"'),
+        ("connect to Wi-Fi O'Brien", 'wifi connect "O\'Brien"'),
+        ("Connect to wifi Office Guest.", 'wifi connect "Office Guest."'),
+        ("connect to Wi-Fi O’Brien. please", 'wifi connect "O’Brien."'),
+    ],
+)
+def test_wifi_phrases_are_instant_on_linux(text, line):
+    intent = instant.match(text, platform="linux")
+    assert intent is not None and instant.plan(intent, 640, 400) == [line]
+    cmd = parse_line(line)
+    assert isinstance(cmd, Command) and cmd.raw == line and cmd.verb == "wifi"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "connect to my wi fi",
+        "connect to wifi",
+        "connect to it wifi",
+        "connect to the office wi-fi and open slack",
+        "connect to the work VPN wifi",
+        "turn off the wifi on my phone",
+        "connect to Wi Fi via Bluetooth",
+    ],
+)
+def test_unclear_wifi_requests_go_to_the_model(text):
+    assert instant.match(text, platform="linux") is None
+
+
+def test_wifi_names_keep_their_apostrophes_or_go_to_the_model():
+    # A saved network is matched exactly, so O’Brien must not become O'Brien.
+    assert instant_linux.as_written("O'Brien", "connect to the O’Brien wifi") == "O’Brien"
+    assert instant_linux.as_written("O'Brien", "O’Brien or O'Brien") is None
+
+
+def test_wifi_is_linux_only():
+    for platform in ("macos", "windows"):
+        assert instant.match("turn off the wifi", platform=platform) is None
+        assert instant.match("connect to Office wi-fi", platform=platform) is None
+
+
+@pytest.mark.parametrize(
+    "text", ["connect to my Beats Wireless", "connect to my Bose Wireless", "connect to the JBL wireless"]
+)
+def test_devices_named_wireless_are_never_wifi(text):
+    intent = instant.match(text, platform="linux")
+    assert intent is None or intent.kind == "bluetooth", intent
+
+
+@pytest.mark.parametrize("text", ["turn off the wifi", "disconnect from the wifi", "connect to Office wi-fi"])
+def test_wifi_stays_with_the_planner_in_guide(text):
+    # Guide never acts: the planner explains how instead of an instant refusal.
+    assert instant.match(text, platform="linux", guide=True) is None
+    assert instant.match(text, platform="linux") is not None
 
 
 @pytest.mark.parametrize("text", ["conecta mis auriculares bluetooth", "desconecta el altavoz por bluetooth"])
@@ -734,3 +807,60 @@ def test_spanish_bluetooth_stays_with_the_planner_in_guide_and_off_linux(text):
     assert instant.match(text, platform="linux", guide=True) is None
     for platform in ("macos", "windows"):
         assert instant.match(text, platform=platform) is None
+
+
+def test_a_restored_full_stop_keeps_the_instant_name_cap():
+    name = "A" * instant.MAX_DEVICE_CHARS
+    assert instant.match(f"connect to wifi {name}", platform="linux") is not None
+    assert instant.match(f"connect to wifi {name}.", platform="linux") is None
+
+
+def test_punctuation_apart_from_a_wifi_name_goes_to_the_planner():
+    assert instant.match("connect to Wi-Fi Studio ! please", platform="linux") is None
+
+
+def test_a_network_word_after_a_leading_wifi_goes_to_the_planner():
+    # "Network 42" and "42" could both be saved: the planner asks.
+    assert instant.match("connect to Wi-Fi Network 42", platform="linux") is None
+    assert instant.match("connect to wifi network Office", platform="linux") is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "connect to the Office wi-fi",
+        "connect to The Office Wi-Fi",
+        "connect to my home wifi network",
+        "connect to the Office wireless network",
+        "Please connect to the O’Brien’s wifi.",
+    ],
+)
+def test_an_article_before_a_trailing_wifi_goes_to_the_planner(text):
+    # "The Office" and "Office" could both be saved: the planner asks.
+    assert instant.match(text, platform="linux") is None
+
+
+def test_a_bare_please_after_a_wifi_name_goes_to_the_planner():
+    # "Office Please" may be the saved name: the planner asks.
+    assert instant.match("connect to Wi-Fi Office Please", platform="linux") is None
+    assert instant.match("connect to wifi Office please.", platform="linux") is None
+    # Set off by a comma or a full stop, it is politeness.
+    assert instant.plan(instant.match("connect to wifi Office, please", platform="linux"), 1, 1) == [
+        'wifi connect "Office"'
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "connect to Wi-Fi now",
+        "connect to wifi again",
+        "connect to Wi-Fi right now",
+        "connect to wifi back",
+        "connect to Wi-Fi once more, please",
+    ],
+)
+def test_timing_words_after_connect_to_wifi_go_to_the_planner(text):
+    # A reconnect with no network named: never join a saved network
+    # called "now" or "again" without asking.
+    assert instant.match(text, platform="linux") is None

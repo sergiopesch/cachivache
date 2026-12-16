@@ -87,6 +87,11 @@ def stale(cmd, frame, latest, now):
 class WireGate(SafetyGate):
     turn_timing = None
 
+    def user_request(self):
+        # Only a task the user started in the app speaks for the user: an
+        # MCP run_task (origin "model") cannot authorize a Wi-Fi change.
+        return self.s.current is not None and self.s.current in self.s.user_tasks
+
     async def assess(self, *args, **kwargs):
         timing = self.turn_timing
         if timing is None:
@@ -465,7 +470,11 @@ class SessionBrain(Brain):
         await self.report_updates()
         return result
 
-    async def raw(self, lines):
+    async def raw(self, lines, task="Direct commands"):
+        """Run `lines` through the gate and the client. `task` is what the
+        gate reads as the user's request: the user's own words for an
+        instant command, else "Direct commands" (an MCP or Live batch, which
+        asks before a Wi-Fi change)."""
         frame = self.ring.newest()
         if not frame or not lines:
             raise ValueError("need a frame and at least one command")
@@ -473,7 +482,7 @@ class SessionBrain(Brain):
         commands = [parse_line(line, width=frame.width, height=frame.height, elements=table) for line in lines]
         if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
             raise ValueError("invalid command batch")
-        self.task = "Direct commands"
+        self.task = task
         try:
             for i, cmd in enumerate(commands, 1):
                 t = self.clock.now()

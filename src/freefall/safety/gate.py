@@ -364,6 +364,29 @@ def risk_answer(answers, name: str) -> Answer | None:
     return None
 
 
+WIFI_UNASKED = "the task did not ask for this Wi-Fi change"
+
+
+def _asks_for_wifi(cmd: Command, context: str) -> bool:
+    """Whether the user's task (`context` up to its last "Recent:" line,
+    never the agent's recent actions) asks for exactly this Wi-Fi change.
+    Only the narrow instant grammar counts ("turn off the wifi", "connect
+    to the Office wi-fi"): a word like "online" or "wifi" alone, a question,
+    a negation or another network is not a request, and asks first."""
+    from .. import instant  # the grammar; imported here to keep the gate light
+
+    # The loop appends one "Recent: ..." line (actions are single lines), so
+    # split at the last one: a task that itself holds a "Recent:" line stays
+    # whole. A task of more than one line is never an instant request.
+    task = context.rsplit("\nRecent:", 1)[0].removeprefix("Task:").strip()
+    if "\n" in task or "\r" in task:
+        return False
+    intent = instant.match(task, platform="linux")
+    if intent is None or intent.kind != "wifi":
+        return False
+    return instant.plan(intent, 1, 1) == [cmd.raw]
+
+
 class SafetyGate:
     def __init__(
         self,
@@ -470,6 +493,11 @@ class SafetyGate:
         if cmd.verb == "press":
             keys = set(cmd.args["keys"])
             return not (keys <= SAFE_KEYS or keys in self.safe_combos)
+        return True
+
+    def user_request(self) -> bool:
+        """Whether the task in hand is the user's own request (not text a
+        model or an MCP caller wrote). The server overrides this."""
         return True
 
     @staticmethod
@@ -607,6 +635,16 @@ class SafetyGate:
         v = self.rule_check(cmd, held)
         if v is not None and v.action == "deny":
             return v
+        if (
+            v is None
+            and self.mode != "off"
+            and cmd.verb == "wifi"
+            and not (self.user_request() and _asks_for_wifi(cmd, context))
+        ):
+            # Dropping the network can cut the session off. Only a task that
+            # asks for exactly this change (the instant grammar) runs it
+            # directly; any other Wi-Fi line asks first.
+            return Verdict("confirm", WIFI_UNASKED)
         if v is None and self.needs_risk_check(cmd, held):
             why = self.fast_allow(cmd, held)
             if why is not None:
@@ -657,6 +695,9 @@ class SafetyGate:
                 "confirm", "a key or mouse button is held (fast path withdrawn)", None, v.decision_ms, v.backend
             )
         if v.action == "confirm" and not self.confirmations:
+            if cmd.verb == "wifi" and v.reason == WIFI_UNASKED:
+                # Nobody can be asked, and the task did not ask for it.
+                return Verdict("deny", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend)
             return Verdict("allow", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend)
         return v
 

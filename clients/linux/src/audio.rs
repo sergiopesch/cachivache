@@ -7,10 +7,8 @@
 //! settings show), or a kind ("headphones", "speakers", "TV").
 
 use std::ffi::OsString;
-use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use freefall_client_core::lines::Volume;
 
@@ -80,53 +78,9 @@ impl Wpctl {
         }
     }
 
-    /// Run `wpctl args`, returning what it printed. Killed and reaped after
-    /// `self.wait`: a late call never acts after the step has failed.
+    /// Run `wpctl args`, returning what it printed (see [`crate::tool::run`]).
     fn run(&self, args: &[OsString]) -> Result<String, String> {
-        let mut child = Command::new(&self.program)
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("volume_failed: could not run wpctl: {e}"))?;
-        // Drain stdout on the side so a long listing never blocks the child.
-        let mut stdout = child.stdout.take().expect("piped");
-        let reader = std::thread::spawn(move || {
-            let mut out = String::new();
-            let _ = stdout.by_ref().take(MAX_OUTPUT).read_to_string(&mut out);
-            let _ = std::io::copy(&mut stdout, &mut std::io::sink());
-            out
-        });
-        let start = Instant::now();
-        loop {
-            match child.try_wait() {
-                Ok(Some(st)) if st.success() => return Ok(reader.join().unwrap_or_default()),
-                Ok(Some(st)) => {
-                    let mut err = String::new();
-                    if let Some(mut e) = child.stderr.take() {
-                        let _ = e.by_ref().take(300).read_to_string(&mut err);
-                    }
-                    let err = err.trim();
-                    return Err(format!(
-                        "volume_failed: wpctl exited with {st}{}{err}",
-                        if err.is_empty() { "" } else { ": " }
-                    ));
-                }
-                Err(e) => return Err(format!("volume_failed: wpctl: {e}")),
-                Ok(None) if start.elapsed() >= self.wait => {
-                    // Kill and reap before reporting: a call left running
-                    // could still change the volume after Stop.
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!(
-                        "volume_failed: wpctl did not answer in {} ms",
-                        self.wait.as_millis()
-                    ));
-                }
-                Ok(None) => std::thread::sleep(Duration::from_millis(5)),
-            }
-        }
+        crate::tool::run(&self.program, "wpctl", args, &[], self.wait, "volume_failed")
     }
 }
 
@@ -136,7 +90,10 @@ enum Switch {
     Finding,
     /// `wpctl set-default` is running.
     Applying,
-    Done(Result<&'static str, String>),
+    /// The outcome, and the output to return to after a switch that
+    /// happened: kept until the session takes the result, so a Stop read
+    /// first still switches back.
+    Done(Result<&'static str, String>, Option<u32>),
     Taken,
     /// The user stopped: the worker switches nothing, or switches back.
     Stopped,
@@ -148,14 +105,21 @@ enum Switch {
 /// after it ran, the previous default output is restored.
 pub struct OutputSwitch {
     state: std::sync::Arc<std::sync::Mutex<Switch>>,
+    finished: crate::tool::Finished,
+    /// Switches back when Stop arrives after the switch finished.
+    wpctl: Wpctl,
 }
 
 impl OutputSwitch {
     pub fn start(wpctl: Wpctl, device: &str) -> Self {
+        let undo = wpctl.clone();
         let state = std::sync::Arc::new(std::sync::Mutex::new(Switch::Finding));
         let shared = state.clone();
         let device = device.to_string();
+        let finished = crate::tool::Finished::default();
+        let guard = finished.guard();
         std::thread::spawn(move || {
+            let _guard = guard;
             let lock = || shared.lock().unwrap_or_else(|e| e.into_inner());
             let found = wpctl.run(&["status".into()]).and_then(|status| {
                 let sinks = audio_sinks(&status);
@@ -180,7 +144,7 @@ impl OutputSwitch {
                 match found {
                     Ok((id, previous)) if id == previous => {
                         // Already the default: nothing to change.
-                        *st = Switch::Done(Ok("wpctl"));
+                        *st = Switch::Done(Ok("wpctl"), None);
                         return;
                     }
                     Ok(v) => {
@@ -188,7 +152,7 @@ impl OutputSwitch {
                         v
                     }
                     Err(e) => {
-                        *st = Switch::Done(Err(e));
+                        *st = Switch::Done(Err(e), None);
                         return;
                     }
                 }
@@ -202,9 +166,16 @@ impl OutputSwitch {
                 }
                 return;
             }
-            *st = Switch::Done(result.map(|_| "wpctl"));
+            *st = match result {
+                Ok(_) => Switch::Done(Ok("wpctl"), Some(previous)),
+                Err(e) => Switch::Done(Err(e), None),
+            };
         });
-        OutputSwitch { state }
+        OutputSwitch {
+            state,
+            finished,
+            wpctl: undo,
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Switch> {
@@ -216,7 +187,7 @@ impl freefall_client_core::backend::Pending for OutputSwitch {
     fn poll(&mut self) -> Option<Result<&'static str, String>> {
         let mut st = self.lock();
         match std::mem::replace(&mut *st, Switch::Taken) {
-            Switch::Done(r) => Some(r),
+            Switch::Done(r, _) => Some(r),
             other => {
                 *st = other;
                 None
@@ -225,9 +196,25 @@ impl freefall_client_core::backend::Pending for OutputSwitch {
     }
 
     fn cancel(&mut self) {
-        let mut st = self.lock();
-        if matches!(*st, Switch::Finding | Switch::Applying) {
-            *st = Switch::Stopped;
+        let (stopped, previous) = {
+            let mut st = self.lock();
+            match std::mem::replace(&mut *st, Switch::Stopped) {
+                Switch::Finding | Switch::Applying => (true, None),
+                // Switched, but the session never took the result.
+                Switch::Done(_, previous) => (false, previous),
+                other => {
+                    *st = other;
+                    (false, None)
+                }
+            }
+        };
+        if let Some(previous) = previous {
+            let _ = self.wpctl.run(&["set-default".into(), previous.to_string().into()]);
+        }
+        if stopped {
+            // Do not return (and let the client exit) before the switch
+            // back has run. Every wpctl call is capped at 2 s.
+            self.finished.wait(Duration::from_secs(5));
         }
     }
 }
@@ -237,9 +224,6 @@ impl Drop for OutputSwitch {
         freefall_client_core::backend::Pending::cancel(self);
     }
 }
-
-/// `wpctl status` is a few KB; anything past this is not a sink list.
-const MAX_OUTPUT: u64 = 256 * 1024;
 
 /// One audio output `wpctl status` lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -417,6 +401,8 @@ pub fn pick_sink(sinks: &[Sink], query: &str, bluetooth: impl Fn(u32) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use std::time::Instant;
 
     fn args(change: Volume) -> Vec<String> {
         wpctl_args(&change)
@@ -717,9 +703,41 @@ Settings
             std::thread::sleep(Duration::from_millis(5));
         }
         sw.cancel();
-        std::thread::sleep(Duration::from_millis(1200));
+        // cancel returns only after the switch back ran (the client may exit next).
         let c = calls(&log);
         assert_eq!(c.lines().last(), Some("set-default 58"), "back to the old default: {c}");
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_after_the_switch_finished_but_before_it_was_taken_switches_back() {
+        use freefall_client_core::backend::Pending;
+        let (prog, log) = fake_wpctl("late", "0", "0");
+        let mut sw = OutputSwitch::start(Wpctl::with_program(&prog), "headphones");
+        let start = Instant::now();
+        while !matches!(*sw.lock(), Switch::Done(..)) {
+            assert!(start.elapsed() < Duration::from_secs(5), "never finished");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sw.cancel();
+        assert_eq!(sw.poll(), None, "a cancelled result is never reported");
+        let c = calls(&log);
+        assert_eq!(c.lines().last(), Some("set-default 58"), "back to the old default: {c}");
+        // Taken first, the result stands.
+        let _ = std::fs::remove_file(&log);
+        let mut sw = OutputSwitch::start(Wpctl::with_program(&prog), "headphones");
+        let start = Instant::now();
+        let r = loop {
+            if let Some(r) = sw.poll() {
+                break r;
+            }
+            assert!(start.elapsed() < Duration::from_secs(5), "never finished");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        sw.cancel();
+        assert_eq!(r, Ok("wpctl"));
+        assert_eq!(calls(&log).lines().last(), Some("set-default 91"));
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 }

@@ -40,6 +40,8 @@ pub mod pixels;
 pub mod portal;
 pub mod proc;
 pub mod target;
+pub mod tool;
+pub mod wifi;
 pub mod windows;
 
 #[cfg(target_os = "linux")]

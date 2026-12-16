@@ -187,6 +187,7 @@ pub struct FakeLauncher {
     /// Set: a `volume output` switch never finishes on its own.
     pub output_hangs: Rc<std::cell::Cell<bool>>,
     pub output_cancels: Rc<std::cell::Cell<u32>>,
+    pub wifi: Rc<RefCell<Vec<crate::lines::Wifi>>>,
 }
 
 /// A fake `bluetooth` call: done at once, or hanging until cancelled.
@@ -241,6 +242,11 @@ impl Launcher for FakeLauncher {
             cancels: self.output_cancels.clone(),
         }))
     }
+
+    fn wifi(&self, op: &crate::lines::Wifi) -> Result<Box<dyn crate::backend::Pending>, String> {
+        self.wifi.borrow_mut().push(op.clone());
+        Ok(Box::new(crate::backend::Done(Some(Ok("launcher")))))
+    }
 }
 
 impl FakeHandles {
@@ -254,6 +260,7 @@ impl FakeHandles {
             bluetooth_cancels: self.bluetooth_cancels.clone(),
             output_hangs: self.output_hangs.clone(),
             output_cancels: self.output_cancels.clone(),
+            wifi: self.wifi.clone(),
         }
     }
 }
@@ -278,6 +285,8 @@ pub struct FakeHandles {
     pub bluetooth_cancels: Rc<std::cell::Cell<u32>>,
     pub output_hangs: Rc<std::cell::Cell<bool>>,
     pub output_cancels: Rc<std::cell::Cell<u32>>,
+    /// Wi-Fi changes the session asked the launcher for, in order.
+    pub wifi: Rc<RefCell<Vec<crate::lines::Wifi>>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -304,6 +313,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         bluetooth_cancels: Default::default(),
         output_hangs: Default::default(),
         output_cancels: Default::default(),
+        wifi: Default::default(),
         grabs: capture.grabs.clone(),
         tree: ax.tree.clone(),
         acted: ax.acted.clone(),

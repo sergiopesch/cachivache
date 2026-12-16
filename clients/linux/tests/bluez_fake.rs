@@ -22,6 +22,8 @@ struct FakeDevice {
     /// Connect fails at once with org.bluez.Error.InProgress (another
     /// client is connecting it).
     busy: bool,
+    /// Disconnect takes this long before the device is disconnected.
+    slow_disconnect: Option<Duration>,
     disconnects: AtomicU32,
     calls: Arc<Mutex<Vec<String>>>,
 }
@@ -52,6 +54,9 @@ impl FakeDevice {
     }
     async fn disconnect(&self) {
         self.calls.lock().unwrap().push(format!("disconnect {}", self.alias));
+        if let Some(slow) = self.slow_disconnect {
+            async_io::Timer::after(slow).await;
+        }
         self.disconnects.fetch_add(1, Ordering::SeqCst);
         self.connected.store(false, Ordering::SeqCst);
     }
@@ -77,6 +82,21 @@ impl FakeDevice {
     #[zbus(property)]
     fn connected(&self) -> bool {
         self.connected.load(Ordering::SeqCst)
+    }
+}
+
+/// A phone sharing its connection over Bluetooth (PAN).
+struct FakeNetwork;
+
+#[zbus::interface(name = "org.bluez.Network1")]
+impl FakeNetwork {
+    #[zbus(property)]
+    fn connected(&self) -> bool {
+        true
+    }
+    #[zbus(property)]
+    fn interface(&self) -> String {
+        "bnep0".into()
     }
 }
 
@@ -120,6 +140,7 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
         connected: AtomicBool::new(false),
         slow: None,
         busy: false,
+        slow_disconnect: None,
         disconnects: AtomicU32::new(0),
         calls: calls.clone(),
     };
@@ -133,7 +154,11 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
         .unwrap()
         .serve_at(
             "/org/bluez/hci0/dev_AA",
-            device("Sony WH-1000XM5", "audio-headphones", true),
+            FakeDevice {
+                // Disconnecting the headphones takes a moment.
+                slow_disconnect: Some(Duration::from_millis(400)),
+                ..device("Sony WH-1000XM5", "audio-headphones", true)
+            },
         )
         .unwrap()
         .serve_at(
@@ -153,6 +178,16 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
                 ..device("Kitchen Speaker", "audio-speakers", true)
             },
         )
+        .unwrap()
+        .serve_at(
+            "/org/bluez/hci0/dev_EE",
+            FakeDevice {
+                connected: AtomicBool::new(true),
+                ..device("Pixel Phone", "phone", true)
+            },
+        )
+        .unwrap()
+        .serve_at("/org/bluez/hci0/dev_EE", FakeNetwork)
         .unwrap()
         .serve_at(
             "/org/bluez/hci0/dev_CC",
@@ -175,7 +210,7 @@ fn connects_and_disconnects_only_paired_devices_and_never_pairs() {
 
     let (devices, powered) = bt.devices().unwrap();
     assert!(powered);
-    assert_eq!(devices.len(), 4);
+    assert_eq!(devices.len(), 5);
     assert_eq!(bt.set(true, "my headphones"), Ok("bluez-connect"));
     assert_eq!(bt.set(true, "Sony WH-1000XM5"), Ok("bluez-already-connected"));
     assert_eq!(bt.set(false, "sony"), Ok("bluez-disconnect"));
@@ -352,5 +387,179 @@ fn stopping_a_call_bluez_already_refused_disconnects_nothing() {
         *calls.lock().unwrap(),
         ["connect Kitchen Speaker", "connect Kitchen Speaker"],
         "a refused Connect may be another client's: never disconnected"
+    );
+}
+
+#[test]
+fn stop_during_a_disconnect_reconnects_before_cancel_returns() {
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let bt = Bluez::at(&address).unwrap();
+    bt.set(true, "sony").unwrap();
+    let mut running = Running::start(Bluez::at(&address).unwrap(), false, "sony").unwrap();
+    let start = std::time::Instant::now();
+    while !calls.lock().unwrap().iter().any(|c| c == "disconnect Sony WH-1000XM5") {
+        assert!(start.elapsed() < Duration::from_secs(3), "never disconnected");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    running.cancel();
+    // The client may exit right now: the headphones must be back already.
+    assert_eq!(
+        *calls.lock().unwrap(),
+        [
+            "connect Sony WH-1000XM5",
+            "disconnect Sony WH-1000XM5",
+            "connect Sony WH-1000XM5"
+        ]
+    );
+    let (devices, _) = bt.devices().unwrap();
+    assert!(devices.iter().find(|d| d.alias == "Sony WH-1000XM5").unwrap().connected);
+    assert_eq!(running.poll(), Some(Err("bad_command: stopped by the user".into())));
+}
+
+#[test]
+fn a_phone_sharing_its_connection_is_not_disconnected() {
+    // Stop could not bring the tether back (Connect restores only
+    // auto-connectable profiles), so the disconnect is refused up front.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let err = Bluez::at(&address).unwrap().set(false, "pixel phone").unwrap_err();
+    assert!(err.contains("sharing a network connection"), "{err}");
+    assert!(calls.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_network_this_computer_shares_over_bluetooth_blocks_disconnects() {
+    // A device using this computer's connection (BlueZ's network server)
+    // has no Network1 session: only a bnep interface shows it, and not for
+    // which device. Disconnecting could drop it for good.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    assert_eq!(Bluez::at(&address).unwrap().set(true, "sony"), Ok("bluez-connect"));
+    let net = std::env::temp_dir().join(format!("ff-bnep-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&net);
+    // bnep0 is the phone's own shared network (outgoing): not ours to keep.
+    std::fs::create_dir_all(net.join("bnep0")).unwrap();
+    std::fs::create_dir_all(net.join("wlp1s0")).unwrap();
+    std::fs::create_dir_all(net.join("bnep1")).unwrap();
+    let err = Bluez::at(&address)
+        .unwrap()
+        .with_net_dir(&net)
+        .set(false, "sony")
+        .unwrap_err();
+    assert!(
+        err.contains("this computer is sharing its network over Bluetooth"),
+        "{err}"
+    );
+    let missing = Bluez::at(&address)
+        .unwrap()
+        .with_net_dir(net.join("missing"))
+        .set(false, "sony")
+        .unwrap_err();
+    assert!(missing.contains("could not check"), "{missing}");
+    assert_eq!(*calls.lock().unwrap(), ["connect Sony WH-1000XM5"]);
+    std::fs::remove_dir_all(net.join("bnep1")).unwrap();
+    let bt = Bluez::at(&address).unwrap().with_net_dir(&net);
+    assert_eq!(bt.set(false, "sony"), Ok("bluez-disconnect"));
+    let _ = std::fs::remove_dir_all(&net);
+}
+
+#[test]
+fn the_sharing_check_runs_off_the_session_thread() {
+    // Running::start returns before the second BlueZ read, so the session
+    // keeps reading Stop; the refusal arrives through poll, nothing sent.
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    assert_eq!(Bluez::at(&address).unwrap().set(true, "sony"), Ok("bluez-connect"));
+    let net = std::env::temp_dir().join(format!("ff-bnep-worker-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&net);
+    std::fs::create_dir_all(net.join("bnep1")).unwrap();
+    let bt = Bluez::at(&address).unwrap().with_net_dir(&net);
+    let mut running = Running::start(bt, false, "sony").unwrap();
+    let start = std::time::Instant::now();
+    let r = loop {
+        if let Some(r) = running.poll() {
+            break r;
+        }
+        assert!(start.elapsed() < Duration::from_secs(3), "never answered");
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    assert!(r.unwrap_err().contains("sharing its network over Bluetooth"));
+    assert_eq!(*calls.lock().unwrap(), ["connect Sony WH-1000XM5"]);
+    let _ = std::fs::remove_dir_all(&net);
+}
+
+#[test]
+fn a_call_that_could_not_answer_in_time_is_never_sent() {
+    // Slow reads before the call leave it no time to answer before the
+    // brain gives up: refuse with nothing sent, rather than disconnect late.
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    assert_eq!(Bluez::at(&address).unwrap().set(true, "sony"), Ok("bluez-connect"));
+    let late = || Bluez::at(&address).unwrap().with_send_by(Duration::ZERO);
+    assert!(late().set(false, "sony").unwrap_err().contains("too slowly"));
+    let mut running = Running::start(late(), false, "sony").unwrap();
+    let start = std::time::Instant::now();
+    let r = loop {
+        if let Some(r) = running.poll() {
+            break r;
+        }
+        assert!(start.elapsed() < Duration::from_secs(3), "never answered");
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    assert!(r.unwrap_err().contains("too slowly"));
+    assert_eq!(*calls.lock().unwrap(), ["connect Sony WH-1000XM5"]);
+}
+
+#[test]
+fn a_disconnect_that_times_out_is_reconnected_when_it_lands_late() {
+    // BlueZ tears profiles down before answering: a Disconnect we gave up on
+    // must not leave the headphones off after we reported failure.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    assert_eq!(Bluez::at(&address).unwrap().set(true, "sony"), Ok("bluez-connect"));
+    let bt = Bluez::at_with_timeout(&address, Duration::from_millis(150)).unwrap();
+    let err = bt.set(false, "sony").unwrap_err();
+    assert!(err.starts_with("bluetooth_failed: Disconnect"), "{err}");
+    std::thread::sleep(Duration::from_millis(300));
+    let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
+    assert!(devices.iter().find(|d| d.alias == "Sony WH-1000XM5").unwrap().connected);
+    assert_eq!(
+        *calls.lock().unwrap(),
+        [
+            "connect Sony WH-1000XM5",
+            "disconnect Sony WH-1000XM5",
+            "connect Sony WH-1000XM5"
+        ]
     );
 }

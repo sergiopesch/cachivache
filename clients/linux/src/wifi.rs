@@ -972,10 +972,16 @@ fn undo_verified(
             // needs them all), and only one whose whole time still fits
             // before the deadline: a step seen to hold earlier had its
             // time given to the others, and must not run past Stop's wait.
-            for (step, h) in undo.iter().zip(&seen) {
+            // Once a step runs, every later one runs too: a rejoin seen
+            // up before the radio was put back may be going down with it.
+            // What a step saw at its end counts for the time kept; success
+            // still needs the next look.
+            let mut ran = false;
+            for (step, h) in undo.iter().zip(seen.iter_mut()) {
                 let fits = Instant::now() + step_cost(step) <= deadline;
-                if fits && (joined_up == Some(true) || *h != Some(true)) {
-                    undo_step(nm, step);
+                if fits && (joined_up == Some(true) || ran || *h != Some(true)) {
+                    *h = undo_step(nm, step).then_some(true);
+                    ran = true;
                 }
             }
         } else if all && !pending {

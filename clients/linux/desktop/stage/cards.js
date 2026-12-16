@@ -1,0 +1,154 @@
+// Classic script loaded by the stage. Only local artwork may create SVG nodes.
+// Text, site names and action labels from a card are always inert.
+function renderCard(container, card) {
+  const { id, kind, title, state, actions = [] } = card;
+  const data = card.data ?? {};
+
+  function add(parent, tag, cls, text) {
+    const el = document.createElement(tag);
+    el.className = cls;
+    if (text != null) {
+      el.textContent = text;
+      el.dir = "auto";
+    }
+    parent.append(el);
+    return el;
+  }
+
+  function glyph(parent, name) {
+    const paths = {
+      answer: "M4 8v8M9 3v18m5-15v12m5-8v4",
+      info: "M12 3a9 9 0 1 0 .01 0M12 11v5m0-9v.2",
+      results: "M10 3a7 7 0 1 0 .01 0m5 12 6 6",
+      system: "M3 7h4m4 0h10M3 17h10m4 0h4M9 5a2 2 0 1 0 .01 0M15 15a2 2 0 1 0 .01 0",
+      undo: "M9 4 3 10l6 6M3 10h11a6 6 0 0 1 6 6v3",
+      dismiss: "m6 6 12 12M18 6 6 18",
+      arrow: "M3 12h17m-7-7 7 7-7 7",
+      sun: "M12 7a5 5 0 1 0 .01 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",
+      moon: "M19 16A9 9 0 0 1 9 4a9 9 0 1 0 10 12Z",
+      snow: "M12 3v18M4 7l16 10M4 17 20 7M9 4l3 3 3-3M9 20l3-3 3 3",
+      cloud: "M7 17a4.5 4.5 0 0 1-.55-8.97A6 6 0 0 1 18 10a3.5 3.5 0 0 1 0 7Z",
+      rain: "M5 15a4 4 0 0 1 1.4-7.7A6 6 0 0 1 18 9a3.4 3.4 0 0 1 1 6.6M10 14l-2 5m6-4-2 6m5-3-1 2",
+    };
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("d", Object.hasOwn(paths, name) ? paths[name] : paths.info);
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.append(path);
+    parent.append(svg);
+  }
+
+  function condition(parent, icon) {
+    const name = icon === "clear" || icon === "sunny" ? "sun" : icon;
+    const symbol = add(parent, "span", "cc-symbol");
+    if (["rain", "sun", "snow", "cloud", "moon"].includes(name)) {
+      symbol.setAttribute("role", "img");
+      symbol.setAttribute("aria-label", name);
+      symbol.classList.add("cc-" + name);
+      glyph(symbol, name);
+    } else {
+      add(symbol, "span", "", "–");
+    }
+  }
+
+  function weather(panel) {
+    const row = add(panel, "div", "cc-now");
+    const reading = add(row, "div", "");
+    const value = add(reading, "strong", "cc-temp", data.now.temp_c + "°");
+    add(value, "small", "", "C");
+    add(reading, "div", "cc-summary", data.now.summary);
+    condition(row, data.now.icon);
+    if (!data.hours?.length) return;
+    const strip = add(panel, "ol", "cc-hours");
+    for (const hour of data.hours) {
+      const item = add(strip, "li", "");
+      add(item, "span", "cc-muted", hour.t);
+      condition(item, hour.icon);
+      add(item, "strong", "", hour.temp_c + "°");
+    }
+  }
+
+  function references(panel, entries, compact) {
+    if (!entries?.length) return;
+    const list = add(panel, "ol", compact ? "cc-sources" : "cc-results");
+    for (const entry of entries) {
+      const item = add(list, "li", "");
+      const copy = add(item, "div", "");
+      add(copy, "strong", "", entry.title);
+      try {
+        const url = new URL(entry.url);
+        if (["http:", "https:"].includes(url.protocol)) {
+          add(copy, "span", "cc-site", url.hostname);
+        }
+      } catch {
+        // The title remains useful even without a valid source URL.
+      }
+      if (!compact && entry.snippet) add(copy, "p", "cc-muted", entry.snippet);
+    }
+  }
+
+  const panel = document.createElement("article");
+  panel.className = "cc-card";
+  panel.dataset.private = String(card.private === true);
+  panel.setAttribute("aria-busy", String(state === "pending"));
+  const header = add(panel, "header", "cc-header");
+  const symbol = add(header, "span", "cc-badge");
+  glyph(symbol, kind);
+  add(header, "h2", "", title || data.place || data.query || data.what || "Cachivache");
+
+  if (state === "pending") {
+    const skeleton = add(panel, "div", "cc-loading");
+    skeleton.setAttribute("role", "status");
+    skeleton.setAttribute("aria-label", "Loading");
+  } else if (state === "error") {
+    add(panel, "p", "cc-message", data.text || "Couldn’t load this card. Please try again.");
+  } else if (kind === "info" && data.variant === "weather" && data.now) {
+    weather(panel);
+  } else if (kind === "results") {
+    if (data.items?.length) references(panel, data.items, false);
+    else add(panel, "p", "cc-muted", "No results found.");
+  } else if (kind === "system" && data.to != null) {
+    const change = add(panel, "div", "cc-change");
+    if (data.from != null) {
+      add(change, "span", "cc-muted", data.from);
+      glyph(change, "arrow");
+    }
+    add(change, "strong", "", data.to);
+  } else {
+    add(panel, "p", "cc-message", data.text);
+    references(panel, data.sources, true);
+  }
+
+  let footer;
+  for (const action of actions) {
+    const dismiss = action.id === "dismiss";
+    if (!dismiss && state !== "ready") continue;
+    if (action.id === "undo" && !data.undoable) continue;
+    if (!dismiss) footer ??= add(panel, "footer", "cc-actions");
+    const button = add(dismiss ? header : footer, "button", dismiss ? "cc-close" : "cc-action");
+    button.type = "button";
+    button.dataset.action = action.id;
+    if (dismiss || action.id === "undo") glyph(button, action.id);
+    if (dismiss) button.setAttribute("aria-label", action.label || "Dismiss");
+    else add(button, "span", "", action.label);
+    button.onclick = () => {
+      if (!container.contains(button)) return;
+      container.dispatchEvent(new CustomEvent("card_action", {
+        bubbles: true, detail: { type: "card_action", card: id, action: action.id },
+      }));
+    };
+  }
+
+  const focus = document.activeElement;
+  const previous = container.firstElementChild;
+  const update = previous?.dataset.cardId === id;
+  panel.dataset.cardId = id;
+  if (!update) panel.classList.add("cc-enter");
+  container.replaceChildren(panel);
+  if (update && previous.contains(focus)) {
+    for (const button of panel.querySelectorAll("button")) {
+      if (button.dataset.action === focus.dataset.action) button.focus({ preventScroll: true });
+    }
+  }
+}

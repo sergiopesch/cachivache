@@ -13,6 +13,8 @@ band with a four-unit lower edge. GNOME supplies the outer shadow.
 The wordmarks use ink (#141B39) and iris (#5146DF) on light backgrounds,
 and white (#F6F7FF) and mint (#56F0D6) on dark ones. Every letter is an
 outline. The symbolic SVGs use one foreground colour on a 16-unit grid.
+The tray files live in `scalable/status`, which the stock hicolor theme
+indexes. The names in `symbolic/status` link to those same files for #166.
 
 Run `assets/linux/icons/export.sh` from the repository root with Inkscape
 (tested with 1.4). It writes eight transparent app sizes under `hicolor/`

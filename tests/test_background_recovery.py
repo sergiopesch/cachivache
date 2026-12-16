@@ -181,6 +181,8 @@ def test_linux_app_prompt_lists_native_commands_and_keeps_other_capabilities():
     if isinstance(parse_line("volume 30"), Command):
         assert "volume N | volume +N | volume -N | volume mute | volume unmute" in prompt
         assert 'volume output "Name"' in prompt
+    if isinstance(parse_line("wifi off"), Command):
+        assert 'wifi on | wifi off | wifi disconnect | wifi connect "Name"' in prompt
         assert "volume" in LINUX_BACKGROUND_HINT and "volume" in MUTATING
     else:
         assert "volume" not in prompt and "volume" not in LINUX_BACKGROUND_HINT

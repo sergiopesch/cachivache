@@ -64,6 +64,7 @@ VERBS = {
     "open",
     "volume",
     "bluetooth",
+    "wifi",
     "ink",
     "copy",
 } | INK_VERBS
@@ -97,6 +98,7 @@ MUTATING = {
     "open",
     "volume",
     "bluetooth",
+    "wifi",
     "copy",
 } | ELEMENT_VERBS
 POINTER = {"move", "click", "double", "drag", "scroll", "inspect"}
@@ -114,9 +116,9 @@ COORD_VERBS = POINTER | {"point_at", "circle", "arrow", "highlight", "copy"}
 # it is listed here.
 GUIDE_VERBS = {"say", "done", "note", "task", "wait", "inspect"} | SHOW_VERBS
 # Act on the whole computer, not inside one app: launching apps, the output
-# volume, Bluetooth devices. A scripted planner bound to a fixture app
+# volume, Bluetooth devices, Wi-Fi. A scripted planner bound to a fixture app
 # (Session.scripted_ok) may only touch that app, so these stay in dry-run.
-SYSTEM_VERBS = {"open", "volume", "bluetooth"}
+SYSTEM_VERBS = {"open", "volume", "bluetooth", "wifi"}
 STRING_VERBS = {"type", "say", "done", "note", "point", "open"}
 MAX_WAIT_MS = 10_000
 MIN_COPY_PX = 8  # copy X Y W H: smaller than this is a slip, not a picture
@@ -132,6 +134,10 @@ MAX_DEVICE_CHARS = 100
 _BLUETOOTH = re.compile(r"^(connect|disconnect)\s+(.+)$", re.I | re.S)
 _VOLUME = re.compile(r"^(?:(mute|unmute)|([+-])?(\d{1,3})\s*%?)$", re.I)
 _VOLUME_OUTPUT = re.compile(r"^output\s+(.+)$", re.I | re.S)
+# `wifi on` / `wifi off` / `wifi disconnect` / `wifi connect "Network"`: a
+# saved network only; the client never creates a connection or asks for a
+# password.
+_WIFI = re.compile(r"^(?:(on|off|disconnect)|connect\s+(.+))$", re.I | re.S)
 MAX_LABEL_CHARS = 120
 MAX_ELEMENT_ID = 100_000
 _ELEMENT = re.compile(r"#(\d{1,6})\b(.*)$", re.S)
@@ -550,6 +556,20 @@ def parse_line(
             return bad(f"bluetooth needs a device name (1-{MAX_DEVICE_CHARS} printable chars)")
         op = bm.group(1).lower()
         return Command("bluetooth", {"op": op, "device": device}, f"bluetooth {op} {quote(device)}", index)
+
+    if verb == "wifi":
+        wm = _WIFI.match(rest.strip())
+        if not wm:
+            return bad('wifi needs on, off, disconnect or connect "Network"')
+        if wm.group(1):
+            op = wm.group(1).lower()
+            return Command("wifi", {"op": op}, f"wifi {op}", index)
+        if _unterminated_quote(wm.group(2)):
+            return bad('wifi connect needs a quoted network name: wifi connect "Name"')
+        network = _unquote(wm.group(2).strip())
+        if not (network.strip() and len(network) <= MAX_DEVICE_CHARS and network.isprintable()):
+            return bad(f"wifi connect needs a network name (1-{MAX_DEVICE_CHARS} printable chars)")
+        return Command("wifi", {"op": "connect", "network": network}, f"wifi connect {quote(network)}", index)
 
     if verb == "volume":
         om = _VOLUME_OUTPUT.match(rest.strip())

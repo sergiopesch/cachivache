@@ -707,3 +707,33 @@ fn escape_twice_cancels_an_output_switch_still_running() {
     assert_eq!(h.output_cancels.get(), 1, "the pending switch is cancelled");
     assert_eq!(*h.volume.borrow(), vec![Volume::Output("headphones".into())]);
 }
+
+#[test]
+fn wifi_is_planned_without_names_in_dry_run_refused_in_guide_and_posts_no_input() {
+    use freefall_client_core::lines::Wifi;
+    let line = |l: &str, mode: &str| json!([{"cmd_id": "c1", "line": l, "frame_seq": 1, "mode": mode}]);
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    let r = command(&mut brain, &mut c, line("wifi connect \"Home 5G\"", "dry-run"));
+    assert_eq!(r[0]["observed"], json!({"via": "dry-run", "planned": ["wifi connect"]}));
+    assert!(h.wifi.borrow().is_empty());
+    let (mut c, mut brain, h) = session(Mode::Guide, true);
+    let r = command(&mut brain, &mut c, line("wifi off", "guide"));
+    assert!(r[0]["error"].as_str().unwrap().contains("guide"), "{r:?}");
+    assert!(h.wifi.borrow().is_empty());
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    for l in ["wifi off", "wifi connect \"Office\"", "wifi disconnect"] {
+        let r = command(&mut brain, &mut c, line(l, "background"));
+        assert_eq!(r[0]["observed"], json!({"via": "launcher"}), "{l}");
+    }
+    assert_eq!(
+        *h.wifi.borrow(),
+        vec![Wifi::Radio(false), Wifi::Connect("Office".into()), Wifi::Disconnect]
+    );
+    assert!(h.posted.borrow().is_empty(), "no key or mouse events");
+    c.set_launcher(Box::new(freefall_client_core::backend::NoLauncher));
+    let r = command(&mut brain, &mut c, line("wifi on", "background"));
+    assert!(
+        r[0]["error"].as_str().unwrap().contains("cannot control Wi-Fi"),
+        "{r:?}"
+    );
+}

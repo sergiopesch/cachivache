@@ -420,6 +420,13 @@ impl<T: Transport> Client<T> {
             let via = self.launcher.volume(change)?;
             return Ok(json!({ "via": via }));
         }
+        if let Line::Wifi { op } = &line {
+            if self.cfg.mode == Mode::DryRun {
+                return Ok(json!({ "via": "dry-run", "planned": [op.to_string()] }));
+            }
+            let running = self.launcher.wifi(op)?;
+            return self.finish(running);
+        }
         if let Line::Bluetooth { connect, device } = &line {
             if self.cfg.mode == Mode::DryRun {
                 let what = if *connect { "connect" } else { "disconnect" };

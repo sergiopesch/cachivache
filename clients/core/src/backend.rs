@@ -109,6 +109,13 @@ pub trait Launcher {
     fn audio_output(&self, _device: &str) -> Result<Box<dyn Pending>, String> {
         Err("bad_command: this client cannot choose the audio output yet".into())
     }
+
+    /// Wi-Fi on or off, or join or leave a saved network (`wifi` lines).
+    /// Runs in the background like `bluetooth`; cancelled, it changes
+    /// nothing or undoes what it did.
+    fn wifi(&self, _op: &crate::lines::Wifi) -> Result<Box<dyn Pending>, String> {
+        Err("bad_command: this client cannot control Wi-Fi yet".into())
+    }
 }
 
 /// A system action still running. The session polls it between checks of

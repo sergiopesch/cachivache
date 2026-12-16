@@ -5,6 +5,7 @@
     volume up|down | turn the volume up|down | louder | quieter -> volume +10 | volume -10
     mute | unmute [the sound]  -> volume mute | volume unmute
     switch the audio to X | play the sound through X -> volume output "X"   (Linux)
+    turn wi-fi on|off | disconnect from the wi-fi | connect to the X wi-fi -> wifi ...   (Linux)
     connect [to] [my] <device> | disconnect [from] [my] <device>
                                -> bluetooth connect "<device>"   (Linux; paired devices only)
     scroll up|down [N]         -> scroll X Y 0 DY   (N notches of 3 lines, default 3)
@@ -75,6 +76,18 @@ _BLUETOOTH = re.compile(r"^(connect|disconnect)\s+(?:(?:to|from)\s+)?(?:(?:my|th
 # Leave network requests to the planner. Speech can split "Wi Fi" or
 # "hot spot", and network names often join words with punctuation.
 _NETWORK_WORD = re.compile(r"\b(?:wi[ .-]*fi|hot[ .-]*spot|internet|network|vpn|server|ethernet|lan|ssh)\b", re.I)
+_WIFI_WORD = r"wi[\s-]?fi"
+_WIFI_RADIO = re.compile(
+    rf"^(?:(?:turn|switch)\s+(on|off)\s+(?:the\s+)?{_WIFI_WORD}|(?:turn|switch)\s+(?:the\s+)?{_WIFI_WORD}\s+(on|off)"
+    rf"|{_WIFI_WORD}\s+(on|off)|(enable|disable)\s+(?:the\s+)?{_WIFI_WORD})$",
+    re.I,
+)
+_WIFI_LEAVE = re.compile(rf"^disconnect\s+(?:from\s+)?(?:the\s+|my\s+)?{_WIFI_WORD}$", re.I)
+_WIFI_JOIN = re.compile(
+    rf"^connect\s+to\s+(?:the\s+|my\s+)?(?:(.+?)\s+(?:{_WIFI_WORD}|wireless)(?:\s+network)?"
+    rf"|{_WIFI_WORD}(?:\s+network)?\s+(.+))$",
+    re.I,
+)
 _PRONOUNS = {"it", "this", "that", "them"}
 MAX_DEVICE_CHARS = 40
 _OUTPUT = re.compile(
@@ -102,7 +115,7 @@ class InstantError(ValueError):
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # open | volume | bluetooth | scroll | press | click | type | repeat
+    kind: str  # open | volume | bluetooth | wifi | scroll | press | click | type | repeat
     text: str = ""  # open: the name; type: the text
     keys: tuple[str, ...] = ()
     dx: int = 0
@@ -177,6 +190,28 @@ def match(
                 and not re.fullmatch(r"[\d\s%]+(?:percent)?", device, re.I)
             ):
                 return Intent("volume", text="output " + quote(device))
+        # Wi-Fi before Bluetooth: "connect to the office wi-fi" is a network.
+        m = _WIFI_RADIO.match(low)
+        if m:
+            word = next(g for g in m.groups() if g)
+            return Intent("wifi", text="on" if word in {"on", "enable"} else "off")
+        if _WIFI_LEAVE.match(low):
+            return Intent("wifi", text="disconnect")
+        m = _WIFI_JOIN.match(s)
+        if m:
+            network = (m.group(1) or m.group(2) or "").strip()
+            if (
+                network
+                and len(network) <= MAX_DEVICE_CHARS
+                and len(network.split()) <= 4
+                and _OPEN_NAME.match(network)
+                and not _TASKY.search(network)
+                and network.lower() not in _PRONOUNS
+                and not _ARTICLE.match(network)
+                and not re.search(r"\bbluetooth\b", network, re.I)
+                and not _NETWORK_WORD.search(network.replace("_", " "))
+            ):
+                return Intent("wifi", text="connect " + quote(network))
         m = _BLUETOOTH.match(s)
         if m:
             device = re.sub(r"\s+(?:over|via|with)\s+bluetooth$|\s+bluetooth$", "", m.group(2).strip(), flags=re.I)
@@ -333,6 +368,8 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
         return ["open " + quote(intent.text)]
     if k == "volume":
         return ["volume " + intent.text]
+    if k == "wifi":
+        return ["wifi " + intent.text]
     if k == "bluetooth":
         return [f"bluetooth {intent.keys[0]} " + quote(intent.text)]
     if k == "click":

@@ -618,7 +618,9 @@ def test_push_to_talk_over_the_cap_says_so_and_sends_nothing(monkeypatch):
     assert sent == []
 
 
-@pytest.mark.parametrize("line", ["volume 75", 'open "Terminal"', 'bluetooth disconnect "keyboard"'])
+@pytest.mark.parametrize(
+    "line", ["volume 75", 'open "Terminal"', 'bluetooth disconnect "keyboard"', "wifi off", 'volume output "TV"']
+)
 def test_a_scripted_fixture_planner_never_sends_system_actions(monkeypatch, line):
     """The scripted planner may act in background only inside its target app:
     a system-wide line (volume, opening an app) is refused before the wire."""

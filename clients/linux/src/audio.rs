@@ -7,10 +7,8 @@
 //! settings show), or a kind ("headphones", "speakers", "TV").
 
 use std::ffi::OsString;
-use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use freefall_client_core::lines::Volume;
 
@@ -80,53 +78,9 @@ impl Wpctl {
         }
     }
 
-    /// Run `wpctl args`, returning what it printed. Killed and reaped after
-    /// `self.wait`: a late call never acts after the step has failed.
+    /// Run `wpctl args`, returning what it printed (see [`crate::tool::run`]).
     fn run(&self, args: &[OsString]) -> Result<String, String> {
-        let mut child = Command::new(&self.program)
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("volume_failed: could not run wpctl: {e}"))?;
-        // Drain stdout on the side so a long listing never blocks the child.
-        let mut stdout = child.stdout.take().expect("piped");
-        let reader = std::thread::spawn(move || {
-            let mut out = String::new();
-            let _ = stdout.by_ref().take(MAX_OUTPUT).read_to_string(&mut out);
-            let _ = std::io::copy(&mut stdout, &mut std::io::sink());
-            out
-        });
-        let start = Instant::now();
-        loop {
-            match child.try_wait() {
-                Ok(Some(st)) if st.success() => return Ok(reader.join().unwrap_or_default()),
-                Ok(Some(st)) => {
-                    let mut err = String::new();
-                    if let Some(mut e) = child.stderr.take() {
-                        let _ = e.by_ref().take(300).read_to_string(&mut err);
-                    }
-                    let err = err.trim();
-                    return Err(format!(
-                        "volume_failed: wpctl exited with {st}{}{err}",
-                        if err.is_empty() { "" } else { ": " }
-                    ));
-                }
-                Err(e) => return Err(format!("volume_failed: wpctl: {e}")),
-                Ok(None) if start.elapsed() >= self.wait => {
-                    // Kill and reap before reporting: a call left running
-                    // could still change the volume after Stop.
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!(
-                        "volume_failed: wpctl did not answer in {} ms",
-                        self.wait.as_millis()
-                    ));
-                }
-                Ok(None) => std::thread::sleep(Duration::from_millis(5)),
-            }
-        }
+        crate::tool::run(&self.program, "wpctl", args, self.wait, "volume_failed")
     }
 }
 
@@ -237,9 +191,6 @@ impl Drop for OutputSwitch {
         freefall_client_core::backend::Pending::cancel(self);
     }
 }
-
-/// `wpctl status` is a few KB; anything past this is not a sink list.
-const MAX_OUTPUT: u64 = 256 * 1024;
 
 /// One audio output `wpctl status` lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -417,6 +368,8 @@ pub fn pick_sink(sinks: &[Sink], query: &str, bluetooth: impl Fn(u32) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use std::time::Instant;
 
     fn args(change: Volume) -> Vec<String> {
         wpctl_args(&change)

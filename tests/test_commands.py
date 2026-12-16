@@ -122,6 +122,23 @@ def test_volume_lines():
     assert "volume" in MUTATING and "volume" not in GUIDE_VERBS
 
 
+def test_wifi_lines():
+    for line, args, raw in [
+        ("wifi on", {"op": "on"}, "wifi on"),
+        ("wifi OFF", {"op": "off"}, "wifi off"),
+        ("wifi disconnect", {"op": "disconnect"}, "wifi disconnect"),
+        ('wifi connect "Home 5G"', {"op": "connect", "network": "Home 5G"}, 'wifi connect "Home 5G"'),
+        ("wifi connect Office", {"op": "connect", "network": "Office"}, 'wifi connect "Office"'),
+    ]:
+        cmd = parse_line(line)
+        assert isinstance(cmd, Command) and (cmd.verb, cmd.args, cmd.raw) == ("wifi", args, raw), line
+    for line in ["wifi", "wifi toggle", "wifi on now", "wifi connect", 'wifi connect ""', 'wifi connect "Ho']:
+        assert isinstance(parse_line(line), Rejected), line
+    from freefall.commands import GUIDE_VERBS, MUTATING, SYSTEM_VERBS
+
+    assert "wifi" in MUTATING and "wifi" in SYSTEM_VERBS and "wifi" not in GUIDE_VERBS
+
+
 def test_bluetooth_lines():
     cmd = parse_line('bluetooth connect "Sony WH-1000XM5"')
     assert isinstance(cmd, Command) and cmd.args == {"op": "connect", "device": "Sony WH-1000XM5"}

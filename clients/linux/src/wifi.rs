@@ -1,0 +1,528 @@
+//! `wifi` lines through NetworkManager's `nmcli`: the radio on or off, and
+//! joining or leaving a *saved* Wi-Fi connection by name. Never creates a
+//! connection, scans for new networks or asks for a password, so a network
+//! the user never joined in GNOME's settings cannot be reached from here.
+//! Plain std, so it also builds in the Windows cross-check.
+//!
+//! Every change runs on a worker thread as a [`Pending`], so the session
+//! keeps reading the stop shortcut. Stopped before the change, nothing
+//! happens; stopped while or after it ran, it is undone (radio back to its
+//! old state, the joined network left, the left network joined again). A
+//! join that times out is undone too, since NetworkManager would otherwise
+//! finish it after the step reported failure.
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use freefall_client_core::backend::Pending;
+use freefall_client_core::lines::Wifi;
+
+const WIFI_TYPE: &str = "802-11-wireless";
+/// Listing and the radio answer at once.
+const QUICK: Duration = Duration::from_secs(3);
+/// `nmcli --wait` for activation, and our own hard limit a little past it.
+const JOIN_WAIT_S: u64 = 20;
+const JOIN: Duration = Duration::from_secs(JOIN_WAIT_S + 5);
+const MAX_LISTED: usize = 10;
+
+#[derive(Debug, Clone)]
+pub struct Nmcli {
+    program: PathBuf,
+    /// Tests shorten every limit to this.
+    cap: Option<Duration>,
+}
+
+impl Default for Nmcli {
+    fn default() -> Self {
+        Nmcli {
+            program: "nmcli".into(),
+            cap: None,
+        }
+    }
+}
+
+impl Nmcli {
+    pub fn with_program(program: impl Into<PathBuf>) -> Self {
+        Nmcli {
+            program: program.into(),
+            cap: None,
+        }
+    }
+
+    /// Cap every wait (tests).
+    pub fn with_cap(mut self, cap: Duration) -> Self {
+        self.cap = Some(cap);
+        self
+    }
+
+    fn run(&self, args: &[&str], wait: Duration) -> Result<String, String> {
+        let wait = self.cap.map_or(wait, |c| c.min(wait));
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        crate::tool::run(&self.program, "nmcli", &args, wait, "wifi_failed")
+    }
+}
+
+/// One saved connection from `nmcli -t -f NAME,TYPE,ACTIVE connection show`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saved {
+    pub name: String,
+    pub active: bool,
+}
+
+/// Split one `nmcli -t` line: fields end at an unescaped `:`; `\:` and
+/// `\\` are a literal colon and backslash.
+pub fn terse_fields(line: &str) -> Vec<String> {
+    let mut fields = vec![String::new()];
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                if let Some(n) = chars.next() {
+                    fields.last_mut().expect("one").push(n);
+                }
+            }
+            ':' => fields.push(String::new()),
+            c => fields.last_mut().expect("one").push(c),
+        }
+    }
+    fields
+}
+
+/// The saved Wi-Fi connections, in nmcli's order.
+pub fn saved_wifi(listing: &str) -> Vec<Saved> {
+    listing
+        .lines()
+        .filter_map(|l| match terse_fields(l).as_slice() {
+            [name, kind, active] if kind == WIFI_TYPE && !name.is_empty() => Some(Saved {
+                name: name.clone(),
+                active: active == "yes",
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+fn words(s: &str) -> Vec<String> {
+    s.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// The saved network `query` names: the whole name, then the one name that
+/// contains every word of it. Anything unclear fails and lists the saved
+/// networks (at most ten), so the model can retry with an exact name.
+pub fn pick_network<'a>(saved: &'a [Saved], query: &str) -> Result<&'a Saved, String> {
+    let listed = || {
+        let mut names: Vec<String> = saved.iter().take(MAX_LISTED).map(|s| format!("{:?}", s.name)).collect();
+        if saved.len() > MAX_LISTED {
+            names.push("…".into());
+        }
+        names.join(", ")
+    };
+    if saved.is_empty() {
+        return Err("wifi_failed: there are no saved Wi-Fi networks; join one in Settings first".into());
+    }
+    let q = words(query);
+    if q.is_empty() {
+        return Err(format!("wifi_failed: name a saved network: {}", listed()));
+    }
+    let pick = |found: Vec<&'a Saved>| -> Option<Result<&'a Saved, String>> {
+        match found.as_slice() {
+            [] => None,
+            [one] => Some(Ok(*one)),
+            many => Some(Err(format!(
+                "wifi_failed: {query:?} matches several saved networks: {}",
+                many.iter()
+                    .map(|s| format!("{:?}", s.name))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ))),
+        }
+    };
+    if let Some(r) = pick(saved.iter().filter(|s| words(&s.name) == q).collect()) {
+        return r;
+    }
+    let all_words = saved
+        .iter()
+        .filter(|s| {
+            let w = words(&s.name);
+            q.iter().all(|x| w.contains(x))
+        })
+        .collect();
+    if let Some(r) = pick(all_words) {
+        return r;
+    }
+    Err(format!(
+        "wifi_failed: no saved Wi-Fi network matches {query:?} (new networks are joined in Settings); saved: {}",
+        listed()
+    ))
+}
+
+/// What a `wifi` line does once the current state is known.
+#[derive(Debug, PartialEq, Eq)]
+enum Plan {
+    /// Already as asked: nothing to change.
+    Nothing,
+    /// Run `apply`; on Stop (or a timed-out apply) run `undo`.
+    Change {
+        apply: Vec<String>,
+        undo: Vec<String>,
+        wait: Duration,
+    },
+}
+
+fn refs(v: &[String]) -> Vec<&str> {
+    v.iter().map(String::as_str).collect()
+}
+
+fn args(a: &[&str]) -> Vec<String> {
+    a.iter().map(|s| s.to_string()).collect()
+}
+
+/// Read the state `op` depends on and decide what to run.
+fn plan(nm: &Nmcli, op: &Wifi) -> Result<Plan, String> {
+    match op {
+        Wifi::Radio(on) => {
+            let state = nm.run(&["-t", "-f", "WIFI", "radio"], QUICK)?;
+            let was_on = match state.trim() {
+                "enabled" => true,
+                "disabled" => false,
+                other => return Err(format!("wifi_failed: unexpected radio state {other:?}")),
+            };
+            if was_on == *on {
+                return Ok(Plan::Nothing);
+            }
+            let word = |on: bool| if on { "on" } else { "off" };
+            Ok(Plan::Change {
+                apply: args(&["radio", "wifi", word(*on)]),
+                undo: args(&["radio", "wifi", word(was_on)]),
+                wait: QUICK,
+            })
+        }
+        Wifi::Connect(name) => {
+            let listing = nm.run(&["-t", "-f", "NAME,TYPE,ACTIVE", "connection", "show"], QUICK)?;
+            let saved = saved_wifi(&listing);
+            let net = pick_network(&saved, name)?;
+            if net.active {
+                return Ok(Plan::Nothing);
+            }
+            let wait = JOIN_WAIT_S.to_string();
+            Ok(Plan::Change {
+                apply: args(&["--wait", &wait, "connection", "up", "id", &net.name]),
+                undo: args(&["connection", "down", "id", &net.name]),
+                wait: JOIN,
+            })
+        }
+        Wifi::Disconnect => {
+            let listing = nm.run(&["-t", "-f", "NAME,TYPE,ACTIVE", "connection", "show"], QUICK)?;
+            let active: Vec<Saved> = saved_wifi(&listing).into_iter().filter(|s| s.active).collect();
+            let Some(net) = active.first() else {
+                return Err("wifi_failed: not connected to a Wi-Fi network".into());
+            };
+            let wait = JOIN_WAIT_S.to_string();
+            Ok(Plan::Change {
+                apply: args(&["connection", "down", "id", &net.name]),
+                undo: args(&["--wait", &wait, "connection", "up", "id", &net.name]),
+                wait: QUICK,
+            })
+        }
+    }
+}
+
+enum State {
+    /// Reading the radio or the saved networks: nothing changed yet.
+    Finding,
+    /// The change is running.
+    Applying,
+    Done(Result<&'static str, String>),
+    Taken,
+    /// The user stopped: the worker changes nothing, or undoes the change.
+    Stopped,
+}
+
+/// A `wifi` line on a worker thread (see the module docs).
+pub struct WifiSwitch {
+    state: Arc<Mutex<State>>,
+}
+
+fn lock(m: &Mutex<State>) -> MutexGuard<'_, State> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl WifiSwitch {
+    pub fn start(nm: Nmcli, op: Wifi) -> Self {
+        let state = Arc::new(Mutex::new(State::Finding));
+        let shared = state.clone();
+        std::thread::spawn(move || {
+            let planned = plan(&nm, &op);
+            let (apply, undo, wait) = {
+                let mut st = lock(&shared);
+                if matches!(*st, State::Stopped) {
+                    return;
+                }
+                match planned {
+                    Ok(Plan::Nothing) => {
+                        *st = State::Done(Ok("nmcli"));
+                        return;
+                    }
+                    Ok(Plan::Change { apply, undo, wait }) => {
+                        *st = State::Applying;
+                        (apply, undo, wait)
+                    }
+                    Err(e) => {
+                        *st = State::Done(Err(e));
+                        return;
+                    }
+                }
+            };
+            let result = nm.run(&refs(&apply), wait);
+            // A killed call can still be finished by NetworkManager: put
+            // things back before reporting, so nothing lands after a failure.
+            let timed_out = result.as_ref().is_err_and(|e| e.contains("did not answer"));
+            if timed_out {
+                let _ = nm.run(&refs(&undo), JOIN);
+            }
+            let mut st = lock(&shared);
+            if matches!(*st, State::Stopped) {
+                drop(st);
+                if !timed_out {
+                    let _ = nm.run(&refs(&undo), JOIN);
+                }
+                return;
+            }
+            *st = State::Done(result.map(|_| "nmcli"));
+        });
+        WifiSwitch { state }
+    }
+}
+
+impl Pending for WifiSwitch {
+    fn poll(&mut self) -> Option<Result<&'static str, String>> {
+        let mut st = lock(&self.state);
+        match std::mem::replace(&mut *st, State::Taken) {
+            State::Done(r) => Some(r),
+            other => {
+                *st = other;
+                None
+            }
+        }
+    }
+
+    fn cancel(&mut self) {
+        let mut st = lock(&self.state);
+        if matches!(*st, State::Finding | State::Applying) {
+            *st = State::Stopped;
+        }
+    }
+}
+
+impl Drop for WifiSwitch {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(unix)]
+    use std::time::Instant;
+
+    const LISTING: &str = "\
+Home\\:5G:802-11-wireless:yes
+Wired connection 1:802-3-ethernet:yes
+Office Guest:802-11-wireless:no
+Office:802-11-wireless:no
+docker0:bridge:yes
+";
+
+    fn saved(name: &str, active: bool) -> Saved {
+        Saved {
+            name: name.into(),
+            active,
+        }
+    }
+
+    #[test]
+    fn reads_saved_wifi_networks_from_terse_nmcli() {
+        assert_eq!(terse_fields(r"a\:b:c\\d:"), vec!["a:b", r"c\d", ""]);
+        assert_eq!(
+            saved_wifi(LISTING),
+            vec![
+                saved("Home:5G", true),
+                saved("Office Guest", false),
+                saved("Office", false)
+            ]
+        );
+    }
+
+    #[test]
+    fn picks_a_saved_network_by_name_and_never_guesses() {
+        let s = saved_wifi(LISTING);
+        assert_eq!(pick_network(&s, "office").map(|n| &n.name[..]), Ok("Office"));
+        assert_eq!(
+            pick_network(&s, "Office guest").map(|n| &n.name[..]),
+            Ok("Office Guest")
+        );
+        assert_eq!(pick_network(&s, "guest").map(|n| &n.name[..]), Ok("Office Guest"));
+        assert_eq!(pick_network(&s, "home 5g").map(|n| &n.name[..]), Ok("Home:5G"));
+        let err = pick_network(&s, "cafe").unwrap_err();
+        assert!(
+            err.contains("no saved Wi-Fi network matches") && err.contains("\"Office\""),
+            "{err}"
+        );
+        assert!(pick_network(&[], "x").unwrap_err().contains("no saved Wi-Fi networks"));
+        let two = vec![saved("Lab North", false), saved("Lab South", false)];
+        assert!(pick_network(&two, "lab").unwrap_err().contains("several"));
+    }
+
+    /// A fake nmcli: logs calls, prints `LISTING` and the radio state from
+    /// files, and sleeps `up_s` in `connection up`.
+    #[cfg(unix)]
+    fn fake(tag: &str, radio: &str, up_s: &str) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("freefall-nmcli-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("listing"), LISTING).unwrap();
+        let log = dir.join("calls");
+        let body = format!(
+            "echo \"$@\" >> '{log}'\n\
+             case \"$*\" in\n\
+               *radio) echo {radio} ;;\n\
+               *'connection show') cat '{listing}' ;;\n\
+               *'connection up'*) sleep {up_s} ;;\n\
+             esac",
+            log = log.display(),
+            listing = dir.join("listing").display()
+        );
+        let prog = dir.join("nmcli");
+        std::fs::write(&prog, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (prog, log)
+    }
+
+    #[cfg(unix)]
+    fn wait_done(mut sw: WifiSwitch) -> Result<&'static str, String> {
+        let start = Instant::now();
+        loop {
+            if let Some(r) = sw.poll() {
+                return r;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "never finished");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[cfg(unix)]
+    fn calls(log: &std::path::Path) -> Vec<String> {
+        std::fs::read_to_string(log)
+            .unwrap_or_default()
+            .lines()
+            .map(String::from)
+            .collect()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wifi_lines_become_nmcli_calls_on_saved_networks_only() {
+        let (prog, log) = fake("lines", "enabled", "0");
+        let nm = Nmcli::with_program(&prog);
+        let run = |op: Wifi| {
+            let _ = std::fs::remove_file(&log);
+            let r = wait_done(WifiSwitch::start(nm.clone(), op));
+            (r, calls(&log))
+        };
+        assert_eq!(
+            run(Wifi::Radio(false)),
+            (Ok("nmcli"), vec!["-t -f WIFI radio".into(), "radio wifi off".into()])
+        );
+        // Already on: nothing to change.
+        assert_eq!(run(Wifi::Radio(true)), (Ok("nmcli"), vec!["-t -f WIFI radio".into()]));
+        let (r, c) = run(Wifi::Connect("office".into()));
+        assert_eq!(r, Ok("nmcli"));
+        assert_eq!(c.last().map(String::as_str), Some("--wait 20 connection up id Office"));
+        // Already joined: nothing to change.
+        let (r, c) = run(Wifi::Connect("Home 5G".into()));
+        assert_eq!((r, c.len()), (Ok("nmcli"), 1));
+        let (r, c) = run(Wifi::Disconnect);
+        assert_eq!(r, Ok("nmcli"));
+        assert_eq!(c.last().map(String::as_str), Some("connection down id Home:5G"));
+        // Unknown network: refused, and no connection is ever created.
+        let (r, c) = run(Wifi::Connect("Cafe Free".into()));
+        assert!(r.unwrap_err().contains("no saved Wi-Fi network"));
+        assert!(
+            c.iter().all(|l| !l.contains(" up ") && !l.contains("wifi connect")),
+            "{c:?}"
+        );
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_undoes_a_join_and_a_timed_out_join_is_undone_before_reporting() {
+        let (prog, log) = fake("stop", "enabled", "0.4");
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        let start = Instant::now();
+        while !calls(&log).iter().any(|l| l.contains("connection up")) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sw.cancel();
+        std::thread::sleep(Duration::from_millis(900));
+        assert_eq!(sw.poll(), None, "a stopped join reports nothing");
+        assert_eq!(
+            calls(&log).last().map(String::as_str),
+            Some("connection down id Office")
+        );
+
+        // Stopped while reading the networks: nothing is joined.
+        std::fs::remove_file(&log).unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+        sw.cancel();
+        drop(sw);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            calls(&log).iter().all(|l| !l.contains("connection up")),
+            "{:?}",
+            calls(&log)
+        );
+
+        // A join that outlives the limit is undone, then reported.
+        std::fs::remove_file(&log).unwrap();
+        let nm = Nmcli::with_program(&prog).with_cap(Duration::from_millis(150));
+        let err = wait_done(WifiSwitch::start(nm, Wifi::Connect("Office".into()))).unwrap_err();
+        assert!(err.contains("did not answer"), "{err}");
+        assert_eq!(
+            calls(&log).last().map(String::as_str),
+            Some("connection down id Office")
+        );
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_after_turning_the_radio_off_turns_it_back_on() {
+        let (prog, log) = fake("radio", "enabled", "0");
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false));
+        let start = Instant::now();
+        // Cancel once the change was sent (the fake answers at once, so the
+        // switch may already be done: then nothing is undone and that is right).
+        while !calls(&log).iter().any(|l| l == "radio wifi off") {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        sw.cancel();
+        std::thread::sleep(Duration::from_millis(300));
+        let c = calls(&log);
+        match sw.poll() {
+            None => assert_eq!(c.last().map(String::as_str), Some("radio wifi on"), "{c:?}"),
+            Some(r) => assert_eq!((r, c.last().map(String::as_str)), (Ok("nmcli"), Some("radio wifi off"))),
+        }
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+}

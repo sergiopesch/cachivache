@@ -561,8 +561,55 @@ def test_bluetooth_phrases_are_instant_on_linux(text, line):
     ],
 )
 def test_bluetooth_lookalikes_go_to_the_model(text):
-    assert instant.match(text, platform="linux") is None
+    # Never Bluetooth. A plain Wi-Fi join is now its own instant command.
+    intent = instant.match(text, platform="linux")
+    if text == "connect to the office wi-fi":
+        assert intent is not None and instant.plan(intent, 640, 400) == ['wifi connect "office"']
+    else:
+        assert intent is None
 
 
 def test_bluetooth_is_linux_only():
     assert instant.match("connect my headphones", platform="macos") is None
+
+
+@pytest.mark.parametrize(
+    "text,line",
+    [
+        ("turn off the wifi", "wifi off"),
+        ("turn the wi-fi on", "wifi on"),
+        ("wi fi off", "wifi off"),
+        ("enable wi-fi", "wifi on"),
+        ("disconnect from the wifi", "wifi disconnect"),
+        ("connect to the Office wi-fi", 'wifi connect "Office"'),
+        ("connect to my home wifi network", 'wifi connect "home"'),
+        ("connect to wifi Office Guest", 'wifi connect "Office Guest"'),
+    ],
+)
+def test_wifi_phrases_are_instant_on_linux(text, line):
+    intent = instant.match(text, platform="linux")
+    assert intent is not None and instant.plan(intent, 640, 400) == [line]
+    cmd = parse_line(line)
+    assert isinstance(cmd, Command) and cmd.raw == line and cmd.verb == "wifi"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "connect to my wi fi",
+        "connect to wifi",
+        "connect to it wifi",
+        "connect to the office wi-fi and open slack",
+        "connect to the work VPN wifi",
+        "turn off the wifi on my phone",
+        "connect to Wi Fi via Bluetooth",
+    ],
+)
+def test_unclear_wifi_requests_go_to_the_model(text):
+    assert instant.match(text, platform="linux") is None
+
+
+def test_wifi_is_linux_only():
+    for platform in ("macos", "windows"):
+        assert instant.match("turn off the wifi", platform=platform) is None
+        assert instant.match("connect to the Office wi-fi", platform=platform) is None

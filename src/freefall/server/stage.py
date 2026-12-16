@@ -229,22 +229,22 @@ class StageHub:
         Until the block ends no card is shown or replayed; live cards (and
         their Undo) stay in the hub and are shown again when it ends. A card
         published meanwhile counts as not delivered."""
-        async with self._order:
-            self._masks += 1
-            self._mask_seq += 1
-            seq = self._mask_seq
-            loop = asyncio.get_running_loop()
-            waits = {}
-            for stage in list(self.stages):
-                waits[stage] = stage.acks[seq] = loop.create_future()
-            await self._broadcast({"type": "mask", "v": 1, "seq": seq})
+        waits = {}
+        seq = None
         try:
+            async with self._order:
+                # Counted first and undone in finally, even if a Stop or the
+                # task deadline cancels the mask broadcast itself.
+                self._masks += 1
+                self._mask_seq += 1
+                seq = self._mask_seq
+                loop = asyncio.get_running_loop()
+                for stage in list(self.stages):
+                    waits[stage] = stage.acks[seq] = loop.create_future()
+                await self._broadcast({"type": "mask", "v": 1, "seq": seq})
             if waits:
                 await asyncio.wait(list(waits.values()), timeout=timeout)
             late = [stage for stage, fut in waits.items() if not fut.done()]
-            for stage, fut in waits.items():
-                stage.acks.pop(seq, None)
-                fut.cancel()
             if late:
                 for stage in late:
                     self._drop(stage)
@@ -252,12 +252,17 @@ class StageHub:
                 raise CaptureRefused("the stage window did not confirm it hid its cards")
             yield len(waits)  # stages that hid their cards (0: none connected)
         finally:
-            async with self._order:
-                self._masks -= 1
-                if not self._masks:
-                    # Capture over: live cards (and their Undo) come back.
-                    for live in list(self.cards.values()):
-                        await self._broadcast(live.msg)
+            for stage, fut in waits.items():
+                stage.acks.pop(seq, None)
+                fut.cancel()
+            if seq is not None:
+                self._masks -= 1  # before any await: a cancel here cannot leak it
+            if not self._masks:
+                async with self._order:
+                    if not self._masks:
+                        # Capture over: live cards (and their Undo) come back.
+                        for live in list(self.cards.values()):
+                            await self._broadcast(live.msg)
 
     def _drop(self, stage: _Stage) -> None:
         self.stages.discard(stage)

@@ -599,3 +599,46 @@ def test_with_no_stage_connected_a_capture_needs_no_confirmation():
             assert hid == 0 and "c_1" in hub.cards  # kept for when a window connects
 
     _with_stage(t)
+
+
+class _StuckWriter(_DeadWriter):
+    def write(self, data):
+        pass
+
+    async def drain(self):
+        await asyncio.Event().wait()  # a stage that stopped reading
+
+
+@pytest.mark.parametrize("stuck", ["broadcast", "ack"])
+def test_a_cancelled_capture_never_leaves_the_stage_masked(stuck):
+    """Stop or the task deadline can cancel a capture while the mask is being
+    sent or confirmed: the stage must not stay masked for every later card."""
+
+    async def t(hub, path):
+        owner = Owner()
+        reader, writer = await _stage(path)
+        assert (await _next(reader))["type"] == "ready"
+        await asyncio.sleep(0.05)
+        if stuck == "broadcast":
+            (only,) = hub.stages
+            only.writer = _StuckWriter()
+
+        async def capture():
+            async with hub.masked(timeout=30):
+                pass
+
+        task = asyncio.create_task(capture())
+        await asyncio.sleep(0.1)
+        assert hub._masks == 1 and not task.done()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        assert hub._masks == 0
+        hub.stages.clear()
+        reader, writer = await _stage(path)
+        assert (await _next(reader))["type"] == "ready"
+        await asyncio.sleep(0.05)
+        assert await hub.publish(card("c_after"), owner=owner) == 1
+        assert (await _next(reader))["id"] == "c_after"
+        writer.close()
+
+    _with_stage(t)

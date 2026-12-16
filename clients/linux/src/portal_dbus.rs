@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use freefall_client_core::backend::{Capture, Frame, Input};
+use freefall_client_core::backend::{Acquired, Capture, Frame, Input};
 use freefall_client_core::plan::PlannedEvent;
 use freefall_client_core::privacy::{CapturePlan, TargetBinding, WindowInfo};
 use freefall_client_core::protocol::{DisplayInfo, Mode};
@@ -438,6 +438,10 @@ pub struct RawFrame {
     pub stride: usize,
     pub format: PixelFormat,
     pub data: Vec<u8>,
+    /// When the compositor produced the pixels, from the buffer's own
+    /// timestamp (`portal::produced_at`). None: the buffer's age is unknown
+    /// (no timestamp, or one that cannot be trusted), so it proves nothing.
+    pub produced: Option<std::time::Instant>,
 }
 
 pub trait FrameSource {
@@ -452,6 +456,9 @@ pub struct PortalCapture {
     frames: Box<dyn FrameSource>,
     /// Private mode: the app instance the user picked the window for.
     target: Option<TargetBinding>,
+    /// When the last grabbed frame's pixels were produced (a cached buffer
+    /// may be older than the grab, and its copy or delivery later still).
+    acquired: Acquired,
 }
 
 impl PortalCapture {
@@ -462,6 +469,7 @@ impl PortalCapture {
             session,
             frames,
             target,
+            acquired: Acquired::Unknown,
         }
     }
 
@@ -481,6 +489,10 @@ impl PortalCapture {
 }
 
 impl Capture for PortalCapture {
+    fn last_acquired(&self) -> Acquired {
+        self.acquired
+    }
+
     fn displays(&self) -> Vec<DisplayInfo> {
         let Some(b) = self.bounds() else { return Vec::new() };
         let scale = self.frame_size().map(|f| f[0] as f64 / b[2]).unwrap_or(1.0);
@@ -507,6 +519,9 @@ impl Capture for PortalCapture {
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
         let f = portal::wait_for(|| self.frames.latest(), portal::FIRST_FRAME_WAIT)
             .ok_or("no frame from the compositor yet")?;
+        // A cached buffer: its pixels are as old as the compositor says,
+        // not this grab nor when PipeWire handed it over or it was copied.
+        self.acquired = f.produced.map_or(Acquired::Unknown, Acquired::At);
         let bounds = self.bounds().ok_or("unknown stream size")?;
         // The plan's region in buffer pixels (HiDPI buffers are larger than points).
         let region = [

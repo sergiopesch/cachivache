@@ -1,0 +1,42 @@
+"""Cards the brain builds for the stage window (ADR 0004, protocol/stage.v1.json).
+
+Plain data only; the stage renders text with textContent. Sizes are capped
+here so a long answer or web snippet can never exceed the stage line limit.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+TITLE_MAX = 200
+TEXT_MAX = 1200
+SOURCES_MAX = 5
+
+
+def card_id() -> str:
+    return "c_" + uuid.uuid4().hex[:24]
+
+
+def _cut(text: str, n: int) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
+def answer_card(request: str, outcome, cid: str | None = None) -> dict:
+    """The answer tier's result (tools.answer.Outcome) as one answer card: the
+    answer text first, then its sources. Web search summaries use this kind too,
+    because the answer is the point and the results renderer shows only items."""
+    sources = [
+        {"title": _cut(r.title, TITLE_MAX), "url": r.url[:2000]}
+        for r in (outcome.sources or [])[:SOURCES_MAX]
+        if r.url.startswith(("https://", "http://"))
+    ]
+    return {
+        "id": cid or card_id(),
+        "kind": "answer",
+        "state": "ready",
+        "title": _cut(request, TITLE_MAX),
+        "data": {"text": _cut(outcome.text, TEXT_MAX), "sources": sources},
+        "actions": [],
+        "private": False,
+    }

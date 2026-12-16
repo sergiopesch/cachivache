@@ -389,3 +389,42 @@ def test_dismissed_cards_leave_no_arrival_times_behind():
         st.from_brain(_card(f"c_{i}"))
         st.from_brain({"type": "dismiss", "id": f"c_{i}"})
     assert st.arrived == {}
+
+
+def test_a_mask_hides_the_window_and_a_late_shown_from_before_cannot_present_it():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("c_old"))  # its "shown" is still on the way
+    assert st.mask() == [("hide",)]
+    assert st.from_page('{"type":"shown"}') == []  # from before the mask: stays hidden
+    assert st.from_page('{"type":"painted","card":"c_old","state":"ready"}') == []
+    st.from_brain(_card("c_new"))  # the capture is over: cards show again
+    assert st.from_page('{"type":"shown"}') == [("present",)]
+
+
+def test_a_mask_drops_cards_queued_before_the_page_loaded():
+    st = stage_page.PageState(_Clock())
+    st.from_brain(_card("c_1"))
+    st.mask()
+    assert st.from_page('{"type":"loaded"}') == [("page", True)]  # nothing old is run
+
+
+def test_link_passes_a_mask_on_and_confirms_it(private_dir):
+    token = os.urandom(32).hex()
+    brain = _Brain(token, private_dir)
+    try:
+        with _link(brain.path, token) as (link, msgs, ready):
+            assert ready.get(timeout=5) is True
+
+            async def capture():
+                async with brain.hub.masked(timeout=3):
+                    return "captured"
+
+            fut = asyncio.run_coroutine_threadsafe(capture(), brain.loop)
+            mask = msgs.get(timeout=5)
+            assert mask["type"] == "mask" and isinstance(mask["seq"], int)
+            assert not fut.done()  # nothing is captured before the stage confirms
+            assert link.send_masked(mask["seq"])
+            assert fut.result(5) == "captured"
+    finally:
+        brain.close()

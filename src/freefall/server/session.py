@@ -1,6 +1,7 @@
 """One app, one task store and at most one acting turn at a time."""
 
 import asyncio
+import contextlib
 import json
 import math
 import struct
@@ -27,6 +28,7 @@ from ..config import split_spec
 from ..instant_linux import app_choice_es
 from ..platforms import PLATFORMS, resolve_platform  # `platform` in session.create (platforms.py)
 from ..capture.ring import FrameRing
+from .stage import CaptureRefused
 from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
 from ..decide import Question, get_decider
@@ -41,6 +43,8 @@ from .timing import ms, timed_turn
 HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
+STAGE_FRAME_TIMEOUT_S = 5.0  # for a frame grabbed after the stage hid its cards
+STAGE_MASK_SETTLE_S = 0.05  # compositor frame after the stage confirmed it is hidden
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
@@ -168,6 +172,11 @@ class Session:
         self.local = ws is None
         # StageHub when this session came from the desktop launch (ADR 0004).
         self.stage = None
+        self.stage_view = None  # the hub, only to clear cards before a capture
+        # Acquisition boundaries of the masks this session holds (a plan, a
+        # Live stream, a Live replacement): capture_after is the newest.
+        self.capture_bounds: list[float] = []
+        self.live_masks = 0  # Live streams of this session holding the stage masked
         self.cfg = cfg
         self.id = "s_" + uuid.uuid4().hex
         self.clock = SessionClock()
@@ -273,7 +282,7 @@ class Session:
                 )
             )
 
-    async def show_card(self, card, *, on_action=None, undo=None) -> bool:
+    async def show_card(self, card, *, on_action=None, undo=None, keep_undelivered=True) -> bool:
         """Publish a card to the stage window. True only when at least one
         connected stage received it; False when this session may not publish
         (not from the desktop launch) or no stage is connected right now, so
@@ -281,7 +290,23 @@ class Session:
         stage that connects later."""
         if self.stage is None:
             return False
-        return await self.stage.publish(card, owner=self, on_action=on_action, undo=undo) > 0
+        delivered = await self.stage.publish(
+            card, owner=self, on_action=on_action, undo=undo, keep_undelivered=keep_undelivered
+        )
+        return delivered > 0
+
+    async def _show_answer_card(self, request, out) -> bool:
+        if self.stage is None:
+            return False
+        from .cards import answer_card
+
+        try:
+            # A fallback notification replaces an undelivered answer card, so the
+            # hub must not keep it for a stage that connects later.
+            return await self.show_card(answer_card(request, out), keep_undelivered=False)
+        except ValueError as exc:  # a card the hub refused: fall back, log no content
+            log(f"answer card refused: {exc}")
+            return False
 
     async def emit_media(self, kind, payload):
         """Binary frame to the client (kind 3 = agent voice, PCM16 24 kHz)."""
@@ -542,6 +567,9 @@ class Session:
                         f.meta.update(
                             {k: d[k] for k in ("display", "scale", "changed_rect", "region", "windows") if k in d}
                         )
+                        after = d.get("after_brain_ts")
+                        if type(after) in (int, float) and math.isfinite(after):
+                            f.meta["after_brain_ts"] = float(after)
             case "input.audio.end":
                 if self.audio_overflow:
                     self.audio_overflow = False
@@ -927,7 +955,12 @@ class Session:
             self.telemetry.event(
                 "answer", task_id=t.id, kind=out.kind, **{f"{k}_ms": round(v) for k, v in out.ms.items()}
             )
-        await self.emit("say", text=out.text)
+        # On the stage when this session came from the desktop launch and a
+        # stage window is connected; otherwise the say line (the client
+        # shows it as a notification). Never both.
+        async with self._showing() as stage_ok:  # never while another session captures the screen
+            if not (stage_ok and await self._show_answer_card(t.title, out)):
+                await self.emit("say", text=out.text)
         links = " ".join(r.url for r in out.sources[:3])
         note = f"{out.text} (search results: {links})" if links else out.text
         self.tasks.note(note[:800], t.id)
@@ -944,7 +977,79 @@ class Session:
         await self.publish_tasks()
         await self.label("Listening")
 
+    @contextlib.asynccontextmanager
+    async def _stage_masked(self):
+        """Hold the stage window empty while the planner captures the screen
+        (ADR 0003): earlier answers must not reach its pixels or accessibility
+        text. Raises CaptureRefused when a stage did not confirm; frames taken
+        before the confirmation are dropped and planning waits for a new one."""
+        view = self.stage or self.stage_view
+        if view is None or not view.enabled:  # no stage this launch: nothing to hide
+            yield
+            return
+        async with view.masked():
+            # Always, even with no stage connected now: frames this session
+            # captured earlier may show cards a window has since lost or
+            # cleared, so none of them may reach a model.
+            if "capture.after_ts" not in self.capabilities:
+                raise CaptureRefused("this client cannot show a frame was taken after the cards were hidden")
+            await asyncio.sleep(STAGE_MASK_SETTLE_S)  # the compositor's next frame
+            # The acquisition boundary: a brain event sent from here on. Only a
+            # frame whose pixels were acquired after the client read it
+            # (after_brain_ts >= boundary) can reach a model; a frame grabbed
+            # or buffered earlier but delivered late never qualifies.
+            boundary = self.clock.now()
+            await self.emit("computer.label.updated", label=self.status)  # carries a ts past it
+            self.capture_bounds.append(boundary)
+            try:
+                yield
+            finally:
+                self.capture_bounds.remove(boundary)  # others (Live, a replacement) keep theirs
+
+    @contextlib.asynccontextmanager
+    async def _showing(self):
+        """Yields whether the answer may go on the stage. Waits while another
+        session captures the screen. A request from this session's own Live
+        stream answers with the say line only, as before the stage: Live holds
+        the stage masked until it stops, so waiting would never end."""
+        view = self.stage or self.stage_view
+        if view is None or not view.enabled:
+            yield True
+            return
+        if self.live_masks:
+            yield False
+            return
+        async with view.showing():
+            yield True
+
+    def _live_mask_released(self):
+        self.live_masks -= 1
+
+    @property
+    def capture_after(self):
+        """Brain-clock acquisition boundary while the stage is masked, or None."""
+        return max(self.capture_bounds) if self.capture_bounds else None
+
+    def newest_allowed(self):
+        """The newest frame a hosted model may see (frame_allowed), or None."""
+        f = self.ring.newest()
+        return f if f is not None and self.frame_allowed(f) else None
+
+    def frame_allowed(self, f) -> bool:
+        """While the stage is masked, only frames grabbed after the boundary."""
+        return self.capture_after is None or f.meta.get("after_brain_ts", -1.0) >= self.capture_after
+
     async def fresh(self):
+        if self.capture_after is not None:
+            boundary = self.capture_after
+            first = await self.ring.wait_for(
+                lambda f: f.meta.get("after_brain_ts", -1.0) >= boundary, STAGE_FRAME_TIMEOUT_S
+            )
+            if first is None:
+                raise CaptureRefused("no frame taken after the cards were hidden arrived in time")
+            self.ring.drop_before_seq(first.seq)  # frames grabbed before the boundary never reach a model
+            self.fresh_after = None
+            return
         if self.fresh_after is not None:
             if not await self.ring.wait_for(lambda f: f.t > self.fresh_after, 5):
                 raise ValueError("waiting for a fresh frame")
@@ -957,12 +1062,13 @@ class Session:
             await self.publish_tasks()
             await self.label("Thinking")
             async with asyncio.timeout(self.cfg.max_seconds if budget is None else max(0.0, budget)):
-                await self.fresh()
-                self.planning = b
-                try:
-                    result = await b.run(request or t.title)
-                finally:
-                    self.planning = None
+                async with self._stage_masked():
+                    await self.fresh()
+                    self.planning = b
+                    try:
+                        result = await b.run(request or t.title)
+                    finally:
+                        self.planning = None
             if b.cfg.guide:
                 shown = "; ".join(b.confirmed)
                 self.guide_history.append((t.title[:300], shown[:600] or "(nothing)"))
@@ -987,6 +1093,11 @@ class Session:
                 self.stopped.add(t.id)
                 log(f"task {t.id} {result.status}: {message}")
                 await self.emit("error", code=result.status, message=message)
+        except CaptureRefused:
+            message = "The cards window did not hide its cards, so the screen was not captured."
+            self.stopped.add(t.id)
+            self.tasks.note(message, t.id)
+            await self.emit("error", code="stage", message=message)
         except TimeoutError:
             message = "Task exceeded its time limit"
             self.stopped.add(t.id)
@@ -1119,7 +1230,7 @@ class Session:
                 error="Voice stays on this Mac is on: Live mode would stream your voice to its model",
             )
             raise ValueError("live mode is off while voice stays on this Mac")
-        backend = None
+        backend = agent = None
         try:
             backend = make_backend(spec, cfg, silence_ms=cfg.live_silence_ms)
             grounder = None
@@ -1131,8 +1242,15 @@ class Session:
             ax = self.ax_query if "ax.query" in self.capabilities else None
             decider = get_decider(cfg.decider, cfg)
             elements = self.elements if self.target_app and not self.local else None
-            resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements)
+            resolver = Resolver(ax, grounder, self.newest_allowed, chooser=decider, elements=elements)
             agent = LiveAgent(self, backend, resolver, decider, speak=speak)
+            # Live streams the screen to its model the whole time: the stage
+            # stays masked until live_stop, and only frames grabbed after
+            # that point are sent (frame_allowed).
+            mask = agent.stage_mask = contextlib.AsyncExitStack()  # this agent's own
+            await mask.enter_async_context(self._stage_masked())
+            self.live_masks += 1
+            mask.callback(self._live_mask_released)
             await agent.start()
         except Exception as exc:
             # Say why (no key, a dead proxy) instead of a bare "cannot start".
@@ -1142,6 +1260,8 @@ class Session:
             if backend is not None:
                 with suppress(Exception):  # keep the original startup error
                     await backend.close()
+            if agent is not None and agent.stage_mask is not None:
+                await agent.stage_mask.aclose()  # a failed start keeps no mask
             name = backend.name if backend is not None else spec
             await self.emit("live.state", on=False, provider=redact(name), error=reason)
             raise LiveStartError(reason) from None
@@ -1158,6 +1278,9 @@ class Session:
         try:
             await agent.close()
         finally:
+            mask = getattr(agent, "stage_mask", None)  # this agent's, never a replacement's
+            if mask is not None:
+                await mask.aclose()
             # A replacement may have started while the old backend was closing.
             if notify and self.live is None:
                 detail = {"error": "live session closed"} if disconnected else {}
@@ -1307,7 +1430,13 @@ class Session:
             case "observe":
                 if not await self.ring.wait_first():
                     raise ValueError("no screen frame")
-                f = self.ring.newest()
+                # The frame leaves the brain (to the MCP client): masked like
+                # any hosted capture, only pixels acquired after the boundary.
+                async with self._stage_masked():
+                    await self.fresh()
+                    f = self.newest_allowed()
+                if f is None:
+                    raise ValueError("no screen frame")
                 return dict(
                     jpeg=f.b64(),
                     seq=f.seq,
@@ -1357,10 +1486,17 @@ class Session:
                 if thinking:
                     await self.label("Thinking")
                 try:
-                    answers = await get_decider(self.cfg.decider, self.cfg).decide(
-                        [Question(**q) for q in args["questions"]],
-                        images=self.ring.latest(),
-                    )
+                    # The images go to the decider's model: masked like any
+                    # hosted capture, only pixels acquired after the boundary.
+                    async with self._stage_masked():
+                        await self.fresh()
+                        images = [f for f in self.ring.latest() if self.frame_allowed(f)]
+                        if not images:
+                            raise ValueError("no screen frame")
+                        answers = await get_decider(self.cfg.decider, self.cfg).decide(
+                            [Question(**q) for q in args["questions"]],
+                            images=images,
+                        )
                 finally:
                     if thinking and self.status == "Thinking":
                         await self.label(before)

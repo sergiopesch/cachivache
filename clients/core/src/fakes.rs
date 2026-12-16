@@ -21,6 +21,8 @@ pub struct FakeCapture {
     /// The owner the next frames report (Private mode). None = full screen.
     pub owner: Option<TargetBinding>,
     pub grabs: Rc<RefCell<u32>>,
+    /// Stands in for a buffered stream frame: when its pixels were acquired.
+    pub buffered: Rc<std::cell::Cell<crate::backend::Acquired>>,
 }
 
 impl FakeCapture {
@@ -36,6 +38,7 @@ impl FakeCapture {
             windows: Vec::new(),
             owner: None,
             grabs: Rc::new(RefCell::new(0)),
+            buffered: Rc::new(std::cell::Cell::new(crate::backend::Acquired::DuringGrab)),
         }
     }
 }
@@ -60,6 +63,9 @@ impl Capture for FakeCapture {
     }
     fn windows(&self) -> Vec<WindowInfo> {
         self.windows.clone()
+    }
+    fn last_acquired(&self) -> crate::backend::Acquired {
+        self.buffered.get()
     }
     fn grab(&mut self, _display: u32, plan: &CapturePlan) -> Result<Frame, String> {
         *self.grabs.borrow_mut() += 1;
@@ -289,6 +295,7 @@ impl FakeHandles {
 
 pub struct FakeHandles {
     pub grabs: Rc<RefCell<u32>>,
+    pub buffered: Rc<std::cell::Cell<crate::backend::Acquired>>,
     pub tree: Rc<RefCell<Vec<AxNode>>>,
     pub acted: Rc<RefCell<Vec<(String, AxAction)>>>,
     pub ax_reads: Rc<RefCell<Vec<TargetBinding>>>,
@@ -343,6 +350,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         media: Default::default(),
         bluetooth_stop_note: Default::default(),
         grabs: capture.grabs.clone(),
+        buffered: capture.buffered.clone(),
         tree: ax.tree.clone(),
         acted: ax.acted.clone(),
         ax_reads: ax.reads.clone(),

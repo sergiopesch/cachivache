@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use freefall_client_core::backend::OpenScope;
+use freefall_client_core::backend::{Acquired, OpenScope};
 use freefall_client_core::fakes::{self, FakeHandles};
 use freefall_client_core::media;
 use freefall_client_core::privacy::{AxNode, CaptureScope, TargetBinding};
@@ -1116,17 +1116,24 @@ fn a_buffered_frame_is_stamped_by_when_its_pixels_arrived_not_by_the_grab() {
     brain.0.send_text(env.to_string()).unwrap();
     c.pump(T).unwrap();
     // ...handed out by a grab after the client read the boundary event.
-    h.buffered.set(Some(before));
+    h.buffered.set(Acquired::At(before));
     assert!(c.capture_once().unwrap());
     brain.expect("media");
     let meta = brain.expect("media.frame.meta");
     assert_ne!(meta.get("after_brain_ts"), Some(&json!(9.0)), "{meta}");
     // A buffer that arrived after the read carries the boundary.
     std::thread::sleep(Duration::from_millis(5));
-    h.buffered.set(Some(std::time::Instant::now()));
+    h.buffered.set(Acquired::At(std::time::Instant::now()));
     assert!(c.capture_once().unwrap());
     brain.expect("media");
     assert_eq!(brain.expect("media.frame.meta")["after_brain_ts"], json!(9.0));
+    // A buffer whose age the source cannot tell proves nothing, however
+    // late it was copied or handed out.
+    h.buffered.set(Acquired::Unknown);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    let meta = brain.expect("media.frame.meta");
+    assert!(meta.get("after_brain_ts").is_none_or(|v| v.is_null()), "{meta}");
 }
 
 #[test]

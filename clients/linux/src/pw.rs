@@ -17,6 +17,7 @@ use pw::spa::param::video::VideoFormat;
 use pw::spa::pod::Pod;
 
 use crate::pixels::PixelFormat;
+use crate::portal;
 use crate::portal_dbus::{FrameSource, RawFrame};
 
 type Latest = Arc<Mutex<Option<RawFrame>>>;
@@ -45,6 +46,102 @@ fn layout(f: VideoFormat) -> Option<PixelFormat> {
         VideoFormat::RGBx | VideoFormat::RGBA => Some(PixelFormat::RGBX),
         _ => None,
     }
+}
+
+/// A buffer dequeued from the stream, queued back when dropped.
+struct Held<'s> {
+    stream: &'s pw::stream::Stream,
+    raw: *mut pw::sys::pw_buffer,
+}
+
+impl<'s> Held<'s> {
+    fn new(stream: &'s pw::stream::Stream, raw: *mut pw::sys::pw_buffer) -> Option<Self> {
+        (!raw.is_null()).then_some(Held { stream, raw })
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        // SAFETY: dequeued from this stream by `Held::new`'s caller, queued once.
+        unsafe { self.stream.queue_raw_buffer(self.raw) };
+    }
+}
+
+/// The first data plane of a buffer and its header pts, if it has one.
+struct View<'a> {
+    bytes: &'a [u8],
+    offset: usize,
+    size: usize,
+    stride: i32,
+    /// `spa_meta_header.pts`, unless the header is missing or the buffer is
+    /// marked corrupted.
+    pts: Option<i64>,
+}
+
+/// # Safety
+/// `raw` is a non-null buffer dequeued from a stream and not yet queued back;
+/// the view must not outlive that.
+unsafe fn view<'a>(raw: *mut pw::sys::pw_buffer) -> Option<View<'a>> {
+    use spa::sys;
+    let buffer = unsafe { (*raw).buffer };
+    if buffer.is_null() {
+        return None;
+    }
+    let b = unsafe { &*buffer };
+    if b.n_datas == 0 || b.datas.is_null() {
+        return None;
+    }
+    let d = unsafe { &*b.datas };
+    if d.data.is_null() || d.chunk.is_null() {
+        return None;
+    }
+    let chunk = unsafe { &*d.chunk };
+    let bytes = unsafe { std::slice::from_raw_parts(d.data as *const u8, d.maxsize as usize) };
+    let mut pts = None;
+    if !b.metas.is_null() {
+        let metas = unsafe { std::slice::from_raw_parts(b.metas, b.n_metas as usize) };
+        for m in metas {
+            if m.type_ == sys::SPA_META_Header
+                && !m.data.is_null()
+                && m.size as usize >= std::mem::size_of::<sys::spa_meta_header>()
+            {
+                let header = unsafe { &*(m.data as *const sys::spa_meta_header) };
+                if header.flags & sys::SPA_META_HEADER_FLAG_CORRUPTED == 0 {
+                    pts = Some(header.pts);
+                }
+            }
+        }
+    }
+    Some(View {
+        bytes,
+        offset: chunk.offset as usize,
+        size: chunk.size as usize,
+        stride: chunk.stride,
+        pts,
+    })
+}
+
+/// SPA_PARAM_Meta asking for a `spa_meta_header` on every buffer.
+fn header_meta_param() -> Option<Vec<u8>> {
+    use spa::pod::{Object, Property, Value};
+    use spa::sys;
+    let obj = Object {
+        type_: sys::SPA_TYPE_OBJECT_ParamMeta,
+        id: sys::SPA_PARAM_Meta,
+        properties: vec![
+            Property::new(
+                sys::SPA_PARAM_META_type,
+                Value::Id(spa::utils::Id(sys::SPA_META_Header)),
+            ),
+            Property::new(
+                sys::SPA_PARAM_META_size,
+                Value::Int(std::mem::size_of::<sys::spa_meta_header>() as i32),
+            ),
+        ],
+    };
+    spa::pod::serialize::PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &Value::Object(obj))
+        .ok()
+        .map(|v| v.0.into_inner())
 }
 
 struct Negotiated {
@@ -95,7 +192,7 @@ impl PipeWireFrames {
                         format: None,
                         size: [0, 0],
                     })
-                    .param_changed(|_, n, id, param| {
+                    .param_changed(|stream, n, id, param| {
                         let Some(param) = param else { return };
                         if id != spa::param::ParamType::Format.as_raw() {
                             return;
@@ -105,21 +202,31 @@ impl PipeWireFrames {
                             n.format = layout(info.format());
                             n.size = [info.size().width, info.size().height];
                         }
+                        // Ask for each buffer's header: its pts says when the
+                        // compositor produced the pixels (freshness proof).
+                        if let Some(meta) = header_meta_param() {
+                            if let Some(pod) = Pod::from_bytes(&meta) {
+                                let _ = stream.update_params(&mut [pod]);
+                            }
+                        }
                     })
                     .process(move |stream, n| {
                         let Some(format) = n.format else { return };
-                        let Some(mut buffer) = stream.dequeue_buffer() else {
+                        // Read together, before anything else: the buffer's
+                        // pts is mapped onto `Instant` through them.
+                        let (now_ns, now) = (portal::monotonic_ns(), std::time::Instant::now());
+                        // SAFETY: a buffer dequeued from this stream, queued
+                        // back by the guard when this callback returns.
+                        let raw = unsafe { stream.dequeue_raw_buffer() };
+                        let Some(held) = Held::new(stream, raw) else { return };
+                        // SAFETY: `held` keeps the buffer dequeued (ours) for this scope.
+                        let Some(view) = (unsafe { view(held.raw) }) else {
                             return;
                         };
-                        let datas = buffer.datas_mut();
-                        let Some(d) = datas.first_mut() else { return };
-                        let (offset, size, stride) = {
-                            let c = d.chunk();
-                            (c.offset() as usize, c.size() as usize, c.stride())
-                        };
-                        let Some(bytes) = d.data() else { return };
                         let [w, h] = n.size;
+                        let (offset, size, stride) = (view.offset, view.size, view.stride);
                         let stride = if stride > 0 { stride as usize } else { w as usize * 4 };
+                        let bytes = view.bytes;
                         let end = offset.saturating_add(size).min(bytes.len());
                         if w == 0
                             || h == 0
@@ -128,14 +235,20 @@ impl PipeWireFrames {
                         {
                             return;
                         }
+                        // The compositor's own production time. Without a
+                        // trustworthy one the frame's age is unknown: never
+                        // the time it was dequeued or copied, which can come
+                        // long after its pixels (a queued or slow buffer).
+                        let produced = view.pts.and_then(|pts| portal::produced_at(pts, now_ns, now));
                         let frame = RawFrame {
                             width: w,
                             height: h,
                             stride,
                             format,
                             data: bytes[offset..end].to_vec(),
-                            arrived: std::time::Instant::now(),
+                            produced,
                         };
+                        drop(held);
                         if let Ok(mut l) = shared.lock() {
                             *l = Some(frame);
                         }

@@ -58,8 +58,11 @@ on one side and not here fails the tests.
   the planner on older clients.
 - A client advertising `capture.after_ts` puts `after_brain_ts` in
   `media.frame.meta`: the newest brain event `ts` it had received before the
-  frame's pixels were acquired (the grab's start, or the arrival of a
-  buffered stream frame such as a PipeWire buffer on Wayland). cachivache uses it as an acquisition boundary: after the
+  frame's pixels were acquired: the grab's start, or for a buffered stream
+  frame (a PipeWire buffer on Wayland) the compositor's own production
+  timestamp (`spa_meta_header.pts`, CLOCK_MONOTONIC), never when the buffer
+  was delivered or copied. A buffer without a trustworthy timestamp carries no
+  `after_brain_ts`. cachivache uses it as an acquisition boundary: after the
   stage window confirmed it hid its cards, the planner takes only frames whose
   grab started after a brain event sent past that point. Without the
   capability, a session refuses hosted capture while the stage is enabled.

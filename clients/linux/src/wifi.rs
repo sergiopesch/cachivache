@@ -26,6 +26,7 @@ use freefall_client_core::lines::Wifi;
 const WIFI_TYPE: &str = "802-11-wireless";
 /// Listing and the radio answer at once.
 const QUICK: Duration = Duration::from_secs(3);
+const TOO_SLOW: &str = "wifi_failed: NetworkManager is too slow to answer; nothing was changed";
 /// `nmcli --wait` for activation, and our own hard limit a little past it.
 const JOIN_WAIT_S: u64 = 14;
 const JOIN: Duration = Duration::from_secs(JOIN_WAIT_S + 3);
@@ -108,14 +109,20 @@ impl Nmcli {
     /// The radio (`[WIFI-HW, WIFI]` as nmcli words) and the (UUID,
     /// interface) pairs of the Wi-Fi connections that are up or coming up,
     /// read in one go, so nothing can change between the two.
-    fn snapshot(&self) -> Result<(Vec<String>, UpSet), String> {
+    /// No read starts once `deadline` has passed, and each waits at most
+    /// QUICK or the time left.
+    fn snapshot(&self, deadline: Instant) -> Result<(Vec<String>, UpSet), String> {
+        let left = QUICK.min(deadline.saturating_duration_since(Instant::now()));
+        if left.is_zero() {
+            return Err(TOO_SLOW.into());
+        }
         if self.snapshot_from_program {
-            let out = self.run(&["__snapshot"], QUICK)?;
+            let out = self.run(&["__snapshot"], left)?;
             let (radio, listing) = out.split_once('\n').unwrap_or((out.as_str(), ""));
             let up = up_set(&saved_for_change(listing)?);
             return Ok((terse_fields(radio.trim()), up));
         }
-        snapshot_dbus()
+        snapshot_dbus(deadline)
     }
 
     /// NetworkManager's flags for the profile `uuid`
@@ -851,7 +858,7 @@ fn profile_flags_dbus(uuid: &str) -> Result<u32, String> {
 /// connections at a single moment. A connection in that set that goes away
 /// before its details are read fails the check (something changed).
 #[cfg(target_os = "linux")]
-fn snapshot_dbus() -> Result<(Vec<String>, UpSet), String> {
+fn snapshot_dbus(deadline: Instant) -> Result<(Vec<String>, UpSet), String> {
     use std::collections::HashMap;
     use zbus::zvariant::{OwnedObjectPath, OwnedValue};
     let e = |err: zbus::Error| {
@@ -859,9 +866,17 @@ fn snapshot_dbus() -> Result<(Vec<String>, UpSet), String> {
     };
     let conn = zbus::blocking::connection::Builder::system()
         .map_err(e)?
-        .method_timeout(QUICK)
+        .method_timeout(QUICK.min(deadline.saturating_duration_since(Instant::now())))
         .build()
         .map_err(e)?;
+    // Each read waits at most the time left when the connection was made
+    // (at most QUICK), and none starts past the deadline.
+    let in_time = || -> Result<(), String> {
+        if Instant::now() >= deadline {
+            return Err(TOO_SLOW.into());
+        }
+        Ok(())
+    };
     let nm = "org.freedesktop.NetworkManager";
     let props = "org.freedesktop.DBus.Properties";
     let all: HashMap<String, OwnedValue> = conn
@@ -896,6 +911,7 @@ fn snapshot_dbus() -> Result<(Vec<String>, UpSet), String> {
     let ac = "org.freedesktop.NetworkManager.Connection.Active";
     for path in paths {
         let get = |name: &str| -> Result<OwnedValue, String> {
+            in_time()?;
             conn.call_method(Some(nm), path.as_str(), Some(props), "Get", &(ac, name))
                 .map_err(e)?
                 .body()
@@ -927,6 +943,7 @@ fn snapshot_dbus() -> Result<(Vec<String>, UpSet), String> {
             let [device] = devices.as_slice() else {
                 return Err("wifi_failed: Wi-Fi changed while checking; nothing was changed".into());
             };
+            in_time()?;
             let iface: String = conn
                 .call_method(
                     Some(nm),
@@ -949,7 +966,7 @@ fn snapshot_dbus() -> Result<(Vec<String>, UpSet), String> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn snapshot_dbus() -> Result<(Vec<String>, UpSet), String> {
+fn snapshot_dbus(_deadline: Instant) -> Result<(Vec<String>, UpSet), String> {
     Err("wifi_failed: NetworkManager is Linux only; nothing was changed".into())
 }
 
@@ -1063,7 +1080,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
     let nm = |args: &[&str], wait: Duration| {
         let wait = wait.min(deadline.saturating_duration_since(Instant::now()));
         if wait.is_zero() {
-            return Err("wifi_failed: NetworkManager is too slow to answer; nothing was changed".to_string());
+            return Err(TOO_SLOW.to_string());
         }
         nm.run_until(args, wait, Some(stop)).map_err(String::from)
     };
@@ -1151,7 +1168,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                 // the first one had) and then one snapshot of the radio and
                 // the active Wi-Fi connections, both as planned.
                 still_as_planned(&nm, &saved)?;
-                let (radio, up) = nmcli.snapshot()?;
+                let (radio, up) = nmcli.snapshot(deadline)?;
                 let planned = up_set(&saved);
                 if radio != [hw.clone(), soft.clone()] || up != planned {
                     return Err("wifi_failed: Wi-Fi changed while checking; nothing was changed".into());
@@ -2883,6 +2900,16 @@ echo "$@" >> "$D/ends"
         assert!(r.unwrap_err().contains("changed while checking"));
         assert_eq!(changes(&log), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_final_snapshot_never_starts_past_the_deadline() {
+        let (prog, log) = fake("snapshotlate", "enabled", "0", 0);
+        let err = Nmcli::with_program(&prog).snapshot(Instant::now()).unwrap_err();
+        assert!(err.contains("too slow"), "{err}");
+        assert!(calls(&log).is_empty());
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 
     #[cfg(unix)]

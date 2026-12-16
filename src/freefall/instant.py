@@ -239,13 +239,14 @@ def match(
             ):
                 return Intent("volume", text="output " + quote(device))
         # Wi-Fi before Bluetooth: "connect to the office wi-fi" is a network.
-        m = _WIFI_RADIO.match(low)
+        # In Guide the planner explains the steps instead (Guide never acts).
+        m = None if guide else _WIFI_RADIO.match(low)
         if m:
             word = next(g for g in m.groups() if g)
             return Intent("wifi", text="on" if word in {"on", "enable"} else "off")
-        if _WIFI_LEAVE.match(low):
+        if not guide and _WIFI_LEAVE.match(low):
             return Intent("wifi", text="disconnect")
-        m = _WIFI_JOIN.match(s)
+        m = None if guide else _WIFI_JOIN.match(s)
         if m:
             network = (m.group(1) or m.group(2) or "").strip()
             if (

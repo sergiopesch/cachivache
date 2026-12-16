@@ -449,6 +449,42 @@ fn rejoin(saved: &[Saved], except: Option<&str>, wait_s: &'static str, limit: Du
         .collect()
 }
 
+/// The secret flags read to see whether a profile can be rejoined
+/// unattended (flags only: the secrets themselves are never read).
+const SECRET_FLAGS: &str = "802-11-wireless-security.psk-flags,802-11-wireless-security.wep-key-flags,\
+802-11-wireless-security.leap-password-flags,802-1x.password-flags,802-1x.pin-flags,\
+802-1x.private-key-password-flags";
+
+/// Refuse a change that drops a profile whose secret is not saved
+/// (NetworkManager flag `not-saved`, 2): Stop could only rejoin it by
+/// asking the user for the password again.
+fn restorable(
+    nm: &impl Fn(&[&str], Duration) -> Result<String, String>,
+    saved: &[Saved],
+    except: Option<&str>,
+) -> Result<(), String> {
+    for s in saved.iter().filter(|s| s.is_up() && Some(s.uuid.as_str()) != except) {
+        let out = nm(&["-g", SECRET_FLAGS, "connection", "show", "uuid", &s.uuid], QUICK)?;
+        // `-g` prints one value per line, "0 (none)" or "2 (not saved)";
+        // an empty line is a setting the profile does not have.
+        let unsaved = out.lines().map(str::trim).filter(|l| !l.is_empty()).any(|l| {
+            let n: u32 = l
+                .split_whitespace()
+                .next()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(u32::MAX);
+            n == u32::MAX || n & 2 != 0
+        });
+        if unsaved {
+            return Err(format!(
+                "wifi_failed: {:?} asks for its password each time, so Stop could not rejoin it; change Wi-Fi in Settings. Nothing was changed",
+                s.name
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Whether the profile joins networks (`infrastructure`, nmcli's default
 /// when unset) rather than running a hotspot (`ap`), ad-hoc or mesh one.
 fn joins_networks(nm: &impl Fn(&[&str], Duration) -> Result<String, String>, uuid: &str) -> Result<bool, String> {
@@ -517,6 +553,7 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
                 // not autoconnect: Stop turns the radio on and rejoins it
                 // (a short wait, since the device needs a moment).
                 let saved = saved_for_change(&nm(&LISTING_ARGS, QUICK)?)?;
+                restorable(&nm, &saved, None)?;
                 undo.extend(rejoin(&saved, None, "5", REJOIN));
             }
             Ok(Plan::Change {
@@ -560,6 +597,7 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
                         .into(),
                 );
             };
+            restorable(&nm, &saved, Some(&net.uuid))?;
             let mut undo = rejoin(&saved, Some(&net.uuid), "0", QUICK);
             if undo.is_empty() {
                 // Nothing to return to. An adapter the user disconnected
@@ -606,6 +644,7 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
                     net.name
                 ));
             }
+            restorable(&nm, std::slice::from_ref(net), None)?;
             // `device disconnect` keeps the adapter from joining another
             // saved network on its own (`connection down` would not).
             // Undone by joining the same profile again, which allows that
@@ -899,6 +938,10 @@ adapters=1
 [ -f "$D/devices" ] && adapters=$(grep -c ':wifi$' "$D/devices")
 case "$*" in
   *'802-11-wireless.mode'*) [ "$6" = u-phone ] && echo ap || echo infrastructure ;;
+  *'-flags'*)
+    # `flags`: the secret flags of the profile named in it, else none.
+    if [ -f "$D/flags" ] && grep -q "^$6 " "$D/flags"; then grep "^$6 " "$D/flags" | cut -d' ' -f2-
+    else printf '0 (none)\n\n\n\n\n\n'; fi ;;
   *radio) echo "$(cat "$D/hw" 2>/dev/null || echo enabled):@RADIO@" ;;
   *'DEVICE,TYPE device') cat "$D/devices" 2>/dev/null || printf 'enp2s0:ethernet\nwlp1s0:wifi\nlo:loopback\n' ;;
   *'GENERAL.AUTOCONNECT device show'*) cat "$D/autoconnect" 2>/dev/null || echo yes ;;
@@ -1036,6 +1079,7 @@ echo "$@" >> "$D/ends"
                 vec![
                     "-t -f WIFI-HW,WIFI radio".into(),
                     "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
+                    format!("-g {SECRET_FLAGS} connection show uuid u-home"),
                     "radio wifi off".into()
                 ]
             )
@@ -1602,6 +1646,21 @@ echo "$@" >> "$D/ends"
             "{listing}"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_network_whose_password_is_not_saved_is_never_dropped() {
+        // Home asks for its password each time (psk-flags 2): Stop could
+        // not rejoin it unattended, so nothing that drops it runs.
+        let (prog, log) = fake("notsaved", "enabled", "0", 0);
+        std::fs::write(prog.parent().unwrap().join("flags"), "u-home 2 (not saved)\n").unwrap();
+        for op in [Wifi::Radio(false), Wifi::Connect("Office".into()), Wifi::Disconnect] {
+            let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), op));
+            assert!(r.unwrap_err().contains("asks for its password each time"));
+        }
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 
     #[cfg(unix)]

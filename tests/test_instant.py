@@ -686,3 +686,10 @@ def test_wifi_is_linux_only():
 def test_devices_named_wireless_are_never_wifi(text):
     intent = instant.match(text, platform="linux")
     assert intent is None or intent.kind == "bluetooth", intent
+
+
+@pytest.mark.parametrize("text", ["turn off the wifi", "disconnect from the wifi", "connect to the Office wi-fi"])
+def test_wifi_stays_with_the_planner_in_guide(text):
+    # Guide never acts: the planner explains how instead of an instant refusal.
+    assert instant.match(text, platform="linux", guide=True) is None
+    assert instant.match(text, platform="linux") is not None

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """One-time Spotify sign-in for Cachivache (#186): OAuth Authorization Code
 with PKCE, no client secret.
 
@@ -180,13 +180,17 @@ def account_type(access: str) -> str:
 
 
 def open_browser(url: str) -> bool:
-    for cmd in (["gio", "open", url], ["xdg-open", url]):
-        if shutil.which(cmd[0]):
-            try:
-                subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                return True
-            except OSError:
-                continue
+    """The system gio first (another gio on PATH, e.g. Homebrew's, may not
+    reach the desktop), then xdg-open. True once one of them says it opened."""
+    for cmd in (["/usr/bin/gio", "open", url], ["gio", "open", url], ["xdg-open", url]):
+        if not shutil.which(cmd[0]):
+            continue
+        try:
+            done = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if done.returncode == 0:
+            return True
     return False
 
 
@@ -221,7 +225,9 @@ def sign_in() -> int:
         tell(f"Port {PORT} is busy, so Spotify could not return here. Close the other sign-in window and try again.")
         return 1
     if not open_browser(url):
+        # The address carries no secret (PKCE): showing it is safe.
         print("Open this address in your browser to sign in:\n" + url)
+        tell("The browser did not open. Open this address in your browser, then press OK:\n\n" + url)
     code, error = wait_for_code(state)
     if not code:
         why = {"timeout": "no answer from the browser within two minutes", "access_denied": "access was not granted"}

@@ -770,3 +770,36 @@ def test_mcp_cannot_supply_speech_time_and_canceled_command_is_not_acked(tmp_pat
     (row,) = [r for r in read_run(asyncio.run(run())) if r["type"] == "turn_timing"]
     assert row["stt_ms"] is None
     assert row["decisions"] == 1 and row["acks"] == row["ack_ms"] == 0
+
+
+@pytest.mark.parametrize("mode", ["background", "dry-run"])
+def test_a_spoken_wifi_request_runs_without_asking(monkeypatch, mode):
+    """The instant path hands the gate the user's own words, so "turn off
+    the wifi" is an explicit request for `wifi off`: no prompt."""
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *a, **k: pytest.fail("planner built"))
+
+    async def run():
+        async with client(mode, platform="linux") as (ws, s):
+            await send(ws, "input.text.append", text="turn off the wifi")
+            command = (await until(ws, "computer.commands"))["cmds"][0]
+            assert command["line"] == "wifi off"
+            await ack(ws, command)
+            await until(ws, "task.updated", state="done")
+            await asyncio.wait_for(s.job, 2)
+
+    asyncio.run(run())
+
+
+def test_a_direct_wifi_batch_still_asks():
+    """A direct batch (MCP act, Live) carries no request of the user's: a
+    Wi-Fi change asks first, and a no is a no."""
+
+    async def run():
+        async with client("background", platform="linux") as (ws, s):
+            work = asyncio.create_task(s.call("act", lines=["wifi off"]))
+            q = await until(ws, "confirm.request")
+            assert q["summary"] == "wifi off"
+            await send(ws, "confirm.reply", confirm_id=q["confirm_id"], approved=False)
+            assert "denied" in (await work)[-1]
+
+    asyncio.run(run())

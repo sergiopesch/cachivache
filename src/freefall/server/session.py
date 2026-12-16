@@ -888,7 +888,8 @@ class Session:
                 await self.publish_tasks()
                 b.stt_ms = stt_ms
                 with timed_turn(b, 1, instant=True):
-                    await b.raw(lines)
+                    # The user's words are the request the gate checks.
+                    await b.raw(lines, task=t.title)
             failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
             if failed or len(b.timings) < len(lines):

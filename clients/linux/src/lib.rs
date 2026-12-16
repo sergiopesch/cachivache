@@ -40,6 +40,7 @@ pub mod monitor;
 pub mod pixels;
 pub mod portal;
 pub mod proc;
+pub mod talk;
 pub mod target;
 pub mod tool;
 pub mod wifi;
@@ -130,7 +131,17 @@ pub fn user_monitor(mut monitor: ChannelMonitor) -> UserMonitor {
 /// The binary: `--fake` runs the fake backends on any OS; otherwise the real
 /// Linux backends (Linux only).
 pub fn main() -> i32 {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(i) = args.iter().position(|x| x == "--push-to-talk") {
+        args.remove(i);
+        return match runner::parse_args(&args) {
+            Ok(a) => runner::exit_code(talk::push_to_talk(a)),
+            Err(e) => {
+                eprintln!("{e}");
+                2
+            }
+        };
+    }
     let mut a = match runner::parse_args(&args) {
         Ok(a) => a,
         Err(e) => {
@@ -166,13 +177,19 @@ fn listen(a: &mut Args) -> Result<(), String> {
 
 /// The Linux backends for this session.
 pub fn real_backends(mode: Mode, private: Option<&str>) -> Result<Real, String> {
+    real_backends_with(mode, private, true)
+}
+
+/// [`real_backends`]; `monitor` false leaves the stop key to the caller (push
+/// to talk keeps one shortcut session for every request).
+pub fn real_backends_with(mode: Mode, private: Option<&str>, monitor: bool) -> Result<Real, String> {
     #[cfg(target_os = "linux")]
     {
-        linux::build(mode, private)
+        linux::build(mode, private, monitor)
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (mode, private);
+        let _ = (mode, private, monitor);
         Err("the real Linux backends run on Linux only; use --fake here".into())
     }
 }
@@ -203,7 +220,7 @@ mod linux {
             .collect()
     }
 
-    pub fn build(mode: Mode, private: Option<&str>) -> Result<Real, String> {
+    pub fn build(mode: Mode, private: Option<&str>, with_monitor: bool) -> Result<Real, String> {
         let server = display::detect(&|k| std::env::var(k).ok());
         let probe = ProcProbe;
         let (monitor, tx) = ChannelMonitor::new();
@@ -234,7 +251,11 @@ mod linux {
                 } else {
                     Box::new(input::ElementsOnly)
                 };
-                let monitor = x11::start_monitor(tx).ok().map(|_| monitor);
+                let monitor = if with_monitor {
+                    x11::start_monitor(tx).ok().map(|_| monitor)
+                } else {
+                    None
+                };
                 Ok(Real {
                     backends: Backends {
                         capture: Box::new(capture),
@@ -261,9 +282,10 @@ mod linux {
                     Box::new(input::ElementsOnly)
                 };
                 // No bound stop shortcut means no monitor: acting modes are refused.
-                let monitor = match portal_dbus::start_shortcut_monitor(tx) {
-                    Ok(()) => Some(monitor),
-                    Err(why) => {
+                let monitor = match with_monitor.then(|| portal_dbus::start_shortcut_monitor(tx)) {
+                    None => None,
+                    Some(Ok(())) => Some(monitor),
+                    Some(Err(why)) => {
                         eprintln!("stop shortcut: not available ({why})");
                         None
                     }

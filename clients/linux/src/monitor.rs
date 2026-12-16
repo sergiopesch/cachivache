@@ -51,6 +51,9 @@ pub fn is_xtest_device(name: &str) -> bool {
 /// Shortcut id bound through the GlobalShortcuts portal.
 pub const STOP_SHORTCUT_ID: &str = "freefall-stop";
 pub const STOP_SHORTCUT_TRIGGER: &str = "LOGO+Escape";
+/// Push to talk (`--push-to-talk`): hold it, speak, let go.
+pub const TALK_SHORTCUT_ID: &str = "cachivache-talk";
+pub const TALK_SHORTCUT_TRIGGER: &str = "LOGO+t";
 
 /// What the OS side sends to the session.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,10 +63,30 @@ pub enum Signal {
     User(UserEvent),
     /// The stop shortcut: stop everything at once.
     Stop,
+    /// The talk shortcut went down / came up (push to talk).
+    TalkDown,
+    TalkUp,
 }
 
 pub fn shortcut_activated(id: &str) -> Option<Signal> {
-    (id == STOP_SHORTCUT_ID).then_some(Signal::Stop)
+    match id {
+        STOP_SHORTCUT_ID => Some(Signal::Stop),
+        TALK_SHORTCUT_ID => Some(Signal::TalkDown),
+        _ => None,
+    }
+}
+
+/// Only the talk shortcut's release matters.
+pub fn shortcut_deactivated(id: &str) -> Option<Signal> {
+    (id == TALK_SHORTCUT_ID).then_some(Signal::TalkUp)
+}
+
+/// The keys the compositor bound to the talk shortcut, if any.
+pub fn talk_trigger(shortcuts: &[(String, String)]) -> Option<String> {
+    shortcuts
+        .iter()
+        .find(|(id, trigger)| id == TALK_SHORTCUT_ID && !trigger.trim().is_empty())
+        .map(|(_, trigger)| trigger.trim().to_string())
 }
 
 /// The stop shortcut only counts when the compositor says which keys trigger
@@ -135,6 +158,8 @@ impl ChannelMonitor {
             match self.rx.try_recv() {
                 Ok(Signal::User(e)) => out.push(e),
                 Ok(Signal::Stop) => out.extend(stop_events(self.start.elapsed().as_secs_f64())),
+                // The talk key means nothing to a running task.
+                Ok(Signal::TalkDown | Signal::TalkUp) => {}
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     if !self.dead {

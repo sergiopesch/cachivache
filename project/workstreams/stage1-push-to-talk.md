@@ -18,12 +18,15 @@ locally, and the request runs. Works on Sergio's desktop session.
 2. Microphone: record from the default PipeWire source (`pw-record`, 24 kHz mono s16) only while
    asked, nothing written to disk.
 3. Push to talk: a global shortcut (GlobalShortcuts portal on GNOME Wayland) in a long-running mode.
+   `freefall-linux --push-to-talk --brain ws://127.0.0.1:8792/v1/session --mode background`:
+   hold Super+T, speak, let go; Super+Escape stops. One shortcut session for every request.
 4. Spoken replies: play `voice_out` frames (`pw-play`), Stop silences them.
-5. Local STT on the ThinkPad (Parakeet v3, Python 3.12 venv), English and Spanish checked.
+5. Local STT on the ThinkPad: whisper.cpp server (Vulkan, ggml-base about 0.15 s a request) via
+   `--stt whisper-local`. voco's Nemotron (English only) to be measured against it later.
 
 ## Done when
 
-- [ ] Global shortcut through the GlobalShortcuts portal (Wayland) or XInput2 (X11)
-- [ ] Mic open only while the shortcut is held
+- [x] Global shortcut through the GlobalShortcuts portal (Wayland); X11 not yet
+- [x] Mic open only while the shortcut is held
 - [ ] Local speech-to-text (Parakeet or Whisper) by default; English and Spanish checked
 - [ ] Offline tests with recorded WAV fixtures

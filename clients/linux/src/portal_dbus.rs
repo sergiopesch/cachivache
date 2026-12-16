@@ -529,6 +529,12 @@ impl Input for RemoteInput {
 /// Bind the stop shortcut through the GlobalShortcuts portal and report its
 /// activations from a thread. Fails when the portal backend lacks it.
 pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String> {
+    start_shortcuts(tx, false).map(|_| ())
+}
+
+/// [`start_shortcut_monitor`], and with `talk` the push-to-talk shortcut
+/// too (its press and release). Returns the keys bound to (stop, talk).
+pub fn start_shortcuts(tx: Sender<monitor::Signal>, talk: bool) -> Result<(String, Option<String>), String> {
     const GS: &str = "org.freedesktop.portal.GlobalShortcuts";
     let mut p = Portal::connect()?;
     let session = p.create_session(GS)?;
@@ -538,7 +544,13 @@ pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String>
     let mut props: HashMap<&str, Value> = HashMap::new();
     props.insert("description", Value::from("Stop Freefall (everything it is doing)"));
     props.insert("preferred_trigger", Value::from(monitor::STOP_SHORTCUT_TRIGGER));
-    let shortcuts = vec![(monitor::STOP_SHORTCUT_ID, props)];
+    let mut shortcuts = vec![(monitor::STOP_SHORTCUT_ID, props)];
+    if talk {
+        let mut props: HashMap<&str, Value> = HashMap::new();
+        props.insert("description", Value::from("Hold to talk to Cachivache"));
+        props.insert("preferred_trigger", Value::from(monitor::TALK_SHORTCUT_TRIGGER));
+        shortcuts.push((monitor::TALK_SHORTCUT_ID, props));
+    }
     let results = p.request(
         GS,
         "BindShortcuts",
@@ -547,7 +559,11 @@ pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String>
     )?;
     // Only a shortcut the compositor bound to real keys can stop the agent.
     let bound = results.get("shortcuts").map(|v| parse_shortcuts(v)).unwrap_or_default();
-    monitor::bound_trigger(&bound)?;
+    let stop_keys = monitor::bound_trigger(&bound)?;
+    let talk_keys = monitor::talk_trigger(&bound);
+    if talk && talk_keys.is_none() {
+        return Err("the compositor bound no keys to the talk shortcut".into());
+    }
     let proxy = zbus::blocking::proxy::Builder::<zbus::blocking::Proxy>::new(&p.conn)
         .destination(DESTINATION)
         .map_err(e)?
@@ -558,12 +574,19 @@ pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String>
         .cache_properties(CacheProperties::No)
         .build()
         .map_err(e)?;
-    let activated = proxy.receive_signal("Activated").map_err(e)?;
+    // Activated and Deactivated (the talk key's release) on one stream.
+    let activated = proxy.receive_all_signals().map_err(e)?;
     std::thread::Builder::new()
         .name("freefall-stop-shortcut".into())
         .spawn(move || {
             let _keep = (p, session.clone());
             for msg in activated {
+                let header = msg.header();
+                let pressed = match header.member().map(|m| m.as_str()) {
+                    Some("Activated") => true,
+                    Some("Deactivated") => false,
+                    _ => continue,
+                };
                 let Ok((handle, id, _ts, _o)) = msg
                     .body()
                     .deserialize::<(OwnedObjectPath, String, u64, HashMap<String, OwnedValue>)>()
@@ -573,7 +596,12 @@ pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String>
                 if handle != session {
                     continue;
                 }
-                if let Some(ev) = monitor::shortcut_activated(&id)
+                let ev = if pressed {
+                    monitor::shortcut_activated(&id)
+                } else {
+                    monitor::shortcut_deactivated(&id)
+                };
+                if let Some(ev) = ev
                     && tx.send(ev).is_err()
                 {
                     return;
@@ -581,7 +609,7 @@ pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String>
             }
         })
         .map_err(|err| format!("shortcut thread: {err}"))?;
-    Ok(())
+    Ok((stop_keys, talk_keys))
 }
 
 /// The ScreenCast restore token: a handle GNOME gives back so the next run

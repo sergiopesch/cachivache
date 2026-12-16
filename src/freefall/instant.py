@@ -163,6 +163,7 @@ def match(
     last_scroll: tuple[float, int, int] | None = None,
     now: float | None = None,
     platform: str | None = None,
+    guide: bool = False,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
 
@@ -188,7 +189,8 @@ def match(
             level = int(digits) if digits else _VOLUME_WORDS.get(words.replace("-", " "))
             if level is not None and level <= 100:
                 return Intent("volume", text=str(level))
-        if low in VOLUME_ACTIONS_ES:
+        # Keep these requests with the Guide planner so it can explain the steps.
+        if not guide and low in VOLUME_ACTIONS_ES:
             return Intent("volume", text=VOLUME_ACTIONS_ES[low])
         level = spanish_volume(low)
         if level is not None:

@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 from freefall.act.executor import Executor
 from freefall.act.quartz import DryRunBackend
 from freefall.brain import Brain, BrainConfig, timing_table
@@ -93,6 +95,33 @@ def test_planner_keeps_one_copy_of_the_active_request_and_names_a_switched_task(
         assert f"#1 [queued] {title}" in second and "#3 [active] Other jacket" in second
         assert "Notes: Compare the two prices" in second
         assert "#3 [active] Other jacket" in tasks.summary()
+    finally:
+        brain.tasks.close()
+
+
+@pytest.mark.parametrize(
+    "speech, show_history",
+    [
+        (["Show the blue jacket"], False),
+        (["Show the blue jacket."], True),
+        (["Show the blue jacket", "Actually, the green one"], True),
+        (["Show the green jacket", "Show the blue jacket"], True),
+    ],
+)
+def test_planner_skips_only_a_single_utterance_identical_to_the_task(speech, show_history):
+    task = "Show the blue jacket"
+    brain, provider, _, _ = make('done "ok"\n')
+    try:
+        for line in speech:
+            brain.add_utterance(line)
+        assert asyncio.run(brain.run(task)).status == "done"
+        context = provider.calls[0]["messages"][1].content
+        assert context.startswith(f"Task: {task}\n")
+        if not show_history:
+            assert context.count(task) == 1 and "User said" not in context
+        else:
+            assert "User said (latest last): " + " | ".join(speech) + "\n" in context
+        assert brain.transcript == speech
     finally:
         brain.tasks.close()
 

@@ -54,6 +54,8 @@ pub struct Nmcli {
     /// Tests shorten the change's own call (the join, the radio switch)
     /// to this; discovery and rollback keep their limits.
     apply_cap: Option<Duration>,
+    /// The kernel's rfkill switches (`/sys/class/rfkill`).
+    rfkill: PathBuf,
 }
 
 impl Default for Nmcli {
@@ -61,16 +63,47 @@ impl Default for Nmcli {
         Nmcli {
             program: "nmcli".into(),
             apply_cap: None,
+            rfkill: "/sys/class/rfkill".into(),
         }
     }
 }
 
 impl Nmcli {
+    /// Another nmcli (tests): its rfkill switches are read from an
+    /// `rfkill` folder next to it, like `/sys/class/rfkill`.
     pub fn with_program(program: impl Into<PathBuf>) -> Self {
+        let program: PathBuf = program.into();
+        let rfkill = program.parent().unwrap_or(std::path::Path::new(".")).join("rfkill");
         Nmcli {
-            program: program.into(),
+            program,
             apply_cap: None,
+            rfkill,
         }
+    }
+
+    /// Whether a Wi-Fi rfkill switch is soft-blocked (airplane mode, the
+    /// `rfkill` tool). NetworkManager never sets that block itself, and
+    /// reports it as Wi-Fi off. No rfkill folder means no switches.
+    fn wifi_soft_blocked(&self) -> Result<bool, String> {
+        let entries = match std::fs::read_dir(&self.rfkill) {
+            Ok(e) => e,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(format!("wifi_failed: could not read the rfkill switches: {e}")),
+        };
+        let read = |p: PathBuf| {
+            std::fs::read_to_string(&p)
+                .map(|s| s.trim().to_string())
+                .map_err(|e| format!("wifi_failed: could not read {}: {e}", p.display()))
+        };
+        for entry in entries {
+            let dir = entry
+                .map_err(|e| format!("wifi_failed: could not read the rfkill switches: {e}"))?
+                .path();
+            if read(dir.join("type"))? == "wlan" && read(dir.join("soft"))? != "0" {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Cap the change's own call (tests).
@@ -564,7 +597,8 @@ fn wifi_adapters(nm: &impl Fn(&[&str], Duration) -> Result<String, String>) -> R
 }
 
 /// Read the state `op` depends on and decide what to run.
-fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<Plan, String> {
+fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<Plan, String> {
+    let nm = nmcli;
     // Every read (one mode lookup per candidate too) counts against the
     // line's deadline, and none starts once it has passed.
     let nm = |args: &[&str], wait: Duration| {
@@ -595,6 +629,15 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
             if hw != "enabled" {
                 return Err(
                     "wifi_failed: Wi-Fi is blocked by the hardware switch or missing; nothing was changed".into(),
+                );
+            }
+            // A block outside NetworkManager (airplane mode, rfkill) also
+            // reads as WIFI disabled, while the setting NetworkManager saves
+            // may be on: an undo would then save "off". Change nothing.
+            if nmcli.wifi_soft_blocked()? {
+                return Err(
+                    "wifi_failed: Wi-Fi is blocked by airplane mode or another switch outside NetworkManager; turn that off in Settings. Nothing was changed"
+                        .into(),
                 );
             }
             let was_on = match soft.as_str() {
@@ -1823,6 +1866,31 @@ echo "$@" >> "$D/ends"
             assert_eq!(changes(&log), Vec::<String>::new());
             let _ = std::fs::remove_dir_all(prog.parent().unwrap());
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_radio_change_under_airplane_mode_is_refused() {
+        let (prog, log) = fake("rfkill", "disabled", "0", 0);
+        let sw = prog.parent().unwrap().join("rfkill");
+        for (n, kind, soft) in [("rfkill0", "bluetooth", "1"), ("rfkill1", "wlan", "1")] {
+            std::fs::create_dir_all(sw.join(n)).unwrap();
+            std::fs::write(sw.join(n).join("type"), format!("{kind}\n")).unwrap();
+            std::fs::write(sw.join(n).join("soft"), format!("{soft}\n")).unwrap();
+        }
+        for on in [true, false] {
+            let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(on)));
+            assert!(r.unwrap_err().contains("airplane mode"), "{on}");
+        }
+        assert_eq!(changes(&log), Vec::<String>::new());
+        // Only the Bluetooth switch blocked: Wi-Fi on goes ahead.
+        std::fs::write(sw.join("rfkill1").join("soft"), "0\n").unwrap();
+        assert_eq!(
+            wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(true))),
+            Ok("nmcli")
+        );
+        assert_eq!(changes(&log), vec!["radio wifi on".to_string()]);
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 
     #[cfg(unix)]

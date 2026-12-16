@@ -137,13 +137,13 @@ class StageLink:
         """One connection: True if the brain accepted this launch's token."""
         try:
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            sock.settimeout(self.HANDSHAKE_TIMEOUT_S)
-            sock.connect(str(self.path))
         except OSError:
             return False
-        self._sock = sock
         accepted = False
         try:
+            sock.settimeout(self.HANDSHAKE_TIMEOUT_S)
+            sock.connect(str(self.path))
+            self._sock = sock
             hello = {"type": "hello", "v": 1, "token": self.token}
             sock.sendall(json.dumps(hello).encode() + b"\n")
             reader = sock.makefile("rb")

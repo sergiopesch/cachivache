@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 11:44 UTC by Codex (15 to 16 Dec).
+Updated 2026-12-16 11:58 UTC by Codex (15 to 16 Dec).
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -52,11 +52,13 @@ Updated 2026-12-16 11:44 UTC by Codex (15 to 16 Dec).
   listing outage and a stalled activation.
 - #115 (27ef7fe) checks for edited Wi-Fi profiles (#95) and refuses to
   drop an active connection if its interface is missing.
+- #119 fixes the slow rollback test. #116 (e5e5edd) gives Stop time to
+  rejoin after restoring the radio (#110). All 83 Wi-Fi tests passed,
+  including a 12-second listing outage with a missed radio status read.
 
 **Still open**
 
-- Claude tracks the rejoin time after turning Wi-Fi back on in #110.
-  A join can land outside the recovery window. The client logs a warning
+- A Wi-Fi join can land outside the recovery window. The client logs a warning
   and #80 tracks showing it to the user. Follow-ups cover reconnecting
   (#99) and names that differ from SSIDs (#100).
 - Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured

@@ -34,6 +34,9 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
 - Speed (#25, #24): JPEG 3.5x faster, frame pipeline 4.4x, AT-SPI reads 5.4x,
   app lookup about 58x (570x before the cache fix in #30), accessibility text cleanup
   12x (#87), offline test suite 167 s to 82 s. Smaller planner context (#53, #64).
+- Measurement tools: #41 benchmarks the Linux pipeline offline (no model calls); #44 is an
+  opt-in per-turn log that records the provider's own token counts when it reports them.
+  #24's live accuracy and provider usage numbers need #44 on real turns.
 
 **Still open**
 

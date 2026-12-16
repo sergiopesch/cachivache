@@ -58,8 +58,10 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
-- [ ] Codex (`agent/codex/speed-client-retry-test`, #24) is measuring the
-      desktop supervisor crash and retry test.
+- [x] Codex (`agent/codex/speed-client-retry-test`, #24, #210) checks the
+      scheduled retry directly and waits for both client processes to exit.
+      Over 20 runs per version the test median / p95 fell from 4.99 / 5.04 s
+      to 0.465 / 0.51 s. Production timers are unchanged.
 - [x] Codex (`agent/codex/speed-volume-target-es`, #24, #208) handles explicit
       Spanish volume percentages with no planner calls in 300 Linux dry runs.
       For “Pon el volumen a 30%.” the median / p95 fell from 1.890 / 4.409 ms

@@ -73,8 +73,10 @@ Live backend still need separate measurements.
       and output selection (#60) are instant too. Wi-Fi waits for a command interface (#47).
 - [ ] Cut the tokens per planning step (prompt size, element tables instead of full frames
       where possible), with the accuracy suite showing no loss.
-      Codex (`agent/codex/speed-voice-context`, #24) is checking for repeated speech
-      in the planner prompt after the active title change in #53.
+      #53 removed the duplicate active task title. Codex (`agent/codex/speed-voice-context`,
+      #24) also skips the transcript line when the only utterance matches the task exactly.
+      A sample CLI voice prompt fell from 646 to 540 characters. With a correction, it stayed
+      at 672. These are user message lengths. Model token counts and live accuracy remain open.
 - [x] Make `make test-brain` faster. Codex (`agent/codex/speed-tests`, #24) shortened
       the HTTP fixtures’ shutdown poll and the static screen fixture’s wait for changes.
       The same 1,811 tests passed with 35 skips in 81.81 s, down from 167.69 s on cloud Linux

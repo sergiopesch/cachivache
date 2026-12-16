@@ -979,7 +979,9 @@ class Session:
             # One deadline for the whole request: routing and search count
             # against the same task limit as the planner that may follow.
             async with asyncio.timeout(self.cfg.max_seconds):
-                out = await answers.answer(request, provider, self.cfg.api_key("brave"), today=today, why=why)
+                out = await answers.answer(
+                    request, provider, self.cfg.api_key("brave"), today=today, why=why, speculate=True
+                )
         except answers.RouteError as exc:
             # The router never decided: no planner run on its own (#214).
             log(f"task {t.id} not planned: {exc}")

@@ -173,6 +173,40 @@ def test_open_is_a_gated_command():
     assert deny.action == "deny"
 
 
+@pytest.mark.parametrize("name", ["Spotify", "Firefox", "Google Chrome", "Chromium", "Thunderbird", "VLC"])
+def test_spanish_app_launch_uses_the_same_gated_open_on_linux(name):
+    text = f"Abre {name}."
+    intent = instant.match(text, platform="linux")
+    assert intent == instant.match(f"open {name}", platform="linux") == instant.Intent("open", text=name)
+    assert instant.plan(intent, 640, 400) == [f'open "{name}"']
+    assert instant.match(text, platform="linux", guide=True) is None
+    for platform in ("macos", "windows"):
+        assert instant.match(text, platform=platform) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "abre",
+        "abre eso",
+        "abre una pestaña",
+        "abre Documentos",
+        "abre ~/Firefox",
+        "abre Firefox.desktop",
+        "abre Firefox en privado",
+        "abre Spotify y reproduce música",
+        "abre Firefox, luego Spotify",
+        "abre Firefox\nmejor no",
+        "no abras Spotify",
+        "¿abre Firefox?",
+        "abre Firefox?",
+        "abre la puerta",
+    ],
+)
+def test_other_spanish_open_requests_stay_with_the_planner(text):
+    assert instant.match(text, platform="linux") is None
+
+
 def test_pointer_maps_through_region_or_display():
     class F:
         width, height = 128, 96

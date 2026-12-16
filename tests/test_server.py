@@ -708,19 +708,23 @@ def test_session_turn_times_are_local_and_scoped_to_one_turn(tmp_path, monkeypat
         }
 
 
-def test_spoken_linux_volume_percentage_skips_the_planner_in_dry_run(monkeypatch):
+@pytest.mark.parametrize(
+    "text, line",
+    [("set the volume to twenty-five percent", "volume 25"), ("abre Spotify", 'open "Spotify"')],
+)
+def test_spoken_linux_command_skips_the_planner_in_dry_run(monkeypatch, text, line):
     def no_model(*args, **kwargs):
-        pytest.fail("an instant volume request built a model")
+        pytest.fail("an instant request built a model")
 
     monkeypatch.setattr("freefall.server.session.get_provider", no_model)
 
     async def run():
         async with client("dry-run", platform="linux") as (ws, s):
-            s.cfg.stt = "fake:set the volume to twenty-five percent"
-            await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 24000)  # two seconds for six words
+            s.cfg.stt = f"fake:{text}"
+            await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 24000)  # two seconds of synthetic audio
             await send(ws, "input.audio.end")
             command = (await until(ws, "computer.commands"))["cmds"][0]
-            assert command["mode"] == "dry-run" and command["line"] == "volume 25"
+            assert command["mode"] == "dry-run" and command["line"] == line
             await ack(ws, command)
             await until(ws, "task.updated", state="done")
             await asyncio.wait_for(s.job, 2)

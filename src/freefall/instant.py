@@ -1,6 +1,7 @@
 """Instant commands: a small grammar matched before any model call.
 
     open <app or folder>       -> open "<name>"
+    abre Spotify | abre Firefox -> open "Spotify" | open "Firefox"  (Linux)
     set volume to N | volume N [percent] -> volume N        (Linux)
     set volume to thirty percent | volume forty-five percent -> volume N  (Linux)
     pon el volumen al treinta por ciento | volumen al 30% -> volume 30 (Linux)
@@ -39,7 +40,7 @@ import re
 from dataclasses import dataclass
 
 from .act.keys import parse_combo
-from .instant_linux import VOLUME_ACTIONS_ES, VOLUME_STEP, spanish_bluetooth, spanish_volume
+from .instant_linux import OPEN_APPS_ES, VOLUME_ACTIONS_ES, VOLUME_STEP, spanish_bluetooth, spanish_volume
 from .platforms import resolve_platform
 from .commands import MAX_TYPE_CHARS, quote
 
@@ -182,8 +183,11 @@ def match(
     verb = verb.lower()
     rest = rest.strip()
 
-    # Volume: Linux clients only (the others have no `volume` line yet).
     if resolve_platform(platform) == "linux":
+        if not guide and verb == "abre" and rest.lower() in OPEN_APPS_ES:
+            return Intent("open", text=rest)
+
+        # Volume: Linux clients only (the others have no `volume` line yet).
         m = _VOLUME_SET.match(low)
         if m:
             digits, words = m.groups()

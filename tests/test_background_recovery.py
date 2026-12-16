@@ -14,6 +14,7 @@ No TCP, model or OS input: real WebSocket frames against a fake planner.
 """
 
 import asyncio
+import runpy
 
 import pytest
 
@@ -143,6 +144,35 @@ def test_system_commands_stay_out_of_guide_and_terminal(platform):
     assert guide == system_prompt(platform=platform, guide=True)
     for prompt in (guide, system_prompt(platform=platform)):
         assert 'open "Name"' not in prompt and "volume " not in prompt
+        assert "bluetooth " not in prompt
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos", "windows"])
+def test_bluetooth_commands_only_in_linux_app_prompt(platform):
+    prompt = system_prompt(platform=platform, app_client=True)
+    if platform != "linux":
+        assert "bluetooth " not in prompt
+        return
+    for op in ("connect", "disconnect"):
+        line = f'bluetooth {op} "Name"'
+        assert line in prompt
+        cmd = parse_line(line)
+        assert isinstance(cmd, Command) and cmd.verb in MUTATING
+    assert "only on explicit request" in prompt and "already paired devices only" in prompt
+    assert 'name or kind the user gave, e.g. "headphones"' in prompt
+
+
+@pytest.mark.parametrize("registry", ["VERBS", "MUTATING"])
+def test_linux_app_hides_bluetooth_without_mutating_grammar(monkeypatch, registry):
+    from freefall import commands
+    from freefall.brain import prompt
+
+    monkeypatch.setattr(commands, registry, getattr(commands, registry) - {"bluetooth"})
+    # Rebuild the cached prompts without reloading the module used by other tests.
+    isolated = runpy.run_path(prompt.__file__, run_name="freefall.brain._test_prompt")
+    app = isolated["system_prompt"](platform="linux", app_client=True)
+    assert "bluetooth " not in app
+    assert 'open "Name"' in app and "volume N" in app
 
 
 def test_linux_app_prompt_lists_native_commands_and_keeps_other_capabilities():

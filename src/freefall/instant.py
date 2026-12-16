@@ -107,8 +107,9 @@ _BLUETOOTH = re.compile(r"^(connect|disconnect)\s+(?:(?:to|from)\s+)?(?:(?:my|th
 _NETWORK_WORD = re.compile(r"\b(?:wi[ .-]*fi|hot[ .-]*spot|internet|network|vpn|server|ethernet|lan|ssh)\b", re.I)
 _WIFI_WORD = r"wi[\s-]?fi"
 _WIFI_RADIO = re.compile(
-    rf"^(?:(?:turn|switch)\s+(on|off)\s+(?:the\s+)?{_WIFI_WORD}|(?:turn|switch)\s+(?:the\s+)?{_WIFI_WORD}\s+(on|off)"
-    rf"|{_WIFI_WORD}\s+(on|off)|(enable|disable)\s+(?:the\s+)?{_WIFI_WORD})$",
+    rf"^(?:(?:turn|switch)\s+(on|off)\s+(?:the\s+|my\s+)?{_WIFI_WORD}"
+    rf"|(?:turn|switch)\s+(?:the\s+|my\s+)?{_WIFI_WORD}\s+(on|off)"
+    rf"|{_WIFI_WORD}\s+(on|off)|(enable|disable)\s+(?:the\s+|my\s+)?{_WIFI_WORD})$",
     re.I,
 )
 _WIFI_LEAVE = re.compile(rf"^disconnect\s+(?:from\s+)?(?:the\s+|my\s+)?{_WIFI_WORD}$", re.I)

@@ -766,6 +766,39 @@ fn a_takeover_cancels_an_output_switch_still_running() {
 }
 
 #[test]
+fn a_takeover_during_an_output_switch_skips_the_rest_of_the_batch() {
+    // The click NACKed c1 and c2 while the switch ran: c2 must not post.
+    let (mut c, mut brain, h) = drive_session();
+    c.set_launcher(Box::new(h.launcher()));
+    h.output_hangs.set(true);
+    c.set_user_monitor(monitor(vec![vec![], vec![], vec![], vec![CLICK]]));
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [cmd("c1", "volume output \"headphones\""), cmd("c2", "click 10 10")]}),
+    );
+    c.pump(T).unwrap();
+    assert_eq!(
+        brain.expect("computer.input.nack"),
+        json!({"scope": "user-input", "cmd_ids": ["c1", "c2"], "released": []})
+    );
+    let r = brain.expect("computer.command.results")["results"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(r.len(), 2, "{r:?}");
+    assert!(
+        r.iter()
+            .all(|r| r["error"].as_str().unwrap().contains("interrupted by the user")),
+        "{r:?}"
+    );
+    assert!(
+        h.posted.borrow().is_empty(),
+        "nothing posted after the takeover: {:?}",
+        h.posted.borrow()
+    );
+}
+
+#[test]
 fn wifi_is_planned_without_names_in_dry_run_refused_in_guide_and_posts_no_input() {
     use freefall_client_core::lines::Wifi;
     let line = |l: &str, mode: &str| json!([{"cmd_id": "c1", "line": l, "frame_seq": 1, "mode": mode}]);

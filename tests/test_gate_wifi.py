@@ -21,6 +21,7 @@ def verdict(line: str, task: str, mode: str = "mutating", recent: str = ""):
         ("wifi on", "Turn on the Wi-Fi."),
         ("wifi disconnect", "disconnect from the wifi"),
         ('wifi connect "Office"', "connect to the Office wi-fi"),
+        ("wifi off", "Please turn off my Wi-Fi"),
     ],
 )
 def test_a_task_asking_for_exactly_this_change_runs(line, task):

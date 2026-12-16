@@ -72,6 +72,9 @@ pub struct Client<T: Transport> {
     arbiter: InputArbiter,
     in_flight: Vec<String>,
     stopped: bool,
+    /// A takeover NACKed the batch while a pending action ran (`finish`
+    /// consumed it): the rest of the batch must not run either.
+    taken_over: bool,
     /// The OS user-input monitor (low-level hooks on Windows), polled between
     /// brain messages and before every command, so takeover and Esc twice
     /// fire while a batch runs.
@@ -105,6 +108,7 @@ impl<T: Transport> Client<T> {
             arbiter: InputArbiter::new(),
             in_flight: Vec::new(),
             stopped: false,
+            taken_over: false,
             monitor: None,
             log: Vec::new(),
             said: Vec::new(),
@@ -296,12 +300,14 @@ impl<T: Transport> Client<T> {
             BrainEvent::Error(e) => self.log.push(format!("brain error {}: {}", e.code, e.message)),
             BrainEvent::Commands(c) => {
                 let mut results: Vec<CommandResult> = Vec::new();
+                self.taken_over = false;
                 for (i, cmd) in c.cmds.iter().enumerate() {
                     // In flight: this command and the ones after it.
                     self.in_flight = c.cmds[i..].iter().map(|c| c.cmd_id.clone()).collect();
                     // The user moves first: a takeover or Esc twice since the
-                    // last command NACKs the rest, which then never run.
-                    if self.poll_user()? != Decision::Ignore {
+                    // last command (or during a pending action, which
+                    // `finish` read) NACKs the rest, which then never run.
+                    if std::mem::take(&mut self.taken_over) || self.poll_user()? != Decision::Ignore {
                         let at = self.now();
                         results.extend(c.cmds[i..].iter().map(|c| CommandResult {
                             cmd_id: c.cmd_id.clone(),
@@ -533,6 +539,7 @@ impl<T: Transport> Client<T> {
                 // so the action must not land (or stay) afterwards.
                 Ok(Decision::Interrupt) if !self.stopped => {
                     running.cancel();
+                    self.taken_over = true;
                     return Err("bad_command: interrupted by the user".into());
                 }
                 Ok(_) => {}

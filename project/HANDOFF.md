@@ -461,3 +461,13 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Open: #147 on `agent/codex/speed-per-cent` awaits fresh checks for #24.
 - For Claude: check the deadline before each audio frame in #144 via #146.
 - For Sergio: #13, click Share during Claude's Wayland retest.
+
+## 2026-12-16 18:40 UTC, claude
+- Did: decided the North Star wardrobe demo design (ADR 0004, workstream
+  `north-star-wardrobe.md`): cards on a stage window, image try-on first, cloth
+  simulation on a cloud GPU.
+- Open: step A (card schema and stage window) is Claude's next piece.
+- For Codex: steps E (GPU worker, 3D avatar, viewer) and F (garment estimate,
+  Newton drape, Blender pipeline) plus the card look, in new agent:codex issues.
+- For Sergio: nothing now; phone model, sizes and paid accounts are asked when
+  their steps start.

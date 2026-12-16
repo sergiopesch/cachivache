@@ -1,0 +1,106 @@
+# 0004. North Star demo: cards on a stage, image try-on first, cloth simulation on a cloud GPU
+
+- Status: accepted (Sergio set the North Star on 2026-12-16 and asked for the best approach;
+  Claude researched and decided it under his standing rule to work independently; Codex owns the
+  3D and physics parts)
+- Date: 2026-12-16
+- Full write-up with sources: https://claude.ai/artifact/TJVAQa8nEeE8k8MjnswYqW
+- Builds on: ADR 0003 (listen, decide locally, act through tools, show the result)
+
+## Context
+
+Sergio's North Star: he says "help me update my wardrobe, my top three brands are Burberry, Zara
+and Uniqlo". Cachivache searches those shops, picks the most suitable clothes for him from a camera
+image of him (laptop camera or his phone), turns one image into a studio view and a 360 degree
+avatar, and tries each item on that avatar with physics-based cloth behaviour, extremely fast, as one
+end-to-end demo. He also asked how cachivache should show information, and suggested cards.
+
+Constraints: the ThinkPad has a Radeon 780M and no NVIDIA GPU (`MACHINE.md`); no Google AI plan,
+cloud work is pay as you go; no voice back and tools before GUI control (ADR 0003); purchases always
+ask; frames stay local unless he picked a cloud step. Facts were checked on 2026-12-16 (write-up).
+
+## Decision
+
+1. **Display: typed cards on one stage window.** The brain sends card kinds plus data over the
+   existing loopback WebSocket, never HTML or pixels. Schemas live in `protocol/` and are versioned.
+   A prewarmed GTK 4 window from the desktop app hosts a WebKitGTK web view that renders the cards
+   (one focus card, a rail of earlier cards, a status line with the live transcript). The web view
+   is chosen for WebGL: the 3D avatar card needs three.js with Gaussian splats and glTF. Card kinds:
+   status line, answer, results, info, system action (Undo), confirm, did you mean, camera, profile,
+   products, outfit, try-on, avatar 3D, compare. GNOME notifications (PR 171) stay for one-line
+   answers while the stage is hidden. ADR 0003's masking rule applies to the stage.
+2. **Capture.** The laptop webcam through the GNOME camera portal for quick looks; for the avatar,
+   the phone as a USB webcam (Android 14 QPR1+, UVC, up to 1080p MJPEG) or, failing that, phone
+   photos shared over GSConnect. Bluetooth is not a video route. A guided three-pose capture (front,
+   side, back) with local framing, blur and light checks. The profile (chosen photos, body shape,
+   avatar, sizes, region, budget) is stored encrypted under `~/.local/share/cachivache/profile/`
+   with its key in the GNOME keyring, and can be deleted from the profile card.
+3. **Shops through data, not browsing.** A product-data API (Channel3: text, image and brand
+   search, URL lookup, 150M+ products, 15,000+ retailers) first; Brave Search with `site:` per
+   brand as discovery fallback; one plain request per chosen product page for its schema.org Product
+   data. Everything becomes one normalised product record (brand, price, sizes in stock, images,
+   composition, size chart, URL). A rules filter (size, budget, season) then one vision-and-text
+   ranking call build three outfits with reasons. No checkout; opening the product page is allowed.
+4. **Avatar: three artefacts, built once, cached.** A studio portrait from an image model (Gemini
+   3.1 Flash Image or GPT-Image-2.5) as the base for image try-on; a parametric body from Meta SAM
+   3D Body (Momentum Human Rig) as collider and measurements; a Gaussian avatar from LHM (Apache 2.0)
+   for the spinnable 360 view. Until the 3D path exists, the image model makes front, three-quarter
+   and back views as a 2D turntable.
+5. **Try-on in two layers, labelled as such on the card.**
+   - Layer 1, image try-on, for the look in seconds: a provider interface with FASHN (v1.6, Max)
+     first and Gemini 3.1 Flash Image second. Vertex `virtual-try-on-001` is not used (retires
+     2027-01-20).
+   - Layer 2, physics try-on, for drape and fit: product images to an estimated sewing pattern plus
+     fabric parameters (Image2Garment-style), graded to the chosen size from the size chart, draped
+     on his body mesh with NVIDIA Newton's cloth solver (VBD) on a cloud GPU, baked as a short cycle
+     with a fit map, rendered with the product texture and optionally refined by an image model that
+     keeps the simulated shape. The stage plays it back; spinning is local.
+   - Blender is the offline workshop (pattern clean-up, UVs, fabric presets, reference renders, test
+     fixtures), not the runtime: its cloth solver runs on the CPU.
+   - Live video try-on (Decart Lucy VTON, hosted, 720p) is a later stretch spike, not part of the
+     demo.
+6. **Where things run.** Laptop: voice, router, capture, orchestrator, profile, stage (the 780M only
+   renders). Hosted APIs: shop data, vision and ranking, studio portrait, image try-on. A cloud GPU
+   worker that scales to zero, with a job API and no data retention: body shape, avatar, garment
+   estimate, drape, render. The worker is woken when the router picks the wardrobe tool, so its cold
+   start overlaps the shop search. Every cloud step is opt-in and named on its card.
+7. **Speed.** Fan out every independent step, stream each result as a card, cache per person
+   (avatar) and per product and size (garment, drape). Targets with a saved profile, from the end of
+   his sentence: product cards under 5 s, first try-on under 20 s, first physics turntable under
+   90 s. Measured as median and p95 over 20 runs per AGENTS.md.
+
+## Ownership and order
+
+| Step | What | Owner |
+| --- | --- | --- |
+| A | card schema, stage window, today's answers and actions as cards | Claude; card look and motion by Codex |
+| B | capture, profile, style read | Claude |
+| C | shop providers, product record, ranking, product and outfit cards | Claude |
+| D | image try-on providers, studio portrait, try-on and compare cards: first 2D demo end to end | Claude |
+| E | GPU worker, body shape, Gaussian avatar, 3D card viewer | Codex |
+| F | garment estimate, Newton drape, fit map, render, Blender pipeline | Codex; Claude wires it in |
+| G | live mirror spike | Codex, later |
+
+Codex starts E and F as spikes now because they gate the hardest part and do not depend on A to D.
+Plan: `project/workstreams/north-star-wardrobe.md`.
+
+## Consequences
+
+- Stage 3 to 7 of the roadmap now aim at one demo; a new 3D avatar step sits between stages 5 and 7.
+- The physics is a simulation of an estimated garment, not the brand's real pattern: good for
+  silhouette, length and tight or loose, not a tailor's fit. Layered outfits need ordered draping
+  and are research grade. From one front photo the avatar's back is guessed; three poses reduce it.
+- New paid accounts are needed later (FASHN, Channel3, a GPU provider), each asked when its step
+  starts; keys go into the keyring through the keys window.
+- The stage depends on WebKitGTK 6.0 being available to the system Python on the ThinkPad; if it
+  is missing, installing it is a `needs:sergio` item (agents do not use apt).
+
+## Rejected
+
+- Image models only: no fit, no physics, 360 views drift (kept as layer 1).
+- Simulation only: looks like a game and arrives last (kept as layer 2).
+- Models on the laptop: the 780M has no CUDA.
+- Blender or a game engine as the runtime: CPU cloth, or a second heavy renderer next to the stage.
+- Browser automation or scraping services for shops: slow, brittle, human-style, terms-of-service
+  risk.
+- Notifications only, pure GTK widgets, Electron or a browser tab, a full-screen overlay for display.

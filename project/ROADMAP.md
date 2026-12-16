@@ -3,6 +3,9 @@
 Each stage must run on Sergio's real machine (`MACHINE.md`) before the next one starts.
 Workstreams for the current stages live in `workstreams/`.
 
+North Star (Sergio, 2026-12-16): the wardrobe try-on demo, ADR 0004 and
+`workstreams/north-star-wardrobe.md`. Stages 3 to 7 aim at it; results show as cards on the stage window.
+
 Speed is a standing goal for every stage (Sergio, 2026-12-15): aim for 10x faster, leaner and
 more accurate, and prove it with before and after numbers. See `workstreams/speed.md`.
 
@@ -14,5 +17,6 @@ more accurate, and prove it with before and after numbers. See `workstreams/spee
 | 3. Camera stylist | Webcam frames to a vision model; feedback on fit, colour, occasion, weather and calendar shown on the result panel (no voice back, ADR 0003). | new `src/freefall/stylist/` | planned |
 | 4. Shopping agent | Finds items in his size, budget and style; builds outfits; checkout always asks first. Prefer retailer APIs and product feeds over scraping. | new `src/freefall/shop/` | planned |
 | 5. Try-on stills | Photoreal image of Sergio wearing a chosen item. Local GPU or hosted API. | new `tryon/` | planned |
+| 5b. 3D avatar | Body shape (SAM 3D Body) and a spinnable Gaussian avatar (LHM) from guided photos, built on a cloud GPU worker, shown in the stage (ADR 0004). | `gpu-worker/` (new, Codex) | planned |
 | 6. Live try-on | Garment rendered on him in the camera feed in near real time. | `tryon/` | research |
-| 7. Physics-accurate try-on | Drape and fit from body measurements and 3D garments. | | research |
+| 7. Physics try-on | Estimated sewing pattern and fabric per garment, draped on his body with a GPU cloth solver (Newton), baked and shown as a 3D turntable. An estimate, not the brand's real pattern (ADR 0004). | `gpu-worker/`, `tryon/` (Codex) | planned |

@@ -759,6 +759,8 @@ class Session:
                 now=self.clock.now(),
                 platform=self.platform,
                 guide=(mode or self.mode) == "guide",
+                private_target=self.target_app if self.private_capture else None,
+                supports_app_only="open.app_only" in self.capabilities,
             )
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user, stt_ms=stt_ms)
@@ -885,6 +887,7 @@ class Session:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
                 b = self.brain(decider=decider, model=NoModel())
+                b.executor.app_only = intent.app_only
                 await self.publish_tasks()
                 b.stt_ms = stt_ms
                 with timed_turn(b, 1, instant=True):

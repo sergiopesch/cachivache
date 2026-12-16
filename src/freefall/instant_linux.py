@@ -2,6 +2,10 @@
 
 import re
 
+# “Abre” also introduces requests like “abre una pestaña”. Only match
+# complete app names. The client still resolves the original name locally.
+OPEN_APPS_ES = {"spotify", "firefox", "google chrome", "chromium", "thunderbird", "vlc"}
+
 VOLUME_STEP = 10
 
 # Whole phrases only. A named app, microphone or amount changes the request.

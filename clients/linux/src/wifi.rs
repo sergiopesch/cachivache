@@ -113,6 +113,14 @@ pub struct Saved {
     pub state: String,
 }
 
+impl Saved {
+    /// Connected or connecting; a profile still going down is not up,
+    /// although ACTIVE stays `yes` until it is gone.
+    pub fn is_up(&self) -> bool {
+        self.connected || self.state == "activating"
+    }
+}
+
 /// Split one `nmcli -t` line: fields end at an unescaped `:`; `\:` and
 /// `\\` are a literal colon and backslash.
 pub fn terse_fields(line: &str) -> Vec<String> {
@@ -351,11 +359,9 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
                     .map(|saved| {
                         // Up only if activated or activating on the adapter it
                         // used: ACTIVE stays `yes` while it is deactivating.
-                        saved.iter().any(|s| {
-                            &s.uuid == uuid
-                                && (s.connected || s.state == "activating")
-                                && (device.is_empty() || &s.device == device)
-                        })
+                        saved
+                            .iter()
+                            .any(|s| &s.uuid == uuid && s.is_up() && (device.is_empty() || &s.device == device))
                     });
                 // NetworkManager may still be tearing it down for the
                 // change we just stopped: only trust "up" once it has
@@ -387,7 +393,7 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
 fn rejoin(saved: &[Saved], except: Option<&str>, wait_s: &'static str, limit: Duration) -> Undo {
     saved
         .iter()
-        .filter(|s| s.active && Some(s.uuid.as_str()) != except)
+        .filter(|s| s.is_up() && Some(s.uuid.as_str()) != except)
         .map(|s| {
             let step = Step::Rejoin {
                 uuid: s.uuid.clone(),
@@ -481,8 +487,16 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
             if net.connected {
                 return Ok(Plan::Nothing);
             }
-            if net.active {
+            if net.state == "activating" {
                 return Ok(Plan::Observe { uuid: net.uuid.clone() });
+            }
+            if net.active {
+                // Still going down (ACTIVE stays `yes` while deactivating):
+                // neither a join to watch nor safe to start one now.
+                return Err(format!(
+                    "wifi_failed: {:?} is still disconnecting; nothing was changed, try again in a moment",
+                    net.name
+                ));
             }
             // Joining can drop the network in use first: if the join fails
             // or is stopped, bring the old one back. With one Wi-Fi adapter
@@ -529,7 +543,7 @@ fn plan(nm: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<P
         }
         Wifi::Disconnect => {
             let saved = saved_wifi(&nm(&LISTING_ARGS, QUICK)?)?;
-            let active: Vec<&Saved> = saved.iter().filter(|s| s.active).collect();
+            let active: Vec<&Saved> = saved.iter().filter(|s| s.is_up()).collect();
             let net = match active.as_slice() {
                 [] => return Err("wifi_failed: not connected to a Wi-Fi network".into()),
                 [one] => *one,
@@ -570,7 +584,7 @@ fn observe(nm: &Nmcli, uuid: &str, deadline: Instant, stop: &AtomicBool) -> Resu
         let saved = saved_wifi(&listing)?;
         match saved.iter().find(|s| s.uuid == uuid) {
             Some(s) if s.connected => return Ok("nmcli"),
-            Some(s) if s.active => {}
+            Some(s) if s.is_up() => {}
             _ => return Err("wifi_failed: the network did not connect".into()),
         }
         if Instant::now() + OBSERVE_EVERY >= deadline {
@@ -1579,5 +1593,40 @@ echo "$@" >> "$D/ends"
         );
         assert!(listing.contains("u-office:802-11-wireless:no::"), "{listing}");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn profiles_still_disconnecting_are_neither_restored_nor_watched() {
+        let (prog, log) = fake("deactivating", "enabled", "0", 0);
+        let listing = prog.parent().unwrap().join("listing");
+        let nm = Nmcli::with_program(&prog);
+        let leaving = LISTING.replace("yes:activated:wlp1s0", "yes:deactivating:wlp1s0");
+        let stop = AtomicBool::new(false);
+        let deadline = Instant::now() + BUDGET;
+        // Radio off while Home is going down: Stop would not rejoin it.
+        put(&listing, leaving.clone()).unwrap();
+        let Ok(Plan::Change { undo, .. }) = plan(&nm, &Wifi::Radio(false), &stop, deadline) else {
+            panic!("radio off is a change")
+        };
+        assert_eq!(undo, vec![run_step(&["radio", "wifi", "on"], QUICK)]);
+        // Disconnect: nothing connected.
+        let err = plan(&nm, &Wifi::Disconnect, &stop, deadline).unwrap_err();
+        assert!(err.contains("not connected"), "{err}");
+        // Joining the profile that is going down: refused, not watched.
+        let err = plan(&nm, &Wifi::Connect("Home 5G".into()), &stop, deadline).unwrap_err();
+        assert!(err.contains("still disconnecting"), "{err}");
+        // While it is activating, it is watched.
+        put(
+            &listing,
+            LISTING.replace("yes:activated:wlp1s0", "yes:activating:wlp1s0"),
+        )
+        .unwrap();
+        assert_eq!(
+            plan(&nm, &Wifi::Connect("Home 5G".into()), &stop, deadline),
+            Ok(Plan::Observe { uuid: "u-home".into() })
+        );
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 }

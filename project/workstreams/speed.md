@@ -148,8 +148,25 @@ Live backend still need separate measurements.
 ## App session turn timings
 
 Run `freefall serve --runs-dir <private-directory>` to enable local JSONL logging.
-Keep the whole directory private. Existing events can contain typed text. To inspect
-only the new measurements, use `jq 'select(.type == "turn_timing")' <file.jsonl>`.
+Keep the directory private. Existing events can contain typed text.
+
+Use `freefall replay --turn-stats <file.jsonl>` to print a JSON summary without
+paths, task IDs, commands or replies. A directory selects the latest JSONL file.
+The command reads the file locally. It exits unsuccessfully without a partial
+report if the file is missing, unreadable, malformed or has no turn records.
+Each `turn_timing` record must have a boolean `instant` field to identify its group.
+
+The planner and instant groups each show a turn count. Each metric gives the
+number of valid samples (`n`), median and nearest-rank p95. Missing or invalid
+measurements are excluded. Zero counts. Token sums cover reported values only
+and are null when none were reported. Compare `n` with the planner turn count
+before interpreting a sum. These records do not establish task accuracy.
+
+Codex (`agent/codex/speed-turn-stats`, #24) compared streaming with loading the
+same 500-turn synthetic log before summarizing. Over 30 runs per method, median
+and p95 peak Python allocations fell from 4,005.66 KiB to 73.41 KiB for both.
+Median / p95 elapsed time was 14.46 / 21.71 ms versus 14.43 / 27.41 ms before.
+Both methods returned identical statistics.
 
 Each planner turn or instant dispatch records the task ID, turn number and these fields.
 

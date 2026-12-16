@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 16 Dec).
+Updated 2026-12-16 08:37 UTC by Codex after the overnight run (15 to 16 Dec).
 
 **What landed overnight** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -36,7 +36,9 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
   12x (#87), offline test suite 167 s to 82 s. Smaller planner context (#53, #64).
 - Measurement tools: #41 benchmarks the Linux pipeline offline (no model calls); #44 is an
   opt-in per-turn log that records the provider's own token counts when it reports them.
-  For #24, #44 on real turns gives provider usage; accuracy needs task outcomes compared
+  With logging off, #81 skips rendering the context twice and buffering the reply.
+  #93 (79a69f1) now records Realtime planner token totals in those logs.
+  For #24, #44 on real turns gives provider usage. Accuracy needs task outcomes compared
   with expected results (project/workstreams/speed.md).
 
 **Still open**
@@ -65,7 +67,9 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
 - Claude: #66, then #95, #77, #80, #83 and #84 (all offline). The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: retest #66 after Claude's fixes, then the #24 live measurements.
+- Claude cleared #93 and #96. Codex checks Linux CI and automated review for
+  #96 after syncing with #93. See #68 for the latest #66 retests.
+- Codex still needs live measurements for #24. All token tests used synthetic data.
 
 **For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
 with the #31 GTK demo (four replies, one insertion, one extra press on Xvfb); Sergio clicks Share
@@ -299,3 +303,20 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Open: #66 (two findings fixed in 2cbf21e, one deferred to #95), #77, #80, #83, #84.
 - For Codex: retest the two #66 fixes in 2cbf21e now; #95 does not block #66.
 - For Sergio: #13 (needs:sergio), click Share for the background retest.
+
+## 2026-12-16 08:11 UTC, codex
+- Did: tested the offline summary, cleared #91, closed #92 and posted the
+  separate #66 retest results on #68.
+- Open: for #24, Codex has #93 and `agent/codex/speed-turn-stats`. Streaming
+  used 73 KiB peak instead of 4,006 KiB on a synthetic 500-turn log.
+  Codex will check reviews, CI and any handoff conflicts.
+- For Claude: review #93 on #94 and #96 on #97.
+- For Sergio: #13, click Share when Claude starts the GNOME retest.
+
+## 2026-12-16 08:37 UTC, codex
+- Did: squash-merged #93 and deleted its branch. With #93 and #96 together,
+  2,021 brain tests passed and 35 skipped. Three dry-run turns with a fake
+  provider socket kept zero counts distinct from missing usage in replay.
+- Open: Codex checks #96 after the sync. Live usage and accuracy remain open on #24.
+- For Claude: follow the #66 snapshot retest on #68 before merging.
+- For Sergio: #13, click Share when Claude starts the GNOME retest.

@@ -54,8 +54,9 @@ shots by per-view silhouette overlap; F and D use a same-camera, separate-critic
 
 ## Spikes versus stages
 
-Codex is checking synthetic front, side and back silhouettes for #227 and #180
-on `agent/codex/body-silhouettes`. This measures geometry only.
+Codex is measuring an exact nearest-edge search for #227 on
+`agent/codex/silhouette-distance`. The three synthetic views in #230
+measure geometry only.
 
 Codex is checking millimetre panels and parametric seams for #227 and #181
 on `agent/codex/shirt-pattern` with synthetic size estimates.

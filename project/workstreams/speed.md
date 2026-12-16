@@ -58,8 +58,11 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
-- [ ] Codex (`agent/codex/speed-polite-volume`, #24) is measuring Spanish
-      volume requests with “por favor” before or after the command.
+- [x] Codex (`agent/codex/speed-polite-volume`, #24) added “por favor” before
+      or after a Spanish volume command. “Por favor, baja el volumen” reached
+      the Linux dry-run client in 1.31 ms median and 2.69 ms p95, down from
+      2.22 and 4.22 ms with a fake planner (100 runs each). All 300 polite
+      requests skipped the planner. Guide still explains them.
 - [x] Codex (`agent/codex/speed-element-text`, #24) skips per-character cleanup
       for printable accessibility text. With 150 synthetic English and Spanish
       controls, cleanup took 0.21 ms median and 0.41 ms p95, down from 2.51

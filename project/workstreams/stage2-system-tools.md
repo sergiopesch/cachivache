@@ -17,5 +17,5 @@ not by clicking through settings.
 - [x] Bluetooth connect and disconnect over BlueZ D-Bus: `bluetooth connect|disconnect "Name"`, paired devices only (by name, kind such as "headphones", or a word of the name), never pairs or powers the adapter; instant phrases on Linux ("connect my headphones")
 - [x] Volume over PipeWire (`wpctl`): `volume N|+N|-N|mute|unmute` lines, capped at 100%; instant phrases on Linux ("set volume to 30", "volume up", "louder", "mute") with no model call
 - [x] Output device selection: `volume output "Name"` picks a sink from `wpctl status` by name or kind ("headphones" = the Bluetooth sink, "speakers", "TV"), then `wpctl set-default`; unclear names fail and list the outputs; instant phrases on Linux ("switch the audio to my headphones", "play the sound through the TV")
-- [ ] Every tool goes through the safety gate and respects dry-run
-- [ ] Tests use a fake D-Bus; nothing touches real devices in CI
+- [x] Every tool goes through the safety gate and respects dry-run: `open`, `volume` and `bluetooth` are mutating system verbs, refused in Guide mode, planned without acting in dry-run (device names left out), and never sent by scripted fixture planners outside dry-run (`SYSTEM_VERBS`); Stop cancels Bluetooth and output switches (#48, #51, #60)
+- [x] Tests use a fake D-Bus; nothing touches real devices in CI: Bluetooth runs against a fake BlueZ on a private bus, volume and output selection against a fake `wpctl` script. A real-hardware pass on the ThinkPad is still to do (needs Sergio there)

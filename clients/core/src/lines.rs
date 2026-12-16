@@ -240,6 +240,15 @@ impl Line {
             _ => None,
         }
     }
+    /// A system action (open an app, volume, Bluetooth, Wi-Fi): it acts on
+    /// the computer, not inside an app, so it needs no target app. Stop
+    /// still undoes it.
+    pub fn is_system(&self) -> bool {
+        matches!(
+            self,
+            Line::Open { .. } | Line::Volume { .. } | Line::Bluetooth { .. } | Line::Wifi { .. }
+        )
+    }
     pub fn posts_input(&self) -> bool {
         !matches!(self, Line::NoInput { .. } | Line::Wait { .. })
     }

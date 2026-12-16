@@ -467,6 +467,7 @@ dependencies = [
  "freefall-client-core",
  "futures-lite",
  "jpeg-encoder",
+ "libc",
  "pipewire",
  "serde",
  "serde_json",

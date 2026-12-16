@@ -18,6 +18,7 @@ path = "src/main.rs"
 pipewire = ["dep:pipewire"]
 
 [dependencies]
+libc = "0.2"
 freefall-client-core.workspace = true
 serde_json.workspace = true
 # Pure Rust JPEG encoder (no C library), used on every OS so it is tested on macOS.

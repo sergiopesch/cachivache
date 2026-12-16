@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import array
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 
@@ -45,7 +46,8 @@ class EnergyVAD:
     def _t(self) -> float:
         return self._total_samples / self.rate
 
-    def feed(self, pcm: bytes) -> list[VADEvent]:
+    def feed(self, pcm: bytes, *, speech_due: Callable[[], bool] | None = None) -> list[VADEvent]:
+        """Always buffer active audio. Optionally skip the running snapshots."""
         # Count PCM16 samples so fractional milliseconds survive across chunks.
         samples = len(pcm) // 2
         self._total_samples += samples
@@ -65,7 +67,8 @@ class EnergyVAD:
             return out
         self._buf.extend(pcm)
         self._silent_samples = 0 if voiced else self._silent_samples + samples
-        out.append(VADEvent("speech", bytes(self._buf), self._t))
+        if speech_due is None or speech_due():
+            out.append(VADEvent("speech", bytes(self._buf), self._t))
         if (
             self._silent_samples * 1000 >= self.hangover_ms * self.rate
             or len(self._buf) / 2 / self.rate >= self.max_utterance_s

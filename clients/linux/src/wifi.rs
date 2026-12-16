@@ -100,19 +100,14 @@ impl Nmcli {
         }
     }
 
-    /// The radio (`[WIFI-HW, WIFI]` as nmcli words) and the UUIDs of the
-    /// Wi-Fi connections that are up or coming up, read in one go, so
-    /// nothing can change between the two.
-    fn snapshot(&self) -> Result<(Vec<String>, Vec<String>), String> {
+    /// The radio (`[WIFI-HW, WIFI]` as nmcli words) and the (UUID,
+    /// interface) pairs of the Wi-Fi connections that are up or coming up,
+    /// read in one go, so nothing can change between the two.
+    fn snapshot(&self) -> Result<(Vec<String>, UpSet), String> {
         if self.snapshot_from_program {
             let out = self.run(&["__snapshot"], QUICK)?;
             let (radio, listing) = out.split_once('\n').unwrap_or((out.as_str(), ""));
-            let mut up: Vec<String> = saved_for_change(listing)?
-                .into_iter()
-                .filter(Saved::is_up)
-                .map(|s| s.uuid)
-                .collect();
-            up.sort();
+            let up = up_set(&saved_for_change(listing)?);
             return Ok((terse_fields(radio.trim()), up));
         }
         snapshot_dbus()
@@ -825,7 +820,7 @@ fn profile_flags_dbus(uuid: &str) -> Result<u32, String> {
 /// connections at a single moment. A connection in that set that goes away
 /// before its details are read fails the check (something changed).
 #[cfg(target_os = "linux")]
-fn snapshot_dbus() -> Result<(Vec<String>, Vec<String>), String> {
+fn snapshot_dbus() -> Result<(Vec<String>, UpSet), String> {
     use std::collections::HashMap;
     use zbus::zvariant::{OwnedObjectPath, OwnedValue};
     let e = |err: zbus::Error| {
@@ -891,7 +886,31 @@ fn snapshot_dbus() -> Result<(Vec<String>, Vec<String>), String> {
         // 1 activating, 2 activated (3 deactivating, 4 deactivated).
         let state = u32::try_from(get("State")?).map_err(|err| e(err.into()))?;
         if state == 1 || state == 2 {
-            up.push(String::try_from(get("Uuid")?).map_err(|err| e(err.into()))?);
+            let uuid = String::try_from(get("Uuid")?).map_err(|err| e(err.into()))?;
+            // The interface it is on: Stop rejoins the profile there, so a
+            // profile that moved to another adapter must not pass. Without
+            // exactly one device the mapping is unknown: refuse.
+            let devices: Vec<OwnedObjectPath> = get("Devices")?
+                .try_into()
+                .map_err(|err: zbus::zvariant::Error| e(err.into()))?;
+            let [device] = devices.as_slice() else {
+                return Err("wifi_failed: Wi-Fi changed while checking; nothing was changed".into());
+            };
+            let iface: String = conn
+                .call_method(
+                    Some(nm),
+                    device.as_str(),
+                    Some(props),
+                    "Get",
+                    &("org.freedesktop.NetworkManager.Device", "Interface"),
+                )
+                .map_err(e)?
+                .body()
+                .deserialize::<OwnedValue>()
+                .map_err(e)?
+                .try_into()
+                .map_err(|err: zbus::zvariant::Error| e(err.into()))?;
+            up.push((uuid, iface));
         }
     }
     up.sort();
@@ -899,7 +918,7 @@ fn snapshot_dbus() -> Result<(Vec<String>, Vec<String>), String> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn snapshot_dbus() -> Result<(Vec<String>, Vec<String>), String> {
+fn snapshot_dbus() -> Result<(Vec<String>, UpSet), String> {
     Err("wifi_failed: NetworkManager is Linux only; nothing was changed".into())
 }
 
@@ -980,8 +999,11 @@ fn wifi_adapters(nm: &impl Fn(&[&str], Duration) -> Result<String, String>) -> R
 }
 
 /// Read the state `op` depends on and decide what to run.
+/// (UUID, interface) of each Wi-Fi profile that is up, sorted.
+type UpSet = Vec<(String, String)>;
+
 /// The Wi-Fi profiles up (with their adapters), to compare two listings.
-fn up_set(saved: &[Saved]) -> Vec<(String, String)> {
+fn up_set(saved: &[Saved]) -> UpSet {
     let mut up: Vec<_> = saved
         .iter()
         .filter(|s| s.is_up())
@@ -1094,8 +1116,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                 // the active Wi-Fi connections, both as planned.
                 still_as_planned(&nm, &saved)?;
                 let (radio, up) = nmcli.snapshot()?;
-                let mut planned: Vec<String> = saved.iter().filter(|s| s.is_up()).map(|s| s.uuid.clone()).collect();
-                planned.sort();
+                let planned = up_set(&saved);
                 if radio != [hw.clone(), soft.clone()] || up != planned {
                     return Err("wifi_failed: Wi-Fi changed while checking; nothing was changed".into());
                 }
@@ -1607,6 +1628,8 @@ case "$*" in
     if [ -f "$D/up_on_snapshot" ]; then up "$(cat "$D/up_on_snapshot")" activated; rm "$D/up_on_snapshot"; fi
     # `line_on_snapshot`: this listing line is added just before the snapshot.
     if [ -f "$D/line_on_snapshot" ]; then cat "$D/line_on_snapshot" >> "$L"; rm "$D/line_on_snapshot"; fi
+    # `device_on_snapshot`: the active profile moves to this interface just before the snapshot.
+    if [ -f "$D/device_on_snapshot" ]; then sed -i "s/:activated:wlp1s0\$/:activated:$(cat "$D/device_on_snapshot")/" "$L"; rm "$D/device_on_snapshot"; fi
     echo "$(cat "$D/hw" 2>/dev/null || echo enabled):$(cat "$D/radio" 2>/dev/null || echo @RADIO@)"
     cat "$L" ;;
   networking) cat "$D/networking" 2>/dev/null || echo enabled ;;
@@ -2774,6 +2797,29 @@ echo "$@" >> "$D/ends"
         );
         put(&dir.join("listing"), idle).unwrap();
         std::fs::write(dir.join("up_on_snapshot"), "u-home").unwrap();
+        let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
+        assert!(r.unwrap_err().contains("changed while checking"));
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_network_that_moves_to_another_adapter_after_the_last_listing_stops_wifi_off() {
+        let (prog, log) = fake("movesnapshot", "enabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        put(
+            &dir.join("devices"),
+            "enp2s0:ethernet\nwlp1s0:wifi\nwlp2s0:wifi\nlo:loopback\n".into(),
+        )
+        .unwrap();
+        put(
+            &dir.join("device_states"),
+            "enp2s0:ethernet:connected\nwlp1s0:wifi:connected\nwlp2s0:wifi:disconnected\nlo:loopback:unmanaged\n"
+                .into(),
+        )
+        .unwrap();
+        std::fs::write(dir.join("device_on_snapshot"), "wlp2s0").unwrap();
         let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
         assert!(r.unwrap_err().contains("changed while checking"));
         assert_eq!(changes(&log), Vec::<String>::new());

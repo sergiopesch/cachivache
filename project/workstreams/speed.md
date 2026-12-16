@@ -58,10 +58,10 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
-- [ ] Port `freefall bench live` to Linux (WAV from a file or a Linux TTS instead of `say`,
-      AT-SPI instead of AX) so we have one end to end number per stage.
-- [ ] A per-turn timing log in the brain: STT, planner, model call (with tokens in and out),
-      decision, ack.
+- [x] Port `freefall bench live` to Linux (WAV from a file or a Linux TTS instead of `say`,
+      AT-SPI instead of AX) so we have one end to end number per stage. Done in #41.
+- [x] A per-turn timing log in the brain: STT, planner, model call (with tokens in and out),
+      decision, ack. Done in #44 (opt-in).
 - [ ] Widen the instant grammar to the stage 2 commands (open, volume, Bluetooth, Wi-Fi) so
       common requests never wait for a model. Target: under 50 ms from text to command line.
       Codex (`agent/codex/speed-instant-network`, #24) checked the boundary between
@@ -69,7 +69,8 @@ Live backend still need separate measurements.
       punctuation in names such as “Home-WiFi” and “office_VPN” stay with the planner (#47).
       A Bluetooth device that uses a whole network word in its name also goes to the planner.
       Volume done: "set volume to 30", "louder", "mute" go from text to a checked line in
-      7.7 us median, 10 us p95 (6,000 runs, cloud container).
+      7.7 us median, 10 us p95 (6,000 runs, cloud container). Open, Bluetooth (#51, #61)
+      and output selection (#60) are instant too. Wi-Fi waits for a command interface (#47).
 - [ ] Cut the tokens per planning step (prompt size, element tables instead of full frames
       where possible), with the accuracy suite showing no loss.
 - [x] Make `make test-brain` faster. Codex (`agent/codex/speed-tests`, #24) shortened
@@ -79,11 +80,13 @@ Live backend still need separate measurements.
       The production wait for an app to respond stays at 1.5 s.
 
 **Claude (client side):**
-- [ ] A timing line per command in the Linux client: capture, encode, send, act.
-- [ ] Capture and encode: frame size and format, reuse buffers, skip unchanged frames.
-- [ ] AT-SPI tree reads: cache, depth limits, read only the target app.
-- [ ] `open`: index the desktop entries once and refresh on change, instead of reading every
-      file on each call.
+- [x] A timing line per command in the Linux client: capture, encode, send, act (#27; capture
+      backend and frame size once per session in #38).
+- [x] Capture and encode: one-pass frame pipeline and SIMD JPEG, 4.4x per frame (#29); JPEG
+      strips (#37); an unchanged frame reuses its JPEG, idle grab 3.4 → 2.7 ms median (#59).
+- [x] AT-SPI tree reads: calls in flight together, 5.4x (#32). Depth limits and target-only
+      reads are not measured separately yet.
+- [x] `open`: index the desktop entries once and refresh on change (#26, #30).
 
 ## Done when
 

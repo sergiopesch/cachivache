@@ -22,6 +22,8 @@ struct FakeDevice {
     /// Connect fails at once with org.bluez.Error.InProgress (another
     /// client is connecting it).
     busy: bool,
+    /// Disconnect takes this long before the device is disconnected.
+    slow_disconnect: Option<Duration>,
     disconnects: AtomicU32,
     calls: Arc<Mutex<Vec<String>>>,
 }
@@ -52,6 +54,9 @@ impl FakeDevice {
     }
     async fn disconnect(&self) {
         self.calls.lock().unwrap().push(format!("disconnect {}", self.alias));
+        if let Some(slow) = self.slow_disconnect {
+            async_io::Timer::after(slow).await;
+        }
         self.disconnects.fetch_add(1, Ordering::SeqCst);
         self.connected.store(false, Ordering::SeqCst);
     }
@@ -120,6 +125,7 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
         connected: AtomicBool::new(false),
         slow: None,
         busy: false,
+        slow_disconnect: None,
         disconnects: AtomicU32::new(0),
         calls: calls.clone(),
     };
@@ -133,7 +139,11 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
         .unwrap()
         .serve_at(
             "/org/bluez/hci0/dev_AA",
-            device("Sony WH-1000XM5", "audio-headphones", true),
+            FakeDevice {
+                // Disconnecting the headphones takes a moment.
+                slow_disconnect: Some(Duration::from_millis(400)),
+                ..device("Sony WH-1000XM5", "audio-headphones", true)
+            },
         )
         .unwrap()
         .serve_at(
@@ -353,4 +363,37 @@ fn stopping_a_call_bluez_already_refused_disconnects_nothing() {
         ["connect Kitchen Speaker", "connect Kitchen Speaker"],
         "a refused Connect may be another client's: never disconnected"
     );
+}
+
+#[test]
+fn stop_during_a_disconnect_reconnects_before_cancel_returns() {
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let bt = Bluez::at(&address).unwrap();
+    bt.set(true, "sony").unwrap();
+    let mut running = Running::start(Bluez::at(&address).unwrap(), false, "sony").unwrap();
+    let start = std::time::Instant::now();
+    while !calls.lock().unwrap().iter().any(|c| c == "disconnect Sony WH-1000XM5") {
+        assert!(start.elapsed() < Duration::from_secs(3), "never disconnected");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    running.cancel();
+    // The client may exit right now: the headphones must be back already.
+    assert_eq!(
+        *calls.lock().unwrap(),
+        [
+            "connect Sony WH-1000XM5",
+            "disconnect Sony WH-1000XM5",
+            "connect Sony WH-1000XM5"
+        ]
+    );
+    let (devices, _) = bt.devices().unwrap();
+    assert!(devices.iter().find(|d| d.alias == "Sony WH-1000XM5").unwrap().connected);
+    assert_eq!(running.poll(), Some(Err("bad_command: stopped by the user".into())));
 }

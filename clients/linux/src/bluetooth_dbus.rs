@@ -310,7 +310,16 @@ impl Pending for Running {
         match was {
             // Cancel a pending Connect now; the worker repeats it once
             // Connect answers, in case this overtook it.
-            Stage::Sent => self.bluez.cancel(&call),
+            Stage::Sent => {
+                self.bluez.cancel(&call);
+                // Do not return (and let the client exit) before the worker
+                // has repeated the cancel or undone the call: a Disconnect
+                // is only reversed once BlueZ has answered it.
+                let wait = 2 * CALL_TIMEOUT + std::time::Duration::from_secs(1);
+                if let Ok(r) = self.done.recv_timeout(wait) {
+                    self.result = Some(r);
+                }
+            }
             // BlueZ answered but the session never took the result: undo a
             // call that succeeded, as if Stop had come a moment sooner.
             // The worker sends right after `Answered`, so this wait is brief.
@@ -318,6 +327,7 @@ impl Pending for Running {
                 if let Ok(Ok(_)) = self.done.recv_timeout(std::time::Duration::from_secs(1)) {
                     self.bluez.undo(&call);
                 }
+                self.result = Some(Err(STOPPED.into()));
             }
             Stage::Waiting | Stage::Stopped => {}
         }

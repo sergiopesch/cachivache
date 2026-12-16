@@ -64,6 +64,9 @@ pub struct Nmcli {
     /// Tests: profile flags as lines `<uuid> <flags>` (missing: 0) instead
     /// of asking NetworkManager over D-Bus.
     profile_flags_file: Option<PathBuf>,
+    /// Tests: the final snapshot comes from the program (`__snapshot`:
+    /// the radio line, then the listing, in one call) instead of D-Bus.
+    snapshot_from_program: bool,
 }
 
 impl Default for Nmcli {
@@ -75,6 +78,7 @@ impl Default for Nmcli {
             net_dir: "/sys/class/net".into(),
             rfkill: "/sys/class/rfkill".into(),
             profile_flags_file: None,
+            snapshot_from_program: false,
         }
     }
 }
@@ -92,7 +96,26 @@ impl Nmcli {
             net_dir: dir.join("net"),
             rfkill: dir.join("rfkill"),
             profile_flags_file: Some(dir.join("profile_flags")),
+            snapshot_from_program: true,
         }
+    }
+
+    /// The radio (`[WIFI-HW, WIFI]` as nmcli words) and the UUIDs of the
+    /// Wi-Fi connections that are up or coming up, read in one go, so
+    /// nothing can change between the two.
+    fn snapshot(&self) -> Result<(Vec<String>, Vec<String>), String> {
+        if self.snapshot_from_program {
+            let out = self.run(&["__snapshot"], QUICK)?;
+            let (radio, listing) = out.split_once('\n').unwrap_or((out.as_str(), ""));
+            let mut up: Vec<String> = saved_wifi(listing)?
+                .into_iter()
+                .filter(Saved::is_up)
+                .map(|s| s.uuid)
+                .collect();
+            up.sort();
+            return Ok((terse_fields(radio.trim()), up));
+        }
+        snapshot_dbus()
     }
 
     /// NetworkManager's flags for the profile `uuid`
@@ -789,6 +812,80 @@ fn profile_flags_dbus(uuid: &str) -> Result<u32, String> {
     u32::try_from(value).map_err(|err| e(err.into()))
 }
 
+/// One `GetAll` on NetworkManager holds the radio and the set of active
+/// connections at a single moment. A connection in that set that goes away
+/// before its details are read fails the check (something changed).
+#[cfg(target_os = "linux")]
+fn snapshot_dbus() -> Result<(Vec<String>, Vec<String>), String> {
+    use std::collections::HashMap;
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+    let e = |err: zbus::Error| {
+        format!("wifi_failed: could not read Wi-Fi from NetworkManager ({err}); nothing was changed")
+    };
+    let conn = zbus::blocking::connection::Builder::system()
+        .map_err(e)?
+        .method_timeout(QUICK)
+        .build()
+        .map_err(e)?;
+    let nm = "org.freedesktop.NetworkManager";
+    let props = "org.freedesktop.DBus.Properties";
+    let all: HashMap<String, OwnedValue> = conn
+        .call_method(
+            Some(nm),
+            "/org/freedesktop/NetworkManager",
+            Some(props),
+            "GetAll",
+            &(nm,),
+        )
+        .map_err(e)?
+        .body()
+        .deserialize()
+        .map_err(e)?;
+    let flag = |key: &str| -> Result<String, String> {
+        let v = all
+            .get(key)
+            .ok_or_else(|| e(zbus::Error::Failure(format!("no {key}"))))?;
+        let on = bool::try_from(v).map_err(|err| e(err.into()))?;
+        Ok(if on { "enabled" } else { "disabled" }.to_string())
+    };
+    let radio = vec![flag("WirelessHardwareEnabled")?, flag("WirelessEnabled")?];
+    let active = all
+        .get("ActiveConnections")
+        .ok_or_else(|| e(zbus::Error::Failure("no ActiveConnections".into())))?;
+    let paths: Vec<OwnedObjectPath> = active
+        .try_clone()
+        .map_err(|err| e(err.into()))?
+        .try_into()
+        .map_err(|err: zbus::zvariant::Error| e(err.into()))?;
+    let mut up = Vec::new();
+    let ac = "org.freedesktop.NetworkManager.Connection.Active";
+    for path in paths {
+        let get = |name: &str| -> Result<OwnedValue, String> {
+            conn.call_method(Some(nm), path.as_str(), Some(props), "Get", &(ac, name))
+                .map_err(e)?
+                .body()
+                .deserialize()
+                .map_err(e)
+        };
+        let kind = String::try_from(get("Type")?).map_err(|err| e(err.into()))?;
+        if kind != "802-11-wireless" {
+            continue;
+        }
+        // 1 activating, 2 activated (3 deactivating, 4 deactivated).
+        let state = u32::try_from(get("State")?).map_err(|err| e(err.into()))?;
+        if state == 1 || state == 2 {
+            up.push(String::try_from(get("Uuid")?).map_err(|err| e(err.into()))?);
+        }
+    }
+    up.sort();
+    Ok((radio, up))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn snapshot_dbus() -> Result<(Vec<String>, Vec<String>), String> {
+    Err("wifi_failed: NetworkManager is Linux only; nothing was changed".into())
+}
+
 #[cfg(not(target_os = "linux"))]
 fn profile_flags_dbus(_uuid: &str) -> Result<u32, String> {
     Err("wifi_failed: NetworkManager is Linux only; nothing was changed".into())
@@ -973,14 +1070,16 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                         "wifi_failed: {dev} is in use outside NetworkManager and would not come back after Wi-Fi off; change it in Settings. Nothing was changed"
                     ));
                 }
-                // A network that came up during any read above is not left
-                // out of the rejoin.
+                // A network that came up during any read above would be left
+                // out of the rejoin, and a radio switched in Settings would
+                // be switched back by Stop: the final listing (every refusal
+                // the first one had) and then one snapshot of the radio and
+                // the active Wi-Fi connections, both as planned.
                 still_as_planned(&nm, &saved)?;
-                // Last, the quickest read: the radio itself may have been
-                // switched meanwhile (in Settings), during the listing too;
-                // then the undo would undo someone else's change.
-                let again = nm(&["-t", "-f", "WIFI-HW,WIFI", "radio"], QUICK)?;
-                if terse_fields(again.trim()) != [hw.clone(), soft.clone()] {
+                let (radio, up) = nmcli.snapshot()?;
+                let mut planned: Vec<String> = saved.iter().filter(|s| s.is_up()).map(|s| s.uuid.clone()).collect();
+                planned.sort();
+                if radio != [hw.clone(), soft.clone()] || up != planned {
                     return Err("wifi_failed: Wi-Fi changed while checking; nothing was changed".into());
                 }
                 undo.extend(rejoin(&saved, None, "5", REJOIN));
@@ -1478,6 +1577,11 @@ case "$*" in
       echo "${v:-0 (none)}"
     done ;;
   *radio) echo "$(cat "$D/hw" 2>/dev/null || echo enabled):$(cat "$D/radio" 2>/dev/null || echo @RADIO@)" ;;
+  __snapshot)
+    # `up_on_snapshot`: this profile came up just before the snapshot.
+    if [ -f "$D/up_on_snapshot" ]; then up "$(cat "$D/up_on_snapshot")" activated; rm "$D/up_on_snapshot"; fi
+    echo "$(cat "$D/hw" 2>/dev/null || echo enabled):$(cat "$D/radio" 2>/dev/null || echo @RADIO@)"
+    cat "$L" ;;
   networking) cat "$D/networking" 2>/dev/null || echo enabled ;;
   *'DEVICE,TYPE device') cat "$D/devices" 2>/dev/null || printf 'enp2s0:ethernet\nwlp1s0:wifi\nlo:loopback\n' ;;
   *'DEVICE,TYPE,STATE device')
@@ -1626,6 +1730,7 @@ echo "$@" >> "$D/ends"
                 !l.contains("connection show")
                     && !l.ends_with(" radio")
                     && l != "networking"
+                    && l != "__snapshot"
                     && !l.ends_with("TYPE device")
                     && !l.ends_with("STATE device")
                     && !l.contains("GENERAL.AUTOCONNECT")
@@ -1666,7 +1771,7 @@ echo "$@" >> "$D/ends"
                     format!("-g {SECRET_FLAGS} connection show uuid u-home"),
                     "-t -f DEVICE,TYPE,STATE device".into(),
                     "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
-                    "-t -f WIFI-HW,WIFI radio".into(),
+                    "__snapshot".into(),
                     "radio wifi off".into()
                 ]
             )
@@ -2624,6 +2729,23 @@ echo "$@" >> "$D/ends"
         );
         put(&dir.join("listing"), idle).unwrap();
         std::fs::write(dir.join("radio_off_on_listing"), "2").unwrap();
+        let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
+        assert!(r.unwrap_err().contains("changed while checking"));
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_network_that_comes_up_after_the_last_listing_stops_wifi_off() {
+        let (prog, log) = fake("upsnapshot", "enabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        let idle = LISTING.replace(
+            "u-home:802-11-wireless:yes:activated:wlp1s0",
+            "u-home:802-11-wireless:no::",
+        );
+        put(&dir.join("listing"), idle).unwrap();
+        std::fs::write(dir.join("up_on_snapshot"), "u-home").unwrap();
         let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
         assert!(r.unwrap_err().contains("changed while checking"));
         assert_eq!(changes(&log), Vec::<String>::new());

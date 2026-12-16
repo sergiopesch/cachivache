@@ -58,6 +58,8 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [ ] Codex (`agent/codex/speed-vad-copies`, #24) is measuring unused
+      audio copies between partial transcriptions.
 - [x] Codex (`agent/codex/speed-per-cent`, #24) added British English
       volume percentages. “Set the volume to thirty per cent” reached the
       Linux dry-run client in 1.41 ms median and 2.39 ms p95, down from

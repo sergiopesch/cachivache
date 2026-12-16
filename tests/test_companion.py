@@ -4,6 +4,7 @@ provider, dry run, no real input."""
 
 import asyncio
 import json
+from types import SimpleNamespace
 
 from freefall.providers.fake import FakeProvider
 from freefall.server.session import MAX_MEMORY_CHARS, MEMORY_END, MEMORY_START, insert_text, memory_hint
@@ -216,7 +217,7 @@ def test_insert_is_validated_and_waits_for_a_running_task():
     asyncio.run(run())
 
 
-def test_private_mode_insert_types_only_into_the_shared_app():
+def test_private_mode_insert_types_only_into_the_shared_app(monkeypatch):
     # Fake client over a socket: nothing reaches a real app.
     async def run():
         async with client("background") as (ws, s):
@@ -237,19 +238,36 @@ def test_private_mode_insert_types_only_into_the_shared_app():
             assert c["mode"] == "drive" and c["line"] == 'type "Meet at 3 pm."'
             await ack(ws, c)
             assert await s.job == [c["line"] + " (ok)"]
-            # Background: the client types into the shared app's process alone,
-            # so no frontmost check is needed. Typing may have moved focus, so
-            # the next focus report counts only once read after that command
-            # (after_cmd) and arrived 1.2 s after it ran.
+            # Background targets the shared app even when it is not frontmost.
+            # Only control the session's report receipt time. Keep the real gate,
+            # command serial, acknowledgement and asyncio deadlines.
             s.mode = "background"
-            await asyncio.sleep(1.25)
             focus = dict(FIELD_FOCUS["ax_focus"], after_cmd=c["cmd_id"])
-            await send(ws, "client.state", **dict(FIELD_FOCUS, ax_focus=focus))
+            report = dict(FIELD_FOCUS, ax_focus=focus)
+            assert s.focus_moved_t > 0 and s.focus_moved_serial == s.serial
+            cutoff = s.focus_moved_t + 1.2
+            received = cutoff - 0.001
+            monkeypatch.setattr("freefall.server.session.time", SimpleNamespace(monotonic=lambda: received))
+
+            # Even the right serial is stale a millisecond before the cutoff.
+            # Without trusted focus, typing spaces needs confirmation.
+            await send(ws, "client.state", **report)
             await send(ws, "answer.insert", text="Meet at 4 pm.")
+            assert (await until(ws, "computer.safety.finished"))["outcome"] == "confirm"
+            q = await until(ws, "confirm.request")
+            await send(ws, "confirm.reply", confirm_id=q["confirm_id"], approved=False)
+            assert "denied" in (await asyncio.wait_for(s.job, 3))[-1]
+            await until(ws, "error", code="insert")
+
+            # At the cutoff the same report can be trusted.
+            received = cutoff
+            await send(ws, "client.state", **report)
+            await send(ws, "answer.insert", text="Meet at 4 pm.")
+            assert (await until(ws, "computer.safety.finished"))["outcome"] == "allow"
             c = (await until(ws, "computer.commands"))["cmds"][0]
-            assert c["mode"] == "background"
+            assert c["mode"] == "background" and c["line"] == 'type "Meet at 4 pm."'
             await ack(ws, c)
-            await s.job
+            assert await s.job == [c["line"] + " (ok)"]
 
     asyncio.run(run())
 

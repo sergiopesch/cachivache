@@ -1103,3 +1103,23 @@ def test_replace_only_never_brings_back_a_card_that_is_gone():
         return hub
 
     assert "c_x" not in asyncio.run(go()).cards
+
+
+def test_dismissing_a_streaming_answer_keeps_it_closed_with_no_notification(monkeypatch):
+    async def fake_answer(request, provider, key, partial=None, **kw):
+        stream = partial.__self__  # AnswerStream.update
+        partial("", WEATHER)
+        await asyncio.sleep(0.2)
+        partial("Grey all", WEATHER)
+        await asyncio.sleep(0.2)
+        assert await stream.session.stage.action(stream.cid, "dismiss") is None  # the user closes it
+        partial("Grey all afternoon,", WEATHER)
+        await asyncio.sleep(0.2)
+        return answers.Outcome("search", SUMMARY, "weather London", WEATHER, {"route": 1.0})
+
+    seen, shown, replay = _stage_session_answer(monkeypatch, True, fake_answer)
+    kinds = [(m["type"], m.get("state")) for m in shown]
+    assert kinds == [("card", "pending"), ("card", "ready"), ("dismiss", None)], kinds
+    assert [e for e in seen if e["type"] == "say"] == []  # no fallback notification either
+    assert [m for m in replay if m.get("type") == "card"] == []
+    assert seen[-1]["data"]["state"] == "done"

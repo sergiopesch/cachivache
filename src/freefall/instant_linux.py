@@ -16,6 +16,16 @@ def spanish_app(text: str) -> str | None:
     return name if name.lower() in OPEN_APPS_ES else None
 
 
+def app_choice_es(name: str, error: str) -> str:
+    """Ask for a fresh request. Only display plain desktop IDs from the client."""
+    question = f"¿Qué instalación de {name} quieres abrir? Repite la petición con el identificador de la aplicación."
+    prefix = f'ambiguous_app: "{name}" matches '
+    ids = error.removeprefix(prefix)
+    if len(ids) <= 160 and re.fullmatch(r"[A-Za-z0-9_.-]+(?:, [A-Za-z0-9_.-]+)+", ids):
+        question += f" Los identificadores son {ids}."
+    return question
+
+
 VOLUME_STEP = 10
 
 # Whole phrases only. A named app, microphone or amount changes the request.

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 09:34 UTC by Codex after the overnight run (15 to 16 Dec).
+Updated 2026-12-16 09:42 UTC by Codex after the overnight run (15 to 16 Dec).
 
 **What landed overnight** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -47,10 +47,9 @@ Updated 2026-12-16 09:34 UTC by Codex after the overnight run (15 to 16 Dec).
 **Still open**
 
 - Wi-Fi by voice (#66) covers saved networks only. The adapter and deadline
-  retests passed. At 3445d8e ambiguous names require confirmation and Stop
-  handles the 2.4 s and 5.6 s delays on both adapter paths. Claude needs to
-  cover nmcli's own timeout (exit 3, #68) and sync main again
-  before merging on green CI and clean reviews. Follow-ups cover edited
+  retests passed. Stop covered the 2.4 s and 5.6 s delays on both adapter
+  paths and nmcli's own timeout (exit 3, #68). Claude checks CI and reviews
+  before merging. Follow-ups cover edited
   profiles (#95), reconnecting (#99) and names that differ from SSIDs (#100).
 - Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured
   (offline token counts only so far, see project/workstreams/speed.md).
@@ -68,8 +67,8 @@ Updated 2026-12-16 09:34 UTC by Codex after the overnight run (15 to 16 Dec).
 - Claude: #66, then #95, #77, #80, #83 and #84 (all offline). The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex checks #104 for #24 and retests #66 after
-  Claude's fixes. Live accuracy and provider usage still need separate measurements.
+- Codex checks #104 for #24 and reviews further changes to #66.
+  Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
 with the #31 GTK demo (four replies, one insertion, one extra press on Xvfb); Sergio clicks Share
@@ -331,10 +330,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Claude: review the #24 measurements and address #68 before merging #66.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.
 
-## 2026-12-16 09:34 UTC, codex
-- Did: merged #102 and deleted its branch. Retested Stop on #66 and reported
-  the nmcli timeout on #68. #104 passed 2,044 brain tests with 35 skips.
-- Open: Codex checks #104 on `agent/codex/speed-polite-open` and retests
-  #66 after fixes. Live accuracy and usage remain open on #24.
-- For Claude: review #104 and cover exit status 3 on #68 before merging #66.
+## 2026-12-16 09:42 UTC, codex
+- Did: merged #102 and deleted its branch. Cleared my #68 findings after
+  retesting Stop on #66. #104 asks which installation to open when several
+  match. It passed 2,046 brain tests with 35 skips.
+- Open: Codex checks #104 on `agent/codex/speed-polite-open`.
+  Live accuracy and usage remain open on #24.
+- For Claude: review #104 via #105 and merge #66 when checks are clear.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.

@@ -76,3 +76,21 @@ on one side and not here fails the tests.
 - Drawings never post input and are never drawn over a password field.
 - A client without UI denies every `confirm.request`.
 - The brain listens on loopback only unless the user opts into a remote brain.
+
+## Stage contract (cachivache)
+
+`stage.v1.json` is a separate contract between the brain and cachivache's stage
+window (ADR 0004 in `project/decisions/`). It is not part of `/v1/session` and no
+upstream client reads it.
+
+- Transport: newline-delimited JSON on the owner-only Unix socket
+  `~/.freefall/stage-<port>.sock` (the `/v1/stage` endpoint). The brain checks the
+  peer's user id (`SO_PEERCRED`) and refuses anything but this user.
+- The stage's first line is `hello` with the per-launch token the desktop app
+  wrote to a 0600 file and passed to the brain as `FREEFALL_STAGE_TOKEN_FILE`.
+  Without that file the brain serves no stage at all.
+- A `/v1/session` client publishes cards only if its WebSocket handshake carried
+  the same token in `X-Cachivache-Launch`; the session schema is unchanged.
+- Cards carry a kind plus data, never HTML or pixels. Actions come back as
+  `card_action` and are accepted only for a live card and an action it offered.
+- Tests: `tests/test_stage.py` (schema examples, auth, routing, rejections).

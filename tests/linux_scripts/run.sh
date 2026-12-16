@@ -30,9 +30,17 @@ check "no restart advice when nothing changed" '! grep -q Restart <<<"$out"'
 out="$(run_keys ok $'\n\n')"; rc=$?
 check "empty answers keep keys, exit 0, no restart" '[ $rc -eq 0 ] && ! grep -q Restart <<<"$out"'
 
+# Keep the existing prompts untouched and save only the new field.
+out="$(CALLS="$T/spotify" run_keys ok $'\n\nexample-id' 2>&1)"; rc=$?
+check "saves only the Spotify client ID" '[ $rc -eq 0 ] && [ "$(grep "^store " "$T/spotify")" = "store SPOTIFY_CLIENT_ID" ]'
+check "keeps the Spotify client ID out of output" '! grep -q example-id <<<"$out"'
+out="$(run_keys reject $'\n\nexample-id' 2>&1)"; rc=$?
+check "reports Spotify store failure without the value" '[ $rc -ne 0 ] && grep -q "Could NOT save: SPOTIFY_CLIENT_ID" <<<"$out" && ! grep -q example-id <<<"$out"'
+
 w() { env -i PATH="$PATH" CACHIVACHE_SYSTEM_PYTHON="$T/ok" "$@" bash "$S/with-keys.sh" env 2>/dev/null; }
 check "loads saved keys" 'w | grep -q "^OPENAI_API_KEY=SYNTH-OPENAI_API_KEY$"'
-for pair in OPENAI_API_KEY:OPENAI_API_KEY GEMINI_API_KEY:GOOGLE_API_KEY ANTHROPIC_API_KEY:CLAUDE_API_KEY BRAVE_SEARCH_API_KEY:BRAVE_API_KEY OPENROUTER_API_KEY:OPENROUTER_API_KEY; do
+check "loads the Spotify client ID" 'w | grep -q "^SPOTIFY_CLIENT_ID=SYNTH-SPOTIFY_CLIENT_ID$"'
+for pair in SPOTIFY_CLIENT_ID:SPOTIFY_CLIENT_ID OPENAI_API_KEY:OPENAI_API_KEY GEMINI_API_KEY:GOOGLE_API_KEY ANTHROPIC_API_KEY:CLAUDE_API_KEY BRAVE_SEARCH_API_KEY:BRAVE_API_KEY OPENROUTER_API_KEY:OPENROUTER_API_KEY; do
   saved="${pair%%:*}"; alias="${pair#*:}"
   check "$alias set wins over saved $saved" "! w $alias=mine | grep -q '^$saved=SYNTH'"
 done
@@ -60,7 +68,7 @@ out="$(env -u CACHIVACHE_NO_KEYRING DISPLAY=:99 PATH="$T/bin:$PATH" CACHIVACHE_S
 check "a zenity that cannot start fails visibly, not as Cancel" '[ $rc -ne 0 ] && grep -q "could not open" <<<"$out"'
 printf '#!/bin/bash\nexit 1\n' > "$T/bin/zenity"
 out="$(env -u CACHIVACHE_NO_KEYRING DISPLAY=:99 PATH="$T/bin:$PATH" CACHIVACHE_SYSTEM_PYTHON="$T/ok" bash "$S/keys.sh" </dev/null 2>&1)"; rc=$?
-check "Cancel in the window keeps keys, exit 0" '[ $rc -eq 0 ] && grep -q "Kept as they were: OPENAI_API_KEY BRAVE_SEARCH_API_KEY" <<<"$out"'
+check "Cancel in the window keeps keys, exit 0" '[ $rc -eq 0 ] && grep -q "Kept as they were: OPENAI_API_KEY BRAVE_SEARCH_API_KEY SPOTIFY_CLIENT_ID" <<<"$out"'
 out="$(env -i PATH="$PATH" TMPDIR="$T/missing" OPENAI_API_KEY=a BRAVE_API_KEY=b CLAUDE_API_KEY=c GOOGLE_API_KEY=d OPENROUTER_API_KEY=e CACHIVACHE_SYSTEM_PYTHON="$T/ok" bash "$S/with-keys.sh" echo RAN 2>/dev/null)"
 check "starts without writable temp space" '[ "$out" = RAN ]'
 out="$(env -i PATH="$PATH" TMPDIR="$T/missing" CACHIVACHE_SYSTEM_PYTHON="$T/broken" bash "$S/with-keys.sh" echo RAN 2>&1)"

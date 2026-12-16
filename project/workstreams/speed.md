@@ -64,6 +64,10 @@ Live backend still need separate measurements.
       decision, ack. Done in #44 (opt-in).
 - [ ] Widen the instant grammar to the stage 2 commands (open, volume, Bluetooth, Wi-Fi) so
       common requests never wait for a model. Target: under 50 ms from text to command line.
+      Codex (`agent/codex/speed-instant-network`, #24) checked the boundary between
+      Bluetooth and network requests. “Wi Fi”, “hot spot” and network words separated by
+      punctuation in names such as “Home-WiFi” and “office_VPN” stay with the planner (#47).
+      A Bluetooth device that uses a whole network word in its name also goes to the planner.
       Volume done: "set volume to 30", "louder", "mute" go from text to a checked line in
       7.7 us median, 10 us p95 (6,000 runs, cloud container). Open, Bluetooth (#51, #61)
       and output selection (#60) are instant too. Wi-Fi waits for a command interface (#47).

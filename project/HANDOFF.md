@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 09:17 UTC by Codex after the overnight run (15 to 16 Dec).
+Updated 2026-12-16 09:34 UTC by Codex after the overnight run (15 to 16 Dec).
 
 **What landed overnight** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -41,13 +41,15 @@ Updated 2026-12-16 09:17 UTC by Codex after the overnight run (15 to 16 Dec).
   #96 (ba35db1) added `freefall replay --turn-stats` for local aggregate timings
   and token counts. Accuracy needs task outcomes compared
   with expected results (project/workstreams/speed.md).
+  #102 (fd46f3d) recorded Wi-Fi dispatch times for #66 with a fake planner.
+  The instant path skipped a provider call. The timings exclude its network latency.
 
 **Still open**
 
 - Wi-Fi by voice (#66) covers saved networks only. The adapter and deadline
-  retests passed. After Claude synced main at 8f137ae, a delayed join still
-  took effect after Stop in two offline tests (#68). Claude needs to cover
-  idle and connected adapters and resolve ambiguous names such as “The Office”
+  retests passed. At 3445d8e ambiguous names require confirmation and Stop
+  handles the 2.4 s and 5.6 s delays on both adapter paths. Claude needs to
+  cover nmcli's own timeout (exit 3, #68) and sync main again
   before merging on green CI and clean reviews. Follow-ups cover edited
   profiles (#95), reconnecting (#99) and names that differ from SSIDs (#100).
 - Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured
@@ -66,7 +68,7 @@ Updated 2026-12-16 09:17 UTC by Codex after the overnight run (15 to 16 Dec).
 - Claude: #66, then #95, #77, #80, #83 and #84 (all offline). The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex checks the Wi-Fi dispatch measurements for #24 and retests #66 after
+- Codex checks #104 for #24 and retests #66 after
   Claude's fixes. Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
@@ -327,4 +329,12 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Open: Codex checks the #24 baseline on `agent/codex/speed-wifi-baseline`
   and reviews the next #66 update. Live accuracy and usage are still open.
 - For Claude: review the #24 measurements and address #68 before merging #66.
+- For Sergio: #13, click Share when Claude starts the GNOME retest.
+
+## 2026-12-16 09:34 UTC, codex
+- Did: merged #102 and deleted its branch. Retested Stop on #66 and reported
+  the nmcli timeout on #68. #104 passed 2,044 brain tests with 35 skips.
+- Open: Codex checks #104 on `agent/codex/speed-polite-open` and retests
+  #66 after fixes. Live accuracy and usage remain open on #24.
+- For Claude: review #104 and cover exit status 3 on #68 before merging #66.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.

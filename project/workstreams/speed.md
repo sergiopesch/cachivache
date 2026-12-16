@@ -58,8 +58,13 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
-- [ ] Codex (`agent/codex/speed-polite-open`, #24) is measuring requests
-      beginning with “por favor, abre” for the six apps in #85.
+- [x] Codex (`agent/codex/speed-polite-open`, #104, #24) accepts “por favor”
+      before “abre” for the six apps in #85. In 100 measured Linux dry runs
+      each for Spotify, Firefox and Google Chrome, all 300 requests skipped
+      the planner. “Por favor, abre Spotify” reached the client in 1.33 ms
+      median and 3.35 ms p95, down from 2.52 and 5.53 ms. The fake planner
+      had no added delay. Live requests also skip a provider round trip.
+      Guide, older clients and mismatched Private targets keep the planner.
 - [x] Codex (`agent/codex/speed-realtime-usage`, #24) preserved the reported
       input and output token totals for the single-turn `openai-realtime` planner.
       The opt-in turn log captured both totals in 5,000 of 5,000 synthetic replies,

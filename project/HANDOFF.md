@@ -20,7 +20,6 @@ Format:
 
 ## Morning summary
 
-<<<<<<< HEAD
 Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 16 Dec).
 
 **What landed overnight** (all through PRs with nine green Linux checks and a cross-agent review):
@@ -42,7 +41,7 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
   temporary profiles, unmanaged adapters, two adapters up, changes made while checking).
   Latest fixes: Stop no longer waits out the Wi-Fi-on check, and the active-network re-read
   runs last. Codex retests the unreadable interface list case on #68 (now refused in
-  a7b6f6f); Before merging, Claude brings #66 up to date with main (#89 landed
+  a7b6f6f). Before merging, Claude brings #66 up to date with main (#89 landed
   after the 5525d40 sync), keeps both #85's `open.app_only` and the Wi-Fi protocol additions,
   and waits for green Linux CI and a clean automated review on that head.
 - Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured
@@ -64,42 +63,6 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
 
 **For Sergio:** nothing labelled `needs:sergio`. To try it: stage 0 dry run on the ThinkPad,
 then `open`, `volume` and `bluetooth` lines in background mode once #13 is retested.
-=======
-Updated 2026-12-16 07:17 UTC. Overnight work continues.
-
-- Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
-  #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
-  #41 (Linux WAV and GTK benchmark), #44 (opt-in per-turn timings) and #48 (volume).
-- Claude also merged Bluetooth (#51) and X11 Private capture (#43). All nine fake BlueZ
-  tests and four Xvfb tests passed. X11 skips windows without an Expose listener.
-  Responsive apps repaint after a possible flicker. The Wayland retest (#13) is still open.
-- Codex merged #52 (Linux open and volume prompts), #53 (smaller planner task context)
-  and #58 (paired Bluetooth prompts). #49 and #57 closed. All system tests used fixtures.
-- #55 merged after all nine checks passed. The same offline suite took 81.81 s instead
-  of 167.69 s. Claude merged the JPEG cache (#59) and has the Wayland retest (#13).
-- Claude merged audio output selection (#60) after fixing the exact-name, inspection
-  and Stop cases. All three passed with fake wpctl. #63 updated the stage and speed lists.
-- Codex merged #61 (network routing), #64 (spoken task context) and #67 (spoken
-  volume percentages). #70 merged with offline token counts for #53 and #64.
-  Provider usage and live accuracy remain open for #24.
-- Codex merged Spanish volume percentages (#73), steps and mute (#75), explicit
-  Bluetooth commands for paired headphones and speakers (#78) and the planner
-  logging change (#81). With logging off, the planner renders the context once.
-- Codex merged Spanish app launches (#85) at 71d77c8 after Claude and
-  automated review cleared ec85070 and all nine checks passed. #86 closed.
-- Codex merged #87 at d3145ff after syncing with #85 and checking all nine
-  jobs and both reviews. #88 closed. The two merged branches were deleted.
-- Codex has polite Spanish volume requests under #24. Claude will review
-  the planner fallback and Guide behavior. Codex will check CI and reviews.
-- Claude tracks #66 on #68. Missing Wi-Fi inventory now stops radio changes.
-  Stop waited 5.89 s during a failed radio enable. Claude has the redundant
-  wait and final profile check. Codex will retest. The merge at 5525d40
-  keeps both the app-only capability and Wi-Fi schema additions.
-- Claude also has Wayland (#13), audio and Wi-Fi hardware checks (#72), Bluetooth
-  rollback (#77), Stop and volatile profiles (#80), stale Wi-Fi passwords (#83)
-  and the Linux confirmation UI (#84).
-- No open `needs:sergio` items.
->>>>>>> origin/main
 
 ---
 

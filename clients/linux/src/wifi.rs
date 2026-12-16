@@ -1354,7 +1354,15 @@ fn restorable(
                 s.name
             ));
         }
-        if !s.device.is_empty() && nmcli.edited_since_joined(&s.uuid, &s.device, stop, deadline)? {
+        // Without the interface nothing can be compared, and Stop would not
+        // know which adapter to rejoin it on.
+        if s.device.is_empty() {
+            return Err(format!(
+                "wifi_failed: nmcli shows no interface for {:?}; nothing was changed",
+                s.name
+            ));
+        }
+        if nmcli.edited_since_joined(&s.uuid, &s.device, stop, deadline)? {
             return Err(format!(
                 "wifi_failed: {:?} was edited in Settings since it connected, so Stop would join the edited network instead; reconnect it first. Nothing was changed",
                 s.name
@@ -4215,6 +4223,30 @@ echo "$@" >> "$D/ends"
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_change_that_drops_a_network_with_no_interface_is_refused() {
+        // Without the interface the edited check cannot run, so the join
+        // and radio off are refused like Disconnect, with nothing sent.
+        for (tag, op) in [
+            ("nodevoff", Wifi::Radio(false)),
+            ("nodevjoin", Wifi::Connect("Office".into())),
+        ] {
+            let (prog, log) = fake(tag, "enabled", "0", 0);
+            let dir = prog.parent().unwrap().to_path_buf();
+            put(
+                &dir.join("listing"),
+                LISTING.replace(":activated:wlp1s0", ":activated:"),
+            )
+            .unwrap();
+            std::fs::write(dir.join("edited"), "u-home\n").unwrap();
+            let err = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), op)).unwrap_err();
+            assert!(err.contains("no interface"), "{tag}: {err}");
+            assert_eq!(changes(&log), Vec::<String>::new(), "{tag}");
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn only_the_settings_a_rejoin_uses_count_as_edited() {
@@ -4244,6 +4276,15 @@ echo "$@" >> "$D/ends"
             &mk("Home", None)
         ));
         assert!(differs(&mk("Home", None), &mk("Home2", None)));
+        // A newly set or changed adapter binding counts.
+        assert!(differs(
+            &mk("Home", Some(("interface-name", s("wlp2s0")))),
+            &mk("Home", None)
+        ));
+        assert!(differs(
+            &mk("Home", Some(("interface-name", s("wlp2s0")))),
+            &mk("Home", Some(("interface-name", s("wlp1s0"))))
+        ));
         let mut no_mode = mk("Home", None);
         no_mode.get_mut("802-11-wireless").unwrap().remove("mode");
         assert!(differs(&no_mode, &mk("Home", None)));

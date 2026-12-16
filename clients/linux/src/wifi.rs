@@ -793,7 +793,18 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
             still_as_planned(&nm, &saved)?;
             let wait = JOIN_WAIT_S.to_string();
             Ok(Plan::Change {
-                apply: args(&["--wait", &wait, "connection", "up", "uuid", &net.uuid]),
+                // Pinned to the adapter checked above: a join elsewhere
+                // would fall outside the rollback.
+                apply: args(&[
+                    "--wait",
+                    &wait,
+                    "connection",
+                    "up",
+                    "uuid",
+                    &net.uuid,
+                    "ifname",
+                    adapter,
+                ]),
                 wait: JOIN,
                 undo,
             })
@@ -1307,7 +1318,7 @@ echo "$@" >> "$D/ends"
         assert_eq!(r, Ok("nmcli"));
         assert_eq!(
             c.last().map(String::as_str),
-            Some("--wait 14 connection up uuid u-office")
+            Some("--wait 14 connection up uuid u-office ifname wlp1s0")
         );
         // Already joined: nothing to change.
         let (r, c) = run(Wifi::Connect("Home 5G".into()));
@@ -1464,7 +1475,7 @@ echo "$@" >> "$D/ends"
         assert_eq!(
             &c[c.len() - 2..],
             [
-                "--wait 14 connection up uuid u-office",
+                "--wait 14 connection up uuid u-office ifname wlp1s0",
                 "--wait 0 connection up uuid u-home ifname wlp1s0"
             ],
             "{c:?}"
@@ -1482,7 +1493,7 @@ echo "$@" >> "$D/ends"
         assert_eq!(
             &c[c.len() - 2..],
             [
-                "--wait 14 connection up uuid u-office",
+                "--wait 14 connection up uuid u-office ifname wlp1s0",
                 "--wait 0 connection up uuid u-home ifname wlp1s0"
             ],
             "{c:?}"
@@ -1635,7 +1646,7 @@ echo "$@" >> "$D/ends"
         assert_eq!(
             tail,
             vec![
-                "--wait 14 connection up uuid u-office",
+                "--wait 14 connection up uuid u-office ifname wlp1s0",
                 "--wait 0 connection up uuid u-home ifname wlp1s0"
             ]
         );

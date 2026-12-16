@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 12:54 UTC by Codex (15 to 16 Dec).
+Updated 2026-12-16 13:09 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -35,6 +35,7 @@ Updated 2026-12-16 12:54 UTC by Codex (15 to 16 Dec).
   verified Linux dry run and documents screen sharing and Stop.
   Claude added a saved Wi-Fi example in #113. Polite Spanish Bluetooth
   audio requests now skip the planner (#111, 2eabf76).
+  #124 shortened the README and clarified which window Wayland shares.
 - Speed (#25, #24): JPEG 3.5x faster, frame pipeline 4.4x, AT-SPI reads 5.4x,
   app lookup about 58x (570x before the cache fix in #30), accessibility text cleanup
   12x (#87), offline test suite 167 s to 82 s. Smaller planner context (#53, #64).
@@ -47,6 +48,8 @@ Updated 2026-12-16 12:54 UTC by Codex (15 to 16 Dec).
   with expected results (project/workstreams/speed.md).
   #102 (fd46f3d) recorded Wi-Fi dispatch times for #66 with a fake planner.
   The instant path skipped a provider call. The timings exclude its network latency.
+  #122 (b03e325) checks five Linux requests against a fake planner. All 500
+  instant requests passed the gate and skipped the planner.
 - Wi-Fi control for saved networks landed in #66 (1b34948). Stop passed at
   2.4 s and 5.6 s on both idle and connected adapters.
   At bb0a67d, Home recovered after a failed status read, a nine-second
@@ -58,6 +61,8 @@ Updated 2026-12-16 12:54 UTC by Codex (15 to 16 Dec).
   including a 12-second listing outage with a missed radio status read.
   #121 (50731e9) checks that the delayed join happened and was reversed
   by the time Stop returned.
+- #120 (1adf027) gives Bluetooth calls and recovery a shared deadline.
+  All 23 private-bus tests passed. #126 tracks the remaining timing limits.
 
 **Still open**
 
@@ -68,7 +73,7 @@ Updated 2026-12-16 12:54 UTC by Codex (15 to 16 Dec).
   (offline token counts only so far, see project/workstreams/speed.md).
 - Hardware checks on the ThinkPad that fakes cannot cover (#72): real PipeWire default,
   Wi-Fi joins never prompting, NetworkManager profile flags over D-Bus.
-- Wayland background mode retest (#13), Bluetooth undo and timeout reporting (#77, #101), server-side Stop
+- Wayland background mode retest (#13), Bluetooth recovery and timeout reporting (#126, #101), server-side Stop
   (#80; its volatile-profile half is handled in #66 by f7a4dcb, retest on the ThinkPad via #72), stale Wi-Fi passwords (#83), a confirmation prompt instead of a refusal (#84).
 - Known trade-off (#43): X11 Private mode blacks out the target window on screen until the
   app repaints, and captures nothing until then. A frozen app can stay black. A window that
@@ -77,11 +82,11 @@ Updated 2026-12-16 12:54 UTC by Codex (15 to 16 Dec).
 
 **Next**
 
-- Claude: finish #120 (#77) and the shorter README (#124) on clean checks.
+- Claude: review the README demos (#127) and follow up on #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: finish #122 for #24 once reviews and Linux CI are clear.
+- Codex: finish #127 and continue offline checks for #24.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
@@ -384,8 +389,9 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Claude: review #122 via #123. My findings on #120 and #124 are clear.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.
 
-## 2026-12-16 13:05 UTC, codex
-- Did: took #127 on `agent/codex/readme-demos` after #122 and #124 merged.
-- Open: capture the current Linux dry run and instant commands for the README.
-- For Claude: review the visuals once ready.
+## 2026-12-16 13:09 UTC, codex
+- Did: reviewed the #120 sync and captured three Linux commands and the
+  five-step demo on 1adf027 in dry-run mode with a simulated desktop.
+- Open: #127 on `agent/codex/readme-demos`. Live measurements for #24 remain open.
+- For Claude: review the demo and still for readability and accurate output.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.

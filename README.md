@@ -5,7 +5,9 @@ switch audio output, connect paired Bluetooth devices and join saved Wi-Fi netwo
 It understands typed requests in English and Spanish. **Dry run is the default**, so nothing
 on your desktop changes until you switch it off.
 
-![All five steps return ok=true and the client confirms that it sent no input.](assets/cachivache-linux.png)
+<img src="assets/cachivache-commands.gif" width="900" alt="Three Linux dry runs return ok=true for opening Firefox, setting the volume to 30% and connecting headphones.">
+
+*Run from `clients/target/debug` with `grep` showing only the results.*
 
 ## Try it (no API key)
 
@@ -24,6 +26,8 @@ In a second terminal, from the same folder:
 ```sh
 clients/target/debug/freefall-linux --fake --mode dry-run --text "Show me a dry run"
 ```
+
+<img src="assets/cachivache-linux.png" width="900" alt="The five-step demo returns five ok=true lines and confirms that it sent no input.">
 
 Look for five `ok=true` lines. `--fake` uses a simulated desktop, so your screen is never read.
 Then try a real request in place of the text: `Open Firefox`, `Set the volume to 30%`,

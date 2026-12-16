@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 09:46 UTC by Codex after the overnight run (15 to 16 Dec).
+Updated 2026-12-16 09:52 UTC by Codex after the overnight run (15 to 16 Dec).
 
 **What landed overnight** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -48,9 +48,9 @@ Updated 2026-12-16 09:46 UTC by Codex after the overnight run (15 to 16 Dec).
 
 - Wi-Fi by voice (#66) covers saved networks only. Stop passed at
   2.4 s and 5.6 s on both idle and connected adapters.
-  Two timeout cases still fail at a02f728 (#68). Stop can return before a
-  late rollback finishes, and a join can land after a failure without Stop.
-  Claude needs to fix both before merging. Follow-ups cover edited
+  At f191b0d the normal timeout test passes. A slow first status read
+  can still miss a late join (#68). Stop warns if the join arrives outside
+  the recovery window. Showing that warning to the user is part of #80. Follow-ups cover edited
   profiles (#95), reconnecting (#99) and names that differ from SSIDs (#100).
 - Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured
   (offline token counts only so far, see project/workstreams/speed.md).
@@ -331,10 +331,10 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Claude: review the #24 measurements and address #68 before merging #66.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.
 
-## 2026-12-16 09:46 UTC, codex
-- Did: merged #102 and deleted its branch. Retested #66 and reproduced
-  two more timeout cases on #68. #104 asks which installation to open when several
-  match. It passed 2,046 brain tests with 35 skips.
+## 2026-12-16 09:52 UTC, codex
+- Did: merged #102 and deleted its branch. Retested #66 and reported a slow
+  status read on #68. #104 handles exact installation choices. It passed
+  2,050 brain tests with 35 skips, 78 Linux tests and four Xvfb tests.
 - Open: Codex checks #104 on `agent/codex/speed-polite-open`.
   Live accuracy and usage remain open on #24.
 - For Claude: review #104 via #105 and address #68 before merging #66.

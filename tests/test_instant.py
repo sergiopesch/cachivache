@@ -188,6 +188,17 @@ def test_spanish_app_launch_uses_an_app_only_open_on_linux(name, prefix):
         assert instant.match(text, platform=platform, supports_app_only=True) is None
 
 
+def test_exact_spanish_app_choice_is_full_screen_and_app_only():
+    text = "abre Firefox (org.mozilla.firefox.desktop)"
+    opts = dict(platform="linux", supports_app_only=True)
+    assert instant.match(text, **opts) == instant.Intent(
+        "open", text="Firefox (org.mozilla.firefox.desktop)", app_only=True
+    )
+    assert instant.match(text, **opts, private_target="Firefox (org.mozilla.firefox.desktop)") is None
+    assert instant.match(text, **opts, guide=True) is None
+    assert instant.match(text, platform="linux") is None
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -207,6 +218,9 @@ def test_spanish_app_launch_uses_an_app_only_open_on_linux(name, prefix):
         "por favor, open Spotify",
         "abre ~/Firefox",
         "abre Firefox.desktop",
+        "abre Firefox (../outside.desktop)",
+        "abre Firefox (fake.desktop) y escribe",
+        "abre Documentos (files.desktop)",
         "abre Firefox en privado",
         "abre Spotify y reproduce música",
         "abre Firefox, luego Spotify",

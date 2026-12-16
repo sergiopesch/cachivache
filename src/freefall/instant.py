@@ -195,7 +195,7 @@ def match(
     rest = rest.strip()
 
     if resolve_platform(platform) == "linux":
-        if supports_app_only and not guide and (app := spanish_app(s)):
+        if supports_app_only and not guide and (app := spanish_app(s, allow_choice=private_target is None)):
             # Private capture checks the target before resolving aliases.
             if private_target is not None and private_target.strip().lower() != app.lower():
                 return None

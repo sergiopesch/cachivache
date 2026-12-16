@@ -757,14 +757,18 @@ def test_ambiguous_spanish_app_asks_for_a_choice_without_retrying(monkeypatch, i
             question = (await until(ws, "say"))["text"]
             assert "¿Qué instalación" in question and "forged" not in question
             if "chromium_chromium" in ids:
-                assert ids in question
+                assert "abre Chromium (chromium_chromium.desktop)" in question
+                assert "abre Chromium (chromium.desktop)" in question
+            else:
+                assert ".desktop" not in question
             await until(ws, "task.updated", state="stopped")
             await asyncio.wait_for(s.job, 2)
 
             # Only the user's next request may dispatch a second command.
-            await send(ws, "input.text.append", text="open chromium_chromium")
+            await send(ws, "input.text.append", text="abre Chromium (chromium_chromium.desktop)")
             chosen = (await until(ws, "computer.commands"))["cmds"][0]
-            assert chosen["line"] == 'open "chromium_chromium"' and chosen["mode"] == "dry-run"
+            assert chosen["line"] == 'open "Chromium (chromium_chromium.desktop)"'
+            assert chosen["app_only"] and chosen["mode"] == "dry-run"
             await ack(ws, chosen)
             await until(ws, "task.updated", state="done")
             await asyncio.wait_for(s.job, 2)

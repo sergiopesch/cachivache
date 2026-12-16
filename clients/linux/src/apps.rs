@@ -157,7 +157,14 @@ pub fn resolve_scoped(
     folders: &[(String, PathBuf)],
     scope: OpenScope,
 ) -> Result<Target, String> {
-    let q = norm(query);
+    // "Firefox (firefox.desktop)" narrows an app-only lookup. Resolve the
+    // name first so a stale or unrelated ID never launches a different app.
+    let choice = if scope == OpenScope::AppOnly {
+        query.strip_suffix(".desktop)").and_then(|s| s.rsplit_once(" ("))
+    } else {
+        None
+    };
+    let q = norm(choice.map_or(query, |(name, _)| name));
     if q.is_empty() {
         return Err("bad_command: open needs a name".into());
     }
@@ -180,6 +187,9 @@ pub fn resolve_scoped(
     // Prefer a normal Firefox match when both editions are installed.
     if hits.is_empty() && scope == OpenScope::AppOnly && q == "firefox" {
         hits.extend(apps.iter().find(|a| a.id == "firefox-esr"));
+    }
+    if let Some((_, id)) = choice {
+        hits.retain(|a| a.id == id);
     }
     // Same id from two data dirs: the first one (higher priority) wins.
     let mut seen = std::collections::HashSet::new();
@@ -552,6 +562,28 @@ mod tests {
             Target::App(native)
         );
         assert!(resolve_scoped("Chromium", &apps[1..], &folders, OpenScope::Private).is_err());
+    }
+
+    #[test]
+    fn app_only_choice_requires_the_exact_id_of_a_matching_installation() {
+        let firefox = "[Desktop Entry]\nType=Application\nName=Firefox\n";
+        let native = app("firefox", firefox);
+        let flatpak = app("org.mozilla.firefox", firefox);
+        let apps = [native.clone(), flatpak.clone(), app("other", FILES)];
+        let f = [("firefox".into(), PathBuf::from("/home/u/Firefox"))];
+        let choose = |q: &str| resolve_scoped(q, &apps, &f, OpenScope::AppOnly);
+        assert!(choose("Firefox").unwrap_err().starts_with("ambiguous_app"));
+        assert_eq!(choose("Firefox (firefox.desktop)").unwrap(), Target::App(native));
+        assert_eq!(
+            choose("Firefox (org.mozilla.firefox.desktop)").unwrap(),
+            Target::App(flatpak)
+        );
+        for id in ["other", "missing", "FIREFOX"] {
+            assert!(choose(&format!("Firefox ({id}.desktop)")).is_err());
+        }
+        for scope in [OpenScope::Normal, OpenScope::Private] {
+            assert!(resolve_scoped("Firefox (firefox.desktop)", &apps, &f, scope).is_err());
+        }
     }
 
     #[test]

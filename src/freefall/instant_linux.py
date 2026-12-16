@@ -7,22 +7,29 @@ import re
 OPEN_APPS_ES = {"spotify", "firefox", "google chrome", "chromium", "thunderbird", "vlc"}
 
 _OPEN_ES = re.compile(r"(?:por favor,? )?abre (.+)", re.I)
+_DESKTOP_ID = r"[A-Za-z0-9_-][A-Za-z0-9_.-]*"
+_APP_CHOICE = re.compile(rf"(.+) \({_DESKTOP_ID}\.desktop\)")
 
 
-def spanish_app(text: str) -> str | None:
+def spanish_app(text: str, *, allow_choice: bool) -> str | None:
     """Keep the requested app's spelling and never strip words from its name."""
     match = _OPEN_ES.fullmatch(text)
     name = match[1].lstrip() if match else ""
-    return name if name.lower() in OPEN_APPS_ES else None
+    if name.lower() in OPEN_APPS_ES:
+        return name
+    if allow_choice and len(name) <= 200 and (choice := _APP_CHOICE.fullmatch(name)):
+        if choice[1].lower() in OPEN_APPS_ES:
+            return name
+    return None
 
 
 def app_choice_es(name: str, error: str) -> str:
     """Ask for a fresh request. Only display plain desktop IDs from the client."""
-    question = f"¿Qué instalación de {name} quieres abrir? Repite la petición con el identificador de la aplicación."
-    prefix = f'ambiguous_app: "{name}" matches '
-    ids = error.removeprefix(prefix)
-    if len(ids) <= 160 and re.fullmatch(r"[A-Za-z0-9_.-]+(?:, [A-Za-z0-9_.-]+)+", ids):
-        question += f" Los identificadores son {ids}."
+    question = f"¿Qué instalación de {name} quieres abrir?"
+    ids = error.removeprefix(f'ambiguous_app: "{name}" matches ')
+    if len(ids) <= 160 and re.fullmatch(rf"{_DESKTOP_ID}(?:, {_DESKTOP_ID})+", ids):
+        choices = " o ".join(f"«abre {name} ({item}.desktop)»" for item in ids.split(", "))
+        question += f" Escribe {choices}."
     return question
 
 

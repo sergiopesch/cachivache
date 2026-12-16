@@ -228,9 +228,12 @@ def match(
             if private_target is not None and private_target.strip().lower() != app.lower():
                 return None
             # Older app-only clients lack the wrapped Brave Snap alias.
-            # Also cover an explicit "Brave (id.desktop)" choice.
-            brave = app.partition(" ")[0].lower() == "brave"
-            if brave and (not supports_brave_snap or private_target is not None):
+            # The capability only vouches for one case-sensitive desktop ID.
+            name, _, choice = app.partition(" ")
+            brave = name.lower() == "brave"
+            if brave and (
+                not supports_brave_snap or private_target is not None or choice not in ("", "(brave_brave.desktop)")
+            ):
                 return None
             return Intent("open", text=app, app_only=True, remember_outcome=brave)
 

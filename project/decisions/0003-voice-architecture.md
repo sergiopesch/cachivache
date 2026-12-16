@@ -39,7 +39,8 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    while a visible indicator shows it, with a mute shortcut; push to talk stays as an option. Local
    VAD cuts speech into utterances, local speech to text transcribes them, and audio never leaves
    the laptop. Each committed utterance goes through an act-or-ignore gate:
-   - **Rules match:** act (tier 0, no model).
+   - **Rules match:** act (tier 0, no model). Rules run per clause: in a compound sentence ("open
+     Spotify and set the volume to 30") each matched part runs, and only the unmatched rest goes on.
    - **Local intent filter fails** (no request verb or known tool word, English or Spanish): ignore.
      Nothing leaves the laptop, nothing is stored.
    - **Otherwise:** the router decides, if Sergio has turned the router on.
@@ -55,6 +56,8 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
      to be checked on GNOME Wayland.
    - Web and images: Brave Search API (web, images, news), rendered on the result panel; a link
      opens in the browser only when he asks.
+   - Site searches: "on Google", "on YouTube", "in Maps" open that site's own search URL in the
+     browser in one step, no clicking.
    - Information: computed locally or from an API and rendered (time, dates, conversions, facts).
    - System: volume, audio output, Bluetooth, Wi-Fi (exist).
    - Compound or creative requests ("find X and open it", "create this"): a text model with
@@ -65,11 +68,15 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    and kept ready, loopback only: the live transcript line, what it is doing, and the result
    (search cards, images, answers, created content), plus confirmations and "did you mean" chips.
    Results that belong in an app open in that app.
-5. **Act only on a committed utterance, and only harmless things without asking.** Upstream's
-   option to act on partial speech stays off. Automatic actions are limited to opening, showing,
+5. **Act on a committed utterance or clause, and only harmless things without asking.** A clause
+   the rules fully match, followed by more words, is committed (the words after it prove it ended),
+   so a request buried in a long ramble runs without waiting for the ramble to end; this applies to
+   harmless rule matches only, and anything that needs the router waits for the pause. Upstream's
+   option to act on a model's guess from partial speech stays off. Automatic actions are limited to opening, showing,
    searching and reversible system settings. Closing a window uses the app's normal close, so
    unsaved work still prompts. Anything that sends, buys, deletes or touches credentials asks on the
-   panel every time, as today.
+   panel every time, as today, confirmed by click or key, never by a spoken "yes" (a TV or another
+   person could say it).
 6. **Cloud is opt-in per step.** The router, search, text model, vision planner, cloud speech and
    the safety gate's own risk check each run only when Sergio has picked them and the panel shows
    it. Today `Config.decider` defaults to `openai:gpt-6-luna` and `SafetyGate.risk()` sends the
@@ -79,6 +86,25 @@ Latency evidence (vendor claim vs measured is kept apart in the write-up):
    local rules on partial text, a warm connection to opted-in services (no content sent). On the
    final utterance, a search can be sent to Brave in parallel with the router when the local filter
    already sees a search request; the result is discarded if the router disagrees.
+
+## Thought experiments behind this choice
+
+Eight scenarios were walked through four designs (local first, cloud first with one chat model,
+a live voice model such as GPT-Live, local only); the table with estimated times is in the
+write-up. Local first wins or ties in all eight. In short:
+
+- A request buried in a 20 s ramble: local first acts about 0.5 s after the clause; cloud first
+  waits for the ramble to end and uploads all of it; a live voice model uploads all audio.
+- "Open the clock": about 0.6 s vs 1.6 s (cloud first) vs 1 to 1.3 s (live voice).
+- "Find me pictures of X" or "X on Google": about 1.2 s to results on the panel (Brave in parallel
+  with the router) vs about 2.2 s cloud first; clicking through a browser takes several seconds.
+- Misheard request: a "did you mean" chip and no action, instead of a model guessing and acting.
+- No network: rules and local tools keep working; cloud first and live voice stop entirely.
+
+They added four rules to the design: clause-level commit for harmless rule matches, splitting
+compound sentences, URL tools for site searches, and click-or-key confirmation. They also showed
+the main open risk: a TV or another person saying a valid command passes every text check, so
+automatic actions stay harmless and reversible until a speaker check exists.
 
 ## Latency targets (from the end of the spoken request)
 
@@ -105,9 +131,10 @@ These are targets, not measurements; the end-to-end path is measured on the Thin
    own voice is measured live in a hardware session: recordings and transcripts exist only for that
    session and are scored during it; only scores and timings are kept by default.
 2. Result panel (local, prewarmed) with the transcript line and the listening indicator.
-3. Act-or-ignore gate: committed utterances only, rules, local intent filter, mute shortcut.
-4. Tools: Brave web and image search rendered on the panel; window close and focus on GNOME
-   Wayland; local information cards.
+3. Act-or-ignore gate: committed utterances and clauses, per-clause rules, local intent filter,
+   mute shortcut.
+4. Tools: Brave web and image search rendered on the panel; site search URLs; window close and
+   focus on GNOME Wayland; local information cards.
 5. Router tier with addressed, tool and slot questions; offline tests with the fake decider.
 6. Tier 2a text model with function tools for compound and creative requests.
 7. Later: speaker check so only Sergio's voice can trigger actions; a local router trained on

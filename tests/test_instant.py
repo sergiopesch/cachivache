@@ -606,6 +606,11 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
         ("Cambia el volumen al 30%.", "volume 30"),
         ("Cambia el volumen a un 5%", "volume 5"),
         ("Pon el volumen a un por ciento", "volume 1"),
+        ("Turn the volume to thirty per cent", "volume 30"),
+        ("Turn volume to 30%", "volume 30"),
+        ("Please turn the volume to forty-two percent.", "volume 42"),
+        ("turn the volume to zero per cent", "volume 0"),
+        ("turn the volume to 100%", "volume 100"),
         ("volume up", "volume +10"),
         ("turn the volume down", "volume -10"),
         ("turn up the volume", "volume +10"),
@@ -634,6 +639,14 @@ def test_volume_phrases_are_instant_on_linux(text, line):
 @pytest.mark.parametrize(
     "text",
     [
+        "turn the volume to 30",
+        "turn the volume to 101%",
+        "turn the volume to thirty per cent more",
+        "turn volume by 30%",
+        "turn the volume down to 30%",
+        "turn the volume to 30% in Firefox",
+        "turn the volume to 30% and play music",
+        "turn the volume to 30%?",
         "mute the call in zoom",
         "volume 150",
         "pon el volumen al 101%",
@@ -727,6 +740,8 @@ def test_volume_tasks_and_out_of_range_go_to_the_model(text):
         "cambia el volumen al 30%",
         "set volume to 30 per cent",
         "volume thirty per cent",
+        "turn the volume to thirty per cent",
+        "turn volume to 30%",
     ],
 )
 def test_volume_variants_keep_the_planner_in_guide_and_off_linux(text):
@@ -737,6 +752,7 @@ def test_volume_variants_keep_the_planner_in_guide_and_off_linux(text):
 
 def test_volume_phrasing_is_preserved_in_other_commands():
     for text, expected in [
+        ('type "turn the volume to 30%"', 'type "turn the volume to 30%"'),
         ("type thirty per cent", 'type "thirty per cent"'),
         ("switch the audio to Per Cent", 'volume output "Per Cent"'),
         ("type gracias por favor", 'type "gracias por favor"'),

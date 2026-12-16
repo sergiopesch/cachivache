@@ -312,6 +312,7 @@ pub trait FrameSource {
 /// Capture over a portal stream.
 pub struct PortalCapture {
     log: crate::capture_log::CaptureLog,
+    jpeg: pixels::JpegCache,
     session: Rc<PortalSession>,
     frames: Box<dyn FrameSource>,
     /// Private mode: the app instance the user picked the window for.
@@ -322,6 +323,7 @@ impl PortalCapture {
     pub fn new(session: Rc<PortalSession>, frames: Box<dyn FrameSource>, target: Option<TargetBinding>) -> Self {
         PortalCapture {
             log: Default::default(),
+            jpeg: Default::default(),
             session,
             frames,
             target,
@@ -395,10 +397,11 @@ impl Capture for PortalCapture {
             r,
             pixels::MAX_FRAME_WIDTH,
         )?;
+        let (width, height) = (canvas.width, canvas.height);
         let frame = Frame {
-            jpeg: canvas.jpeg(pixels::JPEG_QUALITY)?,
-            width: canvas.width,
-            height: canvas.height,
+            jpeg: self.jpeg.encode(canvas, pixels::JPEG_QUALITY)?,
+            width,
+            height,
             owner,
         };
         self.log

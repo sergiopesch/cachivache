@@ -92,6 +92,28 @@ pub fn x11_stride(width: u32, bits_per_pixel: u8, scanline_pad: u8) -> usize {
     bits.div_ceil(pad) * pad / 8
 }
 
+/// Re-encodes a frame only when its pixels changed. Agents wait on the
+/// screen far more than it changes, and comparing the pixels costs a
+/// fraction of encoding them; the bytes sent are identical either way.
+#[derive(Default)]
+pub struct JpegCache {
+    last: Option<(Canvas, u8, Vec<u8>)>,
+}
+
+impl JpegCache {
+    pub fn encode(&mut self, canvas: Canvas, quality: u8) -> Result<Vec<u8>, String> {
+        if let Some((prev, q, jpeg)) = &self.last
+            && *q == quality
+            && *prev == canvas
+        {
+            return Ok(jpeg.clone());
+        }
+        let jpeg = canvas.jpeg(quality)?;
+        self.last = Some((canvas, quality, jpeg.clone()));
+        Ok(jpeg)
+    }
+}
+
 /// An RGB image. Private-mode frames start black: only the target's pixels
 /// are pasted in, so nothing else can show.
 #[derive(Debug, Clone, PartialEq)]
@@ -607,5 +629,32 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod jpeg_cache_tests {
+    use super::*;
+
+    #[test]
+    fn an_unchanged_frame_reuses_its_jpeg_and_any_change_re_encodes() {
+        let mut c = Canvas::black(64, 48);
+        c.rgb[100] = 200;
+        let mut cache = JpegCache::default();
+        let first = cache.encode(c.clone(), 89).unwrap();
+        assert_eq!(first, c.jpeg(89).unwrap());
+        assert_eq!(cache.encode(c.clone(), 89).unwrap(), first, "same pixels, same bytes");
+        let mut changed = c.clone();
+        changed.rgb[3000..3000 + 8 * 3].fill(255); // a visible stroke
+        let second = cache.encode(changed.clone(), 89).unwrap();
+        assert_eq!(second, changed.jpeg(89).unwrap(), "one pixel changed: encoded afresh");
+        assert_ne!(second, first);
+        assert_eq!(
+            cache.encode(changed.clone(), 70).unwrap(),
+            changed.jpeg(70).unwrap(),
+            "quality is part of the key"
+        );
+        let smaller = Canvas::black(32, 48);
+        assert_eq!(cache.encode(smaller.clone(), 70).unwrap(), smaller.jpeg(70).unwrap());
     }
 }

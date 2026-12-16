@@ -56,7 +56,15 @@ def test_only_a_32_hex_client_id_is_used(signin, monkeypatch):
 def _callback(signin, query, state="good", port=None):
     result = {}
     port = port or signin.PORT
-    t = threading.Thread(target=lambda: result.update(zip(("code", "error"), signin.wait_for_code(state, 5))))
+    server = signin.listen()
+
+    def serve():
+        try:
+            result.update(zip(("code", "error"), signin.wait_for_code(server, state, 5)))
+        finally:
+            server.server_close()
+
+    t = threading.Thread(target=serve)
     t.start()
     for _ in range(100):
         try:
@@ -87,9 +95,50 @@ def test_the_callback_listens_on_loopback_only(signin):
     assert 'HTTPServer(("127.0.0.1", PORT)' in src and "0.0.0.0" not in src
 
 
-def test_with_no_keyring_the_sign_in_does_nothing(signin, monkeypatch, capsys):
+def test_with_no_keyring_nothing_touches_the_keyring(signin, monkeypatch, capsys):
     monkeypatch.setenv("CACHIVACHE_NO_KEYRING", "1")
-    monkeypatch.delenv("DISPLAY", raising=False)
-    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    assert signin.sign_in() == 2
+    calls = []
+    monkeypatch.setattr(signin, "secret", lambda *a, **k: calls.append(a) or (0, ""))
+    for args in ([], ["--status"], ["--sign-out"]):
+        assert signin.main(["spotify-signin.py", *args]) == 2
+    assert calls == []
     assert "does nothing" in capsys.readouterr().out
+
+
+def test_a_redirect_that_arrives_before_waiting_starts_is_not_lost(signin, monkeypatch):
+    monkeypatch.setattr(signin, "PORT", 18797)
+    server = signin.listen()  # bound, as sign_in does before opening the browser
+    try:
+        # The browser answers at once, before wait_for_code runs.
+        reply = {}
+
+        def browser():
+            try:
+                with urllib.request.urlopen("http://127.0.0.1:18797/callback?code=fast&state=s", timeout=5) as r:
+                    reply["status"] = r.status
+            except urllib.error.HTTPError as e:
+                reply["status"] = e.code
+
+        t = threading.Thread(target=browser)
+        t.start()
+        time.sleep(0.2)
+        assert signin.wait_for_code(server, "s", 5) == ("fast", None)
+        t.join(5)
+        assert reply["status"] == 200
+    finally:
+        server.server_close()
+
+
+def test_an_idle_connection_cannot_hold_the_wait_past_its_limit(signin, monkeypatch):
+    import socket
+
+    monkeypatch.setattr(signin, "PORT", 18798)
+    server = signin.listen()
+    idle = socket.create_connection(("127.0.0.1", 18798))  # connects, sends nothing
+    try:
+        start = time.monotonic()
+        assert signin.wait_for_code(server, "s", 1.0) == (None, "timeout")
+        assert time.monotonic() - start < 1.6  # the idle connection gets only what is left
+    finally:
+        idle.close()
+        server.server_close()

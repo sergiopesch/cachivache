@@ -29,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -98,12 +99,23 @@ PAGE = """<!doctype html><meta charset="utf-8"><title>Cachivache</title>
 <h1>{title}</h1><p>{text}</p><p>You can close this tab.</p></body>"""
 
 
-def wait_for_code(state: str, timeout: float = WAIT_S) -> tuple[str | None, str | None]:
-    """Serve one /callback on loopback. Returns (code, error)."""
+def listen() -> http.server.HTTPServer:
+    """The loopback listener, bound before the browser opens and kept until
+    the sign-in ends, so a fast redirect can never miss it."""
+    server = http.server.HTTPServer(("127.0.0.1", PORT), http.server.BaseHTTPRequestHandler)
+    server.timeout = 0.5
+    return server
+
+
+def wait_for_code(server: http.server.HTTPServer, state: str, timeout: float = WAIT_S) -> tuple[str | None, str | None]:
+    """Serve /callback on `server` until one answer or `timeout` seconds
+    (monotonic, idle connections included). Returns (code, error)."""
     got: dict[str, str] = {}
     done = threading.Event()
 
     class Handler(http.server.BaseHTTPRequestHandler):
+        timeout = 5  # an idle or slow connection cannot hold the sign-in open
+
         def log_message(self, *args):  # the URL carries the code: never log it
             pass
 
@@ -120,7 +132,11 @@ def wait_for_code(state: str, timeout: float = WAIT_S) -> tuple[str | None, str 
                 ok, title, text = False, "Sign-in cancelled", "Spotify did not grant access."
                 got.setdefault("error", q["error"][:60])
             elif q.get("code"):
-                ok, title, text = True, "Signed in", "Cachivache can now play music on your Spotify."
+                ok, title, text = (
+                    True,
+                    "Spotify answered",
+                    "Cachivache is finishing the sign-in: a window will say when it is saved.",
+                )
                 got.setdefault("code", q["code"])
             else:
                 ok, title, text = False, "Sign-in not accepted", "Spotify sent no code."
@@ -134,15 +150,16 @@ def wait_for_code(state: str, timeout: float = WAIT_S) -> tuple[str | None, str 
             self.wfile.write(body)
             done.set()
 
-    server = http.server.HTTPServer(("127.0.0.1", PORT), Handler)
-    server.timeout = 0.5
-    try:
-        deadline = timeout
-        while not done.is_set() and deadline > 0:
-            server.handle_request()
-            deadline -= server.timeout
-    finally:
-        server.server_close()
+    server.RequestHandlerClass = Handler
+    end = time.monotonic() + timeout
+    while not done.is_set():
+        left = end - time.monotonic()
+        if left <= 0:
+            break
+        server.timeout = min(0.5, left)
+        # A connection that sends nothing gives up when the budget does.
+        Handler.timeout = max(0.05, min(5.0, left))
+        server.handle_request()
     return got.get("code"), got.get("error") or (None if got.get("code") else "timeout")
 
 
@@ -205,9 +222,6 @@ def tell(text: str) -> None:
 
 
 def sign_in() -> int:
-    if os.environ.get("CACHIVACHE_NO_KEYRING"):
-        tell("CACHIVACHE_NO_KEYRING is set: the sign-in would save to the keyring, so it does nothing.")
-        return 2
     cid = client_id()
     if not cid:
         tell(
@@ -218,17 +232,18 @@ def sign_in() -> int:
     state = secrets.token_urlsafe(24)
     url = authorize_url(cid, challenge, state)
     try:
-        # Bind first: if the port is taken, fail before the browser opens.
-        probe = http.server.HTTPServer(("127.0.0.1", PORT), http.server.BaseHTTPRequestHandler)
-        probe.server_close()
+        server = listen()  # before the browser: if the port is taken, fail now
     except OSError:
         tell(f"Port {PORT} is busy, so Spotify could not return here. Close the other sign-in window and try again.")
         return 1
-    if not open_browser(url):
-        # The address carries no secret (PKCE): showing it is safe.
-        print("Open this address in your browser to sign in:\n" + url)
-        tell("The browser did not open. Open this address in your browser, then press OK:\n\n" + url)
-    code, error = wait_for_code(state)
+    try:
+        if not open_browser(url):
+            # The address carries no secret (PKCE): showing it is safe.
+            print("Open this address in your browser to sign in:\n" + url)
+            tell("The browser did not open. Open this address in your browser, then press OK:\n\n" + url)
+        code, error = wait_for_code(server, state)
+    finally:
+        server.server_close()
     if not code:
         why = {"timeout": "no answer from the browser within two minutes", "access_denied": "access was not granted"}
         tell(f"Spotify sign-in did not finish: {why.get(error, error)}. Nothing was saved.")
@@ -261,6 +276,10 @@ def sign_in() -> int:
 
 
 def main(argv: list[str]) -> int:
+    if os.environ.get("CACHIVACHE_NO_KEYRING"):
+        # Agents' isolated runs: no keyring call at all, for any operation.
+        print("CACHIVACHE_NO_KEYRING is set: the Spotify sign-in touches the keyring, so it does nothing.")
+        return 2
     if argv[1:] == ["--status"]:
         rc, _ = secret("has", "SPOTIFY_REFRESH_TOKEN")
         print("signed in" if rc == 0 else "not signed in" if rc == 1 else "could not check the keyring")

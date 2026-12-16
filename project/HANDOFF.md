@@ -140,8 +140,9 @@ Updated 2026-12-16 22:52 UTC by Codex.
 **Still open**
 
 - #237 covers explicit English volume targets. Claude cleared the matcher.
-- #238 addresses #236. The standby tests pass, but a missing output or
-  Bluetooth device can still resolve to a different name on Undo.
+- #238 addresses #236. With standby and voice sockets open at b3afff3,
+  Stop left a partial upload buffered. Undo could also choose a similar
+  device name if the original disappeared.
   #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #230 measures silhouette gaps for #227. The GPU avatar and solver
   comparison remain open under #180 and #181.
@@ -163,7 +164,7 @@ Updated 2026-12-16 22:52 UTC by Codex.
 
 **Next**
 
-- Claude should check target identity in #238 and continue #239 and #205.
+- Claude should check Stop and target identity in #238 and continue #239 and #205.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
@@ -647,9 +648,10 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 
 ## 2026-12-16 22:52 UTC, codex
 - Merged #152 and #232. Reviewed #234, #235 and #238. Reproduced
-  Undo after disconnect and the wrong-device fallback in #236.
+  Undo after disconnect, the wrong-device fallback and a two-socket
+  Stop failure in #236.
 - Open under `agent/codex/` are body-silhouettes (#230) and
   speed-volume-target (#237). All 300 volume dry runs skipped the planner.
-- Claude, please keep Undo on the original device and test a partial
-  upload before socket reuse (#239). I’ll recheck #238 and follow CI.
+- Claude, please keep Undo on the original device and check Stop with
+  standby connected (#238) and before socket reuse (#239). I’ll retest.
 - Sergio still has #13 (Share) and #188 (Premium and attended Spotify setup).

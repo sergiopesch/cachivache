@@ -544,9 +544,11 @@ impl Bluez {
     fn reconnect_if_dropped(&self, path: &str, mut late: Option<mpsc::Receiver<Answer>>, deadline: Instant) {
         let mut read: Option<mpsc::Receiver<Result<Managed, String>>> = None;
         let mut next_read = Instant::now();
-        // Whether a read showed it still connected: without one, still
-        // connected at the deadline is not known.
-        let mut seen = false;
+        // When the last read that answered, started, showing it still
+        // connected (None once a read fails). Only a recent one shows it
+        // stayed connected: a Disconnect can land after an early read.
+        let mut seen: Option<Instant> = None;
+        let mut started = Instant::now();
         let dropped = loop {
             // Answers already queued count even if the clock has just
             // run out: they came in time.
@@ -562,11 +564,12 @@ impl Bluez {
                 match rx.try_recv() {
                     Err(mpsc::TryRecvError::Empty) => {}
                     answer => {
+                        seen = None;
                         if let Ok(Ok(objects)) = answer {
                             if !Bluez::parse(&objects).0.iter().any(|d| d.path == path && d.connected) {
                                 break true;
                             }
-                            seen = true;
+                            seen = Some(started);
                         }
                         read = None;
                         next_read = Instant::now() + Duration::from_millis(100);
@@ -582,6 +585,7 @@ impl Bluez {
                 // may hold it up to the deadline.
                 let conn = self.conn.clone();
                 let (tx, rx) = mpsc::channel();
+                started = Instant::now();
                 std::thread::spawn(move || {
                     let _ = tx.send(Bluez::read_objects(&conn));
                 });
@@ -590,7 +594,8 @@ impl Bluez {
             std::thread::sleep(Duration::from_millis(10).min(deadline.saturating_duration_since(Instant::now())));
         };
         if !dropped {
-            if !seen {
+            // Reads start every 100 ms: a connected one should be this fresh.
+            if !seen.is_some_and(|at| deadline.saturating_duration_since(at) <= Duration::from_secs(1)) {
                 self.mark_unconfirmed();
             }
             return;

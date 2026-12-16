@@ -519,6 +519,8 @@ def test_volume_is_linux_only():
 @pytest.mark.parametrize(
     "text,line",
     [
+        ("connect my Plantronics", 'bluetooth connect "Plantronics"'),
+        ("disconnect the Hi-Fi_Speaker", 'bluetooth disconnect "Hi-Fi_Speaker"'),
         ("connect my headphones", 'bluetooth connect "headphones"'),
         ("connect to the Sony WH-1000XM5", 'bluetooth connect "Sony WH-1000XM5"'),
         ("disconnect from my keyboard", 'bluetooth disconnect "keyboard"'),
@@ -547,6 +549,14 @@ def test_bluetooth_phrases_are_instant_on_linux(text, line):
         "connect to my work VPN",
         "disconnect the home network",
         "connect to the office wi-fi",
+        "connect to my wi fi",
+        "disconnect the Home-WiFi",
+        "connect to office_VPN",
+        "connect to vpn.example.com",
+        "connect to the hot spot",
+        "disconnect from my Wi_Fi",
+        "connect to the Work-Wi-Fi",
+        "connect to Wi Fi via Bluetooth",
         "connect bluetooth",
     ],
 )

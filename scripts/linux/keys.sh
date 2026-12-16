@@ -2,6 +2,7 @@
 # Enter Cachivache's API keys once. Opens a small window per key (zenity),
 # or asks in the terminal when there is no window. Keys go straight into the
 # desktop keyring (GNOME Keyring), never into a file, the screen or a log.
+set +x  # never trace: a traced assignment would print a key
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PY="${CACHIVACHE_SYSTEM_PYTHON:-/usr/bin/python3}"

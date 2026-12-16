@@ -3,12 +3,24 @@
 # environment, e.g. `with-keys.sh freefall serve ...`. A key already set in
 # the environment wins (CI, or a one-off override). Keys are never printed;
 # only the names that were loaded go to stderr.
+set +x  # never trace: a traced assignment would print a key
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PY="${CACHIVACHE_SYSTEM_PYTHON:-/usr/bin/python3}"
 loaded=()
-for name in OPENAI_API_KEY BRAVE_SEARCH_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY; do
-  [ -n "${!name:-}" ] && continue
+# One line per provider: the name the key is saved under, then the other
+# names the brain also reads for it (src/freefall/config.py). If any of them
+# is already set, the caller chose a key and the saved one is not loaded.
+PROVIDERS=("OPENAI_API_KEY"
+           "BRAVE_SEARCH_API_KEY BRAVE_API_KEY"
+           "ANTHROPIC_API_KEY CLAUDE_API_KEY"
+           "GEMINI_API_KEY GOOGLE_API_KEY"
+           "OPENROUTER_API_KEY")
+for names in "${PROVIDERS[@]}"; do
+  name="${names%% *}"
+  set_already=""
+  for alias in $names; do [ -n "${!alias:-}" ] && set_already=1; done
+  [ -n "$set_already" ] && continue
   if value="$("$PY" -I "$HERE/secret.py" lookup "$name" 2>/dev/null)" && [ -n "$value" ]; then
     export "$name=$value"
     loaded+=("$name")

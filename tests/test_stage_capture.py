@@ -16,6 +16,12 @@ from freefall.server.stage import CaptureRefused, StageHub
 from freefall.types import Frame
 
 
+async def _until(predicate):
+    async with asyncio.timeout(2):
+        while not predicate():
+            await asyncio.sleep(0.005)
+
+
 async def _with_window(test):
     """Run test(hub, path, window) with one stage window that confirms masks."""
     hub = StageHub(TOKEN)
@@ -26,8 +32,9 @@ async def _with_window(test):
             reader, writer = await _stage(path)
             window = []
             task = asyncio.create_task(_answer_masks(reader, writer, window))
-            await asyncio.sleep(0.05)
             try:
+                await _until(lambda: window)
+                assert window[0]["type"] == "ready"
                 return await test(hub, path, window)
             finally:
                 task.cancel()
@@ -124,25 +131,24 @@ def test_live_keeps_the_stage_masked_and_streams_only_frames_grabbed_after():
             assert hub._masks == 1 and window[-1]["type"] == "mask"
             assert s.capture_after is not None
             backend = s.live.backend
-            sent = backend.frames_sent
-            # Grabbed before the boundary (stale stamp or none): never streamed.
+            # Let Live process the fixture’s unstamped frame before adding
+            # the late one. Otherwise the stream can coalesce the two.
+            metrics = s.live.metrics
+            await _until(lambda: metrics.frames_skipped == 1)
+            assert backend.frames_sent == 0 and s.newest_allowed() is None
             late = Frame(jpeg(), 1280, 831, s.clock.now(), meta={"after_brain_ts": s.capture_after - 1})
             s.ring.push(late)
-            await asyncio.sleep(1.3)
-            assert backend.frames_sent == sent
-            assert s.newest_allowed() is None  # nor used to ground a click
+            await _until(lambda: metrics.frames_skipped == 2)
+            assert backend.frames_sent == 0 and s.newest_allowed() is None
             ok = Frame(jpeg(640, 400), 640, 400, s.clock.now(), meta={"after_brain_ts": s.capture_after})
             s.ring.push(ok)
-            for _ in range(40):
-                if backend.frames_sent > sent:
-                    break
-                await asyncio.sleep(0.05)
-            assert backend.frames_sent > sent and s.newest_allowed() is ok
+            await _until(lambda: backend.frames_sent == 1)
+            assert s.newest_allowed() is ok
             # A card published during Live is kept and not shown.
             assert await hub.publish(card("c_2"), owner=Owner()) == 0
         finally:
             await s.live_stop()
-        await asyncio.sleep(0.05)
+        await _until(lambda: any(m.get("id") == "c_2" for m in window))
         assert hub._masks == 0
         assert [m["id"] for m in window if m["type"] == "card"][-2:] == ["c_1", "c_2"]
 

@@ -58,8 +58,11 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
-- [ ] Codex (`agent/codex/speed-live-mask-test`, #24) is checking when
-      Live skips unstamped and stale frames while stage cards are hidden.
+- [x] Codex (`agent/codex/speed-live-mask-test`, #24) waits for Live to skip
+      the unstamped and stale frames separately before supplying a fresh one.
+      The stage masking test took 0.101 s median and 0.120 s p95, down from
+      1.521 s and 1.540 s over 20 offline runs per version. Production frame
+      timing and privacy checks are unchanged.
 - [x] Codex (`agent/codex/speed-insert-focus-test`, #24, #220) checks private
       Insert with focus reports at 1.199 and 1.200 seconds after a command.
       The test median / p95 fell from 1.30 / 1.37 s to 0.04 / 0.05 s across

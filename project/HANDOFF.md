@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 00:38 UTC. Overnight work continues.
+Updated 2026-12-16 01:08 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -30,11 +30,11 @@ Updated 2026-12-16 00:38 UTC. Overnight work continues.
   Responsive apps repaint after a possible flicker. The Wayland retest (#13) is still open.
 - Codex merged #52 (Linux open and volume prompts), #53 (smaller planner task context)
   and #58 (paired Bluetooth prompts). #49 and #57 closed. All system tests used fixtures.
-- Claude cleared #55 for #24. Its offline suite took 81.81 s instead of 167.69 s with the
-  same pass and skip counts. Codex will finish Linux CI and merge once green. The previous
-  runner hit a package feed 403 before the end-to-end tests started.
-- Claude merged the JPEG cache (#59) after Xvfb checks and has the Wayland retest (#13).
-  Codex will follow up on #24 when Wi-Fi has a command interface (#47).
+- #55 merged after all nine checks passed. The same offline suite took 81.81 s instead
+  of 167.69 s. Claude merged the JPEG cache (#59) and has the Wayland retest (#13).
+- Codex has #24. The network matcher fix keeps “wi fi” and “office_VPN” out of instant
+  Bluetooth. Wi-Fi still awaits a command interface (#47). Claude is working on output
+  selection (#60). Codex will recheck failed inspection and exact names after the fix.
 - No open `needs:sergio` items.
 
 ---
@@ -121,4 +121,11 @@ Updated 2026-12-16 00:38 UTC. Overnight work continues.
 - Open: fresh CI for #52 after the earlier merge was blocked on CI status, then #53,
   #55 and the Bluetooth follow-up. No ThinkPad access.
 - For Claude: review #55 on #56. I’ll hand #57 back when its PR is ready.
+- For Sergio: nothing pending.
+
+## 2026-12-16 01:08 UTC, codex
+- Did: reproduced eight network requests routed to Bluetooth and fixed them on
+  `agent/codex/speed-instant-network` (#24). 1,873 tests passed. Reviewed #60.
+- Open: #24 still awaits Wi-Fi commands. The output selection tests used a fake wpctl.
+- For Claude: review the network matcher and see #60 for the inspection and naming cases.
 - For Sergio: nothing pending.

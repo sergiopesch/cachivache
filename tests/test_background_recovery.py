@@ -362,3 +362,34 @@ def test_copy_grammar():
     assert g.args == dict(x=640, y=400, w=320, h=200) and g.raw == "copy 640 400 320 200"
     # Only the app client lists it; the terminal runner cannot copy.
     assert "copy X Y W H" not in system_prompt(platform="macos")
+
+
+@pytest.mark.parametrize("memory,ok", [(True, True), (True, False), (False, True)])
+def test_spanish_volume_target_keeps_follow_up_context_only_with_memory(monkeypatch, memory, ok):
+    seen = []
+    planner(monkeypatch, [['done "ok"']], seen)
+    text = "Establece el volumen al 30%"
+
+    async def run():
+        async with client("dry-run", platform="linux") as (ws, s):
+            if memory:
+                await send(ws, "memory.set", text="Use Spanish")
+            await send(ws, "input.text.append", text=text)
+            (cmd,) = (await until(ws, "computer.commands"))["cmds"]
+            assert cmd["line"] == "volume 30" and not seen
+            assert not s.history
+            if ok:
+                await ack(ws, cmd)
+            else:
+                await refuse(ws, cmd, "volume_failed: no output")
+            await until(ws, "computer.label.updated", label="Listening")
+            if memory:
+                outcome = "dry run: volume 30 acknowledged" if ok else "not finished"
+                assert s.history == [(text, outcome, True)]
+            else:
+                assert not s._history
+            await run_tasks(ws, s, ["¿Qué volumen te pedí?"])
+            assert len(seen) == 1
+            assert (text in seen[0][1]) == memory
+
+    asyncio.run(run())

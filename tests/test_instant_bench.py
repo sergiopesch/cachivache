@@ -17,6 +17,7 @@ from freefall.providers.fake import FakeProvider
 CASES = [
     ("Por favor, abre Spotify.", 'open "Spotify"'),
     ("Pon el volumen al treinta por ciento, por favor.", "volume 30"),
+    ("Pon el volumen a un 30%", "volume 30"),
     ("Switch the audio to my headphones", 'volume output "headphones"'),
     ("Por favor, conecta mis auriculares Bluetooth.", 'bluetooth connect "auriculares"'),
     ("Connect to Wi-Fi Office Guest", 'wifi connect "Office Guest"'),

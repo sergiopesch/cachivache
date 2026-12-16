@@ -58,8 +58,8 @@ VOLUME_ACTIONS_ES = {
 }
 
 
-def volume_request_es(text: str) -> str:
-    """Allow one “por favor” only at the edge of a Spanish volume request."""
+def audio_request_es(text: str) -> str:
+    """Allow one “por favor” only at the edge of a Spanish audio request."""
     if text.startswith(("por favor ", "por favor, ")):
         return text.split(" ", 2)[2]
     if text.endswith(" por favor"):

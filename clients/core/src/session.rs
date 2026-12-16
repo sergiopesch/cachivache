@@ -217,6 +217,17 @@ impl<T: Transport> Client<T> {
     /// Capture and send one frame if the scope allows it, then the target's
     /// element table (Private mode). Returns whether a frame was sent.
     pub fn capture_once(&mut self) -> Result<bool, String> {
+        self.capture(false)
+    }
+
+    /// [`Self::capture_once`] that also checks the user's input after the
+    /// grab, which can take seconds on Wayland: a Stop pressed meanwhile
+    /// shares nothing. For a run's first frame, before any request.
+    pub fn capture_first(&mut self) -> Result<bool, String> {
+        self.capture(true)
+    }
+
+    fn capture(&mut self, poll_after_grab: bool) -> Result<bool, String> {
         if self.stopped || self.guard.tripped().is_some() {
             return Ok(false);
         }
@@ -233,6 +244,12 @@ impl<T: Transport> Client<T> {
         let t = Instant::now();
         let frame = self.b.capture.grab(display, &plan)?;
         self.timings.grab_ms.push(timing::ms(t));
+        if poll_after_grab {
+            self.poll_user()?;
+            if self.stopped {
+                return Ok(false);
+            }
+        }
         if !self.guard.allow(frame.owner, self.b.probe.as_ref()) {
             self.log
                 .push(format!("capture stopped: {}", self.guard.tripped().unwrap_or("guard")));

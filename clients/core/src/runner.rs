@@ -306,10 +306,11 @@ fn send_speech<T: Transport>(c: &mut Client<T>, pcm: &[u8], deadline: Option<Ins
 }
 
 /// The first screen frame, unless a Stop came in while the request was
-/// being read: a Stop pressed before anything is shared shares nothing.
+/// being read or the frame grabbed: a Stop pressed before anything is
+/// shared shares nothing.
 fn first_frame<T: Transport>(c: &mut Client<T>) -> Result<(), String> {
     c.poll_user()?;
-    c.capture_once()?;
+    c.capture_first()?;
     Ok(())
 }
 
@@ -578,7 +579,8 @@ mod tests {
         use crate::transport::{Incoming, mem_pair};
         use serde_json::json;
 
-        for stop in [false, true] {
+        // Stop at the first poll (before the grab) or the second (during it).
+        for (stop, at) in [(false, 0), (true, 1), (true, 2)] {
             let (transport, mut brain) = mem_pair();
             let mut c = Client::new(ClientConfig::new("test"), transport, fakes::backends(None).0);
             let created = json!({"session": "s_1", "brain": "test"});
@@ -586,20 +588,15 @@ mod tests {
                 .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
                 .unwrap();
             c.start(Duration::from_secs(1)).unwrap();
-            let mut first = true;
+            let mut polls = 0;
             c.set_user_monitor(Box::new(move || {
+                polls += 1;
                 let esc = |t| UserEvent {
                     kind: UserEventKind::KeyDown { escape: true },
                     tag: 0,
                     t,
                 };
-                let queued = if stop && first {
-                    vec![esc(0.0), esc(0.1)]
-                } else {
-                    vec![]
-                };
-                first = false;
-                queued
+                if polls == at { vec![esc(0.0), esc(0.1)] } else { vec![] }
             }));
             first_frame(&mut c).unwrap();
             let mut frames = 0;
@@ -608,7 +605,7 @@ mod tests {
                     frames += 1;
                 }
             }
-            assert_eq!(frames, usize::from(!stop), "stop={stop}");
+            assert_eq!(frames, usize::from(!stop), "stop at poll {at}");
         }
     }
 

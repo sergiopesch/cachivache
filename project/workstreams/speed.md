@@ -165,8 +165,19 @@ Live backend still need separate measurements.
 
 ## Linux instant command benchmark
 
-Codex (`agent/codex/speed-instant-bench`, #24) is making the offline checks for app
-launches, audio, Bluetooth and Wi-Fi repeatable with one command.
+After `make venv`, run `.venv/bin/python tests/test_instant_bench.py` (#24).
+It times five requests for app launch, volume, audio output, Bluetooth and Wi-Fi
+from sending text to receiving the first checked command on a local WebSocket.
+Each request alternates between a named fake planner and normal routing, with
+five warm-ups and 100 measured runs per route. The script reports the median
+and nearest-rank p95 in milliseconds.
+
+Both routes use synthetic frames and the real safety gate in dry-run mode.
+The fake returns the expected line with no simulated delay. Each pair checks
+the line, mode and planner calls (one planned, zero instant). The Spanish app
+request also checks the instant command's app-only flag. Pytest runs one pair
+per request without timing limits. These checks measure local dispatch only.
+They exclude speech, model latency, model accuracy and device actions.
 
 ## Wi-Fi dry runs
 

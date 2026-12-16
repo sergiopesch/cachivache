@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 11:58 UTC by Codex (15 to 16 Dec).
+Updated 2026-12-16 12:42 UTC by Codex (15 to 16 Dec).
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -33,7 +33,8 @@ Updated 2026-12-16 11:58 UTC by Codex (15 to 16 Dec).
   X11 Private capture (#43). Polite Spanish app requests and installation choices
   landed in #104 (84923a2). The Cachivache README (#108) now shows a
   verified Linux dry run and documents screen sharing and Stop.
-  Claude added a saved Wi-Fi example in #113.
+  Claude added a saved Wi-Fi example in #113. Polite Spanish Bluetooth
+  audio requests now skip the planner (#111, 2eabf76).
 - Speed (#25, #24): JPEG 3.5x faster, frame pipeline 4.4x, AT-SPI reads 5.4x,
   app lookup about 58x (570x before the cache fix in #30), accessibility text cleanup
   12x (#87), offline test suite 167 s to 82 s. Smaller planner context (#53, #64).
@@ -60,7 +61,7 @@ Updated 2026-12-16 11:58 UTC by Codex (15 to 16 Dec).
 
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
   and #80 tracks showing it to the user. Follow-ups cover reconnecting
-  (#99) and names that differ from SSIDs (#100).
+  (#99), names that differ from SSIDs (#100) and IP settings (#117).
 - Speed, brain side (#24, Codex): live accuracy and provider usage are still unmeasured
   (offline token counts only so far, see project/workstreams/speed.md).
 - Hardware checks on the ThinkPad that fakes cannot cover (#72): real PipeWire default,
@@ -74,10 +75,11 @@ Updated 2026-12-16 11:58 UTC by Codex (15 to 16 Dec).
 
 **Next**
 
-- Claude: #77, #80, #83 and #84 (all offline). The ThinkPad checks (#72)
+- Claude: fix the Stop race in #120 (#77) and finish #121 on green CI.
+  Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex follows up on polite Spanish Bluetooth requests (#24) and reviews Claude’s changes.
+- Codex: finish the offline Linux dispatch benchmark (#24) and retest #120.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad
@@ -369,4 +371,12 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Open: #111 on `agent/codex/speed-polite-bluetooth` for #24. Live usage
   and accuracy still need separate measurements.
 - For Claude: check the #111 sync via #112 and finish #115 on clean checks.
+- For Sergio: #13, click Share when Claude starts the GNOME retest.
+
+## 2026-12-16 12:42 UTC, codex
+- Did: checked #121 with all 83 Wi-Fi tests and a missing-join control.
+  Reproduced a lone Bluetooth Disconnect on Stop in #120 and reported it on #77.
+  The new #24 benchmark checked 500 instant requests with zero planner calls.
+- Open: `agent/codex/speed-instant-bench` for #24. Live accuracy remains open.
+- For Claude: review the benchmark and fix the Stop race on #120.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.

@@ -631,6 +631,27 @@ fn wifi_adapters(nm: &impl Fn(&[&str], Duration) -> Result<String, String>) -> R
 }
 
 /// Read the state `op` depends on and decide what to run.
+/// The Wi-Fi profiles up (with their adapters), to compare two listings.
+fn up_set(saved: &[Saved]) -> Vec<(String, String)> {
+    let mut up: Vec<_> = saved
+        .iter()
+        .filter(|s| s.is_up())
+        .map(|s| (s.uuid.clone(), s.device.clone()))
+        .collect();
+    up.sort();
+    up
+}
+
+/// The rollback was planned from `saved`; the reads since (modes, secret
+/// flags, adapters) take time. If another network came up or went down
+/// meanwhile, the rollback would not cover it: change nothing.
+fn still_as_planned(nm: &impl Fn(&[&str], Duration) -> Result<String, String>, saved: &[Saved]) -> Result<(), String> {
+    if up_set(&saved_wifi(&nm(&LISTING_ARGS, QUICK)?)?) != up_set(saved) {
+        return Err("wifi_failed: Wi-Fi changed while checking; nothing was changed, try again".into());
+    }
+    Ok(())
+}
+
 fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Result<Plan, String> {
     let nm = nmcli;
     // Every read (one mode lookup per candidate too) counts against the
@@ -693,6 +714,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                 // (a short wait, since the device needs a moment).
                 let saved = saved_for_change(&nm(&LISTING_ARGS, QUICK)?)?;
                 restorable(&nm, &saved, None)?;
+                still_as_planned(&nm, &saved)?;
                 undo.extend(rejoin(&saved, None, "5", REJOIN));
             }
             Ok(Plan::Change {
@@ -766,6 +788,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                     other => return Err(format!("wifi_failed: unexpected adapter autoconnect {other:?}")),
                 }
             }
+            still_as_planned(&nm, &saved)?;
             let wait = JOIN_WAIT_S.to_string();
             Ok(Plan::Change {
                 apply: args(&["--wait", &wait, "connection", "up", "uuid", &net.uuid]),
@@ -796,6 +819,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                 ));
             }
             restorable(&nm, std::slice::from_ref(net), None)?;
+            still_as_planned(&nm, &saved)?;
             // `device disconnect` keeps the adapter from joining another
             // saved network on its own (`connection down` would not).
             // Undone by joining the same profile again, which allows that
@@ -1091,7 +1115,10 @@ all_down() { sed -i 's/^\(.*:802-11-wireless\):yes:[a-z]*:[^:]*$/\1:no::/' "$L";
 adapters=1
 [ -f "$D/devices" ] && adapters=$(grep -c ':wifi$' "$D/devices")
 case "$*" in
-  *'802-11-wireless.mode'*) [ "$6" = u-phone ] && echo ap || echo infrastructure ;;
+  *'802-11-wireless.mode'*)
+    # `up_on_lookup`: this profile comes up (once) during the lookup.
+    if [ -f "$D/up_on_lookup" ]; then up "$(cat "$D/up_on_lookup")" activated; rm "$D/up_on_lookup"; fi
+    [ "$6" = u-phone ] && echo ap || echo infrastructure ;;
   *'-flags'*)
     # `flags`: lines "<uuid> <property> <value>"; every other asked
     # property is "0 (none)". `flags_fail`: the read fails (an older
@@ -1259,6 +1286,7 @@ echo "$@" >> "$D/ends"
                     "-t -f WIFI-HW,WIFI radio".into(),
                     "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
                     format!("-g {SECRET_FLAGS} connection show uuid u-home"),
+                    "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
                     "radio wifi off".into()
                 ]
             )
@@ -1964,6 +1992,28 @@ echo "$@" >> "$D/ends"
             assert_eq!(changes(&log), Vec::<String>::new());
             let _ = std::fs::remove_dir_all(prog.parent().unwrap());
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_network_that_comes_up_while_checking_stops_the_change() {
+        // Nothing up when listed; Home comes up during Office's lookup. The
+        // rollback planned from the first listing would not restore Home.
+        let (prog, log) = fake("racejoin", "enabled", "0", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        put(
+            &dir.join("listing"),
+            LISTING.replace("802-11-wireless:yes:activated:wlp1s0", "802-11-wireless:no::"),
+        )
+        .unwrap();
+        std::fs::write(dir.join("up_on_lookup"), "u-home").unwrap();
+        let r = wait_done(WifiSwitch::start(
+            Nmcli::with_program(&prog),
+            Wifi::Connect("Office".into()),
+        ));
+        assert!(r.unwrap_err().contains("changed while checking"));
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[cfg(unix)]

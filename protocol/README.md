@@ -122,6 +122,11 @@ upstream client reads it.
   dropped without confirming blocks every capture until a stage confirms a
   mask. Answers (card or notification) wait for captures to end, and a
   capture waits for an answer that is already going up.
-- One `answer` card at a time: publishing a new answer sends `dismiss` for the
-  previous one first, so answers do not pile up or all come back after a capture.
+- A `volume` line's `observed` result may carry `before` and `after`
+  (`{"percent": 0-150, "muted": bool}`, read with `wpctl get-volume` around the
+  change). The brain then shows a `system` card (from -> to) with Undo, which
+  sends the lines that restore `before` through the same gate and client path.
+  Without both levels there is no card.
+- One `answer` and one `system` card at a time: publishing a new one sends
+  `dismiss` for the previous one of that kind first, so answers do not pile up or all come back after a capture.
 - Tests: `tests/test_stage.py` (schema examples, auth, routing, rejections, masking).

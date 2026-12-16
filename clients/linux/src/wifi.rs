@@ -2056,8 +2056,14 @@ impl WifiSwitch {
                 (pending, back) = undo_verified(&nm, &undo, joined.as_deref(), deadline, pending, &landed);
             }
             if unconfirmed && !pending {
-                back = back || restored(&nm, &undo, joined.as_deref(), deadline) == Some(true);
-                unconfirmed = !back;
+                if undone {
+                    // Seen to land and rolled back: whether the old state
+                    // came back is `not_back` below, not a late change.
+                    unconfirmed = false;
+                } else {
+                    back = restored(&nm, &undo, joined.as_deref(), deadline) == Some(true);
+                    unconfirmed = !back;
+                }
             }
             // Rolled back (a failure, or Stop while applying) but the old
             // state never shows back: the old network out of range, say.
@@ -2159,9 +2165,14 @@ impl Pending for WifiSwitch {
             self.stop.store(true, Ordering::SeqCst);
             // Do not return (and let the client exit) before the undo has
             // run: a killed join could otherwise still land.
-            self.finished
+            let done = self
+                .finished
                 .wait(self.deadline.saturating_duration_since(Instant::now()) + EXIT_SLACK);
             note = self.note.lock().unwrap_or_else(|e| e.into_inner()).take();
+            // Still undoing when the wait ran out: nothing confirms it.
+            if !done && note.is_none() {
+                note = Some(UNDO_UNCONFIRMED.to_string());
+            }
         }
         note
     }

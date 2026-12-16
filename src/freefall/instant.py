@@ -123,7 +123,9 @@ _WIFI_RADIO = re.compile(
 )
 _WIFI_LEAVE = re.compile(rf"^disconnect\s+(?:from\s+)?(?:the\s+|my\s+)?{_WIFI_WORD}$", re.I)
 _WIFI_JOIN = re.compile(
-    rf"^connect\s+to\s+(?:the\s+|my\s+)?(?:(.+?)\s+(?:{_WIFI_WORD}(?:\s+network)?|wireless\s+network)"
+    # The article is kept apart: before a trailing "Wi-Fi" it may be part
+    # of the name ("The Office"), so such a join goes to the planner.
+    rf"^connect\s+to\s+(?:(?P<art>the|my)\s+)?(?:(.+?)\s+(?:{_WIFI_WORD}(?:\s+network)?|wireless\s+network)"
     # "Wi-Fi Network 42" could be "Network 42" or "42": no optional
     # "network" after a leading Wi-Fi, so the name keeps it and the
     # network-word check sends it to the planner.
@@ -272,8 +274,10 @@ def match(
         if not guide and _WIFI_LEAVE.match(low):
             return Intent("wifi", text="disconnect")
         m = None if guide else _WIFI_JOIN.match(s)
+        if m and m.group("art") and m.group(2):
+            return None  # "The Office Wi-Fi": "The Office" or "Office"?
         if m:
-            network = (m.group(1) or m.group(2) or "").strip()
+            network = (m.group(2) or m.group(3) or "").strip()
             if (
                 network
                 and len(network) <= MAX_DEVICE_CHARS

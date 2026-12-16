@@ -580,7 +580,7 @@ type Undo = Vec<(Step, Duration)>;
 fn step_cost((step, limit): &(Step, Duration)) -> Duration {
     match step {
         Step::Rejoin { watch, .. } => (*limit + QUICK + SETTLE).max(*watch + SETTLE),
-        Step::Leave { .. } => *limit + QUICK + SETTLE,
+        Step::Leave { .. } => (*limit + QUICK + SETTLE).max(LATE_JOIN + SETTLE),
         Step::RadioOff => radio_back_off_budget(*limit),
         Step::RadioOn => 2 * *limit + SETTLE,
     }
@@ -588,8 +588,12 @@ fn step_cost((step, limit): &(Step, Duration)) -> Duration {
 
 /// Run `take_down` whenever `up` holds; done once it has not held for
 /// SETTLE, or when time runs out. A failed listing counts as "look again".
+/// Done once the profile has been down for SETTLE and at least
+/// [`LATE_JOIN`] has passed: a join NetworkManager accepted may only show
+/// up later.
 fn keep_down(nm: &Nmcli, limit: Duration, up: impl Fn(&[Saved]) -> bool, take_down: &[&str]) {
-    let end = Instant::now() + limit + QUICK + SETTLE;
+    let started = Instant::now();
+    let end = started + (limit + QUICK + SETTLE).max(LATE_JOIN + SETTLE);
     let mut down_since: Option<Instant> = None;
     loop {
         let left = end.saturating_duration_since(Instant::now());
@@ -604,7 +608,7 @@ fn keep_down(nm: &Nmcli, limit: Duration, up: impl Fn(&[Saved]) -> bool, take_do
             }
             Ok(_) => {
                 let since = *down_since.get_or_insert_with(Instant::now);
-                if since.elapsed() >= SETTLE {
+                if since.elapsed() >= SETTLE && started.elapsed() >= LATE_JOIN {
                     return;
                 }
             }
@@ -2703,27 +2707,33 @@ echo "$@" >> "$D/ends"
     #[test]
     fn a_join_that_only_appears_after_stop_is_still_taken_down() {
         // Idle adapter (autoconnect on). NetworkManager accepted the join
-        // but shows it only 0.5 s later, after Stop's first look.
-        let (prog, _log) = fake("latejoin", "enabled", "5", 0);
-        let dir = prog.parent().unwrap();
-        let idle = LISTING.replace(
-            "Home\\:5G:u-home:802-11-wireless:yes:activated:wlp1s0",
-            "Home\\:5G:u-home:802-11-wireless:no::",
-        );
-        assert_ne!(idle, LISTING);
-        put(&dir.join("listing"), idle).unwrap();
-        std::fs::write(dir.join("drop_s"), "0.5").unwrap();
-        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
-        let start = Instant::now();
-        while !applied(&dir.join("calls")) {
-            assert!(start.elapsed() < Duration::from_secs(5));
-            std::thread::sleep(Duration::from_millis(5));
+        // but shows it only later, after Stop's first look (1.4 s: after
+        // the old one-second watch).
+        for delay in ["0.5", "1.4"] {
+            let (prog, _log) = fake(&format!("latejoin{delay}"), "enabled", "5", 0);
+            let dir = prog.parent().unwrap();
+            let idle = LISTING.replace(
+                "Home\\:5G:u-home:802-11-wireless:yes:activated:wlp1s0",
+                "Home\\:5G:u-home:802-11-wireless:no::",
+            );
+            assert_ne!(idle, LISTING);
+            put(&dir.join("listing"), idle).unwrap();
+            std::fs::write(dir.join("drop_s"), delay).unwrap();
+            let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
+            let start = Instant::now();
+            while !applied(&dir.join("calls")) {
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            sw.cancel();
+            std::thread::sleep(Duration::from_millis(800));
+            let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+            assert!(
+                listing.contains("Office:u-office:802-11-wireless:no::"),
+                "{delay}: {listing}"
+            );
+            let _ = std::fs::remove_dir_all(dir);
         }
-        sw.cancel();
-        std::thread::sleep(Duration::from_millis(800));
-        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
-        assert!(listing.contains("Office:u-office:802-11-wireless:no::"), "{listing}");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[cfg(unix)]

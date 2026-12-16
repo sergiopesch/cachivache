@@ -20,7 +20,7 @@ def verdict(line: str, task: str, mode: str = "mutating", recent: str = ""):
         ("wifi off", "turn off the wifi"),
         ("wifi on", "Turn on the Wi-Fi."),
         ("wifi disconnect", "disconnect from the wifi"),
-        ('wifi connect "Office"', "connect to the Office wi-fi"),
+        ('wifi connect "Office"', "connect to Office wi-fi"),
         ("wifi off", "Please turn off my Wi-Fi"),
     ],
 )
@@ -38,6 +38,7 @@ def test_a_task_asking_for_exactly_this_change_runs(line, task):
         ("wifi off", "Turn on the Wi-Fi"),
         ("wifi off", "connect to the Office wi-fi"),
         ('wifi connect "Home"', "connect to the Office wi-fi"),
+        ('wifi connect "Office"', "connect to The Office Wi-Fi"),  # or "The Office"?
         ("wifi disconnect", "turn on the wifi"),
         ("wifi off", "apaga el wifi"),  # no Spanish Wi-Fi grammar yet: ask
     ],

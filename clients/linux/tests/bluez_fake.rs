@@ -24,6 +24,12 @@ struct FakeDevice {
     busy: bool,
     /// Disconnect takes this long before the device is disconnected.
     slow_disconnect: Option<Duration>,
+    /// As BlueZ once the link is up: Connect connects at once, then is
+    /// answered with an error as soon as a Disconnect arrives (before
+    /// that Disconnect has torn the link down).
+    aborts: bool,
+    /// Disconnects asked for so far (counted when they arrive).
+    asked: AtomicU32,
     disconnects: AtomicU32,
     calls: Arc<Mutex<Vec<String>>>,
 }
@@ -34,6 +40,7 @@ enum BluezError {
     #[zbus(error)]
     ZBus(zbus::Error),
     InProgress(String),
+    Failed(String),
 }
 
 #[zbus::interface(name = "org.bluez.Device1")]
@@ -42,6 +49,18 @@ impl FakeDevice {
         self.calls.lock().unwrap().push(format!("connect {}", self.alias));
         if self.busy {
             return Err(BluezError::InProgress("In Progress".into()));
+        }
+        if self.aborts {
+            self.connected.store(true, Ordering::SeqCst);
+            let asked = self.asked.load(Ordering::SeqCst);
+            let until = std::time::Instant::now() + self.slow.unwrap_or_default();
+            while std::time::Instant::now() < until {
+                if self.asked.load(Ordering::SeqCst) != asked {
+                    return Err(BluezError::Failed("Operation canceled".into()));
+                }
+                async_io::Timer::after(Duration::from_millis(5)).await;
+            }
+            return Ok(());
         }
         let before = self.disconnects.load(Ordering::SeqCst);
         if let Some(slow) = self.slow {
@@ -54,6 +73,7 @@ impl FakeDevice {
     }
     async fn disconnect(&self) {
         self.calls.lock().unwrap().push(format!("disconnect {}", self.alias));
+        self.asked.fetch_add(1, Ordering::SeqCst);
         if let Some(slow) = self.slow_disconnect {
             async_io::Timer::after(slow).await;
         }
@@ -141,6 +161,8 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
         slow: None,
         busy: false,
         slow_disconnect: None,
+        aborts: false,
+        asked: AtomicU32::new(0),
         disconnects: AtomicU32::new(0),
         calls: calls.clone(),
     };
@@ -765,6 +787,8 @@ fn one_device(
         slow,
         busy: false,
         slow_disconnect,
+        aborts: false,
+        asked: AtomicU32::new(0),
         disconnects: AtomicU32::new(0),
         calls: calls.clone(),
     }
@@ -886,4 +910,46 @@ fn a_call_bluez_never_answers_leaves_nothing_running_after_the_deadline() {
     drop(bt);
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(clients(), before, "a listener kept the connection open");
+}
+
+#[test]
+fn stop_while_connecting_returns_only_once_the_cancel_has_finished() {
+    // BlueZ answers the Connect it cancels before the link is torn down:
+    // Stop waits for its Disconnect's own answer, so a retry cannot find
+    // the device connected and then lose it to this cancel.
+    use freefall_client_core::backend::Pending;
+    use freefall_linux::bluetooth_dbus::Running;
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = zbus::blocking::connection::Builder::address(address.as_str())
+        .unwrap()
+        .name("org.bluez")
+        .unwrap()
+        .serve_at("/", zbus::fdo::ObjectManager)
+        .unwrap()
+        .serve_at("/org/bluez/hci0", FakeAdapter { powered: true })
+        .unwrap()
+        .serve_at(
+            "/org/bluez/hci0/dev_AA",
+            FakeDevice {
+                aborts: true,
+                connected: AtomicBool::new(false),
+                ..one_device(&calls, Some(Duration::from_secs(3)), Some(Duration::from_millis(500)))
+            },
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    let mut running = Running::start(Bluez::at(&address).unwrap(), true, "sony").unwrap();
+    std::thread::sleep(Duration::from_millis(150));
+    running.cancel();
+    let (devices, _) = Bluez::at(&address).unwrap().devices().unwrap();
+    assert!(!devices[0].connected, "Stop returned with the cancel still running");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        ["connect Sony WH-1000XM5", "disconnect Sony WH-1000XM5"]
+    );
 }

@@ -534,11 +534,21 @@ impl Bluez {
     }
 
     /// Stop pressed while `call` runs: a Connect is cancelled (or undone if
-    /// it just landed), without waiting for BlueZ to answer. A pending
-    /// Disconnect is left to finish, then undone by [`Bluez::undo`].
-    pub fn cancel(&self, call: &Call) {
-        if call.connect {
-            self.send(&call.path, "Disconnect");
+    /// it just landed) at once; its answer, listened for until `deadline`,
+    /// comes on the returned channel. BlueZ answers the Connect it cancels
+    /// before the link is torn down, so only this answer shows the cancel
+    /// finished. A pending Disconnect is left to finish, then undone by
+    /// [`Bluez::undo`].
+    pub fn cancel(&self, call: &Call, deadline: Instant) -> Option<mpsc::Receiver<Answer>> {
+        if !call.connect {
+            return None;
+        }
+        match self.dispatch(&call.path, "Disconnect", deadline) {
+            Ok(answer) => Some(answer),
+            Err(_) => {
+                self.send(&call.path, "Disconnect");
+                None
+            }
         }
     }
 
@@ -691,7 +701,7 @@ impl Pending for Running {
             // Cancel a pending Connect now; the worker repeats it once
             // Connect answers, in case this overtook it.
             Stage::Sent => {
-                self.bluez.cancel(&call);
+                let cancelled = self.bluez.cancel(&call, self.deadline);
                 // Do not return (and let the client exit) before the worker
                 // has repeated the cancel or undone the call: a Disconnect
                 // is only reversed once BlueZ has answered it.
@@ -699,6 +709,11 @@ impl Pending for Running {
                 let wait = self.deadline.saturating_duration_since(Instant::now()) + Duration::from_secs(1);
                 if let Ok(r) = self.done.recv_timeout(wait) {
                     self.result = Some(r);
+                }
+                // And for the cancel itself, so a retry cannot find the
+                // device still connected and then lose it to this cancel.
+                if let Some(cancelled) = cancelled {
+                    let _ = cancelled.recv_timeout(self.deadline.saturating_duration_since(Instant::now()));
                 }
             }
             // BlueZ answered but the session never took the result: undo a

@@ -277,21 +277,27 @@ pub fn run_with_launcher(
 /// Send `pcm` and end the utterance, checking for the user's stop before
 /// each 100 ms frame and before the end: a stop means the brain never gets
 /// the end, so it never transcribes or starts anything. False when stopped.
-/// Past `deadline` (a slow brain) the utterance is not ended either.
+/// Past `deadline` (a slow brain) nothing more is sent: no further frame
+/// and no end.
 fn send_speech<T: Transport>(c: &mut Client<T>, pcm: &[u8], deadline: Option<Instant>) -> Result<bool, String> {
-    for chunk in pcm.chunks(crate::voice::CHUNK_BYTES) {
+    let go = |c: &mut Client<T>| -> Result<bool, String> {
         c.poll_user()?;
         if c.stopped() {
             return Ok(false);
         }
+        if deadline.is_some_and(|d| Instant::now() >= d) {
+            return Err(TASK_TIMEOUT.into());
+        }
+        Ok(true)
+    };
+    for chunk in pcm.chunks(crate::voice::CHUNK_BYTES) {
+        if !go(c)? {
+            return Ok(false);
+        }
         c.send_audio(chunk)?;
     }
-    c.poll_user()?;
-    if c.stopped() {
+    if !go(c)? {
         return Ok(false);
-    }
-    if deadline.is_some_and(|d| Instant::now() >= d) {
-        return Err(TASK_TIMEOUT.into());
     }
     c.end_audio()?;
     Ok(true)
@@ -471,11 +477,13 @@ mod tests {
             .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
             .unwrap();
         c.start(Duration::from_secs(1)).unwrap();
-        let late = send_speech(&mut c, &[0; 4_800], Some(Instant::now()));
+        let late = send_speech(&mut c, &[0; 14_400], Some(Instant::now()));
         assert_eq!(late.unwrap_err(), TASK_TIMEOUT);
         while let Some(m) = brain.recv(Duration::from_millis(50)).unwrap() {
-            if let Incoming::Text(t) = m {
-                assert!(!t.contains(ev::INPUT_AUDIO_END), "{t}");
+            match m {
+                Incoming::Text(t) => assert!(!t.contains(ev::INPUT_AUDIO_END), "{t}"),
+                Incoming::Binary(_) => panic!("a frame was sent past the deadline"),
+                _ => {}
             }
         }
         // `--seconds` past what an Instant holds: no deadline, no panic.

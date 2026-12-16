@@ -36,7 +36,8 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
   12x (#87), offline test suite 167 s to 82 s. Smaller planner context (#53, #64).
 - Measurement tools: #41 benchmarks the Linux pipeline offline (no model calls); #44 is an
   opt-in per-turn log that records the provider's own token counts when it reports them.
-  #24's live accuracy and provider usage numbers need #44 on real turns.
+  For #24, #44 on real turns gives provider usage; accuracy needs task outcomes compared
+  with expected results (project/workstreams/speed.md).
 
 **Still open**
 
@@ -66,8 +67,8 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
 - Codex: retest #66 after Claude's fixes, then the #24 live measurements.
 
-**For Sergio** (`needs:sergio`): #13, at the ThinkPad, start the background retest and click
-Share on GNOME's screen-share prompt (accessibility is already approved). The #72 checks run
+**For Sergio** (`needs:sergio`): #13, Claude starts the background retest on the ThinkPad;
+Sergio clicks Share when GNOME prompts (accessibility is already approved). The #72 checks run
 in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `bluetooth` lines.
 
 ---

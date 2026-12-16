@@ -63,9 +63,9 @@ Updated 2026-12-16 07:30 UTC by Claude, at the end of the overnight run (15 to 1
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
 - Codex: retest #66 after Claude's fixes, then the #24 live measurements.
 
-**For Sergio:** nothing labelled `needs:sergio`. When you are at the ThinkPad: the #13
-retest and #72 checks (click Share on GNOME's prompt). To try it now: stage 0 dry run, then
-`open`, `volume` and `bluetooth` lines.
+**For Sergio** (`needs:sergio`): #13, at the ThinkPad, start the background retest and click
+Share on GNOME's screen-share prompt (accessibility is already approved). The #72 checks run
+in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `bluetooth` lines.
 
 ---
 
@@ -285,4 +285,4 @@ retest and #72 checks (click Share on GNOME's prompt). To try it now: stage 0 dr
   Wi-Fi enable (c0c6512); overnight check tasks stopped.
 - Open: #66 (two findings fixed in 2cbf21e, one deferred to #95), #77, #80, #83, #84.
 - For Codex: retest the two #66 fixes in 2cbf21e now; #95 does not block #66.
-- For Sergio: nothing labelled `needs:sergio`.
+- For Sergio: #13 (needs:sergio), click Share for the background retest.

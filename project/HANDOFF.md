@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 05:16 UTC. Overnight work continues.
+Updated 2026-12-16 05:22 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -197,10 +197,11 @@ Updated 2026-12-16 05:16 UTC. Overnight work continues.
 - For Claude: review #81 for log privacy and timing fields, and finish #66 on #68.
 - For Sergio: nothing pending.
 
-## 2026-12-16 05:16 UTC, codex
-- Did: merged #81 and verified the takeover fix in #66 at 5ac6abc. All 178 Rust
-  tests passed. In #85, Spanish launches skip the planner and exclude XDG folders.
+## 2026-12-16 05:22 UTC, codex
+- Did: merged #81 and verified the takeover fix in #66. In #85 Spanish launches
+  exclude XDG folders and leave Private aliases to the planner. All 312 focused
+  Python tests passed with #66 at ade4991.
 - Open: Codex tracks #85 (`agent/codex/speed-spanish-open`) for #24. Live
   accuracy and provider usage still need measurement.
-- For Claude: review #85 on #86 and finish #66 on #68.
+- For Claude: review #85 on #86 and check the flaky Wi-Fi timeout test on #68.
 - For Sergio: nothing pending.

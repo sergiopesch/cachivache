@@ -63,6 +63,7 @@ VERBS = {
     "focus",
     "open",
     "volume",
+    "bluetooth",
     "ink",
     "copy",
 } | INK_VERBS
@@ -85,7 +86,19 @@ VERB_ALIASES = {
 # Element commands (internal verbs; the wire line is `press #N`, `type #N "..."`,
 # `focus #N`). They act on an accessibility element by its id in the table.
 ELEMENT_VERBS = {"el_press", "el_type", "el_focus"}
-MUTATING = {"click", "double", "drag", "type", "press", "hold", "scroll", "open", "volume", "copy"} | ELEMENT_VERBS
+MUTATING = {
+    "click",
+    "double",
+    "drag",
+    "type",
+    "press",
+    "hold",
+    "scroll",
+    "open",
+    "volume",
+    "bluetooth",
+    "copy",
+} | ELEMENT_VERBS
 POINTER = {"move", "click", "double", "drag", "scroll", "inspect"}
 # Rectangles of the screenshot: X Y W H.
 RECT_VERBS = {"inspect", "highlight", "copy"}
@@ -101,9 +114,9 @@ COORD_VERBS = POINTER | {"point_at", "circle", "arrow", "highlight", "copy"}
 # it is listed here.
 GUIDE_VERBS = {"say", "done", "note", "task", "wait", "inspect"} | SHOW_VERBS
 # Act on the whole computer, not inside one app: launching apps, the output
-# volume. A scripted planner bound to a fixture app (Session.scripted_ok) may
-# only touch that app, so these stay in dry-run for it.
-SYSTEM_VERBS = {"open", "volume"}
+# volume, Bluetooth devices. A scripted planner bound to a fixture app
+# (Session.scripted_ok) may only touch that app, so these stay in dry-run.
+SYSTEM_VERBS = {"open", "volume", "bluetooth"}
 STRING_VERBS = {"type", "say", "done", "note", "point", "open"}
 MAX_WAIT_MS = 10_000
 MIN_COPY_PX = 8  # copy X Y W H: smaller than this is a slip, not a picture
@@ -112,6 +125,10 @@ MAX_POINT_CHARS = 200
 MAX_OPEN_CHARS = 200
 # `volume 30` (percent), `volume +10` / `volume -10` (a step), `volume mute`,
 # `volume unmute`: the default output, on clients that have it (Linux).
+MAX_DEVICE_CHARS = 100
+# `bluetooth connect "Device"` / `bluetooth disconnect "Device"`: an already
+# paired device, by name or kind ("headphones"). The client never pairs.
+_BLUETOOTH = re.compile(r"^(connect|disconnect)\s+(.+)$", re.I | re.S)
 _VOLUME = re.compile(r"^(?:(mute|unmute)|([+-])?(\d{1,3})\s*%?)$", re.I)
 MAX_LABEL_CHARS = 120
 MAX_ELEMENT_ID = 100_000
@@ -521,6 +538,16 @@ def parse_line(
                 return Command("release", {"key": "all"}, raw, index)
             return bad(f"unknown key {tokens[0]!r}")
         return Command(verb, {"key": key, "modifier": key in MODIFIERS}, raw, index)
+
+    if verb == "bluetooth":
+        bm = _BLUETOOTH.match(rest.strip())
+        if not bm or _unterminated_quote(bm.group(2)):
+            return bad('bluetooth needs connect or disconnect and a quoted device name: bluetooth connect "Name"')
+        device = _unquote(bm.group(2).strip())
+        if not (device.strip() and len(device) <= MAX_DEVICE_CHARS and device.isprintable()):
+            return bad(f"bluetooth needs a device name (1-{MAX_DEVICE_CHARS} printable chars)")
+        op = bm.group(1).lower()
+        return Command("bluetooth", {"op": op, "device": device}, f"bluetooth {op} {quote(device)}", index)
 
     if verb == "volume":
         vm = _VOLUME.match(rest.strip())

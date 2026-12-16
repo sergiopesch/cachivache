@@ -8,6 +8,7 @@
 //! press #N            type #N "text"                         focus #N
 //! open "App or folder"
 //! volume N | volume +N | volume -N | volume mute | volume unmute
+//! bluetooth connect "Device" | bluetooth disconnect "Device"
 //! inspect/say/done/note/task/point ...   (no input: acknowledged as noop)
 //! ```
 //!
@@ -91,6 +92,12 @@ pub enum Line {
     Volume {
         change: Volume,
     },
+    /// Connect or disconnect an already paired Bluetooth device by name.
+    /// Posts no input events, but it acts. Never pairs.
+    Bluetooth {
+        connect: bool,
+        device: String,
+    },
     /// say, done, note, task, inspect, point: nothing is posted.
     NoInput {
         verb: String,
@@ -100,6 +107,7 @@ pub enum Line {
 pub const MAX_TYPE_CHARS: usize = 2_000;
 pub const MAX_WAIT_MS: u64 = 10_000;
 pub const MAX_OPEN_CHARS: usize = 200;
+pub const MAX_DEVICE_CHARS: usize = 100;
 
 /// A `volume` line: a percent, a step in percent points, or mute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -389,6 +397,22 @@ pub fn parse(line: &str) -> Result<Line, String> {
             Line::Open { target }
         }
         "volume" => Line::Volume { change: volume(rest)? },
+        "bluetooth" => {
+            let (sub, name) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+            let connect = match sub.to_ascii_lowercase().as_str() {
+                "connect" => true,
+                "disconnect" => false,
+                _ => return Err("bluetooth needs connect or disconnect and a quoted device name".into()),
+            };
+            let device = unquote(name)?;
+            if device.trim().is_empty()
+                || device.chars().count() > MAX_DEVICE_CHARS
+                || device.chars().any(char::is_control)
+            {
+                return Err("bluetooth needs a device name".into());
+            }
+            Line::Bluetooth { connect, device }
+        }
         "inspect" | "say" | "done" | "note" | "task" | "point" => Line::NoInput { verb: verb.into() },
         "" => return Err("empty line".into()),
         other => return Err(format!("unknown verb {other}")),
@@ -556,6 +580,34 @@ mod tests {
             "volume 1.5",
             "volume 0030",
             "volume --5",
+        ] {
+            assert!(parse(line).is_err(), "{line}");
+        }
+    }
+
+    #[test]
+    fn parses_bluetooth() {
+        assert_eq!(
+            parse(r#"bluetooth connect "Sony WH-1000XM5""#).unwrap(),
+            Line::Bluetooth {
+                connect: true,
+                device: "Sony WH-1000XM5".into()
+            }
+        );
+        let off = parse("bluetooth DISCONNECT 'headphones'").unwrap();
+        assert_eq!(
+            off,
+            Line::Bluetooth {
+                connect: false,
+                device: "headphones".into()
+            }
+        );
+        assert!(off.posts_input(), "bluetooth acts, so the mode gate applies");
+        for line in [
+            "bluetooth",
+            "bluetooth connect",
+            r#"bluetooth pair "x""#,
+            r#"bluetooth connect """#,
         ] {
             assert!(parse(line).is_err(), "{line}");
         }

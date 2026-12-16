@@ -1,0 +1,169 @@
+//! `bluetooth connect|disconnect "Device"` lines: which already paired
+//! device a spoken name means. Plain std (the D-Bus side is in
+//! `bluetooth_dbus`), so it builds everywhere and is tested without BlueZ.
+//!
+//! Only paired devices are ever candidates: this never pairs, so a new
+//! device still needs Sergio in the system settings (AGENTS.md).
+
+/// A BlueZ device (`org.bluez.Device1`), as much as matching needs.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Device {
+    pub path: String,
+    pub alias: String,
+    pub name: String,
+    /// freedesktop icon name BlueZ derives from the device class.
+    pub icon: String,
+    pub paired: bool,
+    pub connected: bool,
+}
+
+/// Spoken kinds of device and the BlueZ icons that mean them.
+const KINDS: &[(&[&str], &[&str])] = &[
+    (
+        &[
+            "headphones",
+            "headphone",
+            "earphones",
+            "earbuds",
+            "buds",
+            "headset",
+            "airpods",
+        ],
+        &["audio-headphones", "audio-headset"],
+    ),
+    (&["speaker", "speakers"], &["audio-speakers", "audio-card"]),
+    (&["keyboard"], &["input-keyboard"]),
+    (&["mouse", "trackpad"], &["input-mouse", "input-tablet"]),
+    (&["controller", "gamepad"], &["input-gaming"]),
+    (&["phone"], &["phone"]),
+];
+
+fn norm(s: &str) -> String {
+    let s = s.trim().to_lowercase();
+    let s = s.strip_prefix("my ").or_else(|| s.strip_prefix("the ")).unwrap_or(&s);
+    s.trim().to_string()
+}
+
+/// The one paired device `asked` names: by its alias or name, else by kind
+/// ("headphones"), else by a whole word of its alias ("sony"). More than one
+/// match is an error naming them, so the user can say which.
+pub fn pick<'a>(devices: &'a [Device], asked: &str) -> Result<&'a Device, String> {
+    let asked = norm(asked);
+    let paired: Vec<&Device> = devices.iter().filter(|d| d.paired).collect();
+    if paired.is_empty() {
+        return Err("unknown_device: no paired Bluetooth devices (pair one in Settings first)".into());
+    }
+    let one = |found: Vec<&'a Device>| -> Option<Result<&'a Device, String>> {
+        match found.len() {
+            0 => None,
+            1 => Some(Ok(found[0])),
+            _ => Some(Err(format!(
+                "ambiguous_device: {asked:?} matches {}; say which",
+                names(&found)
+            ))),
+        }
+    };
+    let exact = paired
+        .iter()
+        .copied()
+        .filter(|d| norm(&d.alias) == asked || norm(&d.name) == asked)
+        .collect();
+    if let Some(r) = one(exact) {
+        return r;
+    }
+    if let Some((_, icons)) = KINDS.iter().find(|(words, _)| words.contains(&asked.as_str())) {
+        let kind = paired
+            .iter()
+            .copied()
+            .filter(|d| icons.contains(&d.icon.as_str()))
+            .collect();
+        if let Some(r) = one(kind) {
+            return r;
+        }
+    }
+    let words: Vec<&str> = asked.split_whitespace().collect();
+    let partial = paired
+        .iter()
+        .copied()
+        .filter(|d| {
+            let alias = d.alias.to_lowercase();
+            let have: Vec<&str> = alias
+                .split(|c: char| !c.is_alphanumeric() && c != '-')
+                .filter(|w| !w.is_empty())
+                .collect();
+            !words.is_empty() && words.iter().all(|w| have.contains(w))
+        })
+        .collect();
+    if let Some(r) = one(partial) {
+        return r;
+    }
+    Err(format!(
+        "unknown_device: no paired device called {asked:?} (paired: {})",
+        names(&paired)
+    ))
+}
+
+/// Up to five aliases, for an error the user can answer.
+fn names(devices: &[&Device]) -> String {
+    let mut out: Vec<String> = devices.iter().take(5).map(|d| format!("{:?}", d.alias)).collect();
+    if devices.len() > 5 {
+        out.push(format!("and {} more", devices.len() - 5));
+    }
+    out.join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dev(alias: &str, icon: &str, paired: bool) -> Device {
+        Device {
+            path: format!("/org/bluez/hci0/dev_{}", alias.replace(' ', "_")),
+            alias: alias.into(),
+            name: alias.into(),
+            icon: icon.into(),
+            paired,
+            connected: false,
+        }
+    }
+
+    #[test]
+    fn picks_a_paired_device_by_name_kind_or_word() {
+        let devices = [
+            dev("Sony WH-1000XM5", "audio-headphones", true),
+            dev("MX Keys", "input-keyboard", true),
+            dev("Kitchen Speaker", "audio-speakers", true),
+            dev("Stranger's Buds", "audio-headphones", false),
+        ];
+        let alias = |asked: &str| pick(&devices, asked).map(|d| d.alias.as_str());
+        assert_eq!(alias("Sony WH-1000XM5"), Ok("Sony WH-1000XM5"));
+        assert_eq!(alias("my sony wh-1000xm5"), Ok("Sony WH-1000XM5"));
+        assert_eq!(
+            alias("headphones"),
+            Ok("Sony WH-1000XM5"),
+            "the unpaired buds never count"
+        );
+        assert_eq!(alias("the keyboard"), Ok("MX Keys"));
+        assert_eq!(alias("speaker"), Ok("Kitchen Speaker"));
+        assert_eq!(alias("sony"), Ok("Sony WH-1000XM5"));
+        assert_eq!(alias("kitchen"), Ok("Kitchen Speaker"));
+        let err = alias("stranger's buds").unwrap_err();
+        assert!(err.starts_with("unknown_device"), "{err}");
+        assert!(alias("so").is_err(), "a whole word, not a prefix");
+    }
+
+    #[test]
+    fn two_matches_are_an_error_that_names_them() {
+        let devices = [
+            dev("Sony WH-1000XM5", "audio-headphones", true),
+            dev("Pixel Buds", "audio-headphones", true),
+        ];
+        let err = pick(&devices, "headphones").unwrap_err();
+        assert!(
+            err.starts_with("ambiguous_device") && err.contains("Pixel Buds") && err.contains("Sony"),
+            "{err}"
+        );
+        assert_eq!(pick(&devices, "pixel buds").unwrap().alias, "Pixel Buds");
+        assert!(pick(&[], "headphones").unwrap_err().contains("no paired"));
+    }
+}

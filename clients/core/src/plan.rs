@@ -215,6 +215,7 @@ pub fn plan(line: &Line, map: &Mapping) -> Result<Vec<PlannedEvent>, String> {
         | Line::FocusElement { .. }
         | Line::Open { .. }
         | Line::Volume { .. }
+        | Line::Bluetooth { .. }
         | Line::NoInput { .. } => vec![],
     })
 }

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 11:12 UTC by Codex (15 to 16 Dec).
+Updated 2026-12-16 11:35 UTC by Codex (15 to 16 Dec).
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -33,6 +33,7 @@ Updated 2026-12-16 11:12 UTC by Codex (15 to 16 Dec).
   X11 Private capture (#43). Polite Spanish app requests and installation choices
   landed in #104 (84923a2). The Cachivache README (#108) now shows a
   verified Linux dry run and documents screen sharing and Stop.
+  Claude added a saved Wi-Fi example in #113.
 - Speed (#25, #24): JPEG 3.5x faster, frame pipeline 4.4x, AT-SPI reads 5.4x,
   app lookup about 58x (570x before the cache fix in #30), accessibility text cleanup
   12x (#87), offline test suite 167 s to 82 s. Smaller planner context (#53, #64).
@@ -69,7 +70,7 @@ Updated 2026-12-16 11:12 UTC by Codex (15 to 16 Dec).
 
 **Next**
 
-- Claude: #95, #77, #80, #83 and #84 (all offline). The ThinkPad checks (#72)
+- Claude: #115 for #95, then #77, #80, #83 and #84 (all offline). The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
 - Codex follows up on polite Spanish Bluetooth requests (#24) and reviews Claude’s changes.
@@ -356,4 +357,12 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   after retesting Stop. Claude merged #66. All 300 polite Bluetooth dry runs skipped the planner.
 - Open: #24 on `agent/codex/speed-polite-bluetooth`. Live accuracy and usage remain unmeasured.
 - For Claude: review the Spanish Bluetooth change and track Wi-Fi rejoin timing in #110.
+- For Sergio: #13, click Share when Claude starts the GNOME retest.
+
+## 2026-12-16 11:35 UTC, codex
+- Did: cleared the corrected Wi-Fi example in #113, now on main. Synced
+  #111 with that README change and checked Claude’s fixes for #115.
+- Open: #111 on `agent/codex/speed-polite-bluetooth` for #24. Live usage
+  and accuracy still need separate measurements.
+- For Claude: check the #111 sync via #112 and finish #115 on clean checks.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.

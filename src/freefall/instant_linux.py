@@ -147,6 +147,14 @@ _WIFI_JOIN = re.compile(
 )
 
 
+# Timing and repetition words after "connect to Wi-Fi" ask to reconnect,
+# they do not name a network (even if a saved one is called that).
+_WIFI_WHEN = re.compile(
+    r"(?:right\s+)?(?:now|away)|again|back(?:\s+again|\s+on)?|once\s+more|immediately|asap|quickly|soon",
+    re.I,
+)
+
+
 def as_written(name: str, text: str) -> str | None:
     """`name` (found in the cleaned text) with its apostrophes as `text` has
     them, since a saved network is matched exactly: O’Brien is not O'Brien.
@@ -171,6 +179,8 @@ def wifi_request(s: str, low: str, text: str, *, name_ok: Callable[[str], bool],
     if m.group("art") and m.group(2):
         return PLANNER  # "The Office Wi-Fi": "The Office" or "Office"?
     network = (m.group(2) or m.group(3) or "").strip()
+    if _WIFI_WHEN.fullmatch(network):
+        return PLANNER  # "connect to Wi-Fi again": reconnect, but to which?
     if not name_ok(network):
         return None
     plain = network

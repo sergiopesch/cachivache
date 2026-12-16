@@ -1432,6 +1432,20 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                 ));
             }
             restorable(nmcli, &nm, std::slice::from_ref(net), None)?;
+            // Stop's rejoin lifts the adapter's autoconnect block, and a
+            // late disconnect is told apart by the block it sets: an
+            // adapter already blocked by hand is refused.
+            let auto = nm(&["-g", "GENERAL.AUTOCONNECT", "device", "show", &net.device], QUICK)?;
+            match auto.trim() {
+                "yes" => {}
+                "no" => {
+                    return Err(format!(
+                        "wifi_failed: automatic joining is off for this adapter, and Stop could not keep it that way; disconnect {:?} in Settings. Nothing was changed",
+                        net.name
+                    ));
+                }
+                other => return Err(format!("wifi_failed: unexpected adapter autoconnect {other:?}")),
+            }
             still_as_planned(&nm, &saved)?;
             // `device disconnect` keeps the adapter from joining another
             // saved network on its own (`connection down` would not).
@@ -1752,23 +1766,27 @@ impl WifiSwitch {
             // again, whatever the join looks like by then) is put back each
             // time, and the watch goes on until the pending change itself
             // is seen to land. Then one read must show everything back.
+            // Once it has landed, the watch ends only when a read shows
+            // everything back: a read that fails is tried again, in time.
             if unconfirmed {
                 let mut pending = true;
-                while pending && Instant::now() < until {
-                    if landed(until) == Some(true) {
+                while Instant::now() < until {
+                    if pending && landed(until) == Some(true) {
                         pending = false;
                     }
-                    if restored(until) == Some(false) {
-                        // Look once more before the undo hides it: the
-                        // change may have landed between the two reads.
-                        if pending && landed(until) == Some(true) {
-                            pending = false;
+                    match restored(until) {
+                        Some(false) => {
+                            // Look once more before the undo hides it: the
+                            // change may have landed between the two reads.
+                            if pending && landed(until) == Some(true) {
+                                pending = false;
+                            }
+                            undo_all();
                         }
-                        undo_all();
+                        Some(true) if !pending => break,
+                        _ => {}
                     }
-                    if pending {
-                        std::thread::sleep(SETTLE_POLL.min(until.saturating_duration_since(Instant::now())));
-                    }
+                    std::thread::sleep(SETTLE_POLL.min(until.saturating_duration_since(Instant::now())));
                 }
                 if !pending {
                     unconfirmed = restored(deadline) != Some(true);
@@ -2007,7 +2025,11 @@ case "$*" in
     # `up_on_devices`: this profile comes up (once) during this read.
     if [ -f "$D/up_on_devices" ]; then up "$(cat "$D/up_on_devices")" activated; rm "$D/up_on_devices"; fi
     cat "$D/device_states" 2>/dev/null || printf 'enp2s0:ethernet:connected\nwlp1s0:wifi:connected\nlo:loopback:unmanaged\n' ;;
-  *'GENERAL.AUTOCONNECT device show'*) cat "$D/autoconnect" 2>/dev/null || echo yes ;;
+  *'GENERAL.AUTOCONNECT device show'*)
+    a=$(cat "$D/autoconnect" 2>/dev/null || echo yes)
+    # `busy_after_no`: the first time it reads "no", the next listing fails.
+    if [ "$a" = no ] && [ -f "$D/busy_after_no" ]; then rm "$D/busy_after_no"; echo 1 > "$D/list_fail"; fi
+    echo "$a" ;;
   *'connection show')
     # `list_fail`: how many more listings fail (NetworkManager busy).
     n=$(cat "$D/list_fail" 2>/dev/null || echo 0)
@@ -3865,6 +3887,45 @@ echo "$@" >> "$D/ends"
             );
             let _ = std::fs::remove_dir_all(dir);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_busy_read_after_a_late_disconnect_landed_does_not_end_the_recovery() {
+        use freefall_client_core::backend::Pending;
+        // The disconnect lands at 2 s, after Stop; the listing right after
+        // it is seen to land fails once. Home must still come back.
+        let (prog, log) = fake("busyafterno", "enabled", "0", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        std::fs::write(dir.join("disconnect_s"), "2").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Disconnect);
+        let start = Instant::now();
+        while !applied(&log) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Armed only after the plan's own autoconnect read.
+        std::fs::write(dir.join("busy_after_no"), "").unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        sw.cancel();
+        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        assert!(
+            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
+            "{listing}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn disconnect_is_refused_when_the_adapter_already_has_autoconnect_off() {
+        let (prog, log) = fake("autooffdisconnect", "enabled", "0", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        std::fs::write(dir.join("autoconnect"), "no").unwrap();
+        let err = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Disconnect)).unwrap_err();
+        assert!(err.contains("automatic joining is off"), "{err}");
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[cfg(unix)]

@@ -848,3 +848,19 @@ def test_a_bare_please_after_a_wifi_name_goes_to_the_planner():
     assert instant.plan(instant.match("connect to wifi Office, please", platform="linux"), 1, 1) == [
         'wifi connect "Office"'
     ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "connect to Wi-Fi now",
+        "connect to wifi again",
+        "connect to Wi-Fi right now",
+        "connect to wifi back",
+        "connect to Wi-Fi once more, please",
+    ],
+)
+def test_timing_words_after_connect_to_wifi_go_to_the_planner(text):
+    # A reconnect with no network named: never join a saved network
+    # called "now" or "again" without asking.
+    assert instant.match(text, platform="linux") is None

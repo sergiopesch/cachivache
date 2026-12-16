@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import socket
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -329,12 +330,26 @@ def test_a_crashing_client_is_retried_then_reported(tmp_path, monkeypatch):
     port = _free_port()
     states = []
     sup = Supervisor(_cfg(tmp_path, port, client=False), lambda *a: None, lambda *a: states.append(a))
+
+    # Keep the real failing processes. Let the test fire the retry timer.
+    scheduled = []
+    monkeypatch.setattr(threading.Timer, "start", lambda timer: scheduled.append(timer))
+
+    def wait_for_crash():
+        # The reaper reports failure before deciding whether to retry.
+        reaper = sup.services["client"]._reaper
+        reaper.join(timeout=5)
+        assert not reaper.is_alive()
+
     try:
-        sup.start()
-        failures = lambda: sum(1 for s in states if s[:2] == ("client", "failed"))  # noqa: E731
-        assert _wait(lambda: failures() >= 2, 8)  # the first run and one retry
-        time.sleep(2.5)
-        assert failures() == 2
+        assert sup.start()
+        wait_for_crash()
+        (retry,) = scheduled
+        assert retry.interval == 2.0
+        retry.function(*retry.args, **retry.kwargs)
+        wait_for_crash()
+        assert sum(s[:2] == ("client", "failed") for s in states) == 2
+        assert scheduled == [retry]
     finally:
         sup.stop()
 

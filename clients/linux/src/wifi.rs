@@ -57,6 +57,8 @@ pub struct Nmcli {
     /// NetworkManager's state file, which keeps the Wi-Fi setting it
     /// saves (`WirelessEnabled`) apart from blocks it does not own.
     state_file: PathBuf,
+    /// The kernel's network interfaces (`/sys/class/net`).
+    net_dir: PathBuf,
     /// The kernel's rfkill switches (`/sys/class/rfkill`).
     rfkill: PathBuf,
     /// Tests: profile flags as lines `<uuid> <flags>` (missing: 0) instead
@@ -70,6 +72,7 @@ impl Default for Nmcli {
             program: "nmcli".into(),
             apply_cap: None,
             state_file: "/var/lib/NetworkManager/NetworkManager.state".into(),
+            net_dir: "/sys/class/net".into(),
             rfkill: "/sys/class/rfkill".into(),
             profile_flags_file: None,
         }
@@ -86,6 +89,7 @@ impl Nmcli {
             program,
             apply_cap: None,
             state_file: dir.join("NetworkManager.state"),
+            net_dir: dir.join("net"),
             rfkill: dir.join("rfkill"),
             profile_flags_file: Some(dir.join("profile_flags")),
         }
@@ -125,6 +129,34 @@ impl Nmcli {
             }
         }
         Ok(false)
+    }
+
+    /// A Wi-Fi interface NetworkManager does not manage but that is up (an
+    /// access point started by hand, say). Turning the radio off closes it,
+    /// and nothing here could open it again.
+    fn unmanaged_wifi_up(
+        &self,
+        nm: &impl Fn(&[&str], Duration) -> Result<String, String>,
+    ) -> Result<Option<String>, String> {
+        let out = nm(&["-t", "-f", "DEVICE,TYPE,STATE", "device"], QUICK)?;
+        for l in out.lines() {
+            let f = terse_fields(l);
+            let [dev, kind, state] = f.as_slice() else {
+                return Err(format!("wifi_failed: unexpected nmcli line {l:?}"));
+            };
+            if kind != "wifi" || state != "unmanaged" {
+                continue;
+            }
+            // IFF_UP (0x1) in the interface flags; unreadable counts as up.
+            let up = std::fs::read_to_string(self.net_dir.join(dev).join("flags"))
+                .ok()
+                .and_then(|t| u32::from_str_radix(t.trim().trim_start_matches("0x"), 16).ok())
+                .is_none_or(|flags| flags & 1 != 0);
+            if up {
+                return Ok(Some(dev.clone()));
+            }
+        }
+        Ok(None)
     }
 
     /// Whether any Wi-Fi rfkill switch is hard-blocked (`hard` is 1).
@@ -445,8 +477,6 @@ fn args(a: &[&str]) -> Vec<String> {
 /// One rollback step and the limit for its change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Step {
-    /// Run this nmcli call.
-    Run(Vec<String>),
     /// Bring back a profile that was in use, on the adapter it used, but
     /// only if it is down now: asking NetworkManager to activate a profile
     /// that is still up restarts it, which would drop a working connection.
@@ -459,6 +489,9 @@ enum Step {
     /// accepted but not yet shown may only appear after the first
     /// `connection down` (which then says "not an active connection").
     Leave { uuid: String },
+    /// Turn the radio back on after an "off", asking again until
+    /// NetworkManager shows it on (the rejoins after it need the radio).
+    RadioOn,
     /// Turn the radio back off after an "on", and make sure the kernel
     /// block came back with it (see [`radio_back_off`]).
     RadioOff,
@@ -466,16 +499,12 @@ enum Step {
 
 type Undo = Vec<(Step, Duration)>;
 
-fn run_step(a: &[&str], limit: Duration) -> (Step, Duration) {
-    (Step::Run(args(a)), limit)
-}
-
 /// The time a step may take: a rejoin reads the state first.
 fn step_cost((step, limit): &(Step, Duration)) -> Duration {
     match step {
-        Step::Run(_) => *limit,
         Step::Rejoin { .. } | Step::Leave { .. } => *limit + QUICK + SETTLE,
         Step::RadioOff => radio_back_off_budget(*limit),
+        Step::RadioOn => 2 * *limit + SETTLE,
     }
 }
 
@@ -573,10 +602,20 @@ fn radio_back_off_budget(limit: Duration) -> Duration {
 /// Run one rollback step (errors are ignored: the rest still runs).
 fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
     match step {
-        Step::Run(a) => {
-            let _ = nm.run(&refs(a), *limit);
-        }
         Step::RadioOff => radio_back_off(nm, *limit),
+        Step::RadioOn => {
+            let end = Instant::now() + 2 * *limit + SETTLE;
+            loop {
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return;
+                }
+                let _ = nm.run(&["radio", "wifi", "on"], left.min(*limit));
+                if await_radio(nm, "enabled", (Instant::now() + SETTLE).min(end)) {
+                    return;
+                }
+            }
+        }
         Step::Leave { uuid } => keep_down(
             nm,
             *limit,
@@ -878,7 +917,7 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
             }
             let word = |on: bool| if on { "on" } else { "off" };
             let mut undo = vec![if was_on {
-                run_step(&["radio", "wifi", "on"], QUICK)
+                (Step::RadioOn, QUICK)
             } else {
                 (Step::RadioOff, QUICK)
             }];
@@ -886,6 +925,11 @@ fn plan(nmcli: &Nmcli, op: &Wifi, stop: &AtomicBool, deadline: Instant) -> Resul
                 // Turning the radio off drops the network in use, which may
                 // not autoconnect: Stop turns the radio on and rejoins it
                 // (a short wait, since the device needs a moment).
+                if let Some(dev) = nmcli.unmanaged_wifi_up(&nm)? {
+                    return Err(format!(
+                        "wifi_failed: {dev} is in use outside NetworkManager and would not come back after Wi-Fi off; change it in Settings. Nothing was changed"
+                    ));
+                }
                 let saved = saved_for_change(&nm(&LISTING_ARGS, QUICK)?)?;
                 restorable(nmcli, &nm, &saved, None)?;
                 still_as_planned(&nm, &saved)?;
@@ -1318,6 +1362,7 @@ case "$*" in
   *radio) echo "$(cat "$D/hw" 2>/dev/null || echo enabled):$(cat "$D/radio" 2>/dev/null || echo @RADIO@)" ;;
   networking) cat "$D/networking" 2>/dev/null || echo enabled ;;
   *'DEVICE,TYPE device') cat "$D/devices" 2>/dev/null || printf 'enp2s0:ethernet\nwlp1s0:wifi\nlo:loopback\n' ;;
+  *'DEVICE,TYPE,STATE device') cat "$D/device_states" 2>/dev/null || printf 'enp2s0:ethernet:connected\nwlp1s0:wifi:connected\nlo:loopback:unmanaged\n' ;;
   *'GENERAL.AUTOCONNECT device show'*) cat "$D/autoconnect" 2>/dev/null || echo yes ;;
   *'connection show')
     # `list_fail`: how many more listings fail (NetworkManager busy).
@@ -1336,7 +1381,10 @@ case "$*" in
     if [ -f "$D/off_misses_rfkill" ]; then rm "$D/off_misses_rfkill"
     else for f in "$D"/rfkill/*/soft; do [ -f "$f" ] && echo 1 > "$f"; done; fi
     sleep @UP_S@ ;;
-  'radio wifi on') echo enabled > "$D/radio"
+  'radio wifi on')
+    # `on_fails_once`: this "on" fails and changes nothing (once).
+    if [ -f "$D/on_fails_once" ]; then rm "$D/on_fails_once"; echo "Error: timeout" >&2; exit 1; fi
+    echo enabled > "$D/radio"
     printf '[main]\nWirelessEnabled=true\n' > "$D/NetworkManager.state"
     for f in "$D"/rfkill/*/soft; do [ -f "$f" ] && echo 0 > "$f"; done
     # `on_slow_s`: answers that much later, after the change took effect.
@@ -1446,6 +1494,7 @@ echo "$@" >> "$D/ends"
                     && !l.ends_with(" radio")
                     && l != "networking"
                     && !l.ends_with("TYPE device")
+                    && !l.ends_with("STATE device")
                     && !l.contains("GENERAL.AUTOCONNECT")
             })
             .collect()
@@ -1480,6 +1529,7 @@ echo "$@" >> "$D/ends"
                 vec![
                     "networking".into(),
                     "-t -f WIFI-HW,WIFI radio".into(),
+                    "-t -f DEVICE,TYPE,STATE device".into(),
                     "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
                     format!("-g {SECRET_FLAGS} connection show uuid u-home"),
                     "-t -f NAME,UUID,TYPE,ACTIVE,STATE,DEVICE connection show".into(),
@@ -2370,6 +2420,49 @@ echo "$@" >> "$D/ends"
 
     #[cfg(unix)]
     #[test]
+    fn undoing_radio_off_asks_again_until_the_radio_is_on() {
+        let (prog, log) = fake("onfails", "disabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        std::fs::write(dir.join("on_fails_once"), "").unwrap();
+        undo_step(&Nmcli::with_program(&prog), &(Step::RadioOn, QUICK));
+        assert_eq!(std::fs::read_to_string(dir.join("radio")).unwrap().trim(), "enabled");
+        assert_eq!(changes(&log), ["radio wifi on", "radio wifi on"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wifi_off_is_refused_while_an_unmanaged_wifi_interface_is_up() {
+        // An access point started by hand on an adapter NetworkManager
+        // leaves alone: "off" would close it and nothing reopens it.
+        for (flags, refused) in [("0x1003", true), ("0x1002", false), ("", true)] {
+            let (prog, log) = fake(&format!("unmanaged{refused}{}", flags.len()), "enabled", "0", 0);
+            let dir = prog.parent().unwrap();
+            std::fs::write(
+                dir.join("device_states"),
+                "wlp1s0:wifi:connected\nwlx00c0ca:wifi:unmanaged\np2p-dev-wlp1s0:wifi-p2p:disconnected\n",
+            )
+            .unwrap();
+            if !flags.is_empty() {
+                std::fs::create_dir_all(dir.join("net/wlx00c0ca")).unwrap();
+                std::fs::write(dir.join("net/wlx00c0ca/flags"), format!("{flags}\n")).unwrap();
+            }
+            let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
+            if refused {
+                assert!(
+                    r.unwrap_err().contains("wlx00c0ca is in use outside NetworkManager"),
+                    "{flags}"
+                );
+                assert_eq!(changes(&log), Vec::<String>::new(), "{flags}");
+            } else {
+                assert_eq!(r, Ok("nmcli"), "{flags}");
+            }
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn the_radio_is_left_alone_when_the_hardware_switch_blocks_it() {
         let (prog, log) = fake("rfkill", "disabled", "0", 0);
         std::fs::write(prog.parent().unwrap().join("hw"), "disabled").unwrap();
@@ -2525,7 +2618,7 @@ echo "$@" >> "$D/ends"
         let Ok(Plan::Change { undo, .. }) = plan(&nm, &Wifi::Radio(false), &stop, deadline) else {
             panic!("radio off is a change")
         };
-        assert_eq!(undo, vec![run_step(&["radio", "wifi", "on"], QUICK)]);
+        assert_eq!(undo, vec![(Step::RadioOn, QUICK)]);
         // Disconnect: nothing connected.
         let err = plan(&nm, &Wifi::Disconnect, &stop, deadline).unwrap_err();
         assert!(err.contains("not connected"), "{err}");

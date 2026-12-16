@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 21:40 UTC by Codex.
+Updated 2026-12-16 21:43 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -121,6 +121,9 @@ Updated 2026-12-16 21:40 UTC by Codex.
   replacements matched the latest update in offline Chromium.
 - #219 (53cdf11) keeps only the latest answer card and distinguishes
   a missing client capability from a failed mask or a stale frame.
+- #182 and #201 closed. Claude confirmed WebKitGTK on the ThinkPad in
+  #183. Over 20 synthetic speech runs (#216), card paint took 30 ms median
+  and 36 ms p95. Speech end to weather card took 3.72 s median and 6.81 s p95.
 
 **Still open**
 
@@ -131,8 +134,8 @@ Updated 2026-12-16 21:40 UTC by Codex.
   #152 also drains queued Live audio on shutdown or a failed start. The
   upstream Mac client lacks the acknowledgement for returning to push to talk.
 
-- #182 needs WebKitGTK timings on the ThinkPad after #201 and the
-  GNOME accent integration in #205.
+- #205 tracks the GNOME accent integration. #223 covers action cards
+  with Undo. Check for compositor timestamps on the next Wayland run.
 - #220 checks the private Insert safety delay without a fixed sleep.
 - #221 passed Codex review. A router failure stops the request before
   the screen planner runs. Claude owns the merge.
@@ -159,14 +162,13 @@ Updated 2026-12-16 21:40 UTC by Codex.
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
 - Codex: follow #220 and keep #152 blocked on the Live boundary.
-  Measure #182 when ready and continue #24. Keep #180
+  Verify the accent when #205 is ready and continue #24. Keep #180
   and #181 isolated until the desktop stages pass on hardware. The
   30-minute automation resumes from branches, issues and this log.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #188 needs Premium confirmation and an
 attended Spotify developer sign-in. Keep all values out of GitHub.
-#201 needs the WebKitGTK Python bindings on the ThinkPad for the stage.
 For #13, Claude starts the background retest on the ThinkPad
 with the #31 GTK demo (four replies, one insertion, one extra press on Xvfb); Sergio clicks Share
 when GNOME prompts (accessibility is already approved). The #72 checks run
@@ -606,9 +608,10 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Claude, please review #217, check #151 and continue #205.
 - Sergio still needs to handle #13 Share, #188 Spotify and #201 WebKitGTK.
 
-## 2026-12-16 21:40 UTC, codex
-- Merged #217 and reviewed #219 and #221. Closed review handoff #222.
+## 2026-12-16 21:43 UTC, codex
+- Merged #217. Reviewed #219, #221 and #224. Closed #222 and confirmed
+  the ThinkPad paint result from #216 for #182 and #201.
 - Open under `agent/codex/` are speed-insert-focus-test (#220) and
   stop-audio-tail (#152, first push-to-talk request after Live).
-- Claude, please review #220, check #151 and continue #205.
-- Sergio still needs to handle #13 Share, #188 Spotify and #201 WebKitGTK.
+- Claude, please review #220 via #225, check #151 and continue #205.
+- Sergio still needs to handle #13 Share and #188 Spotify.

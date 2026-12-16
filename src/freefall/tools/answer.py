@@ -169,55 +169,167 @@ def results_answer(query: str, results: list[web.Result]) -> str:
 
 
 # Weather questions only (#216), in a narrow grammar, searched while the
-# router decides. The search never carries the clause itself: only a query
-# built from the place and day (Codex review of #228), so dictation, the
-# screen or the user's own things never reach Brave before a SEARCH decision.
-# A place name as transcribed: capitalised words (lower-case joiners such as
-# "de" or "upon" between them), at most four, letters only.
-_CAP = r"[A-ZÁÉÍÓÚÑ][a-záéíóúñü'’.-]*"
-_PLACE = rf"(?P<place>{_CAP}(?: (?:(?:de|del|la|las|los|el|upon|on|am|sur) )?{_CAP}){{0,3}})"
-_WHEN_EN = r"(?: (?i:(?P<when>today|tonight|tomorrow|this weekend)))?"
-_WHEN_ES = r"(?: (?i:(?P<when>hoy|esta noche|mañana|manana|este fin de semana)))?"
-# Phrases match in any case; the place keeps its capitals (a proper noun).
+# router decides. The search never carries the clause: only a query built
+# from a place in a fixed list of public city names and a recognised day
+# (Codex reviews of #228). A person, a project or any other name waits for
+# the router, as do all other requests.
+_CITIES = (
+    "London",
+    "Manchester",
+    "Birmingham",
+    "Liverpool",
+    "Leeds",
+    "Glasgow",
+    "Edinburgh",
+    "Bristol",
+    "Cardiff",
+    "Belfast",
+    "Dublin",
+    "Oxford",
+    "Cambridge",
+    "Brighton",
+    "Paris",
+    "Lyon",
+    "Marseille",
+    "Nice",
+    "Berlin",
+    "Munich",
+    "Hamburg",
+    "Frankfurt",
+    "Amsterdam",
+    "Brussels",
+    "Lisbon",
+    "Porto",
+    "Rome",
+    "Milan",
+    "Venice",
+    "Florence",
+    "Naples",
+    "Vienna",
+    "Zurich",
+    "Geneva",
+    "Prague",
+    "Warsaw",
+    "Budapest",
+    "Copenhagen",
+    "Stockholm",
+    "Oslo",
+    "Helsinki",
+    "Athens",
+    "Istanbul",
+    "Madrid",
+    "Barcelona",
+    "Valencia",
+    "Sevilla",
+    "Seville",
+    "Málaga",
+    "Malaga",
+    "Bilbao",
+    "Zaragoza",
+    "Granada",
+    "Córdoba",
+    "Cordoba",
+    "Alicante",
+    "Murcia",
+    "Palma",
+    "Ibiza",
+    "Toledo",
+    "Salamanca",
+    "Santander",
+    "Oviedo",
+    "Gijón",
+    "Valladolid",
+    "Pamplona",
+    "Logroño",
+    "Vigo",
+    "Cádiz",
+    "Almería",
+    "Tenerife",
+    "Marbella",
+    "Montevideo",
+    "Santiago",
+    "Lima",
+    "Bogotá",
+    "Bogota",
+    "Caracas",
+    "Quito",
+    "Asunción",
+    "Guadalajara",
+    "Monterrey",
+    "Havana",
+    "Chicago",
+    "Boston",
+    "Miami",
+    "Washington",
+    "Seattle",
+    "Toronto",
+    "Montreal",
+    "Vancouver",
+    "Tokyo",
+    "Seoul",
+    "Beijing",
+    "Shanghai",
+    "Singapore",
+    "Bangkok",
+    "Dubai",
+    "Sydney",
+    "Melbourne",
+    "Cairo",
+    "Marrakesh",
+    "Buenos Aires",
+    "La Paz",
+    "Mexico City",
+    "Ciudad de México",
+    "La Habana",
+    "São Paulo",
+    "Rio de Janeiro",
+    "New York",
+    "Los Angeles",
+    "San Francisco",
+    "Hong Kong",
+    "Cape Town",
+    "San Sebastián",
+    "Las Palmas",
+)
+_PLACES = {name.casefold(): name for name in _CITIES}
+_WHEN = {
+    "today": "today",
+    "tonight": "tonight",
+    "tomorrow": "tomorrow",
+    "this weekend": "this weekend",
+    "hoy": "hoy",
+    "esta noche": "esta noche",
+    "mañana": "mañana",
+    "manana": "mañana",
+    "este fin de semana": "este fin de semana",
+}
 _WEATHER_EN = re.compile(
-    r"(?i:(?:what(?:'s| is)|how(?:'s| is)) the weather(?: like)?(?: going to be(?: like)?)? (?:in|for) )"
-    + _PLACE
-    + _WHEN_EN
-    + r"|(?i:will it (?:rain|snow) in )"
-    + _PLACE.replace("place", "place2")
-    + _WHEN_EN.replace("when", "when2")
-)
-_WEATHER_ES = re.compile(
-    r"(?i:qué tiempo (?:hace|hará|va a hacer) en )"
-    + _PLACE
-    + _WHEN_ES
-    + r"|(?i:(?:va a llover|lloverá) en )"
-    + _PLACE.replace("place", "place2")
-    + _WHEN_ES.replace("when", "when2")
-)
-_NOT_PLACE = re.compile(
-    r"\b(?:and|or|then|but|also|y|e|o|u|luego|pero|también|tambien|después|despues|"
-    r"my|mine|our|your|this|that|the screen|screen|window|tab|file|folder|email|clipboard|"
-    r"mi|mis|nuestro|nuestra|tu|este|esta|eso|esto|pantalla|ventana|archivo|carpeta|correo|portapapeles)\b",
+    r"(?:what(?:'s| is)|how(?:'s| is)) the weather(?: like)?(?: going to be(?: like)?)? (?:in|for) (?P<rest>.+)"
+    r"|will it (?:rain|snow) in (?P<rest2>.+)",
     re.I,
 )
+_WEATHER_ES = re.compile(r"(?:qué tiempo (?:hace|hará|va a hacer)|(?:va a llover|lloverá)) en (?P<rest>.+)", re.I)
 
 
 def early_query(clause: str) -> str | None:
     """The Brave query to run while the router decides, or None. Only a
-    weather question in a fixed grammar qualifies, and the query is rebuilt
-    from its place and day; anything else waits for the router."""
+    weather question in a fixed grammar about a listed city qualifies, and
+    the query is rebuilt from the city's listed name and a recognised day;
+    anything else waits for the router."""
     text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
     text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
     for grammar, word in ((_WEATHER_EN, "weather"), (_WEATHER_ES, "tiempo")):
         m = grammar.fullmatch(text)
         if not m:
             continue
-        place = m.group("place") or m.group("place2")
-        when = m.group("when") or m.group("when2") or ""
-        if _NOT_PLACE.search(place) or len(place) > 60:
-            return None
-        return " ".join(p for p in (word, place, when.lower()) if p)
+        rest = " ".join((m.groupdict().get("rest") or m.groupdict().get("rest2") or "").split()).casefold()
+        when = ""
+        for phrase in sorted(_WHEN, key=len, reverse=True):
+            if rest.endswith(" " + phrase):
+                rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
+                break
+        place = _PLACES.get(rest)
+        return " ".join(p for p in (word, place, when) if p) if place else None
     return None
 
 

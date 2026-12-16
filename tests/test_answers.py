@@ -422,6 +422,14 @@ def test_a_spoken_aside_never_reaches_the_answer_model_or_brave(monkeypatch, spo
         ("¿Cuánto tiempo queda para la cita médica de Ana?", None),
         ("what is the weather in the office", None),  # not a capitalised place
         ("qué tiempo hace en San Sebastián", "tiempo San Sebastián"),
+        ("what's the weather in London this weekend", "weather London this weekend"),
+        ("¿Qué tiempo hace en Madrid esta noche?", "tiempo Madrid esta noche"),
+        ("what is the weather like in new york tomorrow", "weather New York tomorrow"),  # canonical name
+        # Only listed public city names (Codex reviews of #228): people,
+        # projects and anything appended wait for the router.
+        ("What's the weather for Alice Smith?", None),
+        ("What's the weather for Project Falcon?", None),
+        ("What's the weather in London access code AB123?", None),
         ("¿Qué hay en el portapapeles?", None),
         ("What is inside /tmp/example/taxes.pdf?", None),
         ("¿Cuál es nuestra contraseña de correo?", None),

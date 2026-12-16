@@ -88,6 +88,16 @@ impl Bluez {
         reply.body().deserialize().map_err(e)
     }
 
+    /// Whether the device at `path` has a Bluetooth network (PAN) connected.
+    fn tethering(&self, path: &str) -> Result<bool, String> {
+        let objects = self.managed()?;
+        Ok(objects
+            .iter()
+            .filter(|(p, _)| p.as_str() == path)
+            .filter_map(|(_, i)| i.get("org.bluez.Network1"))
+            .any(|n| n.get("Connected").and_then(|v| bool::try_from(v).ok()).unwrap_or(false)))
+    }
+
     /// Every device BlueZ knows, and whether any adapter is powered.
     pub fn devices(&self) -> Result<(Vec<Device>, bool), String> {
         let objects = self.managed()?;
@@ -142,6 +152,15 @@ impl Bluez {
         }
         if connect && !powered {
             return Err("bluetooth_off: Bluetooth is turned off".into());
+        }
+        // Stop undoes a Disconnect with Device1.Connect, which brings back
+        // only auto-connectable profiles. A network shared over Bluetooth
+        // (PAN tethering) is not one of them: refuse rather than leave it down.
+        if !connect && self.tethering(&device.path)? {
+            return Err(format!(
+                "bluetooth_failed: {:?} is sharing a network connection; disconnect it in Settings. Nothing was changed",
+                device.alias
+            ));
         }
         Ok(Plan::Call(Call {
             path: device.path.clone(),

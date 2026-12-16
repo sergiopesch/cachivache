@@ -85,6 +85,17 @@ impl FakeDevice {
     }
 }
 
+/// A phone sharing its connection over Bluetooth (PAN).
+struct FakeNetwork;
+
+#[zbus::interface(name = "org.bluez.Network1")]
+impl FakeNetwork {
+    #[zbus(property)]
+    fn connected(&self) -> bool {
+        true
+    }
+}
+
 struct FakeAdapter {
     powered: bool,
 }
@@ -165,6 +176,16 @@ fn fake_bluez(address: &str, powered: bool, calls: &Arc<Mutex<Vec<String>>>) -> 
         )
         .unwrap()
         .serve_at(
+            "/org/bluez/hci0/dev_EE",
+            FakeDevice {
+                connected: AtomicBool::new(true),
+                ..device("Pixel Phone", "phone", true)
+            },
+        )
+        .unwrap()
+        .serve_at("/org/bluez/hci0/dev_EE", FakeNetwork)
+        .unwrap()
+        .serve_at(
             "/org/bluez/hci0/dev_CC",
             device("Stranger's Buds", "audio-headphones", false),
         )
@@ -185,7 +206,7 @@ fn connects_and_disconnects_only_paired_devices_and_never_pairs() {
 
     let (devices, powered) = bt.devices().unwrap();
     assert!(powered);
-    assert_eq!(devices.len(), 4);
+    assert_eq!(devices.len(), 5);
     assert_eq!(bt.set(true, "my headphones"), Ok("bluez-connect"));
     assert_eq!(bt.set(true, "Sony WH-1000XM5"), Ok("bluez-already-connected"));
     assert_eq!(bt.set(false, "sony"), Ok("bluez-disconnect"));
@@ -396,4 +417,19 @@ fn stop_during_a_disconnect_reconnects_before_cancel_returns() {
     let (devices, _) = bt.devices().unwrap();
     assert!(devices.iter().find(|d| d.alias == "Sony WH-1000XM5").unwrap().connected);
     assert_eq!(running.poll(), Some(Err("bad_command: stopped by the user".into())));
+}
+
+#[test]
+fn a_phone_sharing_its_connection_is_not_disconnected() {
+    // Stop could not bring the tether back (Connect restores only
+    // auto-connectable profiles), so the disconnect is refused up front.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = fake_bluez(&address, true, &calls);
+    let err = Bluez::at(&address).unwrap().set(false, "pixel phone").unwrap_err();
+    assert!(err.contains("sharing a network connection"), "{err}");
+    assert!(calls.lock().unwrap().is_empty());
 }

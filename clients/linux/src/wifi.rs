@@ -177,7 +177,8 @@ const LISTING_ARGS: [&str; 5] = ["-t", "-f", "NAME,UUID,TYPE,ACTIVE,STATE,DEVICE
 /// The saved Wi-Fi profiles, for a change that can take the network down.
 /// A NetworkManager VPN started by hand (type `vpn`) drops with the device
 /// under it and does not come back on its own, so Stop could not restore
-/// it: refuse while one is active. WireGuard has its own device and stays.
+/// it: refuse while one is active, and likewise while a Wi-Fi Direct link
+/// is up. WireGuard has its own device and stays.
 fn saved_for_change(listing: &str) -> Result<Vec<Saved>, String> {
     let saved = saved_wifi(listing)?;
     for l in listing.lines().filter(|l| !l.trim().is_empty()) {
@@ -185,6 +186,13 @@ fn saved_for_change(listing: &str) -> Result<Vec<Saved>, String> {
             if kind == "vpn" && active == "yes" {
                 return Err(format!(
                     "wifi_failed: the VPN {name:?} is connected and would drop; disconnect it first. Nothing was changed"
+                ));
+            }
+            // Wi-Fi Direct (a wireless display, for one) uses throwaway
+            // profiles that nothing brings back once the adapter drops them.
+            if kind == "wifi-p2p" && active == "yes" {
+                return Err(format!(
+                    "wifi_failed: the Wi-Fi Direct link {name:?} (a wireless display?) would drop; end it first. Nothing was changed"
                 ));
             }
         }
@@ -1533,6 +1541,14 @@ echo "$@" >> "$D/ends"
             let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), op));
             assert!(r.unwrap_err().contains("VPN \"Work VPN\" is connected"));
         }
+        assert_eq!(changes(&log), Vec::<String>::new());
+        put(
+            &listing,
+            format!("{LISTING}Screen:u-p2p:wifi-p2p:yes:activated:p2p-dev-wlp1s0\n"),
+        )
+        .unwrap();
+        let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
+        assert!(r.unwrap_err().contains("Wi-Fi Direct link \"Screen\""));
         assert_eq!(changes(&log), Vec::<String>::new());
         // An inactive VPN profile, or WireGuard (its own device), is fine.
         put(

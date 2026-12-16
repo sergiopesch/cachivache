@@ -801,23 +801,28 @@ fn undo_step(nm: &Nmcli, (step, limit): &(Step, Duration)) {
     }
 }
 
-/// After Stop during a join: wait until NetworkManager shows the joined
+/// During a join: wait until NetworkManager shows the joined
 /// profile as active (true), or nmcli has ended (`ended`: it finished, or
 /// the line's apply time ran out and it was killed). No fixed cap: a join
 /// NetworkManager has not acknowledged cannot be cancelled by any request,
 /// so the only safe moment to undo it is once it shows.
-fn await_shown(nm: &Nmcli, uuid: &str, ended: &AtomicBool) -> bool {
+///
+/// None when no read finished before nmcli ended (it was too quick to
+/// look): that says nothing either way.
+fn await_shown(nm: &Nmcli, uuid: &str, ended: &AtomicBool) -> Option<bool> {
+    let mut looked = false;
     while !ended.load(Ordering::SeqCst) {
         // Cut short as soon as nmcli ends: the undo must not wait on it.
         let read = nm.run_until(&LISTING_ARGS, QUICK, Some(ended)).map_err(String::from);
         if let Ok(saved) = read.and_then(|l| saved_wifi(&l)) {
             if saved.iter().any(|s| s.uuid == uuid && s.is_up()) {
-                return true;
+                return Some(true);
             }
+            looked = true;
         }
         std::thread::sleep(SETTLE_POLL);
     }
-    false
+    looked.then_some(false)
 }
 
 /// Bring back profiles that were in use, each on its own adapter.
@@ -1565,15 +1570,14 @@ impl WifiSwitch {
             let watcher = joins.map(|uuid| {
                 let (nm, stopping, kill, ended) = (nm.clone(), stopping.clone(), kill.clone(), ended.clone());
                 std::thread::spawn(move || {
-                    while !stopping.load(Ordering::SeqCst) {
-                        if ended.load(Ordering::SeqCst) {
-                            return None;
-                        }
+                    // From the start, not only after Stop: whether the join
+                    // ever showed also decides what a timeout means.
+                    let shown = await_shown(&nm, &uuid, &ended);
+                    while !stopping.load(Ordering::SeqCst) && !ended.load(Ordering::SeqCst) {
                         std::thread::sleep(Duration::from_millis(5));
                     }
-                    let shown = await_shown(&nm, &uuid, &ended);
                     kill.store(true, Ordering::SeqCst);
-                    Some(shown)
+                    shown
                 })
             });
             let stop_apply: &AtomicBool = if watcher.is_some() { &kill } else { &stopping };
@@ -1590,13 +1594,13 @@ impl WifiSwitch {
                 nm.run_until(&refs(&apply), apply_wait, Some(stop_apply))
             };
             ended.store(true, Ordering::SeqCst);
-            // Stopped, and nmcli was killed at the end of the apply time
-            // before NetworkManager ever showed the join: it may still act
-            // on it after the undo below. Said, never claimed restored.
-            // nmcli's own `--wait` running out (exit 3) proves nothing
-            // either: NetworkManager may not have taken the request on yet.
-            let mut unconfirmed = watcher.and_then(|w| w.join().ok().flatten()) == Some(false)
-                && matches!(&result, Err(f) if f.timed_out || f.code == Some(3));
+            // A join that timed out (killed at the end of the apply time,
+            // or nmcli's own `--wait` running out, exit 3) before
+            // NetworkManager ever showed it, Stop or not: NetworkManager may
+            // not have taken the request on yet, and may still act on it
+            // after the undo below. Said, never claimed restored.
+            let shown = watcher.and_then(|w| w.join().ok().flatten());
+            let mut unconfirmed = shown == Some(false) && matches!(&result, Err(f) if f.timed_out || f.code == Some(3));
             // nmcli exits 0 even when NetworkManager could not lift the
             // kernel block (it only logs that): "on" counts once the radio
             // reads enabled, within the same apply time.
@@ -1655,8 +1659,29 @@ impl WifiSwitch {
             // could not run): then there is nothing to undo either.
             let sent = !matches!(&result, Err(f) if !f.started);
             let undone = sent && (result.is_err() || stopping.load(Ordering::SeqCst));
+            let shows = |uuid: &str, left: Duration| -> Option<bool> {
+                let saved = nm
+                    .run(&LISTING_ARGS, left.min(QUICK))
+                    .and_then(|l| saved_wifi(&l))
+                    .ok()?;
+                Some(saved.iter().any(|s| s.uuid == uuid && s.is_up()))
+            };
             if undone {
                 undo_all();
+            }
+            // Keep recovering while the line still has time for one more
+            // full undo: a join that shows up late is reversed then, and
+            // counts as handled once it is seen gone.
+            if unconfirmed && let Some(uuid) = &joined {
+                let until = deadline.checked_sub(reserve).unwrap_or_else(Instant::now);
+                while Instant::now() < until {
+                    if shows(uuid, until.saturating_duration_since(Instant::now())) == Some(true) {
+                        undo_all();
+                        unconfirmed = shows(uuid, QUICK) != Some(false);
+                        break;
+                    }
+                    std::thread::sleep(SETTLE_POLL.min(until.saturating_duration_since(Instant::now())));
+                }
             }
             let mut st = lock(&shared);
             if matches!(*st, State::Stopped) {
@@ -1664,27 +1689,15 @@ impl WifiSwitch {
                 if sent && !undone {
                     undo_all();
                 }
-                // Keep recovering for the rest of the line's time: a join
-                // that shows up late is reversed then, which confirms it.
-                if unconfirmed && let Some(uuid) = &joined {
-                    while Instant::now() < deadline {
-                        let left = deadline.saturating_duration_since(Instant::now()).min(QUICK);
-                        let seen = nm.run(&LISTING_ARGS, left).and_then(|l| saved_wifi(&l));
-                        if let Ok(saved) = seen
-                            && saved.iter().any(|s| &s.uuid == uuid && s.is_up())
-                        {
-                            undo_all();
-                            unconfirmed = false;
-                            break;
-                        }
-                        std::thread::sleep(SETTLE_POLL.min(deadline.saturating_duration_since(Instant::now())));
-                    }
-                }
                 if unconfirmed {
                     // Stop has no result to carry this (#80): the client log.
                     eprintln!("{UNCONFIRMED}");
                 }
                 return;
+            }
+            if unconfirmed && let Err(f) = &mut result {
+                f.message
+                    .push_str("; NetworkManager may still join that network later, check Wi-Fi in Settings");
             }
             *st = match result {
                 Ok(_) => State::Done(Ok("nmcli"), Some(undo)),
@@ -2098,9 +2111,14 @@ echo "$@" >> "$D/ends"
         );
         let (r, c) = run(Wifi::Connect("office".into()));
         assert_eq!(r, Ok("nmcli"));
-        assert_eq!(
-            c.last().map(String::as_str),
-            Some("--wait 14 connection up uuid u-office ifname wlp1s0")
+        // The join, then only the watcher's reads.
+        let join = c
+            .iter()
+            .position(|l| l == "--wait 14 connection up uuid u-office ifname wlp1s0");
+        assert!(join.is_some(), "{c:?}");
+        assert!(
+            c[join.unwrap() + 1..].iter().all(|l| l.starts_with("-t -f NAME")),
+            "{c:?}"
         );
         // Already joined: nothing to change.
         let (r, c) = run(Wifi::Connect("Home:5G".into()));
@@ -2265,7 +2283,7 @@ echo "$@" >> "$D/ends"
         );
         // A join that fails (wrong password: exit 4) after NetworkManager
         // dropped the old network brings the old one back too.
-        let (prog, log) = fake("failed", "enabled", "0", 4);
+        let (prog, log) = fake("failed", "enabled", "0.5", 4);
         let err = wait_done(WifiSwitch::start(
             Nmcli::with_program(&prog),
             Wifi::Connect("Office".into()),
@@ -2298,7 +2316,9 @@ echo "$@" >> "$D/ends"
     #[cfg(unix)]
     #[test]
     fn nmcli_runs_in_the_c_locale_and_its_own_wait_timeout_is_undone() {
-        let (prog, log) = fake("locale", "enabled", "0", 3);
+        // The join shows for 0.5 s before nmcli's own wait runs out, as
+        // with NetworkManager (a join it never showed is a different case).
+        let (prog, log) = fake("locale", "enabled", "0.5", 3);
         let dir = prog.parent().unwrap().to_path_buf();
         // Record the child's locale next to the calls.
         let script = std::fs::read_to_string(&prog).unwrap().replacen(
@@ -2454,7 +2474,7 @@ echo "$@" >> "$D/ends"
     #[test]
     fn a_stop_during_failure_cleanup_rolls_back_only_once() {
         use freefall_client_core::backend::Pending;
-        let (prog, log) = fake("cleanup", "enabled", "0", 3);
+        let (prog, log) = fake("cleanup", "enabled", "0.5", 3);
         let dir = prog.parent().unwrap().to_path_buf();
         std::fs::write(dir.join("rejoin_s"), "0.15").unwrap();
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
@@ -3566,6 +3586,34 @@ echo "$@" >> "$D/ends"
             std::thread::sleep(Duration::from_millis(5));
         }
         sw.cancel();
+        std::thread::sleep(Duration::from_millis(1300));
+        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        assert!(
+            listing.contains("u-home:802-11-wireless:yes:activated:wlp1s0"),
+            "{listing}"
+        );
+        assert!(listing.contains("u-office:802-11-wireless:no::"), "{listing}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_timed_out_join_that_lands_later_is_reversed_before_the_failure_is_reported() {
+        // No Stop: nmcli's own --wait runs out (exit 3) after 0.3 s, before
+        // NetworkManager shows the join; it switches at 3 s.
+        let (prog, _log) = fake("nmtimeoutnostop", "enabled", "0.3", 3);
+        let dir = prog.parent().unwrap().to_path_buf();
+        std::fs::write(dir.join("drop_s"), "3.0").unwrap();
+        let err = wait_done(WifiSwitch::start(
+            Nmcli::with_program(&prog),
+            Wifi::Connect("Office".into()),
+        ))
+        .unwrap_err();
+        assert!(
+            err.contains("exit status: 3") && !err.contains("may still join"),
+            "{err}"
+        );
+        // Reported only after the late join was reversed: nothing after it.
         std::thread::sleep(Duration::from_millis(1300));
         let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
         assert!(

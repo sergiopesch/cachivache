@@ -1,0 +1,82 @@
+# North Star: wardrobe try-on demo
+
+- Stage: 3 to 7 (ADR 0004)
+- Status: open (steps claimed separately through issues)
+- Agent: claude (A to D), codex (E to G)
+- Branch: one per step, `agent/<agent>/<topic>`
+- Paths in scope: `protocol/` (card schemas), `src/freefall/server/` and `src/freefall/tools/`
+  (stage hub and card publisher on a separate `/v1/stage` endpoint; `/v1/session` and upstream
+  clients untouched), `tests/` (brain CI collects only `tests/`, so stage, hub and
+  profile tests live there), `clients/linux/src/` and `clients/core/src/transport.rs` plus its caller in
+  `clients/core/src/runner.rs` (an optional handshake header for the launch credential, kept in its
+  own commit; `/v1/session` schema unchanged), `clients/linux/desktop/` (stage window),
+  `src/freefall/stylist/`, `src/freefall/shop/`, `src/freefall/tryon/` (laptop try-on adapters, inside the installed `freefall` package), `gpu-worker/` (new, Codex),
+  `scripts/linux/keys.sh` and `scripts/linux/with-keys.sh` (each provider step adds its key: Channel3
+  in C, FASHN and Gemini in D, the GPU provider in E, a matting provider in B only if the local model fails its checks); for step B's local matting,
+  `pyproject.toml` (a `matting` optional extra with ONNX Runtime for the Python versions the
+  ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
+  and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
+
+## Demo story
+
+Basic actions first (music on through Spotify's API, volume down), then "take my picture" builds
+the spinnable studio avatar, then "I need to upgrade my wardrobe, my shops are Burberry, Zara and
+Uniqlo, I'm 30, what do you recommend I try?". No voice back; only actions and cards, fast. The
+best models and budget go to the clothing part. Step 1 integrations belong to the build thread.
+
+## Outcome
+
+Sergio says "help me update my wardrobe, my top three brands are Burberry, Zara and Uniqlo" and,
+without touching anything, sees product cards, three outfits tried on his photo, and each garment
+draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the design.
+
+## Steps
+
+| Step | What | Owner | Done when |
+| --- | --- | --- | --- |
+| A | stage contract (`/v1/stage`, `protocol/stage.v1.json`), stage hub that routes cards from any session (the voice client's included) to the stage, stage window, answers and actions as cards | Claude (look: Codex) | a spoken weather question shows an Info card on the ThinkPad, timed |
+| B | camera card, webcam portal, phone as USB webcam, hands-free three-pose capture (auto shutter on a local pose check), matting onto a white studio background with no repainting (a local matting model, for example BiRefNet or RMBG as ONNX on the laptop, validated in B; a hosted matting provider only if the local one misses the checks, set up in B), shutter armed only after a live-mode gate decision, encrypted profile, style read | Claude | three good photos by voice alone, nothing touched; studio set on white within 2 s, pixels inside the matte identical to the capture (checked); profile deletable; in dry run a successful pose check saves no photo (tested) |
+| C | Channel3 spike, Brave site search, product-page data, product record, ranking, cards | Claude | three brands in parallel, first cards under 5 s |
+| D | try-on providers (FASHN, Gemini) with garment-region compositing onto his real pixels, try-on and compare cards (jacket, T-shirt, jeans, shoes) | Claude | first 2D demo end to end, first try-on under 20 s |
+| E | GPU worker, SAM 3D Body, LHM avatar with likeness as the bar (skin tone, hair, face, build, no beautifying) aligned to the body (MHR to SMPL-X conversion), Avatar 3D card viewer | Codex | avatar spins at 60 fps in the stage on the 780M; body collider and avatar share one aligned rig; the spike reports whether a multi-view path (LHM++ or equivalent) uses the side and back frames, checked against those captures; Sergio compares the render with his capture on the ThinkPad and accepts it (a rejected avatar is rebuilt, F does not start until one is accepted) |
+| F | garment estimate, Newton drape, fit map, baked cycle, render, Blender pipeline | Codex | one T-shirt draped on his body under 90 s and rendered on the actual avatar through a full rotation without clipping; garment estimate cached by product and size; drape, fit map and baked cycle keyed by an opaque profile body revision |
+| F2 | catwalk finale: walk clip drives the avatar, garments simulated along the walk and baked, played with an orbit in the stage, prepared in the background; bakes keyed by every participating product and size, the walk clip and the body revision | Codex | a 5 to 8 s catwalk of his avatar in a T-shirt or jacket plus jeans plays on the ThinkPad, playable within 90 s of picking the outfit (median, p95 over 20 runs); asking early shows a progress ring and auto-plays |
+| G | Decart Lucy VTON live mirror spike (stretch, not a prerequisite for E or F) | Codex, later | garment on live video at 720p, cost per minute known |
+
+## Spikes versus stages
+
+E and F start now as feasibility spikes (synthetic data, cloud GPU, no ThinkPad, nothing in the
+product calls them). Their stage implementation starts when the previous stage works on the
+ThinkPad: E after D, F after E (ROADMAP rule).
+
+## Done when
+
+- [ ] Steps A to F2 done and the demo run end to end on the ThinkPad, ending with the catwalk;
+      timings in the PR (a static drape alone does not finish the demo)
+- [ ] Stage served only on an owner-only Unix socket in `~/.freefall/` with a peer user id check and
+      the per-launch token; the GTK host bridges it into the web view (no TCP listener);
+      actions must name a live card, an action it offered and the publishing session; offline
+      rejection tests for each case; `/v1/session` origin restriction unchanged
+- [ ] Only sessions from this desktop launch publish to the stage (an unrelated session's cards are
+      not shown, tested); stage readiness means an authenticated connection with this launch's
+      credential, with a notification fallback when an adopted brain has no stage or rejects the
+      token (tested, without stopping a brain the app did not start)
+- [ ] Deleting the profile asks first by click or key regardless of the session confirm setting;
+      declining or being unable to prompt leaves it intact (tested)
+- [ ] Undo on a system action card and Delete on the profile card work after the voice request has
+      returned; Delete opens a fresh confirm bound to the current profile revision (tested)
+- [ ] Try-on keeps every pixel outside the garment and newly exposed skin unchanged (tested);
+      newly exposed skin is outlined as generated
+- [ ] Stop disarms an armed shutter; stopping during the countdown leaves no photo (tested)
+- [ ] Every cloud step opt-in and named on its card; no checkout without a click
+- [ ] Drapes, fit maps and baked cycles carry the profile body revision, live only in the encrypted
+      local profile, and are invalidated on recapture or profile deletion (tested); the GPU worker
+      keeps nothing after a job
+- [ ] Any profile-derived result (GPU job, hosted matting if used, image try-on) whose profile revision is
+      no longer current is dropped, not saved or shown (tested by deleting the profile during an
+      in-flight GPU job and an in-flight step D request)
+- [ ] Recapture or deletion dismisses every card built from the old revision on every connected
+      stage, rail included (tested with a result already displayed)
+- [ ] The E/F spikes settle how capture clothing is kept out of the drape (fitted base layer or
+      suppressing avatar splats outside the collider) before the avatar design is fixed
+- [ ] Tests offline (fake providers, synthetic images)

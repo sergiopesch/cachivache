@@ -69,6 +69,12 @@ class TaskStore:
         self.log("task_add", title, cur.lastrowid)
         return Task(cur.lastrowid, title, status)
 
+    def retitle(self, task_id: int, title: str) -> None:
+        """Replace a task's title, e.g. with the one spoken clause that is
+        the request, so asides never reach later prompts or task lists."""
+        self.db.execute("UPDATE tasks SET title=?, updated=? WHERE id=?", (title, time.time(), task_id))
+        self.db.commit()
+
     def _deactivate(self) -> None:
         self.db.execute("UPDATE tasks SET status='queued', updated=? WHERE status='active'", (time.time(),))
 

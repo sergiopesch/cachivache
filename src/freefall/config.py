@@ -93,6 +93,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         # another company than the one the user chose.
         "provider",
         "stt",
+        "answers",
         # Live mode streams screen frames and the microphone to live_provider,
         # and sends screen crops to the grounder.
         "live_provider",
@@ -165,6 +166,10 @@ def check_base_url(vendor: str, url: str) -> None:
 class Config:
     provider: str = "openrouter:google/gemini-3.1-flash-lite"
     decider: str = "openai:gpt-6-luna"
+    # Text model that answers questions through direct tools (Brave Search)
+    # before the vision planner runs (ADR 0003, src/freefall/tools/answer.py).
+    # "" = off: every request goes to the planner. Web search needs a Brave key.
+    answers: str = ""
     dry_run: bool = True
 
     # capture

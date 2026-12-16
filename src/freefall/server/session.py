@@ -47,6 +47,9 @@ HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
 MAX_MEMORY_CHARS = 2000
 
 
+UNCLEAR_TITLE = "(unclear speech, nothing sent)"
+
+
 class LiveStartError(ValueError):
     """Live mode did not start, and the client already got a live.state saying why."""
 
@@ -185,6 +188,7 @@ class Session:
         self.current = None
         self.stopping = False
         self.stopped = set()
+        self.unclear_tasks = set()  # spoken tasks refused as unclear: never re-activated
         self.state = {}
         self.state_t = 0.0  # monotonic time of the last client.state
         # When and after which command a line last moved keyboard focus
@@ -382,6 +386,10 @@ class Session:
             # Speech-to-text runs on this Mac (whisper-local): the app says
             # "your voice stays on this Mac" only when its brain reports this.
             voice_local=voice_stays_local(self.cfg),
+            # Where request text goes before the planner (ADR 0003 tier):
+            # the answer model, and Brave Search for its web queries.
+            answers=self.cfg.answers or None,
+            web_search="brave" if self.cfg.answers and self.cfg.api_key("brave") else None,
         )
         await self.emit("computer.label.updated", label=self.status)
 
@@ -612,6 +620,8 @@ class Session:
                     raise ValueError("unknown task")
                 if self.current == key or (event["type"] == "task.activate" and self.job and not self.job.done()):
                     await self.stop()
+                if event["type"] == "task.activate" and key in self.unclear_tasks:
+                    raise ValueError("that request was unclear: please say it again")
                 if event["type"] == "task.activate":
                     # Re-activation keeps the task's origin: a model-added task stays "model".
                     await self.start(self.tasks.get(key).title, key=key, user=key in self.user_tasks)
@@ -822,8 +832,101 @@ class Session:
             self.user_tasks.add(t.id)
         self.stopped.discard(t.id)
         self.current = t.id
-        self.job = asyncio.create_task(self.plan(b, t))
+        # Only for clients that tell the user where the answer model and web
+        # search send the request (session.created answers/web_search).
+        answers = self.cfg.answers and key is None and provider is None and "answers.disclosed" in self.capabilities
+        self.job = asyncio.create_task(
+            self.answer_or_plan(b, t, spoken=stt_ms is not None) if answers else self.plan(b, t)
+        )
         return self.describe(t)
+
+    async def answer_or_plan(self, b, t, spoken=False):
+        """Questions are answered by a text model and Brave Search, shown as
+        a say line; anything else (or a failed route) goes to the planner."""
+        from ..tools import answer as answers
+        from ..tools.web import SearchError
+
+        # Speech can carry asides around the request: only the one clause
+        # that reads as a request goes to any hosted model, in the answer
+        # tier and in every planner fallback. Unclear speech asks for a
+        # repeat and sends nothing (#173).
+        request = answers.spoken_clause(t.title) if spoken else t.title
+        if request is None:
+            message = (
+                "I heard more than one thing (or nothing that sounded like a request). Please say just the request."
+            )
+            log(f"task {t.id}: spoken request unclear, nothing sent")
+            # The rejected transcript never stays where a re-activation
+            # could send it on (task.activate replays the title).
+            self.tasks.retitle(t.id, UNCLEAR_TITLE)
+            t.title = UNCLEAR_TITLE
+            self.unclear_tasks.add(t.id)
+            self.stopped.add(t.id)
+            self.tasks.note(message, t.id)
+            await self.emit("error", code="unclear", message=message)
+            return await self._answer_finished(t)
+        if request != t.title:
+            # The task list, follow-up history and the planner's prompt all
+            # read the title: keep only the request there too.
+            self.tasks.retitle(t.id, request)
+            t.title = request
+        await self.publish_tasks()
+        await self.label("Thinking")
+        try:
+            provider = get_provider(self.cfg.answers, self.cfg)
+        except Exception as exc:
+            log(f"task {t.id} answer tier skipped: {redact(type(exc).__name__)}")
+            return await self.plan(b, t, request=request)
+        today = time.strftime("%A %d %B %Y, %H:%M %Z")
+        started = time.monotonic()
+        try:
+            # None only before a decision (ACT, unclear, router failed); after
+            # SEARCH, answer() never hands the request to the planner.
+            why: list[str] = []
+            # One deadline for the whole request: routing and search count
+            # against the same task limit as the planner that may follow.
+            async with asyncio.timeout(self.cfg.max_seconds):
+                out = await answers.answer(request, provider, self.cfg.api_key("brave"), today=today, why=why)
+        except Exception as exc:
+            reason = (
+                "the task time limit was reached"
+                if isinstance(exc, TimeoutError)
+                else str(exc)
+                if isinstance(exc, SearchError)
+                else redact(type(exc).__name__)
+            )
+            message = f"Web search failed: {reason}"[:300]
+            log(f"task {t.id} answer: {message}")
+            self.stopped.add(t.id)
+            self.tasks.note(message, t.id)
+            await self.emit("error", code="search", message=message)
+            return await self._answer_finished(t)
+        if out is None:
+            log(f"task {t.id} to the planner: {'; '.join(why) or 'no route'}")
+            return await self.plan(b, t, budget=self.cfg.max_seconds - (time.monotonic() - started), request=request)
+        timing = " ".join(f"{k}={v:.0f}ms" for k, v in out.ms.items())
+        # The query is the user's words: log only its size.
+        log(f"task {t.id} {out.kind}: {timing}" + (f" query_chars={len(out.query)}" if out.query else ""))
+        if self.telemetry:
+            self.telemetry.event(
+                "answer", task_id=t.id, kind=out.kind, **{f"{k}_ms": round(v) for k, v in out.ms.items()}
+            )
+        await self.emit("say", text=out.text)
+        links = " ".join(r.url for r in out.sources[:3])
+        note = f"{out.text} (search results: {links})" if links else out.text
+        self.tasks.note(note[:800], t.id)
+        self.remember(t, out.text)
+        if self.mode == "guide":
+            # Guide follow-ups read guide_history, not Memory.
+            self.guide_history.append((t.title[:300], out.text[:600]))
+            del self.guide_history[:-GUIDE_HISTORY]
+        await self._answer_finished(t)
+
+    async def _answer_finished(self, t):
+        self.tasks.done(t.id)
+        self.current = None
+        await self.publish_tasks()
+        await self.label("Listening")
 
     async def fresh(self):
         if self.fresh_after is not None:
@@ -831,15 +934,17 @@ class Session:
                 raise ValueError("waiting for a fresh frame")
             self.fresh_after = None
 
-    async def plan(self, b, t):
+    async def plan(self, b, t, budget=None, request=None):
+        """budget: seconds left of the task limit (the answer tier may have
+        used some of it already); default the whole limit."""
         try:
             await self.publish_tasks()
             await self.label("Thinking")
-            async with asyncio.timeout(self.cfg.max_seconds):
+            async with asyncio.timeout(self.cfg.max_seconds if budget is None else max(0.0, budget)):
                 await self.fresh()
                 self.planning = b
                 try:
-                    result = await b.run(t.title)
+                    result = await b.run(request or t.title)
                 finally:
                     self.planning = None
             if b.cfg.guide:

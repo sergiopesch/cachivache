@@ -570,3 +570,53 @@ def test_answer_cards_validate_against_the_stage_schema():
     assert len(answer_card("q", long)["data"]["sources"]) == 5
     bad = answers.Outcome("answer", "x", "", [web.Result("t", "javascript:alert(1)", "")])
     assert answer_card("q", bad)["data"]["sources"] == []
+
+
+def _frame_at(t, seq):
+    from test_firstrun import HEADER
+
+    return HEADER.pack(1, t, seq) + _frame()[HEADER.size :]
+
+
+def test_stage_cards_are_taken_down_before_the_planner_captures_the_screen(monkeypatch):
+    """An answer left on the stage must not reach a hosted planner's frame
+    (ADR 0003): every card is dismissed first, and the plan waits for a frame
+    taken after the stage repainted. Applies to sessions that do not publish."""
+    from freefall.server.cards import answer_card
+    from freefall.server.stage import StageHub
+
+    from test_stage import TOKEN
+
+    async def fake_answer(*a, **kw):
+        return None  # an action: goes to the planner
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+    order = []
+
+    async def go():
+        stage = StageHub(TOKEN)
+        await stage.publish(answer_card("earlier", answers.Outcome("answer", "private earlier answer")), owner=object())
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            s.stage_view = stage  # not a publisher: the hub is only there to clear
+            real_fresh = s.fresh
+
+            async def fresh():
+                order.append(("fresh", dict(stage.cards), s.fresh_after))
+                await real_fresh()
+
+            s.fresh = fresh
+            started = s.clock.now()
+            await _send(ws, "input.text.append", text="show me a dry run")
+            while not order:
+                await asyncio.sleep(0.01)
+            # The client's next frame, taken after the stage repainted.
+            await ws.send(_frame_at(order[0][2] + 0.05, seq=2))
+            seen = await _events(ws)
+            return seen, started
+
+    seen, started = asyncio.run(go())
+    assert any(e["type"] == "computer.commands" for e in seen)
+    (step,) = order
+    assert step[1] == {}  # nothing left on the stage when the frame is chosen
+    assert step[2] is not None and step[2] >= started  # and only a later frame counts

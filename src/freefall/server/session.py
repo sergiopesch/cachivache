@@ -41,6 +41,7 @@ from .timing import ms, timed_turn
 HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
+STAGE_CLEAR_SETTLE_S = 0.1  # stage repaint after its cards are taken down
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
@@ -168,6 +169,7 @@ class Session:
         self.local = ws is None
         # StageHub when this session came from the desktop launch (ADR 0004).
         self.stage = None
+        self.stage_view = None  # the hub, only to clear cards before a capture
         self.cfg = cfg
         self.id = "s_" + uuid.uuid4().hex
         self.clock = SessionClock()
@@ -964,6 +966,18 @@ class Session:
         await self.publish_tasks()
         await self.label("Listening")
 
+    async def _clear_stage_for_capture(self):
+        """Earlier answers on the stage must not reach the planner's screen
+        capture (ADR 0003): take every card down and plan only from a frame
+        taken after the window had time to repaint (as the answer notification
+        was closed before the next request)."""
+        view = self.stage or self.stage_view
+        if view is None or not await view.dismiss_all():
+            return
+        settled = self.clock.now() + STAGE_CLEAR_SETTLE_S
+        self.fresh_after = max(self.fresh_after or 0.0, settled)
+        await asyncio.sleep(STAGE_CLEAR_SETTLE_S)
+
     async def fresh(self):
         if self.fresh_after is not None:
             if not await self.ring.wait_for(lambda f: f.t > self.fresh_after, 5):
@@ -977,6 +991,7 @@ class Session:
             await self.publish_tasks()
             await self.label("Thinking")
             async with asyncio.timeout(self.cfg.max_seconds if budget is None else max(0.0, budget)):
+                await self._clear_stage_for_capture()
                 await self.fresh()
                 self.planning = b
                 try:

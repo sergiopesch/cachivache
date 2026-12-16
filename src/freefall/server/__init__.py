@@ -55,6 +55,9 @@ class Hub:
             await ws.close(1008, "expected /v1/session")
             return
         s = Session(self.cfg, ws)
+        # Every session takes the stage's cards down before its planner
+        # captures the screen, publisher or not (ADR 0003 masking).
+        s.stage_view = self.stage
         if self.stage.is_publisher(ws.request.headers.get(LAUNCH_HEADER)):
             s.stage = self.stage
         try:

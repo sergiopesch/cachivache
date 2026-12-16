@@ -210,6 +210,15 @@ class StageHub:
         async with self._order:
             await self._dismiss_locked(card_id)
 
+    async def dismiss_all(self) -> int:
+        """Take every card off the stage (before a screen capture). Returns how
+        many cards were dismissed."""
+        async with self._order:
+            ids = list(self.cards)
+            for cid in ids:
+                await self._dismiss_locked(cid)
+            return len(ids)
+
     async def dismiss_revisions_except(self, current: str | None) -> None:
         """Drop every profile-derived card built for another profile revision.
         Decided and removed under one lock, so a card just replaced with the

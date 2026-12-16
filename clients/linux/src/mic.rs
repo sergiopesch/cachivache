@@ -70,8 +70,26 @@ pub fn record_until(mut source: Command, length: Duration, done: &AtomicBool) ->
             other => break other,
         }
     };
-    let status = if ended == Ok(false) { child.wait().ok() } else { None };
-    let _ = child.kill(); // closes the microphone
+    // Ended by itself: give it a moment to exit, then reap it either way.
+    // Otherwise ask it to stop (SIGTERM lets pw-record flush what it still
+    // buffers), keep reading until its output ends, and force it after a
+    // bounded grace period.
+    let status = if ended == Ok(false) {
+        let status = wait_bounded(&mut child, GRACE);
+        if status.is_none() {
+            let _ = child.kill();
+        }
+        status
+    } else {
+        terminate(&child);
+        if ended.is_err() {
+            let _ = rx.recv_timeout(GRACE); // the reader sees the end of output
+        }
+        if wait_bounded(&mut child, GRACE).is_none() {
+            let _ = child.kill(); // closes the microphone
+        }
+        None
+    };
     let _ = child.wait();
     let mut pcm = reader.join().map_err(|_| "microphone: reader failed")?;
     if let Some(status) = status.filter(|s| !s.success()) {
@@ -87,6 +105,34 @@ pub fn record_until(mut source: Command, length: Duration, done: &AtomicBool) ->
         return Err("microphone: no audio came in (is a microphone connected?)".into());
     }
     Ok(pcm)
+}
+
+/// How long a recorder may take to exit once asked.
+const GRACE: Duration = Duration::from_millis(500);
+
+/// Its exit status if it exits within `limit`.
+fn wait_bounded(child: &mut std::process::Child, limit: Duration) -> Option<std::process::ExitStatus> {
+    let until = Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
+            _ => return None,
+        }
+    }
+}
+
+/// SIGTERM: a recorder that is asked to stop flushes its buffered samples.
+fn terminate(child: &std::process::Child) {
+    #[cfg(unix)]
+    if let Ok(pid) = i32::try_from(child.id()) {
+        // SAFETY: plain kill(2) on our own child's pid, which we have not reaped.
+        unsafe {
+            libc::kill(pid, libc::SIGTERM);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = child;
 }
 
 /// A flag set when a line (Enter) arrives on stdin. The reading thread is
@@ -131,6 +177,31 @@ mod tests {
         let pcm = record(sh("head -c 9601 /dev/zero; exec sleep 30"), Duration::from_millis(300)).unwrap();
         assert!(start.elapsed() < Duration::from_secs(5), "stopped, not waited for");
         assert_eq!(pcm.len(), 9600, "whole samples only");
+    }
+
+    #[test]
+    fn asking_it_to_stop_keeps_what_it_flushes_on_the_way_out() {
+        // A recorder that writes its last buffer only when told to stop.
+        let done = AtomicBool::new(true);
+        let pcm = record_until(
+            sh("trap 'head -c 4800 /dev/zero; exit 0' TERM; head -c 4800 /dev/zero; while :; do sleep 0.05; done"),
+            Duration::from_secs(20),
+            &done,
+        )
+        .unwrap();
+        assert_eq!(pcm.len(), 9600, "the flushed tail is kept");
+    }
+
+    #[test]
+    fn a_recorder_that_closes_its_output_but_lingers_is_not_waited_for() {
+        let start = Instant::now();
+        let pcm = record(
+            sh("head -c 4800 /dev/zero; exec 1>&-; sleep 5"),
+            Duration::from_millis(150),
+        )
+        .unwrap();
+        assert_eq!(pcm.len(), 4800);
+        assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
     }
 
     #[test]

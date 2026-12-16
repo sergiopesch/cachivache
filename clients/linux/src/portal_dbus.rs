@@ -50,6 +50,7 @@ pub const APP_ID: &str = "io.github.sergiopesch.Cachivache";
 /// come before any other portal call on the connection. Best effort: an older
 /// portal lacks the interface and keeps guessing the id as before.
 fn register_app_id(conn: &Connection) {
+    ensure_desktop_entry();
     let options: HashMap<&str, Value> = HashMap::new();
     if let Err(err) = conn.call_method(
         Some(DESTINATION),
@@ -60,6 +61,37 @@ fn register_app_id(conn: &Connection) {
     ) {
         eprintln!("portal: could not register app id {APP_ID} ({err}); GNOME may not remember the stop shortcut");
     }
+}
+
+/// The Registry only accepts an app id with a matching desktop entry. A
+/// hidden one is written to the user's applications folder if none is
+/// there yet (never overwritten: the user may have edited it).
+fn ensure_desktop_entry() {
+    let Some(dir) = std::env::var_os("XDG_DATA_HOME")
+        .filter(|p| !p.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")))
+        .map(|d| d.join("applications"))
+    else {
+        return;
+    };
+    let path = dir.join(format!("{APP_ID}.desktop"));
+    if path.exists() {
+        return;
+    }
+    let exe = std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| "freefall-linux".into());
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(&path, desktop_entry(&exe));
+}
+
+pub fn desktop_entry(exe: &str) -> String {
+    // Exec is quoted per the Desktop Entry spec; the entry is hidden from menus.
+    let exe = exe.replace('\\', "\\\\").replace('"', "\\\"");
+    format!(
+        "[Desktop Entry]\nType=Application\nName=Cachivache\nComment=Voice assistant for this computer\nExec=\"{exe}\"\nNoDisplay=true\nTerminal=true\n"
+    )
 }
 
 /// A portal method call itself (not the user's answer) must not hang.
@@ -183,7 +215,8 @@ impl Portal {
         // settings), so the picker shows once, not on every run. Private
         // mode picks a window each time.
         let remember = !private && !remote;
-        let restore = if remember { restore::load() } else { None };
+        // A token works once: claimed (taken off disk) for this attempt only.
+        let restore = if remember { restore::claim() } else { None };
         if remember {
             o.insert("persist_mode", Value::from(restore::PERSIST_UNTIL_REVOKED));
             if let Some(t) = &restore {
@@ -198,10 +231,8 @@ impl Portal {
             o.insert("types", Value::from(portal::source_type(private)));
             o.insert("multiple", Value::from(false));
             if remember {
+                // No token here: the first attempt may have spent it.
                 o.insert("persist_mode", Value::from(restore::PERSIST_UNTIL_REVOKED));
-                if let Some(t) = &restore {
-                    o.insert("restore_token", Value::from(t.as_str()));
-                }
             }
             self.request(SC, "SelectSources", &token, &(&handle, o))?;
         }
@@ -616,22 +647,40 @@ pub fn start_shortcuts(tx: Sender<monitor::Signal>, talk: bool) -> Result<(Strin
 /// can reuse the screen the user already shared without the picker. Kept in
 /// the user's state directory, readable only by them.
 mod restore {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use zbus::zvariant::Value;
 
     /// persist_mode 2: until the user revokes it.
     pub const PERSIST_UNTIL_REVOKED: u32 = 2;
 
-    fn path() -> Option<PathBuf> {
+    const FILE: &str = "screencast-restore-token";
+
+    fn dir() -> Option<PathBuf> {
         let base = std::env::var_os("XDG_STATE_HOME")
             .filter(|p| !p.is_empty())
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
-        Some(base.join("cachivache").join("screencast-restore-token"))
+        Some(base.join("cachivache"))
     }
 
-    pub fn load() -> Option<String> {
-        let t = std::fs::read_to_string(path()?).ok()?;
+    pub fn claim() -> Option<String> {
+        claim_in(&dir()?)
+    }
+
+    pub fn save(t: &str) {
+        if let Some(d) = dir() {
+            save_in(&d, t);
+        }
+    }
+
+    /// The stored token, removed from disk so it is offered once: a run that
+    /// gets no new token starts from the picker next time instead of
+    /// replaying a spent one.
+    pub fn claim_in(dir: &Path) -> Option<String> {
+        let path = dir.join(FILE);
+        let t = std::fs::read_to_string(&path).ok();
+        let _ = std::fs::remove_file(&path);
+        let t = t?;
         let t = t.trim();
         valid(t).then(|| t.to_string())
     }
@@ -649,46 +698,87 @@ mod restore {
         }
     }
 
-    pub fn save(t: &str) {
+    /// Written to a fresh private file (created new, mode 600, unique per
+    /// write) and renamed into place.
+    pub fn save_in(dir: &Path, t: &str) {
         use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let Some(p) = path() else { return };
-        if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        if !valid(t) {
+            return;
         }
-        let tmp = p.with_extension("tmp");
-        let ok = std::fs::OpenOptions::new()
+        let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let tmp = dir.join(format!(".{FILE}.{}.{nanos}", std::process::id()));
+        let written = std::fs::OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .mode(0o600)
             .open(&tmp)
             .and_then(|mut f| f.write_all(t.as_bytes()));
-        if ok.is_ok() {
-            let _ = std::fs::rename(&tmp, &p);
+        if written.is_ok() && std::fs::rename(&tmp, dir.join(FILE)).is_ok() {
+            return;
         }
+        let _ = std::fs::remove_file(&tmp);
     }
 
     #[cfg(test)]
     mod tests {
         use super::*;
+        use std::os::unix::fs::PermissionsExt;
 
         #[test]
-        fn tokens_round_trip_privately_and_junk_is_ignored() {
-            let dir = std::env::temp_dir().join(format!("cv-restore-{}", std::process::id()));
-            // SAFETY: this test alone reads XDG_STATE_HOME in this binary.
-            unsafe { std::env::set_var("XDG_STATE_HOME", &dir) };
-            assert_eq!(load(), None);
-            save("1b4e28ba-2fa1-11d2-883f-0016d3cca427");
-            assert_eq!(load().as_deref(), Some("1b4e28ba-2fa1-11d2-883f-0016d3cca427"));
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(path().unwrap()).unwrap().permissions().mode();
+        fn the_desktop_entry_names_this_binary_and_stays_hidden() {
+            let e = crate::portal_dbus::desktop_entry("/opt/my \"apps\"/freefall-linux");
+            assert!(e.starts_with("[Desktop Entry]\nType=Application\n"), "{e}");
+            assert!(e.contains("Exec=\"/opt/my \\\"apps\\\"/freefall-linux\"\n"), "{e}");
+            assert!(e.contains("NoDisplay=true"), "{e}");
+        }
+
+        fn scratch(name: &str) -> PathBuf {
+            let d = std::env::temp_dir().join(format!("cv-restore-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            d
+        }
+
+        #[test]
+        fn a_token_is_offered_once_and_kept_private() {
+            let d = scratch("once");
+            assert_eq!(claim_in(&d), None);
+            save_in(&d, "1b4e28ba-2fa1-11d2-883f-0016d3cca427");
+            let mode = std::fs::metadata(d.join(FILE)).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
-            std::fs::write(path().unwrap(), "bad token\n").unwrap();
-            assert_eq!(load(), None);
+            assert_eq!(claim_in(&d).as_deref(), Some("1b4e28ba-2fa1-11d2-883f-0016d3cca427"));
+            assert_eq!(claim_in(&d), None, "a spent token is not offered again");
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
+        fn a_broad_leftover_file_never_widens_the_token() {
+            let d = scratch("leftover");
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join(FILE), "old").unwrap();
+            std::fs::set_permissions(d.join(FILE), std::fs::Permissions::from_mode(0o644)).unwrap();
+            save_in(&d, "new-token");
+            let mode = std::fs::metadata(d.join(FILE)).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+            assert_eq!(claim_in(&d).as_deref(), Some("new-token"));
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
+        fn junk_is_ignored() {
+            let d = scratch("junk");
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join(FILE), "bad token\n").unwrap();
+            assert_eq!(claim_in(&d), None);
+            save_in(&d, "has space");
+            assert_eq!(claim_in(&d), None);
             assert_eq!(token_of(&Value::from("ok-1")).as_deref(), Some("ok-1"));
             assert_eq!(token_of(&Value::from(7u32)), None);
-            let _ = std::fs::remove_dir_all(&dir);
+            let _ = std::fs::remove_dir_all(&d);
         }
     }
 }

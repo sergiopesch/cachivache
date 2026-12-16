@@ -104,9 +104,17 @@ pub fn require_monitor(mode: Mode, monitor: Option<ChannelMonitor>) -> Result<Ch
 }
 
 /// Run against the brain with the real Linux backends.
-pub fn run_real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
+pub fn run_real(a: &Args, mut output: impl FnMut(String)) -> Result<(), String> {
+    let mut a = a.clone();
     let real = real_backends(a.mode, a.private.as_deref())?;
-    let monitor = require_monitor(a.mode, real.monitor)?;
+    let mut monitor = require_monitor(a.mode, real.monitor)?;
+    // The stop key is live before the microphone opens: a Stop while
+    // speaking discards the recording.
+    if a.listen.is_some() && !listen(&mut a, &mut monitor)? {
+        output("stopped: nothing was sent".into());
+        return Ok(());
+    }
+    let a = &a;
     let hooks = RunHooks {
         // Unused without --private (full screen binds nothing).
         target: real.target.unwrap_or(FAKE_TARGET),
@@ -142,7 +150,7 @@ pub fn main() -> i32 {
             }
         };
     }
-    let mut a = match runner::parse_args(&args) {
+    let a = match runner::parse_args(&args) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("{e}");
@@ -155,24 +163,38 @@ pub fn main() -> i32 {
         runner::run_with_output(CLIENT_NAME, &a, backends, RunHooks::fake(), print)
     } else {
         eprintln!("{}", disclosure(&a));
-        listen(&mut a).and_then(|()| run_real(&a, print))
+        run_real(&a, print)
     };
     runner::exit_code(result)
 }
 
-/// `--listen N`: record the request from the microphone first, so no
-/// session waits on the speaker. The microphone is open only meanwhile.
-fn listen(a: &mut Args) -> Result<(), String> {
-    let Some(seconds) = a.listen else { return Ok(()) };
+/// `--listen N`: record the request from the microphone while the stop
+/// key is watched. The microphone is open only meanwhile. False when the
+/// user pressed Stop (the recording is dropped).
+fn listen(a: &mut Args, monitor: &mut ChannelMonitor) -> Result<bool, String> {
+    use std::sync::atomic::Ordering;
+    let Some(seconds) = a.listen else { return Ok(true) };
     eprintln!("Listening: say your request, then press Enter (or wait {seconds} s).");
     let done = mic::enter_pressed();
-    a.speech = Some(mic::record_until(
-        mic::pw_record(),
-        std::time::Duration::from_secs(seconds),
-        &done,
-    )?);
+    let recorder = {
+        let done = done.clone();
+        std::thread::spawn(move || mic::record_until(mic::pw_record(), std::time::Duration::from_secs(seconds), &done))
+    };
+    let mut stopped = false;
+    while !recorder.is_finished() {
+        if !monitor.drain().is_empty() {
+            stopped = true;
+            done.store(true, Ordering::SeqCst);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let pcm = recorder.join().map_err(|_| "microphone thread failed")?;
+    if stopped || !monitor.drain().is_empty() {
+        return Ok(false);
+    }
+    a.speech = Some(pcm?);
     eprintln!("Got it. Sending it to the brain.");
-    Ok(())
+    Ok(true)
 }
 
 /// The Linux backends for this session.

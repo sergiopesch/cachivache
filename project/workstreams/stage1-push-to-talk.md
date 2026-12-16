@@ -4,7 +4,7 @@
 - Status: in progress (16 Dec)
 - Agent: Claude
 - Branch: agent/claude/voice-wav-input (step 1), agent/claude/voice-mic (step 2)
-- Paths in scope: `clients/linux/`, `clients/core/`, `src/freefall/audio/`, `protocol/` (if needed)
+- Paths in scope: `clients/linux/`, `clients/core/`, `src/freefall/audio/`, `protocol/` (if needed), `src/freefall/server/session.py` (speech and dry-run error messages only)
 
 ## Outcome
 

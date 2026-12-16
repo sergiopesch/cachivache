@@ -29,14 +29,19 @@ Look for five `ok=true` lines. `--fake` uses a simulated desktop, so your screen
 Then try a real request in place of the text: `Open Firefox`, `Set the volume to 30%`,
 `Switch the audio to Speakers`, `Connect my headphones` or `Connect to Wi-Fi Office`.
 
-To run against your real desktop, drop `--fake`. The client then captures your screen (even in
-dry run) and a hosted model may receive screenshots and your request. `--private NAME` limits
-capture to one app, but the model can still receive that app's accessibility text, including
-labels and field values (never password fields). On Wayland, install the
-PipeWire development headers and Clang, build with `--features pipewire`, and stop with the
-shortcut your desktop assigns (usually **Super+Esc**). On X11, press **Esc twice**. If no shortcut
-is available, press **Ctrl+C** in the client terminal. Details are in the
-[Linux client guide](clients/README.md#linux-client).
+To run against your real desktop, drop `--fake`. Before you do:
+
+- The client captures your screen, even in dry run, and a hosted model may receive screenshots
+  and your request.
+- `--private NAME` limits capture to one app, but the model can still receive that app's
+  accessibility text, including labels and field values (never password fields). On Wayland,
+  pick the right window in the sharing dialogue: the portal cannot check which app owns it.
+- On Wayland, install the PipeWire development headers and Clang and build with
+  `--features pipewire`.
+- To stop, use the shortcut your desktop assigns (usually **Super+Esc**) on Wayland, or
+  **Esc twice** on X11. If there is no shortcut, press **Ctrl+C** in the client terminal.
+
+Details are in the [Linux client guide](clients/README.md#linux-client).
 
 ## Status
 

@@ -179,6 +179,17 @@ impl Portal {
         o.insert("types", Value::from(portal::source_type(private)));
         o.insert("multiple", Value::from(false));
         o.insert("cursor_mode", Value::from(portal::CURSOR_EMBEDDED));
+        // A full-screen share is remembered (until revoked in GNOME's
+        // settings), so the picker shows once, not on every run. Private
+        // mode picks a window each time.
+        let remember = !private && !remote;
+        let restore = if remember { restore::load() } else { None };
+        if remember {
+            o.insert("persist_mode", Value::from(restore::PERSIST_UNTIL_REVOKED));
+            if let Some(t) = &restore {
+                o.insert("restore_token", Value::from(t.as_str()));
+            }
+        }
         if self.request(SC, "SelectSources", &token, &(&handle, o)).is_err() {
             // Some backends do not offer an embedded cursor: ask without it.
             let token = self.token();
@@ -186,12 +197,22 @@ impl Portal {
             o.insert("handle_token", Value::from(token.as_str()));
             o.insert("types", Value::from(portal::source_type(private)));
             o.insert("multiple", Value::from(false));
+            if remember {
+                o.insert("persist_mode", Value::from(restore::PERSIST_UNTIL_REVOKED));
+                if let Some(t) = &restore {
+                    o.insert("restore_token", Value::from(t.as_str()));
+                }
+            }
             self.request(SC, "SelectSources", &token, &(&handle, o))?;
         }
         let token = self.token();
         let mut o = Options::new();
         o.insert("handle_token", Value::from(token.as_str()));
         let results = self.request(if remote { RD } else { SC }, "Start", &token, &(&handle, "", o))?;
+        // Each token works once: keep the new one for the next run.
+        if remember && let Some(t) = results.get("restore_token").and_then(|v| restore::token_of(v)) {
+            restore::save(&t);
+        }
         let streams = results.get("streams").map(|v| parse_streams(v)).unwrap_or_default();
         let stream = streams.into_iter().next().ok_or("the portal started no stream")?;
         if private && stream.source_type.is_some_and(|t| t != portal::SOURCE_WINDOW) {
@@ -561,4 +582,85 @@ pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String>
         })
         .map_err(|err| format!("shortcut thread: {err}"))?;
     Ok(())
+}
+
+/// The ScreenCast restore token: a handle GNOME gives back so the next run
+/// can reuse the screen the user already shared without the picker. Kept in
+/// the user's state directory, readable only by them.
+mod restore {
+    use std::path::PathBuf;
+    use zbus::zvariant::Value;
+
+    /// persist_mode 2: until the user revokes it.
+    pub const PERSIST_UNTIL_REVOKED: u32 = 2;
+
+    fn path() -> Option<PathBuf> {
+        let base = std::env::var_os("XDG_STATE_HOME")
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
+        Some(base.join("cachivache").join("screencast-restore-token"))
+    }
+
+    pub fn load() -> Option<String> {
+        let t = std::fs::read_to_string(path()?).ok()?;
+        let t = t.trim();
+        valid(t).then(|| t.to_string())
+    }
+
+    /// Tokens are short opaque strings (GNOME uses a UUID).
+    pub fn valid(t: &str) -> bool {
+        !t.is_empty() && t.len() <= 256 && t.chars().all(|c| c.is_ascii_graphic())
+    }
+
+    pub fn token_of(v: &Value) -> Option<String> {
+        let v = if let Value::Value(inner) = v { &**inner } else { v };
+        match v {
+            Value::Str(s) if valid(s.as_str()) => Some(s.to_string()),
+            _ => None,
+        }
+    }
+
+    pub fn save(t: &str) {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let Some(p) = path() else { return };
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let tmp = p.with_extension("tmp");
+        let ok = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)
+            .and_then(|mut f| f.write_all(t.as_bytes()));
+        if ok.is_ok() {
+            let _ = std::fs::rename(&tmp, &p);
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn tokens_round_trip_privately_and_junk_is_ignored() {
+            let dir = std::env::temp_dir().join(format!("cv-restore-{}", std::process::id()));
+            // SAFETY: this test alone reads XDG_STATE_HOME in this binary.
+            unsafe { std::env::set_var("XDG_STATE_HOME", &dir) };
+            assert_eq!(load(), None);
+            save("1b4e28ba-2fa1-11d2-883f-0016d3cca427");
+            assert_eq!(load().as_deref(), Some("1b4e28ba-2fa1-11d2-883f-0016d3cca427"));
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(path().unwrap()).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+            std::fs::write(path().unwrap(), "bad token\n").unwrap();
+            assert_eq!(load(), None);
+            assert_eq!(token_of(&Value::from("ok-1")).as_deref(), Some("ok-1"));
+            assert_eq!(token_of(&Value::from(7u32)), None);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
 }

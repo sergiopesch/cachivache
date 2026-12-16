@@ -160,20 +160,18 @@ impl Nmcli {
         let fail = |e: std::io::Error| {
             format!("wifi_failed: could not read the network interfaces ({e}); nothing was changed")
         };
-        match std::fs::read_dir(&self.net_dir) {
-            Ok(entries) => {
-                for entry in entries {
-                    let entry = entry.map_err(fail)?;
-                    let name = entry.file_name().to_string_lossy().into_owned();
-                    // Wireless interfaces have a `phy80211` link.
-                    if entry.path().join("phy80211").exists() && !managed.contains(&name) && !candidates.contains(&name)
-                    {
-                        candidates.push(name);
-                    }
-                }
+        // No inventory (a missing or unreadable /sys/class/net) refuses:
+        // "none" and "could not look" are not the same.
+        for entry in std::fs::read_dir(&self.net_dir).map_err(fail)? {
+            let entry = entry.map_err(fail)?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            // Wireless interfaces have a `phy80211` link.
+            if entry.path().join("phy80211").try_exists().map_err(fail)?
+                && !managed.contains(&name)
+                && !candidates.contains(&name)
+            {
+                candidates.push(name);
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(fail(e)),
         }
         for dev in candidates {
             // IFF_UP (0x1) in the interface flags; unreadable counts as up.
@@ -1487,6 +1485,9 @@ echo "$@" >> "$D/ends"
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("listing"), LISTING).unwrap();
+        // The kernel's interfaces: none by default (an empty directory, not
+        // a missing one, which refuses).
+        std::fs::create_dir_all(dir.join("net")).unwrap();
         // NetworkManager's saved setting matches the radio it reports.
         std::fs::write(
             dir.join("NetworkManager.state"),
@@ -2524,6 +2525,18 @@ echo "$@" >> "$D/ends"
         put(&dir.join("listing"), two).unwrap();
         let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
         assert!(r.unwrap_err().contains("more than one Wi-Fi adapter is connected"));
+        assert_eq!(changes(&log), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wifi_off_is_refused_when_the_interfaces_cannot_be_listed() {
+        let (prog, log) = fake("nonet", "enabled", "0", 0);
+        let dir = prog.parent().unwrap();
+        std::fs::remove_dir_all(dir.join("net")).unwrap();
+        let r = wait_done(WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false)));
+        assert!(r.unwrap_err().contains("could not read the network interfaces"));
         assert_eq!(changes(&log), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -11,6 +11,7 @@ import pytest
 from test_server import ack, client, send, until
 
 from freefall.bench_live import p95
+from freefall.decide.fake import FakeDecider
 from freefall.providers.fake import FakeProvider
 
 CASES = [
@@ -31,11 +32,14 @@ async def measure(text, line, *, planner):
         with (
             planned if planner else nullcontext(),
             patch("freefall.server.session.get_provider", return_value=provider),
+            patch("freefall.server.session.get_decider", return_value=FakeDecider()),
         ):
             start = perf_counter_ns()
             await send(ws, "input.text.append", text=text)
+            verdict = await until(ws, "computer.safety.finished")
             (cmd,) = (await until(ws, "computer.commands"))["cmds"]
             ms = (perf_counter_ns() - start) / 1e6
+            assert verdict["cmd_id"] == cmd["cmd_id"] and verdict["outcome"] == "allow", verdict
             assert cmd["mode"] == "dry-run" and cmd["line"] == line, cmd
             if not planner and line.startswith("open "):
                 assert cmd.get("app_only") is True

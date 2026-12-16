@@ -173,8 +173,9 @@ five warm-ups and 100 measured runs per route. The script reports the median
 and nearest-rank p95 in milliseconds.
 
 Both routes use synthetic frames and the real safety gate in dry-run mode.
-The fake returns the expected line with no simulated delay. Each pair checks
-the line, mode and planner calls (one planned, zero instant). The Spanish app
+The scripted planner and fake decider add no simulated delay. Each sample
+requires an explicit `allow` for the same command ID, the expected line and
+mode, and the right planner call count (one planned, zero instant). The Spanish app
 request also checks the instant command's app-only flag. Pytest runs one pair
 per request without timing limits. These checks measure local dispatch only.
 They exclude speech, model latency, model accuracy and device actions.

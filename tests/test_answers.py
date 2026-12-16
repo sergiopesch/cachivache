@@ -11,7 +11,13 @@ from freefall.providers.fake import FakeProvider
 from freefall.tools import answer as answers
 from freefall.tools import web
 
-from test_firstrun import _send, _session
+from contextlib import asynccontextmanager
+
+from ws_test_server import socket_dir, ws_connection
+
+from freefall.server import Hub
+
+from test_firstrun import _frame, _send
 
 TODAY = "Wednesday 16 December 2026, 18:00 GMT"
 WEATHER = [web.Result("London weather", "https://example.org/london", "12°C, cloudy, light wind")]
@@ -128,6 +134,34 @@ def test_a_search_failure_is_reported_not_retried_through_a_browser():
 
     with pytest.raises(web.SearchError):
         run(answers.answer("weather", FakeProvider(script="SEARCH weather\n"), "k", today=TODAY, search=search))
+
+
+@asynccontextmanager
+async def _session(cfg, mode, capabilities=("answers.disclosed",)):
+    hub = Hub(cfg)
+    with socket_dir() as tmp:
+        async with ws_connection(hub.websocket, tmp + "/ws") as ws:
+            await _send(ws, "session.create", mode=mode, modes=[mode], capabilities=list(capabilities))
+            await ws.send(_frame())
+            async with asyncio.timeout(5):
+                while not hub.sessions:
+                    await asyncio.sleep(0.01)
+            yield ws, next(iter(hub.sessions))
+
+
+def test_a_client_that_cannot_disclose_the_answer_model_goes_to_the_planner(monkeypatch):
+    async def fake_answer(*a, **kw):
+        raise AssertionError("answer tier used without disclosure")
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run", capabilities=()) as (ws, s):
+            await _send(ws, "input.text.append", text="show me a dry run")
+            return await _events(ws)
+
+    assert any(e["type"] == "computer.commands" for e in asyncio.run(go()))
 
 
 async def _events(ws, until=("done", "stopped")):

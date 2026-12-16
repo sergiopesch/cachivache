@@ -826,7 +826,9 @@ class Session:
             self.user_tasks.add(t.id)
         self.stopped.discard(t.id)
         self.current = t.id
-        answers = self.cfg.answers and key is None and provider is None
+        # Only for clients that tell the user where the answer model and web
+        # search send the request (session.created answers/web_search).
+        answers = self.cfg.answers and key is None and provider is None and "answers.disclosed" in self.capabilities
         self.job = asyncio.create_task(self.answer_or_plan(b, t) if answers else self.plan(b, t))
         return self.describe(t)
 
@@ -872,6 +874,10 @@ class Session:
         note = f"{out.text} (search results: {links})" if links else out.text
         self.tasks.note(note[:800], t.id)
         self.remember(t, out.text)
+        if self.mode == "guide":
+            # Guide follow-ups read guide_history, not Memory.
+            self.guide_history.append((t.title[:300], out.text[:600]))
+            del self.guide_history[:-GUIDE_HISTORY]
         await self._answer_finished(t)
 
     async def _answer_finished(self, t):

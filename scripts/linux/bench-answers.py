@@ -35,7 +35,14 @@ async def send(ws, kind, **data):
 
 async def one(url: str, text: str) -> tuple[float, str, str]:
     async with websockets.connect(url, max_size=None) as ws:
-        await send(ws, "session.create", mode="dry-run", modes=["dry-run"], platform="linux")
+        await send(
+            ws,
+            "session.create",
+            mode="dry-run",
+            modes=["dry-run"],
+            platform="linux",
+            capabilities=["answers.disclosed"],
+        )
         await ws.send(frame(1))
         await asyncio.sleep(0.2)
         t = time.perf_counter()

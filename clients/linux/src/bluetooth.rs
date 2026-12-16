@@ -106,8 +106,18 @@ pub fn pick<'a>(devices: &'a [Device], asked: &str) -> Result<&'a Device, String
         "altavoz" => Some("speaker"),
         _ => None,
     };
-    if let Some(r) = spanish_kind.and_then(by_kind) {
-        return r;
+    if let Some(kind) = spanish_kind {
+        // Never substitute a different speaker or headset when BlueZ knows
+        // the requested device by that exact name but it is not paired.
+        if devices
+            .iter()
+            .any(|d| !d.paired && (norm(&d.alias) == asked || norm(&d.name) == asked))
+        {
+            return Err(format!("unknown_device: {asked:?} is not paired"));
+        }
+        if let Some(r) = by_kind(kind) {
+            return r;
+        }
     }
     Err(format!(
         "unknown_device: no paired device called {asked:?} (paired: {})",
@@ -195,6 +205,22 @@ mod tests {
         assert_eq!(pick(&devices, "auriculares").unwrap().alias, "Mis auriculares azules");
         devices.push(dev("Altavoz de viaje", "", true));
         assert!(pick(&devices, "altavoz").unwrap_err().starts_with("ambiguous_device"));
+    }
+
+    #[test]
+    fn an_unpaired_spanish_name_does_not_select_another_paired_device() {
+        let devices = [
+            dev("Altavoz", "", false),
+            dev("Kitchen", "audio-speakers", true),
+            Device {
+                name: "Auriculares".into(),
+                ..dev("Old buds", "", false)
+            },
+            dev("Sony", "audio-headphones", true),
+        ];
+        for asked in ["my altavoz", "auriculares"] {
+            assert!(pick(&devices, asked).unwrap_err().starts_with("unknown_device"));
+        }
     }
 
     #[test]

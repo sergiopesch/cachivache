@@ -49,7 +49,8 @@ pub fn starts_app(op: &Media) -> bool {
 pub struct MediaRun {
     rx: mpsc::Receiver<Result<&'static str, String>>,
     cancelled: Arc<AtomicBool>,
-    /// Held while the call is made, so Stop either comes first or sees `acted`.
+    /// Held while the call is made, so Stop either comes first or sees `acted`
+    /// (set once the call is attempted, even if its reply fails).
     acted: Arc<Mutex<bool>>,
     player: Arc<dyn Player>,
     undo_pause: bool,
@@ -110,8 +111,10 @@ fn run(
     if cancelled.load(Ordering::SeqCst) {
         return Err("media_failed: stopped before the music app answered".into());
     }
-    p.call(method(op), uri)?;
+    // Marked before the call: a reply that times out may still have played,
+    // so a Stop after this point always tries to undo it.
     *done = true;
+    p.call(method(op), uri)?;
     Ok("mpris")
 }
 
@@ -194,6 +197,7 @@ mod tests {
 
     #[derive(Default)]
     struct Fake {
+        fail_calls: AtomicBool,
         up_after: AtomicUsize, // running() returns true once this many checks have passed
         checks: AtomicUsize,
         calls: Mutex<Vec<(String, Option<String>)>>,
@@ -205,6 +209,9 @@ mod tests {
         }
         fn call(&self, method: &str, uri: Option<&str>) -> Result<(), String> {
             self.calls.lock().unwrap().push((method.into(), uri.map(String::from)));
+            if self.fail_calls.load(Ordering::SeqCst) && method != "Pause" {
+                return Err("media_failed: no reply in time".into());
+            }
             Ok(())
         }
     }
@@ -298,6 +305,16 @@ mod tests {
         assert_eq!(wait(&mut r), Ok("mpris"));
         assert!(r.cancel().is_some(), "a skip can't be undone: say so");
         assert_eq!(calls(&f).len(), 1);
+    }
+
+    #[test]
+    fn stop_after_an_unanswered_play_still_pauses() {
+        let f = Arc::new(Fake::default());
+        f.fail_calls.store(true, Ordering::SeqCst);
+        let mut r = MediaRun::start(f.clone(), Media::Play, false, Duration::ZERO);
+        assert!(wait(&mut r).is_err());
+        assert_eq!(r.cancel(), None);
+        assert_eq!(calls(&f), [("Play".to_string(), None), ("Pause".to_string(), None)]);
     }
 
     #[test]

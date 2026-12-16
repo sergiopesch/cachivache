@@ -306,7 +306,11 @@ fn a_spoken_request_from_a_wav_runs_like_a_typed_one() {
     std::fs::remove_file(&path).unwrap(); // never keep audio
     assert!(refused.unwrap_err().contains("--cloud-speech"));
     let out = out.unwrap();
-    assert!(out.iter().any(|l| l.starts_with("voice: sent to")), "{out:?}");
+    assert!(
+        out.iter()
+            .any(|l| l.starts_with("voice: this recording may be sent to")),
+        "{out:?}"
+    );
     assert!(out.iter().any(|l| l.starts_with("say: ")), "{out:?}");
     assert!(!out.iter().any(|l| l.contains("ok=false")), "{out:?}");
     assert_eq!(quiet.unwrap_err(), "speech: No speech heard");
@@ -367,6 +371,10 @@ fn a_spoken_stop_ends_the_run_at_once() {
     let out = freefall_client_core::runner::run("freefall-test/0.1", &a, fakes::backends(None).0);
     std::fs::remove_file(&path).unwrap(); // never keep audio
     let out = out.unwrap();
-    assert!(out.iter().any(|l| l == "stopped: you said stop"), "{out:?}");
+    assert!(
+        out.iter()
+            .any(|l| l == "stopped: the brain paused before starting a task (a spoken or other stop)"),
+        "{out:?}"
+    );
     assert!(started.elapsed() < Duration::from_secs(10), "not the 30 s budget");
 }

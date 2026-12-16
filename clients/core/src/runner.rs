@@ -218,7 +218,10 @@ pub fn run_with_launcher(
                     .into(),
             );
         }
-        output("voice: sent to the brain's speech-to-text service, which is not on this computer".into());
+        output(
+            "voice: this recording may be sent to the brain's speech-to-text service, which is not on this computer"
+                .into(),
+        );
     }
     first_frame(&mut c)?;
     let outcome = match (&a.text, &speech) {
@@ -241,7 +244,7 @@ pub fn run_with_launcher(
             } else {
                 match wait_for(&mut c, Duration::from_secs(a.seconds), || start.elapsed(), true) {
                     Err(e) if e == SPOKEN_STOP => {
-                        output("stopped: you said stop".into());
+                        output("stopped: the brain paused before starting a task (a spoken or other stop)".into());
                         Ok(())
                     }
                     other => other,

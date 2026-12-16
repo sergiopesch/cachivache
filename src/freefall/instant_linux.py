@@ -49,3 +49,17 @@ def spanish_volume(text: str) -> int | None:
         level = int(digits)
         return level if level <= 100 else None
     return _VOLUME_WORDS_ES.get(words)
+
+
+# Require an explicit Bluetooth request and a device kind. Keep the Spanish
+# word so the client checks exact paired aliases before matching by kind.
+_BLUETOOTH_ES = re.compile(r"(conecta|desconecta) (?:(?:mis|los) (auriculares)|(?:mi|el) (altavoz)) (?:por )?bluetooth")
+
+
+def spanish_bluetooth(text: str) -> tuple[str, str] | None:
+    """Return the operation and device for a lowercased Spanish audio request."""
+    match = _BLUETOOTH_ES.fullmatch(text)
+    if not match:
+        return None
+    verb, headphones, speaker = match.groups()
+    return ("connect" if verb == "conecta" else "disconnect", headphones or speaker)

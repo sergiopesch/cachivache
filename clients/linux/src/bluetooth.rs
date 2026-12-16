@@ -24,6 +24,7 @@ const KINDS: &[(&[&str], &[&str])] = &[
             "headphones",
             "headphone",
             "earphones",
+            "auriculares",
             "earbuds",
             "buds",
             "headset",
@@ -31,7 +32,7 @@ const KINDS: &[(&[&str], &[&str])] = &[
         ],
         &["audio-headphones", "audio-headset"],
     ),
-    (&["speaker", "speakers"], &["audio-speakers", "audio-card"]),
+    (&["speaker", "speakers", "altavoz"], &["audio-speakers", "audio-card"]),
     (&["keyboard"], &["input-keyboard"]),
     (&["mouse", "trackpad"], &["input-mouse", "input-tablet"]),
     (&["controller", "gamepad"], &["input-gaming"]),
@@ -150,6 +151,25 @@ mod tests {
         let err = alias("stranger's buds").unwrap_err();
         assert!(err.starts_with("unknown_device"), "{err}");
         assert!(alias("so").is_err(), "a whole word, not a prefix");
+    }
+
+    #[test]
+    fn spanish_audio_kinds_require_one_paired_match_and_prefer_an_exact_name() {
+        let mut devices = vec![
+            dev("Sony", "audio-headset", true),
+            dev("Kitchen", "audio-speakers", true),
+            dev("Other", "audio-headphones", false),
+        ];
+        assert_eq!(pick(&devices, "auriculares").unwrap().alias, "Sony");
+        assert_eq!(pick(&devices, "altavoz").unwrap().alias, "Kitchen");
+        devices.push(dev("Buds", "audio-headphones", true));
+        assert!(
+            pick(&devices, "auriculares")
+                .unwrap_err()
+                .starts_with("ambiguous_device")
+        );
+        devices.push(dev("Auriculares", "audio-headphones", true));
+        assert_eq!(pick(&devices, "auriculares").unwrap().alias, "Auriculares");
     }
 
     #[test]

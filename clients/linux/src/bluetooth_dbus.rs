@@ -902,8 +902,11 @@ impl Pending for Running {
             // call that succeeded, as if Stop had come a moment sooner.
             // The worker sends right after `Answered`, so this wait is brief.
             Stage::Answered => {
-                if let Ok(Ok(_)) = self.done.recv_timeout(Duration::from_secs(1)) {
-                    self.bluez.undo(&call, self.deadline);
+                match self.done.recv_timeout(Duration::from_secs(1)) {
+                    Ok(Ok(_)) => self.bluez.undo(&call, self.deadline),
+                    Ok(Err(_)) => {}
+                    // The result never came: it may have succeeded, undone by no one.
+                    Err(_) => self.bluez.mark_unconfirmed(),
                 }
                 self.result = Some(Err(STOPPED.into()));
             }

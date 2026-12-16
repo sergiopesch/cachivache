@@ -189,6 +189,9 @@ impl<T: Transport> Client<T> {
                 capabilities.push(CAPABILITIES[6].to_string());
             }
         }
+        if self.cfg.platform.as_deref() == Some("linux") && self.launcher.supports_exact_devices() {
+            capabilities.push(CAPABILITIES[8].to_string());
+        }
         // Music is a whole-computer action: full-screen sessions only.
         if self.cfg.platform.as_deref() == Some("linux") && target_app.is_none() && self.launcher.supports_media() {
             capabilities.push(CAPABILITIES[5].to_string());
@@ -550,7 +553,11 @@ impl<T: Transport> Client<T> {
                 return Ok(json!({ "via": "dry-run", "planned": [planned] }));
             }
             if let Volume::Output(device) = change {
-                let running = self.launcher.audio_output(device)?;
+                let running = if c.exact == Some(true) {
+                    self.launcher.audio_output_exact(device)?
+                } else {
+                    self.launcher.audio_output(device)?
+                };
                 return self.finish(running);
             }
             // Read around the change: the brain shows "45% -> 35%" and
@@ -604,7 +611,11 @@ impl<T: Transport> Client<T> {
                 let what = if *connect { "connect" } else { "disconnect" };
                 return Ok(json!({ "via": "dry-run", "planned": [format!("bluetooth {what}")] }));
             }
-            let running = self.launcher.bluetooth(*connect, device)?;
+            let running = if c.exact == Some(true) {
+                self.launcher.bluetooth_exact(*connect, device)?
+            } else {
+                self.launcher.bluetooth(*connect, device)?
+            };
             return self.finish(running);
         }
         let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
@@ -718,7 +729,16 @@ impl<T: Transport> Client<T> {
                 return Err(with_note("bad_command: stopped by the user", note));
             }
             if let Some(done) = running.poll() {
-                return done.map(|via| json!({ "via": via }));
+                let via = done?;
+                let mut observed = json!({ "via": via });
+                if let Some(Value::Object(extra)) = running.observed() {
+                    for (k, v) in extra {
+                        if k != "via" {
+                            observed[k] = v;
+                        }
+                    }
+                }
+                return Ok(observed);
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }

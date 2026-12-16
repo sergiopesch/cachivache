@@ -130,6 +130,11 @@ pub trait Launcher {
         false
     }
 
+    /// Opt in only when `bluetooth_exact` and `audio_output_exact` work.
+    fn supports_exact_devices(&self) -> bool {
+        false
+    }
+
     fn supports_brave_snap(&self) -> bool {
         false
     }
@@ -184,6 +189,17 @@ pub trait Launcher {
         Err("bad_command: this client cannot choose the audio output yet".into())
     }
 
+    /// `bluetooth` for the one paired device whose alias is exactly
+    /// `alias` (a card's Undo): never a kind, word or partial match.
+    fn bluetooth_exact(&self, _connect: bool, _alias: &str) -> Result<Box<dyn Pending>, String> {
+        Err("bad_command: this client cannot name an exact Bluetooth device".into())
+    }
+
+    /// `audio_output` for the one output named exactly `name`.
+    fn audio_output_exact(&self, _name: &str) -> Result<Box<dyn Pending>, String> {
+        Err("bad_command: this client cannot name an exact audio output".into())
+    }
+
     /// Wi-Fi on or off, or join or leave a saved network (`wifi` lines).
     /// Runs in the background like `bluetooth`; cancelled, it changes
     /// nothing or undoes what it did.
@@ -197,6 +213,12 @@ pub trait Launcher {
 pub trait Pending {
     /// The outcome, once it is done (`via` or the error).
     fn poll(&mut self) -> Option<Result<&'static str, String>>;
+    /// After a successful `poll`: what the action changed, merged into the
+    /// result's `observed` so the brain can offer an exact Undo (the
+    /// Bluetooth device it connected, the output it switched from).
+    fn observed(&self) -> Option<serde_json::Value> {
+        None
+    }
     /// The user stopped the agent: undo whatever the action may still do.
     /// Returns a note for the user when the undo could not be confirmed
     /// (for example "check Wi-Fi in Settings"), carried in the result.

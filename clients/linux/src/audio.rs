@@ -114,10 +114,19 @@ enum Switch {
     /// The outcome, and the output to return to after a switch that
     /// happened: kept until the session takes the result, so a Stop read
     /// first still switches back.
-    Done(Result<&'static str, String>, Option<u32>),
+    Done(Result<&'static str, String>, Option<Switched>),
     Taken,
     /// The user stopped: the worker switches nothing, or switches back.
     Stopped,
+}
+
+/// A switch that happened: the output to return to (Stop) and both names,
+/// which the brain shows and uses for Undo (`volume output "<from>"`).
+#[derive(Debug, Clone)]
+struct Switched {
+    previous: u32,
+    from: String,
+    to: String,
 }
 
 /// A `volume output` switch on a worker thread, so the session keeps
@@ -129,10 +138,18 @@ pub struct OutputSwitch {
     finished: crate::tool::Finished,
     /// Switches back when Stop arrives after the switch finished.
     wpctl: Wpctl,
+    /// The names of a switch the session took as done.
+    switched: Option<(String, String)>,
 }
 
 impl OutputSwitch {
     pub fn start(wpctl: Wpctl, device: &str) -> Self {
+        OutputSwitch::start_matching(wpctl, device, false)
+    }
+
+    /// `start`; `exact`: `device` is the full name of one output (a card's
+    /// Undo), never matched by kind or words.
+    pub fn start_matching(wpctl: Wpctl, device: &str, exact: bool) -> Self {
         let undo = wpctl.clone();
         let state = std::sync::Arc::new(std::sync::Mutex::new(Switch::Finding));
         let shared = state.clone();
@@ -145,25 +162,36 @@ impl OutputSwitch {
             let found = wpctl.run(&["status".into()]).and_then(|status| {
                 let sinks = audio_sinks(&status);
                 let previous = sinks.iter().find(|s| s.default).map(|s| s.id);
-                let id = pick_sink(&sinks, &device, |id| {
-                    // Only kinds need this: is the sink a Bluetooth one?
-                    let out = wpctl.run(&["inspect".into(), id.to_string().into()])?;
-                    is_bluetooth_node(&out)
-                        .ok_or_else(|| format!("volume_failed: wpctl inspect {id} shows no node.name"))
-                })?;
+                let id = if exact {
+                    pick_sink_exact(&sinks, &device)
+                } else {
+                    pick_sink(&sinks, &device, |id| {
+                        // Only kinds need this: is the sink a Bluetooth one?
+                        let out = wpctl.run(&["inspect".into(), id.to_string().into()])?;
+                        is_bluetooth_node(&out)
+                            .ok_or_else(|| format!("volume_failed: wpctl inspect {id} shows no node.name"))
+                    })
+                }?;
                 // Stop must be able to undo the switch: with no current
                 // default to return to, fail before changing anything.
                 let previous = previous
                     .ok_or_else(|| "volume_failed: wpctl shows no current default output to return to".to_string())?;
-                Ok((id, previous))
+                let name = |id: u32| {
+                    sinks
+                        .iter()
+                        .find(|s| s.id == id)
+                        .map(|s| s.name.clone())
+                        .unwrap_or_default()
+                };
+                Ok((id, previous, name(previous), name(id)))
             });
-            let (id, previous) = {
+            let (id, previous, from, to) = {
                 let mut st = lock();
                 if matches!(*st, Switch::Stopped) {
                     return;
                 }
                 match found {
-                    Ok((id, previous)) if id == previous => {
+                    Ok((id, previous, ..)) if id == previous => {
                         // Already the default: nothing to change.
                         *st = Switch::Done(Ok("wpctl"), None);
                         return;
@@ -188,7 +216,7 @@ impl OutputSwitch {
                 return;
             }
             *st = match result {
-                Ok(_) => Switch::Done(Ok("wpctl"), Some(previous)),
+                Ok(_) => Switch::Done(Ok("wpctl"), Some(Switched { previous, from, to })),
                 Err(e) => Switch::Done(Err(e), None),
             };
         });
@@ -196,6 +224,7 @@ impl OutputSwitch {
             state,
             finished,
             wpctl: undo,
+            switched: None,
         }
     }
 
@@ -206,14 +235,24 @@ impl OutputSwitch {
 
 impl freefall_client_core::backend::Pending for OutputSwitch {
     fn poll(&mut self) -> Option<Result<&'static str, String>> {
-        let mut st = self.lock();
-        match std::mem::replace(&mut *st, Switch::Taken) {
-            Switch::Done(r, _) => Some(r),
-            other => {
-                *st = other;
-                None
+        let taken = {
+            let mut st = self.lock();
+            match std::mem::replace(&mut *st, Switch::Taken) {
+                Switch::Done(r, switched) => Some((r, switched)),
+                other => {
+                    *st = other;
+                    None
+                }
             }
-        }
+        };
+        let (r, switched) = taken?;
+        self.switched = switched.map(|s| (s.from, s.to));
+        Some(r)
+    }
+
+    fn observed(&self) -> Option<serde_json::Value> {
+        let (from, to) = self.switched.as_ref()?;
+        (!from.is_empty() && !to.is_empty()).then(|| serde_json::json!({ "from": from, "to": to }))
     }
 
     fn cancel(&mut self) -> Option<String> {
@@ -222,7 +261,7 @@ impl freefall_client_core::backend::Pending for OutputSwitch {
             match std::mem::replace(&mut *st, Switch::Stopped) {
                 Switch::Finding | Switch::Applying => (true, None),
                 // Switched, but the session never took the result.
-                Switch::Done(_, previous) => (false, previous),
+                Switch::Done(_, switched) => (false, switched.map(|s| s.previous)),
                 other => {
                     *st = other;
                     (false, None)
@@ -341,6 +380,16 @@ pub fn is_bluetooth_node(inspect: &str) -> Option<bool> {
 /// sink is a Bluetooth one (asked only for kinds); if it cannot tell for
 /// any sink, the kind fails rather than guess. Anything unclear fails and
 /// lists the outputs, so the model can retry with an exact name.
+/// The one output named exactly `name`: no kind, word or case fallback.
+pub fn pick_sink_exact(sinks: &[Sink], name: &str) -> Result<u32, String> {
+    let found: Vec<&Sink> = sinks.iter().filter(|s| s.name == name).collect();
+    match found.as_slice() {
+        [s] => Ok(s.id),
+        [] => Err(format!("volume_failed: no output is named exactly {name:?}")),
+        many => Err(format!("volume_failed: {} outputs are named {name:?}", many.len())),
+    }
+}
+
 pub fn pick_sink(sinks: &[Sink], query: &str, bluetooth: impl Fn(u32) -> Result<bool, String>) -> Result<u32, String> {
     let names = || {
         sinks
@@ -720,6 +769,55 @@ Settings
         assert!(err.starts_with("volume_failed: wpctl exited"), "{err}");
         assert!(!calls(&bad_log).contains("set-default"), "{}", calls(&bad_log));
         let _ = std::fs::remove_dir_all(bad.parent().unwrap());
+        let _ = std::fs::remove_dir_all(prog.parent().unwrap());
+    }
+
+    #[test]
+    fn an_exact_output_pick_never_falls_back_to_a_similar_name() {
+        let sink = |id, name: &str| Sink {
+            id,
+            name: name.into(),
+            default: false,
+        };
+        let sinks = vec![sink(1, "Studio Pro"), sink(2, "Speakers")];
+        // "Studio" went away: the fuzzy pick takes Studio Pro, the exact one refuses.
+        assert_eq!(pick_sink(&sinks, "Studio", |_| Ok(false)), Ok(1));
+        assert!(
+            pick_sink_exact(&sinks, "Studio")
+                .unwrap_err()
+                .contains("no output is named exactly")
+        );
+        assert!(pick_sink_exact(&sinks, "studio pro").is_err(), "case counts");
+        assert_eq!(pick_sink_exact(&sinks, "Studio Pro"), Ok(1));
+        let twins = vec![sink(1, "USB"), sink(2, "USB")];
+        assert!(pick_sink_exact(&twins, "USB").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_switch_reports_both_output_names_for_undo_and_no_switch_reports_none() {
+        use freefall_client_core::backend::Pending;
+        let (prog, _log) = fake_wpctl("names", "0", "0");
+        let w = Wpctl::with_program(&prog);
+        let mut sw = OutputSwitch::start(w.clone(), "headphones");
+        let start = Instant::now();
+        while sw.poll().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            sw.observed(),
+            Some(serde_json::json!({
+                "from": "Ryzen HD Audio Controller Speaker + Headphones",
+                "to": "WH-1000XM4"
+            }))
+        );
+        // Already the default: nothing changed, nothing to undo.
+        let mut same = OutputSwitch::start(w, "speakers");
+        while same.poll().is_none() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(same.observed(), None);
         let _ = std::fs::remove_dir_all(prog.parent().unwrap());
     }
 

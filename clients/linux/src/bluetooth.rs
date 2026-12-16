@@ -137,6 +137,22 @@ pub fn pick<'a>(devices: &'a [Device], asked: &str) -> Result<&'a Device, String
     ))
 }
 
+/// The one paired device whose alias is exactly `alias` (a card's Undo, which
+/// names the device the client changed). No kind, word, case or quote
+/// fallback: a similar device left after the original went away is never
+/// picked.
+pub fn pick_exact<'a>(devices: &'a [Device], alias: &str) -> Result<&'a Device, String> {
+    let found: Vec<&Device> = devices.iter().filter(|d| d.paired && d.alias == alias).collect();
+    match found.as_slice() {
+        [d] => Ok(d),
+        [] => Err(format!("unknown_device: no paired device is named exactly {alias:?}")),
+        many => Err(format!(
+            "ambiguous_device: {} paired devices are named {alias:?}",
+            many.len()
+        )),
+    }
+}
+
 /// Up to five aliases, for an error the user can answer.
 fn names(devices: &[&Device]) -> String {
     let mut out: Vec<String> = devices.iter().take(5).map(|d| format!("{:?}", d.alias)).collect();
@@ -159,6 +175,29 @@ mod tests {
             paired,
             connected: false,
         }
+    }
+
+    #[test]
+    fn an_exact_pick_never_falls_back_to_a_similar_device() {
+        let devices = vec![
+            dev("Studio Pro", "audio-headphones", true),
+            dev("Studio", "audio-headphones", false),
+        ];
+        // "Studio" went away (unpaired): the fuzzy pick finds Studio Pro...
+        assert_eq!(pick(&devices, "Studio").unwrap().alias, "Studio Pro");
+        // ...the exact one refuses.
+        assert!(
+            pick_exact(&devices, "Studio")
+                .unwrap_err()
+                .starts_with("unknown_device")
+        );
+        assert!(pick_exact(&devices, "studio pro").is_err(), "case counts");
+        assert_eq!(pick_exact(&devices, "Studio Pro").unwrap().alias, "Studio Pro");
+        let twins = vec![
+            dev("Buds", "audio-headphones", true),
+            dev("Buds", "audio-headphones", true),
+        ];
+        assert!(pick_exact(&twins, "Buds").unwrap_err().starts_with("ambiguous_device"));
     }
 
     #[test]

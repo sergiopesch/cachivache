@@ -44,6 +44,8 @@ HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
 STAGE_FRAME_TIMEOUT_S = 5.0  # for a frame grabbed after the stage hid its cards
+# What a standby session (session.create standby) may send.
+STANDBY_EVENTS = frozenset({"computer.command.results", "computer.input.nack", "confirm.reply", "client.state"})
 # What the user is told when a screen capture is refused (CaptureRefused.cause).
 REFUSED_MESSAGES = {
     "stage": "The cards window did not hide its cards, so the screen was not captured.",
@@ -198,7 +200,6 @@ class Session:
         self.pending = {}
         # A Stop NACK can end both the task and Live before its result arrives.
         self._undo_targets: dict[str, tuple[int | None, bool]] = {}
-        self.volume_card_id = None  # the live volume card (Undo sets the default output's level)
         self.audio = bytearray()
         # Push to talk ran past MAX_TALK_S: the rest is dropped and input.audio.end says so.
         self.audio_overflow = False
@@ -242,6 +243,7 @@ class Session:
         self.app_notes = getattr(cfg, "app_notes", True)  # per-app notes in the prompt
         self.last_error = None
         self.capabilities = set()
+        self.standby = False  # session.create standby: answers system lines only
         # (t, verb, line) per acknowledged mutating command, newest ACTION_TIMES_KEPT
         # only: the lines hold typed text, and benches read just their own run.
         self.acted: deque[tuple] = deque(maxlen=ACTION_TIMES_KEPT)
@@ -323,43 +325,103 @@ class Session:
             log(f"answer card refused: {exc}")
             return False
 
+    def can_run_undo(self, undo=None) -> bool:
+        """A card's Undo may run here: a Linux client of this launch that acts
+        (not dry-run, not the brain's own local capture) and is free now, and
+        can name the device exactly when the Undo needs that."""
+        return (
+            self.stage is not None
+            and (not getattr(undo, "exact", False) or "system.exact" in self.capabilities)
+            and not self.local
+            and self.platform == "linux"
+            and self.mode != "dry-run"
+            and not self.turn_busy()
+        )
+
+    async def start_undo(self, lines, task, exact=False) -> asyncio.Task:
+        """Run a card's Undo lines as this session's job, like Insert: Stop
+        cancels it, and it never runs beside another task (busy: ValueError,
+        nothing sent). The job's result is True only when every line was
+        allowed and acknowledged. System lines need no screen frame."""
+        self.idle()
+        if exact and "system.exact" not in self.capabilities:
+            raise ValueError("this client cannot name a device exactly")
+
+        async def run():
+            try:
+                b = self.brain()
+                await b.raw(lines, task=task, exact=exact)
+                failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
+                return not failed and len(b.timings) == len(lines)
+            finally:
+                await self.label("Listening")
+
+        self.job = asyncio.create_task(run())
+        return self.job
+
+    @staticmethod
+    def _undo(lines, task, exact=False):
+        """The card keeps only the lines, never this session: Undo runs on
+        whichever client session is live when it is clicked. exact: the lines
+        name a device or output that must match exactly (system.exact)."""
+        lines = list(lines)
+
+        def undo(session):
+            return session.start_undo(lines, task, exact=exact)
+
+        undo.exact = exact
+        return undo
+
+    async def _show_system_card(self, card, undo_lines, task, what, exact=False) -> bool:
+        if self.stage is None:
+            return False
+        if exact and "system.exact" not in self.capabilities:
+            # An older client would re-resolve the name loosely and could
+            # change a similar device: show the change with no Undo.
+            undo_lines = None
+            card = {**card, "actions": [a for a in card["actions"] if a["id"] != "undo"]}
+        undo = self._undo(undo_lines, task, exact) if undo_lines else None
+        try:
+            return await self.show_card(card, undo=undo, keep_undelivered=False)
+        except ValueError as exc:
+            log(f"{what} card refused: {exc}")
+            return False
+
+    async def _show_bluetooth_card(self, op, device) -> bool:
+        """A Bluetooth change with Undo: the opposite line, for the exact
+        device the client said it changed."""
+        from .cards import bluetooth_card, undo_bluetooth_line
+
+        return await self._show_system_card(
+            bluetooth_card(op, device), [undo_bluetooth_line(op, device)], "Undo Bluetooth", "bluetooth", exact=True
+        )
+
+    async def _show_output_card(self, frm, to) -> bool:
+        """A switch of the sound output with Undo (switch back by full name)."""
+        from .cards import output_card, undo_output_line
+
+        return await self._show_system_card(
+            output_card(frm, to), [undo_output_line(frm)], "Undo output", "output", exact=True
+        )
+
     async def _show_volume_card(self, before, after) -> bool:
         """The change on the stage with Undo, which puts the level back through
-        the same gate and mode checks as any line. Nothing changed: no card."""
+        the same gate and mode checks as any line. Nothing changed: no card.
+        A level Undo cannot honestly restore (above 100%): no Undo button."""
         from .cards import undo_volume_lines, volume_card
 
         lines = undo_volume_lines(before, after)
-        if self.stage is None or not lines:
+        if lines == []:
             return False
-
-        async def undo():
-            # The session job, like Insert: Stop cancels it, and it never runs
-            # beside another task (busy: refused, the card says it failed).
-            self.idle()
-
-            async def run():
-                try:
-                    await self.fresh()
-                    return await self.brain().raw(lines, task="Undo volume")
-                finally:
-                    await self.label("Listening")
-
-            self.job = asyncio.create_task(run())
-
-        card = volume_card(before, after)
-        try:
-            shown = await self.show_card(card, undo=undo, keep_undelivered=False)
-        except ValueError as exc:
-            log(f"volume card refused: {exc}")
-            return False
-        self.volume_card_id = card["id"] if shown else None
-        return shown
+        return await self._show_system_card(
+            volume_card(before, after, undo=lines is not None), lines, "Undo volume", "volume"
+        )
 
     async def drop_volume_card(self):
-        """The default output changed: the volume card's Undo no longer fits."""
-        cid, self.volume_card_id = self.volume_card_id, None
-        if cid and self.stage is not None:
-            await self.stage.dismiss(cid)
+        """The default output changed: no volume card's Undo fits any more,
+        whichever request put it up."""
+        if self.stage is not None:
+            await self.stage.dismiss_where(lambda msg: msg.get("data", {}).get("what") == "Volume")
 
     async def emit_media(self, kind, payload):
         """Binary frame to the client (kind 3 = agent voice, PCM16 24 kHz)."""
@@ -454,6 +516,7 @@ class Session:
             self.display = data["displays"][0]["id"]
         self.displays = {d["id"]: d for d in displays if isinstance(d, dict) and type(d.get("id")) is int}
         self.capabilities = {c for c in data.get("capabilities", []) if isinstance(c, str)}
+        self.standby = data.get("standby") is True
         target = data.get("target_app")
         if target is not None and not (isinstance(target, str) and len(target) <= 256 and target.isprintable()):
             raise ValueError("invalid target_app")
@@ -609,12 +672,18 @@ class Session:
 
     async def receive(self, msg):
         if isinstance(msg, bytes):
+            if self.standby:
+                raise ValueError("a standby session sends no media")
             self.media(msg)
             return
         event = json.loads(msg)
         d = event["data"]
         if not isinstance(d, dict):
             raise ValueError("invalid event data")
+        if self.standby and event["type"] not in STANDBY_EVENTS:
+            # It only answers system lines (a card's Undo): no frames,
+            # speech, tasks, Live or memory reach the brain through it.
+            raise ValueError("a standby session only answers commands")
         match event["type"]:
             case "media.frame.meta":
                 if type(d["seq"]) is not int or (
@@ -1244,8 +1313,13 @@ class Session:
                     await b.raw(lines, task=t.title)
             failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
-            if not failed and len(b.timings) == len(lines) and b.executor.volume_change:
-                await self._show_volume_card(*b.executor.volume_change)
+            if not failed and len(b.timings) == len(lines):
+                if b.executor.volume_change:
+                    await self._show_volume_card(*b.executor.volume_change)
+                elif b.executor.output_change:
+                    await self._show_output_card(*b.executor.output_change)
+                elif b.executor.bluetooth_change:
+                    await self._show_bluetooth_card(*b.executor.bluetooth_change)
             if failed or len(b.timings) < len(lines):
                 self.stopped.add(t.id)
                 why = (

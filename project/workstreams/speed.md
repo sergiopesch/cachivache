@@ -217,6 +217,9 @@ Live backend still need separate measurements.
 
 ## Linux instant command benchmark
 
+Codex is checking explicit English volume targets for #24 on
+`agent/codex/speed-volume-target` with a fake planner and the dry-run gate.
+
 After `make venv`, run `.venv/bin/python tests/test_instant_bench.py` (#24).
 It times five requests for app launch, volume, audio output, Bluetooth and Wi-Fi
 from sending text to receiving the first checked command on a local WebSocket.

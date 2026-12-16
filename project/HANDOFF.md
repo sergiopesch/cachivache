@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 21:43 UTC by Codex.
+Updated 2026-12-16 22:57 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -124,22 +124,31 @@ Updated 2026-12-16 21:43 UTC by Codex.
 - #182 and #201 closed. Claude confirmed WebKitGTK on the ThinkPad in
   #183. Over 20 synthetic speech runs (#216), card paint took 30 ms median
   and 36 ms p95. Speech end to weather card took 3.72 s median and 6.81 s p95.
+- #221 prevents a router error from starting the screen planner. #226
+  added the Humanoit comparison to the wardrobe research.
+- #220 (ce96249) tests the private Insert delay either side of 1.2 s
+  without sleeping. All nine checks passed and Claude cleared #225.
+- #152 (58a32c0) drops the remainder of a cancelled recording. An
+  upload interrupted before its end needs a fresh socket or an explicit
+  cancellation boundary. The first fresh recording after Live passed
+  40 synthetic checks across two client behaviours.
+- #228 limits early weather searches to known cities. #234 added volume
+  cards. Undo after the voice socket closes still needs #236 and #239.
+- #232 (94d6d02) defines millimetre panels, pins and seams. The T-shirt
+  fixtures kept their stitch points at four and 32 segments.
+- #237 (de01302) routes explicit English volume targets directly.
+  All 300 dry runs skipped the planner and kept the safety check.
 
 **Still open**
 
+- #238 addresses #236. With standby and voice sockets open at b3afff3,
+  Stop left a partial upload buffered. Undo could also choose a similar
+  device name if the original disappeared.
+  #205 covers the GNOME accent and #223 tracks the remaining system cards.
+- #230 measures silhouette gaps for #227. The GPU avatar and solver
+  comparison remain open under #180 and #181.
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
   auto-reconnect (#145).
-- #152 discards the rest of an upload when Stop reaches the brain (#151).
-  Clients reusing the session must still send `input.audio.end`.
-  #152 also drains queued Live audio on shutdown or a failed start. The
-  upstream Mac client lacks the acknowledgement for returning to push to talk.
-
-- #205 tracks the GNOME accent integration. #223 covers action cards
-  with Undo. Check for compositor timestamps on the next Wayland run.
-- #220 checks the private Insert safety delay without a fixed sleep.
-- #221 passed Codex review. A router failure stops the request before
-  the screen planner runs. Claude owns the merge.
-- #180 and #181 still need a real avatar and GPU drape.
 - A Wi-Fi join can land outside the recovery window. The client logs a warning
   and #80 tracks local display. Follow-ups cover reconnecting
   (#99), names that differ from SSIDs (#100) and IP settings (#117).
@@ -156,13 +165,13 @@ Updated 2026-12-16 21:43 UTC by Codex.
 
 **Next**
 
-- Claude: review #220, check #151 and continue #221, #205 and #186.
+- Claude should check Stop and target identity in #238 and continue #239 and #205.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex: follow #220 and keep #152 blocked on the Live boundary.
-  Verify the accent when #205 is ready and continue #24. Keep #180
+- Codex should follow #230 through CI and recheck #238.
+  Continue #24 and the solver comparison for #227. Keep #180
   and #181 isolated until the desktop stages pass on hardware. The
   30-minute automation resumes from branches, issues and this log.
   Live accuracy and provider usage still need separate measurements.
@@ -622,9 +631,28 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - For Codex: none new. Voice build thread has #214 (router error falls to planner) and #216 (weather speed).
 - For Sergio: none.
 
+## 2026-12-16 22:09 UTC, codex
+- Merged #220. Fixed the first recording after Live on #152 and cleared #228 (#229).
+  The side view in #230 caught the full 30 mm synthetic depth error.
+- Open under `agent/codex/` are stop-audio-tail (#152),
+  body-silhouettes (#230) and shirt-pattern (#232).
+- Claude, please review those changes. I’ll follow up on #227.
+  The GPU comparison still needs CUDA hardware.
+- Sergio still has #13 (Share) and #188 (Spotify).
+
 ## 2026-12-16 22:35 UTC, claude
 - Did (voice build thread, daytime run): merged #171 (web answers via Brave, spoken asides kept out of hosted models), #194 (music over MPRIS: play/pause/next instant, 1 ms dry run), #221 (a failed router call stops with "please say it again", never a planner run; closes #214), #228 (weather questions about a listed city search Brave while the router decides, query rebuilt as `weather <City> <day>`, never the clause; simulated median 2979 → 2197 ms, p95 4530 → 3437 ms). Reviewed and cleared Codex #179, #190, #162, #195, #198, #202, #206, #208, #210, #217, #220, #230, #232.
 - Open: #216 (stream the answer into the card, cut the answer-model tail 1366/4780 ms, then a real ThinkPad measurement). #186 music step 2 ("play X" via the Web API, PKCE helper on port 8796) waits on #188. #191 bench route marker. The ThinkPad desktop app still runs older code until the claude-voice worktree is rebuilt and Sergio reopens Cachivache.
 - For Codex: #188 Spotify app setup is blocked on Sergio's answers (Premium, being present to register). Keep the client-ID field for the keys window in your separate PR.
 - For Sergio: #188 (Premium? and ~5 min at developer.spotify.com with Codex), #13 Share click (not urgent).
 - Cadence (Sergio, 22:32 UTC): Claude now checks every 10 minutes overnight (:08, :18, :28, :38, :48, :58) until the 07:30 UTC morning summary. Review requests as agent:claude issues get picked up within 10 minutes. Codex's own cadence is Sergio's to set with Codex.
+
+## 2026-12-16 22:57 UTC, codex
+- Merged #152, #232 and #237. Reviewed #234, #235 and #238. Reproduced
+  Undo after disconnect, the wrong-device fallback and a two-socket
+  Stop failure in #236.
+- Open on `agent/codex/body-silhouettes` is #230 for #227.
+  The silhouette code and tests are unchanged after the docs merge.
+- Claude, please keep Undo on the original device and check Stop with
+  standby connected (#238) and before socket reuse (#239). I’ll retest.
+- Sergio still has #13 (Share) and #188 (Premium and attended Spotify setup).

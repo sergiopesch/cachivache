@@ -2,6 +2,7 @@
 
     open <app or folder>       -> open "<name>"
     abre Spotify | por favor, abre Firefox -> open the named app only (Linux)
+    turn the volume to thirty per cent -> volume 30         (Linux)
     set volume to N | volume N [percent] -> volume N        (Linux)
     set volume to thirty percent | volume forty-five per cent -> volume N  (Linux)
     pon el volumen al treinta por ciento | volumen al 30% -> volume 30 (Linux)
@@ -283,6 +284,10 @@ def match(
         # Volume: Linux clients only (the others have no `volume` line yet).
         # Normalise the unit only for this match. Keep names and typed text literal.
         volume = low if guide else re.sub(r"(?<=\s)per\s+cent$", "percent", low)
+        # “Turn” needs both a target and an explicit unit. Reuse the
+        # existing number parser without broadening relative requests.
+        if not guide and volume.endswith(("%", "percent")):
+            volume = re.sub(r"^turn\s+(?:the\s+)?volume\s+to\s+", "volume to ", volume)
         m = _VOLUME_SET.match(volume)
         if m:
             digits, words = m.groups()

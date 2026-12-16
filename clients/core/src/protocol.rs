@@ -90,7 +90,7 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
 /// `answers.disclosed`: the client tells the user where an answer model and
 /// web search send the request (runner prints session.created's `answers`).
-pub const CAPABILITIES: [&str; 8] = [
+pub const CAPABILITIES: [&str; 9] = [
     "ax.query",
     "ax.elements",
     "open.app_only",
@@ -99,6 +99,8 @@ pub const CAPABILITIES: [&str; 8] = [
     "media.mpris",
     "open.brave_snap",
     "capture.after_ts",
+    // `exact` on bluetooth / volume output lines: no fuzzy device match.
+    "system.exact",
 ];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -370,6 +372,8 @@ pub struct WireCommand {
     pub line: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_only: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exact: Option<bool>,
     #[serde(default)]
     pub seq: Option<u32>,
     #[serde(default)]

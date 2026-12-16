@@ -54,3 +54,28 @@ warm target needs a real three-view reconstruction benchmark. The next
 comparison must check the side and back against those inputs, measure face
 and hair fidelity, and check rig alignment and walking poses. Keep the
 unaltered studio captures separate from the labelled reconstruction.
+
+## Three-view body check
+
+Run `.venv/bin/python gpu-worker/silhouettes.py` for the synthetic part of
+[#227](https://github.com/sergiopesch/cachivache/issues/227). A toy body
+has one raised arm so a front/back swap is visible. The second projection
+adds 30 mm to the front of the torso. Both sets use the same orthographic
+cameras at 10 mm per pixel.
+
+| View | Intersection over union | Mean gap | 95th percentile | Largest gap |
+| --- | ---: | ---: | ---: | ---: |
+| Front | 1.000 | 0 mm | 0 mm | 0 mm |
+| Side | 0.944 | 5.06 mm | 30 mm | 30 mm |
+| Back | 1.000 | 0 mm | 0 mm | 0 mm |
+
+The side view catches a depth error that the other views miss. For each
+foreground edge pixel, the check measures the distance to the nearest edge
+pixel in the other mask. It pools both directions and uses the nearest rank
+for the 95th percentile. Edges include holes and the image border.
+
+This is a small-mask CPU reference. Its nearest-neighbour search compares
+every pair of edge pixels. Use binary masks from the same calibrated view
+and crop. A perspective photo needs camera calibration before a pixel gap
+can be interpreted in millimetres. A real body fit and a separate visual
+review are still outstanding.

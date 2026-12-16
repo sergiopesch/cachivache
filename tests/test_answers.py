@@ -302,6 +302,12 @@ def test_the_answer_tier_counts_against_the_task_limit(monkeypatch):
         ),
         ("¿Qué tiempo hace en Madrid?", "¿Qué tiempo hace en Madrid?"),
         ("Abre la calculadora. Solo si ha terminado la reunión.", None),
+        ("Open the calculator. Cancel that.", None),
+        ("Open the calculator. Forget it.", None),
+        ("Nevermind. Open the calculator.", None),
+        ("Abre la calculadora. Olvídalo.", None),
+        ("Abre Brave.", "Abre Brave."),
+        ("Don't open the calculator.", None),  # not a request form: ask again
     ],
 )
 def test_only_the_one_spoken_request_clause_is_kept(text, clause):
@@ -384,7 +390,11 @@ def test_a_spoken_aside_stays_out_of_the_planner_fallback_and_unclear_speech_sen
     assert planned == ["Open the calculator please."]
     sent = [str(m.content) for p in providers for c in getattr(p, "calls", []) for m in c["messages"]]
     assert sent and [m for m in sent if "PRIVATE_ASIDE" in m] == []
-    for unclear in ("PRIVATE_ASIDE. ANOTHER_ASIDE.", "My appointment with PRIVATE_ASIDE is on Tuesday."):
+    for unclear in (
+        "PRIVATE_ASIDE. ANOTHER_ASIDE.",
+        "My appointment with PRIVATE_ASIDE is on Tuesday.",
+        "Open the calculator PRIVATE_ASIDE. Cancel that.",
+    ):
         router.calls.clear()
         providers.clear()
         seen = asyncio.run(go(unclear))

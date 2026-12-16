@@ -99,6 +99,16 @@ _QUALIFIER = re.compile(
 )
 
 
+# Any cancellation or reversal anywhere in the utterance: nothing is sent.
+_CANCEL = re.compile(
+    r"\b(?:cancel|cancel that|forget it|forget that|forget about it|never ?mind|nevermind|don't|do not|"
+    r"undo|scratch that|disregard|ignore that|stop that|"
+    r"cancela|cancélalo|cancelalo|olvídalo|olvidalo|olvida eso|déjalo|dejalo|no lo hagas|da igual|"
+    r"no importa)\b",
+    re.I,
+)
+
+
 def _is_request(clause: str) -> bool:
     return clause.rstrip().endswith("?") or bool(_REQUEST.match(clause.strip()))
 
@@ -110,9 +120,12 @@ def spoken_clause(text: str) -> str | None:
     first), including when the transcript is a single clause; asides around
     it stay on the laptop and clauses are never joined. None (the caller
     asks for a repeat instead of guessing) when no clause or several read as
-    a request, or when another clause qualifies or corrects it ("only if",
-    "unless", "actually"), since dropping that would change the request."""
+    a request, when another clause qualifies or corrects it ("only if",
+    "unless", "actually"), or when any clause cancels ("cancel that",
+    "forget it"), since dropping that would change the request."""
     parts = [p.strip(" ,") for p in _BREAK.split(text.strip()) if p and p.strip(" ,")]
+    if len(parts) > 1 and any(_CANCEL.search(p) for p in parts):
+        return None
     requests = [p for p in parts if _is_request(p)]
     if len(requests) != 1:
         return None

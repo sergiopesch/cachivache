@@ -23,25 +23,29 @@ PROVIDERS=("OPENAI_API_KEY"
            "GEMINI_API_KEY GOOGLE_API_KEY"
            "OPENROUTER_API_KEY")
 failed=()
-errf="$(mktemp)"
+# Error text from secret.py; if no temp file can be made, start anyway
+# without the reason.
+errf="$(mktemp 2>/dev/null)" || errf=""
 for names in "${PROVIDERS[@]}"; do
   name="${names%% *}"
   set_already=""
   for alias in $names; do [ -n "${!alias:-}" ] && set_already=1; done
   [ -n "$set_already" ] && continue
   rc=0
-  value="$("$PY" -I "$HERE/secret.py" lookup "$name" 2>"$errf")" || rc=$?
+  value="$("$PY" -I "$HERE/secret.py" lookup "$name" 2>"${errf:-/dev/null}")" || rc=$?
   if [ $rc -eq 0 ] && [ -n "$value" ]; then
     export "$name=$value"
     loaded+=("$name")
   elif [ $rc -ne 1 ]; then
     # Not "no such key": the keyring could not be read. secret.py's
     # messages never contain a key.
-    failed+=("$name ($(head -c 200 "$errf" | tr '\n' ' '))")
+    reason="unknown reason"
+    [ -n "$errf" ] && reason="$(head -c 200 "$errf" | tr '\n' ' ')"
+    failed+=("$name ($reason)")
   fi
   unset value
 done
-rm -f "$errf"
+[ -n "$errf" ] && rm -f "$errf"
 echo "keys: ${loaded[*]:-none} from the keyring" >&2
 for f in "${failed[@]}"; do echo "keys: could not read $f" >&2; done
 exec "$@"

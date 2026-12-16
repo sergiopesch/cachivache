@@ -9,7 +9,7 @@ PY="${CACHIVACHE_SYSTEM_PYTHON:-/usr/bin/python3}"
 KEYS=("OPENAI_API_KEY|OpenAI API key (sk-...) for understanding free-form requests"
       "BRAVE_SEARCH_API_KEY|Brave Search API key for web and image search")
 gui() { [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v zenity >/dev/null; }
-say() { if gui; then zenity --info --title=Cachivache --text="$1" 2>/dev/null; else echo "$1"; fi; }
+say() { if gui && zenity --info --title=Cachivache --text="$1" 2>/dev/null; then :; else echo -e "$1"; fi; }
 
 if [ -n "${CACHIVACHE_NO_KEYRING:-}" ]; then
   echo "CACHIVACHE_NO_KEYRING is set: this window would touch the keyring, so it does nothing" >&2
@@ -22,14 +22,22 @@ if ! gui && [ ! -t 0 ] && [ -z "${CACHIVACHE_KEYS_STDIN:-}" ]; then
   echo "zenity is needed to show the key window (or run this in a terminal)" >&2
   exit 1
 fi
-saved=(); skipped=(); failed=()
+saved=(); skipped=(); failed=(); window_failed=""
 for entry in "${KEYS[@]}"; do
   name="${entry%%|*}"; what="${entry#*|}"
-  status="not saved yet"
-  "$PY" -I "$HERE/secret.py" has "$name" 2>/dev/null && status="already saved (leave empty to keep it)"
+  rc=0; "$PY" -I "$HERE/secret.py" has "$name" 2>/dev/null || rc=$?
+  case $rc in
+    0) status="already saved (leave empty to keep it)";;
+    1) status="not saved yet";;
+    *) status="could not check the keyring (leave empty to keep any saved key)";;
+  esac
   if gui; then
+    rc=0
     key="$(zenity --entry --hide-text --title="Cachivache keys" \
-      --text="$what\n$status\n\nPaste it here:" 2>/dev/null)" || { skipped+=("$name"); continue; }
+      --text="$what\n$status\n\nPaste it here:" 2>/dev/null)" || rc=$?
+    # zenity: 1 is Cancel; anything else means the window never worked.
+    if [ $rc -eq 1 ]; then skipped+=("$name"); unset key; continue; fi
+    if [ $rc -ne 0 ]; then failed+=("$name"); window_failed=1; unset key; continue; fi
   else
     printf '%s (%s)\nPaste it and press Enter (nothing is shown): ' "$what" "$status"
     IFS= read -rs key || key=""; echo
@@ -44,6 +52,7 @@ for entry in "${KEYS[@]}"; do
 done
 msg="Saved: ${saved[*]:-nothing}. Kept as they were: ${skipped[*]:-nothing}."
 [ ${#failed[@]} -gt 0 ] && msg="$msg\nCould NOT save: ${failed[*]} (is the keyring unlocked?)."
+[ -n "$window_failed" ] && msg="$msg\nThe key window could not open (zenity failed): run this in a terminal instead."
 [ ${#saved[@]} -gt 0 ] && msg="$msg\nRestart Cachivache's brain (it loads keys when it starts, through with-keys.sh) to use the new keys."
 say "$msg"
 [ ${#failed[@]} -eq 0 ]

@@ -16,7 +16,9 @@ cat > "$T/reject" <<'P'
 case "$3" in has) exit 1;; store) cat >/dev/null; exit 1;; esac
 P
 chmod +x "$T/ok" "$T/reject"
-run_keys() { env -u DISPLAY -u WAYLAND_DISPLAY CACHIVACHE_KEYS_STDIN=1 CACHIVACHE_SYSTEM_PYTHON="$T/$1" bash "$S/keys.sh" <<<"$2"; }
+# The session's own CACHIVACHE_NO_KEYRING guard is lifted only for these
+# stand-in runs, which never reach a real keyring.
+run_keys() { env -u DISPLAY -u WAYLAND_DISPLAY -u CACHIVACHE_NO_KEYRING CACHIVACHE_KEYS_STDIN=1 CACHIVACHE_SYSTEM_PYTHON="$T/$1" bash "$S/keys.sh" <<<"$2"; }
 
 out="$(run_keys ok $'k1\nk2')"; rc=$?
 check "saves both, exit 0" '[ $rc -eq 0 ] && grep -q "Saved: OPENAI_API_KEY BRAVE_SEARCH_API_KEY" <<<"$out"'
@@ -46,8 +48,21 @@ P
 chmod +x "$T/broken"
 err="$(env -i PATH="$PATH" CACHIVACHE_SYSTEM_PYTHON="$T/broken" bash "$S/with-keys.sh" true 2>&1 >/dev/null)"
 check "an unusable keyring is reported, not shown as no keys" 'grep -q "could not read OPENAI_API_KEY (the keyring library is not available" <<<"$err"'
-out="$(env -u DISPLAY -u WAYLAND_DISPLAY CACHIVACHE_SYSTEM_PYTHON="$T/ok" bash "$S/keys.sh" </dev/null 2>&1)"; rc=$?
+out="$(env -u DISPLAY -u WAYLAND_DISPLAY -u CACHIVACHE_NO_KEYRING CACHIVACHE_SYSTEM_PYTHON="$T/ok" bash "$S/keys.sh" </dev/null 2>&1)"; rc=$?
 check "no window and no terminal fails visibly" '[ $rc -ne 0 ] && grep -q zenity <<<"$out"'
 tr="$(env -i PATH="$PATH" CACHIVACHE_SYSTEM_PYTHON="$T/ok" bash -x "$S/with-keys.sh" true 2>&1)"
 check "bash -x shows no key" '! grep -q SYNTH <<<"$tr"'
+out="$(run_keys broken $'\n\n')"
+check "an unknown keyring state is not shown as 'not saved yet'" '! grep -q "not saved yet" <<<"$out" && grep -q "could not check the keyring" <<<"$out"'
+mkdir -p "$T/bin"
+printf '#!/bin/bash\necho "cannot open display" >&2\nexit 255\n' > "$T/bin/zenity"; chmod +x "$T/bin/zenity"
+out="$(env -u CACHIVACHE_NO_KEYRING DISPLAY=:99 PATH="$T/bin:$PATH" CACHIVACHE_SYSTEM_PYTHON="$T/ok" bash "$S/keys.sh" </dev/null 2>&1)"; rc=$?
+check "a zenity that cannot start fails visibly, not as Cancel" '[ $rc -ne 0 ] && grep -q "could not open" <<<"$out"'
+printf '#!/bin/bash\nexit 1\n' > "$T/bin/zenity"
+out="$(env -u CACHIVACHE_NO_KEYRING DISPLAY=:99 PATH="$T/bin:$PATH" CACHIVACHE_SYSTEM_PYTHON="$T/ok" bash "$S/keys.sh" </dev/null 2>&1)"; rc=$?
+check "Cancel in the window keeps keys, exit 0" '[ $rc -eq 0 ] && grep -q "Kept as they were: OPENAI_API_KEY BRAVE_SEARCH_API_KEY" <<<"$out"'
+out="$(env -i PATH="$PATH" TMPDIR="$T/missing" OPENAI_API_KEY=a BRAVE_API_KEY=b CLAUDE_API_KEY=c GOOGLE_API_KEY=d OPENROUTER_API_KEY=e CACHIVACHE_SYSTEM_PYTHON="$T/ok" bash "$S/with-keys.sh" echo RAN 2>/dev/null)"
+check "starts without writable temp space" '[ "$out" = RAN ]'
+out="$(env -i PATH="$PATH" TMPDIR="$T/missing" CACHIVACHE_SYSTEM_PYTHON="$T/broken" bash "$S/with-keys.sh" echo RAN 2>&1)"
+check "no temp space and a broken keyring still runs and reports" 'grep -q RAN <<<"$out" && grep -q "could not read OPENAI_API_KEY" <<<"$out"'
 exit $fail

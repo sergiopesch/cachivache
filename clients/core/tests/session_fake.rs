@@ -1155,3 +1155,56 @@ fn every_session_advertises_acquisition_stamps() {
             .contains(&json!("capture.after_ts"))
     );
 }
+
+#[test]
+fn a_volume_change_reports_the_level_before_and_after_for_undo() {
+    use freefall_client_core::backend::VolumeLevel;
+    let (mut c, mut brain, h) = session(Mode::Background, false);
+    let cmd = |id: &str, l: &str| json!({"cmd_id": id, "line": l, "frame_seq": 1, "mode": "background"});
+    h.level.set(Some(VolumeLevel {
+        percent: 45,
+        muted: false,
+    }));
+    let r = command(&mut brain, &mut c, json!([cmd("c1", "volume -10")]));
+    assert_eq!(r[0]["ok"], json!(true), "{r:?}");
+    assert_eq!(r[0]["observed"]["before"], json!({"percent": 45, "muted": false}));
+    assert_eq!(r[0]["observed"]["after"], json!({"percent": 35, "muted": false}));
+    // Unknown level: the change still runs, with no before/after (no Undo).
+    h.level.set(None);
+    let r = command(&mut brain, &mut c, json!([cmd("c2", "volume 20")]));
+    assert_eq!(r[0]["observed"], json!({"via": "launcher"}), "{r:?}");
+}
+
+#[test]
+fn esc_twice_while_the_level_is_read_stops_the_volume_change() {
+    use freefall_client_core::backend::VolumeLevel;
+    let (mut c, mut brain, h) = session(Mode::Background, false);
+    h.level.set(Some(VolumeLevel {
+        percent: 45,
+        muted: false,
+    }));
+    // Nothing before the command; Esc twice arrives during the level read.
+    c.set_user_monitor(monitor(vec![vec![], vec![esc(1.0), esc(1.2)]]));
+    let cmd = |id: &str, l: &str| json!({"cmd_id": id, "line": l, "frame_seq": 1, "mode": "background"});
+    brain.say("computer.commands", json!({"cmds": [cmd("c1", "volume unmute")]}));
+    c.pump(T).unwrap();
+    let mut r = None;
+    while let Some(m) = brain.0.recv(Duration::from_millis(200)).unwrap() {
+        if let Incoming::Text(t) = m {
+            let v: Value = serde_json::from_str(&t).unwrap();
+            if v["type"] == "computer.command.results" {
+                r = Some(v["data"]["results"][0].clone());
+            }
+        }
+    }
+    let r = r.expect("results");
+    assert_eq!(r["ok"], json!(false), "{r}");
+    assert!(
+        r["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("bad_command: stopped by the user"),
+        "{r}"
+    );
+    assert!(h.volume.borrow().is_empty(), "the change must not run");
+}

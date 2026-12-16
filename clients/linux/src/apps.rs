@@ -431,6 +431,10 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         self.audio.apply(change)
     }
 
+    fn volume_level(&self) -> Option<freefall_client_core::backend::VolumeLevel> {
+        self.audio.level()
+    }
+
     fn bluetooth(
         &self,
         connect: bool,

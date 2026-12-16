@@ -318,6 +318,10 @@ class StageHub:
             if stage is not None:
                 self.stages.discard(stage)
             writer.close()
+            try:
+                await writer.wait_closed()  # no pending-task warning at teardown
+            except (ConnectionError, OSError):
+                pass
 
     async def _send(self, stage: _Stage, msg: dict) -> None:
         data = json.dumps(msg, allow_nan=False, separators=(",", ":")).encode() + b"\n"

@@ -89,7 +89,11 @@ ask; frames stay local unless he picked a cloud step. Facts were checked on 2026
 | F | garment estimate, Newton drape, fit map, render, Blender pipeline | Codex; Claude wires it in |
 | G | live mirror spike | Codex, later |
 
-Codex starts E and F as spikes now because they gate the hardest part and do not depend on A to D.
+Codex starts E and F now as feasibility spikes only: off the ThinkPad, on synthetic data and the
+cloud GPU, answering what works, how fast and at what cost, merged as reports and isolated
+prototypes in `gpu-worker/` that nothing in the product calls yet. Stage implementation follows the
+roadmap rule that each stage works on the ThinkPad before the next starts: E (stage 5b) is wired
+into the product once D (stage 5) works on the ThinkPad, and F (stage 7) once E does.
 Plan: `project/workstreams/north-star-wardrobe.md`.
 
 ## Consequences

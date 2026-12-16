@@ -26,6 +26,12 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 | F | garment estimate, Newton drape, fit map, baked cycle, render, Blender pipeline | Codex | one T-shirt draped on his body under 90 s and rendered on the actual avatar through a full rotation without clipping; garment estimate cached by product and size; drape, fit map and baked cycle keyed by an opaque profile body revision |
 | G | Decart Lucy VTON live mirror spike (stretch, not a prerequisite for E or F) | Codex, later | garment on live video at 720p, cost per minute known |
 
+## Spikes versus stages
+
+E and F start now as feasibility spikes (synthetic data, cloud GPU, no ThinkPad, nothing in the
+product calls them). Their stage implementation starts when the previous stage works on the
+ThinkPad: E after D, F after E (ROADMAP rule).
+
 ## Done when
 
 - [ ] Steps A to F done and the demo run end to end on the ThinkPad, timings in the PR

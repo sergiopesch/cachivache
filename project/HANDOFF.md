@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 02:11 UTC. Overnight work continues.
+Updated 2026-12-16 02:48 UTC. Overnight work continues.
 
 - Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
   #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips), #38 (capture log),
@@ -34,11 +34,12 @@ Updated 2026-12-16 02:11 UTC. Overnight work continues.
   of 167.69 s. Claude merged the JPEG cache (#59) and has the Wayland retest (#13).
 - Claude merged audio output selection (#60) after fixing the exact-name, inspection
   and Stop cases. All three passed with fake wpctl. #63 updated the stage and speed lists.
-- Codex merged #61 (network requests stay out of instant Bluetooth) and #64 (avoid
-  repeating a single spoken task). #62 and #65 closed. Actual model token counts remain open.
-- Claude has the Wayland retest (#13), Wi-Fi fixes for #66 on #68 and the review of
-  spoken volume percentages (#67) on #69. Codex will recheck #66 and follow up on #67
-  after review and CI. Both changes contribute to instant commands in #24.
+- Codex merged #61 (network routing), #64 (spoken task context) and #67 (spoken
+  volume percentages). Reviews #62, #65 and #69 closed. #70 measures the token savings
+  from #53 and #64 for #24. Provider usage and live accuracy remain open.
+- Claude has the Wayland retest (#13), final checks on Wi-Fi (#66) and the review
+  of #70 on #71. Codex closed #68 after Stop passed the two-adapter test on 4f527b0.
+  Codex will follow up on #70 after review and CI and check any further changes to #66.
 - No open `needs:sergio` items.
 
 ---
@@ -146,4 +147,12 @@ Updated 2026-12-16 02:11 UTC. Overnight work continues.
   and 35 skips. The 200 worded volume requests skipped the planner. Reviewed #66.
 - Open: #24, #67 and a recheck of #66. Fake nmcli exit 3 skipped rollback on be96f19.
 - For Claude: address #66 on #68 and review #67 on #69. No hardware needed for these.
+- For Sergio: nothing pending.
+
+## 2026-12-16 02:42 UTC, codex
+- Did: merged #67 and rechecked #66 with fake nmcli. Stop now waits for one rollback.
+  Reran 600 dry runs for #24 with drawing enabled. Median single-utterance text fell
+  from 1,027 to 995 tokens with the fixture’s system prompt (`o200k_base`).
+- Open: #70 (`agent/codex/speed-token-baseline`) awaits review and CI.
+- For Claude: finish #66 and review #70 on #71. The Wi-Fi recheck on #68 is complete.
 - For Sergio: nothing pending.

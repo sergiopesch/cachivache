@@ -58,6 +58,8 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [ ] Codex (`agent/codex/speed-realtime-usage`, #24) is checking token counts
+      in the single-turn Realtime planner against synthetic provider replies.
 - [x] Codex (`agent/codex/speed-polite-volume`, #24) added “por favor” before
       or after a Spanish volume command. “Por favor, baja el volumen” reached
       the Linux dry-run client in 1.31 ms median and 2.69 ms p95, down from

@@ -27,7 +27,7 @@ const WIFI_TYPE: &str = "802-11-wireless";
 /// Listing and the radio answer at once.
 const QUICK: Duration = Duration::from_secs(3);
 const UNCONFIRMED: &str = "wifi: Stop could not confirm that the Wi-Fi join was cancelled: NetworkManager never acknowledged it before the time ran out, and may still join that network; check Wi-Fi in Settings";
-const UNCONFIRMED_DISCONNECT: &str = "wifi: Stop could not confirm that the Wi-Fi disconnect was cancelled: NetworkManager may still carry it out; check Wi-Fi in Settings";
+const UNCONFIRMED_CHANGE: &str = "wifi: Stop could not confirm that the Wi-Fi change was cancelled: NetworkManager may still carry it out; check Wi-Fi in Settings";
 const STOPPED_EARLY: &str = "wifi_failed: stopped before the change was sent; nothing was changed";
 const TOO_SLOW: &str = "wifi_failed: NetworkManager is too slow to answer; nothing was changed";
 /// `nmcli --wait` for activation, and our own hard limit a little past it.
@@ -1606,11 +1606,12 @@ impl WifiSwitch {
             let mut unconfirmed = joined.is_some()
                 && shown != Some(true)
                 && matches!(&result, Err(f) if f.timed_out || f.code == Some(3));
-            // Likewise a `device disconnect` killed (Stop or timeout) after
-            // it started: NetworkManager acts on it only once authorized,
-            // so killing nmcli does not cancel a request it already has.
-            let disconnects = apply.first().map(String::as_str) == Some("device");
-            if disconnects && matches!(&result, Err(f) if f.started && f.code.is_none()) {
+            // Likewise a `device disconnect` or radio switch killed (Stop or
+            // timeout) after it started: NetworkManager acts on either only
+            // once authorized, so killing nmcli does not cancel a request it
+            // already has.
+            let other_change = matches!(apply.first().map(String::as_str), Some("device" | "radio"));
+            if other_change && matches!(&result, Err(f) if f.started && f.code.is_none()) {
                 unconfirmed = true;
             }
             // nmcli exits 0 even when NetworkManager could not lift the
@@ -1685,16 +1686,25 @@ impl WifiSwitch {
                         .any(|s| s.uuid == uuid && s.is_up() && (device.is_empty() || s.device == device))
                 };
                 let joined_up = joined.as_deref().is_some_and(|u| up(u, ""));
+                // NetworkManager's radio setting, read only when an undo
+                // step puts it back.
+                let radio = if undo.iter().any(|(s, _)| matches!(s, Step::RadioOn | Step::RadioOff)) {
+                    let r = nm.run(&["-t", "-f", "WIFI-HW,WIFI", "radio"], QUICK).ok()?;
+                    terse_fields(r.trim()).get(1).cloned()
+                } else {
+                    None
+                };
                 let steps_hold = undo.iter().all(|(step, _)| match step {
                     Step::Rejoin { uuid, device, .. } => up(uuid, device),
                     Step::Leave { uuid } => !saved.iter().any(|s| &s.uuid == uuid && s.active),
-                    Step::RadioOn | Step::RadioOff => true,
+                    Step::RadioOn => radio.as_deref() == Some("enabled"),
+                    Step::RadioOff => radio.as_deref() == Some("disabled"),
                 });
                 Some(!joined_up && steps_hold)
             };
-            // A disconnect already seen to have landed is no longer
-            // pending: the undo below reverses it like any other.
-            if unconfirmed && disconnects && restored(QUICK) == Some(false) {
+            // A disconnect or radio switch already seen to have landed is
+            // no longer pending: the undo below reverses it like any other.
+            if unconfirmed && other_change && restored(QUICK) == Some(false) {
                 unconfirmed = false;
             }
             if undone {
@@ -1724,20 +1734,13 @@ impl WifiSwitch {
                 }
                 if unconfirmed {
                     // Stop has no result to carry this (#80): the client log.
-                    eprintln!(
-                        "{}",
-                        if disconnects {
-                            UNCONFIRMED_DISCONNECT
-                        } else {
-                            UNCONFIRMED
-                        }
-                    );
+                    eprintln!("{}", if other_change { UNCONFIRMED_CHANGE } else { UNCONFIRMED });
                 }
                 return;
             }
             if unconfirmed && let Err(f) = &mut result {
-                f.message.push_str(if disconnects {
-                    "; NetworkManager may still disconnect later, check Wi-Fi in Settings"
+                f.message.push_str(if other_change {
+                    "; NetworkManager may still carry out the change later, check Wi-Fi in Settings"
                 } else {
                     "; NetworkManager may still join that network later, check Wi-Fi in Settings"
                 });
@@ -1974,6 +1977,14 @@ case "$*" in
   'radio wifi off')
     # `off_fails_once`: this "off" fails and changes nothing (once).
     if [ -f "$D/off_fails_once" ]; then rm "$D/off_fails_once"; echo "Error: timeout" >&2; exit 1; fi
+    # `off_late_s`: NetworkManager turns the radio off only that much later
+    # (in the daemon, so killing nmcli does not stop it).
+    if [ -f "$D/off_late_s" ]; then
+      echo "$@" >> "$D/applied"
+      w=$(cat "$D/off_late_s"); rm "$D/off_late_s"
+      (sleep "$w"; all_down; echo disabled > "$D/radio") >/dev/null 2>&1 &
+      sleep "$w"; exit 0
+    fi
     all_down; echo disabled > "$D/radio"
     printf '[main]\nWirelessEnabled=false\n' > "$D/NetworkManager.state"
     # `off_misses_rfkill`: this "off" (once) came before NetworkManager saw
@@ -3736,6 +3747,34 @@ echo "$@" >> "$D/ends"
         assert!(
             calls(&log).iter().any(|c| c.contains("connection up uuid u-home")),
             "the late disconnect was reversed"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_radio_off_networkmanager_carries_out_after_stop_is_still_undone() {
+        use freefall_client_core::backend::Pending;
+        // NetworkManager turns Wi-Fi off only 2 s after the request, after
+        // Stop killed nmcli: Stop does not return before Wi-Fi is back on.
+        let (prog, log) = fake("lateradiooff", "enabled", "0", 0);
+        let dir = prog.parent().unwrap().to_path_buf();
+        std::fs::write(dir.join("off_late_s"), "2").unwrap();
+        let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false));
+        let start = Instant::now();
+        while !applied(&log) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        sw.cancel();
+        // Past the late "off": it must have been reversed, not still ahead.
+        std::thread::sleep(Duration::from_millis(2500).saturating_sub(start.elapsed()));
+        let radio = std::fs::read_to_string(dir.join("radio")).unwrap();
+        assert_eq!(radio.trim(), "enabled");
+        assert!(
+            calls(&log).iter().any(|c| c == "radio wifi on"),
+            "the late radio off was reversed"
         );
         let _ = std::fs::remove_dir_all(dir);
     }

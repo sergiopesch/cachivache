@@ -300,7 +300,7 @@ class Session:
                 )
             )
 
-    async def show_card(self, card, *, on_action=None, undo=None, keep_undelivered=True) -> bool:
+    async def show_card(self, card, *, on_action=None, undo=None, keep_undelivered=True, replace_only=False) -> bool:
         """Publish a card to the stage window. True only when at least one
         connected stage received it; False when this session may not publish
         (not from the desktop launch) or no stage is connected right now, so
@@ -309,7 +309,12 @@ class Session:
         if self.stage is None:
             return False
         delivered = await self.stage.publish(
-            card, owner=self, on_action=on_action, undo=undo, keep_undelivered=keep_undelivered
+            card,
+            owner=self,
+            on_action=on_action,
+            undo=undo,
+            keep_undelivered=keep_undelivered,
+            replace_only=replace_only,
         )
         return delivered > 0
 
@@ -321,8 +326,11 @@ class Session:
         try:
             # A fallback notification replaces an undelivered answer card, so the
             # hub must not keep it for a stage that connects later. `cid`: the
-            # card the answer was streamed into replaces it in place.
-            return await self.show_card(answer_card(request, out, cid), keep_undelivered=False)
+            # card the answer was streamed into replaces it in place, unless
+            # the user closed it meanwhile.
+            return await self.show_card(
+                answer_card(request, out, cid), keep_undelivered=False, replace_only=cid is not None
+            )
         except ValueError as exc:  # a card the hub refused: fall back, log no content
             log(f"answer card refused: {exc}")
             return False
@@ -1138,6 +1146,11 @@ class Session:
             if stage_ok and await self._show_answer_card(t.title, out, cid):
                 if stream is not None:
                     stream.final = True
+            elif cid is not None and stream.dismissed():
+                # The user closed the answer while it was being written: it
+                # stays closed, with no notification either.
+                stream.final = True
+                log(f"task {t.id} answer card closed by the user before it finished")
             else:
                 await self.emit("say", text=out.text)
         links = " ".join(r.url for r in out.sources[:3])

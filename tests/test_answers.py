@@ -1030,3 +1030,76 @@ def test_with_no_stage_window_a_streamed_answer_is_one_say_line(monkeypatch):
     seen, shown, replay = _stage_session_answer(monkeypatch, False, _streaming(["", "Grey all"]))
     assert [e["data"]["text"] for e in seen if e["type"] == "say"] == [SUMMARY]
     assert replay == [{"type": "ready", "v": 1}]
+
+
+class _FakeStageSession:
+    """Just what AnswerStream uses: a stage with cards, _showing() and show_card()."""
+
+    def __init__(self, block=None):
+        self.stage = type("Hub", (), {})()
+        self.stage.cards = {}
+        self.block = block
+        self.published = []
+
+    @asynccontextmanager
+    async def _showing(self):
+        if self.block is not None:
+            await self.block.wait()  # another session holds the stage masked
+        yield True
+
+    async def show_card(self, card, *, keep_undelivered=True, replace_only=False):
+        if replace_only and card["id"] not in self.stage.cards:
+            return False
+        self.stage.cards[card["id"]] = card
+        self.published.append(card)
+        return True
+
+
+def test_closing_a_stream_never_waits_for_another_sessions_screen_capture():
+    from freefall.server.answer_stream import AnswerStream
+
+    async def go():
+        s = _FakeStageSession(block=asyncio.Event())  # never released
+        stream = AnswerStream(s, "weather in London")
+        stream.update("", WEATHER)
+        await asyncio.sleep(0.05)  # the update is waiting to go on screen
+        async with asyncio.timeout(1):
+            await stream.close()
+        return s, stream
+
+    s, stream = asyncio.run(go())
+    assert s.published == [] and not stream.shown
+
+
+def test_a_closed_stream_is_not_brought_back_by_later_updates():
+    from freefall.server.answer_stream import AnswerStream
+
+    async def go():
+        s = _FakeStageSession()
+        stream = AnswerStream(s, "weather in London", gap_s=0.01)
+        stream.update("", WEATHER)
+        await asyncio.sleep(0.05)
+        assert stream.shown and not stream.dismissed()
+        del s.stage.cards[stream.cid]  # the user pressed Dismiss
+        stream.update("Grey all", WEATHER)
+        await asyncio.sleep(0.05)
+        await stream.close()
+        return s, stream
+
+    s, stream = asyncio.run(go())
+    assert [c["state"] for c in s.published] == ["pending"]
+    assert stream.dismissed() and s.stage.cards == {}
+
+
+def test_replace_only_never_brings_back_a_card_that_is_gone():
+    from freefall.server.cards import answer_card
+    from freefall.server.stage import StageHub
+
+    async def go():
+        hub = StageHub("tok")
+        owner = object()
+        out = answers.Outcome("search", "Grey.", "q", WEATHER)
+        assert await hub.publish(answer_card("q", out, cid="c_x"), owner=owner, replace_only=True) == 0
+        return hub
+
+    assert "c_x" not in asyncio.run(go()).cards

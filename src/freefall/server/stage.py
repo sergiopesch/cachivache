@@ -219,14 +219,22 @@ class StageHub:
     # Brain side
 
     async def publish(
-        self, card: dict, *, owner, on_action: ActionHandler | None = None, undo=None, keep_undelivered=True
+        self,
+        card: dict,
+        *,
+        owner,
+        on_action: ActionHandler | None = None,
+        undo=None,
+        keep_undelivered=True,
+        replace_only=False,
     ) -> int:
         """Show or update a card. A card id belongs to the owner that first published it.
         Returns how many connected stages received it now (0: nobody saw it yet,
         so the caller should fall back). An undelivered card still replays to a
         stage that connects later, unless keep_undelivered is False: then it is
         dropped under the same lock, so a caller that fell back to a notification
-        never sees it again as a late duplicate card."""
+        never sees it again as a late duplicate card. replace_only: update the
+        card only if it is still up (not dismissed or replaced); otherwise 0."""
         msg = card_message(card)
         offered = frozenset(a["id"] for a in msg["actions"]) | {"dismiss"}
         if undo is not None and "undo" not in offered:
@@ -235,6 +243,8 @@ class StageHub:
             old = self.cards.get(msg["id"])
             if old is not None and old.owner is not owner:
                 raise ValueError("card id owned by another publisher")
+            if replace_only and old is None:
+                return 0
             self.cards.pop(msg["id"], None)
             if msg.get("kind") in SINGLE_KINDS:
                 for cid in [c for c, live in self.cards.items() if live.msg.get("kind") == msg["kind"]]:

@@ -40,7 +40,14 @@ class AnswerStream:
         self._dirty = asyncio.Event()
         self._closing = asyncio.Event()
         self._dead = False
+        self._publishing = False
         self._task: asyncio.Task | None = None
+
+    def dismissed(self) -> bool:
+        """The streamed card was shown and is no longer up: the user closed
+        it, or another answer replaced it."""
+        stage = self.session.stage
+        return self.shown and (stage is None or self.cid not in stage.cards)
 
     def update(self, text: str, results: list) -> None:
         """From answer(): never blocks the model's stream."""
@@ -62,7 +69,17 @@ class AnswerStream:
                 card["state"] = "pending"
             try:
                 async with self.session._showing() as ok:
-                    delivered = ok and await self.session.show_card(card, keep_undelivered=False)
+                    if self._closing.is_set():
+                        return
+                    self._publishing = True
+                    try:
+                        # After the first update, only while the card is still
+                        # up: a card the user closed is not brought back.
+                        delivered = ok and await self.session.show_card(
+                            card, keep_undelivered=False, replace_only=self.shown
+                        )
+                    finally:
+                        self._publishing = False
             except ValueError as exc:  # the hub refused the card
                 log(f"refused: {redact(str(exc))}")
                 delivered = False
@@ -78,10 +95,21 @@ class AnswerStream:
                 pass
 
     async def close(self) -> None:
-        """Stop updating; an update already on its way finishes first (a
-        cancelled publish could leave a stage half updated)."""
+        """Stop updating. A publish already under way finishes first (a
+        cancelled publish could leave a stage half updated); anything else,
+        such as waiting for another session's screen capture to end, is
+        cancelled, so a Stop never waits on the stage."""
         self._dead = True
         self._closing.set()
         self._dirty.set()
-        if self._task is not None:
-            await asyncio.shield(self._task)
+        task = self._task
+        if task is None or task.done():
+            return
+        if not self._publishing:
+            task.cancel()
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            current = asyncio.current_task()
+            if current is not None and current.cancelling():
+                raise  # our own caller was cancelled (a Stop): pass it on

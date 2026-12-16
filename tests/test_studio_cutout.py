@@ -22,7 +22,7 @@ from freefall.studio.cutout import (
 
 def _capture(w=640, h=480, seed=7):
     rng = random.Random(seed)
-    return Image.frombytes("RGB", (w, h), bytes(rng.randrange(256) for _ in range(w * h * 3)))
+    return Image.frombytes("RGB", (w, h), rng.randbytes(w * h * 3))
 
 
 class Person:

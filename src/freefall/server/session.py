@@ -822,8 +822,51 @@ class Session:
             self.user_tasks.add(t.id)
         self.stopped.discard(t.id)
         self.current = t.id
-        self.job = asyncio.create_task(self.plan(b, t))
+        answers = self.cfg.answers and key is None and provider is None
+        self.job = asyncio.create_task(self.answer_or_plan(b, t) if answers else self.plan(b, t))
         return self.describe(t)
+
+    async def answer_or_plan(self, b, t):
+        """Questions are answered by a text model and Brave Search, shown as
+        a say line; anything else (or a failed route) goes to the planner."""
+        from ..tools import answer as answers
+        from ..tools.web import SearchError
+
+        await self.publish_tasks()
+        await self.label("Thinking")
+        try:
+            provider = get_provider(self.cfg.answers, self.cfg)
+            today = time.strftime("%A %d %B %Y, %H:%M %Z")
+            out = await answers.answer(t.title, provider, self.cfg.api_key("brave"), today=today)
+        except SearchError as exc:
+            message = f"Web search failed: {exc}"[:300]
+            log(f"task {t.id} answer: {message}")
+            self.stopped.add(t.id)
+            self.tasks.note(message, t.id)
+            await self.emit("error", code="search", message=message)
+            return await self._answer_finished(t)
+        except Exception as exc:
+            log(f"task {t.id} answer tier skipped: {redact(type(exc).__name__)}")
+            out = None
+        if out is None:
+            return await self.plan(b, t)
+        timing = " ".join(f"{k}={v:.0f}ms" for k, v in out.ms.items())
+        log(f"task {t.id} {out.kind}: {timing}" + (f" query={out.query!r}" if out.query else ""))
+        if self.telemetry:
+            self.telemetry.event(
+                "answer", task_id=t.id, kind=out.kind, **{f"{k}_ms": round(v) for k, v in out.ms.items()}
+            )
+        await self.emit("say", text=out.text)
+        note = out.text if not out.sources else f"{out.text} (source: {out.sources[0].url})"
+        self.tasks.note(note[:800], t.id)
+        self.remember(t, out.text)
+        await self._answer_finished(t)
+
+    async def _answer_finished(self, t):
+        self.tasks.done(t.id)
+        self.current = None
+        await self.publish_tasks()
+        await self.label("Listening")
 
     async def fresh(self):
         if self.fresh_after is not None:

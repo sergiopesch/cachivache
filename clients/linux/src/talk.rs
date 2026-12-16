@@ -256,14 +256,25 @@ fn run(a: Args) -> Result<(), String> {
                 task_events(&rx, &lost_in_task, t0.elapsed().as_secs_f64())
             }),
         };
+        let mut printed = Vec::new();
         let result = runner::run_with_launcher(
             crate::CLIENT_NAME,
             &req,
             real.backends,
             hooks,
             Box::new(crate::apps::GioLauncher::default()),
-            |line| println!("{line}"),
+            |line| {
+                println!("{line}");
+                printed.push(line);
+            },
         );
+        // Answers (a question looked up on the web) show as a desktop
+        // notification: nothing is spoken back.
+        if let Some((title, body)) = crate::notify::from_output(&printed) {
+            if let Err(e) = crate::notify::show(&title, &body) {
+                eprintln!("(could not show the answer as a notification: {e})");
+            }
+        }
         match result {
             Ok(()) => eprintln!("✓ done ({:.1} s)", t0.elapsed().as_secs_f64()),
             Err(e) => eprintln!("✗ {e}"),

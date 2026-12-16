@@ -2,7 +2,7 @@
 
 - Stage: 1
 - Status: open
-- Agent:
+- Agent: claude (step 4 tools, first part: Brave answers, branch agent/claude/web-answers)
 - Branch:
 - Paths in scope: `src/freefall/audio/`, `src/freefall/decide/`, `src/freefall/server/`,
   `src/freefall/instant*.py`, `src/freefall/safety/` (voice context only), new

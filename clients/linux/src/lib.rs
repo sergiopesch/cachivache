@@ -37,6 +37,7 @@ pub mod input;
 pub mod keysyms;
 pub mod mic;
 pub mod monitor;
+pub mod notify;
 pub mod pixels;
 pub mod portal;
 pub mod proc;

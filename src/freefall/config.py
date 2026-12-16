@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 # vendor -> env var names tried in order
 DEFAULT_KEY_ENVS: dict[str, list[str]] = {
     "openai": ["OPENAI_API_KEY"],
+    "brave": ["BRAVE_SEARCH_API_KEY", "BRAVE_API_KEY"],
     "anthropic": ["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"],
     "gemini": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
     "openrouter": ["OPENROUTER_API_KEY"],
@@ -162,6 +163,10 @@ def check_base_url(vendor: str, url: str) -> None:
 class Config:
     provider: str = "openrouter:google/gemini-3.1-flash-lite"
     decider: str = "openai:gpt-6-luna"
+    # Text model that answers questions through direct tools (Brave Search)
+    # before the vision planner runs (ADR 0003, src/freefall/tools/answer.py).
+    # "" = off: every request goes to the planner. Web search needs a Brave key.
+    answers: str = ""
     dry_run: bool = True
 
     # capture

@@ -1,0 +1,123 @@
+"""Answer questions with a text model and Brave Search instead of the screen.
+
+ADR 0003: tools and APIs first, the vision planner last. One short text call
+routes the request:
+
+  SEARCH <query>  needs the web (weather, news, prices, scores, facts)
+  ANSWER <text>   answerable now (arithmetic, conversions, definitions)
+  ACT             do something on the computer, or needs the screen
+
+SEARCH runs Brave Search and a second short call writes the answer from the
+results only. ACT, an unclear reply, a timeout or a model error returns None
+and the caller runs the vision planner as before. A Brave failure raises
+web.SearchError. No screenshot is sent here.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+from time import perf_counter
+
+from ..types import Message
+from . import web
+
+ROUTE_PROMPT = """You route one spoken request for a desktop assistant on Linux. The user sees
+your answer on screen; nothing is spoken back. Reply with exactly one line, nothing else:
+
+SEARCH <web search query>
+  The request wants information that needs the web: weather, news, sports, prices, opening
+  hours, people, places, recent events, or any fact you are not certain of. Write the query a
+  person would type, in the user's language, keeping every place, date and name they said.
+ANSWER <answer>
+  You can answer fully and correctly right now without the web or the screen: arithmetic, unit
+  conversions, spelling, definitions, general knowledge that does not change. One or two short
+  sentences, in the user's language.
+ACT
+  The request asks to do something on the computer (open, close, click, type, write, play,
+  change a setting, send, buy, delete), mentions what is on the screen, or you are unsure.
+
+Today is {today}."""
+
+ANSWER_PROMPT = """Answer the user's request from these web search results only. The answer is shown
+on screen, so lead with the fact asked for (a number, a name, a time), in at most two short
+sentences, in the user's language. If the results do not answer it, say so in one sentence.
+Do not mention the search or the results. Today is {today}.
+
+Results:
+{results}"""
+
+
+@dataclass
+class Outcome:
+    kind: str  # "search" | "answer"
+    text: str
+    query: str = ""
+    sources: list[web.Result] = field(default_factory=list)
+    ms: dict[str, float] = field(default_factory=dict)
+
+
+async def _complete(provider, system: str, user: str, max_tokens: int) -> str:
+    parts = []
+    async for delta in provider.stream(
+        [Message("system", system), Message("user", user)], images=(), max_tokens=max_tokens
+    ):
+        parts.append(delta)
+    return "".join(parts).strip()
+
+
+def route(reply: str) -> tuple[str, str]:
+    """("search", query) / ("answer", text) / ("act", "") from the router's line."""
+    line = reply.strip().splitlines()[0].strip() if reply.strip() else ""
+    head, _, rest = line.partition(" ")
+    head = head.strip().upper().rstrip(":")
+    rest = rest.strip().strip('"').strip()
+    if head == "SEARCH" and rest:
+        return "search", rest[:300]
+    if head == "ANSWER" and rest:
+        return "answer", rest[:600]
+    return "act", ""
+
+
+def results_text(results: list[web.Result]) -> str:
+    return "\n".join(f"[{i}] {r.title}\n{r.url}\n{r.snippet}" for i, r in enumerate(results, 1))
+
+
+async def answer(
+    request: str,
+    provider,
+    brave_key: str | None,
+    *,
+    today: str,
+    search=web.search,
+    timeout_s: float = 8.0,
+) -> Outcome | None:
+    """None: hand the request to the planner (ACT, unclear, or anything failed)."""
+    ms: dict[str, float] = {}
+    try:
+        async with asyncio.timeout(timeout_s):
+            t0 = perf_counter()
+            reply = await _complete(provider, ROUTE_PROMPT.format(today=today), request, 120)
+            ms["route"] = (perf_counter() - t0) * 1000
+            kind, text = route(reply)
+            if kind == "answer":
+                return Outcome("answer", text, ms=ms)
+            if kind != "search" or not brave_key:
+                return None
+            t1 = perf_counter()
+            results = await search(text, brave_key)
+            ms["search"] = (perf_counter() - t1) * 1000
+            if not results:
+                return Outcome("search", f"No web results for “{text}”.", text, [], ms)
+            t2 = perf_counter()
+            said = await _complete(
+                provider, ANSWER_PROMPT.format(today=today, results=results_text(results)), request, 200
+            )
+            ms["answer"] = (perf_counter() - t2) * 1000
+            if not said:
+                return None
+            return Outcome("search", said[:600], text, results, ms)
+    except web.SearchError:
+        raise  # the caller says why; driving a browser instead is what this replaces
+    except Exception:
+        return None  # timeout or model error: the planner takes the request

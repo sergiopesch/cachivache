@@ -1,0 +1,177 @@
+"""Answer tier (ADR 0003): questions go to a text model and Brave Search, not
+the screen planner. Offline: fake provider, stubbed search, no network."""
+
+import asyncio
+import json
+
+import pytest
+
+from freefall.config import Config
+from freefall.providers.fake import FakeProvider
+from freefall.tools import answer as answers
+from freefall.tools import web
+
+from test_firstrun import _send, _session
+
+TODAY = "Wednesday 16 December 2026, 18:00 GMT"
+WEATHER = [web.Result("London weather", "https://example.org/london", "12°C, cloudy, light wind")]
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+@pytest.mark.parametrize(
+    "reply,expected",
+    [
+        ("SEARCH weather in London today", ("search", "weather in London today")),
+        ('SEARCH: "tiempo en Madrid"', ("search", "tiempo en Madrid")),
+        ("ANSWER 12 inches is 30.48 cm.\nextra", ("answer", "12 inches is 30.48 cm.")),
+        ("ACT", ("act", "")),
+        ("SEARCH", ("act", "")),
+        ("", ("act", "")),
+        ("I think you should open Firefox", ("act", "")),
+    ],
+)
+def test_route_reads_one_line_and_defaults_to_the_planner(reply, expected):
+    assert answers.route(reply) == expected
+
+
+def test_brave_results_are_parsed_without_markup():
+    body = {
+        "web": {
+            "results": [
+                {"title": "<strong>London</strong> weather", "url": "https://a.example/x", "description": "12&deg;C"},
+                {"title": "bad", "url": "javascript:alert(1)", "description": "x"},
+                {"title": "B", "url": "https://b.example", "description": "d", "extra_snippets": ["more", 3]},
+            ]
+        }
+    }
+    got = web.parse(body)
+    assert [r.url for r in got] == ["https://a.example/x", "https://b.example"]
+    assert got[0].title == "London weather" and got[0].snippet == "12°C"
+    assert got[1].snippet == "d more"
+    assert web.parse({}) == []
+
+
+def test_a_question_is_searched_and_answered_from_the_results_only():
+    provider = FakeProvider(script=["SEARCH weather London\n", "12°C and cloudy in London.\n"])
+    queries = []
+
+    async def search(query, key):
+        queries.append((query, key))
+        return WEATHER
+
+    out = run(answers.answer("what's the weather in London", provider, "k", today=TODAY, search=search))
+    assert out.kind == "search" and out.text == "12°C and cloudy in London." and out.query == "weather London"
+    assert queries == [("weather London", "k")]
+    second = provider.calls[1]["messages"]
+    assert "12°C, cloudy" in second[0].content and TODAY in second[0].content
+    assert second[1].content == "what's the weather in London"
+    assert all(c["images"] == 0 for c in provider.calls)  # never the screen
+    assert set(out.ms) == {"route", "search", "answer"}
+
+
+def test_actions_and_failures_go_to_the_planner():
+    async def search(query, key):
+        raise AssertionError("no search for an action")
+
+    for script in ("ACT\n", "something odd\n"):
+        out = run(answers.answer("open Firefox", FakeProvider(script=script), "k", today=TODAY, search=search))
+        assert out is None
+    # No Brave key: a search request falls back to the planner, nothing is sent.
+    assert (
+        run(answers.answer("weather", FakeProvider(script="SEARCH weather\n"), None, today=TODAY, search=search))
+        is None
+    )
+
+    class Broken:
+        async def stream(self, *a, **k):
+            raise RuntimeError("HTTP 500")
+            yield ""
+
+    assert run(answers.answer("weather", Broken(), "k", today=TODAY, search=search)) is None
+    slow = FakeProvider(script="SEARCH weather\n", first_token_s=1.0)
+    assert run(answers.answer("weather", slow, "k", today=TODAY, search=search, timeout_s=0.05)) is None
+
+
+def test_a_direct_answer_needs_no_search():
+    out = run(answers.answer("12 inches in cm", FakeProvider(script="ANSWER 30.48 cm\n"), None, today=TODAY))
+    assert (out.kind, out.text) == ("answer", "30.48 cm")
+
+
+def test_a_search_failure_is_reported_not_retried_through_a_browser():
+    async def search(query, key):
+        raise web.SearchError("Brave Search: HTTP 401")
+
+    with pytest.raises(web.SearchError):
+        run(answers.answer("weather", FakeProvider(script="SEARCH weather\n"), "k", today=TODAY, search=search))
+
+
+async def _events(ws, until=("done", "stopped")):
+    seen = []
+    async with asyncio.timeout(5):
+        while True:
+            ev = json.loads(await ws.recv())
+            if ev["type"] == "computer.commands":
+                for c in ev["data"]["cmds"]:
+                    await _send(ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)])
+            seen.append(ev)
+            if ev["type"] == "task.updated" and ev["data"]["state"] in until:
+                return seen
+
+
+def test_session_shows_the_answer_and_never_plans(monkeypatch):
+    async def fake_answer(request, provider, key, **kw):
+        assert request == "what's the weather in London"
+        return answers.Outcome("search", "12°C and cloudy.", "weather London", WEATHER, {"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            await _send(ws, "input.text.append", text="what's the weather in London")
+            return await _events(ws)
+
+    seen = asyncio.run(go())
+    kinds = [e["type"] for e in seen]
+    assert "computer.commands" not in kinds
+    assert {"type": "say", "text": "12°C and cloudy."} in [
+        {"type": e["type"], **e["data"]} for e in seen if e["type"] == "say"
+    ]
+    assert seen[-1]["data"]["state"] == "done"
+
+
+def test_session_falls_back_to_the_planner_for_actions(monkeypatch):
+    async def fake_answer(*a, **kw):
+        return None
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            await _send(ws, "input.text.append", text="show me a dry run")
+            return await _events(ws)
+
+    seen = asyncio.run(go())
+    assert any(e["type"] == "computer.commands" for e in seen)
+
+
+def test_session_reports_a_search_failure(monkeypatch):
+    async def fake_answer(*a, **kw):
+        raise web.SearchError("Brave Search: HTTP 429")
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            await _send(ws, "input.text.append", text="weather")
+            return await _events(ws)
+
+    seen = asyncio.run(go())
+    errors = [e["data"] for e in seen if e["type"] == "error"]
+    assert errors and errors[0]["code"] == "search" and "HTTP 429" in errors[0]["message"]
+    assert not any(e["type"] == "computer.commands" for e in seen)

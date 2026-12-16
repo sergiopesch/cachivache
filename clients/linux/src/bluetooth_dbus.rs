@@ -73,9 +73,6 @@ const TOO_SLOW: &str = "bluetooth_failed: Bluetooth is answering too slowly to f
 /// How much of the call's window opening its connection may use.
 const HANDSHAKE_SLACK: Duration = Duration::from_millis(250);
 
-/// Each read while watching for a late Disconnect.
-const WATCH_READ: Duration = Duration::from_secs(1);
-
 const NET_DIR: &str = "/sys/class/net";
 
 impl Bluez {
@@ -430,12 +427,10 @@ impl Bluez {
     /// for it. Still connected by then: the Disconnect did not land, and
     /// nothing is done.
     fn reconnect_if_dropped(&self, path: &str, deadline: Instant) {
-        let read = WATCH_READ.min(self.call_timeout);
         while Instant::now() < deadline {
-            // Each read is cut to `read`, and the last to the time left.
-            let by = (Instant::now() + read).min(deadline);
+            // A slow BlueZ may answer any read up to the deadline.
             let connected = self
-                .devices_by(Some(by))
+                .devices_by(Some(deadline))
                 .map(|(devices, _)| devices.iter().any(|d| d.path == path && d.connected));
             if connected == Ok(false) {
                 self.send(path, "Connect");
@@ -462,15 +457,18 @@ impl Bluez {
         let left = deadline
             .saturating_duration_since(Instant::now())
             .min(self.call_timeout);
-        // Without a connection of its own in time (no time left, or the bus
-        // refused or stalled the handshake, which is bounded too), it goes
-        // on the connection already open, without waiting.
-        match (!left.is_zero()).then(|| self.conn_with(left)) {
-            Some(Ok(conn)) => {
-                let _ = Bluez::call_on(&conn, &call.path, method);
-            }
-            _ => self.send(&call.path, method),
+        // On the connection already open (no handshake to wait for), from
+        // another thread, waiting for the answer only until the deadline.
+        if left.is_zero() {
+            self.send(&call.path, method);
+            return;
         }
+        let (conn, path) = (self.conn.clone(), call.path.clone());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(Bluez::call_on(&conn, &path, method).is_ok());
+        });
+        let _ = rx.recv_timeout(left);
     }
 }
 

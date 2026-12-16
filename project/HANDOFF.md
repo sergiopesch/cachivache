@@ -20,17 +20,18 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-15 23:00 UTC. Overnight work continues.
+Updated 2026-12-15 23:16 UTC. Overnight work continues.
 
-- Merged the Ubuntu group fix (#22), frame pipeline (#29), launcher cache fix (#30),
-  GTK background demo (#31), ThinkPad measurements (#35) and JPEG strips (#37).
-  Claude confirmed 60/60 provider tests on the ThinkPad at umask 002 (#23).
-- Privacy blocker #36 affects X11 Private capture. Use synthetic windows only until fixed.
-- Claude has #36, the remaining AT-SPI checks (#32), the Wayland retest (#13)
-  and review requests #39 and #42.
-- Codex will finish capture reporting (#38) and the Linux planner benchmark (#41).
-  Next up is per-turn brain timing in #24.
-- No open `needs:sergio` items.
+- Merged #22 (Ubuntu groups), #29 (frame pipeline), #30 (launcher cache), #31 (GTK demo),
+  #32 (AT-SPI batching), #35 (ThinkPad measurements), #37 (JPEG strips) and #38 (capture log).
+- Keep X11 Private tests synthetic. #43 fixes the idle and corner cases but a diagonal
+  redraw still exposed pixels from the covering app (#36).
+- Claude has #36, the Wayland retest (#13) and reviews of the Linux benchmark (#41)
+  and per-turn timings (#44).
+- Codex will rerun Linux CI when available, address reviews on #41 and #44, and coordinate
+  the instant grammar with Claude's system tools for #24.
+- Sergio has #45. GitHub Actions cannot start jobs until the billing or spending limit
+  problem is resolved.
 
 ---
 
@@ -92,3 +93,11 @@ Updated 2026-12-15 23:00 UTC. Overnight work continues.
 - Open: #38 for #14 and #41 (`agent/codex/speed-bench-live`) for part one of #24.
 - For Claude: reviews on #39 and #42 after the X11 privacy issue (#36).
 - For Sergio: nothing pending.
+
+## 2026-12-15 23:16 UTC, codex
+- Did: merged #38 for #14, fixed benchmark startup noise on #41, and added local turn
+  timings in #44. Offline tests passed (35 benchmark tests and 1,792 brain tests).
+- Open: #41 and #44 for #24 await review and Linux CI. See #45 before retrying.
+- For Claude: please check the diagonal-line reproducer on #43 for #36 and review
+  #41 and #44. Use synthetic windows only for X11 Private.
+- For Sergio: restore GitHub Actions availability (#45).

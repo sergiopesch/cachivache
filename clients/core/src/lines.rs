@@ -10,6 +10,7 @@
 //! volume N | volume +N | volume -N | volume mute | volume unmute
 //! volume output "Device"
 //! bluetooth connect "Device" | bluetooth disconnect "Device"
+//! wifi on | wifi off | wifi connect "Network" | wifi disconnect
 //! inspect/say/done/note/task/point ...   (no input: acknowledged as noop)
 //! ```
 //!
@@ -99,6 +100,11 @@ pub enum Line {
         connect: bool,
         device: String,
     },
+    /// Wi-Fi on or off, or join or leave a saved network. Posts no input
+    /// events, but it acts. Never creates a connection or asks for a password.
+    Wifi {
+        op: Wifi,
+    },
     /// say, done, note, task, inspect, point: nothing is posted.
     NoInput {
         verb: String,
@@ -132,6 +138,51 @@ impl std::fmt::Display for Volume {
             Volume::Mute(false) => write!(f, "volume unmute"),
             Volume::Output(name) => write!(f, "volume output {name:?}"),
         }
+    }
+}
+
+/// A `wifi` line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Wifi {
+    /// Turn the Wi-Fi radio on (true) or off.
+    Radio(bool),
+    /// Join a saved Wi-Fi connection by name.
+    Connect(String),
+    /// Leave the active Wi-Fi connection.
+    Disconnect,
+}
+
+impl std::fmt::Display for Wifi {
+    /// The line without the network name (dry-run plans leave names out).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Wifi::Radio(true) => "wifi on",
+            Wifi::Radio(false) => "wifi off",
+            Wifi::Connect(_) => "wifi connect",
+            Wifi::Disconnect => "wifi disconnect",
+        })
+    }
+}
+
+fn wifi(rest: &str) -> Result<Wifi, String> {
+    let bad = || "wifi needs on, off, disconnect or connect \"Network\"".to_string();
+    let arg = rest.trim();
+    let (sub, name) = arg.split_once(char::is_whitespace).unwrap_or((arg, ""));
+    match sub.to_ascii_lowercase().as_str() {
+        "on" if name.trim().is_empty() => Ok(Wifi::Radio(true)),
+        "off" if name.trim().is_empty() => Ok(Wifi::Radio(false)),
+        "disconnect" if name.trim().is_empty() => Ok(Wifi::Disconnect),
+        "connect" => {
+            let network = unquote(name)?;
+            if network.trim().is_empty()
+                || network.chars().count() > MAX_DEVICE_CHARS
+                || network.chars().any(char::is_control)
+            {
+                return Err("wifi connect needs a network name".into());
+            }
+            Ok(Wifi::Connect(network))
+        }
+        _ => Err(bad()),
     }
 }
 
@@ -428,6 +479,7 @@ pub fn parse(line: &str) -> Result<Line, String> {
             }
             Line::Bluetooth { connect, device }
         }
+        "wifi" => Line::Wifi { op: wifi(rest)? },
         "inspect" | "say" | "done" | "note" | "task" | "point" => Line::NoInput { verb: verb.into() },
         "" => return Err("empty line".into()),
         other => return Err(format!("unknown verb {other}")),
@@ -567,6 +619,32 @@ mod tests {
             }
         );
         assert!(open.posts_input(), "open acts, so the mode gate applies");
+    }
+
+    #[test]
+    fn parses_wifi() {
+        for (line, op) in [
+            ("wifi on", Wifi::Radio(true)),
+            ("wifi OFF", Wifi::Radio(false)),
+            ("wifi disconnect", Wifi::Disconnect),
+            ("wifi connect \"Home 5G\"", Wifi::Connect("Home 5G".into())),
+            ("wifi connect Office", Wifi::Connect("Office".into())),
+        ] {
+            let parsed = parse(line).unwrap();
+            assert_eq!(parsed, Line::Wifi { op: op.clone() }, "{line}");
+            assert!(parsed.posts_input(), "wifi acts, so the mode gate applies");
+        }
+        assert_eq!(Wifi::Connect("Home".into()).to_string(), "wifi connect");
+        for line in [
+            "wifi",
+            "wifi toggle",
+            "wifi on now",
+            "wifi connect",
+            "wifi connect \"\"",
+            "wifi connect \"Ho",
+        ] {
+            assert!(parse(line).is_err(), "{line}");
+        }
     }
 
     #[test]

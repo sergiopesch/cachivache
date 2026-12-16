@@ -797,3 +797,144 @@ fn escape_twice_cancels_an_output_switch_still_running() {
     assert_eq!(h.output_cancels.get(), 1, "the pending switch is cancelled");
     assert_eq!(*h.volume.borrow(), vec![Volume::Output("headphones".into())]);
 }
+
+#[test]
+fn a_stop_read_while_an_output_switch_finished_still_cancels_it() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    c.capture_once().unwrap();
+    while !brain.idle() {}
+    // The switch is already done when the session first looks, but the
+    // shortcut was pressed: Stop wins and the switch is undone.
+    c.set_user_monitor(monitor(vec![vec![], vec![esc(1.0), esc(1.2)]]));
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [{"cmd_id": "c1", "line": "volume output \"headphones\"", "frame_seq": 1, "mode": "background"}]}),
+    );
+    c.pump(T).unwrap();
+    assert_eq!(
+        brain.expect("computer.input.nack"),
+        json!({"scope": "escape", "cmd_ids": ["c1"], "released": []})
+    );
+    let r = brain.expect("computer.command.results")["results"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(r[0]["error"].as_str().unwrap().contains("stopped by the user"), "{r:?}");
+    assert_eq!(
+        h.output_cancels.get(),
+        1,
+        "the finished switch is cancelled, not accepted"
+    );
+}
+
+#[test]
+fn a_takeover_cancels_an_output_switch_still_running() {
+    // Drive mode: a click NACKs the in-flight command, so the switch must
+    // be cancelled too, not left to land after the brain moved on.
+    let (mut c, mut brain, h) = drive_session();
+    c.set_launcher(Box::new(h.launcher()));
+    h.output_hangs.set(true);
+    c.set_user_monitor(monitor(vec![vec![], vec![], vec![], vec![CLICK]]));
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [cmd("c1", "volume output \"headphones\"")]}),
+    );
+    c.pump(T).unwrap();
+    assert_eq!(
+        brain.expect("computer.input.nack"),
+        json!({"scope": "user-input", "cmd_ids": ["c1"], "released": []})
+    );
+    let r = brain.expect("computer.command.results")["results"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(
+        r[0]["error"].as_str().unwrap().contains("interrupted by the user"),
+        "{r:?}"
+    );
+    assert_eq!(h.output_cancels.get(), 1, "the pending switch is cancelled");
+}
+
+#[test]
+fn a_takeover_during_an_output_switch_skips_the_rest_of_the_batch() {
+    // The click NACKed c1 and c2 while the switch ran: c2 must not post.
+    let (mut c, mut brain, h) = drive_session();
+    c.set_launcher(Box::new(h.launcher()));
+    h.output_hangs.set(true);
+    c.set_user_monitor(monitor(vec![vec![], vec![], vec![], vec![CLICK]]));
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [cmd("c1", "volume output \"headphones\""), cmd("c2", "click 10 10")]}),
+    );
+    c.pump(T).unwrap();
+    assert_eq!(
+        brain.expect("computer.input.nack"),
+        json!({"scope": "user-input", "cmd_ids": ["c1", "c2"], "released": []})
+    );
+    let r = brain.expect("computer.command.results")["results"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(r.len(), 2, "{r:?}");
+    assert!(
+        r.iter()
+            .all(|r| r["error"].as_str().unwrap().contains("interrupted by the user")),
+        "{r:?}"
+    );
+    assert!(
+        h.posted.borrow().is_empty(),
+        "nothing posted after the takeover: {:?}",
+        h.posted.borrow()
+    );
+}
+
+#[test]
+fn a_takeover_whose_nack_cannot_be_sent_still_skips_the_rest_of_the_batch() {
+    // The brain is gone: the NACK fails, but the user took over all the same.
+    let (mut c, mut brain, h) = drive_session();
+    c.set_launcher(Box::new(h.launcher()));
+    h.output_hangs.set(true);
+    c.set_user_monitor(monitor(vec![vec![], vec![], vec![], vec![CLICK]]));
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [cmd("c1", "volume output \"headphones\""), cmd("c2", "click 10 10")]}),
+    );
+    drop(brain);
+    assert!(c.pump(T).is_err());
+    assert_eq!(h.output_cancels.get(), 1, "the pending switch is cancelled");
+    assert!(
+        h.posted.borrow().is_empty(),
+        "nothing posted after the takeover: {:?}",
+        h.posted.borrow()
+    );
+}
+
+#[test]
+fn wifi_is_planned_without_names_in_dry_run_refused_in_guide_and_posts_no_input() {
+    use freefall_client_core::lines::Wifi;
+    let line = |l: &str, mode: &str| json!([{"cmd_id": "c1", "line": l, "frame_seq": 1, "mode": mode}]);
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    let r = command(&mut brain, &mut c, line("wifi connect \"Home 5G\"", "dry-run"));
+    assert_eq!(r[0]["observed"], json!({"via": "dry-run", "planned": ["wifi connect"]}));
+    assert!(h.wifi.borrow().is_empty());
+    let (mut c, mut brain, h) = session(Mode::Guide, true);
+    let r = command(&mut brain, &mut c, line("wifi off", "guide"));
+    assert!(r[0]["error"].as_str().unwrap().contains("guide"), "{r:?}");
+    assert!(h.wifi.borrow().is_empty());
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    for l in ["wifi off", "wifi connect \"Office\"", "wifi disconnect"] {
+        let r = command(&mut brain, &mut c, line(l, "background"));
+        assert_eq!(r[0]["observed"], json!({"via": "launcher"}), "{l}");
+    }
+    assert_eq!(
+        *h.wifi.borrow(),
+        vec![Wifi::Radio(false), Wifi::Connect("Office".into()), Wifi::Disconnect]
+    );
+    assert!(h.posted.borrow().is_empty(), "no key or mouse events");
+    c.set_launcher(Box::new(freefall_client_core::backend::NoLauncher));
+    let r = command(&mut brain, &mut c, line("wifi on", "background"));
+    assert!(
+        r[0]["error"].as_str().unwrap().contains("cannot control Wi-Fi"),
+        "{r:?}"
+    );
+}

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 11:08 UTC by Codex (15 to 16 Dec).
+Updated 2026-12-16 11:12 UTC by Codex (15 to 16 Dec).
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -45,14 +45,14 @@ Updated 2026-12-16 11:08 UTC by Codex (15 to 16 Dec).
   with expected results (project/workstreams/speed.md).
   #102 (fd46f3d) recorded Wi-Fi dispatch times for #66 with a fake planner.
   The instant path skipped a provider call. The timings exclude its network latency.
+- Wi-Fi control for saved networks landed in #66 (1b34948). Stop passed at
+  2.4 s and 5.6 s on both idle and connected adapters.
+  At bb0a67d, Home recovered after a failed status read, a nine-second
+  listing outage and a stalled activation.
 
 **Still open**
 
-- Wi-Fi by voice (#66) covers saved networks only. Stop passed at
-  2.4 s and 5.6 s on both idle and connected adapters.
-  At bb0a67d, Home recovered after a failed status read, a nine-second
-  listing outage and a stalled activation. Claude tracks the remaining
-  rejoin time after turning the radio back on in #110.
+- Claude tracks the rejoin time after turning Wi-Fi back on in #110.
   A join can land outside the recovery window. The client logs a warning
   and #80 tracks showing it to the user. Follow-ups cover edited
   profiles (#95), reconnecting (#99) and names that differ from SSIDs (#100).
@@ -69,7 +69,7 @@ Updated 2026-12-16 11:08 UTC by Codex (15 to 16 Dec).
 
 **Next**
 
-- Claude: #66, then #95, #77, #80, #83 and #84 (all offline). The ThinkPad checks (#72)
+- Claude: #95, #77, #80, #83 and #84 (all offline). The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
 - Codex follows up on polite Spanish Bluetooth requests (#24) and reviews Claude’s changes.
@@ -353,7 +353,7 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 
 ## 2026-12-16 11:08 UTC, codex
 - Did: merged #108 and removed its branch. Cleared #66 through 1a7b88f
-  after retesting Stop. All 300 polite Bluetooth dry runs skipped the planner.
+  after retesting Stop. Claude merged #66. All 300 polite Bluetooth dry runs skipped the planner.
 - Open: #24 on `agent/codex/speed-polite-bluetooth`. Live accuracy and usage remain unmeasured.
 - For Claude: review the Spanish Bluetooth change and track Wi-Fi rejoin timing in #110.
 - For Sergio: #13, click Share when Claude starts the GNOME retest.

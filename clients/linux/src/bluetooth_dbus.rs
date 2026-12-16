@@ -39,7 +39,23 @@ fn timed_out(err: &zbus::Error) -> bool {
 
 pub struct Bluez {
     conn: Connection,
+    /// The kernel's network interfaces (`/sys/class/net`), where a
+    /// Bluetooth network session shows up as `bnepN`. None on a private
+    /// bus (tests): the host's interfaces are not that fake BlueZ's.
+    net_dir: Option<std::path::PathBuf>,
+    /// The latest moment after the request (see [`SEND_BY`]) at which the
+    /// Connect or Disconnect may still be sent.
+    send_by: Duration,
 }
+
+/// The brain waits 30 s for the answer. The reads before the call (the
+/// lookup and the sharing check) can each take up to `CALL_TIMEOUT`, and
+/// the call itself as long again: send it only while it can still answer
+/// in time (2 s spare), otherwise refuse with nothing changed, rather than
+/// let a late Disconnect land after the brain reported no answer.
+const SEND_BY: Duration = Duration::from_secs(30 - 15 - 2);
+
+const NET_DIR: &str = "/sys/class/net";
 
 impl Bluez {
     /// The system bus, where BlueZ lives.
@@ -49,7 +65,11 @@ impl Bluez {
             .method_timeout(CALL_TIMEOUT)
             .build()
             .map_err(e)?;
-        Ok(Bluez { conn })
+        Ok(Bluez {
+            conn,
+            net_dir: Some(NET_DIR.into()),
+            send_by: SEND_BY,
+        })
     }
 
     /// A bus at `address` (tests run a fake BlueZ on a private bus).
@@ -64,7 +84,11 @@ impl Bluez {
             .method_timeout(timeout)
             .build()
             .map_err(e)?;
-        Ok(Bluez { conn })
+        Ok(Bluez {
+            conn,
+            net_dir: None,
+            send_by: SEND_BY,
+        })
     }
 
     fn managed(&self) -> Result<Managed, String> {
@@ -86,6 +110,79 @@ impl Bluez {
                 other => e(other),
             })?;
         reply.body().deserialize().map_err(e)
+    }
+
+    /// Send the call only this soon after the request (tests).
+    pub fn with_send_by(mut self, send_by: Duration) -> Bluez {
+        self.send_by = send_by;
+        self
+    }
+
+    /// Refuse when the reads so far leave the call no time to answer.
+    fn in_time(&self, started: std::time::Instant) -> Result<(), String> {
+        if started.elapsed() > self.send_by {
+            return Err(
+                "bluetooth_failed: Bluetooth is answering too slowly to finish in time; nothing was changed".into(),
+            );
+        }
+        Ok(())
+    }
+
+    /// Read network interfaces from `dir` instead of `/sys/class/net` (tests).
+    pub fn with_net_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Bluez {
+        self.net_dir = Some(dir.into());
+        self
+    }
+
+    /// Why disconnecting the device at `path` could drop a Bluetooth network
+    /// (PAN) that Stop could not bring back, or None.
+    ///
+    /// A network the device shares with us shows as its `Network1`. One this
+    /// computer shares with a device (BlueZ's network server) does not: it
+    /// is only a `bnepN` interface, and nothing says which device it is
+    /// for. So any `bnep` interface that is not an outgoing `Network1`
+    /// session blocks every disconnect, and so does not being able to look.
+    fn sharing(&self, path: &str, alias: &str) -> Result<Option<String>, String> {
+        let objects = self.managed()?;
+        let mut outgoing = std::collections::HashSet::new();
+        for (p, i) in &objects {
+            let Some(n) = i.get("org.bluez.Network1") else { continue };
+            if !n.get("Connected").and_then(|v| bool::try_from(v).ok()).unwrap_or(false) {
+                continue;
+            }
+            if p.as_str() == path {
+                return Ok(Some(format!("{alias:?} is sharing a network connection")));
+            }
+            if let Some(name) = n
+                .get("Interface")
+                .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
+            {
+                outgoing.insert(name);
+            }
+        }
+        let Some(net_dir) = &self.net_dir else {
+            return Ok(None);
+        };
+        let entries = match std::fs::read_dir(net_dir) {
+            Ok(entries) => entries,
+            Err(_) => {
+                return Ok(Some(
+                    "could not check whether this computer shares its network over Bluetooth".into(),
+                ));
+            }
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                return Ok(Some(
+                    "could not check whether this computer shares its network over Bluetooth".into(),
+                ));
+            };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("bnep") && !outgoing.contains(&name) {
+                return Ok(Some("this computer is sharing its network over Bluetooth".into()));
+            }
+        }
+        Ok(None)
     }
 
     /// Every device BlueZ knows, and whether any adapter is powered.
@@ -122,9 +219,14 @@ impl Bluez {
 
     /// Connect or disconnect the paired device `asked` names, waiting for it.
     pub fn set(&self, connect: bool, asked: &str) -> Result<&'static str, String> {
+        let started = std::time::Instant::now();
         match self.plan(connect, asked)? {
             Plan::Nothing(via) => Ok(via),
-            Plan::Call(call) => self.apply(&call),
+            Plan::Call(call) => {
+                self.preflight(&call)?;
+                self.in_time(started)?;
+                self.apply(&call)
+            }
         }
     }
 
@@ -150,6 +252,22 @@ impl Bluez {
         }))
     }
 
+    /// Checks that need another read of BlueZ, made where Stop can still
+    /// win (the worker, before the call). Stop undoes a Disconnect with
+    /// Device1.Connect, which brings back only auto-connectable profiles. A
+    /// network shared over Bluetooth (PAN, either way) is not one of them:
+    /// refuse rather than leave it down.
+    pub fn preflight(&self, call: &Call) -> Result<(), String> {
+        if !call.connect
+            && let Some(why) = self.sharing(&call.path, &call.alias)?
+        {
+            return Err(format!(
+                "bluetooth_failed: {why}; disconnect it in Settings. Nothing was changed"
+            ));
+        }
+        Ok(())
+    }
+
     fn call(&self, path: &str, method: &str) -> zbus::Result<zbus::Message> {
         self.conn
             .call_method(Some("org.bluez"), path, Some("org.bluez.Device1"), method, &())
@@ -165,6 +283,11 @@ impl Bluez {
                 // for our own timeout: an error BlueZ answered (InProgress,
                 // AlreadyConnected...) may be another client's connection.
                 self.cancel(call);
+            } else if timed_out(&err) {
+                // BlueZ starts tearing profiles down before it answers, so a
+                // Disconnect we gave up on may still land after we report
+                // failure (or Stop). Watch for it and reconnect if it does.
+                self.reconnect_if_dropped(&call.path);
             }
             return Err(format!("bluetooth_failed: {method} {:?}: {err}", call.alias));
         }
@@ -175,12 +298,37 @@ impl Bluez {
         })
     }
 
+    /// After a Disconnect timed out: watch (reads start for up to
+    /// CALL_TIMEOUT; each can take that long itself) for the device to drop, then Connect it again. Still connected by then: the
+    /// Disconnect did not land, and nothing is done.
+    fn reconnect_if_dropped(&self, path: &str) {
+        let end = std::time::Instant::now() + CALL_TIMEOUT;
+        while std::time::Instant::now() < end {
+            let connected = self
+                .devices()
+                .map(|(devices, _)| devices.iter().any(|d| d.path == path && d.connected));
+            if connected == Ok(false) {
+                let _ = self.call(path, "Connect");
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+
     /// Stop pressed while `call` runs: a Connect is cancelled (or undone if
-    /// it just landed); a Disconnect has nothing to undo.
+    /// it just landed). A pending Disconnect is left to finish, then undone
+    /// by [`Bluez::undo`].
     pub fn cancel(&self, call: &Call) {
         if call.connect {
             let _ = self.call(&call.path, "Disconnect");
         }
+    }
+
+    /// Stop won after `call` succeeded: put the device back as it was
+    /// (disconnect what was connected, reconnect what was disconnected).
+    pub fn undo(&self, call: &Call) {
+        let method = if call.connect { "Disconnect" } else { "Connect" };
+        let _ = self.call(&call.path, method);
     }
 }
 
@@ -219,8 +367,9 @@ pub struct Running {
 enum Stage {
     Waiting,
     Sent,
-    /// BlueZ answered (done, refused or timed out and already cleaned up):
-    /// nothing of ours is pending, so Stop has nothing to cancel.
+    /// BlueZ answered (done, refused or timed out and already cleaned up).
+    /// Until the session takes the result, Stop still undoes a Connect
+    /// that succeeded.
     Answered,
     Stopped,
 }
@@ -231,6 +380,7 @@ impl Running {
     /// Plan now (errors such as an unknown device come back at once), then
     /// make the call on a thread.
     pub fn start(bluez: Bluez, connect: bool, asked: &str) -> Result<Running, String> {
+        let started = std::time::Instant::now();
         let bluez = Arc::new(bluez);
         let stage = Arc::new(Mutex::new(Stage::Waiting));
         let (tx, done) = mpsc::channel();
@@ -239,7 +389,7 @@ impl Running {
             Plan::Call(call) => {
                 let (b, c, st) = (bluez.clone(), call.clone(), stage.clone());
                 std::thread::spawn(move || {
-                    let _ = tx.send(Running::work(&b, &c, &st));
+                    let _ = tx.send(Running::work(&b, &c, &st, started));
                 });
                 (Some(call), None)
             }
@@ -253,22 +403,31 @@ impl Running {
         })
     }
 
-    fn work(bluez: &Bluez, call: &Call, stage: &Mutex<Stage>) -> Result<&'static str, String> {
+    fn work(
+        bluez: &Bluez,
+        call: &Call,
+        stage: &Mutex<Stage>,
+        started: std::time::Instant,
+    ) -> Result<&'static str, String> {
+        // On this thread, so Stop stays responsive while BlueZ answers; a
+        // Stop that came meanwhile wins below, before anything is sent.
+        let checked = bluez.preflight(call).and_then(|()| bluez.in_time(started));
         {
             let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
             if *st == Stage::Stopped {
                 return Err(STOPPED.into());
             }
+            checked?;
             *st = Stage::Sent;
         }
         let r = bluez.apply(call);
         let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
         if *st == Stage::Stopped {
-            // Stopped while BlueZ worked. Undo only a Connect that succeeded:
+            // Stopped while BlueZ worked. Undo only a call that succeeded:
             // a refused one (InProgress, AlreadyConnected) may be another
             // client's connection, and a timed-out one was cancelled already.
             if r.is_ok() {
-                bluez.cancel(call);
+                bluez.undo(call);
             }
             return Err(STOPPED.into());
         }
@@ -298,10 +457,32 @@ impl Pending for Running {
             &mut *self.stage.lock().unwrap_or_else(|p| p.into_inner()),
             Stage::Stopped,
         );
-        if was == Stage::Sent {
+        match was {
             // Cancel a pending Connect now; the worker repeats it once
             // Connect answers, in case this overtook it.
-            self.bluez.cancel(&call);
+            Stage::Sent => {
+                self.bluez.cancel(&call);
+                // Do not return (and let the client exit) before the worker
+                // has repeated the cancel or undone the call: a Disconnect
+                // is only reversed once BlueZ has answered it.
+                // Worst case after a timed-out Disconnect: the call, the
+                // watch window, a last read started at its end (each read
+                // can take CALL_TIMEOUT), and the Connect that undoes it.
+                let wait = 4 * CALL_TIMEOUT + std::time::Duration::from_secs(1);
+                if let Ok(r) = self.done.recv_timeout(wait) {
+                    self.result = Some(r);
+                }
+            }
+            // BlueZ answered but the session never took the result: undo a
+            // call that succeeded, as if Stop had come a moment sooner.
+            // The worker sends right after `Answered`, so this wait is brief.
+            Stage::Answered => {
+                if let Ok(Ok(_)) = self.done.recv_timeout(std::time::Duration::from_secs(1)) {
+                    self.bluez.undo(&call);
+                }
+                self.result = Some(Err(STOPPED.into()));
+            }
+            Stage::Waiting | Stage::Stopped => {}
         }
     }
 }

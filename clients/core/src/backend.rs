@@ -78,13 +78,20 @@ pub trait Input {
     }
 }
 
-/// Opens an app or a folder by the name the model wrote (`open "Files"`).
-/// Called only outside dry-run, after the mode and Private-mode checks.
+/// System actions that post no input events: opens an app or a folder by
+/// the name the model wrote (`open "Files"`), and sets the volume. Called
+/// only outside dry-run, after the mode and Private-mode checks.
 pub trait Launcher {
     /// Launch or bring forward `name`. Returns how it was done (for `via`).
     /// `apps_only` is set in Private mode: the name passed the target check
     /// as an app, so it must never resolve to a folder (or anything else).
     fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String>;
+
+    /// Change the default audio output's volume (`volume` lines). Called
+    /// only outside dry-run, after the mode checks.
+    fn volume(&self, _change: crate::lines::Volume) -> Result<&'static str, String> {
+        Err("bad_command: this client cannot change the volume yet".into())
+    }
 }
 
 /// For clients that cannot open apps yet: says so instead of acknowledging.

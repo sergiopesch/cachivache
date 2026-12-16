@@ -404,6 +404,13 @@ impl<T: Transport> Client<T> {
         if let Line::Open { target } = &line {
             return self.open(target);
         }
+        if let Line::Volume { change } = line {
+            if self.cfg.mode == Mode::DryRun {
+                return Ok(json!({ "via": "dry-run", "planned": [change.to_string()] }));
+            }
+            let via = self.launcher.volume(change)?;
+            return Ok(json!({ "via": via }));
+        }
         let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
         let mapping = self
             .frames

@@ -11,7 +11,16 @@ from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import Brain
 from ..clock import ActionTiming
-from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, Command, describe_command, parse_line
+from ..commands import (
+    COORD_VERBS,
+    ELEMENT_REF_VERBS,
+    GUIDE_VERBS,
+    MUTATING,
+    SYSTEM_VERBS,
+    Command,
+    describe_command,
+    parse_line,
+)
 from ..elements import _clean_text
 from ..safety.gate import MODIFIER_KEYS, SafetyGate
 from .timing import timed_turn
@@ -200,6 +209,9 @@ class WireSink(Executor):
     async def execute(self, cmd, frame):
         s = self.s
         if self.scripted and not s.scripted_ok(s.mode):
+            return ExecResult(cmd, error="dry_run_only")
+        if self.scripted and cmd.verb in SYSTEM_VERBS and s.mode != "dry-run":
+            # The fixture exception covers one app; these act outside it.
             return ExecResult(cmd, error="dry_run_only")
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:
             # The brain refuses these first; this holds even if a caller skips it.

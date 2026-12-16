@@ -347,13 +347,19 @@ pub fn run_helper(program: &str, args: &[std::ffi::OsString], wait: std::time::D
 
 /// Plain std, so it also builds in the Windows cross-check (where `run_real`
 /// fails earlier, before any launch).
-/// Opens apps with `gio launch <desktop file>` and folders with `gio open`.
+/// Opens apps with `gio launch <desktop file>` and folders with `gio open`,
+/// and sets the volume with `wpctl` (`audio`).
 #[derive(Default)]
 pub struct GioLauncher {
     index: std::cell::RefCell<AppIndex>,
+    audio: crate::audio::Wpctl,
 }
 
 impl freefall_client_core::backend::Launcher for GioLauncher {
+    fn volume(&self, change: freefall_client_core::lines::Volume) -> Result<&'static str, String> {
+        self.audio.apply(change)
+    }
+
     fn open(&self, name: &str, apps_only: bool) -> Result<&'static str, String> {
         let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("no HOME")?;
         let data_home = std::env::var("XDG_DATA_HOME").ok();

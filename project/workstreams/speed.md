@@ -58,6 +58,8 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
+- [ ] Codex (`agent/codex/speed-device-spelling`, #24) is checking that Bluetooth
+      requests preserve the exact apostrophes in paired device names.
 - [x] Codex (`agent/codex/speed-polite-bluetooth`, #24) accepts one “por favor”
       before or after an explicit Spanish Bluetooth audio request. All 300 polite
       Linux dry runs skipped the planner. For “Por favor, conecta mis auriculares

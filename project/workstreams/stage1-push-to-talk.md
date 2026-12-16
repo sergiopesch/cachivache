@@ -20,7 +20,7 @@ locally, and the request runs. Works on Sergio's desktop session.
 3. Push to talk: a global shortcut (GlobalShortcuts portal on GNOME Wayland) in a long-running mode.
    `freefall-linux --push-to-talk --brain ws://127.0.0.1:8792/v1/session --mode background`:
    hold Super+T, speak, let go; Super+Escape stops. One shortcut session for every request.
-4. Spoken replies: play `voice_out` frames (`pw-play`), Stop silences them.
+4. ~~Spoken replies~~: dropped (Sergio, 16 Dec): no voice back. Results are shown on screen; actions go through direct tools and APIs first (see the architecture decision in #158).
 5. Local STT on the ThinkPad: whisper.cpp server (Vulkan, ggml-base about 0.15 s a request) via
    `--stt whisper-local`. voco's Nemotron (English only) to be measured against it later.
 

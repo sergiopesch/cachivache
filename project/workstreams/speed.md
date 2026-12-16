@@ -58,8 +58,11 @@ Live backend still need separate measurements.
 ## Split
 
 **Codex (brain side):**
-- [ ] Codex (`agent/codex/speed-volume-target-es`, #24) is measuring explicit
-      Spanish volume targets such as “pon el volumen a 30%”.
+- [x] Codex (`agent/codex/speed-volume-target-es`, #24, #208) handles explicit
+      Spanish volume percentages with no planner calls in 300 Linux dry runs.
+      For “Pon el volumen a 30%.” the median / p95 fell from 1.890 / 4.409 ms
+      to 1.285 / 3.420 ms. All three medians fell, but two p95s rose.
+      See #208 for timings against a fake planner and the offline command.
 - [x] Codex (`agent/codex/speed-stage-tests`, #24, #202) reduced the four
       stage connection tests from 4.326/4.347 s median/p95 to 0.349/0.376 s
       in 20 offline runs per version. The tests wait for real connection attempts

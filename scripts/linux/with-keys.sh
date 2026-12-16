@@ -19,6 +19,7 @@ fi
 # is already set, the caller chose a key and the saved one is not loaded.
 PROVIDERS=("OPENAI_API_KEY"
            "BRAVE_SEARCH_API_KEY BRAVE_API_KEY"
+           "SPOTIFY_CLIENT_ID"
            "ANTHROPIC_API_KEY CLAUDE_API_KEY"
            "GEMINI_API_KEY GOOGLE_API_KEY"
            "OPENROUTER_API_KEY")

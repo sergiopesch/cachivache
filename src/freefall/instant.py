@@ -1,7 +1,7 @@
 """Instant commands: a small grammar matched before any model call.
 
     open <app or folder>       -> open "<name>"
-    abre Spotify | abre Firefox -> open "Spotify" | open "Firefox"  (Linux)
+    abre Spotify | abre Firefox -> open the named app only (Linux)
     set volume to N | volume N [percent] -> volume N        (Linux)
     set volume to thirty percent | volume forty-five percent -> volume N  (Linux)
     pon el volumen al treinta por ciento | volumen al 30% -> volume 30 (Linux)
@@ -166,6 +166,7 @@ def match(
     now: float | None = None,
     platform: str | None = None,
     guide: bool = False,
+    private_capture: bool = False,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
 
@@ -185,7 +186,10 @@ def match(
 
     if resolve_platform(platform) == "linux":
         if not guide and verb == "abre" and rest.lower() in OPEN_APPS_ES:
-            return Intent("open", text=rest)
+            # Private sessions already exclude folders and require the bare
+            # target name. Otherwise request an app even if an XDG folder
+            # has the same name.
+            return Intent("open", text=rest if private_capture else f"{rest}.desktop")
 
         # Volume: Linux clients only (the others have no `volume` line yet).
         m = _VOLUME_SET.match(low)

@@ -174,11 +174,12 @@ def test_open_is_a_gated_command():
 
 
 @pytest.mark.parametrize("name", ["Spotify", "Firefox", "Google Chrome", "Chromium", "Thunderbird", "VLC"])
-def test_spanish_app_launch_uses_the_same_gated_open_on_linux(name):
+def test_spanish_app_launch_uses_an_app_only_open_on_linux(name):
     text = f"Abre {name}."
     intent = instant.match(text, platform="linux")
-    assert intent == instant.match(f"open {name}", platform="linux") == instant.Intent("open", text=name)
-    assert instant.plan(intent, 640, 400) == [f'open "{name}"']
+    assert intent is not None and instant.plan(intent, 640, 400) == [f'open "{name}.desktop"']
+    private = instant.match(text, platform="linux", private_capture=True)
+    assert private == instant.match(f"open {name}", platform="linux") == instant.Intent("open", text=name)
     assert instant.match(text, platform="linux", guide=True) is None
     for platform in ("macos", "windows"):
         assert instant.match(text, platform=platform) is None

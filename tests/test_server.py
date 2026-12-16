@@ -709,17 +709,21 @@ def test_session_turn_times_are_local_and_scoped_to_one_turn(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize(
-    "text, line",
-    [("set the volume to twenty-five percent", "volume 25"), ("abre Spotify", 'open "Spotify"')],
+    "text, target, line",
+    [
+        ("set the volume to twenty-five percent", None, "volume 25"),
+        ("abre Spotify", None, 'open "Spotify.desktop"'),
+        ("abre Spotify", "Spotify", 'open "Spotify"'),
+    ],
 )
-def test_spoken_linux_command_skips_the_planner_in_dry_run(monkeypatch, text, line):
+def test_spoken_linux_command_skips_the_planner_in_dry_run(monkeypatch, text, target, line):
     def no_model(*args, **kwargs):
         pytest.fail("an instant request built a model")
 
     monkeypatch.setattr("freefall.server.session.get_provider", no_model)
 
     async def run():
-        async with client("dry-run", platform="linux") as (ws, s):
+        async with client("dry-run", platform="linux", target_app=target) as (ws, s):
             s.cfg.stt = f"fake:{text}"
             await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 24000)  # two seconds of synthetic audio
             await send(ws, "input.audio.end")

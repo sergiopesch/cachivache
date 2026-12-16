@@ -34,8 +34,12 @@ pub enum Target {
     Folder(PathBuf),
 }
 
+fn unquote(s: &str) -> &str {
+    s.trim().trim_matches('"').trim()
+}
+
 fn norm(s: &str) -> String {
-    let s = s.trim().trim_matches('"').trim();
+    let s = unquote(s);
     let s = s.strip_suffix(".desktop").unwrap_or(s);
     s.to_lowercase()
 }
@@ -138,16 +142,16 @@ pub fn folders(home: &Path, user_dirs: &[(String, PathBuf)]) -> Vec<(String, Pat
     out
 }
 
-/// Resolve `query` to one app or folder. Exact names win; an app and a folder
-/// with the same name go to the folder only when the query names the folder
-/// itself ("Downloads"), never by accident. Two different apps answering to the
-/// same name are refused rather than guessed.
+/// A `.desktop` suffix asks for an application only. Bare names retain
+/// folder priority (for example, Music). Refuse ambiguous app names.
 pub fn resolve(query: &str, apps: &[App], folders: &[(String, PathBuf)]) -> Result<Target, String> {
     let q = norm(query);
     if q.is_empty() {
         return Err("bad_command: open needs a name".into());
     }
-    if let Some((_, p)) = folders.iter().find(|(n, _)| *n == q) {
+    if !unquote(query).ends_with(".desktop")
+        && let Some((_, p)) = folders.iter().find(|(n, _)| *n == q)
+    {
         return Ok(Target::Folder(p.clone()));
     }
     let mut hits: Vec<&App> = apps.iter().filter(|a| a.names.contains(&q)).collect();
@@ -481,6 +485,28 @@ mod tests {
         // The same id from two data dirs is one app.
         let same = vec![editor("org.gnome.TextEditor"), editor("org.gnome.TextEditor")];
         assert!(resolve("text editor", &same, &f).is_ok());
+    }
+
+    #[test]
+    fn desktop_queries_never_select_a_same_named_xdg_folder() {
+        let home = Path::new("/home/u");
+        let dirs = parse_user_dirs(r#"XDG_MUSIC_DIR="$HOME/Spotify""#, home);
+        let f = folders(home, &dirs);
+        let spotify = app(
+            "com.spotify.Client",
+            "[Desktop Entry]\nType=Application\nName=Spotify\n",
+        );
+        let apps = [spotify.clone()];
+        assert_eq!(
+            resolve("Spotify", &apps, &f).unwrap(),
+            Target::Folder(home.join("Spotify"))
+        );
+        assert_eq!(resolve("Spotify.desktop", &apps, &f).unwrap(), Target::App(spotify));
+        assert!(
+            resolve("Spotify.desktop", &[], &f)
+                .unwrap_err()
+                .starts_with("unknown_app")
+        );
     }
 
     #[test]

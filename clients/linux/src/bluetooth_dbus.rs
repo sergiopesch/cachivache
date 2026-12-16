@@ -114,13 +114,21 @@ impl Bluez {
         RESERVE.min(self.call_timeout)
     }
 
-    /// The timeout for the Connect or Disconnect sent now: what is left
-    /// before `deadline` after the reserve, at most a whole call. None
-    /// when that is too short to be worth sending.
-    fn call_window(&self, deadline: Instant) -> Option<Duration> {
+    /// The timeout for `call` sent now: what is left before `deadline`
+    /// after the reserve, at most a whole call. None when that is too
+    /// short to be worth sending. A Disconnect needs a whole call: BlueZ
+    /// may finish it as late as the bus lets the call wait, and the watch
+    /// that undoes a late one must still be running then. (A late Connect
+    /// is cancelled, so a shorter wait is enough for it.)
+    fn call_window(&self, call: &Call, deadline: Instant) -> Option<Duration> {
         let left = deadline.saturating_duration_since(Instant::now());
         let window = left.saturating_sub(self.reserve()).min(self.call_timeout);
-        (window >= MIN_CALL.min(self.call_timeout)).then_some(window)
+        let least = if call.connect {
+            MIN_CALL.min(self.call_timeout)
+        } else {
+            self.call_timeout
+        };
+        (window >= least).then_some(window)
     }
 
     /// BlueZ's objects. With a deadline the answer is waited for only
@@ -174,8 +182,8 @@ impl Bluez {
     }
 
     /// Refuse when the reads so far leave the call no time to answer.
-    fn in_time(&self, deadline: Instant) -> Result<(), String> {
-        if self.call_window(deadline).is_none() {
+    fn in_time(&self, call: &Call, deadline: Instant) -> Result<(), String> {
+        if self.call_window(call, deadline).is_none() {
             return Err(TOO_SLOW.into());
         }
         Ok(())
@@ -286,7 +294,7 @@ impl Bluez {
             Plan::Nothing(via) => Ok(via),
             Plan::Call(call) => {
                 self.preflight(&call, deadline)?;
-                self.in_time(deadline)?;
+                self.in_time(&call, deadline)?;
                 self.apply(&call, deadline)
             }
         }
@@ -374,7 +382,7 @@ impl Bluez {
 
     pub fn apply(&self, call: &Call, deadline: Instant) -> Result<&'static str, String> {
         let method = if call.connect { "Connect" } else { "Disconnect" };
-        let window = self.call_window(deadline).ok_or(TOO_SLOW)?;
+        let window = self.call_window(call, deadline).ok_or(TOO_SLOW)?;
         let answer = self.start_call(&call.path, method);
         let (late, result) = match answer.recv_timeout(window) {
             Ok(result) => (None, result),
@@ -388,7 +396,9 @@ impl Bluez {
                 // documents Disconnect as cancelling a pending Connect. Only
                 // for our own timeout: an error BlueZ answered (InProgress,
                 // AlreadyConnected...) may be another client's connection.
-                self.cancel(call);
+                // Waited for (until the deadline), so a retry cannot find
+                // the device connected and then lose it to this cancel.
+                self.settle(&call.path, "Disconnect", deadline);
             } else if timed_out {
                 // BlueZ starts tearing profiles down before it answers, so a
                 // Disconnect we gave up on may still land after we report
@@ -416,10 +426,8 @@ impl Bluez {
         let mut read: Option<mpsc::Receiver<Result<Managed, String>>> = None;
         let mut next_read = Instant::now();
         let dropped = loop {
-            let now = Instant::now();
-            if now >= deadline {
-                break false;
-            }
+            // Answers already queued count even if the clock has just
+            // run out: they came in time.
             if let Some(rx) = &late {
                 match rx.try_recv() {
                     Ok(Ok(())) => break true,
@@ -427,16 +435,6 @@ impl Bluez {
                     // Refused or timed out after all: only the reads can tell.
                     _ => late = None,
                 }
-            }
-            if read.is_none() && now >= next_read {
-                // One read at a time, on the open connection; a slow BlueZ
-                // may hold it up to the deadline.
-                let conn = self.conn.clone();
-                let (tx, rx) = mpsc::channel();
-                std::thread::spawn(move || {
-                    let _ = tx.send(Bluez::read_objects(&conn));
-                });
-                read = Some(rx);
             }
             if let Some(rx) = &read {
                 match rx.try_recv() {
@@ -452,18 +450,38 @@ impl Bluez {
                     }
                 }
             }
+            let now = Instant::now();
+            if now >= deadline {
+                break false;
+            }
+            if read.is_none() && now >= next_read {
+                // One read at a time, on the open connection; a slow BlueZ
+                // may hold it up to the deadline.
+                let conn = self.conn.clone();
+                let (tx, rx) = mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(Bluez::read_objects(&conn));
+                });
+                read = Some(rx);
+            }
             std::thread::sleep(Duration::from_millis(10).min(deadline.saturating_duration_since(Instant::now())));
         };
         if !dropped {
             return;
         }
+        self.settle(path, "Connect", deadline);
+    }
+
+    /// A recovery call: waited for until `deadline` on the open
+    /// connection, or only sent once no time is left.
+    fn settle(&self, path: &str, method: &'static str, deadline: Instant) {
         let left = deadline
             .saturating_duration_since(Instant::now())
             .min(self.call_timeout);
         if left.is_zero() {
-            self.send(path, "Connect");
+            self.send(path, method);
         } else {
-            let _ = self.call_within(path, "Connect", left);
+            let _ = self.call_within(path, method, left);
         }
     }
 
@@ -481,16 +499,7 @@ impl Bluez {
     /// waiting for BlueZ until `deadline` at the latest.
     pub fn undo(&self, call: &Call, deadline: Instant) {
         let method = if call.connect { "Disconnect" } else { "Connect" };
-        let left = deadline
-            .saturating_duration_since(Instant::now())
-            .min(self.call_timeout);
-        // On the connection already open, waiting for the answer only
-        // until the deadline.
-        if left.is_zero() {
-            self.send(&call.path, method);
-            return;
-        }
-        let _ = self.call_within(&call.path, method, left);
+        self.settle(&call.path, method, deadline);
     }
 }
 
@@ -571,7 +580,9 @@ impl Running {
     fn work(bluez: &Bluez, call: &Call, stage: &Mutex<Stage>, deadline: Instant) -> Result<&'static str, String> {
         // On this thread, so Stop stays responsive while BlueZ answers; a
         // Stop that came meanwhile wins below, before anything is sent.
-        let checked = bluez.preflight(call, deadline).and_then(|()| bluez.in_time(deadline));
+        let checked = bluez
+            .preflight(call, deadline)
+            .and_then(|()| bluez.in_time(call, deadline));
         {
             let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
             if *st == Stage::Stopped {

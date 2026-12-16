@@ -667,11 +667,11 @@ fn a_disconnect_that_times_out_ends_by_the_deadline() {
 }
 
 #[test]
-fn a_late_disconnect_answer_is_undone_even_while_reads_are_slow() {
-    // The Disconnect answers after its wait ran out but well before the
-    // deadline, while every read of BlueZ's objects is slow and stale (it
-    // still shows the headphones connected). The late success alone must
-    // bring the reconnect, within the deadline.
+fn a_disconnect_without_time_for_its_whole_wait_and_recovery_is_never_sent() {
+    // BlueZ may finish a Disconnect as late as the bus lets the call wait,
+    // and the watch that undoes a late one must still be running then. Two
+    // slow reads leave 7.2 s of the 8 s budget: less than the 4 s call plus
+    // the 4 s reserve, so the Disconnect is refused with nothing sent.
     let Some((_daemon, address)) = private_bus() else {
         eprintln!("skipped: dbus-daemon not installed");
         return;
@@ -690,35 +690,78 @@ fn a_late_disconnect_answer_is_undone_even_while_reads_are_slow() {
         .unwrap()
         .serve_at(
             "/org/bluez/hci0/dev_AA",
-            FakeDevice {
-                alias: "Sony WH-1000XM5".into(),
-                icon: "audio-headphones".into(),
-                paired: true,
-                connected: AtomicBool::new(true),
-                slow: None,
-                busy: false,
-                slow_disconnect: Some(Duration::from_millis(3500)),
-                disconnects: AtomicU32::new(0),
-                calls: calls.clone(),
-            },
+            one_device(&calls, None, Some(Duration::from_millis(3500))),
         )
         .unwrap()
         .build()
         .unwrap();
-    // Calls time out after 4 s, with 4 s kept in reserve. Two 400 ms reads
-    // leave 7.2 s of the 8 s budget: the Disconnect is waited for 3.2 s,
-    // answers at 3.5 s (inside its own 4 s timeout), and the deadline is
-    // still 3.7 s away.
     let bt = Bluez::at_with_timeout(&address, Duration::from_secs(4))
         .unwrap()
         .with_budget(Duration::from_secs(8));
-    let start = std::time::Instant::now();
     let err = bt.set(false, "sony").unwrap_err();
+    assert!(err.contains("too slowly"), "{err}");
+    assert!(calls.lock().unwrap().is_empty(), "{:?}", calls.lock().unwrap());
+}
+
+#[test]
+fn a_timed_out_connect_is_cancelled_before_the_failure_is_reported() {
+    // The cancelling Disconnect is waited for, so a retry cannot find the
+    // device connected and then lose it to the cancel.
+    let Some((_daemon, address)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _bluez = zbus::blocking::connection::Builder::address(address.as_str())
+        .unwrap()
+        .name("org.bluez")
+        .unwrap()
+        .serve_at("/", zbus::fdo::ObjectManager)
+        .unwrap()
+        .serve_at("/org/bluez/hci0", FakeAdapter { powered: true })
+        .unwrap()
+        .serve_at(
+            "/org/bluez/hci0/dev_AA",
+            one_device(
+                &calls,
+                Some(Duration::from_millis(800)),
+                Some(Duration::from_millis(100)),
+            ),
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    let bt = Bluez::at_with_timeout(&address, Duration::from_millis(150)).unwrap();
+    let start = std::time::Instant::now();
+    let err = bt.set(true, "sony").unwrap_err();
     let took = start.elapsed();
-    assert!(err.starts_with("bluetooth_failed: Disconnect"), "{err}");
-    assert!(took < Duration::from_millis(8000 + 150), "took {took:?}");
+    assert!(err.starts_with("bluetooth_failed: Connect"), "{err}");
+    // 150 ms for the Connect, then the 100 ms Disconnect, answered.
+    assert!(
+        took >= Duration::from_millis(240),
+        "returned before the cancel finished: {took:?}"
+    );
     assert_eq!(
         *calls.lock().unwrap(),
-        ["disconnect Sony WH-1000XM5", "connect Sony WH-1000XM5"]
+        ["connect Sony WH-1000XM5", "disconnect Sony WH-1000XM5"]
     );
+}
+
+/// Headphones on their own, connected unless `slow` (a slow Connect) is set.
+fn one_device(
+    calls: &Arc<Mutex<Vec<String>>>,
+    slow: Option<Duration>,
+    slow_disconnect: Option<Duration>,
+) -> FakeDevice {
+    FakeDevice {
+        alias: "Sony WH-1000XM5".into(),
+        icon: "audio-headphones".into(),
+        paired: true,
+        connected: AtomicBool::new(slow.is_none()),
+        slow,
+        busy: false,
+        slow_disconnect,
+        disconnects: AtomicU32::new(0),
+        calls: calls.clone(),
+    }
 }

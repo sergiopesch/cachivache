@@ -393,9 +393,30 @@ pub struct GioLauncher {
     wifi: crate::wifi::Nmcli,
 }
 
+// Probe just the exact Snap ID at session start. A hidden user override
+// wins over the system launcher, just as it does in the full index.
+fn has_brave_snap(dirs: &[PathBuf]) -> bool {
+    for dir in dirs {
+        let path = dir.join("brave_brave.desktop");
+        if !path.is_file() {
+            continue;
+        }
+        let Ok(entry) = std::fs::read_to_string(&path) else {
+            return false;
+        };
+        return parse_entry("brave_brave", &path, &entry).is_some();
+    }
+    false
+}
+
 impl freefall_client_core::backend::Launcher for GioLauncher {
     fn supports_brave_snap(&self) -> bool {
-        true
+        let Some(home) = std::env::var_os("HOME") else {
+            return false;
+        };
+        let data_home = std::env::var("XDG_DATA_HOME").ok();
+        let data_dirs = std::env::var("XDG_DATA_DIRS").ok();
+        has_brave_snap(&app_dirs(Path::new(&home), data_home.as_deref(), data_dirs.as_deref()))
     }
 
     fn supports_desktop_id(&self) -> bool {
@@ -544,7 +565,23 @@ mod tests {
     fn gio_supports_app_only_launches() {
         use freefall_client_core::backend::Launcher;
         assert!(GioLauncher::default().supports_app_only());
-        assert!(GioLauncher::default().supports_brave_snap());
+    }
+
+    #[test]
+    fn only_advertise_a_visible_brave_snap() {
+        let root = std::env::temp_dir().join(format!("ff-brave-{}", std::process::id()));
+        let dirs = [root.join("user"), root.join("system")];
+        for dir in &dirs {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let entry = "[Desktop Entry]\nType=Application\nName=Brave Web Browser\nExec=brave-browser\n";
+        std::fs::write(dirs[1].join("brave-browser.desktop"), entry).unwrap();
+        assert!(!has_brave_snap(&dirs));
+        std::fs::write(dirs[1].join("brave_brave.desktop"), entry).unwrap();
+        assert!(has_brave_snap(&dirs));
+        std::fs::write(dirs[0].join("brave_brave.desktop"), format!("{entry}Hidden=true\n")).unwrap();
+        assert!(!has_brave_snap(&dirs));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

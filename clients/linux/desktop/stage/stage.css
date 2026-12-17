@@ -60,6 +60,16 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 }
 #rail:has(> :nth-child(2)) .cc-hours .cc-muted { font-size: .8125rem; }
 
+/* “Muted (100%)” can wrap onto a second row. Keep the single-line
+   height, but let a wrapped change use the space around the levels. */
+@media (width > 760px) {
+  #rail:has(> :nth-child(2)) .cc-change {
+    min-block-size: calc(1.5lh + 16px);
+    padding-block: 0;
+    row-gap: var(--cc-unit);
+  }
+}
+
 @media (max-width: 760px) {
   #stage:has(#rail > :nth-child(2)) {
     gap: 10px;

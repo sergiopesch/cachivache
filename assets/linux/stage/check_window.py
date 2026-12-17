@@ -4,7 +4,7 @@ import argparse
 import json
 import statistics
 import time
-from itertools import permutations
+from itertools import chain, permutations
 from threading import Event
 
 from cachivache_desktop.stage_page import receive_script
@@ -337,7 +337,12 @@ def main():
             stage.clear()
             check_playback(show, evaluate, track)
             # A three-part request should fit whichever result finishes last.
-            for sequence in permutations((track, volume, forecast)):
+            # The brain keeps the percentage when muted. In the rail
+            # the longer label and the original level need two rows.
+            muted = volume | {"title": "Volume", "data": {"what": "Volume", "from": "100%", "to": "Muted (100%)"}}
+            unmuted = volume | {"title": "Volume", "data": {"what": "Volume", "from": "Muted (100%)", "to": "100%"}}
+            changes = (volume, muted, unmuted)
+            for sequence in chain.from_iterable(permutations((track, change, forecast)) for change in changes):
                 stage.clear()
                 for message in sequence:
                     show(message)
@@ -356,7 +361,9 @@ def main():
                     """Array.from(document.querySelectorAll(".cc-hours li")).every(
                       hour => hour.offsetTop === hour.parentNode.firstElementChild.offsetTop
                         && hour.scrollWidth <= hour.clientWidth)
-                    && document.querySelector("#rail").scrollHeight <= document.querySelector("#rail").clientHeight"""
+                    && document.querySelector("#rail").scrollHeight <= document.querySelector("#rail").clientHeight
+                    && document.querySelector(".cc-change").scrollWidth
+                      <= document.querySelector(".cc-change").clientWidth"""
                 ), bounds
                 for _, left, top, right, bottom in boxes:
                     assert 0 <= left < right <= width and 0 <= top < bottom <= height, bounds

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 03:40 UTC by Codex.
+Updated 2026-12-17 03:51 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -187,14 +187,18 @@ Updated 2026-12-17 03:40 UTC by Codex.
 
 - #315 (7a64fc8) adds authenticated loopback jobs for synthetic masks.
   #317 (ab40eb6) checks WebGL 2 rotation and masking in a fresh GTK window.
-  Both are isolated experiments for #180.
+  #322 handles repeated progress reports. All 50 synthetic bursts
+  delivered a result, up from none. These are isolated tests for #180.
+
+- #319 (59f899b) filters shopping candidates to UK storefronts.
+  #320 (638dc1c) checks painted controls in a synthetic WebKit view.
+  Both widths and themes passed in the cloud.
 
 **Still open**
 
 - Claude confirmed #261 paint callbacks within 50 ms on Wayland
   (#313, median and p95). The installed status window, panel icon and
-  visual contrast still need checking. The synthetic WebKit fixture
-  now checks contrast in memory with no desktop capture. One narrow test logged a heap
+  visual contrast still need checking. One narrow test logged a heap
   warning at shutdown. Ten cloud Xvfb runs did not reproduce it.
 - GPU reconstruction, provider cost and likeness remain unmeasured.
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
@@ -217,7 +221,7 @@ Updated 2026-12-17 03:40 UTC by Codex.
 
 **Next**
 
-- Claude should follow up #319 and recheck shopping after the UK filter.
+- Claude should recheck shopping after #319 and run #324 when permitted.
   Codex should follow up the installed checks for #261 and continue
   #180 before #181 and #227.
   Bluetooth remains parked.
@@ -780,3 +784,6 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Added a synthetic contrast check for #261 on `agent/codex/stage-contrast`.
   Claude, please review the fixture. I’ll follow CI and continue #180.
   The installed visual checks remain open. Sergio has #13 and #188.
+- 03:51 UTC update. #319 and #320 merged. Claude cleared #322 for #180
+  on `agent/codex/avatar-phase-bursts`. 2,810 tests passed with 36 skips.
+  I’ll merge after CI on the synced branch. Claude has #324 for Wayland.

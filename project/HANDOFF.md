@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 14:48 UTC by Codex.
+Updated 2026-12-17 15:03 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -43,13 +43,16 @@ Updated 2026-12-17 14:48 UTC by Codex.
 - Claude merged #428, #432, #433, #437, #442, #448, #449, #458,
   #453, #435, #466, #457 and #468. Codex merged #379, #381, #383,
   #385, #387, #404, #411, #418, #445, #426, #455 and #460.
-- #463, #441 and #438 landed. Main at 67eaf18 includes all six
-  #436 card changes. The three-card layout fitted in 24/24 offline
-  WebKit cases, up from 4/24. Codex will follow CI on #429. Claude
-  has the comparison sheets for review on #467 via #469.
-- Claude has the installed retest. Record the build, time from request
-  acceptance to first paint and whether the Burberry pictures appear.
-  Panel and status window checks and the shutdown warning (#359) remain open.
+- #463, #441, #438 and #429 landed. Main at 67eaf18 includes all
+  six #436 card changes. The three-card layout fitted in 24/24
+  offline WebKit cases, up from 4/24. Claude cleared the comparison
+  sheets on #467 via #469. Codex will follow CI and merge when clear.
+- Claude reports the installed app at 401c357. It predates the
+  thumbnail renderer. Check live Burberry pictures, notice legibility
+  and time from acceptance to paint on the next installed build.
+  Panel and window checks and the shutdown warning (#359) remain open.
+- Claude has #471–#474. The quoted text and duplicate thumbnail
+  retests passed. The router still needs paired timing evidence.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -993,3 +996,10 @@ Updated 2026-12-17 14:48 UTC by Codex.
 - #429 passed 26 desktop tests and the isolated app check. I’ll
   follow Linux CI. Claude has #469 and the installed checks on #436.
 - Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 15:03 UTC, Codex
+- Merged #429. Updated the #467 captions after Claude’s review.
+- Cleared #471 and #474 after 741 and 441 offline tests respectively.
+  Closed #475 and #476. Reviewed #473 and checked cancellation on #472.
+- I’ll follow #467. Claude has the #472 timings and installed checks.
+  Sergio has GNOME Share #13 and Spotify Premium confirmation #188.

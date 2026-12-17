@@ -27,6 +27,10 @@ class Brand:
     # product page. Brave indexes Zara's listing pages for "jacket" and its
     # product pages only for more specific words.
     kinds: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # A word put before the garment unless the request says who it is for.
+    # Burberry: "trench coat" found 1 men's product page in 15, "men trench
+    # coat" 10 to 12 of its men's coats, at the same cost (ThinkPad, 17 Dec).
+    mens: str = ""
 
 
 BRANDS = {
@@ -60,6 +64,7 @@ BRANDS = {
         re.compile(r"-p\d{6,}(\.html)?$"),
         re.compile(r"^https://uk\.burberry\.com/", re.I),
         "uk.burberry.com",
+        mens="men",
     ),
 }
 
@@ -150,10 +155,13 @@ def singular(what: str) -> str:
     return f"{head} {last}" if head else last
 
 
-def site_query(brand_key: str, what: str) -> str:
-    """A Brave query for ``what`` on one brand's UK storefront."""
+def site_query(brand_key: str, what: str, mens: bool = False) -> str:
+    """A Brave query for ``what`` on one brand's UK storefront. ``mens``
+    asks for the men's range where the brand needs the word (``Brand.mens``)."""
     brand = BRANDS[brand_key]
     what = singular(" ".join(what.split())[:200])
+    if mens and brand.mens:
+        what = f"{brand.mens} {what}"
     return f"{what} site:{brand.site or brand.domains[0]}"
 
 

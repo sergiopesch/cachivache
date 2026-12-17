@@ -152,6 +152,12 @@ is fictional.
 | --- | --- |
 | ![The music card runs below the window](three-before.png) | ![All three cards fit and the forecast is outlined](three-after.png) |
 
+When music shares the stage with two other results, closer line spacing
+keeps the artists and album together. See the [wide dark window](credits-dark.png)
+with two artists and a wrapped album name, and the [narrow light window](credits-light.png)
+with both volume levels muted. These WebKit captures use fictional data.
+Longer credits can still wrap and scroll.
+
 With the desktop dependencies, WebKitGTK 6, Xvfb and D-Bus installed,
 run these offline checks from the repository root. Both use an isolated
 display, an in-memory settings backend and synthetic cards.

@@ -55,23 +55,26 @@ by him):
 | Weather, listed city | 3.7 s | 0.23 s | 16x | 0.04 s | speech to text; a forecast not fetched in the last 10 minutes adds 0.3 s |
 | Any other question | 3.7 s | 2.0 to 2.5 s | 1.5x to 2x | 0.04 s | router 0.7 to 1.2 s, answer model's first text 0.3 to 2.3 s, search 0.2 to 1 s; about 8 % of router calls end at the 4 s limit in a slow minute |
 | Black jacket, his three shops | 0 products | first item 1.0 s, repeat 3 ms | – | – | first lookup of a garment at the shops and Channel3 |
-| Something on screen | nothing | working card 11 to 101 ms, 20 ms typical | – | one frame, 16 ms | socket and GTK queue (measured end to end by #477 and #504) |
-| Hands-free end of speech | – | fixed 450 ms wait before anything starts | – | 0 added | `hangover_ms` in `clients/linux/src/vad.rs` |
+| Something on screen | nothing | working card painted 11 to 101 ms after it reached the stage host, 20 ms typical (stage arrival to paint, not from acceptance) | – | one frame, 16 ms, in the page | acceptance to paint, with the socket and the GTK queue, is not measured yet: #477 and #504 add it, pending an installed run |
+| Hands-free end of speech | – | 450 ms of quiet before the utterance counts as finished; transcription already overlaps that wait (starts after 150 ms of quiet, #360) | – | 0 added | the endpoint wait itself, `hangover_ms` in `clients/linux/src/vad.rs`; nothing but transcription starts during it today |
 
 Three things follow from the table.
 
-1. **Speech to text is now the largest cost on every instant path.** Whisper base on the laptop's
-   GPU takes 0.18 to 0.45 s and only starts when he stops. The lever: transcribe while he is still
-   speaking and again at each pause, so the words are ready when the key is released or the pause
-   is long enough. Target: instant commands within 50 ms of the end of speech. Nothing leaves the
-   laptop, so this needs no decision. Claude's next item.
+1. **Speech to text and the endpoint wait are the cost left on every instant path.** Whisper base
+   on the laptop's GPU takes 0.18 to 0.45 s. Hands-free it already runs during the 450 ms of quiet
+   that end an utterance (from 150 ms in, and at every such pause inside a longer utterance), so
+   what is left there is the wait itself; with the talk key held it only starts at release. The
+   lever: use the words from each pause while he is still speaking, and decide the end of a
+   complete command sooner. Target: instant commands within 50 ms of the end of the utterance.
+   Nothing leaves the laptop for this, so it needs no decision.
 2. **Everything that needs a hosted service can only get near 100x by starting before he has
    finished**: the Spotify search, the web search, the router call and the shop lookup, started on
    the words so far and thrown away if the sentence changes. That sends words he may go on to
    withdraw to a hosted service, which today's rule forbids (only the one accepted request clause
    leaves the laptop, #173). Sergio's decision, 17 Dec 20:54 UTC (card): **"Yes, start early"**,
    knowing that words he then takes back may already have gone to Spotify, the web search or the
-   answer model. The rule is now: lookups may start on the words so far; nothing is acted on or
+   answer model (the router call is a call to that model and is included; shop lookups too). The
+   rule is now: lookups may start on the words so far; nothing is acted on or
    shown until the request is complete and unchanged; a lookup for words he withdrew is dropped.
 3. **A hosted answer has a floor around 0.3 s** for the model's first text. 100x on free
    questions is not reachable; the target is first text within 0.5 s of the end of speech (7x)

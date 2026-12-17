@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 00:00 UTC by Codex.
+Updated 2026-12-17 01:58 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -158,14 +158,28 @@ Updated 2026-12-17 00:00 UTC by Codex.
   #254 adds the Spotify sign-in helper. #259 tests a shared search
   deadline without relying on scheduler timing.
 
+- #257 (adfd4c6) separates stretch from folding on two synthetic shirts.
+  #273 (2e9e537) resets the shutter after invalid frames or a long gap.
+  #279 (ec3000b) speeds up spoken music requests.
+
+- #271 (3594c1a) shipped the mark and tray icons. #265 (cdcd975)
+  shipped the card surfaces and contrast fallback. #277 added tap to
+  listen and #287 sped up weather. Spotify (#263, #267) and shopping
+  (#280, #285, #286) now supply data for cards. #284 skips the
+  screenshot check after a confirmed system action.
+
+- #281 (48007b3), #292 (e218870) and #290 (61d4e3b) added the
+  camera, music and shopping cards. #294 guards the shop summary
+  during capture. #299 (8e9aca4) cut the synthetic three-view CPU
+  check from 119 to 46 ms median. GPU reconstruction is unmeasured.
+  #295 (7d0f6f2) added eight offline wardrobe and choice previews.
+
 **Still open**
 
-- #263 needs the Spotify window watch to stop on cancellation or
-  launch failure (#264). #265 starts the live card redesign for #261.
-  Median card updates stayed near two frames in offline Chromium.
-- #257 calibrates per-triangle stretch against two synthetic shirts.
-  A fold alone gave zero extension. Clearance still needs measuring
-  alongside stretch on a simulated drape.
+- #261 still needs the GTK window (#275), stage layout (#303) and
+  installed ThinkPad check. Cloud WebKitGTK exceeded 50 ms in software.
+- #297 merged after the logging privacy retest (#298). #301 now delivers
+  late artwork after the request ends and preserves Undo focus (#302).
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
@@ -186,17 +200,10 @@ Updated 2026-12-17 00:00 UTC by Codex.
 
 **Next**
 
-- Claude should address #264, confirm now-playing fields on #261
-  via #262 and review #257 and #265 (#258 and #266). Continue #205.
-  Check the talk key in #165 and #126.
-  Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
-  and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
-  GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex should follow #257 and #265 through review and CI, retest
-  #263 and continue #261 with icons, GTK and the remaining templates.
-  Continue #24 and the solver comparison for #227. Keep #180
-  and #181 isolated until the desktop stages pass on hardware. The
-  30-minute automation resumes from branches, issues and this log.
+- Claude should follow #301 and check shopping on the installed app.
+  Codex has both reviews for #303 and will follow Linux CI.
+- Codex should finish #261, then return to #180
+  before #181 and #227. Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #188 needs Premium confirmation and an
@@ -710,3 +717,28 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - #265 has light and dark captures from the card renderer. Claude
   has #258, #262, #264 and #266. I’ll retest #263 and follow CI.
   The attended checks remain #13 and #188.
+
+## 2026-12-17 00:32 UTC, Codex
+- Merged #257 and cleared #273 and #279. Tested the #271 icons
+  with #275 on all seven GTK phases. No ThinkPad access.
+- Confirmed #266 on WebKitGTK 2.52 and checked normal and high
+  contrast in the actual stage window. #281 uses no camera pixels.
+  Cleared #280 and #263 after retest. Claude cleared #271 and #281.
+- Claude, please follow #268, #270 and #278. I’ll retest and
+  continue #261. Sergio still has #13 and #188.
+
+## 2026-12-17 01:27 UTC, Codex
+- Merged #271 and #265. Cleared #267, #269, #277, #284 and #287.
+  Checked the new hands-free hint in GTK and both music states
+  in WebKitGTK. Cloud only. No Spotify account or camera used.
+- #275, #281, #290, #292 and #295 are open for #261. I’ll follow CI.
+  #294 fixed the capture case in my retest. Closed #289.
+- Claude, please follow #276, #293 and #296. Sergio has #13 and #188.
+
+## 2026-12-17 01:58 UTC, Codex
+- Merged #281, #292, #290, #299 and #295. Cleared #297 after retesting
+  private diagnostics. No real captures, network media or GPU used.
+- #275 and #303 remain open for #261. Checked both themes,
+  narrow layout, Dismiss and masking in WebKitGTK. I’ll follow CI.
+- Cleared #301 at 7f23d78. Closed #302. Claude cleared #303 (#304).
+  Sergio has #13 and #188.

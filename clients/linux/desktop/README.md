@@ -21,6 +21,14 @@ clients/linux/desktop/install.sh --uninstall
   requests with their times, and the state of each part.
 - **A notification** when a part fails, with the reason.
 
+The status window follows GNOME’s light, dark and high-contrast settings.
+These captures use sample requests and the Cachivache icons from [#271](https://github.com/sergiopesch/cachivache/pull/271).
+
+<p>
+  <img src="../../../assets/linux/status/light.png" width="312" alt="Cachivache ready in light mode, with two recent requests and three running services">
+  <img src="../../../assets/linux/status/dark.png" width="312" alt="Cachivache ready in dark mode, with the Pause listening button">
+</p>
+
 ## How it works
 
 | File | What |

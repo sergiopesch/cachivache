@@ -13,38 +13,55 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gtk, Pango  # noqa: E402
 
 from . import APP_ID  # noqa: E402
 from .config import LABELS  # noqa: E402
 from .state import Phase, Status, icon_name  # noqa: E402
 
 CSS = """
-.cv-hero { padding: 28px 24px 18px 24px; }
+.cv-hero {
+  margin: 8px 18px 0;
+  padding: 24px;
+  border-radius: 28px;
+  border: 1px solid alpha(@accent_bg_color, .2);
+  background:
+    radial-gradient(ellipse at 5% 0%, alpha(#51eed7, .24), transparent 66%),
+    radial-gradient(ellipse at 105% 120%, alpha(#9974fe, .23), transparent 72%),
+    linear-gradient(130deg, alpha(@accent_bg_color, .12), transparent 68%),
+    @view_bg_color;
+  box-shadow: inset 0 1px alpha(white, .24), 0 4px 12px alpha(black, .06);
+}
 .cv-orb {
-  min-width: 112px; min-height: 112px; border-radius: 999px;
-  background: radial-gradient(circle at 50% 40%, alpha(@accent_bg_color, 0.30), alpha(@accent_bg_color, 0.04) 70%);
-  box-shadow: 0 0 0 1px alpha(@accent_bg_color, 0.25), 0 0 32px alpha(@accent_bg_color, 0.20);
-  transition: box-shadow 300ms ease, background 300ms ease;
+  min-width: 88px; min-height: 88px; border-radius: 50%;
+  color: @accent_color;
+  background:
+    radial-gradient(circle at 36% 14%, alpha(white, .5), transparent 43%),
+    linear-gradient(145deg, @view_bg_color, alpha(@accent_bg_color, .16));
+  box-shadow: inset 0 1px 2px alpha(white, .7), inset 0 -2px 6px alpha(@accent_bg_color, .24),
+              0 0 0 6px alpha(@view_bg_color, .32), 0 7px 16px alpha(@accent_bg_color, .2);
 }
-.cv-orb .cv-orb-icon { color: @accent_color; }
-.cv-orb.hearing {
-  box-shadow: 0 0 0 2px alpha(@accent_bg_color, 0.70), 0 0 56px alpha(@accent_bg_color, 0.55);
-  animation: cv-pulse 1.1s ease-in-out infinite;
+.cv-orb.hearing, .cv-orb.working {
+  color: @accent_fg_color;
+  background: linear-gradient(150deg, alpha(white, .22), transparent 40%), @accent_bg_color;
 }
-.cv-orb.working { box-shadow: 0 0 0 2px alpha(@accent_bg_color, 0.55), 0 0 40px alpha(@accent_bg_color, 0.35); }
-.cv-orb.paused, .cv-orb.off, .cv-orb.starting { background: alpha(@view_fg_color, 0.05); box-shadow: 0 0 0 1px alpha(@view_fg_color, 0.10); }
-.cv-orb.paused .cv-orb-icon, .cv-orb.off .cv-orb-icon, .cv-orb.starting .cv-orb-icon { color: alpha(@view_fg_color, 0.55); }
-.cv-orb.error { background: alpha(@error_bg_color, 0.12); box-shadow: 0 0 0 1px alpha(@error_bg_color, 0.45), 0 0 32px alpha(@error_bg_color, 0.25); }
-.cv-orb.error .cv-orb-icon { color: @error_color; }
-@keyframes cv-pulse {
-  0% { box-shadow: 0 0 0 2px alpha(@accent_bg_color, 0.70), 0 0 24px alpha(@accent_bg_color, 0.35); }
-  50% { box-shadow: 0 0 0 4px alpha(@accent_bg_color, 0.85), 0 0 64px alpha(@accent_bg_color, 0.65); }
-  100% { box-shadow: 0 0 0 2px alpha(@accent_bg_color, 0.70), 0 0 24px alpha(@accent_bg_color, 0.35); }
+.cv-orb.paused, .cv-orb.off, .cv-orb.starting { color: @view_fg_color; }
+.cv-orb.error { color: @error_color; background: @view_bg_color; }
+.cv-headline { font-size: 1.85em; font-weight: 800; letter-spacing: -.02em; }
+.cv-hint { color: alpha(@view_fg_color, .82); }
+.cv-service {
+  padding: 4px 10px;
+  border-radius: 16px;
+  background: alpha(currentColor, .085);
+  font-size: .92em;
+  font-weight: 600;
 }
-.cv-headline { font-size: 22pt; font-weight: 800; letter-spacing: -0.02em; }
-.cv-keys { font-family: monospace; font-weight: 700; padding: 2px 8px; border-radius: 6px;
-           background: alpha(@view_fg_color, 0.08); }
+.cv-contrast .cv-hero, .cv-contrast .cv-orb {
+  color: @view_fg_color;
+  background: @view_bg_color;
+  border: 1px solid currentColor;
+  box-shadow: none;
+}
 """
 
 SERVICE_WORDS = {
@@ -68,17 +85,24 @@ def _ago(t: float) -> str:
 class StatusWindow(Adw.ApplicationWindow):
     def __init__(self, app: Adw.Application, on_action: Callable[[str], None]):
         super().__init__(application=app, title="Cachivache", icon_name=APP_ID)
-        self.set_default_size(440, 640)
+        self.set_default_size(480, 680)
         self.on_action = on_action
         provider = Gtk.CssProvider()
         provider.load_from_string(CSS)
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
+        manager = Adw.StyleManager.get_default()
+        manager.connect_object("notify::high-contrast", StatusWindow._contrast, self)
+        self._contrast()
         self.connect("close-request", lambda *_: (self.set_visible(False), True)[1])
 
         view = Adw.ToolbarView()
         header = Adw.HeaderBar()
+        brand = Gtk.Box(spacing=8)
+        brand.append(Gtk.Image(icon_name=APP_ID, pixel_size=24))
+        brand.append(Gtk.Label(label="Cachivache", css_classes=["heading"]))
+        header.set_title_widget(brand)
         menu_btn = Gtk.MenuButton(icon_name="open-menu-symbolic", tooltip_text="Menu")
         menu = Gtk.PopoverMenu.new_from_model(self._menu_model())
         menu_btn.set_popover(menu)
@@ -86,39 +110,38 @@ class StatusWindow(Adw.ApplicationWindow):
         view.add_top_bar(header)
 
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        # Hero: the state at a glance.
-        hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.CENTER)
-        hero.add_css_class("cv-hero")
-        self.orb = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
-        self.orb.add_css_class("cv-orb")
-        self.orb_icon = Gtk.Image(pixel_size=56, hexpand=True, vexpand=True, css_classes=["cv-orb-icon"])
+        hero = Gtk.Box(spacing=24, css_classes=["cv-hero"])
+        self.orb = Gtk.Box(valign=Gtk.Align.CENTER, hexpand=False, css_classes=["cv-orb"])
+        self.orb_icon = Gtk.Image(pixel_size=46, hexpand=True, vexpand=True)
         self.orb.append(self.orb_icon)
         hero.append(self.orb)
-        self.headline = Gtk.Label(css_classes=["cv-headline"])
-        hero.append(self.headline)
+        summary = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True)
+        hero.append(summary)
+        self.headline = Gtk.Label(css_classes=["cv-headline"], xalign=0, wrap=True)
+        summary.append(self.headline)
         self.hint = Gtk.Label(
-            css_classes=["dim-label"], wrap=True, justify=Gtk.Justification.CENTER, max_width_chars=40
+            css_classes=["cv-hint"], wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, xalign=0, max_width_chars=32
         )
-        hero.append(self.hint)
-        self.primary = Gtk.Button(css_classes=["pill", "suggested-action"], halign=Gtk.Align.CENTER, margin_top=6)
+        summary.append(self.hint)
+        self.primary = Gtk.Button(css_classes=["pill", "suggested-action"], halign=Gtk.Align.START, margin_top=12)
         self.primary.connect("clicked", lambda *_: self.on_action(self.primary_action))
         self.primary_action = "pause"
-        hero.append(self.primary)
+        summary.append(self.primary)
         page.append(hero)
 
         prefs = Adw.PreferencesPage()
         self.turns_group = Adw.PreferencesGroup(title="Recent requests")
-        self.turns_empty = Adw.ActionRow(title="Nothing yet", subtitle="Requests you speak show up here")
+        self.turns_empty = Adw.ActionRow(title="No recent requests", subtitle="Your spoken requests will appear here.")
         self.turns_empty.add_css_class("dim-label")
         self.turn_rows: list[Adw.ActionRow] = []
         self.turns_group.add(self.turns_empty)
         prefs.add(self.turns_group)
 
-        self.svc_group = Adw.PreferencesGroup(title="Parts")
+        self.svc_group = Adw.PreferencesGroup(title="Services")
         self.svc_rows: dict[str, tuple[Adw.ActionRow, Gtk.Label]] = {}
         for name, label in LABELS.items():
             row = Adw.ActionRow(title=label)
-            word = Gtk.Label(css_classes=["dim-label"])
+            word = Gtk.Label(css_classes=["cv-service", "dim-label"], valign=Gtk.Align.CENTER)
             row.add_suffix(word)
             self.svc_group.add(row)
             self.svc_rows[name] = (row, word)
@@ -128,6 +151,12 @@ class StatusWindow(Adw.ApplicationWindow):
 
         view.set_content(page)
         self.set_content(view)
+
+    def _contrast(self, *_):
+        if Adw.StyleManager.get_default().get_high_contrast():
+            self.add_css_class("cv-contrast")
+        else:
+            self.remove_css_class("cv-contrast")
 
     def _menu_model(self):
         from gi.repository import Gio
@@ -145,7 +174,8 @@ class StatusWindow(Adw.ApplicationWindow):
         self.orb.add_css_class(status.phase.value)
         self.orb_icon.set_from_icon_name(icon_name(status.phase))
         self.headline.set_label(status.headline)
-        self.hint.set_label(status.hint or " ")
+        self.hint.set_label(status.hint)
+        self.hint.set_visible(bool(status.hint))
         if status.phase == Phase.PAUSED:
             self.primary_action, label = "resume", "Resume listening"
         elif status.phase in (Phase.OFF,) or (status.phase == Phase.ERROR and not status.services_running):

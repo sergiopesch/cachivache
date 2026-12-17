@@ -246,7 +246,8 @@ def _halves(part: str) -> list[str]:
         # weather question in the fixed grammar is known to end where a
         # request follows it ("…in London tomorrow and play some music?").
         left, _, right = part.rpartition(" and ")
-        if left and weather_place(left) and _REQUEST.match(right) and not _ASKS.match(right):
+        ours = _REQUEST.match(right) and not _ASKS.match(right) and not _POINTS_BACK.search(right)
+        if left and weather_place(left) and ours:
             return [left, right]
         return [part]
     pieces = [p.strip(" ,") for p in _AND.split(part) if p and p.strip(" ,")]

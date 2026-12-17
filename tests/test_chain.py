@@ -293,6 +293,8 @@ def test_a_weather_question_run_together_with_a_request_is_two_requests():
     assert answers.spoken_requests(said) == ["What's the weather in London tomorrow", "play some music?"]
     whole = "What does mute and play some music mean?"
     assert answers.spoken_requests(whole) == [whole]
+    back = "What's the weather in London and show it in Fahrenheit?"
+    assert answers.spoken_requests(back) == [back]
 
 
 def test_a_new_day_follows_the_forecast_of_the_same_city():

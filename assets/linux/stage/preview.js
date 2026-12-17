@@ -47,3 +47,23 @@ const slots = samples.map((card, i) => {
   renderCard(slot, card);
   return slot;
 });
+
+// Synthetic product records, shaped like products_card() in the brain.
+const jackets = [
+  { brand: "Uniqlo", name: "Utility jacket", price: "£59.90", in_stock: true,
+    sizes: ["S", "M", "L", "XL"], url: "https://shop.example/utility", image: "https://shop.example/one.jpg" },
+  { brand: "Zara", name: "Relaxed twill jacket", price: "£69.99", in_stock: false,
+    sizes: [], url: "https://shop.example/twill" },
+  { brand: "Burberry", name: "Short cotton gabardine jacket", price: "£1,250.00", in_stock: null,
+    sizes: [], url: "https://shop.example/gabardine" },
+];
+const productSample = {
+  type: "card", v: 1, id: "shop", kind: "products", state: "ready", private: false,
+  title: "Black jackets", data: { items: jackets }, actions: [{ id: "dismiss", label: "Dismiss" }],
+};
+if (location.search === "?products") {
+  slots[1].remove();
+  slots[3].remove();
+  renderCard(slots[0], { ...productSample, id: "searching", state: "pending", data: { items: jackets.slice(0, 1) } });
+  renderCard(slots[2], productSample);
+}

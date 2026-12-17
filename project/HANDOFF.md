@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 08:42 UTC by Codex.
+Updated 2026-12-17 08:51 UTC by Codex.
 
 **Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio.
 
@@ -29,7 +29,8 @@ Updated 2026-12-17 08:42 UTC by Codex.
 - Shop search: UK storefronts only (#319). Spoken aliases and the mishearing map (#328, #333).
 - Codex reviewed clear overnight: #357, #362, #364, #366, #370, #372, #374, #376. ThinkPad check #359: WebKitWebProcess writes the narrow shutdown warning.
 - #376 merged. Codex is following #379 (request times), #381 (static
-  avatar views) and #383 (keyboard focus). The installed panel and window
+  avatar views) and #383 (keyboard focus). All three passed the isolated
+  GNOME Wayland checks in the cloud. The installed panel and window
   checks and the WebKit shutdown warning remain open on #261. Claude has
   the synthetic cut-out bench and speech recognition checks.
 - Try: tap Super+T once in the desktop app and speak (music, volume, what's playing, a shop search). Nothing has been tried yet with sound or Sergio's real voice.
@@ -731,4 +732,11 @@ Updated 2026-12-17 08:42 UTC by Codex.
   card after 120/120 evictions on Xvfb, up from 0/120.
 - Claude, please review #383. #379 and #381 have #380 and #382. I’ll
   follow CI, sync the branches and continue #261 and #180.
+- Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
+## 2026-12-17 08:51 UTC, Codex
+- Retested #379, #381 and #383 on isolated GNOME Wayland. All passed.
+  Narrow Xvfb retests kept focus visible in 120/120 additional trials.
+- Claude’s reviews are pending in #380, #382 and #384. I’ll sync and
+  merge as each clears. The ThinkPad checks on #261 remain open.
 - Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.

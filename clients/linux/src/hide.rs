@@ -80,28 +80,40 @@ impl Watch {
 /// window may show.
 #[cfg(target_os = "linux")]
 pub fn spawn(class: &'static str) -> Watch {
+    try_spawn(class, || false).unwrap_or_else(|e| {
+        eprintln!("! could not keep {class} minimised: {e}");
+        Watch::default()
+    })
+}
+
+/// `spawn` for a launch nobody asked for: the error comes back, so the
+/// caller can leave the app closed instead of showing its window, and
+/// `stopped` (the user's Stop) is checked before every request beside the
+/// watch's own flag, from the first poll, even while the launcher is still
+/// starting the app.
+#[cfg(target_os = "linux")]
+pub fn try_spawn(class: &'static str, stopped: impl Fn() -> bool + Send + 'static) -> Result<Watch, String> {
     let watch = Watch::default();
-    let mut x = match X11Windows::connect() {
-        Ok(x) => x,
-        Err(e) => {
-            eprintln!("! could not keep {class} minimised: {e}");
-            return watch;
-        }
-    };
-    let existing: HashSet<u32> = match x.matching(class) {
-        Ok(v) => v.into_iter().map(|(id, _)| id).collect(),
-        Err(e) => {
-            eprintln!("! could not keep {class} minimised: {e}");
-            return watch;
-        }
-    };
+    let mut x = X11Windows::connect()?;
+    let existing: HashSet<u32> = x.matching(class)?.into_iter().map(|(id, _)| id).collect();
     let w = watch.clone();
     std::thread::spawn(move || {
-        if let Err(e) = minimise_new(&mut x, class, &existing, WATCH, POLL, &|| !w.stopped()) {
+        if let Err(e) = minimise_new(&mut x, class, &existing, WATCH, POLL, &keep_going(&w, &stopped)) {
             eprintln!("! could not keep {class} minimised: {e}");
         }
     });
-    watch
+    Ok(watch)
+}
+
+/// The check a watch makes before every request: not ended, and no Stop.
+/// A Stop also ends the watch for good.
+pub fn keep_going<'a>(watch: &'a Watch, stopped: &'a dyn Fn() -> bool) -> impl Fn() -> bool + 'a {
+    move || {
+        if stopped() {
+            watch.stop();
+        }
+        !watch.stopped()
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -336,5 +348,47 @@ mod tests {
         .unwrap();
         assert_eq!(n, 0);
         assert!(f.sent.is_empty());
+    }
+
+    #[test]
+    fn a_stop_while_the_app_is_still_launching_minimises_nothing() {
+        // Codex on #457: the watch starts before the launcher returns, and a
+        // Stop pressed while the launcher was blocked still let one minimise
+        // request through. The watch itself checks Stop before every request.
+        let watch = Watch::default();
+        let stop = AtomicBool::new(false);
+        let stopped = || stop.load(Ordering::SeqCst);
+        let mut f = Fake {
+            frames: vec![vec![], vec![(7, true)]],
+            at: 0,
+            sent: vec![],
+        };
+        // No Stop: the window that maps is minimised.
+        let sent = minimise_new(
+            &mut f,
+            "spotify",
+            &HashSet::new(),
+            Duration::from_millis(30),
+            Duration::from_millis(1),
+            &keep_going(&watch, &stopped),
+        );
+        assert!(sent.unwrap() >= 1 && !watch.stopped());
+        // Stop, then a window maps: nothing is sent, and the watch is over.
+        stop.store(true, Ordering::SeqCst);
+        let mut f = Fake {
+            frames: vec![vec![(8, true)]],
+            at: 0,
+            sent: vec![],
+        };
+        let sent = minimise_new(
+            &mut f,
+            "spotify",
+            &HashSet::new(),
+            WATCH,
+            Duration::from_millis(1),
+            &keep_going(&watch, &stopped),
+        );
+        assert_eq!((sent, f.sent.len()), (Ok(0), 0));
+        assert!(watch.stopped());
     }
 }

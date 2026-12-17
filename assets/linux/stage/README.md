@@ -28,6 +28,20 @@ stage hub. The hub handles Dismiss and card-owned Undo, and routes other
 actions to the publishing session.
 The renderer never opens URLs or requests remote images.
 
+### Working state
+
+A pending `status` card with `data.variant` set to `working` uses a short
+local caption and icon. The stage recognises `searching`, `shopping` and
+`weather`. All other labels show “Working…”. The public caption never
+includes a title, query or transcript. The result reuses the same card ID,
+even when the kind changes. Dismissing a cancelled request leaves earlier
+cards in place.
+
+The offline window check streams products into the working slot, checks
+keyboard focus and cancels a second request. The host measures time from
+arrival to paint. Measuring the 100 ms goal also requires the time from
+acceptance to delivery.
+
 ## Offline preview
 
 From the repository root run `python3 -m http.server 8799 --bind 127.0.0.1`.
@@ -78,6 +92,15 @@ The [light](window-light.png) and [dark](window-dark.png) captures show
 the GTK window with fictional music, volume and weather data. A lone card
 sits in the centre. Earlier cards keep their full contrast and move below
 the current one when the window is 760 pixels wide or narrower.
+
+The newest card has an accent outline. With three results, the forecast
+uses a single row of hours and the narrow window reduces the gaps between
+cards. The same 375 × 700 GTK stage shows the difference below. All data
+is fictional.
+
+| Before | After |
+| --- | --- |
+| ![The music card runs below the window](three-before.png) | ![All three cards fit and the forecast is outlined](three-after.png) |
 
 With the desktop dependencies, WebKitGTK 6, Xvfb and D-Bus installed,
 run these offline checks from the repository root. Both use an isolated

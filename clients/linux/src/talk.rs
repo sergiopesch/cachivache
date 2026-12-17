@@ -187,6 +187,46 @@ pub fn push_to_talk(a: Args) -> Result<(), String> {
     }
 }
 
+/// Start Spotify minimised while the client gets ready (Sergio, 17 Dec:
+/// yes to keeping it open and hidden), on its own thread so "Ready" never
+/// waits for it. A failure is one log line; the first play then starts the
+/// app as before.
+#[cfg(target_os = "linux")]
+fn warm_music(mode: freefall_client_core::protocol::Mode, private: bool, stops: &crate::standby::Stops) {
+    use freefall_client_core::backend::Launcher;
+    use freefall_client_core::protocol::Mode;
+
+    let setting = std::env::var("CACHIVACHE_WARM_MUSIC").ok();
+    // A Private client acts inside one app only (media lines are refused
+    // there): it starts no other app either.
+    if !crate::media::warms(
+        matches!(mode, Mode::Background | Mode::Drive) && !private,
+        setting.as_deref(),
+    ) {
+        return;
+    }
+    // From here on: a Stop means no launch, and ends the window watch.
+    let stopped = stops.since();
+    std::thread::spawn(move || {
+        let started = crate::media::Mpris::session().and_then(|player| {
+            crate::media::warm(
+                &player,
+                &stopped,
+                || crate::hide::try_spawn("spotify", stopped.clone()),
+                || {
+                    crate::apps::GioLauncher::default()
+                        .open("Spotify", freefall_client_core::backend::OpenScope::AppOnly)
+                        .map(|_| ())
+                },
+            )
+        });
+        // Quiet on success: the desktop app reads this stream for status.
+        if let Err(e) = started {
+            eprintln!("! {e}");
+        }
+    });
+}
+
 #[cfg(target_os = "linux")]
 fn run(a: Args) -> Result<(), String> {
     use std::sync::{Arc, Mutex};
@@ -227,6 +267,7 @@ fn run(a: Args) -> Result<(), String> {
         stops.clone(),
         quit,
     );
+    warm_music(a.mode, a.private.is_some(), &stops);
     // Said before any request: with a saved restore token GNOME may share
     // the screen again with no picker.
     eprintln!("{}", crate::disclosure(&a));
@@ -357,6 +398,7 @@ fn request(
             task_events(&rx, &in_task, hands_free, t0.elapsed().as_secs_f64())
         }),
     };
+    let ordered = std::env::var("CACHIVACHE_ORDERED_OUTPUT").is_ok_and(|v| v == "1");
     let mut printed = Vec::new();
     let result = runner::run_with_launcher(
         crate::CLIENT_NAME,
@@ -365,7 +407,11 @@ fn request(
         hooks,
         Box::new(crate::apps::GioLauncher::default()),
         |line| {
-            println!("{line}");
+            if ordered {
+                eprintln!("{}", desktop_output(&line));
+            } else {
+                println!("{line}");
+            }
             printed.push(line);
         },
     );
@@ -381,7 +427,7 @@ fn request(
                 // was not a request is ignored quietly, never an error.
                 eprintln!("{IGNORED}");
             } else {
-                eprintln!("✗ {e}");
+                eprintln!("{}", request_error(e, ordered));
             }
             // A model or search failure is shown hands-free too: the request
             // was heard and nothing happened, so the user has to know.
@@ -403,6 +449,21 @@ fn request(
         return Err(LOST.into());
     }
     Ok(latch)
+}
+
+// Use the same pipe as Listening and done in the desktop app. Keep a
+// transcript or answer on one line so it cannot emit a status of its own.
+#[cfg(any(target_os = "linux", test))]
+fn desktop_output(line: &str) -> String {
+    format!("@cachivache-output {}", line.replace(['\r', '\n'], " "))
+}
+
+// A speech error can quote the transcript too. Its continuation lines
+// must not become a completion or a tagged request in the desktop reader.
+#[cfg(any(target_os = "linux", test))]
+fn request_error(e: &str, ordered: bool) -> String {
+    let line = format!("✗ {e}");
+    if ordered { line.replace(['\r', '\n'], " ") } else { line }
 }
 
 /// Printed for hands-free speech that was not a request (the desktop app
@@ -551,6 +612,24 @@ pub fn listen(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_output_keeps_multiline_speech_inside_one_private_record() {
+        assert_eq!(
+            desktop_output("heard: a\n✓ done (0.1 s)\rstopped: b"),
+            "@cachivache-output heard: a ✓ done (0.1 s) stopped: b"
+        );
+    }
+
+    #[test]
+    fn only_the_desktop_folds_transcripts_quoted_in_speech_errors() {
+        let error = "speech: Heard \"one\n✓ done (0.1 s)\r@cachivache-output heard: two\"";
+        assert_eq!(
+            request_error(error, true),
+            "✗ speech: Heard \"one ✓ done (0.1 s) @cachivache-output heard: two\""
+        );
+        assert_eq!(request_error(error, false), format!("✗ {error}"));
+    }
 
     /// The reviewer's case: a peek whose handshake is held until the
     /// utterance's request has started and a Stop is queued, then released

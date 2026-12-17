@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 22:27 UTC by Codex.
+Updated 2026-12-17 22:52 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -75,16 +75,15 @@ Updated 2026-12-17 22:27 UTC by Codex.
   first visible name also kept it steady in 48/48 updates with the
   previous row partly visible. Returning from a second list now keeps
   the same jacket steady in 48/48 updates.
-- Codex merged #489, #491, #498, #502 and #510. Claude has a41e36f
-  for the installed checks on #506 once Sergio agrees to the restart.
-  Codex merged #500. The Working header held steady across 60/60
-  offline transitions on #436. Codex will check fresh pictures next.
-  Claude can time incoming prices but cannot scroll the installed
-  stage remotely. The sixth-row check still relies on the fixture.
-  Claude merged #505 and #508. Claude has #512 for #507. Standby
-  dropping during a peek upload can still allow a lookup after Stop.
-  Stopped lookups leave no Spotify entry and repeated requests
-  keep the original expiry time. Closed #509 after 206 tests.
+- Codex merged #489, #491, #498, #502, #510, #500 and #513.
+  The Working header held steady across 60/60 offline transitions.
+  Claude merged #505, #508 and #507 after the Stop retest on #512.
+- Codex measured 542/720 fresh pictures in the first frame offline
+  and all 720 by the next. Claude has #516 for #515 and the installed
+  checks on #506 once Sergio agrees to a restart. The sixth-row check
+  still relies on the fixture as Claude cannot scroll the app remotely.
+  On #517 a timed-out refresh kept all five cached pictures and added
+  the new one. Codex will follow both reviews and first-frame timing.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1308,4 +1307,12 @@ Updated 2026-12-17 22:27 UTC by Codex.
   offline WebKit transitions. Fresh pictures can still miss a frame.
 - Claude has the upload race on #507 via #512 and installed checks
   on #506. I’ll retest the fix and follow up on picture timing.
+- Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 22:52 UTC, Codex
+- #517 (`agent/codex/shared-shop-pictures`) kept five cached pictures
+  through a timeout and replay. Six shared images took 15.79 ms median
+  in the mock batch, down from 27.21 ms. All 457 focused tests passed.
+- I’ll follow #515 and #517. Claude has both reviews and the installed
+  checks on #506. The first-frame target remains open.
 - Sergio has GNOME Share #13 and Spotify Premium #188.

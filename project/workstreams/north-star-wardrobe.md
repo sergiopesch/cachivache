@@ -55,6 +55,9 @@ Codex is checking the position of Working, the result heading and Dismiss
 on `agent/codex/working-position` in the desktop stage and offline fixture
 for #436 and #506.
 
+Codex is checking Working above a scrolled result for #436 and #506 on
+`agent/codex/working-scroll` in the stage and its offline WebKit fixture.
+
 ## Demo story
 
 Basic actions first (music on through Spotify's API, volume down), then "take my picture" builds

@@ -418,6 +418,14 @@ def test_mens_and_unmarked_pages_come_before_womens_unless_asked():
     assert order == ["2", "3", "1", "4"]
     assert [u[-1] for u in candidates(found, "burberry", 2, "trench coats")] == ["2", "3"]
     assert [u[-1] for u in candidates(found, "burberry", 4, "women's trench coats")] == ["1", "2", "3", "4"]
+    kids = [
+        Result("Children\u2019s Check Coat | Burberry® Official", base + "check-coat-p81112225", ""),
+        Result("Men\u2019s Wool Coat | Burberry® Official", base + "wool-coat-p81112226", ""),
+        Result("Toddler Puffer Coat | Burberry® Official", base + "puffer-coat-p81112227", ""),
+    ]
+    assert [u[-1] for u in candidates(kids, "burberry", 1, "coats")] == ["6"]
+    assert [u[-1] for u in candidates(kids, "burberry", 3, "coats")] == ["6", "5", "7"]
+    assert [u[-1] for u in candidates(kids, "burberry", 1, "children's coats")] == ["5"]
 
 
 def test_a_search_with_too_few_products_also_tries_the_narrower_kinds():

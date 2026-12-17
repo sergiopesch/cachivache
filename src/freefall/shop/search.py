@@ -108,7 +108,11 @@ def tidy(product: Product) -> Product:
 # Sergio shops for himself. Until the profile card says who the clothes are
 # for, pages a shop marks as women's or children's go after the rest (they
 # are kept: a short list beats an empty card), unless the request names them.
-_NOT_MENS = re.compile(r"\b(?:wom[ae]n(?:'s|s)?|ladies|girls?|boys?|kids?|baby|bab(?:y|ies)|mujer|niñ[ao]s?)\b", re.I)
+_NOT_MENS = re.compile(
+    r"\b(?:wom[ae]n|ladies|girls?|boys?|child(?:ren)?|kids?|toddlers?|infants?|newborns?|bab(?:y|ies)|juniors?|teens?"
+    r"|mujer(?:es)?|niñ[ao]s?|beb[eé]s?)\b",
+    re.I,
+)
 
 
 def candidates(results: list[web.Result], brand_key: str, limit: int = PER_BRAND, what: str = "") -> list[str]:

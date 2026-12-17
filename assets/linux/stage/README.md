@@ -124,6 +124,11 @@ the rail before its first paint, the page retires that update’s timer
 without recording a paint or dismissing the card in the brain. Reusing
 the card ID starts a new timer that a late eviction cannot remove.
 
+If the oldest card has keyboard focus when it leaves a full rail, focus
+moves to the remaining card nearest that end. Press Tab to reach its
+first button. If you were using another card, your focus stays there.
+The check covers two consecutive removals and a surviving button.
+
 The check measures 30 warm weather updates per theme after five warm-ups, from submission to the WebKit
 paint callback. Use `--timings-only` with the previous layout to skip the
 new positioning checks. Software rendering on Xvfb cannot establish the

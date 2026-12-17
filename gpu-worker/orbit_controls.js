@@ -37,16 +37,76 @@ function orbitControls(canvas, render) {
   return { front, slider, back };
 }
 
+// Only valid for this fixed-size, static cloud. Keep both images in the
+// card's WebGL context and release them before the probe returns.
+function fixedViews(gl, render) {
+  const { width, height } = gl.canvas;
+  const views = new Map();
+  function copy(target, frame) {
+    gl.bindFramebuffer(target, frame);
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(target, null);
+  }
+  function show(angle) {
+    if (angle !== 0 && angle !== 180) return render(angle);
+    if (views.has(angle)) {
+      // WebKit can clear a discarded drawing buffer on first use after
+      // presentation. Initialise it before blitting or the copy can go black.
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      return copy(gl.READ_FRAMEBUFFER, views.get(angle).frame);
+    }
+
+    render(angle);
+    const frame = gl.createFramebuffer();
+    const image = gl.createRenderbuffer();
+    if (!frame || !image) {
+      gl.deleteFramebuffer(frame);
+      gl.deleteRenderbuffer(image);
+      throw new Error("Could not allocate a preset");
+    }
+    gl.bindRenderbuffer(gl.RENDERBUFFER, image);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, width, height);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, frame);
+    gl.framebufferRenderbuffer(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, image);
+    views.set(angle, { frame, image });
+    copy(gl.DRAW_FRAMEBUFFER, frame);
+  }
+  function clear() {
+    for (const { frame, image } of views.values()) {
+      gl.deleteFramebuffer(frame);
+      gl.deleteRenderbuffer(image);
+      if (gl.isFramebuffer(frame) || gl.isRenderbuffer(image)) throw new Error("Preset survived cleanup");
+    }
+    views.clear();
+  }
+  return { show, clear };
+}
+
 async function checkControls(gl, draw, points, record) {
+  const render = angle => draw(angle * Math.PI / 180, 1, points, true);
+  let fresh = 0;
+  const views = fixedViews(gl, angle => {
+    fresh++;
+    render(angle);
+  });
+  try {
+    await exerciseControls(gl, points, record, render, views, () => fresh);
+  } finally {
+    views.clear();
+  }
+  if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error("WebGL error");
+}
+
+async function exerciseControls(gl, points, record, render, views, freshDraws) {
   const canvas = gl.canvas;
   const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
-  const render = angle => draw(angle * Math.PI / 180, 1, points, true);
   let draws = 0, started, last;
   const { front, slider, back } = orbitControls(canvas, angle => {
     started = performance.now();
     draws++;
     last = angle;
-    render(angle);
+    views.show(angle);
   });
   const reference = new Uint8Array(canvas.width * canvas.height * 4);
   const actual = new Uint8Array(reference.length);
@@ -82,16 +142,39 @@ async function checkControls(gl, draw, points, record) {
   record("Four draws + readback", points, direct);
   record("One draw + readback", points, queued);
 
-  for (const [button, angle] of [[back, 180], [front, 0]]) {
-    draws = 0;
-    button.click();
-    await nextFrame();
-    if (draws !== 1 || last !== angle || slider.valueAsNumber !== angle) throw new Error("Wrong preset");
-    read(actual);
-    render(angle);
-    read(reference);
-    if (actual.some((byte, j) => byte !== reference[j])) throw new Error("Preset image mismatch");
+  const baseline = [], first = [], repeat = [];
+  const presets = [[front, 0, reference], [back, 180, new Uint8Array(reference.length)]];
+  // Visit Front, Back, Front, Back. Both images must coexist and each
+  // repeat must replace the opposite view without a new point draw.
+  for (let i = 0; i < 18; i++) {
+    views.clear();
+    for (const mode of [baseline, first, repeat]) {
+      for (const [button, angle, expected] of presets) {
+        if (mode === baseline) {
+          await nextFrame();
+          const start = performance.now();
+          render(angle);
+          read(expected);
+          if (i >= 3) baseline.push(performance.now() - start);
+          continue;
+        }
+        // A no-op must not pass by leaving an earlier draw on screen.
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        draws = 0;
+        const before = freshDraws();
+        button.click();
+        await nextFrame();
+        if (draws !== 1 || last !== angle || slider.valueAsNumber !== angle) throw new Error("Wrong preset");
+        if (freshDraws() - before !== Number(mode === first)) throw new Error("Unexpected preset draw count");
+        read(actual);
+        if (i >= 3) mode.push(performance.now() - started);
+        if (actual.some((byte, j) => byte !== expected[j])) throw new Error("Preset image mismatch");
+      }
+    }
   }
+  record("Preset redraw + readback", points, baseline);
+  record("Preset first + readback", points, first);
+  record("Preset repeat + readback", points, repeat);
   // Simulate removal with an outstanding request. Restore the original
   // contents afterwards so the host must still mask the whole card.
   draws = 0;
@@ -102,5 +185,4 @@ async function checkControls(gl, draw, points, record) {
   await nextFrame();
   if (draws) throw new Error("Drew a detached canvas");
   slot.append(card);
-  if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error("WebGL error");
 }

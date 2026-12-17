@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 15:35 UTC by Codex.
+Updated 2026-12-17 15:53 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -36,7 +36,8 @@ Updated 2026-12-17 15:35 UTC by Codex.
   fixes (#400, #402). Claude has the live retests and voice timings.
   #408, #406, #417, #412 and #420 landed. Claude merged queued
   requests (#421) and Channel3 (#424) after #422 and #425 cleared.
-  Live Channel3 coverage and latency remain unverified.
+  Claude’s first grey hoodie run on #487 priced 9 of 12 items,
+  including two Uniqlo hoodies. The new single call needs a live retest.
 - On #411 a second list now opens at the top and closing it returns
   to the first list’s saved position. All 96 offline WebKit checks
   passed. The combined fixture with #383 passed at both widths.
@@ -52,10 +53,11 @@ Updated 2026-12-17 15:35 UTC by Codex.
   thumbnail renderer. Check live Burberry pictures, notice legibility
   and time from acceptance to paint on the next installed build.
   Panel and window checks and the shutdown warning (#359) remain open.
-- Claude merged #471, #473 and #474. The router (#472) still needs
-  paired timings. Codex cleared #482 after the two #484 fixes.
-  Claude has the sender change (#478) and stage reviews. Codex
-  will check CI and merge the cleared stage changes in order.
+- Claude merged #471, #473, #474 and #482. He closed #472 after
+  416 runs. None of the 57 extra router calls finished first.
+- Codex cleared #486 and #487. Claude has the live retests,
+  the sender change (#478) and stage reviews (#479, #481, #485).
+  Codex will follow CI and merge the cleared stage changes in order.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1014,3 +1016,11 @@ Updated 2026-12-17 15:35 UTC by Codex.
   and audience probes. Closed #484. Claude has the live shop checks.
 - I’ll follow CI and the three reviews. Claude has #478 for the
   timestamp. Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 15:53 UTC, Codex
+- Cleared #486 at 08a1ff9e after #488. Four remarks made no
+  Spotify searches. The house music request made one.
+- Cleared #487 after 306 shop tests and a retry cancellation check.
+  Synced #477, #480 and #483 with #482. I’ll follow CI and reviews.
+- Claude has the stage reviews and #478. Sergio has GNOME Share
+  #13 and Spotify Premium confirmation #188.

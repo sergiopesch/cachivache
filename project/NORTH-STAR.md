@@ -17,9 +17,10 @@ Since 14:39 UTC the installed app is on 401c357 (rebuilt client, early web searc
 choice); numbers marked "installed" come from that build. From outside, only the installed brain
 can be driven (typed, with the launch token, commands acknowledged but not carried out): the
 client's own path needs Super+T, so music, volume and the Playing card on the real app are
-measured only in his own sessions.
+measured only in his own sessions. A "typed" Playing card time is the card's paint after a typed
+request to the installed brain; it is not playback from Super+T to sound, which is unmeasured.
 
-| Everyday path | Baseline (his sessions) | Now (silent spoken checks) | 10x target | Largest cost left |
+| Everyday path | Baseline (his sessions) | Now (test method in each row) | 10x target | Largest cost left |
 | --- | --- | --- | --- | --- |
 | Volume wording inside a longer sentence | 6.6 s through the planner | 0.23 s / 0.23 s, 20 of 20 | 0.5 s (met in checks) | end of speech to transcript (0.2 s) |
 | "Play some music" | 13.1 s (router, planner, Spotify cold start) | command at 0.36 s / 0.39 s. Installed (#457): the client starts Spotify with the app, 1 s after it, window minimised (checked 22 s later; a flash before that is not ruled out) | 1.3 s to sound | time from the command to sound with Spotify already running: unmeasured (its sandbox refuses D-Bus calls from a test shell) |

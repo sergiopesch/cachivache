@@ -87,8 +87,20 @@ class OpenAIResponses:
                     "response.incomplete",
                     "response.refusal.done",
                 ):
-                    raise ProviderError(f"OpenAI Responses: {kind}")
+                    raise ProviderError(f"OpenAI Responses: {kind}", code=_why(kind, event))
             raise ProviderError("Responses stream ended prematurely")
+
+
+def _why(kind: str, event: dict) -> str:
+    """The fixed identifiers that say why a stream stopped, e.g.
+    "response.incomplete.max_output_tokens"; never the message text."""
+    response = event.get("response") if isinstance(event.get("response"), dict) else {}
+    details = response.get("incomplete_details") or {}
+    error = response.get("error") or event
+    reason = details.get("reason") if isinstance(details, dict) else None
+    if not reason and isinstance(error, dict):
+        reason = error.get("code") or (error.get("type") if error is not event else None)
+    return f"{kind}.{reason}" if isinstance(reason, str) and reason else kind
 
 
 def create(model, config):

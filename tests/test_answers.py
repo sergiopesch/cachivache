@@ -1326,3 +1326,19 @@ def test_a_router_timeout_is_not_retried_past_the_deadline():
     with pytest.raises(answers.RouteError) as err:
         t(answers.answer("12 inches in cm", Slow(), "k", today=TODAY, speculate=True, route_timeout_s=0.1))
     assert Slow.calls == 1 and "TimeoutError" in str(err.value)
+
+
+def test_a_provider_raised_timeout_is_not_retried_and_never_plans():
+    class TimesOut:
+        calls = 0
+
+        async def stream(self, *a, **k):
+            TimesOut.calls += 1
+            if TimesOut.calls == 1:
+                raise TimeoutError
+            yield "ACT"
+
+    with pytest.raises(answers.RouteError) as err:
+        run(answers.answer("12 inches in cm", TimesOut(), "k", today=TODAY, speculate=True))
+    assert TimesOut.calls == 1
+    assert str(err.value).count("TimeoutError") == 1

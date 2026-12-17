@@ -478,6 +478,8 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
             for attempt in range(2):
                 try:
                     return await _complete(provider, system, request, 120)
+                except TimeoutError:
+                    raise  # a slow model is not retried: named once below
                 except Exception as exc:
                     failed.append(f"{_failure(exc)}@{(perf_counter() - t0) * 1000:.0f}ms")
                     if attempt:

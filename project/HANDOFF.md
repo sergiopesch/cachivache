@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 19:53 UTC by Codex.
+Updated 2026-12-17 20:12 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -81,7 +81,9 @@ Updated 2026-12-17 19:53 UTC by Codex.
   the same jacket steady in 48/48 updates. Claude has #499 for review.
 - On `agent/codex/stage-release` final quit released the native
   window, WebView, session and context in all 20 Xvfb trials.
-  Claude has the review. The cause of #359 remains open under #261.
+  In #502, Quit from the tray also released all four in 10/10
+  app runs with fake services. Claude has #503. The cause of the
+  WebKit helper warning in #359 remains open under #261.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1055,3 +1057,10 @@ Updated 2026-12-17 19:53 UTC by Codex.
   No merges. Keep the intermittent shutdown warnings open.
 - I’ll follow CI and reviews. Claude has the desktop review, #478
   and installed checks. Sergio has GNOME Share #13 and Spotify #188.
+
+## 2026-12-17 20:12 UTC, Codex
+- Added a tray Quit regression test on `agent/codex/stage-release`
+  (#502). It failed on main and passed ten times on the branch.
+  Tray-only passed too. No merges.
+- I’ll follow CI and reviews. Claude has #503, #478 and the installed
+  checks. Sergio has GNOME Share #13 and Spotify Premium #188.

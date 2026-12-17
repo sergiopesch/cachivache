@@ -3,7 +3,7 @@ order, the top bar item follows the client's lines, Pause stops only the
 client, and Quit stops everything it started and nothing else.
 
     dbus-run-session -- /usr/bin/python3 clients/linux/desktop/tests/app_e2e.py
-(add xvfb-run for the window; without a display it runs tray-only).
+(use xvfb-run when GTK 4 and libadwaita are installed).
 """
 
 import os
@@ -17,6 +17,19 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+
+# Isolate the stage socket, WebKit cache and launch token as well as
+# the app settings. GLib can cache these directories on import.
+# A deep TMPDIR can exceed the Unix socket path limit in WebKit.
+sandbox = tempfile.TemporaryDirectory(prefix="cv-app-", dir="/tmp")
+tmp = Path(sandbox.name)
+os.environ["HOME"] = str(tmp)
+os.environ["XDG_CACHE_HOME"] = str(tmp / "cache")
+os.environ["XDG_RUNTIME_DIR"] = str(tmp)
+os.environ["CACHIVACHE_FIXTURE_PARENT"] = str(os.getpid())
+os.environ["XDG_CONFIG_HOME"] = str(tmp / "config")
+os.environ["XDG_STATE_HOME"] = str(tmp / "state")
+os.environ["XDG_DATA_HOME"] = str(tmp / "data")
 
 import gi  # noqa: E402
 
@@ -38,16 +51,16 @@ def port_open(port):
         return False
 
 
-tmp = Path(tempfile.mkdtemp(prefix="cv-app-"))
-os.environ["XDG_CONFIG_HOME"] = str(tmp / "config")
-os.environ["XDG_STATE_HOME"] = str(tmp / "state")
-os.environ["XDG_DATA_HOME"] = str(tmp / "data")
 # The external one: already running before the app starts, must survive Quit.
-ext_port, brain_port = free_port(), free_port()
+ext_port = free_port()
 fake = [sys.executable, str(HERE / "fake_service.py")]
 external = subprocess.Popen([*fake, "server", str(ext_port)])
+deadline = time.monotonic() + 10
 while not port_open(ext_port):
+    if external.poll() is not None or time.monotonic() >= deadline:
+        raise RuntimeError("The external fixture did not start")
     time.sleep(0.05)
+brain_port = free_port()  # the external service now holds its port
 cfg = tmp / "config" / "cachivache" / "app.toml"
 cfg.parent.mkdir(parents=True)
 q = lambda xs: "[" + ", ".join(f'"{x}"' for x in xs) + "]"  # noqa: E731
@@ -154,9 +167,17 @@ def wait(cond, what, timeout=10):
     )
 
 
-def client_pids():
-    out = subprocess.run(["pgrep", "-f", "fake_service.py client"], capture_output=True, text=True).stdout
-    return [int(p) for p in out.split()]
+# Remember the actual processes before Pause and Quit. Merely checking
+# that the supervisor removed its PID file would miss a surviving child.
+clients = []
+
+
+def remember_client():
+    pid_file = tmp / "state" / "cachivache" / "client.pid"
+    pid = int(pid_file.read_text().split()[0])
+    process = Path(f"/proc/{pid}")
+    assert process.is_dir(), "expected a running voice client"
+    clients.append(process)
 
 
 def drive():
@@ -173,11 +194,13 @@ def drive():
         wait(lambda: "✓ “open firefox please” 0.8 s" in labels(), "the finished request in the menu")
         wait(lambda: "Ready: Hold Super+T to talk · tap for hands-free" in labels(), "the ready line")
         assert port_open(brain_port), "brain not started"
+        assert len(list((tmp / "cachivache").glob("launch-*.token"))) == 1, "expected a private launch token"
         log = (tmp / "state" / "cachivache" / "logs" / "client.log").read_text()
         assert "open firefox" not in log and "<4 words, not kept>" in log, log
+        remember_client()
         click("Pause listening")
         wait(lambda: prop("IconName").endswith("-muted-symbolic"), "the paused icon")
-        wait(lambda: not client_pids(), "the client to stop")
+        wait(lambda: not clients[0].exists(), "the client to stop")
         assert port_open(brain_port), "pause must keep the brain warm"
         click("Resume listening")
         wait(lambda: prop("IconName").endswith("-idle-symbolic"), "idle after resume")
@@ -185,13 +208,13 @@ def drive():
         auto = tmp / "config" / "autostart" / "io.github.sergiopesch.Cachivache.desktop"
         wait(auto.exists, "the autostart entry")
         assert "--background" in auto.read_text()
+        remember_client()
         click("Quit Cachivache")
     except BaseException as e:  # noqa: BLE001
         errors.append(e)
         import traceback
 
         traceback.print_exc()
-        subprocess.run(["pkill", "-f", "fake_service.py"])
         os._exit(1)
 
 
@@ -204,9 +227,11 @@ try:
     assert code == 0, code
     assert not errors, errors
     assert not port_open(brain_port), "Quit must stop the brain it started"
-    assert not client_pids(), "Quit must stop the client"
+    assert len(clients) == 2 and not any(p.exists() for p in clients), "Quit must stop the client"
     assert port_open(ext_port) and external.poll() is None, "Quit must leave a service it did not start"
+    assert not any((tmp / "cachivache").glob("launch-*.token")), "Quit must remove the launch token"
     print("app e2e: OK")
 finally:
     external.kill()
-    subprocess.run(["pkill", "-f", "fake_service.py"])
+    external.wait(timeout=5)
+    sandbox.cleanup()

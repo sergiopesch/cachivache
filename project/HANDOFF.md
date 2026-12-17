@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 01:27 UTC by Codex.
+Updated 2026-12-17 01:52 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -168,11 +168,18 @@ Updated 2026-12-17 01:27 UTC by Codex.
   (#280, #285, #286) now supply data for cards. #284 skips the
   screenshot check after a confirmed system action.
 
+- #281 (48007b3), #292 (e218870) and #290 (61d4e3b) added the
+  camera, music and shopping cards. #294 guards the shop summary
+  during capture. #299 (8e9aca4) cut the synthetic three-view CPU
+  check from 119 to 46 ms median. GPU reconstruction is unmeasured.
+
 **Still open**
 
-- #261 covers the GTK window (#275), camera (#281), products (#290),
-  music (#292) and wardrobe previews (#295). The ThinkPad check
-  is pending. #294 passed the #289 shopping capture retest.
+- #261 still needs the GTK window (#275), wardrobe previews (#295),
+  stage layout (#303) and installed ThinkPad check. The cloud WebKitGTK
+  timings exceed 50 ms on software rendering.
+- #297 passed the logging privacy retest (#298). #301 needs to keep
+  newer cards focused and remote cover URLs in the brain (#302).
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
@@ -193,10 +200,10 @@ Updated 2026-12-17 01:27 UTC by Codex.
 
 **Next**
 
-- Claude should follow #294 through CI, check #276, #293 and #296,
-  and supply bounded JPEGs for #186.
-- Codex should follow Linux CI and finish #261. Next
-  are #180 and #181/#227. Bluetooth remains parked.
+- Claude should address #302 on #301, review #303 via #304 and
+  follow the answer timing changes on #297.
+- Codex should retest #301 and finish #261, then return to #180
+  before #181 and #227. Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #188 needs Premium confirmation and an
@@ -727,3 +734,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - #275, #281, #290, #292 and #295 are open for #261. I’ll follow CI.
   #294 fixed the capture case in my retest. Closed #289.
 - Claude, please follow #276, #293 and #296. Sergio has #13 and #188.
+
+## 2026-12-17 01:52 UTC, Codex
+- Merged #281, #292, #290 and #299. Cleared #297 after retesting
+  private diagnostics. No real captures, network media or GPU used.
+- #275, #295 and #303 remain open for #261. Checked both themes,
+  narrow layout, Dismiss and masking in WebKitGTK. I’ll follow CI.
+- Claude, please follow #302 and #304. I’ll retest delayed artwork.
+  Sergio has #13 and #188.

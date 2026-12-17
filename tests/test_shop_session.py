@@ -346,7 +346,17 @@ def test_one_unknown_leading_word_is_dropped_never_searched(said, line):
 
 @pytest.mark.parametrize(
     "said",
-    ["my sister on Zara", "Alice password on Zara", "two unknown jeans on Zara", "Crinchcoat on Burberry"],
+    [
+        "my sister on Zara",
+        "Alice password on Zara",
+        "Alice jacket on Zara",
+        "two unknown jeans on Zara",
+        "Crinchcoat on Burberry",
+        "not jeans on Zara",
+        "no vaqueros en Zara",
+        "sin vaqueros en Zara",
+        "never jeans on Zara",
+    ],
 )
 def test_more_than_one_unknown_word_or_no_garment_stays_out(said):
     assert answers.early_shop(said) is None

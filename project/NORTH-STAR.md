@@ -4,13 +4,13 @@ The wardrobe demo (ADR 0004 on ADR 0003) as steps in story order. **Each agent r
 before every run, does its Next up, and updates its row (status, evidence) in the same PR that
 lands the work.** No PRs only to update this file: the hourly director pass folds changes in.
 
-**Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio (17 Dec 00:20 UTC).
+**Progress:** 1 of 12 steps works on the laptop, 0 verified by Sergio (17 Dec 01:20 UTC).
 
 ## Next up
 
 | Agent | Now | Done when | Queued behind it |
 | --- | --- | --- | --- |
-| Claude | 1. Press-once listening | Tap Super+T, then spoken requests act and rambling is ignored, on the ThinkPad build the app launches; end of speech to action median and p95 in the PR | Fast paths for natural music/volume phrasing, and no screen re-check after a successful system command |
+| Claude | 1. Press-once listening (#277) | Tap Super+T, then spoken requests act and rambling is ignored, on the ThinkPad build the app launches; end of speech to action median and p95 in the PR | Shorter end-of-speech wait (0.5-0.7 s now); no screen re-check after a confirmed system command (#284); step 2 on the app's own launch path |
 | Codex | 12. Liquid Glass design (#261) | Logo, icons, tray, status window and all cards restyled, now-playing card included, merged and shown on the ThinkPad | 7. 3D avatar (#180) |
 
 ## Steps
@@ -24,11 +24,11 @@ at the stretch.
 
 | # | Step | Owner | Status | Measured now | Target | Stretch | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Press-once listening (tap Super+T, VAD, act per request) | Claude | built | – | 1 s to action | 0.4 s | branch agent/claude/hands-free |
-| 2 | Music on, no Spotify window | Claude | works on laptop | 0.28 s warm, 0.73 s cold (+0.24 s speech to text) | 0.5 s | 0.15 s | #263, #194 |
-| 3 | Volume down | Claude | works on laptop (exact phrases) | instant path 1 ms; natural phrasing 7-16 s via planner | 0.5 s | 0.15 s | #234, #237 |
+| 1 | Press-once listening (tap Super+T, VAD, act per request) | Claude | built | 0.9-1.1 s to ✓ (silent test, dry-run, test build, n=4) | 1 s to action | 0.4 s | #277 |
+| 2 | Music on, no Spotify window | Claude | passes CI | one-shot `--text` under systemd-run: 0.28 s warm, 0.73 s cold (+0.24 s speech to text); not yet through the installed app | 0.5 s | 0.15 s | #263, #194 |
+| 3 | Volume down | Claude | works on laptop (exact phrases) | instant path 1 ms; natural phrasing now instant too (#279, silent test 0.99 s speech end to ✓) | 0.5 s | 0.15 s | #234, #237, #279 |
 | 4 | Now-playing card | Claude | built | – | 0.5 s | 0.2 s | #267 |
-| 5 | Hands-free three-pose capture | Claude (cards) | not started | – | 3 s for 3 shots | 1.5 s | ADR 0004 |
+| 5 | Hands-free three-pose capture | Claude (cards) | built (shutter logic) | – | 3 s for 3 shots, excluding the intentional 0.5 s hold and visible 3 s countdown per pose (kept: they are the user's safeguard) | 1.5 s | ADR 0004, #273, #281 |
 | 6 | Unaltered studio cut-out | Claude (cards) | passes CI | – | 2 s | 0.5 s | #246, #249 |
 | 7 | 3D avatar | Codex | built (spike) | – | 30 s | 8 s | #180, #195 |
 | 8 | Shop search and product cards | Claude (cards) | not started | – | 3 s to first card | 1 s | ADR 0004 |
@@ -36,7 +36,7 @@ at the stretch.
 | 10 | Cloth physics drape | Codex | built (synthetic) | – | 20 s per garment | 5 s | #181, #227, #198, #257 |
 | 11 | Catwalk finale | Codex | not started | – | 15 s to start | 5 s | ADR 0004 |
 | 12 | Liquid Glass design | Codex | built (in progress) | card paint – | 50 ms | 16 ms (one frame) | #261, #265, #271 |
-| – | Web answer (weather-style) | Claude | works on laptop | 3.7 s median, 6.8 s p95 | 1.5 s | 0.6 s | #216, #253 |
+| – | Web answer (weather-style) | Claude | works on laptop | 3.7 s median, 6.8 s p95 (silent test: 4.9 s, route 2.0 s + answer 2.6 s) | 1.5 s | 0.6 s | #216, #253 |
 
 ## Standing speed item (both agents, every night)
 
@@ -51,8 +51,11 @@ answer (3.7 s); Codex takes card paint and the avatar pipeline's slowest stage.
 
 ## Director pass (Claude, hourly)
 
-Rebuild the table from merged PRs, issues and test logs. Pick each agent's Now by one rule: the
-earliest step not yet `works on laptop` that the agent owns, is unblocked, does not compete for
-the laptop with the other agent's Now, and is not waiting on Sergio. Never mark `works on laptop`
+Rebuild the table from merged PRs, issues and test logs. Claude's Now: the earliest step not yet
+`works on laptop` that Claude owns, is unblocked, does not compete for the laptop with Codex's Now,
+and is not waiting on Sergio. Codex's Now follows Sergio's explicit order instead (AGENTS.md
+"Current direction"): #261 design first, then #180 avatar, then #181/#227 physics, then the rest;
+skip one only while it is blocked. A step counts toward Progress only when the evidence shows the
+installed desktop app launching the tested build in its own context (not a one-shot run). Never mark `works on laptop`
 without real-path evidence on the build the app launches; never mark `verified by Sergio`
 without his own words.

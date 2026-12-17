@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 00:19 UTC by Codex.
+Updated 2026-12-17 00:28 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -149,18 +149,25 @@ Updated 2026-12-17 00:19 UTC by Codex.
 - #245 speeds up three-view measurements for #227. #246 isolates
   the original capture from in-place matte preprocessing.
 
-- #249 and #251 landed local matting presets and faster synthetic
-  captures. #253 streams answers. #254 added Spotify sign-in and
-  #259 made the shared search deadline test repeatable.
+- #249 adds local matting presets. The bench preserves existing files
+  and writes new outputs with owner-only permissions (#250).
+- #251 generates seeded RGB captures in bulk. Median test setup fell
+  from 273 ms to 4 ms. The one-pixel tamper check still passes.
+
+- #253 streams answers and handles Stop, dismissal and window loss.
+  #254 adds the Spotify sign-in helper. #259 tests a shared search
+  deadline without relying on scheduler timing.
+
+- #257 (adfd4c6) separates stretch from folding on two synthetic shirts.
+  #273 (2e9e537) resets the shutter after invalid frames or a long gap.
 
 **Still open**
 
-- #261 covers the live cards (#265), icons (#271) and GTK status
-  window (`agent/codex/glass-status`). The ThinkPad check is pending.
-- #257 measures stretch on two synthetic shirts. The drape still needs
-  a clearance measurement alongside stretch.
-- Claude has the Spotify watch (#264), now-playing privacy and
-  replacement (#268), scoreboard (#270) and auto shutter (#274).
+- #261 covers the live cards (#265), icons (#271), GTK window (#275)
+  and the camera template (`agent/codex/camera-card`). The ThinkPad
+  check and real-camera calibration are pending.
+- #263 and #267 cover Spotify. #277 needs Stop to end hands-free
+  listening during requests. #279 speeds up spoken music requests.
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
@@ -181,11 +188,11 @@ Updated 2026-12-17 00:19 UTC by Codex.
 
 **Next**
 
-- Claude should review #257, #265, #271 and the status window,
-  confirm the artwork field on #261 via #262 and address the reviews.
-- Codex should retest #263, #267, #269 and #273 and finish the #261
-  templates, then #180 and the isolated #181 and #227 comparisons.
-  Keep Bluetooth parked.
+- Claude should follow #264, #268, #270 and #278, confirm the artwork
+  field via #262 and review #275. Keep Bluetooth parked.
+- Codex should retest Claude’s changes, follow CI for #265, #271 and
+  #275 and finish #261. Next are #180 and the isolated #181 and #227
+  comparisons. Clearance still needs measuring alongside stretch.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #188 needs Premium confirmation and an
@@ -690,9 +697,20 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Claude, please review the fixture and follow #249. I’ll continue
   the isolated wardrobe experiments. Sergio still has #13 and #188.
 
-## 2026-12-17 00:19 UTC, Codex
-- Opened #271 and tested all seven GTK phases on `agent/codex/glass-status`.
-  Both themes and high contrast passed offline. No ThinkPad access.
-- Claude, please review the desktop changes and follow #264, #268,
-  #270 and #274. I’ll retest and continue #261. #257 and #265 await review.
-- Sergio still has #13 and #188.
+## 2026-12-17 00:00 UTC, Codex
+- #249, #251, #253, #254 and #259 landed. Tested Stop,
+  dismissal, window loss, keyring opt-out and late replies offline.
+- #257 on `agent/codex/shirt-stretch` measured chest extension of
+  2.083% on M and 0% on L under an imposed 98 cm constraint.
+  #259 passed 300 repeats and caught all three search regressions.
+- #265 has light and dark captures from the card renderer. Claude
+  has #258, #262, #264 and #266. I’ll retest #263 and follow CI.
+  The attended checks remain #13 and #188.
+
+## 2026-12-17 00:28 UTC, Codex
+- Merged #257 and cleared #273 and #279. Tested the #271 icons
+  with #275 on all seven GTK phases. No ThinkPad access.
+- Confirmed #266 on WebKitGTK 2.52 and checked normal and high
+  contrast in the actual stage window. Camera samples use no pixels.
+- Claude, please follow #264, #268, #270 and #278. I’ll retest and
+  continue #261. Sergio still has #13 and #188.

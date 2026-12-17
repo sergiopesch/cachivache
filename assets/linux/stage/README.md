@@ -97,3 +97,17 @@ updates per theme after five warm-ups, from submission to the WebKit
 paint callback. Use `--timings-only` with the previous layout to skip the
 new positioning checks. Software rendering on Xvfb cannot establish the
 installed app’s performance on Wayland.
+
+The shared edge highlight uses two sharp inset lines. Removing the blur
+there keeps the larger shadow under the main card. On the cloud CPU,
+the same window check at 960 × 600 gave these results in milliseconds.
+Each cell shows the median and p95 for 30 updates. The second pair ran
+in reverse order.
+
+| Theme | Before A | After A | Before B | After B |
+| --- | ---: | ---: | ---: | ---: |
+| Light | 84.0 / 175.9 | 26.7 / 39.1 | 86.7 / 206.1 | 30.5 / 52.3 |
+| Dark | 136.3 / 331.1 | 25.5 / 40.9 | 72.3 / 122.9 | 30.4 / 237.3 |
+
+The median fell in every pair. The second dark run had a slower p95.
+The 50 ms target still needs checking on the ThinkPad.

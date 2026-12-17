@@ -98,6 +98,26 @@ paint callback. Use `--timings-only` with the previous layout to skip the
 new positioning checks. Software rendering on Xvfb cannot establish the
 installed app’s performance on Wayland.
 
+### Painted controls
+
+Add `--contrast` to the window check above to test the weather heading,
+Dismiss icon and volume Undo label in both themes (GTK 4.10 or newer).
+The fixture asks WebKit for two in-memory images of its own synthetic
+view after the timing loop. It hides just the three foreground elements
+for the second image, preserving their layout and the background beneath
+each one. It never reads the desktop, connects to the running app or
+saves an image.
+
+The check compares the relative luminance of matching pixels. It requires
+at least eight pixels per target to reach a contrast ratio of 4.5 to 1
+for text or 3 to 1 for the icon. This catches missing or faint controls
+while allowing for antialiased edges. It cannot certify every glyph or
+establish how the GNOME panel looks. On Xvfb the check passed at both
+widths and at double scale on the narrow window. Reducing each target
+to 4% opacity in turn caused the corresponding check to fail.
+
+### Paint timings
+
 The shared edge highlight uses two sharp inset lines. Removing the blur
 there keeps the larger shadow under the main card. On the cloud CPU,
 the same window check at 960 × 600 gave these results in milliseconds.
@@ -110,4 +130,7 @@ in reverse order.
 | Dark | 136.3 / 331.1 | 25.5 / 40.9 | 72.3 / 122.9 | 30.4 / 237.3 |
 
 The median fell in every pair. The second dark run had a slower p95.
-The 50 ms target still needs checking on the ThinkPad.
+On the ThinkPad with Wayland at 80a1f08, the weather card reached
+33.4–33.6 ms median and 34.0–34.8 ms p95 across both themes and widths
+([#313](https://github.com/sergiopesch/cachivache/issues/313)). These
+are paint callbacks. The new contrast check still needs a Wayland run.

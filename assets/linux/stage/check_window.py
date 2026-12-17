@@ -361,13 +361,21 @@ def main():
                     text=True,
                 )
                 width, height, *boxes = json.loads(bounds)
+                if duet in sequence:
+                    labels = evaluate(
+                        """JSON.stringify(['.cc-artist', '.cc-track-copy > .cc-muted'].map(selector =>
+                            document.querySelector(selector).innerText))""",
+                        text=True,
+                    )
+                    assert json.loads(labels) == [", ".join(credits["artists"]), credits["album"]]
                 assert [box[0] for box in boxes] == [message["id"] for message in reversed(sequence)]
                 assert evaluate(
                     """Array.from(document.querySelectorAll(".cc-hours li")).every(
                       hour => hour.offsetTop === hour.parentNode.firstElementChild.offsetTop
                         && hour.scrollWidth <= hour.clientWidth)
                     && Array.from(document.querySelectorAll(".cc-track-copy > *")).every(
-                      item => item.scrollWidth <= item.clientWidth && item.scrollHeight <= item.clientHeight)
+                      item => item.clientHeight > 0 && item.scrollWidth <= item.clientWidth
+                        && item.scrollHeight <= item.clientHeight)
                     && document.documentElement.scrollHeight <= innerHeight
                     && document.querySelector("#rail").scrollHeight <= document.querySelector("#rail").clientHeight"""
                 ), bounds

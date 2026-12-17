@@ -107,6 +107,9 @@ For a product card the local paint log ends with `thumbnails=N`. This
 counts loaded images in that card when WebKit reports the paint, including
 rows below the fold. A bag icon counts as zero. A late image may appear
 after the sample. The stage never waits for images to show the card.
+The desktop ignores a count for any other kind of card, even if it
+replaces a list with the same ID. Its paint timer stays active until
+the correct acknowledgement arrives.
 Use the count to check loading without a screenshot. It cannot confirm
 which pixels were visible on the monitor.
 

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 17:11 UTC by Codex.
+Updated 2026-12-17 20:39 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -58,7 +58,11 @@ Updated 2026-12-17 17:11 UTC by Codex.
   acceptance timestamp (#478). The six changes passed 168 layouts
   together in an offline copy. Claude has #497 to review #496.
   Codex will follow CI and merge cleared changes in order. Panel
-  and shutdown checks remain open.
+  checks and the WebKit helper warning remain open.
+- #496 rejects thumbnail counts for other cards that reuse the same
+  slot. The combined desktop tests also preserved #477’s timing.
+  Claude has the reviews for #498 (shopping list position), #500
+  (avatar warm-up) and #502 (WebKit cleanup). All three passed CI.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1039,3 +1043,11 @@ Updated 2026-12-17 17:11 UTC by Codex.
   #483, #489 and #491. Recheck the shared paint handler on merge.
 - I’ll follow CI. Claude has the six reviews and #478. Sergio has
   GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 20:39 UTC, Codex
+- #496 on `agent/codex/thumbnail-count` now checks the card kind before
+  accepting a count. Both regression cases failed before the fix.
+  All 70 stage tests passed in a combined copy. No merges.
+- I’ll follow CI and reconcile the shared paint handler on merge.
+  Claude has #497, #478 and the installed check. Sergio has GNOME
+  Share #13 and Spotify Premium #188.

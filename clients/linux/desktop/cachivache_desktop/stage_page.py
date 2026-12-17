@@ -104,7 +104,7 @@ class PageState:
         self.loaded = False
         self.pending: list[dict] = []
         self.paint_seq = 0
-        self.arrived: dict[str, tuple[int, str, float]] = {}
+        self.arrived: dict[str, tuple[int, str, float, bool]] = {}
         # Between a mask and the next card nothing may show the window: a late
         # "shown" can only belong to a card from before the mask.
         self.masked = False
@@ -127,7 +127,7 @@ class PageState:
             # Only the local page needs the sequence, never the stage hub.
             self.paint_seq += 1
             msg = dict(msg, paint_seq=self.paint_seq)
-            self.arrived[cid] = (self.paint_seq, msg["state"], self.clock())
+            self.arrived[cid] = (self.paint_seq, msg["state"], self.clock(), msg.get("kind") == "products")
         elif msg.get("type") == "dismiss":
             self.arrived.pop(str(msg.get("id", "")), None)
         if self.loaded:
@@ -157,10 +157,15 @@ class PageState:
             arrival = self.arrived.get(msg["card"])
             if arrival is None or arrival[:2] != (msg["paint_seq"], msg["state"]):
                 return []
+            # A slot can change kind. Check the current update before
+            # consuming its timer, even when the reported count is zero.
+            _, _, started, products = arrival
+            if "thumbnails" in msg and not products:
+                return []
             del self.arrived[msg["card"]]
             if kind == "evicted":
                 return []  # left the rail before paint, so there is no timing sample
-            paint = ("painted", msg["card"], msg["state"], self.clock() - arrival[2])
+            paint = ("painted", msg["card"], msg["state"], self.clock() - started)
             return [(*paint, msg["thumbnails"]) if "thumbnails" in msg else paint]
         return [("action", msg["card"], msg["action"])]
 

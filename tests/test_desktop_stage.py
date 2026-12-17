@@ -376,6 +376,19 @@ def test_only_the_current_paint_can_report_loaded_thumbnails(count):
     assert st.from_page(json.dumps(dict(report, paint_seq=3))) == []
 
 
+@pytest.mark.parametrize("count", [0, 12])
+def test_another_card_in_the_same_slot_cannot_report_thumbnails(count):
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    card = _card("c_1")
+    st.from_brain(dict(card, kind="products"))
+    st.from_brain(card)
+    report = dict(type="painted", card="c_1", state="ready", paint_seq=2)
+    # A malformed acknowledgement must leave the actual paint timer intact.
+    assert st.from_page(json.dumps(dict(report, thumbnails=count))) == []
+    assert st.from_page(json.dumps(report)) == [("painted", "c_1", "ready", 0.0)]
+
+
 def test_painted_reports_card_to_paint_time_once():
     clock = _Clock()
     st = stage_page.PageState(clock)

@@ -353,7 +353,7 @@ async def stream(
 
     async def one_search(key: str, query: str, first: bool) -> tuple[str, list[str], bool]:
         try:
-            results = await search(site_query(key, query))
+            results = await search(site_query(key, query, mens=not NOT_MENS.search(what)))
         except web.SearchError:
             return key, [], False  # a refused search is not "only listing pages": no more are sent
         # A narrower kind takes half the shop's places at most, so the card

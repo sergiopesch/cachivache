@@ -340,3 +340,10 @@ def test_letter_sizes_are_put_in_order_and_other_lists_left_alone():
     assert p.sizes == ("XS", "S", "M", "L", "XL", "XXL", "3XL")
     [p] = channel3.read({"products": [_sized(["32", "30", "M"])]}, "zara")
     assert p.sizes == ("32", "30", "M")
+
+
+def test_a_title_that_says_kids_is_dropped_even_with_no_age_and_no_sizes():
+    kids = product(title="Kids' Fleece Full-Zip Jacket (Printed)")
+    assert channel3.read({"products": [kids, product()]}, "zara")[0].name == "Check Bomber Jacket"
+    assert len(channel3.read({"products": [kids, product()]}, "zara")) == 1
+    assert len(channel3.read({"products": [kids]}, "zara", adults_only=False)) == 1

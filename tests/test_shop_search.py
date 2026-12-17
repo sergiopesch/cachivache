@@ -784,3 +784,14 @@ def test_hidden_characters_are_dropped_from_names():
         Product(brand="Burberry", name="Terrace Sneakers\u200b", url="https://uk.burberry.com/x-p80012345")
     )
     assert p.name == "Terrace Sneakers"
+
+
+def test_burberry_is_asked_for_its_mens_range_unless_the_request_says_who_it_is_for():
+    s, queries = fake_search()
+    f, _ = fake_fetch()
+    asyncio.run(collect("trench coats", search=s, fetch=f))
+    assert "men trench coat site:uk.burberry.com" in queries
+    assert "trench coat site:zara.com/uk/en" in queries  # the other shops as before
+    s, queries = fake_search()
+    asyncio.run(collect("women's trench coats", search=s, fetch=f, brands=("burberry",)))
+    assert queries[0] == "women's trench coat site:uk.burberry.com"

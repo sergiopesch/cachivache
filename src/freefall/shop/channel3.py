@@ -203,7 +203,8 @@ def read(body, brands: str | tuple[str, ...], adults_only: bool = True) -> list[
         sizes, stocked = _sizes(
             offer.get("variants") if isinstance(offer.get("variants"), dict) else item.get("variants")
         )
-        if adults_only and _childrens(item, sizes):
+        # "Kids' Fleece Full-Zip Jacket" came with no age and no sizes (17 Dec).
+        if adults_only and (_childrens(item, sizes) or NOT_MENS.search(name)):
             continue
         materials = item.get("materials")
         out.append(

@@ -76,6 +76,7 @@ class Outcome:
     # Why the answer model gave nothing (exception type, or "empty"), per
     # attempt; for the log only, never the request or the model's text.
     failed: list[str] = field(default_factory=list)
+    spanish: bool = False  # weather: answer in Spanish
 
 
 async def _complete(provider, system: str, user: str, max_tokens: int) -> str:
@@ -327,6 +328,26 @@ _WEATHER_EN = re.compile(
 _WEATHER_ES = re.compile(r"(?:qué tiempo (?:hace|hará|va a hacer)|(?:va a llover|lloverá)) en (?P<rest>.+)", re.I)
 
 
+def weather_place(clause: str) -> tuple[str, str, bool] | None:
+    """(listed city, day word or "", Spanish?) for a weather question in the
+    narrow grammar about a listed city, else None. Same grammar as early_query."""
+    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
+    text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
+    for grammar, spanish in ((_WEATHER_EN, False), (_WEATHER_ES, True)):
+        m = grammar.fullmatch(text)
+        if not m:
+            continue
+        rest = " ".join((m.groupdict().get("rest") or m.groupdict().get("rest2") or "").split()).casefold()
+        when = ""
+        for phrase in sorted(_WHEN, key=len, reverse=True):
+            if rest.endswith(" " + phrase):
+                rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
+                break
+        place = _PLACES.get(rest)
+        return (place, when, spanish) if place else None
+    return None
+
+
 def early_query(clause: str) -> str | None:
     """The Brave query to run while the router decides, or None. Only a
     weather question in a fixed grammar about a listed city qualifies, and
@@ -467,6 +488,7 @@ async def answer(
     why: list[str] | None = None,
     speculate: bool = False,
     partial: Callable[[str, list[web.Result]], None] | None = None,
+    weather: bool = False,
 ) -> Outcome | None:
     """None: not a question, hand it to the planner (ACT or an unrecognised
     reply). A failed router call raises RouteError. Once the router chose SEARCH the request never goes to the
@@ -484,6 +506,12 @@ async def answer(
     ms: dict[str, float] = {}
     t0 = perf_counter()
     early = None
+    # weather: a listed-city weather question becomes a forecast card from a
+    # weather API (tools/weather.py), not web snippets (Sergio, 17 Dec).
+    spot = weather_place(request) if speculate and weather else None
+    if spot:
+        ms["route"] = (perf_counter() - t0) * 1000
+        return Outcome("weather", spot[1], spot[0], ms=ms, spanish=spot[2])
     guess = early_query(request) if speculate and brave_key else None
     shop = early_shop(request) if speculate and not guess else None
     if shop:

@@ -1180,7 +1180,7 @@ class Session:
                         with suppress(Exception):
                             await self.stage.dismiss(stream.cid)
 
-    async def _answer(self, b, t, request, provider, today, started, stream):
+    async def _answer(self, b, t, request, provider, today, started, stream, weather=True):
         from ..tools import answer as answers
         from ..tools.web import SearchError
 
@@ -1199,6 +1199,7 @@ class Session:
                     why=why,
                     speculate=True,
                     partial=stream.update if stream is not None else None,
+                    weather=weather,
                 )
         except answers.RouteError as exc:
             # The router never decided: no planner run on its own (#214).
@@ -1224,6 +1225,11 @@ class Session:
         if out is None:
             log(f"task {t.id} to the planner: {'; '.join(why) or 'no route'}")
             return await self.plan(b, t, budget=self.cfg.max_seconds - (time.monotonic() - started), request=request)
+        if out.kind == "weather":
+            if await self._weather(t, out):
+                return await self._answer_finished(t)
+            # The weather service failed: answer from the web as before.
+            return await self._answer(b, t, request, provider, today, started, stream, weather=False)
         if out.kind == "shop":
             if stream is not None:
                 await stream.close()  # nothing was written into it
@@ -1266,6 +1272,28 @@ class Session:
             self.guide_history.append((t.title[:300], out.text[:600]))
             del self.guide_history[:-GUIDE_HISTORY]
         await self._answer_finished(t)
+
+    async def _weather(self, t, out) -> bool:
+        """A forecast card for a listed-city weather question (tools/weather.py):
+        temperature, a few words, an icon and the next hours. False when the
+        weather service failed, so the caller answers from the web instead."""
+        from ..tools import weather
+        from .cards import weather_card
+
+        try:
+            fc = await weather.forecast(out.query, out.text, out.spanish)
+        except weather.WeatherError as exc:
+            log(f"task {t.id} weather service failed: {exc}")
+            return False
+        card = weather_card(fc)
+        async with self._showing() as stage_ok:
+            shown = stage_ok and await self.show_card(card, keep_undelivered=False)
+        if not shown:
+            await self.emit("say", text=card["data"]["text"])
+        log(f"task {t.id} weather: route={out.ms.get('route', 0):.0f}ms forecast={fc.ms:.0f}ms")
+        self.tasks.note(card["data"]["text"][:800], t.id)
+        self.remember(t, card["data"]["text"])
+        return True
 
     async def _shop(self, t, out):
         """Product cards for a shopping request (ADR 0004 step C): the three

@@ -29,8 +29,9 @@ CLIENT_ENV = "SPOTIFY_CLIENT_ID"
 HELPER_ENV = "CACHIVACHE_SECRET_HELPER"
 # A search already answered is not asked again for a while: the second
 # "play some jazz" starts as fast as a volume change. In memory only, a few
-# entries, the item found and nothing else of the reply; failures and empty
-# answers are never kept.
+# entries, the words and the item found and nothing else of the reply;
+# failures and empty answers are never kept. Every entry is removed by its
+# own timer CACHE_S after it was kept, asked again or not.
 CACHE_S = 15 * 60.0
 CACHE_MAX = 32
 _URI = re.compile(r"^spotify:(?:track|album|playlist|artist):[A-Za-z0-9]{22}$")
@@ -59,7 +60,7 @@ class Spotify:
         self._lock = asyncio.Lock()
         self._save = save if save is not None else _save_to_keyring
         self._clock = clock
-        self._found: dict[str, tuple[float, Found]] = {}
+        self._found: dict[str, list] = {}  # words -> [kept at, Found, timer]
 
     @classmethod
     def from_env(cls) -> Spotify | None:
@@ -99,26 +100,48 @@ class Spotify:
             self._access, self._expires = access, self._clock() + expires_in
             return access
 
-    async def find(self, words: str) -> Found | None:
+    async def find(self, words: str, *, keep: bool = True) -> Found | None:
         """The one item to play for `words`: a playlist for a mood or genre
         ("house music"), otherwise Spotify's best match (an artist, a song
-        or a playlist)."""
+        or a playlist). An answer kept from an earlier accepted request is
+        used again. `keep=False` is for a lookup made before the request is
+        accepted (tools/ahead.py): it may read a kept answer but leaves
+        nothing behind; the request that takes its result calls `keep`."""
         words = " ".join(words.split())[:100]
         if not words:
             return None
-        key = words.casefold()
-        kept = self._found.get(key)
-        if kept is not None:
-            if self._clock() - kept[0] < CACHE_S:
-                return kept[1]
-            del self._found[key]
+        kept = self._found.get(words.casefold())
+        if kept is not None and self._clock() - kept[0] < CACHE_S:
+            return kept[1]
         found = await self._search(words)
-        if found is not None:
-            self._found.pop(key, None)
-            while len(self._found) >= CACHE_MAX:
-                del self._found[next(iter(self._found))]  # the oldest answer
-            self._found[key] = (self._clock(), found)
+        if keep:
+            self.keep(words, found)
         return found
+
+    def keep(self, words: str, found: Found | None) -> None:
+        """Remember the answer to an accepted request for `CACHE_S`. Each
+        entry has its own timer, so the words are gone after that time even
+        if nothing is ever asked again; the timer only removes the entry it
+        was set for, never a newer answer under the same words."""
+        key = " ".join(words.split())[:100].casefold()
+        if not key or found is None:
+            return
+        self._forget(key, self._found.get(key))
+        while len(self._found) >= CACHE_MAX:
+            oldest = next(iter(self._found))
+            self._forget(oldest, self._found[oldest])
+        entry = [self._clock(), found, None]
+        try:
+            entry[2] = asyncio.get_running_loop().call_later(CACHE_S, self._forget, key, entry)
+        except RuntimeError:
+            return  # no loop to end it: not kept at all
+        self._found[key] = entry
+
+    def _forget(self, key: str, entry) -> None:
+        if entry is not None and self._found.get(key) is entry:
+            del self._found[key]
+            if entry[2] is not None:
+                entry[2].cancel()
 
     async def _search(self, words: str) -> Found | None:
         playlisty = bool(_PLAYLISTY.search(words))
@@ -142,9 +165,12 @@ class Spotify:
             if resp.status_code != 200:
                 raise SpotifyError(f"HTTP {resp.status_code}")
             try:
-                return pick(resp.json(), playlisty)
+                body = resp.json()
             except ValueError:
                 raise SpotifyError("the reply was not JSON") from None
+            if not isinstance(body, dict):
+                raise SpotifyError("the reply was not a search result")
+            return pick(body, playlisty)
         return None
 
 

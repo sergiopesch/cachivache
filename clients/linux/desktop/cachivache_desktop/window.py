@@ -85,7 +85,7 @@ def _ago(t: float) -> str:
 class StatusWindow(Adw.ApplicationWindow):
     def __init__(self, app: Adw.Application, on_action: Callable[[str], None]):
         super().__init__(application=app, title="Cachivache", icon_name=APP_ID)
-        self.set_default_size(440, 640)
+        self.set_default_size(480, 680)
         self.on_action = on_action
         provider = Gtk.CssProvider()
         provider.load_from_string(CSS)

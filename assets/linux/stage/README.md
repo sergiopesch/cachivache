@@ -111,6 +111,19 @@ together so that the two themes are easy to compare.
 - Capture the plain page at 1,110 CSS pixels wide, full height, once per
   colour scheme, with reduced motion enabled. The data is fictional.
 
+## Studio view
+
+The camera card gives way to a private studio card. It shows up to
+three checked poses on white. Each picture keeps its proportions and
+the caption stays in place while the JPEG loads. The card distinguishes
+a dry run from a confirmed save. Empty or invalid sets show a retry notice.
+
+Only inline baseline JPEGs up to 720 px per side and 96 KiB each are
+accepted. The WebKit check uses synthetic colour panels, including a
+landscape panel, and measures the frames and captions before and after
+loading. The local paint log uses the same three counts as the product
+card below, with a limit of three. It contains no picture data.
+
 ## Product pictures
 
 The stage reserves a space beside each item so the list stays still as

@@ -38,6 +38,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is checking recent request ages in the GTK status window for
+#261 on `agent/codex/status-age` with a synthetic clock.
+
 Codex is testing working cards and same-ID transitions for #436 and
 #439 on `agent/codex/working-card`.
 

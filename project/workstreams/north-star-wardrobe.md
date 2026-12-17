@@ -32,8 +32,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
-Codex is checking the GTK status window for #261 on `agent/codex/glass-status`
-with synthetic states in a private X display.
+Codex checked the [GTK status window](../../clients/linux/desktop/README.md)
+for #261 on `agent/codex/glass-status`. All seven phases, the primary action
+and close-to-tray passed on a private X display. Check GNOME on Wayland next.
 
 For step A (#182), Codex checked paint timings on `agent/codex/stage-paint-timing`
 (#217). With two updates in one frame, the desktop now records the latest

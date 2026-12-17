@@ -140,8 +140,10 @@ the current one when the window is 760 pixels wide or narrower.
 A temporary speech notice sits alone in the centre. Dismiss it or wait
 for the brain to clear it and the previous card returns. When the notice
 expires, the previous control regains focus if it still exists. Manual
-dismissal moves focus to the card. If a new result arrives first, the
-notice stays out of the rail and its expiry leaves the new result in focus.
+dismissal moves focus to the card. A newer result replaces the notice
+immediately. Closing that result returns to the previous card or hides
+the window if no other cards remain. The old notice cannot reappear
+when you close the result, even if its timer is still running.
 
 The newest card has an accent outline. With three results, the forecast
 uses a single row of hours and the narrow window reduces the gaps between

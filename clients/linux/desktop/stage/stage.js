@@ -28,6 +28,14 @@
     article.focus();
   }
 
+  // The brain still owns the card and any expiry timer. Retire only
+  // the local slot and any paint callback that can no longer complete.
+  function evict(slot) {
+    if (slot.pendingPaint) post({ type: "evicted", ...slot.pendingPaint });
+    slots.delete(slot.dataset.slotFor);
+    slot.remove();
+  }
+
   function toFocus(slot) {
     const current = focus.firstElementChild;
     if (current === slot) return;
@@ -36,18 +44,21 @@
     const active = document.activeElement;
     // A notice hides the whole rail. WebKit cannot focus a hidden
     // control, so remember it for expiry while this notice is on top.
-    if (slot.querySelector(".cc-notice") && (current?.contains(active) || rail.contains(active))) {
-      slot.previousControl = active;
+    const superseded = current?.querySelector(".cc-notice");
+    if (slot.querySelector(".cc-notice")) {
+      if (superseded) slot.previousControl = current.previousControl;
+      else if (current?.contains(active) || rail.contains(active)) slot.previousControl = active;
     }
-    if (current) rail.prepend(current);
+    // A notice is temporary. Putting it in the rail would resurrect
+    // it if the new result were dismissed before the timer fired.
+    if (superseded) evict(current);
+    else if (current) rail.prepend(current);
     focus.replaceChildren(slot);
+    if (superseded && current.contains(active)) focusArticle(slot);
     while (rail.children.length > RAIL_MAX) {
       const old = rail.lastElementChild;
-      // No dismiss comes from the brain when only the rail drops a card.
-      if (old.pendingPaint) post({ type: "evicted", ...old.pendingPaint });
-      slots.delete(old.dataset.slotFor);
       const restore = old.contains(active);
-      old.remove();
+      evict(old);
       if (restore) focusArticle(rail.lastElementChild);
     }
     if (active?.isConnected && active !== document.body && document.activeElement === document.body) {

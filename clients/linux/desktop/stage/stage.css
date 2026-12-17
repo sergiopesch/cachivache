@@ -81,3 +81,15 @@ body { margin: 0; font-family: system-ui, sans-serif; }
     .cc-change { font-size: 1.375rem; padding-block: 0; }
   }
 }
+
+/* A playlist can become a duet. Reserve two lines each for artists
+   and album on a single narrow card. Longer credits still wrap. */
+@container (250px < width <= 420px) {
+  #focus:has(+ #rail:empty) .cc-track {
+    grid-template-columns: 35cqi minmax(0, 1fr);
+    line-height: 1.25;
+
+    .cc-track-copy { grid-template-rows: minmax(2.3lh, auto) minmax(2lh, auto) auto; }
+    .cc-artist { align-self: end; }
+  }
+}

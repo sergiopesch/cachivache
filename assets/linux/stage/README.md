@@ -112,11 +112,11 @@ Only the optional `artwork` field can supply a cover, as an inline JPEG
 up to 320 × 320 pixels and 96 KiB. The stage ignores remote URLs.
 
 The [live stage check](#live-stage-window) starts with a fictional playlist,
-then supplies the song, artist and album, followed by a locally generated
-JPEG. The title has room for two lines and the artist and album for one
-each. Longer text wraps and the card can grow. At both widths in light
-and dark, the example keeps the card, cover, playback row and Dismiss
-button still. Dismiss keeps keyboard focus.
+then supplies a solo track or a duet, followed by a locally generated JPEG.
+The [duet in the narrow window](duet-dark.png) has room for two lines each
+of title, artists and album. Longer text wraps and the card can grow.
+In both examples the card, cover, playback row and Dismiss button stay
+still at both widths in light and dark. Dismiss keeps keyboard focus.
 
 ## Card surfaces
 

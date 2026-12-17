@@ -127,8 +127,9 @@ def check_playback(show, evaluate, track):
             wait_for(lambda: evaluate("!!document.querySelector('#focus .cc-cover img')"))
         assert evaluate("document.querySelectorAll('article').length === 1 && !document.querySelector('.cc-enter')")
         assert evaluate("document.activeElement.matches('#focus .cc-close')")
-        assert evaluate("document.querySelector('#focus h2').textContent === 'Tide'")
-        assert evaluate("document.querySelector('#focus .cc-artist').textContent === 'Ada Lake'")
+        assert evaluate("document.querySelector('#focus h2').textContent", text=True) == track["title"]
+        artists = evaluate("document.querySelector('#focus .cc-artist').textContent", text=True)
+        assert artists == ", ".join(track["data"]["artists"])
         current = bounds()
         assert current == initial, (initial, current)
     evaluate("document.activeElement.blur(); true")
@@ -336,12 +337,14 @@ def main():
             )
             stage.clear()
             check_playback(show, evaluate, track)
-            # A three-part request should fit whichever result finishes last.
+            stage.clear()
             title = "Under the Northern Lights"
             credits = dict(
                 track=title, artists=["Ada Lake", "The Harbour Players"], album="Quiet Evenings by the North Coast"
             )
             duet = track | {"title": title, "data": track["data"] | credits}
+            check_playback(show, evaluate, duet)
+            # A three-part request should fit whichever result finishes last.
             cases = [(track, volume), (duet, volume)]
             if args.narrow:
                 # Both levels can wrap onto separate rows while the output stays muted.

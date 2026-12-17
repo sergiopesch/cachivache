@@ -167,3 +167,41 @@ def test_a_frame_decision_is_cheap():
         sh.see(lk)
     per = (time.perf_counter() - t0) / len(looks)
     assert per < 200e-6
+
+
+@pytest.mark.parametrize("field", ["t", "x", "y", "sharp", "light"])
+def test_a_non_finite_measurement_never_shoots_and_starts_over(field):
+    sh = Shutter(armed=True)
+    _, _, t = run(sh, "front", 0.0, HOLD_S + 2.5)
+    assert sh.view.phase == "countdown"
+    kw = {"t": t, "person": True, "pose": "front", "framed": True, "x": 0.5, "y": 0.5}
+    kw[field] = float("nan")
+    v, s = sh.see(Look(**kw))
+    assert s is None and v.phase == "waiting"
+    v, s = sh.see(good(t + STEP))
+    assert s is None and v.phase == "steady"
+
+
+def test_a_lone_nan_time_cannot_skip_hold_and_countdown():
+    sh = Shutter(armed=True)
+    for _ in range(5):
+        _, s = sh.see(Look(float("nan"), True, "front", True))
+        assert s is None
+
+
+def test_a_preview_stall_restarts_the_hold_and_the_countdown():
+    sh = Shutter(armed=True)
+    assert sh.see(good(0.0))[1] is None
+    assert sh.see(good(0.5))[1] is None
+    v, s = sh.see(good(25.0))
+    assert s is None and v.phase == "steady"
+    views, shots, _ = run(sh, "front", 25.0 + STEP, HOLD_S + COUNTDOWN_S + 0.2)
+    counts = [x.countdown for x in views if x.phase == "countdown"]
+    assert counts[0] == 3 and counts[-1] == 1 and len(shots) == 1
+
+
+def test_time_going_backwards_starts_over():
+    sh = Shutter(armed=True)
+    _, _, t = run(sh, "front", 10.0, HOLD_S + 2.5)
+    v, s = sh.see(good(1.0))
+    assert s is None and v.phase == "steady"

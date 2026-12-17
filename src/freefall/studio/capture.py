@@ -16,6 +16,7 @@ saved.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 POSES = ("front", "side", "back")
@@ -37,6 +38,7 @@ COUNTDOWN_S = 3.0
 MOVE_MAX = 0.03  # body centre drift allowed while still, as a share of frame height
 SHARP_MIN = 0.35  # local blur score in [0, 1]
 LIGHT_RANGE = (0.18, 0.92)  # mean luma in [0, 1]
+GAP_MAX = 0.5  # longest gap between preview frames before hold and countdown start over
 
 
 @dataclass(frozen=True)
@@ -101,6 +103,7 @@ class Shutter:
         self._since: float | None = None  # first look of the current still stretch
         self._anchor: tuple[float, float] | None = None
         self._count_from: float | None = None
+        self._last_t: float | None = None
         self._view = self._waiting(None)
 
     # -- controls -----------------------------------------------------------
@@ -137,6 +140,17 @@ class Shutter:
     def see(self, look: Look) -> tuple[View, Shot | None]:
         if self._stopped or self.done:
             return self._view, None
+        if not _finite(look):
+            # A broken measurement is never evidence of a pose: start over.
+            self._reset()
+            self._last_t = None
+            self._view = self._waiting("still")
+            return self._view, None
+        last, self._last_t = self._last_t, look.t
+        if last is not None and not 0 <= look.t - last <= GAP_MAX:
+            # Preview stalled or the clock jumped: he may have moved meanwhile,
+            # and the countdown he saw did not run. Count from this frame.
+            self._reset()
         problem = self._problem(look)
         if problem:
             self._reset()
@@ -201,3 +215,7 @@ class Shutter:
             countdown,
             self.armed,
         )
+
+
+def _finite(look: Look) -> bool:
+    return all(math.isfinite(v) for v in (look.t, look.x, look.y, look.sharp, look.light))

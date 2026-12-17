@@ -705,9 +705,16 @@ class Session:
             if not text:
                 await self.emit("error", code="audio", message="No speech heard")
                 return
-            if is_stop(text):
-                # "stop", "arrête", "توقف" ...: stop like Esc twice, even while
-                # a task runs (a new task would only be refused as busy).
+            bare = instant.bare_pause(text)
+            if is_stop(text) or bare:
+                # Nothing running and music under our control: a bare "stop" or
+                # "pause" means the music (hands-free, the user hears it), and
+                # listening goes on. A withdrawal ("cancel", "never mind") never
+                # touches playback. Otherwise stop like Esc twice, even while a
+                # task runs (a new task would only be refused as busy).
+                if bare and not self.turn_busy() and self.music_stop_ok():
+                    self.start_instant(text, instant.Intent("media", text="pause"), user=True, stt_ms=stt_ms)
+                    return
                 await self.stop()
                 return
             if not self.guard_tripped():
@@ -1047,6 +1054,16 @@ class Session:
         _ = self.history  # expire first
         self._history.append((self.clock.now(), self.mode, t.title[:300], outcome[:400], t.id in self.user_tasks))
         del self._history[:-TASK_HISTORY]
+
+    def music_stop_ok(self):
+        """A spoken bare stop may pause the music: a client that controls it,
+        outside Guide (which never acts) and Private capture."""
+        return (
+            "media.mpris" in self.capabilities
+            and self.mode != "guide"
+            and not self.private_capture
+            and not self.guard_tripped()
+        )
 
     def turn_busy(self):
         """True while a planner task or a Live `act` owns the single turn."""

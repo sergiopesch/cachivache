@@ -1,0 +1,153 @@
+"""Step C: parallel shop search with fake Brave results and fake pages (offline)."""
+
+import asyncio
+import time
+from decimal import Decimal
+
+from freefall.server.cards import products_card
+from freefall.shop import search as search_mod
+from freefall.shop.page import PageError
+from freefall.shop.record import Product
+from freefall.shop.search import candidates, stream
+from freefall.tools.web import Result, SearchError
+
+PAGES = {
+    "zara": [f"https://www.zara.com/uk/en/jacket-{i}-p0123456{i}.html" for i in range(6)],
+    "uniqlo": [f"https://www.uniqlo.com/uk/en/products/E46{i}" for i in range(6)],
+    "burberry": [f"https://uk.burberry.com/coat-{i}-p8012345{i}" for i in range(6)],
+}
+
+
+def results(brand):
+    junk = [
+        Result("Jackets", "https://www.zara.com/uk/en/man-jackets-l640.html", ""),
+        Result("Other", "https://evil.example/x-p01234567.html", ""),
+    ]
+    return junk + [Result(u, u, "") for u in PAGES[brand]]
+
+
+def fake_search(delays=None, fail=()):
+    queries = []
+
+    async def run(q):
+        queries.append(q)
+        brand = q.rsplit("site:", 1)[1].split(".")[0]
+        await asyncio.sleep((delays or {}).get(brand, 0))
+        if brand in fail:
+            raise SearchError("down")
+        return results(brand)
+
+    return run, queries
+
+
+def fake_fetch(delay=0.01, slow=(), broken=()):
+    live = {"now": 0, "max": 0}
+
+    async def run(url):
+        live["now"] += 1
+        live["max"] = max(live["max"], live["now"])
+        try:
+            await asyncio.sleep(1.0 if url in slow else delay)
+            if url in broken:
+                raise PageError("HTTP 403")
+            return Product(brand="X", name=url, url=url, price=Decimal("10"), currency="GBP", in_stock=True)
+        finally:
+            live["now"] -= 1
+
+    return run, live
+
+
+async def collect(**kw):
+    out = []
+    async for p in stream("black jacket", **kw):
+        out.append(p)
+    return out
+
+
+def test_candidates_keep_only_that_shops_product_pages_in_order():
+    assert candidates(results("zara"), "zara", 3) == PAGES["zara"][:3]
+    assert candidates(results("zara"), "uniqlo") == []
+
+
+def test_all_three_shops_are_searched_at_once_and_pages_read_in_parallel():
+    s, queries = fake_search(delays={"zara": 0.2, "uniqlo": 0.2, "burberry": 0.2})
+    f, live = fake_fetch(delay=0.1)
+    t0 = time.perf_counter()
+    got = asyncio.run(collect(search=s, fetch=f))
+    took = time.perf_counter() - t0
+    assert sorted(q.split(" site:")[1] for q in queries) == ["burberry.com", "uniqlo.com", "zara.com"]
+    assert len(got) == 12  # 4 per shop
+    assert 2 <= live["max"] <= search_mod.PAGES_AT_ONCE
+    assert took < 0.6  # 0.2 search + two waves of 0.1 pages, not 3 x 0.2 + 12 x 0.1
+
+
+def test_the_first_product_arrives_before_slow_pages_finish():
+    s, _ = fake_search()
+    slow = set(PAGES["zara"][1:4])
+    f, _ = fake_fetch(slow=slow)
+
+    async def first():
+        t0 = time.perf_counter()
+        async for p in stream("jacket", search=s, fetch=f):
+            return p, time.perf_counter() - t0
+
+    p, took = asyncio.run(first())
+    assert p.url not in slow and took < 0.3
+
+
+def test_the_deadline_returns_what_is_ready_and_cancels_the_rest():
+    s, _ = fake_search()
+    slow = set(PAGES["burberry"])
+    f, live = fake_fetch(slow=slow)
+    t0 = time.perf_counter()
+    got = asyncio.run(collect(search=s, fetch=f, deadline=0.3))
+    assert time.perf_counter() - t0 < 0.5
+    assert got and not any(p.url in slow for p in got)
+    assert live["now"] == 0  # nothing left running
+
+
+def test_a_failed_shop_search_or_page_is_skipped():
+    s, _ = fake_search(fail=("uniqlo",))
+    f, _ = fake_fetch(broken={PAGES["zara"][0]})
+    got = asyncio.run(collect(search=s, fetch=f))
+    urls = {p.url for p in got}
+    assert not any("uniqlo" in u for u in urls) and PAGES["zara"][0] not in urls
+    assert len(got) == 7
+
+
+def test_stopping_early_cancels_outstanding_pages():
+    s, _ = fake_search()
+    f, live = fake_fetch(delay=0.2)
+
+    async def take_one():
+        gen = stream("jacket", search=s, fetch=f)
+        async for _ in gen:
+            break
+        await gen.aclose()
+        await asyncio.sleep(0)
+        return live["now"]
+
+    assert asyncio.run(take_one()) == 0
+
+
+def test_products_card():
+    ps = [
+        Product(
+            brand="Zara",
+            name="Overshirt",
+            url=PAGES["zara"][0],
+            price=Decimal("49.9"),
+            currency="GBP",
+            in_stock=True,
+            sizes_in_stock=("M", "L"),
+            images=("https://static.zara.net/a.jpg",),
+        ),
+        Product(brand="Uniqlo", name="Tee", url=PAGES["uniqlo"][0], price=Decimal("1234"), currency="JPY"),
+    ]
+    card = products_card("black jacket", ps, cid="c_p")
+    assert card["kind"] == "products" and card["state"] == "ready" and card["private"] is False
+    a, b = card["data"]["items"]
+    assert a["price"] == "£49.90" and a["sizes"] == ["M", "L"] and a["image"].startswith("https://")
+    assert b["price"] == "1,234.00 JPY" and b["image"] is None
+    assert card["data"]["text"] == "2 from Zara, Uniqlo"
+    assert products_card("x", [], state="pending")["data"]["text"] == "Looking…"

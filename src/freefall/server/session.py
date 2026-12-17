@@ -2168,6 +2168,8 @@ class Session:
             if intent is not None:
                 if intent.kind == "music" and music is not None:
                     words = intent.text
+                    if music.kept(words) is not None:
+                        continue  # the request will find it kept: no search
                     if AHEAD.start(("spotify", words), lambda words=words: music.find(words, keep=False)):
                         started.append("spotify")
                 continue  # any other instant line needs no lookup
@@ -2196,8 +2198,9 @@ class Session:
         t0 = time.monotonic()
         try:
             # The search may already be running from the words so far.
-            # Started early it keeps nothing (the words might be withdrawn);
-            # this accepted request is what makes the answer worth keeping.
+            # Started early it keeps nothing (the words might be withdrawn)
+            # and is always a fresh search, so what this accepted request
+            # keeps is never an old answer given a new lifetime.
             found = await AHEAD.get(("spotify", words), lambda: client.find(words))
             client.keep(words, found)
         except spotify.SpotifyError as exc:

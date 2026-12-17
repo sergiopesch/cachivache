@@ -8,7 +8,7 @@ from freefall.tools import answer as answers
 from freefall.tools import spotify, web
 from freefall.tools.ahead import AHEAD, MAX_ENTRIES, Ahead
 
-from test_server import client, until
+from test_server import ack, client, until
 
 
 @pytest.fixture(autouse=True)
@@ -178,7 +178,7 @@ def test_what_is_and_is_not_started_ahead(monkeypatch, request_, kinds):
 
 class _Music:
     def __init__(self):
-        self.words, self.kept_by_find, self.kept = [], [], []
+        self.words, self.kept_by_find, self.kept_words = [], [], []
 
     async def find(self, words, *, keep=True):
         self.words.append(words)
@@ -187,7 +187,10 @@ class _Music:
         return spotify.Found("spotify:playlist:" + "a" * 22, "House", "playlist")
 
     def keep(self, words, found):
-        self.kept.append(words)
+        self.kept_words.append(words)
+
+    def kept(self, words):
+        return None
 
 
 @pytest.mark.parametrize(
@@ -405,7 +408,9 @@ def _real_spotify(monkeypatch):
 
     transport = httpx.MockTransport(handler)
     monkeypatch.setattr(spotify, "client", lambda url: httpx.AsyncClient(transport=transport))
-    sp = spotify.Spotify("cid", "rt", save=lambda t: None)
+    now = [0.0]
+    sp = spotify.Spotify("cid", "rt", save=lambda t: None, clock=lambda: now[0])
+    sp.now = now
     monkeypatch.setattr(spotify, "_shared", [sp])
     return sp, lambda: calls.count("api.spotify.com")
 
@@ -446,6 +451,46 @@ def test_the_accepted_request_keeps_the_answer_it_took_from_the_early_search(mon
             await s.start("Play some house music.", user=True, stt_ms=4)
             await until(ws, "computer.commands")
             assert searches() == 1 and set(sp._found) == {"house music"}
+            for entry in list(sp._found.values()):
+                entry[2].cancel()
+
+    asyncio.run(run())
+
+
+def test_a_peek_near_the_end_of_a_kept_answer_cannot_give_it_a_new_lifetime(monkeypatch):
+    """Codex on #507: accept at 0 s, peek at 899.9 s, the answer's time ends
+    at 900 s, accept the peek after it. The request must search again, and
+    the first answer must not be kept for another 15 minutes."""
+    sp, searches = _real_spotify(monkeypatch)
+
+    async def play(ws, s):
+        await s.start("Play some house music.", user=True, stt_ms=4)
+        command = (await until(ws, "computer.commands"))["cmds"][0]
+        await ack(ws, command)
+        await asyncio.wait_for(s.job, 2)
+
+    async def run():
+        async with client(platform="linux", capabilities=["open.app_only", *_CAPS]) as (ws, s):
+            s.cfg.answers = ""
+            await play(ws, s)
+            first = sp._found["house music"]
+            assert searches() == 1
+            sp.now[0] = spotify.CACHE_S - 0.1
+            assert s.look_ahead("Play some house music.") == []  # kept: no early search
+            assert len(AHEAD) == 0 and searches() == 1
+            sp.now[0] = spotify.CACHE_S + 0.1
+            sp._forget("house music", first)  # its timer fires
+            await play(ws, s)
+            assert searches() == 2  # a new search after the original end
+            assert sp._found["house music"] is not first
+            # A fresh early result is still reused by the request that follows.
+            sp.now[0] += spotify.CACHE_S + 1
+            sp._forget("house music", sp._found["house music"])
+            assert s.look_ahead("Play some house music.") == ["spotify"]
+            await asyncio.sleep(0.05)
+            assert searches() == 3 and sp._found == {}
+            await play(ws, s)
+            assert searches() == 3 and "house music" in sp._found
             for entry in list(sp._found.values()):
                 entry[2].cancel()
 

@@ -63,6 +63,7 @@ class Status:
     stop_keys: str = ""
     turns: deque[Turn] = field(default_factory=lambda: deque(maxlen=20))
     services: dict[str, str] = field(default_factory=dict)  # name -> state word
+    hands_free: bool = False  # listening after a tap; each utterance is a request
 
     @property
     def headline(self) -> str:
@@ -79,7 +80,9 @@ class Status:
     @property
     def hint(self) -> str:
         if self.phase == Phase.IDLE and self.talk_keys:
-            return f"Hold {self.talk_keys} and speak"
+            return f"Hold {self.talk_keys} to talk · tap for hands-free"
+        if self.phase == Phase.HEARING and self.hands_free and self.talk_keys:
+            return f"Just speak · press {self.talk_keys} again to stop"
         if self.phase == Phase.HEARING and self.talk_keys:
             return "Let go to send"
         if self.phase == Phase.PAUSED:
@@ -124,11 +127,27 @@ def apply_client_line(status: Status, stream: str, line: str) -> bool:
             s = _STOP_KEYS.search(line)
             if s:
                 status.stop_keys = pretty_keys(s["stop"])
-            status.phase, status.detail = Phase.IDLE, ""
+            status.phase, status.detail, status.hands_free = Phase.IDLE, "", False
+            return True
+        if line.startswith("Listening… hands-free"):
+            # Not a request yet: the tap that started it said nothing, and
+            # each utterance opens its own turn when it is heard.
+            _drop_open_turn(status)
+            status.phase, status.detail, status.hands_free = Phase.HEARING, "", True
             return True
         if line.startswith("Listening…") or line.startswith("Listening..."):
-            status.phase, status.detail = Phase.HEARING, ""
+            status.phase, status.detail, status.hands_free = Phase.HEARING, "", False
             status.turns.append(Turn())
+            return True
+        if line.startswith("Stopped listening."):
+            _drop_open_turn(status)
+            status.phase, status.detail, status.hands_free = Phase.IDLE, "", False
+            return True
+        if line.startswith("(ignored: not a request)"):
+            # Hands-free heard talk that was not for it: no turn, no error.
+            t = status.last_turn()
+            if t is not None and t.ok is None:
+                status.turns.pop()
             return True
         if line.startswith("Stopped."):
             _finish(status, ok=False, detail="Stopped, nothing was sent")
@@ -149,8 +168,12 @@ def apply_client_line(status: Status, stream: str, line: str) -> bool:
             return True
         if line.startswith("✗"):
             detail = line.lstrip("✗ ").strip()
-            _finish(status, ok=False, detail=detail)
-            status.phase, status.detail = Phase.IDLE, detail
+            if "stopped listening" in detail:
+                _drop_open_turn(status)  # the microphone went away, no request
+            else:
+                _finish(status, ok=False, detail=detail)
+            # Hands-free resumes with its own line if it is still on.
+            status.phase, status.detail, status.hands_free = Phase.IDLE, detail, False
             return True
         return False
     # stdout: the request's own output
@@ -272,6 +295,11 @@ _CLIENT_STATUS = [
         rf"Ready\. Hold {_KEYS} to talk again\.",
         rf"Listening… let go \(or press {_KEYS} again\) to send\.",
         r"Stopped\. Nothing was sent\.",
+        rf"Or tap {_KEYS} once to talk hands-free\.",
+        rf"Listening… hands-free, just speak\. Press {_KEYS} again to stop listening\.",
+        r"Stopped listening\.",
+        r"✗ the microphone stopped; stopped listening",
+        r"\(ignored: not a request\)",
         r"\(too short, hold the key while you speak\)",
         r"✓ done \(\d{1,4}\.\d s\)",
         r"exited with code -?\d{1,3}",

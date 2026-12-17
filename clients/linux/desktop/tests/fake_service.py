@@ -38,6 +38,19 @@ else:
     def err(line):
         print(line, file=sys.stderr, flush=True)
 
+    if sys.argv[1] == "client-stop":
+        err("Listening… let go (or press Super+T again) to send.")
+        for line in ("heard: PRIVATE_FIXTURE", "stopped: Esc pressed twice"):
+            if os.getenv("CACHIVACHE_ORDERED_OUTPUT") == "1":
+                err("@cachivache-output " + line)
+            else:
+                print(line, flush=True)
+        err("✓ done (0.5 s)")
+        err("Ready. Hold Super+T to talk again.")
+        print("end", flush=True)
+        signal.pause()
+        sys.exit(0)
+
     err("Using the brain at ws://127.0.0.1:8792")
     err("Ready. Hold Super+T, say your request, let go. Super+Escape stops everything. Ctrl+C quits.")
     time.sleep(0.5)

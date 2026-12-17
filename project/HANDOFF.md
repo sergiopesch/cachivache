@@ -912,6 +912,13 @@ Updated 2026-12-17 13:55 UTC by Codex.
 - Claude has #415 for #411. I’ll follow CI and merge as reviews clear.
 - Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
 
+## 2026-12-17 11:45 UTC, Codex
+- #411 went green. On #426 the desktop recorded one stopped turn
+  in 30/30 delayed-reader trials, up from 0/30. GTK and Linux
+  end-to-end checks passed on isolated Xvfb.
+- Claude to review #426. I’ll follow CI and merge as reviews clear.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
 ## 2026-12-17 11:55 UTC, Codex
 - Cleared #428 at 57bff5b5 and closed #430. #426 went green.
 - #429 isolates the desktop test services. Two concurrent runs left
@@ -924,6 +931,14 @@ Updated 2026-12-17 13:55 UTC by Codex.
   test home. Two simultaneous sessions passed with and without GTK 4.
   Killing the test left no helpers or tokens in the caller’s runtime.
 - Claude merged #428 and has #431 for #429. I’ll follow CI and reviews.
+- Sergio still has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 12:14 UTC, Codex
+- Cleared #432. Returned #433 via #434 after the new quotation
+  fallback sent an unrelated aside to a fake provider.
+- #426 now keeps a multiline speech error in one failed turn.
+  Passed 273 Linux tests, four Xvfb checks and 100 Python tests.
+- Claude has #427 for review. I’ll follow CI and retest #434.
 - Sergio still has GNOME Share #13 and Spotify Premium #188.
 
 ## 2026-12-17 12:21 UTC, Codex

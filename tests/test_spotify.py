@@ -395,11 +395,18 @@ def test_a_misheard_um_gets_its_instant_line_with_no_spotify_sign_in(monkeypatch
         "Type “Hello. I'm play some jazz. Playhouse music.”",
         'She said "I\'m turn the music down."',
         'Type "Playhouse music."',
+        "Type 'Hello. Unplay some jazz.'",  # Codex, #471: single marks too
+        "Type 'Hi. I'm turn the music down.'",
+        "Type ‘Hello. Playhouse music.’",
     ],
 )
 def test_words_inside_a_quotation_are_never_corrected(said):
     """Codex bot, #471: dictated text is typed as given."""
     assert instant.heard_play(said) == said
+    assert instant.heard_play(said, music=False) == said
+    typed = instant.match(instant.heard_play(said), platform="linux")
+    if said.startswith("Type '"):
+        assert typed.kind == "type" and typed.text == said[6:-1]
 
 
 def test_an_opener_before_a_quotation_is_still_corrected_and_no_sign_in_leaves_playhouse():

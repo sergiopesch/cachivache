@@ -189,6 +189,56 @@ def test_products_card():
     assert products_card("x", [], state="pending")["data"]["text"] == "Looking…"
 
 
+def test_shop_searches_ask_brave_for_twenty_uk_results(monkeypatch):
+    # Bare categories ("trench coat") fill the first 10 with listing pages,
+    # and without a country Brave returns the US storefronts.
+    seen = {}
+
+    async def fake(query, key, **kw):
+        seen.update(kw, query=query)
+        return []
+
+    monkeypatch.setattr(search_mod.web, "search", fake)
+    asyncio.run(search_mod.brave("k")("trench coat site:zara.com"))
+    assert seen == {"query": "trench coat site:zara.com", "count": 20, "country": "GB"}
+
+
+def test_web_search_sends_country_only_when_given(monkeypatch):
+    from freefall.tools import web
+
+    sent = []
+
+    class Resp:
+        status_code = 200
+
+        def json(self):
+            return {"web": {"results": []}}
+
+    class Client:
+        async def get(self, url, params, **kw):
+            sent.append(params)
+            return Resp()
+
+    monkeypatch.setattr(web, "client", lambda _url: Client())
+    asyncio.run(web.search("q", "k", country="GB"))
+    asyncio.run(web.search("q", "k"))
+    assert sent[0]["country"] == "GB" and "country" not in sent[1]
+
+
+def test_only_uk_storefront_pages_are_candidates():
+    other = [
+        Result("x", "https://www.uniqlo.com/us/en/products/E465", ""),
+        Result("x", "https://www.uniqlo.com/sg/en/products/E466", ""),
+        Result("x", "https://us.burberry.com/coat-p80123456", ""),
+        Result("x", "https://int.burberry.com/coat-p80123457", ""),
+        Result("x", "https://www.zara.com/us/en/coat-p01234567.html", ""),
+    ]
+    assert candidates(other + results("uniqlo"), "uniqlo") == PAGES["uniqlo"][:4]
+    assert candidates(other + results("burberry"), "burberry") == PAGES["burberry"][:4]
+    assert candidates(other + results("zara"), "zara") == PAGES["zara"][:4]
+    assert candidates(other, "uniqlo") == candidates(other, "burberry") == candidates(other, "zara") == []
+
+
 def test_a_slow_page_shows_its_search_result_instead_of_holding_the_card():
     s, _ = fake_search()
     slow = set(PAGES["zara"][:2])

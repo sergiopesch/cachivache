@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 04:46 UTC by Codex.
+Updated 2026-12-17 04:49 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -203,6 +203,8 @@ Updated 2026-12-17 04:46 UTC by Codex.
   added spoken shop phrases and fixed the Unicode crash from #331.
 - #334 (eee8b00) restored GTK icon lookup on a clean profile. All seven
   icons loaded from the bundle or the complete installed theme.
+- #333 (7ae1196) corrects a short list of observed Whisper errors.
+  Negations and cancellations stay off the direct shopping path (#336).
 
 **Still open**
 

@@ -6,6 +6,8 @@ request session is usually gone by then). Offline: real stage hub on a
 private socket, a fake stage window, fake Linux clients."""
 
 import asyncio
+
+import pytest
 import json
 import os
 from contextlib import asynccontextmanager
@@ -491,5 +493,157 @@ def test_a_broken_standby_socket_never_keeps_stop_from_the_request():
                 assert await _control(server, {"op": "stop"}) == {"value": {"stopped": True}}
                 assert len(request.audio) == 0 and request.audio_cancelled
                 await asyncio.gather(undo, return_exceptions=True)  # it broke with its socket
+
+    asyncio.run(run())
+
+
+TRACK = {
+    "status": "Playing",
+    "title": "God Gave Me Feet For Dancing (feat. Yazmin Lacey)",
+    "artists": ["Ezra Collective"],
+    "album": "Dance, No One's Watching",
+    "art_url": "https://i.scdn.co/image/ab67616d0000b273e8e913bf1a4776a5fe27ce28",
+    "url": "https://open.spotify.com/track/2mxQ3VWWk47YCo9RB2fkOk",
+}
+
+
+def test_now_playing_reads_only_well_formed_tracks():
+    from freefall.server.dispatch import now_playing
+
+    assert now_playing({"via": "mpris", "now": TRACK}) == TRACK
+    assert now_playing({"via": "mpris", "now": None}) == {}
+    assert now_playing({"via": "mpris", "now": {**TRACK, "title": "  "}}) == {}
+    assert now_playing({"via": "mpris"}) is None
+    assert now_playing("odd") is None
+    odd = now_playing(
+        {"now": {**TRACK, "url": "javascript:alert(1)", "art_url": 5, "artists": ["A", 3, " "], "status": "x"}}
+    )
+    assert (odd["url"], odd["art_url"], odd["artists"], odd["status"]) == ("", "", ["A"], "")
+
+
+def test_whats_playing_shows_a_now_playing_card_and_changes_nothing():
+    async def run():
+        caps = [*EXACT, "media.mpris", "media.now"]
+        async with _stage_hub() as (hub, reader), _client(hub, capabilities=caps) as (ws, s):
+            await send(ws, "input.text.append", text="who's this artist?")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == "media now"
+            await send(
+                ws,
+                "computer.command.results",
+                results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True, observed={"via": "mpris", "now": TRACK})],
+            )
+            card = await _next(reader)
+            assert (card["kind"], card["title"], card["actions"]) == ("info", TRACK["title"], [])
+            data = card["data"]
+            assert data["variant"] == "now_playing" and data["artists"] == ["Ezra Collective"]
+            assert data["text"] == "Ezra Collective · Dance, No One's Watching"
+            assert data["url"] == TRACK["url"] and data["source"] == "Spotify"
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+
+
+def test_nothing_playing_says_so_and_without_a_window_one_say_line():
+    async def run():
+        caps = [*EXACT, "media.mpris", "media.now"]
+        async with client("background", platform="linux", capabilities=caps) as (ws, s):
+            await send(ws, "input.text.append", text="what's playing")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            await send(
+                ws,
+                "computer.command.results",
+                results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True, observed={"via": "mpris", "now": None})],
+            )
+            said = await until(ws, "say")
+            assert said["text"] == "Nothing is playing."
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+
+
+def test_media_now_needs_the_capability():
+    from freefall.commands import parse_line
+    from freefall.server.dispatch import WireSink
+    from freefall.server.session import Session
+
+    s = Session(Config())
+    try:
+        s.mode = "background"
+        s.capabilities = ["open.app_only", "media.mpris"]
+        res = asyncio.run(WireSink(s).execute(parse_line("media now"), None))
+        assert res.error and "cannot say what is playing" in res.error
+    finally:
+        s.tasks.close()
+
+
+def test_now_playing_waits_for_another_sessions_capture_even_for_its_notification():
+    async def run():
+        hub = StageHub(TOKEN)  # no window: masking needs no confirmation
+        caps = [*EXACT, "media.mpris", "media.now"]
+        async with _client(hub, capabilities=caps) as (ws, s):
+            async with hub.masked():
+                await send(ws, "input.text.append", text="what's playing")
+                cmd = (await until(ws, "computer.commands"))["cmds"][0]
+                await send(
+                    ws,
+                    "computer.command.results",
+                    results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True, observed={"via": "mpris", "now": TRACK})],
+                )
+                # No notification while another session's capture runs.
+                with pytest.raises(asyncio.TimeoutError):
+                    await asyncio.wait_for(until(ws, "say"), 0.3)
+            said = await until(ws, "say")
+            assert said["text"].startswith(TRACK["title"])
+            await until(ws, "task.updated", state="done")
+            assert hub.cards == {}
+
+    asyncio.run(run())
+
+
+def test_without_a_window_the_say_line_goes_out_and_no_card_waits_for_a_late_one():
+    async def run():
+        hub = StageHub(TOKEN)  # no window connected
+        caps = [*EXACT, "media.mpris", "media.now"]
+        async with _client(hub, capabilities=caps) as (ws, s):
+            await send(ws, "input.text.append", text="who sings this")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            await send(
+                ws,
+                "computer.command.results",
+                results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True, observed={"via": "mpris", "now": TRACK})],
+            )
+            said = await until(ws, "say")
+            assert said["text"] == f"{TRACK['title']} by Ezra Collective"
+            await until(ws, "task.updated", state="done")
+            assert hub.cards == {}, "a late window must not get a duplicate"
+
+    asyncio.run(run())
+
+
+def test_a_new_track_replaces_only_the_last_now_playing_card_whoever_published_it():
+    from freefall.server.cards import now_playing_card
+
+    async def run():
+        async with _stage_hub() as (hub, reader):
+            a, b = object(), object()
+            weather = {
+                "id": "c_weather",
+                "kind": "info",
+                "state": "ready",
+                "title": "Weather",
+                "data": {"variant": "weather", "text": "14 C"},
+                "actions": [],
+                "private": False,
+            }
+            await hub.publish(weather, owner=a)
+            first = now_playing_card(TRACK)
+            await hub.publish(first, owner=a)
+            second = now_playing_card({**TRACK, "title": "Another song"})
+            await hub.publish(second, owner=b)
+            nothing = now_playing_card({})
+            await hub.publish(nothing, owner=a)
+            assert set(hub.cards) == {"c_weather", nothing["id"]}
+            assert all(c.msg["private"] for k, c in hub.cards.items() if k != "c_weather")
 
     asyncio.run(run())

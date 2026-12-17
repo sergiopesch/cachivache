@@ -705,9 +705,16 @@ class Session:
             if not text:
                 await self.emit("error", code="audio", message="No speech heard")
                 return
-            if is_stop(text):
-                # "stop", "arrête", "توقف" ...: stop like Esc twice, even while
-                # a task runs (a new task would only be refused as busy).
+            bare = instant.bare_pause(text)
+            if is_stop(text) or bare:
+                # Nothing running and music under our control: a bare "stop" or
+                # "pause" means the music (hands-free, the user hears it), and
+                # listening goes on. A withdrawal ("cancel", "never mind") never
+                # touches playback. Otherwise stop like Esc twice, even while a
+                # task runs (a new task would only be refused as busy).
+                if bare and not self.turn_busy() and self.music_stop_ok():
+                    self.start_instant(text, instant.Intent("media", text="pause"), user=True, stt_ms=stt_ms)
+                    return
                 await self.stop()
                 return
             if not self.guard_tripped():
@@ -1048,6 +1055,16 @@ class Session:
         self._history.append((self.clock.now(), self.mode, t.title[:300], outcome[:400], t.id in self.user_tasks))
         del self._history[:-TASK_HISTORY]
 
+    def music_stop_ok(self):
+        """A spoken bare stop may pause the music: a client that controls it,
+        outside Guide (which never acts) and Private capture."""
+        return (
+            "media.mpris" in self.capabilities
+            and self.mode != "guide"
+            and not self.private_capture
+            and not self.guard_tripped()
+        )
+
     def turn_busy(self):
         """True while a planner task or a Live `act` owns the single turn."""
         return self.stopping or self.acting or (self.job is not None and not self.job.done())
@@ -1082,6 +1099,16 @@ class Session:
                 supports_now_playing="media.now" in self.capabilities,
                 supports_music_search=self.music_search_ok(),
             )
+            if intent is not None and intent.kind == "music" and stt_ms is not None:
+                # Spoken: only the one request clause may reach Spotify, like
+                # any hosted service (#173). An aside is dropped; a withdrawal
+                # or more than one request searches nothing and takes the
+                # usual path, which asks for a repeat (Codex review on #397).
+                from ..tools import answer as answers
+
+                clause = answers.spoken_clause(text)
+                query = instant.music_query(clause.lower()) if clause else None
+                intent = instant.Intent("music", text=query) if query else None
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user, stt_ms=stt_ms)
         # A scripted planner (fake:demo and friends) replays fixed clicks and
@@ -1513,20 +1540,20 @@ class Session:
 
         client = spotify.shared()
         if client is None:
-            raise instant.InstantError("Spotify is not signed in: run Cachivache Spotify sign-in.")
+            raise instant.InstantError("Spotify search failed: not signed in, run Cachivache Spotify sign-in.")
         t0 = time.monotonic()
         try:
             found = await client.find(words)
         except spotify.SpotifyError as exc:
             log(f"spotify: search failed after {(time.monotonic() - t0) * 1000:.0f}ms: {exc}")
-            raise instant.InstantError(str(exc)) from None
+            raise instant.InstantError(f"Spotify search failed: {exc}") from None
         # The words are the user's: log only their size and the kind found.
         log(
             f"spotify: search {(time.monotonic() - t0) * 1000:.0f}ms chars={len(words)} "
             f"found={found.kind if found else 'none'}"
         )
         if found is None:
-            raise instant.InstantError(f"Nothing on Spotify for “{words[:60]}”.")
+            raise instant.InstantError("Spotify search failed: nothing found for that.")
         return found
 
     def start_instant(self, text, intent, mode=None, decider=None, user=False, *, stt_ms=None):
@@ -1553,6 +1580,7 @@ class Session:
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called."""
         found = None
+        found_failed = False
         try:
             async with asyncio.timeout(self.cfg.max_seconds):
                 # "Play house music": Spotify's search runs while the frame comes.
@@ -1565,7 +1593,11 @@ class Session:
                         search.cancel()
                     raise
                 if search is not None:
-                    found = await search
+                    try:
+                        found = await search
+                    except instant.InstantError:
+                        found_failed = True
+                        raise
                     intent = instant.Intent("media", text=f"open {quote(found.uri)}")
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
@@ -1619,7 +1651,9 @@ class Session:
         except instant.InstantError as exc:
             self.stopped.add(t.id)
             self.tasks.note(str(exc), t.id)
-            await self.emit("error", code="instant", message=str(exc))
+            # A failed Spotify search is `search`, which every voice client
+            # shows; the message never carries the words asked for.
+            await self.emit("error", code="search" if found_failed else "instant", message=str(exc))
         except TimeoutError:
             message = "Task exceeded its time limit"
             self.stopped.add(t.id)

@@ -72,18 +72,18 @@ class Spotify:
                     timeout=httpx.Timeout(4.0, connect=3.0),
                 )
             except httpx.HTTPError as exc:
-                raise SpotifyError(f"Spotify unreachable: {type(exc).__name__}") from None
+                raise SpotifyError(f"unreachable ({type(exc).__name__})") from None
             if resp.status_code != 200:
                 code = _error_code(resp)
                 if code == "invalid_grant":
-                    raise SpotifyError("The Spotify sign-in has expired: run Cachivache Spotify sign-in again.")
-                raise SpotifyError(f"Spotify sign-in: HTTP {resp.status_code}")
+                    raise SpotifyError("the sign-in has expired, run Cachivache Spotify sign-in again")
+                raise SpotifyError(f"sign-in HTTP {resp.status_code}")
             try:
                 body = resp.json()
                 access = str(body["access_token"])
                 expires_in = float(body.get("expires_in", 3600))
             except (ValueError, KeyError, TypeError):
-                raise SpotifyError("Spotify sign-in: unexpected reply") from None
+                raise SpotifyError("sign-in gave an unexpected reply") from None
             rotated = body.get("refresh_token")
             if isinstance(rotated, str) and rotated and rotated != self._refresh:
                 # The old one stops working: keep the new one now, save it after.
@@ -113,16 +113,16 @@ class Spotify:
                     timeout=httpx.Timeout(4.0, connect=3.0),
                 )
             except httpx.HTTPError as exc:
-                raise SpotifyError(f"Spotify unreachable: {type(exc).__name__}") from None
+                raise SpotifyError(f"unreachable ({type(exc).__name__})") from None
             if resp.status_code == 401 and not attempt:
                 self._access = None  # revoked or expired early: one fresh token
                 continue
             if resp.status_code != 200:
-                raise SpotifyError(f"Spotify search: HTTP {resp.status_code}")
+                raise SpotifyError(f"HTTP {resp.status_code}")
             try:
                 return pick(resp.json(), playlisty)
             except ValueError:
-                raise SpotifyError("Spotify search: not JSON") from None
+                raise SpotifyError("the reply was not JSON") from None
         return None
 
 

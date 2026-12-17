@@ -53,6 +53,10 @@ change applied, never ACT for the follow-up alone.
 Today is {today}."""
 
 ANSWER_MAX_TOKENS = 1024
+# The route is one line, but the cap also covers reasoning tokens on models
+# that cannot turn them off: at 120 the router stopped with
+# response.incomplete.max_output_tokens (17 Dec, same cause as #297).
+ROUTE_MAX_TOKENS = 512
 
 ANSWER_PROMPT = """Answer the user's request from these web search results only. The answer is shown
 on screen, so lead with the fact asked for (a number, a name, a time), in at most two short
@@ -83,10 +87,20 @@ class Outcome:
     spanish: bool = False  # weather: answer in Spanish
 
 
+def _quick(provider) -> dict:
+    """Stream arguments that ask for the model's lowest reasoning effort,
+    for providers that name one (OpenAIResponses.quick_effort). A one-line
+    route and a two-sentence summary of search results need no deliberation;
+    at the default effort the router took 1.0 to 2.8 s and 3 of 10 calls
+    failed on reasoning tokens or the deadline (ThinkPad, 17 Dec)."""
+    effort = getattr(provider, "quick_effort", None)
+    return {"effort": effort} if isinstance(effort, str) and effort else {}
+
+
 async def _complete(provider, system: str, user: str, max_tokens: int) -> str:
     parts = []
     async for delta in provider.stream(
-        [Message("system", system), Message("user", user)], images=(), max_tokens=max_tokens
+        [Message("system", system), Message("user", user)], images=(), max_tokens=max_tokens, **_quick(provider)
     ):
         parts.append(delta)
     return "".join(parts).strip()
@@ -99,12 +113,15 @@ _BREAK = re.compile(
 )
 
 
+# Filler people open a spoken clause with. It never decides what a clause is:
+# "Well, turn the music up" is a request and "Okay, only if…" a condition.
+_FILLER = r"(?:(?:please|hey|ok|okay|so|and|um|uh|er|oh|well|right|alright|now|anyway|anyways|vale|bueno|pues|cachivache|freefall)[,.\s]+)*"
 _REQUEST = re.compile(
-    r"^(?:(?:please|hey|ok|okay|so|and|um|uh|cachivache|freefall)[,\s]+)*"
+    r"^" + _FILLER + r"(?:(?:can|could|would|will) you (?:please )?)?"
     r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|did|can|"
     r"could|would|should|tell|show|find|search|look|open|close|play|pause|resume|skip|next|mute|unmute|"
     r"set|turn|give|convert|check|launch|start|stop|connect|disconnect|put|go|take|make|translate|"
-    r"calculate|i want|i'd like|id like|i need|let's|lets|summarize|summarise|write|reply|draft|"
+    r"calculate|lower|raise|louder|quieter|softer|volume|increase|decrease|reduce|i want|i'd like|id like|i need|let's|lets|summarize|summarise|write|reply|draft|"
     r"read|copy|paste|save|click|type|scroll|select|fill|create|add|remove|delete|send|cancel|"
     # Spanish (Sergio speaks both): question words and common imperatives.
     r"qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cuánto|cuanto|cuánta|cuanta|cómo|como|"
@@ -116,8 +133,8 @@ _REQUEST = re.compile(
 # A clause that qualifies or corrects another (a condition, an exception, a
 # change of mind) is never an aside to drop: speech with one asks for a repeat.
 _QUALIFIER = re.compile(
-    r"^(?:(?:um|uh|and|oh)[,\s]+)*(?:if|only|unless|but|except|after|before|once|until|as long as|"
-    r"provided|actually|no|not|nope|wait|instead|rather|then|also|sorry|i mean|scratch that|never mind|"
+    r"^" + _FILLER + r"(?:if|only|unless|but|except|after|before|once|until|as long as|"
+    r"provided|actually|no|not|nope|wait|instead|rather|then|also|sorry|i mean|i meant|scratch that|never mind|"
     r"si|solo si|sólo si|a menos que|pero|excepto|salvo|después|antes|cuando|hasta|bueno no|perdón|"
     r"mejor|en realidad|espera|olvídalo|olvidalo|luego|también|tambien)\b",
     re.I,
@@ -126,7 +143,7 @@ _QUALIFIER = re.compile(
 
 # Cancellations and reversals (see spoken_clause for where they count).
 _CANCEL = re.compile(
-    r"\b(?:cancel|cancel that|forget it|forget that|forget about it|never ?mind|nevermind|don't|do not|"
+    r"\b(?:cancel|cancel that|forget it|forget that|forget about it|never ?mind|nevermind|(?:don't|do not)(?! (?:really )?(?:know|mind|care|remember|worry)\s*(?:[.,!?]|$))|"
     r"undo|scratch that|disregard|ignore that|stop that|"
     r"cancela|cancélalo|cancelalo|olvídalo|olvidalo|olvida eso|déjalo|dejalo|no lo hagas|da igual|"
     r"no importa)\b",
@@ -139,7 +156,78 @@ def _is_request(clause: str) -> bool:
     return clause.rstrip().endswith("?") or bool(_REQUEST.match(clause.strip())) or early_shop(clause) is not None
 
 
+# A quotation: double quotes of any kind, or single quotes that open at a
+# word boundary (an apostrophe inside a word is not one) and run to the last
+# closing quote, so "'It's late. Turn the volume down.'" is one span. One
+# that never closes runs to the end.
+_SPAN = re.compile(
+    '"[^"]*(?:"|$)|\u201c[^\u201d]*(?:\u201d|$)|\u00ab[^\u00bb]*(?:\u00bb|$)'
+    "|(?<!\\w)['\u2018\u2019](?=\\w)(?:.*['\u2019](?!\\w)|.*$)",
+    re.S,
+)
+# What may follow a weather question as a request of its own: an action
+# that needs nothing from the question ("…and play some music"). Not "…and
+# stop?", "…and turn to snow?", "…and make the roads slippery?".
+_ACTION = re.compile(
+    r"(?:please )?(?:play|put on|open|launch|mute|unmute|pause the music|stop the music|"
+    r"turn (?:the )?(?:volume|music|sound)|turn (?:up|down) the (?:volume|music|sound)|"
+    r"(?:lower|raise) the (?:volume|music|sound)|pon|ponme|abre|sube el volumen|baja el volumen)\s+\S",
+    re.I,
+)
+_QUOTED = re.compile("[\"\u201c\u201d\u00ab\u00bb\u2018]|(?<!\\w)['\u2019](?=\\w)")
+# Spaces too: the word breaks ("anyway", "okay so") need one before them.
+_HIDE = str.maketrans(".!?;, \n\t", "\ue000\ue001\ue002\ue003\ue004\ue005\ue006\ue007")
+_SHOW = str.maketrans("\ue000\ue001\ue002\ue003\ue004\ue005\ue006\ue007", ".!?;, \n\t")
+
+
+# …when a new sentence (a capital) follows; "…" into Spanish' goes on.
+_QUOTE_END = re.compile("(?<=[\ue000\ue001\ue002][\"\u201d\u00bb'\u2019])\\s+(?=[A-Z\u00c0-\u00dd\u00bf\u00a1])")
+
+
+def _nested(text: str) -> bool:
+    depth = 0
+    for ch in text:
+        if ch in "\u201c\u00ab":
+            depth += 1
+            if depth > 1:
+                return True
+        elif ch in "\u201d\u00bb":
+            depth -= 1
+            if depth < 0:
+                return True
+    return depth != 0 or text.count('"') % 2 == 1
+
+
+def _split(text: str) -> list[str]:
+    """The clauses of a transcript. Words inside a quotation are what is
+    quoted, never clauses of their own: 'Translate "Hello. Turn the volume
+    down." into Spanish' is one clause."""
+    if _nested(text):
+        # Quotation marks that nest or do not pair up: where the quotation
+        # ends cannot be told, so the transcript has no clause at all.
+        # Nothing of it is a request and nothing of it is sent anywhere
+        # (#173): the user is asked to say it again.
+        return []
+    hidden = _SPAN.sub(lambda m: m.group().translate(_HIDE), text)
+    # A quotation that ends its sentence ('…thinking, "…house music." Then…')
+    # ends the clause too.
+    pieces = [q for p in _BREAK.split(hidden) if p for q in _QUOTE_END.split(p)]
+    return [p.strip(" ,").translate(_SHOW) for p in pieces if p and p.strip(" ,")]
+
+
 def spoken_clause(text: str) -> str | None:
+    """The one request in a spoken transcript, or None (see _strict_clause).
+    Also found when chatter runs into it or a joiner leads it ("…, um, play
+    some jazz", "Then turn it down"), the way spoken_requests reads speech;
+    never one of several."""
+    clause = _strict_clause(text)
+    if clause is None:
+        several = spoken_requests(text)
+        clause = several[0] if several and len(several) == 1 else None
+    return clause
+
+
+def _strict_clause(text: str) -> str | None:
     """The one clause of a spoken transcript that a hosted model may see.
 
     Exactly one clause must read as a request (a question, or a request word
@@ -149,8 +237,8 @@ def spoken_clause(text: str) -> str | None:
     a request, when another clause qualifies or corrects it ("only if",
     "unless", "actually"), or when any clause cancels ("cancel that",
     "forget it"), since dropping that would change the request."""
+    parts = [p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())]
     text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
-    parts = [p.strip(" ,") for p in _BREAK.split(text) if p and p.strip(" ,")]
     # A reversal anywhere after the start ("…, cancel that") or in any of
     # several clauses sends nothing. Only a request that opens with one
     # ("Cancel my 3 pm reminder") stands as a whole.
@@ -162,6 +250,95 @@ def spoken_clause(text: str) -> str | None:
     if any(_QUALIFIER.match(p) for p in parts if p is not requests[0]):
         return None
     return requests[0]
+
+
+# Words that only join one request to the next ("…and then turn it down").
+_JOINER = re.compile(
+    r"^(?:(?:and|then|also|next|after that|and then|and also|y|luego|después|despues|también|tambien|y luego)[,\s]+)+",
+    re.I,
+)
+# "play some music and turn the volume down": two requests in one sentence.
+_AND = re.compile(r",?\s+(?:and then|and also|and|then|y luego|y)\s+|,\s+(?=\S)", re.I)
+# A second half that points back at the first ("find the file and open it")
+# only makes sense with it: such a sentence stays whole.
+_POINTS_BACK = re.compile(r"\b(?:it|its|that|this|them|those|these|there|one|lo|la|los|las|eso|esto|ahí|ahi)\b", re.I)
+MAX_REQUESTS = 3
+# The only words that may run into a request with just a comma between: the
+# speaker thinking aloud. A closed list, matched whole.
+_THINKING = re.compile(
+    _FILLER + r"(?:(?:so )?(?:i was (?:just )?thinking|i think|i guess|i wonder|you know|let me think|let me see|"
+    r"let's see|yeah|yes|yep|hmm+|mm+|honestly|a ver|estaba pensando|pues nada|ya sabes)?)[.!]?",
+    re.I,
+)
+# A sentence that opens as a question is one question, whatever it mentions.
+_ASKS = re.compile(
+    r"^" + _FILLER + r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|"
+    r"did|should|translate|qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cómo|como|por qué|traduce)\b",
+    re.I,
+)
+
+
+def _halves(part: str) -> list[str]:
+    """A sentence as its requests: split at "and" / "then" / a comma only
+    where every piece reads as a request by itself and none points back at
+    an earlier one ("rock and roll", "find it and open it" stay whole)."""
+    if _QUOTED.search(part):
+        return [part]  # words inside a quotation are never requests of their own
+    if _ASKS.match(part):
+        # A question about "mute and play music" is one question. Only a
+        # weather question in the fixed grammar is known to end where a
+        # request follows it ("…in London tomorrow and play some music?").
+        left, _, right = part.rpartition(" and ")
+        if left and weather_place(left) and _ACTION.match(right) and not _POINTS_BACK.search(right):
+            return [left, right]
+        return [part]
+    pieces = [p.strip(" ,") for p in _AND.split(part) if p and p.strip(" ,")]
+    if len(pieces) < 2 or not _is_request(pieces[0]) or not all(_REQUEST.match(p) for p in pieces[1:]):
+        return [part]  # "…in London and Madrid?" is one question
+    if any(_POINTS_BACK.search(p) for p in pieces[1:]):
+        return [part]
+    return pieces
+
+
+def spoken_requests(text: str) -> list[str] | None:
+    """Every request in a spoken transcript, in the order said, for a client
+    that runs them one after another (Sergio, 17 Dec: "run each request in
+    order"). At most MAX_REQUESTS; later ones are dropped. The chatter
+    around them stays on the laptop, and each request is handled alone, so
+    no hosted model sees more than one clause at a time (#173). None under
+    the same rules as spoken_clause: nothing that reads as a request, a
+    clause that qualifies or corrects another, or a cancellation."""
+    parts = [p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())]
+    text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
+    if any(m.start() > 0 for m in _CANCEL.finditer(text)) or (len(parts) > 1 and any(_CANCEL.search(p) for p in parts)):
+        return None
+    requests = []
+    for part in parts:
+        # "Then turn it down" is a request behind a joiner.
+        joined = _JOINER.sub("", part)
+        # "And tomorrow?" keeps its "and": that is what marks a follow-up.
+        if joined != part and _is_request(joined) and follow_up(part) is None:
+            part = joined
+        if not _is_request(part):
+            if _QUALIFIER.match(part):
+                return None
+            # Chatter that runs into the request with only a comma between
+            # ("I was thinking, um, play some house music"): the request is
+            # what follows the comma.
+            cut = next((m for m in re.finditer(r",\s+", part) if _REQUEST.match(part[m.end() :])), None)
+            if cut is None or _QUOTED.search(part):
+                continue  # chatter; a clause that quotes something is never cut
+            before = [p.strip() for p in part[: cut.start()].split(",")]
+            if any(_QUALIFIER.match(p) for p in before):
+                return None  # "that was good, no, play it again"
+            if not all(_THINKING.fullmatch(p) for p in before):
+                # Anything else in front may report or reject the words that
+                # follow ("My friend said, turn it down", "I was told not
+                # to, open Firefox"): not a request of the user's.
+                continue
+            part = part[cut.end() :]
+        requests.extend(_halves(part))
+    return requests[:MAX_REQUESTS] or None
 
 
 def route(reply: str) -> tuple[str, str]:
@@ -448,7 +625,10 @@ def follow_up_query(previous: str, subject: str) -> str | None:
     rest = subject.casefold()
     for phrase in sorted(_WHEN, key=len, reverse=True):
         if rest == phrase:
-            return None  # "and tomorrow?": a new day, the same place; the router rewrites it
+            # "and tomorrow?": a new day for the same listed city.
+            _, _, tail = " ".join((early_query(previous) or previous).split()).partition(" ")
+            place = _PLACES.get(_split_when(tail.casefold())[0])
+            return " ".join((word, place, _WHEN[phrase])) if place else None
         if rest.endswith(" " + phrase):
             rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
             break
@@ -598,7 +778,7 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
         async with asyncio.timeout(timeout_s):
             for attempt in range(2):
                 try:
-                    return await _complete(provider, system, request, 120)
+                    return await _complete(provider, system, request, ROUTE_MAX_TOKENS)
                 except TimeoutError:
                     raise  # a slow model is not retried: named once below
                 except Exception as exc:
@@ -734,6 +914,7 @@ async def answer(
                     # 11 of 61 ThinkPad answer calls stopped with
                     # response.incomplete.max_output_tokens (#297).
                     max_tokens=ANSWER_MAX_TOKENS,
+                    **_quick(provider),
                 ):
                     parts.append(delta)
                     if partial and delta.strip():

@@ -6,6 +6,7 @@ import statistics
 import sys
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 DESKTOP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DESKTOP))
@@ -131,6 +132,48 @@ def check_history(window):
     assert all(row.get_parent() is None for row in rows)
 
 
+def check_idle_ages(window):
+    status = Status()
+    now = 1_700_000_000
+    status.turns.extend([Turn(at=now - 3599), Turn(at=now - 30, seconds=1.2, detail="<done>")])
+    context = GLib.MainContext.default()
+    with patch("cachivache_desktop.window.time.time", return_value=now) as clock:
+        start = GLib.get_monotonic_time()
+        window.render(status)
+        recent, old = window.turn_rows
+        assert old.get_subtitle() == "59 min ago"
+        assert recent.get_subtitle() == "just now · 1.2 s · <done>"
+        source = context.find_source_by_id(window._age_timer)
+        assert start <= source.get_ready_time() - 1_000_000 <= GLib.get_monotonic_time()
+
+        # Fire the actual GLib source without waiting a minute or rendering again.
+        clock.return_value += 1
+        source.set_ready_time(0)
+        deadline = time.monotonic() + 5
+        while not source.is_destroyed():
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Request age timer did not fire")
+            context.iteration(False)
+        assert old.get_subtitle() == time.strftime("%H:%M", time.localtime(now - 3599))
+        assert recent.get_subtitle().startswith("just now")
+        pending = context.find_source_by_id(window._age_timer)
+        window.close()
+        assert pending.is_destroyed() and not window._age_timer
+        window.render(status)
+        assert not window._age_timer
+        clock.return_value += 30
+        window.present()
+        settle(window)
+        assert recent.get_subtitle() == "1 min ago · 1.2 s · <done>"
+        pending = context.find_source_by_id(window._age_timer)
+        status.turns.clear()
+        window.render(status)
+        assert pending.is_destroyed() and not window._age_timer
+        status.turns.append(Turn(at=now - 3600))
+        window.render(status)
+        assert not window._age_timer
+
+
 def measure_history(window):
     """Time only the synchronous widget updates, excluding layout and drawing."""
     status = Status(phase=Phase.IDLE)
@@ -216,6 +259,7 @@ def main():
                     assert events == [action]
                     events.clear()
             check_history(window)
+            check_idle_ages(window)
             print(f"{scheme.value_nick} passed {len(cases)} states, high contrast={manager.get_high_contrast()}")
         check_tray(window.get_renderer(), theme)
         window.close()

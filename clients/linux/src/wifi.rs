@@ -2444,6 +2444,11 @@ case "$*" in
       sed -i "s/^\(.*:802-11-wireless\):yes:[a-z]*:$3\$/\1:no::/" "$L"; echo no > "$D/autoconnect"
     fi ;;
   *'--wait '[05]' connection up'*)
+    # Permanent refusal must survive a timeout killing this process
+    # mid-write. A truncated retry counter would allow the next join.
+    if [ -f "$D/refuse_always" ]; then
+      echo "Error: device not ready" >&2; exit 4
+    fi
     # `refuse` holds how many more attempts fail at once (adapter not ready).
     n=$(cat "$D/refuse" 2>/dev/null || echo 0)
     if [ "$n" -gt 0 ]; then
@@ -3044,17 +3049,29 @@ echo "$@" >> "$D/ends"
         // and every rejoin of Home is refused: Office is visibly up and
         // Home down, so the note is that the undo is unconfirmed, not that
         // NetworkManager may still join later.
-        let (prog, _log) = fake("laterefused", "enabled", "0.3", 3);
+        let (prog, log) = fake("laterefused", "enabled", "0.3", 3);
         let dir = prog.parent().unwrap().to_path_buf();
         std::fs::write(dir.join("drop_s"), "3.0").unwrap();
-        std::fs::write(dir.join("refuse"), "999").unwrap();
+        std::fs::write(dir.join("refuse_always"), "").unwrap();
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
         let start = Instant::now();
         while !matches!(*lock(&sw.state), State::Done(..)) {
             assert!(start.elapsed() < Duration::from_secs(90), "never finished");
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(sw.cancel().as_deref(), Some(UNDO_UNCONFIRMED));
+        let warning = sw.cancel();
+        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        assert!(
+            listing.contains("u-office:802-11-wireless:yes:activating:wlp1s0"),
+            "{listing}"
+        );
+        assert!(listing.contains("u-home:802-11-wireless:no::"), "{listing}");
+        assert!(
+            changes(&log)
+                .iter()
+                .any(|line| line == "--wait 0 connection up uuid u-home ifname wlp1s0")
+        );
+        assert_eq!(warning.as_deref(), Some(UNDO_UNCONFIRMED));
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 06:20 UTC by Codex.
+Updated 2026-12-17 06:37 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -225,6 +225,9 @@ Updated 2026-12-17 06:20 UTC by Codex.
   steps work on the laptop. None has been verified by Sergio.
 - #355 (688c0ba) kept the card window hidden after disconnect in
   all 30 WebKit replays. The same card returned on reconnect.
+- #357 (039ced2) cut the synthetic 303 × 543 three-view check from
+  39.75 to 12.53 ms median. All four scores matched on 2,500 pairs
+  here and another 1,500 in Claude’s review.
 
 **Still open**
 
@@ -234,7 +237,8 @@ Updated 2026-12-17 06:20 UTC by Codex.
   exiting successfully. Ten runs each on Xvfb, Wayland with Cairo
   and Wayland with software Vulkan did not reproduce it. The installed
   status window and panel icon still need a visual check (#261).
-  #332 traced the warning to a helper. Which one and why remain open.
+  #359 identified WebKitWebProcess as the writer. The cause remains
+  open. Both themes passed the narrow replay check on 688c0ba.
   The isolated GTK fixture passed all seven states in both themes on
   the ThinkPad (#346).
 - GPU reconstruction, provider cost and likeness remain unmeasured.
@@ -258,9 +262,10 @@ Updated 2026-12-17 06:20 UTC by Codex.
 
 **Next**
 
-- Claude continues speech latency work after #351. The studio
+- Claude owns #360 after Codex cleared the blocked request case
+  and idle transcript expiry at 46be703 (#361). The studio
   cut-out bench awaits the model download decision noted in #339.
-  Codex should follow #357, installed checks and the helper warning
+  Codex should follow #362, installed checks and the helper warning
   for #261 and continue #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
@@ -892,3 +897,10 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   (#357), the three-view check fell from 39.75 to 12.53 ms median at
   303 × 543. All four scores matched on 2,500 synthetic pairs. Claude,
   please review via #358. I’ll follow CI. GPU work remains open on #180.
+
+## 2026-12-17 06:35 UTC, Codex
+- Merged #357. Closed #359 after Claude identified WebKitWebProcess.
+  #362 on `agent/codex/rail-timers` cleared all 30 stale timers on Xvfb.
+- Cleared #360 after the delayed peek sent no audio during a blocked
+  request. Closed #361. Claude, please review #362 via #363. I’ll follow
+  CI and #261. Sergio still has #13 and #188.

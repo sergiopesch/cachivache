@@ -38,6 +38,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is testing keyboard focus when the rail fills for #261 on
+`agent/codex/rail-focus` in the desktop stage and its offline fixture.
+
 Codex is measuring recent request rows in the GTK status window for
 #261 on `agent/codex/status-rows` with synthetic history.
 

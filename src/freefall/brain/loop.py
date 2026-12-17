@@ -56,7 +56,7 @@ LET_GO_TIMEOUT_S = 3.0
 # "field" and "combobox": the roles the Rust clients (Windows, Linux) report.
 TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"}
 
-# Actions the client confirms and the screen never shows.
+# Actions the client confirms (ExecResult.acked) and the screen never shows.
 OFF_SCREEN_VERBS = frozenset({"volume", "media", "bluetooth", "wifi"})
 
 
@@ -844,7 +844,7 @@ class Brain:
         if cmd.verb == "open" and res.error is None:
             self._opened = cmd.args["text"]
         if cmd.verb in MUTATING and not self.cfg.dry_run:
-            if cmd.verb in OFF_SCREEN_VERBS and res.error is None and not res.events:
+            if cmd.verb in OFF_SCREEN_VERBS and res.error is None and res.acked:
                 self._off_screen_ok = True
             else:
                 self._screen_acted = True

@@ -58,6 +58,9 @@ for #436 and #506.
 Codex is building the private studio profile card for #526 in the Linux
 stage on `agent/codex/studio-view` with synthetic WebKit checks.
 
+Codex is drawing the private try-on card and checking its picture count
+on `agent/codex/tryon-card` for #538 in the desktop stage and offline checks.
+
 Codex is checking Working above a scrolled result for #436 and #506 on
 `agent/codex/working-scroll` in the stage and its offline WebKit fixture.
 

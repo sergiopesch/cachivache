@@ -20,6 +20,7 @@ fi
 PROVIDERS=("OPENAI_API_KEY"
            "BRAVE_SEARCH_API_KEY BRAVE_API_KEY"
            "SPOTIFY_CLIENT_ID"
+           "SPOTIFY_REFRESH_TOKEN"
            "ANTHROPIC_API_KEY CLAUDE_API_KEY"
            "GEMINI_API_KEY GOOGLE_API_KEY"
            "OPENROUTER_API_KEY")
@@ -48,5 +49,8 @@ for names in "${PROVIDERS[@]}"; do
 done
 [ -n "$errf" ] && rm -f "$errf"
 echo "keys: ${loaded[*]:-none} from the keyring" >&2
+# Spotify may replace the refresh token when the brain refreshes it (the old
+# one then stops working): the brain saves the new one with this helper.
+export CACHIVACHE_SECRET_HELPER="$HERE/secret.py"
 for f in "${failed[@]}"; do echo "keys: could not read $f" >&2; done
 exec "$@"

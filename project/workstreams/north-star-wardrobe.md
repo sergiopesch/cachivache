@@ -48,6 +48,10 @@ on #261 before any change to the stage protocol.
 Codex is updating the app mark, wordmarks and six symbolic tray states
 for #261 on `agent/codex/glass-icons` in `assets/` and the Linux desktop.
 
+Codex checked the [GTK status window](../../clients/linux/desktop/README.md)
+for #261 on `agent/codex/glass-status`. All seven phases, the primary action
+and close-to-tray passed on a private X display. Check GNOME on Wayland next.
+
 Codex owns the private now-playing card (#261, #267) on `agent/codex/music-card`
 in `clients/linux/desktop/stage/` and offline previews under `assets/linux/stage/`.
 

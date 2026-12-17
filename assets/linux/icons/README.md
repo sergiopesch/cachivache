@@ -1,22 +1,28 @@
 # Cachivache on GNOME
 
-The open **C** curls around a pulse. Four marks carry the sound out to
-the right, ending in a dot. The tray keeps just that dot while listening.
-Speech brings up a waveform, then a bolt shows that a request is running.
-A crossed microphone means muted, a power symbol means off or starting,
-and a warning triangle asks for attention. All six states are static.
+The open C wraps around three bars and a dot. The app icon carries
+the mark on an indigo tile. The [light](../../cachivache-light.svg)
+and [dark](../../cachivache-dark.svg) wordmarks leave the tile out
+and use outlined lettering so they need no fonts.
 
-![App icons and tray states on light and dark bars, with enlarged symbols below](../../brand/desktop-preview.png)
+![Cachivache wordmarks, app icons and tray states on light and dark backgrounds](../../brand/desktop-preview.png)
 
-The 128-unit app icon uses a folded mint (#53FFE2) to violet (#7750FA)
-band with a four-unit lower edge. GNOME supplies the outer shadow.
-The wordmarks use ink (#141B39) and iris (#5146DF) on light backgrounds,
-and white (#F6F7FF) and mint (#56F0D6) on dark ones. Every letter is an
-outline. The symbolic SVGs use one foreground colour on a 16-unit grid.
-The tray files live in `scalable/status`, which the stock hicolor theme
-indexes. The names in `symbolic/status` link to those same files for #166.
+## Tray states
+
+The tray keeps one colour so GNOME can match the top bar. A dot inside
+the C means ready. The pulse shows speech, the bolt means working and
+the crossed microphone means muted. The power symbol covers starting
+and off. The warning triangle signals an error. No state needs motion.
+
+## Export
 
 Run `assets/linux/icons/export.sh` from the repository root with Inkscape
-(tested with 1.4). It writes eight transparent app sizes under `hicolor/`
-and both 1,024-pixel-wide wordmarks under `assets/brand/`. The preview
-is a separate contact sheet. Keep the SVGs as the source artwork.
+(tested with 1.4). The source SVGs live in `hicolor/scalable/apps`,
+`hicolor/scalable/status` and `hicolor/symbolic/apps`. The links in
+`hicolor/symbolic/status` point to the same six tray files that the
+stock icon theme indexes in `scalable/status`.
+
+The script exports eight app sizes from 16 to 512 px, both 1,024 px
+wordmarks and the standalone desktop SVG set in
+`clients/linux/desktop/icons/`. Edit the sources here and export again
+to keep both packages in sync. The preview sheet is a separate image.

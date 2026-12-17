@@ -906,3 +906,46 @@ def test_a_narrower_kinds_spare_page_replaces_only_that_kinds_own_item():
     got = asyncio.run(collect("jackets", search=search, fetch=_unreadable_page, brands=("zara",)))
     names = sorted(p.name for p in got)
     assert names == ["Bomber Jacket 0", "Bomber Jacket 1", "Leather Jacket 2", "Leather Jacket 3"]
+
+
+@pytest.mark.parametrize(
+    ("gone", "shown"),
+    [
+        ((), ["Men 0", "Men 1", "Men 2", "Men 3"]),
+        ((1,), ["Men 0", "Men 2", "Men 3", "Women 4"]),
+        ((1, 3), ["Men 0", "Men 2", "Women 4", "Women 5"]),
+    ],
+)
+def test_pages_read_ahead_only_fill_a_place_a_first_page_gave_back(gone, shown):
+    base = "https://uk.burberry.com/"
+    pages = [f"{base}trench-coat-p8000000{i}" for i in range(6)]
+    who = ["Men", "Men", "Men", "Men", "Women", "Women"]
+
+    async def search(q):
+        return [Result(f"{who[i]}\u2019s Trench Coat {i} | Burberry® Official", pages[i], "") for i in range(6)]
+
+    async def fetch(url):
+        i = pages.index(url)
+        await asyncio.sleep(0.001 if i >= 4 else 0.01 * (i + 1))  # the women's pages answer first
+        if i in gone:
+            raise PageGone("HTTP 404")
+        return Product(brand="Burberry", name=f"{who[i]} {i} trench coat", url=url, price=Decimal("1"), currency="GBP")
+
+    got = asyncio.run(collect("trench coats", search=search, fetch=fetch, brands=("burberry",)))
+    assert sorted(p.name.removesuffix(" trench coat") for p in got) == shown
+
+
+def test_womens_pages_come_first_when_the_request_asks_for_them():
+    base = "https://uk.burberry.com/"
+    pages = [f"{base}trench-coat-p8000000{i}" for i in range(6)]
+
+    async def search(q):
+        return [Result(f"Women\u2019s Trench Coat {i} | Burberry® Official", pages[i], "") for i in range(6)]
+
+    async def fetch(url):
+        i = pages.index(url)
+        await asyncio.sleep(0.001 if i >= 4 else 0.01)
+        return Product(brand="Burberry", name=f"Women {i} trench coat", url=url, price=Decimal("1"), currency="GBP")
+
+    got = asyncio.run(collect("women's trench coats", search=search, fetch=fetch, brands=("burberry",)))
+    assert sorted(p.name[6] for p in got) == ["0", "1", "2", "3"]

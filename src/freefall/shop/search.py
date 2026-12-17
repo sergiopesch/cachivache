@@ -304,7 +304,12 @@ async def stream(
         return url, found if found is not None else fallback.get(url)
 
     taken: dict[str, int] = {}  # shop -> product pages started
-    flying: dict[str, int] = {}  # shop -> product pages being read now
+    flying: dict[str, int] = {}  # shop -> product pages being read now, pages read ahead not counted
+    # Pages read ahead (``PAGES_AHEAD``) rank below the shop's first pages:
+    # their products wait here and take only a place a first page gave back,
+    # so two fast women's pages never push out two men's coats still loading.
+    reserve: set[str] = set()
+    held: dict[str, list[Product]] = {}
     # Further product pages of one search, for a place one of ITS pages gave
     # back: a narrower kind's spare never takes another kind's place, so the
     # card keeps its variety.
@@ -317,7 +322,8 @@ async def stream(
         for). A shop reads ``2 * per_brand`` pages at the very most."""
         key = shop_of[failed]
         mine = spare.get(asked_by.get(failed, (key, "")), [])
-        while mine and taken.get(key, 0) < 2 * per_brand and len(card[key]) + flying.get(key, 0) < per_brand:
+        coming = flying.get(key, 0) + len(held.get(key, ())) + sum(1 for u in reserve if shop_of[u] == key)
+        while mine and taken.get(key, 0) < 2 * per_brand and len(card[key]) + coming < per_brand:
             url = mine.pop(0)
             if url not in seen:
                 seen.add(url)
@@ -461,29 +467,44 @@ async def stream(
                         ahead = PAGES_AHEAD if BRANDS[key].readable else 0
                         if url not in seen and taken.get(key, 0) < per_brand + ahead:
                             seen.add(url)
-                            taken[key] = taken.get(key, 0) + 1
                             shop_of[url] = key
-                            flying[key] = flying.get(key, 0) + 1
+                            if taken.get(key, 0) >= per_brand:
+                                reserve.add(url)
+                            else:
+                                flying[key] = flying.get(key, 0) + 1
+                            taken[key] = taken.get(key, 0) + 1
                             pending.add(asyncio.create_task(one_page(url), name=f"page {key}"))
                 else:
-                    key, product = shop_of[result[0]], result[1]
-                    flying[key] = max(0, flying.get(key, 0) - 1)
+                    url, product = result
+                    key = shop_of[url]
                     # A web item must name the garment too: "Nylon Hooded
                     # Jacket" sat on a hoodie card. Over 87 web items on the
                     # ThinkPad (17 Dec) this dropped 2, both wrong.
-                    if product is not None and names_garment(what, product.name):
-                        if fresh(key, product):
+                    good = product is not None and names_garment(what, product.name)
+                    if url in reserve:
+                        reserve.discard(url)
+                        if good:
+                            held.setdefault(key, []).append(product)
+                    else:
+                        flying[key] = max(0, flying.get(key, 0) - 1)
+                        if good and fresh(key, product):
                             yield tidy(product)
-                        if len(card[key]) >= per_brand:
-                            # The shop's places are taken: pages read ahead
-                            # are not waited for.
-                            rest = {t for t in pending if t.get_name() == f"page {key}"}
-                            for t in rest:
-                                t.cancel()
-                            await asyncio.gather(*rest, return_exceptions=True)
-                            pending -= rest
-                            flying[key] = 0
-                    elif (more := next_page(result[0])) is not None:
+                    # A place no first page can still take goes to a product read ahead.
+                    while held.get(key) and len(card[key]) + flying.get(key, 0) < per_brand:
+                        ahead_product = held[key].pop(0)
+                        if fresh(key, ahead_product):
+                            yield tidy(ahead_product)
+                    if len(card[key]) >= per_brand:
+                        # The shop's places are taken: pages read ahead are
+                        # not waited for.
+                        rest = {t for t in pending if t.get_name() == f"page {key}"}
+                        for t in rest:
+                            t.cancel()
+                        await asyncio.gather(*rest, return_exceptions=True)
+                        pending -= rest
+                        flying[key] = 0
+                        reserve -= {u for u in reserve if shop_of[u] == key}
+                    elif not good and (more := next_page(url)) is not None:
                         pending.add(more)
     finally:
         for task in pending:

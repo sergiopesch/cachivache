@@ -37,7 +37,7 @@ class Channel3Error(Exception):
 
 def request_body(what: str, brand_key: str, limit: int = LIMIT) -> dict:
     """The search for ``what`` on one shop's own site, in stock."""
-    filters: dict = {"website_ids": [BRANDS[brand_key].domains[0]], "availability": ["InStock", "LimitedAvailability"]}
+    filters: dict = {"website_ids": [BRANDS[brand_key].domains[0]], "availability": ["InStock"]}
     if not _NOT_MENS.search(what):
         filters["gender"] = "male"  # as shop.search: Sergio shops for himself unless he says otherwise
     return {"query": " ".join(what.split())[:200], "filters": filters, "limit": limit}
@@ -65,17 +65,30 @@ def _price(offer: dict) -> tuple[Decimal | None, str | None]:
     return value, currency
 
 
-def _sizes(variants) -> tuple[str, ...]:
+def _sizes(variants) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """(sizes listed, sizes in stock). A value is an object with ``label``
+    (and ``exists`` / ``available``) in Channel3's variant model; a plain
+    string or ``value`` / ``name`` is read too, since the public docs do not
+    show the shape. In stock only when ``available`` is true."""
     options = variants.get("options") if isinstance(variants, dict) else None
-    out: list[str] = []
+    listed: list[str] = []
+    stocked: list[str] = []
     for option in options if isinstance(options, list) else []:
         if not isinstance(option, dict) or _text(option.get("name"), 20).lower() not in ("size", "sizes", "talla"):
             continue
         for value in option.get("values") or []:
-            label = _text(value.get("value") or value.get("name"), 20) if isinstance(value, dict) else _text(value, 20)
-            if label and label not in out:
-                out.append(label)
-    return tuple(out[:24])
+            if isinstance(value, dict):
+                if value.get("exists") is False:
+                    continue
+                label = _text(value.get("label") or value.get("value") or value.get("name"), 20)
+            else:
+                label = _text(value, 20)
+            if not label or label in listed:
+                continue
+            listed.append(label)
+            if isinstance(value, dict) and value.get("available") is True:
+                stocked.append(label)
+    return tuple(listed[:24]), tuple(stocked[:24])
 
 
 def read(body, brand_key: str) -> list[Product]:
@@ -106,6 +119,7 @@ def read(body, brand_key: str) -> list[Product]:
             if isinstance(i, dict) and isinstance(i.get("url"), str) and i["url"].startswith("https://")
         )
         notes = () if brand.uk.match(offer["url"]) else ("not the UK shop's page",)
+        sizes, stocked = _sizes(offer.get("variants") or item.get("variants"))
         materials = item.get("materials")
         out.append(
             Product(
@@ -114,10 +128,9 @@ def read(body, brand_key: str) -> list[Product]:
                 url=offer["url"].split("#", 1)[0][:2000],
                 price=price,
                 currency=currency,
-                in_stock={"InStock": True, "LimitedAvailability": True, "OutOfStock": False, "SoldOut": False}.get(
-                    stock
-                ),
-                sizes=_sizes(offer.get("variants") or item.get("variants")),
+                in_stock={"InStock": True, "OutOfStock": False, "SoldOut": False}.get(stock),
+                sizes=sizes,
+                sizes_in_stock=stocked,
                 images=images[:4],
                 material=_text(materials[0], 60) or None if isinstance(materials, list) and materials else None,
                 sku=_text(item.get("id"), 64) or None,

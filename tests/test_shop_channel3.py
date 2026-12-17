@@ -33,8 +33,18 @@ def product(**over):
                 "price": {"price": 69.99, "currency": "GBP"},
                 "variants": {
                     "options": [
-                        {"name": "Size", "values": ["S", "M", {"value": "L"}, "M"]},
-                        {"name": "Color", "values": ["Black"]},
+                        {
+                            "name": "Size",
+                            "values": [
+                                {"label": "S", "exists": True, "available": True},
+                                {"label": "M", "exists": True, "available": None},
+                                {"label": "L", "exists": True, "available": False},
+                                {"label": "XXL", "exists": False, "available": False},
+                                {"label": "M", "exists": True, "available": True},
+                                "XL",
+                            ],
+                        },
+                        {"name": "Color", "values": [{"label": "Black", "exists": True, "available": True}]},
                     ]
                 },
             },
@@ -53,7 +63,7 @@ def test_request_names_the_shop_and_only_the_item_words():
     body = channel3.request_body("  black   jackets ", "zara")
     assert body == {
         "query": "black jackets",
-        "filters": {"website_ids": ["zara.com"], "availability": ["InStock", "LimitedAvailability"], "gender": "male"},
+        "filters": {"website_ids": ["zara.com"], "availability": ["InStock"], "gender": "male"},
         "limit": channel3.LIMIT,
     }
     assert "gender" not in channel3.request_body("women's jackets", "zara")["filters"]
@@ -63,7 +73,8 @@ def test_the_uk_offer_on_the_shops_own_site_becomes_the_record():
     (p,) = channel3.read({"products": [product()]}, "zara")
     assert (p.brand, p.name, p.url) == ("Zara", "Check Bomber Jacket", ZARA_UK)
     assert (p.price, p.currency, p.in_stock) == (Decimal("69.99"), "GBP", True)
-    assert p.sizes == ("S", "M", "L") and p.images == ("https://static.zara.net/a.jpg",)
+    assert p.sizes == ("S", "M", "L", "XL") and p.sizes_in_stock == ("S",)
+    assert p.images == ("https://static.zara.net/a.jpg",)
     assert (p.source, p.material, p.notes) == ("channel3", "Polyester", ())
 
 

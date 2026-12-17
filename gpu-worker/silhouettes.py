@@ -90,17 +90,31 @@ def project_mesh(vertices_mm, faces, *, size, origin, mm_per_pixel):
         raise ValueError("a positive finite pixel scale is required")
     width, height = size
     cx, cy = origin
-    points = {"front": [], "side": [], "back": []}
+    # Orthographic projection of the same pose reverses horizontal
+    # coordinates about cx. Only an integer 2*cx maps centres to centres.
+    twice_cx = round(2 * cx)
+    reflect = twice_cx == 2 * cx
+    points = {"front": [], "side": []}
+    if not reflect:
+        points["back"] = []
     for vertex in vertices_mm:
         x, y, z = map(float, vertex)
         if not all(map(math.isfinite, (x, y, z))):
             raise ValueError("non-finite vertex")
         v = round(cy - y / mm_per_pixel)
-        for name, offset in (("front", x), ("side", z), ("back", -x)):
-            u = round(cx + offset / mm_per_pixel)
-            if not (0 <= u < width and 0 <= v < height):
-                raise ValueError(f"mesh outside {name} grid")
-            points[name].append((u, v))
+        front = round(cx + x / mm_per_pixel)
+        side = round(cx + z / mm_per_pixel)
+        back = twice_cx - front if reflect else round(cx - x / mm_per_pixel)
+        if not (0 <= front < width and 0 <= v < height):
+            raise ValueError("mesh outside front grid")
+        if not 0 <= side < width:
+            raise ValueError("mesh outside side grid")
+        if not 0 <= back < width:
+            raise ValueError("mesh outside back grid")
+        points["front"].append((front, v))
+        points["side"].append((side, v))
+        if not reflect:
+            points["back"].append((back, v))
 
     triangles = []
     count = len(points["front"])
@@ -127,6 +141,13 @@ def project_mesh(vertices_mm, faces, *, size, origin, mm_per_pixel):
         if not mask.getbbox():
             raise ValueError(f"empty {name} projection")
         masks[name] = mask
+    if reflect:
+        # Rasterise only once so tie-breaking on sloping edges agrees.
+        # Mirror gives width - 1 - u. Shift to 2*cx - u, padding with
+        # zeroes. The bounds check above ensures no foreground is lost.
+        rear = ImageOps.mirror(masks["front"])
+        left = width - 1 - twice_cx
+        masks["back"] = rear.crop((left, 0, left + width, height)) if left else rear
     return masks
 
 

@@ -1080,6 +1080,7 @@ class Session:
                 supports_desktop_id="open.desktop_id" in self.capabilities,
                 supports_media="media.mpris" in self.capabilities,
                 supports_now_playing="media.now" in self.capabilities,
+                supports_music_search=self.music_search_ok(),
             )
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user, stt_ms=stt_ms)
@@ -1492,6 +1493,42 @@ class Session:
         "guide_mode": "Guide mode never acts; switch to Background or Drive to run it",
     }
 
+    def music_search_ok(self):
+        """ "Play <something>" searches Spotify: a client that plays Spotify
+        items over MPRIS, a brain signed in to Spotify, not Guide, not a
+        Private capture."""
+        from ..tools import spotify
+
+        return (
+            "media.mpris" in self.capabilities
+            and self.mode != "guide"
+            and not self.private_capture
+            and spotify.shared() is not None
+        )
+
+    async def _spotify_find(self, words):
+        """The Spotify item for "play <words>"; InstantError (shown) when
+        there is none or Spotify failed. Only the words are sent."""
+        from ..tools import spotify
+
+        client = spotify.shared()
+        if client is None:
+            raise instant.InstantError("Spotify is not signed in: run Cachivache Spotify sign-in.")
+        t0 = time.monotonic()
+        try:
+            found = await client.find(words)
+        except spotify.SpotifyError as exc:
+            log(f"spotify: search failed after {(time.monotonic() - t0) * 1000:.0f}ms: {exc}")
+            raise instant.InstantError(str(exc)) from None
+        # The words are the user's: log only their size and the kind found.
+        log(
+            f"spotify: search {(time.monotonic() - t0) * 1000:.0f}ms chars={len(words)} "
+            f"found={found.kind if found else 'none'}"
+        )
+        if found is None:
+            raise instant.InstantError(f"Nothing on Spotify for “{words[:60]}”.")
+        return found
+
     def start_instant(self, text, intent, mode=None, decider=None, user=False, *, stt_ms=None):
         """Run an instant command as a task of its own (src/freefall/instant.py)."""
         self.mode = mode or self.mode
@@ -1515,10 +1552,21 @@ class Session:
     async def run_instant(self, t, intent, decider=None, *, stt_ms=None):
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called."""
+        found = None
         try:
             async with asyncio.timeout(self.cfg.max_seconds):
-                await self.fresh()
-                frame = self.ring.newest() or await self.ring.wait_first()
+                # "Play house music": Spotify's search runs while the frame comes.
+                search = asyncio.create_task(self._spotify_find(intent.text)) if intent.kind == "music" else None
+                try:
+                    await self.fresh()
+                    frame = self.ring.newest() or await self.ring.wait_first()
+                except BaseException:
+                    if search is not None:
+                        search.cancel()
+                    raise
+                if search is not None:
+                    found = await search
+                    intent = instant.Intent("media", text=f"open {quote(found.uri)}")
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))

@@ -1,0 +1,219 @@
+"""'Play <something>' through Spotify's search (#186). Offline: httpx mock
+transport, no network, no keyring."""
+
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from freefall import instant
+from freefall.tools import spotify
+
+from test_server import ack, client, send, until
+
+ID = "0123456789abcdefghijkl"
+
+
+@pytest.mark.parametrize(
+    "text,query",
+    [
+        ("play house music", "house music"),
+        ("Okay, play some house music.", "house music"),
+        ("can you play Daft Punk please", "daft punk"),
+        ("listen to Radiohead on Spotify", "radiohead"),
+        ("ponme algo de jazz", "jazz"),
+        ("play Bohemian Rhapsody by Queen", "bohemian rhapsody by queen"),
+    ],
+)
+def test_play_something_asks_spotify(text, query):
+    intent = instant.match(text, platform="linux", supports_media=True, supports_music_search=True)
+    assert intent == instant.Intent("music", text=query)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["play the video", "play it again", "play house music on youtube", "play chess and open firefox", "play the game"],
+)
+def test_other_things_to_play_stay_with_the_planner(text):
+    assert instant.match(text, platform="linux", supports_media=True, supports_music_search=True) is None
+
+
+@pytest.mark.parametrize("text,op", [("play some music", "play"), ("play the next song", "next")])
+def test_music_commands_keep_their_mpris_line(text, op):
+    assert instant.match(text, platform="linux", supports_media=True, supports_music_search=True) == instant.Intent(
+        "media", text=op
+    )
+
+
+def test_without_a_spotify_sign_in_nothing_is_searched():
+    assert instant.match("play house music", platform="linux", supports_media=True) is None
+
+
+class Fake:
+    """Spotify's token and search endpoints."""
+
+    def __init__(self, search=None, token_status=200, rotate=None, first_search_401=False):
+        self.calls = []
+        self.search = search or {
+            "playlists": {"items": [None, {"uri": f"spotify:playlist:{ID}", "type": "playlist", "name": "House"}]}
+        }
+        self.token_status, self.rotate, self.first_401 = token_status, rotate, first_search_401
+
+    def __call__(self, request: httpx.Request):
+        self.calls.append(request)
+        if request.url.host == "accounts.spotify.com":
+            if self.token_status != 200:
+                return httpx.Response(self.token_status, json={"error": "invalid_grant", "error_description": "secret"})
+            body = {"access_token": f"at{len(self.calls)}", "expires_in": 3600}
+            if self.rotate:
+                body["refresh_token"] = self.rotate
+            return httpx.Response(200, json=body)
+        if self.first_401:
+            self.first_401 = False
+            return httpx.Response(401, json={})
+        return httpx.Response(200, json=self.search)
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    holder = {}
+
+    def make(**kw):
+        f = Fake(**kw)
+        transport = httpx.MockTransport(f)
+        monkeypatch.setattr(spotify, "client", lambda url: httpx.AsyncClient(transport=transport))
+        holder["f"] = f
+        return f
+
+    return make
+
+
+def test_a_genre_plays_a_playlist_and_the_token_is_reused(fake):
+    f = fake()
+    sp = spotify.Spotify("cid", "rt", save=lambda t: None)
+
+    async def go():
+        return await sp.find("house music"), await sp.find("techno music")
+
+    a, b = asyncio.run(go())
+    assert a == spotify.Found(f"spotify:playlist:{ID}", "House", "playlist")
+    hosts = [r.url.host for r in f.calls]
+    assert hosts == ["accounts.spotify.com", "api.spotify.com", "api.spotify.com"]  # one refresh only
+    search = f.calls[1]
+    assert search.url.params["type"] == "playlist" and search.url.params["q"] == "house music"
+    assert search.headers["authorization"] == "Bearer at1"
+    form = dict(httpx.QueryParams(f.calls[0].content.decode()))
+    assert form == {"grant_type": "refresh_token", "refresh_token": "rt", "client_id": "cid"}
+
+
+def test_a_name_plays_spotifys_best_match(fake):
+    f = fake(
+        search={
+            "best_match": {"items": [{"uri": f"spotify:artist:{ID}", "type": "artist", "name": "Daft Punk"}]},
+            "tracks": {"items": [{"uri": f"spotify:track:{ID}", "type": "track", "name": "x"}]},
+        }
+    )
+    found = asyncio.run(spotify.Spotify("cid", "rt", save=lambda t: None).find("daft punk"))
+    assert found.kind == "artist"
+    assert f.calls[1].url.params["best_match"] == "true"
+
+
+def test_a_rotated_refresh_token_is_kept_and_saved(fake):
+    fake(rotate="rt2")
+    saved = []
+    sp = spotify.Spotify("cid", "rt", save=saved.append)
+    asyncio.run(sp.find("house music"))
+    assert saved == ["rt2"] and sp._refresh == "rt2"
+
+
+def test_an_expired_sign_in_says_to_sign_in_again_without_the_reply(fake):
+    fake(token_status=400)
+    with pytest.raises(spotify.SpotifyError) as err:
+        asyncio.run(spotify.Spotify("cid", "rt", save=lambda t: None).find("house music"))
+    assert "sign-in" in str(err.value) and "secret" not in str(err.value)
+
+
+def test_a_rejected_access_token_is_refreshed_once(fake):
+    f = fake(first_search_401=True)
+    found = asyncio.run(spotify.Spotify("cid", "rt", save=lambda t: None).find("house music"))
+    assert found is not None
+    assert [r.url.host for r in f.calls] == [
+        "accounts.spotify.com",
+        "api.spotify.com",
+        "accounts.spotify.com",
+        "api.spotify.com",
+    ]
+
+
+def test_malformed_uris_are_never_played():
+    body = {
+        "playlists": {
+            "items": [{"uri": "spotify:playlist:bad id", "type": "playlist"}, {"uri": "https://x", "type": "playlist"}]
+        }
+    }
+    assert spotify.pick(body, True) is None
+
+
+class FakeSpotify:
+    def __init__(self, found):
+        self.found, self.words = found, []
+
+    async def find(self, words):
+        self.words.append(words)
+        if isinstance(self.found, Exception):
+            raise self.found
+        return self.found
+
+
+def _with(monkeypatch, fake_sp):
+    monkeypatch.setattr(spotify, "shared", lambda: fake_sp)
+
+
+def test_play_house_music_opens_the_playlist_spotify_found(monkeypatch):
+    sp = FakeSpotify(spotify.Found(f"spotify:playlist:{ID}", "House", "playlist"))
+    _with(monkeypatch, sp)
+
+    async def run():
+        async with client(platform="linux", capabilities=["open.app_only", "media.mpris"]) as (ws, s):
+            await send(ws, "input.text.append", text="play house music")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == f'media open "spotify:playlist:{ID}"'
+            await ack(ws, cmd)
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+    assert sp.words == ["house music"]
+
+
+@pytest.mark.parametrize(
+    "found,message",
+    [(None, "Nothing on Spotify"), (spotify.SpotifyError("Spotify search: HTTP 503"), "HTTP 503")],
+)
+def test_nothing_found_or_a_failed_search_says_so_and_plays_nothing(monkeypatch, found, message):
+    _with(monkeypatch, FakeSpotify(found))
+
+    async def run():
+        async with client(platform="linux", capabilities=["open.app_only", "media.mpris"]) as (ws, s):
+            await send(ws, "input.text.append", text="play house music")
+            seen = []
+            async with asyncio.timeout(5):
+                while True:
+                    ev = json.loads(await ws.recv())
+                    seen.append(ev)
+                    if ev["type"] == "error":
+                        assert message in ev["data"]["message"]
+                        break
+            assert not any(e["type"] == "computer.commands" for e in seen)
+
+    asyncio.run(run())
+
+
+def test_with_no_sign_in_play_something_goes_to_the_planner_as_before(monkeypatch):
+    _with(monkeypatch, None)
+
+    async def run():
+        async with client(platform="linux", capabilities=["open.app_only", "media.mpris"]) as (ws, s):
+            assert not s.music_search_ok()
+
+    asyncio.run(run())

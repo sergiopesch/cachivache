@@ -25,7 +25,7 @@ import httpx
 from ..providers._http import client
 from .brands import BRANDS, brand_of
 from .record import Product
-from .search import NOT_MENS  # one vocabulary for "not men's" in both shop sources
+from .search import NOT_MENS, _garment_of, names_garment  # one vocabulary in both shop sources
 
 URL = "https://api.trychannel3.com/v1/search"
 TIMEOUT_S = 3.0
@@ -51,12 +51,14 @@ def _keys(brands: str | tuple[str, ...]) -> tuple[str, ...]:
     return (brands,) if isinstance(brands, str) else tuple(brands)
 
 
-def request_body(what: str, brands: str | tuple[str, ...], limit: int = LIMIT) -> dict:
+def request_body(what: str, brands: str | tuple[str, ...], limit: int = LIMIT, any_gender: bool = False) -> dict:
     """The search for ``what`` on the shops' own sites, in stock, UK market.
-    Several shops go in one request, ranked together by the garment."""
+    Several shops go in one request, ranked together by the garment.
+    ``any_gender`` leaves the gender filter out (see ``ANY_GENDER``)."""
     filters: dict = {"website_ids": [BRANDS[k].domains[0] for k in _keys(brands)], "availability": ["InStock"]}
     if not NOT_MENS.search(what):
-        filters["gender"] = "male"  # as shop.search: Sergio shops for himself unless he says otherwise
+        if not any_gender:
+            filters["gender"] = "male"  # as shop.search: Sergio shops for himself unless he says otherwise
         # Asked for, though children's T-shirts still came back with it
         # (ThinkPad, 17 Dec): read() drops them by their age and sizes.
         filters["age"] = ["adult"]
@@ -169,6 +171,10 @@ _KIDS_TITLE = re.compile(
 )
 
 
+# A search with no gender filter returns "Women's Fluffy Hooded Jacket" too.
+_WOMENS_TITLE = re.compile(r"(?<![\w-])(?:wom[ae]n(?:['’]?s)?|ladies['’]?|mujer(?:es)?)(?![\w-])", re.I)
+
+
 def _ages(item: dict) -> list[str]:
     ages = item.get("age")
     ages = [ages] if isinstance(ages, str) else _list(ages)
@@ -221,7 +227,9 @@ def read(body, brands: str | tuple[str, ...], adults_only: bool = True) -> list[
         sizes, stocked = _sizes(
             offer.get("variants") if isinstance(offer.get("variants"), dict) else item.get("variants")
         )
-        if adults_only and (_childrens(item, sizes) or (not _adult(item) and _KIDS_TITLE.search(name))):
+        if adults_only and (
+            _childrens(item, sizes) or (not _adult(item) and _KIDS_TITLE.search(name)) or _WOMENS_TITLE.search(name)
+        ):
             continue
         materials = item.get("materials")
         out.append(
@@ -247,12 +255,18 @@ def read(body, brands: str | tuple[str, ...], adults_only: bool = True) -> list[
 
 
 async def search(
-    what: str, brand_key: str | tuple[str, ...], key: str, *, limit: int = LIMIT, timeout: float = TIMEOUT_S
+    what: str,
+    brand_key: str | tuple[str, ...],
+    key: str,
+    *,
+    limit: int = LIMIT,
+    timeout: float = TIMEOUT_S,
+    any_gender: bool = False,
 ) -> list[Product]:
     try:
         resp = await client(URL).post(
             URL,
-            json=request_body(what, brand_key, limit),
+            json=request_body(what, brand_key, limit, any_gender),
             headers={"x-api-key": key, "Accept": "application/json"},
             timeout=httpx.Timeout(timeout, connect=min(timeout, 2.0)),
         )
@@ -271,6 +285,18 @@ async def search(
 SHOPS = ("zara", "uniqlo")
 
 
+# Channel3 tags Uniqlo's unisex hoodies and sweatshirts as female, so the
+# men's filter hides them: "hoodie" and "sweatshirt" gave 0 of 8 with it, 2
+# and 8 of 8 without (ThinkPad, 17 Dec). For these shops, an answer with none
+# of the garment is asked again without the gender filter; read() keeps
+# women's and children's items out by title, age and sizes.
+ANY_GENDER = frozenset({"uniqlo"})
+ANY_GENDER_LIMIT = 16
+# Asking twice, one after the other, held the first hoodie card to 3.5 s
+# (black jacket: 1.85 s). These garments go without the filter at once.
+ANY_GENDER_FIRST = frozenset({"hoodie", "sweatshirt"})
+
+
 # A search Channel3 has not seen lately took 5 to 10 s, a repeat about 1.2 s
 # (ThinkPad, 17 Dec). Answers are kept here for a while, so asking again for
 # the same garment is instant and costs no credit. Memory only.
@@ -282,14 +308,27 @@ _cache: dict[tuple[str, tuple[str, ...]], tuple[float, list[Product]]] = {}
 
 def catalog(key: str, *, limit: int = LIMIT, timeout: float = CATALOG_TIMEOUT_S, now=time.monotonic):
     """A ``shop.search.Catalog`` backed by Channel3 with ``key``: one request
-    (one credit) per call, none for an answer still in the cache."""
+    (one credit) per call, none for an answer still in the cache, and a
+    second one only for a shop in ``ANY_GENDER`` whose men's answer has none
+    of the garment asked for."""
 
     async def run(what: str, brands: tuple[str, ...]) -> list[Product]:
         slot = (" ".join(what.casefold().split()), tuple(brands))
         hit = _cache.get(slot)
         if hit is not None and now() - hit[0] < CACHE_S:
             return list(hit[1])
-        found = await search(what, brands, key, limit=limit, timeout=timeout)
+        garment = _garment_of(what)
+        wide = set(brands) <= ANY_GENDER and not NOT_MENS.search(what) and garment is not None
+        if wide and ANY_GENDER_FIRST & set(garment):
+            # Known to be hidden by the men's filter: one search, without it.
+            found = await search(what, brands, key, limit=ANY_GENDER_LIMIT, timeout=timeout, any_gender=True)
+        else:
+            found = await search(what, brands, key, limit=limit, timeout=timeout)
+        if wide and not ANY_GENDER_FIRST & set(garment) and not any(names_garment(what, p.name) for p in found):
+            # One more credit, only when the first answer has none of the garment.
+            wider = await search(what, brands, key, limit=ANY_GENDER_LIMIT, timeout=timeout, any_gender=True)
+            if any(names_garment(what, p.name) for p in wider):
+                found = wider
         if found:  # an empty answer may be a bad moment: ask again next time
             while len(_cache) >= CACHE_MAX:
                 _cache.pop(next(iter(_cache)))

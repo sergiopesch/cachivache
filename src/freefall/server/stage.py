@@ -280,6 +280,17 @@ class StageHub:
                 del self.cards[msg["id"]]
             return delivered
 
+    @property
+    def masked_now(self) -> bool:
+        """A screen capture holds the stage empty right now."""
+        return self._masks > 0
+
+    def is_working(self, card_id: str) -> bool:
+        """The card under this id is still a request's "working" card (no
+        result has replaced it)."""
+        live = self.cards.get(card_id)
+        return live is not None and live.msg.get("data", {}).get("variant") == "working"
+
     async def dismiss(self, card_id: str) -> None:
         async with self._order:
             await self._dismiss_locked(card_id)

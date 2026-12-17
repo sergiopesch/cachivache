@@ -220,6 +220,8 @@ class Session:
         self.chain_rest: list[int] = []
         self._adopt = None
         self._chain_later = False
+        self._working: str | None = None  # this request's "working" card, until a result takes its id
+        self._working_up: str | None = None  # the same id, kept until the request ends, for the clean-up
         # live_act is in progress. idle() watches this as well as `job`:
         # Live does not use `job`, and a second turn would share one cmd_id.
         self.acting = False
@@ -345,7 +347,7 @@ class Session:
         if self.stage is not None and not (heard and "speech.hands_free" in self.capabilities):
             from .cards import notice_card
 
-            card = notice_card(code, message)
+            card = notice_card(code, message, self._result_id())
             try:
                 async with self._showing() as stage_ok:
                     shown = stage_ok and await self.show_card(card, keep_undelivered=False)
@@ -368,11 +370,47 @@ class Session:
             # card the answer was streamed into replaces it in place, unless
             # the user closed it meanwhile.
             return await self.show_card(
-                answer_card(request, out, cid), keep_undelivered=False, replace_only=cid is not None
+                answer_card(request, out, cid or self._result_id()),
+                keep_undelivered=False,
+                replace_only=cid is not None,
             )
         except ValueError as exc:  # a card the hub refused: fall back, log no content
             log(f"answer card refused: {exc}")
             return False
+
+    def _result_id(self) -> str:
+        """The id for a request's result card: its working card's id, taken
+        once, so the result replaces "working" in place; else a new id."""
+        from .cards import card_id
+
+        cid, self._working = getattr(self, "_working", None), None
+        return cid or card_id()
+
+    async def _show_working(self, label: str, accepted: float) -> None:
+        """Something on screen the moment a request is accepted (#436): a
+        quiet pending card with a label from a closed list, never the user's
+        words. Never waits: skipped while a screen capture holds the stage."""
+        from .cards import working_card
+
+        if self.stage is None or self.live_masks or self.stage.masked_now:
+            return
+        card = working_card(label, (time.monotonic() - accepted) * 1000)
+        try:
+            if await self.show_card(card, keep_undelivered=False):
+                self._working = self._working_up = card["id"]
+        except ValueError as exc:  # a card the hub refused: log no content
+            log(f"working card refused: {exc}")
+
+    async def _drop_working(self) -> None:
+        """The request ended or went to the planner: a working card that no
+        result replaced (Stop, an answer shown as a notification) comes down."""
+        cid = getattr(self, "_working_up", None)
+        self._working = self._working_up = None
+        # Also when a result took the id but its card never reached the
+        # stage (shown as a notification instead): "working" must not stay.
+        if cid is not None and self.stage is not None and self.stage.is_working(cid):
+            with suppress(Exception):
+                await self.stage.dismiss(cid)
 
     def can_run_undo(self, undo=None) -> bool:
         """A card's Undo may run here: a Linux client of this launch that acts
@@ -1240,7 +1278,7 @@ class Session:
         # search send the request (session.created answers/web_search).
         answers = self.cfg.answers and key is None and provider is None and "answers.disclosed" in self.capabilities
         self.job = asyncio.create_task(
-            self.answer_or_plan(b, t, spoken=stt_ms is not None, fresh=user)
+            self.answer_or_plan(b, t, spoken=stt_ms is not None, fresh=user, accepted=time.monotonic())
             if answers
             else self._fresh_stage(user, lambda: self.plan(b, t))
         )
@@ -1341,7 +1379,13 @@ class Session:
         await self._refuse("unclear", message, heard=True)
         return await self._answer_finished(t)
 
-    async def answer_or_plan(self, b, t, spoken=False, fresh=False):
+    async def answer_or_plan(self, b, t, spoken=False, fresh=False, accepted=None):
+        try:
+            return await self._answer_or_plan(b, t, spoken, fresh, accepted)
+        finally:
+            await self._drop_working()  # only when no result card took its id
+
+    async def _answer_or_plan(self, b, t, spoken, fresh, accepted):
         """Questions are answered by a text model and Brave Search, shown as
         a say line; ACT or an unrecognised route goes to the planner. A
         router call that fails stops the task without planning (#214)."""
@@ -1357,6 +1401,15 @@ class Session:
         # Only now: speech that was not a request (ignored above) leaves the
         # last card and its Undo where they are.
         await self._clear_stage(fresh)
+        if fresh and accepted is not None:
+            label = (
+                "shopping"
+                if answers.early_shop(request)
+                else "weather"
+                if answers.weather_place(request)
+                else "working"
+            )
+            await self._show_working(label, accepted)
         if request != t.title:
             # The task list, follow-up history and the planner's prompt all
             # read the title: keep only the request there too.
@@ -1559,7 +1612,7 @@ class Session:
         except weather.WeatherError as exc:
             log(f"task {t.id} weather service failed: {exc}")
             return False
-        card = weather_card(fc)
+        card = weather_card(fc, self._result_id())
         async with self._showing() as stage_ok:
             shown = stage_ok and await self.show_card(card, keep_undelivered=False)
         if not shown:
@@ -1575,7 +1628,7 @@ class Session:
         Only the item words reach Brave and the shops; nothing is bought."""
         from ..shop import search as shop
         from ..tools.web import SearchError
-        from .cards import card_id, products_card
+        from .cards import products_card
 
         key = self.cfg.api_key("brave")
         if not key:
@@ -1587,7 +1640,7 @@ class Session:
             await self._refuse("search", message)
             return await self._answer_finished(t)
         brands, what = shop.parse_query(out.query)
-        cid = card_id()
+        cid = self._result_id()
         found: list = []
         t0 = time.monotonic()
         first_ms = None
@@ -1741,6 +1794,7 @@ class Session:
         """budget: seconds left of the task limit (the answer tier may have
         used some of it already); default the whole limit."""
         try:
+            await self._drop_working()  # the planner hides the stage; nothing waits under the mask
             await self.publish_tasks()
             await self.label("Thinking")
             async with asyncio.timeout(self.cfg.max_seconds if budget is None else max(0.0, budget)):

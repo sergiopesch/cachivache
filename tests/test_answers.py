@@ -731,7 +731,19 @@ def _stage_session_answer(monkeypatch, connect_window, fake_answer=None):
                     w.close()
                 return seen, shown, replay
 
-    return asyncio.run(go())
+    seen, shown, replay = asyncio.run(go())
+    # Every request first shows its "working" card, which the result then
+    # replaces under the same id. The tests of the result read what follows
+    # it; the working card has its own tests (EVERYTHING_SHOWN).
+    EVERYTHING_SHOWN[:] = shown
+    return seen, [m for m in shown if not _is_working(m)], replay
+
+
+EVERYTHING_SHOWN: list = []
+
+
+def _is_working(m) -> bool:
+    return m.get("type") == "card" and m.get("data", {}).get("variant") == "working"
 
 
 def test_a_launch_tied_session_shows_the_answer_as_a_card_not_a_say_line(monkeypatch):
@@ -1724,3 +1736,69 @@ def test_a_failed_search_is_a_card_hands_free_too(monkeypatch):
     seen, cards = asyncio.run(go())
     assert not [e for e in seen if e["type"] == "error"]
     assert cards[-1]["data"]["text"].startswith("Web search failed") and cards[-1]["title"] == "That didn't work"
+
+
+def test_a_request_shows_a_working_card_at_once_and_the_answer_takes_its_place(monkeypatch):
+    """#436: something is on screen the moment a request is accepted. The
+    working card carries nothing the user said, and the result replaces it
+    under the same id, so the stage never holds both."""
+    from jsonschema import Draft202012Validator
+
+    seen, shown, replay = _stage_session_answer(monkeypatch, connect_window=True)
+    first, last = EVERYTHING_SHOWN[0], EVERYTHING_SHOWN[-1]
+    assert (first["kind"], first["state"], first["title"]) == ("status", "pending", "")
+    assert first["data"]["variant"] == "working" and first["data"]["label"] == "weather"
+    assert isinstance(first["data"]["accepted_ms"], int) and 0 <= first["data"]["accepted_ms"] < 1000
+    assert "London" not in json.dumps(first) and "weather in" not in json.dumps(first)
+    schema = json.loads((Path(__file__).resolve().parents[1] / "protocol" / "stage.v1.json").read_text())
+    Draft202012Validator(schema).validate(first)
+    assert last["kind"] == "answer" and last["id"] == first["id"]
+    assert not [m for m in EVERYTHING_SHOWN if m["type"] == "dismiss"]
+    assert [m["kind"] for m in replay if m.get("type") == "card"] == ["answer"]
+    assert shown == [last]
+
+
+def test_a_stopped_request_takes_its_working_card_down(monkeypatch):
+    async def fake_answer(request, provider, key, partial=None, **kw):
+        asyncio.get_running_loop().create_task(partial.__self__.session.stop())
+        await asyncio.sleep(5)
+
+    seen, shown, replay = _stage_session_answer(monkeypatch, True, fake_answer)
+    working, gone = EVERYTHING_SHOWN
+    assert working["data"]["variant"] == "working"
+    assert gone == {"type": "dismiss", "id": working["id"]}
+    assert replay == [{"type": "ready", "v": 1}]
+
+
+def test_an_answer_that_falls_back_to_a_notification_leaves_no_working_card(monkeypatch):
+    """With no stage window nothing is delivered: no working card is kept
+    for a window that connects later, and the answer is one say line."""
+    seen, shown, replay = _stage_session_answer(monkeypatch, connect_window=False)
+    assert [e["data"]["text"] for e in seen if e["type"] == "say"] == [SUMMARY]
+    assert replay == [{"type": "ready", "v": 1}]
+
+
+def test_the_planner_never_runs_under_a_working_card(monkeypatch):
+    from freefall.server.session import Session
+
+    async def to_planner(request, provider, key, **kw):
+        return None  # ACT: the screen planner takes it
+
+    from freefall.server.session import CaptureRefused
+
+    up = []
+
+    @asynccontextmanager
+    async def capture(self):
+        # Where the planner hides the stage before it captures the screen.
+        up.append(dict(self.stage.cards))
+        raise CaptureRefused("no capture in this test", "stage")
+        yield
+
+    monkeypatch.setattr(Session, "_stage_masked", capture)
+    seen, shown, replay = _stage_session_answer(monkeypatch, True, to_planner)
+    working = EVERYTHING_SHOWN[0]
+    assert working["data"]["variant"] == "working" and working["data"]["label"] == "weather"
+    assert {"type": "dismiss", "id": working["id"]} in EVERYTHING_SHOWN
+    assert up == [{}], "the working card was still up when the planner began"
+    assert not [m for m in replay if m.get("type") == "card" and _is_working(m)]

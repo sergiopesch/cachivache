@@ -372,6 +372,10 @@ for disable in 0 1; do
 done
 ```
 
+Add `--large` after `bench_viewer.py` to draw 81,919 points instead of
+16,383. The larger run allows 45 seconds for the measurements on a
+software renderer. Both sizes keep the same canvas and point size.
+
 The vertex shader reads point centres from a floating-point texture.
 The probe checks an off-centre marker and its mirror at each quarter
 turn. It also draws two overlapping, half-opacity points. The nearer
@@ -379,7 +383,7 @@ colour must dominate and the farther colour must remain visible. The
 colours swap places when the camera turns halfway round. Drawing in
 input order failed this check on the first view.
 
-For the rotating ellipsoid, 16,383 points with a Gaussian opacity profile
+For the rotating ellipsoid, points with a Gaussian opacity profile
 share a 384 × 384 canvas. The probe sorts the centres from back to front
 each frame and sends only the reordered indices to WebGL. Masking must
 hide the window and remove both the private card and its canvas. The
@@ -387,26 +391,38 @@ installed stage never loads this script.
 
 ### Depth ordering
 
-For this small, finite point set, the magnitude bits of a 32-bit float
-give the order within each sign. Higher clip-space depth is farther away.
-Negating the rank for positive depths puts those points first. Appending
-the 16-bit point index gives a deterministic order for ties and keeps the
-key within JavaScript’s exact integer range. The probe checks every index
-against a direct comparison sort before measuring frame intervals.
+The large cloud puts all four overlap markers above index 65,535.
+Using 16-bit indices there wrapped the IDs and left the first test
+pixel black. Both sizes now send 32-bit indices to WebGL 2.
 
-Both renderer settings passed on the cloud CPU. Each cell shows median /
-p95 in ms over 30 samples after five warm-ups. The CPU columns measure
-time per sort in batches of five, alternating which method runs first.
-The last three columns measure animation frame intervals, including
-scheduling and, for the sorted draw, sorting and index upload.
+Higher clip-space depth is farther away. For finite Float32 centres
+the probe maps positive depth to a decreasing unsigned key below
+0x80000000. Negative depth already has bits that increase with
+magnitude. Both zeros map to 0x80000000. Four stable radix passes,
+starting with the lowest byte, keep ties in input order and reuse
+the same two index arrays. A separate check projects a pair of
+markers to positive and negative zero.
 
-| Disable DMA-BUF | CPU comparison | CPU packed | Clear | Unsorted draw | Sorted draw |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 0 | 4.6 / 5.2 | 1.4 / 1.6 | 17 / 20 | 16 / 47 | 19.5 / 39 |
-| 1 | 4.6 / 5.8 | 1.3 / 3.0 | 16 / 17 | 21 / 34 | 21 / 26 |
+For comparison, the previous sort packs a depth rank and point ID
+into one number. The benchmark allows 17 bits for the ID so this
+baseline can represent both clouds. It checks every index from both
+methods against a direct depth comparison for all 35 views.
 
-The sorted median exceeded the 16.7 ms frame budget in both runs.
+Cloud WebKit on the CPU, median / p95 in ms over 30 samples after five
+warm-ups. The CPU columns give time per sort in batches of five,
+alternating which method runs first. The last three columns show
+animation frame intervals, including scheduling and, for the sorted
+draw, radix sorting and index upload.
+
+| Points | Disable DMA-BUF | CPU packed | CPU radix | Clear | Unsorted draw | Sorted draw |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16,383 | 0 | 1.4 / 3 | 0.4 / 0.6 | 17 / 22 | 20.5 / 25 | 19 / 25 |
+| 16,383 | 1 | 1.4 / 2.4 | 0.4 / 0.6 | 16 / 18 | 20 / 40 | 21 / 26 |
+| 81,919 | 0 | 7.9 / 10.6 | 2 / 2.6 | 19.5 / 29 | 58 / 66 | 77 / 109 |
+| 81,919 | 1 | 8.1 / 9.4 | 2 / 2.6 | 16 / 18 | 62.5 / 95 | 76.5 / 90 |
+
+Even the unsorted large draw exceeded the 16.7 ms frame budget.
 Frame intervals cannot establish GPU completion time or 60 fps on the
 ThinkPad. The check covers centre depth for synthetic points only.
-Real avatar geometry, larger index buffers, an animated rig and a
-comparison with the original captures remain open.
+Real avatar geometry, an animated rig and a comparison with the
+original captures remain open.

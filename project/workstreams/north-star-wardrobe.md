@@ -108,6 +108,9 @@ It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
 
+Codex is checking 32-bit indices and stable depth sorting on synthetic
+point clouds for #180 on `agent/codex/orbit-indices` in `gpu-worker/`.
+
 Codex is testing depth ordering for translucent points in the offline
 WebGL stage probe for #180 on `agent/codex/orbit-depth` in `gpu-worker/`.
 

@@ -371,3 +371,30 @@ def test_a_refused_search_sends_no_narrower_searches():
     f, _ = fake_fetch()
     assert asyncio.run(collect(what="black jackets", search=run, fetch=f, brands=("zara",))) == []
     assert calls == ["black jacket site:zara.com/uk/en"]
+
+
+def test_names_are_tidied_for_the_card_without_inventing_words():
+    def named(name, colour=None):
+        p = search_mod.tidy(
+            Product(brand="Zara", name=name, url="https://www.zara.com/uk/en/x-p01234567.html", colour=colour)
+        )
+        return p.name, p.colour
+
+    assert named("PRINTED BOMBER JACKET - Multicoloured") == ("Printed bomber jacket · Multicoloured", None)
+    assert named("80% DOWN - 20% FEATHER WATER-REPELLENT JACKET - Black") == (
+        "80% down - 20% feather water-repellent jacket · Black",
+        None,
+    )
+    assert named("CHECK BOMBER JACKET - Black / Ecru", "Ecru") == ("Check bomber jacket · Black / Ecru", "Ecru")
+    # The tail may be a size or a price: shown, never stored as a colour.
+    assert named("DENIM JACKET - Size 10") == ("Denim jacket · Size 10", None)
+    assert named("WOMEN'S JACKET - £49.99") == ("Women's jacket · £49.99", None)
+    assert named("Hooded Puffer Jacket in Navy blue - Men, Nylon | Burberry® Official") == (
+        "Hooded Puffer Jacket in Navy blue - Men, Nylon",
+        None,
+    )
+    assert named("SOFT BOMBER JACKET") == ("Soft bomber jacket", None)
+    # Already fine: the same record comes back.
+    same = Product(brand="Uniqlo", name="Ultra Light Down Jacket", url="https://www.uniqlo.com/uk/en/products/E1")
+    assert search_mod.tidy(same) is same
+    assert named("New Balance 550 - White") == ("New Balance 550 - White", None)

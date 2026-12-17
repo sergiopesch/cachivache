@@ -6,6 +6,8 @@ request session is usually gone by then). Offline: real stage hub on a
 private socket, a fake stage window, fake Linux clients."""
 
 import asyncio
+
+import pytest
 import json
 import os
 from contextlib import asynccontextmanager
@@ -573,3 +575,75 @@ def test_media_now_needs_the_capability():
         assert res.error and "cannot say what is playing" in res.error
     finally:
         s.tasks.close()
+
+
+def test_now_playing_waits_for_another_sessions_capture_even_for_its_notification():
+    async def run():
+        hub = StageHub(TOKEN)  # no window: masking needs no confirmation
+        caps = [*EXACT, "media.mpris", "media.now"]
+        async with _client(hub, capabilities=caps) as (ws, s):
+            async with hub.masked():
+                await send(ws, "input.text.append", text="what's playing")
+                cmd = (await until(ws, "computer.commands"))["cmds"][0]
+                await send(
+                    ws,
+                    "computer.command.results",
+                    results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True, observed={"via": "mpris", "now": TRACK})],
+                )
+                # No notification while another session's capture runs.
+                with pytest.raises(asyncio.TimeoutError):
+                    await asyncio.wait_for(until(ws, "say"), 0.3)
+            said = await until(ws, "say")
+            assert said["text"].startswith(TRACK["title"])
+            await until(ws, "task.updated", state="done")
+            assert hub.cards == {}
+
+    asyncio.run(run())
+
+
+def test_without_a_window_the_say_line_goes_out_and_no_card_waits_for_a_late_one():
+    async def run():
+        hub = StageHub(TOKEN)  # no window connected
+        caps = [*EXACT, "media.mpris", "media.now"]
+        async with _client(hub, capabilities=caps) as (ws, s):
+            await send(ws, "input.text.append", text="who sings this")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            await send(
+                ws,
+                "computer.command.results",
+                results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True, observed={"via": "mpris", "now": TRACK})],
+            )
+            said = await until(ws, "say")
+            assert said["text"] == f"{TRACK['title']} by Ezra Collective"
+            await until(ws, "task.updated", state="done")
+            assert hub.cards == {}, "a late window must not get a duplicate"
+
+    asyncio.run(run())
+
+
+def test_a_new_track_replaces_only_the_last_now_playing_card_whoever_published_it():
+    from freefall.server.cards import now_playing_card
+
+    async def run():
+        async with _stage_hub() as (hub, reader):
+            a, b = object(), object()
+            weather = {
+                "id": "c_weather",
+                "kind": "info",
+                "state": "ready",
+                "title": "Weather",
+                "data": {"variant": "weather", "text": "14 C"},
+                "actions": [],
+                "private": False,
+            }
+            await hub.publish(weather, owner=a)
+            first = now_playing_card(TRACK)
+            await hub.publish(first, owner=a)
+            second = now_playing_card({**TRACK, "title": "Another song"})
+            await hub.publish(second, owner=b)
+            nothing = now_playing_card({})
+            await hub.publish(nothing, owner=a)
+            assert set(hub.cards) == {"c_weather", nothing["id"]}
+            assert all(c.msg["private"] for k, c in hub.cards.items() if k != "c_weather")
+
+    asyncio.run(run())

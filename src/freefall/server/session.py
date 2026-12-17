@@ -408,17 +408,24 @@ class Session:
 
     async def _show_now_playing(self, track) -> bool:
         """The track the music app reports, as a card; with no stage window,
-        one say line instead so the answer still arrives."""
+        one say line instead so the answer still arrives. Like an answer:
+        never while another session captures the screen, never kept for a
+        late window once the say line went out, and private (music taste)."""
         from .cards import now_playing_card
 
         card = now_playing_card(track)
-        if self.stage is not None and await self.show_card(card):
-            return True
-        if track:
-            who = ", ".join(track.get("artists") or [])
-            await self.emit("say", text=f"{track['title']}" + (f" by {who}" if who else ""))
-        else:
-            await self.emit("say", text="Nothing is playing.")
+        async with self._showing() as stage_ok:
+            if stage_ok and self.stage is not None:
+                try:
+                    if await self.show_card(card, keep_undelivered=False):
+                        return True
+                except ValueError as exc:  # a card the hub refused: fall back, log no content
+                    log(f"now-playing card refused: {exc}")
+            if track:
+                who = ", ".join(track.get("artists") or [])
+                await self.emit("say", text=f"{track['title']}" + (f" by {who}" if who else ""))
+            else:
+                await self.emit("say", text="Nothing is playing.")
         return False
 
     async def _show_output_card(self, frm, to) -> bool:

@@ -161,6 +161,17 @@ class CaptureRefused(Exception):
 # Kinds the stage shows one of at a time: a new answer replaces the last one,
 # so answers never pile up nor all come back after every capture.
 SINGLE_KINDS = frozenset({"answer", "system"})
+# Info variants shown once: a new one replaces the last, whoever published it.
+SINGLE_VARIANTS = frozenset({"now_playing"})
+
+
+def _single_key(msg: dict):
+    if msg.get("kind") in SINGLE_KINDS:
+        return (msg["kind"], None)
+    variant = (msg.get("data") or {}).get("variant")
+    if msg.get("kind") == "info" and variant in SINGLE_VARIANTS:
+        return ("info", variant)
+    return None
 
 
 @dataclass
@@ -248,8 +259,9 @@ class StageHub:
             if replace_only and old is None:
                 return 0
             self.cards.pop(msg["id"], None)
-            if msg.get("kind") in SINGLE_KINDS:
-                for cid in [c for c, live in self.cards.items() if live.msg.get("kind") == msg["kind"]]:
+            key = _single_key(msg)
+            if key is not None:
+                for cid in [c for c, live in self.cards.items() if _single_key(live.msg) == key]:
                     await self._dismiss_locked(cid)
             self.cards[msg["id"]] = _Live(msg, offered, owner, on_action, undo, card_undo=undo is not None)
             delivered = await self._broadcast(msg)

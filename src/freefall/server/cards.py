@@ -119,7 +119,7 @@ def now_playing_card(track: dict, cid: str | None = None) -> dict:
             "title": "Nothing playing",
             "data": {"variant": "now_playing", "text": "Spotify is not playing anything right now."},
             "actions": [],
-            "private": False,
+            "private": True,
         }
     artists = ", ".join(track.get("artists") or [])
     line = " · ".join(x for x in (artists, track.get("album") or "") if x)
@@ -141,5 +141,7 @@ def now_playing_card(track: dict, cid: str | None = None) -> dict:
         "title": _cut(track["title"], TITLE_MAX),
         "data": data,
         "actions": [],
-        "private": False,
+        # What someone listens to is personal: kept out of hosted captures
+        # and out of the window's spoken status line.
+        "private": True,
     }

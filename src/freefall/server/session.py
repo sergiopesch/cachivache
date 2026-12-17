@@ -1130,6 +1130,10 @@ class Session:
         if out is None:
             log(f"task {t.id} to the planner: {'; '.join(why) or 'no route'}")
             return await self.plan(b, t, budget=self.cfg.max_seconds - (time.monotonic() - started), request=request)
+        if out.kind == "shop":
+            if stream is not None:
+                await stream.close()  # nothing was written into it
+            return await self._shop(t, out)
         timing = " ".join(f"{k}={v:.0f}ms" for k, v in out.ms.items())
         # The query is the user's words: log only its size.
         log(f"task {t.id} {out.kind}: {timing}" + (f" query_chars={len(out.query)}" if out.query else ""))
@@ -1163,6 +1167,58 @@ class Session:
             # Guide follow-ups read guide_history, not Memory.
             self.guide_history.append((t.title[:300], out.text[:600]))
             del self.guide_history[:-GUIDE_HISTORY]
+        await self._answer_finished(t)
+
+    async def _shop(self, t, out):
+        """Product cards for a shopping request (ADR 0004 step C): the three
+        shops searched at once, the card filled as each product page is read.
+        Only the item words reach Brave and the shops; nothing is bought."""
+        from ..shop import search as shop
+        from ..tools.web import SearchError
+        from .cards import card_id, products_card
+
+        key = self.cfg.api_key("brave")
+        if not key:
+            message = str(
+                SearchError("no Brave Search key (save BRAVE_SEARCH_API_KEY with the Cachivache keys window)")
+            )
+            self.stopped.add(t.id)
+            self.tasks.note(message, t.id)
+            await self.emit("error", code="search", message=message)
+            return await self._answer_finished(t)
+        brands, what = shop.parse_query(out.query)
+        cid = card_id()
+        found: list = []
+        t0 = time.monotonic()
+        first_ms = None
+
+        async def show(state: str, replace: bool) -> bool:
+            async with self._showing() as stage_ok:
+                return stage_ok and await self.show_card(
+                    products_card(what, found, state, cid), keep_undelivered=False, replace_only=replace
+                )
+
+        shown = await show("pending", False)
+        async for product in shop.stream(what, shop.brave(key), brands=brands):
+            found.append(product)
+            if first_ms is None:
+                first_ms = (time.monotonic() - t0) * 1000
+            if shown:
+                shown = await show("pending", True)
+        if shown:
+            shown = await show("ready", True)
+        total_ms = (time.monotonic() - t0) * 1000
+        summary = products_card(what, found)["data"]["text"]
+        if not shown:
+            await self.emit("say", text=f"{what}: {summary}")
+        # Item words are the user's: log only counts and times.
+        route_ms = out.ms.get("route", 0)
+        log(
+            f"task {t.id} shop: route={route_ms:.0f}ms first_product="
+            f"{first_ms or 0:.0f}ms all={total_ms:.0f}ms products={len(found)} shops={len(brands)}"
+        )
+        self.tasks.note(f"{what}: {summary}"[:800], t.id)
+        self.remember(t, f"{what}: {summary}")
         await self._answer_finished(t)
 
     async def _answer_finished(self, t):

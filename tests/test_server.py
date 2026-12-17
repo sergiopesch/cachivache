@@ -627,7 +627,7 @@ def test_swift_first_recording_after_live_off(reason, monkeypatch):
         async with client(client="Freefall.app/0.2") as (ws, s):
             heard = asyncio.get_running_loop().create_future()
 
-            async def listen(pcm):
+            async def listen(pcm, peeked=None):
                 heard.set_result(pcm)
 
             s.listen = listen
@@ -1126,5 +1126,57 @@ def test_a_media_stop_warning_reaches_the_stopped_task():
             error = f"bad_command: stopped by the user; {warning}"
             await send(ws, "computer.command.results", results=[dict(cmd_id=key, ok=False, error=error, at=1)])
             await until(ws, "task.updated", task_id=stopped["task_id"], state="stopped", notes=[warning])
+
+    asyncio.run(run())
+
+
+class CountingSTT:
+    def __init__(self, text):
+        self.text, self.calls = text, []
+
+    async def transcribe(self, pcm, rate):
+        self.calls.append(len(pcm))
+        return self.text
+
+
+@pytest.mark.parametrize("match", [True, False])
+def test_a_peek_transcript_is_reused_only_for_the_same_leading_bytes(monkeypatch, match):
+    """Hands-free: the transcript started at input.audio.peek is reused when
+    input.audio.end names those exact leading bytes; otherwise the request is
+    transcribed whole. A peek alone plans and runs nothing."""
+    from freefall.audio import speculative
+
+    monkeypatch.setattr(speculative, "SPECULATIVE", speculative.Speculative())
+    monkeypatch.setattr("freefall.server.session.SPECULATIVE", speculative.SPECULATIVE)
+    stt = CountingSTT("next tab")
+    monkeypatch.setattr("freefall.server.session.make_stt", lambda *a, **k: stt)
+    speech = b"\x00\x10\x00\xf0" * 12000  # one second of synthetic audio
+    quiet = b"\x00\x00" * 7200  # 0.3 s of silence after the peek
+
+    async def run():
+        async with client(platform="linux") as (ws, s):
+            await ws.send(HEADER.pack(2, 0, 1) + speech)
+            await send(ws, "input.audio.peek")
+            await asyncio.sleep(0.05)
+            assert stt.calls == [len(speech)] and s.job is None
+            sent = speech if match else b"\x00\x20\x00\xe0" * 12000
+            await ws.send(HEADER.pack(2, 0, 2) + sent + quiet)
+            await send(ws, "input.audio.end", peeked=len(speech))
+            command = (await until(ws, "computer.commands"))["cmds"][0]
+            await ack(ws, command)
+            await until(ws, "task.updated", state="done")
+            await asyncio.wait_for(s.job, 2)
+
+    asyncio.run(run())
+    assert stt.calls == ([len(speech)] if match else [len(speech), len(speech) + len(quiet)])
+
+
+@pytest.mark.parametrize("peeked", [0, 1, -2, True, 2.0, "96000"])
+def test_an_invalid_peeked_length_is_refused(peeked):
+    async def run():
+        async with client(platform="linux") as (ws, s):
+            await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10" * 2400)
+            await send(ws, "input.audio.end", peeked=peeked)
+            await until(ws, "error")
 
     asyncio.run(run())

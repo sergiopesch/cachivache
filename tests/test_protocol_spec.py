@@ -405,9 +405,15 @@ def compatible(swift: str, types: set[str] | None) -> bool:
     return js in types
 
 
+# Events only our Linux client sends. The macOS client (app/) is upstream's
+# and is not edited here (AGENTS.md), so it does not declare them.
+LINUX_ONLY = {"input.audio.peek"}
+
+
 def test_swift_declares_the_same_events():
     names = swift_event_names(swift_source())
-    assert names[C2B] == set(events(C2B))
+    assert names[C2B] == set(events(C2B)) - LINUX_ONLY
+    assert LINUX_ONLY <= set(events(C2B))
     assert names[B2C] == set(events(B2C))
 
 

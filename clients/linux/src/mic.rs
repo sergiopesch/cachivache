@@ -138,7 +138,10 @@ pub struct Listener {
 impl Listener {
     /// Utterances come on the returned channel. The channel closes when the
     /// recorder ends (the microphone went away): the caller stops listening.
-    pub fn start(mut source: Command, p: crate::vad::Params) -> Result<(Listener, mpsc::Receiver<Vec<u8>>), String> {
+    pub fn start(
+        mut source: Command,
+        p: crate::vad::Params,
+    ) -> Result<(Listener, mpsc::Receiver<crate::vad::Heard>), String> {
         let mut child = source
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -154,12 +157,14 @@ impl Listener {
                 match out.read(&mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
-                        for u in vad.feed(&buf[..n]) {
-                            // One line per utterance, no content: the journal's
-                            // timestamp marks when the VAD closed it, so the
-                            // time from here to the transcript can be measured.
-                            eprintln!("heard: {:.2} s of audio", u.len() as f64 / 2.0 / f64::from(voice::RATE));
-                            if tx.send(u).is_err() {
+                        for h in vad.feed_heard(&buf[..n]) {
+                            if let crate::vad::Heard::Utterance(u, _) = &h {
+                                // One line per utterance, no content: the journal's
+                                // timestamp marks when the VAD closed it, so the
+                                // time from here to the transcript can be measured.
+                                eprintln!("heard: {:.2} s of audio", u.len() as f64 / 2.0 / f64::from(voice::RATE));
+                            }
+                            if tx.send(h).is_err() {
                                 return;
                             }
                         }
@@ -361,8 +366,15 @@ mod tests {
             crate::vad::Params::default(),
         )
         .unwrap();
-        let u = rx.recv_timeout(Duration::from_secs(5)).expect("one utterance");
+        let crate::vad::Heard::Peek(peek) = rx.recv_timeout(Duration::from_secs(5)).expect("a peek") else {
+            panic!("the hangover's peek comes first");
+        };
+        let crate::vad::Heard::Utterance(u, peeked) = rx.recv_timeout(Duration::from_secs(5)).expect("one utterance")
+        else {
+            panic!("then the utterance");
+        };
         assert!(u.len() / 2 >= rate, "the whole second of speech");
+        assert_eq!(peeked, Some(peek.len()));
         let start = Instant::now();
         drop(l);
         assert!(start.elapsed() < Duration::from_secs(3), "the recorder was stopped");

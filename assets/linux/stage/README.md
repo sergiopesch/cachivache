@@ -36,6 +36,14 @@ together so that the two themes are easy to compare.
 - Capture the plain page at 1,110 CSS pixels wide, full height, once per
   colour scheme, with reduced motion enabled. The data is fictional.
 
+## Now playing
+
+Append `?music` to see the [light](music-light.png) and [dark](music-dark.png)
+examples. Both tracks are fictional. The first has a locally drawn test
+cover. The second shows the record used when artwork is missing or invalid.
+Only the optional `artwork` field can supply a cover, as an inline JPEG
+up to 320 × 320 pixels and 96 KiB. The stage ignores remote URLs.
+
 ## Card surfaces
 
 GNOME high contrast, a browser contrast preference or reduced transparency

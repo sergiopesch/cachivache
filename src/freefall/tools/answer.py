@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from time import perf_counter
 
@@ -350,6 +351,7 @@ async def answer(
     answer_timeout_s: float = 6.0,
     why: list[str] | None = None,
     speculate: bool = False,
+    partial: Callable[[str, list[web.Result]], None] | None = None,
 ) -> Outcome | None:
     """None: not a question, hand it to the planner (ACT or an unrecognised
     reply). A failed router call raises RouteError. Once the router chose SEARCH the request never goes to the
@@ -358,7 +360,11 @@ async def answer(
 
     speculate: an info-shaped request (see info_shaped) is searched as said
     while the router decides, and those results are used if it picks SEARCH.
-    Saves the search time (about 1 s on the ThinkPad) from the critical path."""
+    Saves the search time (about 1 s on the ThinkPad) from the critical path.
+
+    partial: called (never awaited) once the search results are in, with no
+    text yet, then with the answer so far as the answer model writes it (cut
+    like the final text), so a card can show it before the model finishes."""
     ms: dict[str, float] = {}
     t0 = perf_counter()
     early = None
@@ -419,12 +425,26 @@ async def answer(
     if not results:
         return Outcome("search", f"No web results for “{text}”.", text, [], ms)
     t2 = perf_counter()
+    if partial:
+        partial("", results)
     said = ""
+    parts: list[str] = []
     try:
         async with asyncio.timeout(answer_timeout_s):
-            said = await _complete(
-                provider, ANSWER_PROMPT.format(today=today, results=results_text(results)), request, 200
-            )
+            async for delta in provider.stream(
+                [
+                    Message("system", ANSWER_PROMPT.format(today=today, results=results_text(results))),
+                    Message("user", request),
+                ],
+                images=(),
+                max_tokens=200,
+            ):
+                parts.append(delta)
+                if partial and delta.strip():
+                    if "first_text" not in ms:
+                        ms["first_text"] = (perf_counter() - t2) * 1000
+                    partial("".join(parts).strip()[:600], results)
+        said = "".join(parts).strip()
     except Exception:
         said = ""
     ms["answer"] = (perf_counter() - t2) * 1000

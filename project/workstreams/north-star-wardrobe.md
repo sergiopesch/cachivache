@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is measuring WebKit helper lifetimes at shutdown for #506 on
+`agent/codex/stage-quit` in the desktop stage and its offline checks.
+
 Codex is fitting longer music credits alongside two other cards for
 #436 on `agent/codex/track-credits` in the stage and its WebKit checks.
 

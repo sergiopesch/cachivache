@@ -27,6 +27,12 @@ SEARCH_URL = "https://api.spotify.com/v1/search"
 TOKEN_ENV = "SPOTIFY_REFRESH_TOKEN"
 CLIENT_ENV = "SPOTIFY_CLIENT_ID"
 HELPER_ENV = "CACHIVACHE_SECRET_HELPER"
+# A search already answered is not asked again for a while: the second
+# "play some jazz" starts as fast as a volume change. In memory only, a few
+# entries, the item found and nothing else of the reply; failures and empty
+# answers are never kept.
+CACHE_S = 15 * 60.0
+CACHE_MAX = 32
 _URI = re.compile(r"^spotify:(?:track|album|playlist|artist):[A-Za-z0-9]{22}$")
 # Words that ask for a mood or genre rather than one song or artist: a
 # playlist plays then ("house music", "something chill", "jazz").
@@ -53,6 +59,7 @@ class Spotify:
         self._lock = asyncio.Lock()
         self._save = save if save is not None else _save_to_keyring
         self._clock = clock
+        self._found: dict[str, tuple[float, Found]] = {}
 
     @classmethod
     def from_env(cls) -> Spotify | None:
@@ -99,6 +106,21 @@ class Spotify:
         words = " ".join(words.split())[:100]
         if not words:
             return None
+        key = words.casefold()
+        kept = self._found.get(key)
+        if kept is not None:
+            if self._clock() - kept[0] < CACHE_S:
+                return kept[1]
+            del self._found[key]
+        found = await self._search(words)
+        if found is not None:
+            self._found.pop(key, None)
+            while len(self._found) >= CACHE_MAX:
+                del self._found[next(iter(self._found))]  # the oldest answer
+            self._found[key] = (self._clock(), found)
+        return found
+
+    async def _search(self, words: str) -> Found | None:
         playlisty = bool(_PLAYLISTY.search(words))
         params = {"q": words, "type": "playlist" if playlisty else "track,artist,playlist", "limit": 3}
         if not playlisty:

@@ -128,6 +128,42 @@ def test_a_genre_plays_a_playlist_and_the_token_is_reused(fake):
     assert form == {"grant_type": "refresh_token", "refresh_token": "rt", "client_id": "cid"}
 
 
+def test_a_search_already_answered_is_not_asked_again_for_a_while(fake):
+    f = fake()
+    now = [100.0]
+    sp = spotify.Spotify("cid", "rt", save=lambda t: None, clock=lambda: now[0])
+
+    def searches():
+        return sum(r.url.host == "api.spotify.com" for r in f.calls)
+
+    async def go():
+        first = await sp.find("house music")
+        assert await sp.find("  House   MUSIC ") == first and searches() == 1  # the same words
+        now[0] += spotify.CACHE_S - 1
+        assert await sp.find("house music") == first and searches() == 1
+        now[0] += 2  # too old: asked again, and kept again
+        assert await sp.find("house music") == first and searches() == 2
+        assert await sp.find("house music") == first and searches() == 2
+        for n in range(spotify.CACHE_MAX):  # the oldest answers make room
+            await sp.find(f"mix {n}")
+        assert len(sp._found) == spotify.CACHE_MAX and "house music" not in sp._found
+
+    asyncio.run(go())
+
+
+def test_an_empty_or_failed_search_is_asked_again(fake):
+    f = fake(search={"playlists": {"items": []}})
+    sp = spotify.Spotify("cid", "rt", save=lambda t: None)
+
+    async def go():
+        assert await sp.find("house music") is None
+        assert await sp.find("house music") is None
+        f.search = None  # not JSON an object can be read from
+        return sum(r.url.host == "api.spotify.com" for r in f.calls)
+
+    assert asyncio.run(go()) == 2 and sp._found == {}
+
+
 def test_a_name_plays_spotifys_best_match(fake):
     f = fake(
         search={

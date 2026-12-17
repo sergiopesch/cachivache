@@ -109,7 +109,7 @@ def tidy(product: Product) -> Product:
 # for, pages a shop marks as women's or children's go after the rest (they
 # are kept: a short list beats an empty card), unless the request names them.
 _NOT_MENS = re.compile(
-    r"\b(?:wom[ae]n|ladies|girls?|boys?|child(?:ren)?|kids?|toddlers?|infants?|newborns?|bab(?:y|ies)|juniors?|teens?"
+    r"\b(?:wom[ae]ns?|ladies|girls?|boys?|child(?:rens?)?|kids?|toddlers?|infants?|newborns?|bab(?:y|ies)|juniors?|teens?"
     r"|mujer(?:es)?|niñ[ao]s?|beb[eé]s?)\b",
     re.I,
 )

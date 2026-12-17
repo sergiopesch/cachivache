@@ -175,11 +175,17 @@ fn settle(p: &dyn Player, cancelled: &AtomicBool, acted: &Mutex<bool>, within: D
 
 impl Pending for MediaRun {
     fn poll(&mut self) -> Option<Result<&'static str, String>> {
-        match self.rx.try_recv() {
-            Ok(r) => Some(r),
-            Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => Some(Err("media_failed: the music call ended".into())),
+        let r = match self.rx.try_recv() {
+            Ok(r) => r,
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(mpsc::TryRecvError::Disconnected) => Err("media_failed: the music call ended".into()),
+        };
+        if r.is_err() {
+            // The request failed: a Spotify window that shows up later is
+            // the user's own, never ours to minimise.
+            self.end_watch();
         }
+        Some(r)
     }
 
     fn cancel(&mut self) -> Option<String> {
@@ -319,6 +325,37 @@ mod tests {
 
     fn calls(f: &Fake) -> Vec<(String, Option<String>)> {
         f.calls.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn a_failed_request_ends_the_window_watch() {
+        let f = Arc::new(Fake::default());
+        f.fail_calls.store(true, Ordering::SeqCst);
+        let watch = crate::hide::Watch::default();
+        let mut r = MediaRun::start(f.clone(), Media::Play, false, Duration::ZERO).with_watch(Some(watch.clone()));
+        assert!(wait(&mut r).is_err());
+        assert!(watch.stopped());
+    }
+
+    #[test]
+    fn a_vanished_worker_ends_the_window_watch() {
+        let f = Arc::new(Fake::default());
+        let watch = crate::hide::Watch::default();
+        let mut r = MediaRun::start(f, Media::Play, false, Duration::ZERO).with_watch(Some(watch.clone()));
+        let (_tx, rx) = mpsc::channel();
+        drop(_tx);
+        r.rx = rx;
+        assert_eq!(r.poll(), Some(Err("media_failed: the music call ended".into())));
+        assert!(watch.stopped());
+    }
+
+    #[test]
+    fn a_played_request_keeps_the_window_watch() {
+        let f = Arc::new(Fake::default());
+        let watch = crate::hide::Watch::default();
+        let mut r = MediaRun::start(f, Media::Play, false, Duration::ZERO).with_watch(Some(watch.clone()));
+        assert_eq!(wait(&mut r), Ok("mpris"));
+        assert!(!watch.stopped());
     }
 
     #[test]

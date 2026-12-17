@@ -1432,7 +1432,8 @@ def test_short_follow_ups_are_recognised(clause, subject):
         ("weather London next week", "Madrid", None),  # a day we cannot keep: the router carries it
         ("weather London December 25 2026", "Madrid", None),
         ("weather in London tomorrow", "Madrid", None),  # not the rebuilt form
-        ("weather London", "tomorrow", None),  # a new day: the router rewrites it
+        ("weather London", "tomorrow", "weather London tomorrow"),  # a new day, the same listed city
+        ("weather London next week", "tomorrow", None),  # the previous day is not one we keep
         ("weather London", "Gotham", None),  # not a listed city
         ("news London", "Madrid", None),  # not a weather question
     ],

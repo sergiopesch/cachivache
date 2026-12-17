@@ -418,6 +418,10 @@ def test_words_inside_a_quotation_are_never_corrected(said):
         "I'm so I was just thinking play time matters.",
         "I'm so I was thinking search results are worse now.",
         "I'm so I was thinking play.",
+        "I'm so I was thinking play really is important.",  # Codex, #488
+        "I'm so I was thinking play matters for children.",
+        "I'm so I was thinking play builds confidence.",
+        "I'm so I was thinking turn signals are underrated.",
     ],
 )
 def test_a_remark_behind_the_misheard_opener_is_never_a_request(monkeypatch, said):

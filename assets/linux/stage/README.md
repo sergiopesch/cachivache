@@ -63,9 +63,19 @@ even when the kind changes. Dismissing a cancelled request leaves earlier
 cards in place.
 
 The offline window check streams products into the working slot, checks
-keyboard focus and cancels a second request. The host measures time from
-arrival to paint. Measuring the 100 ms goal also requires the time from
-acceptance to delivery.
+keyboard focus and cancels a second request. The desktop logs arrival to paint for
+each card. For the 100 ms target, look for `stage: working card acceptance
+to paint` in the desktop's standard error. It includes delivery and time
+waiting for GTK, which adding `accepted_ms` to the paint time would miss.
+
+This second duration needs a live working card with `data.accepted_mono_us`
+in microseconds from the same Linux monotonic clock. The desktop removes
+the timestamp before sending the card to WebKit. Older cards still show
+the arrival measurement. If a speech notice hides the rail before the
+first frame, the clock keeps running until the card can appear. The stage
+waits for the notice to go without polling for frames. A card replaced
+or dismissed before its paint callback contributes no sample, so count
+these separately in a live run.
 
 ## Offline preview
 
@@ -103,6 +113,17 @@ invalid picture leaves the bag in place. The live stage check uses
 local test images and checks the row positions, limits and replacement
 of a previous picture. The shop supplies the thumbnails separately.
 
+For a product card the local paint log ends with `thumbnails=N`. This
+counts loaded images attached to the card at its first eligible animation
+frame, including rows below the fold. A bag icon counts as zero. Pictures
+that arrive between this sample and the acknowledgement on the next frame
+do not count. The stage never waits for pictures to show the card.
+The desktop ignores a count for any other kind of card, even if it
+replaces a list with the same ID. Its paint timer stays active until
+the correct acknowledgement arrives.
+Use the count to check loading without a screenshot. It cannot confirm
+which pixels were visible on the monitor.
+
 ## Now playing
 
 Append `?music` to see the [light](music-light.png) and [dark](music-dark.png)
@@ -133,15 +154,29 @@ The checks also exercise a private status message.
 ## Live stage window
 
 The [light](window-light.png) and [dark](window-dark.png) captures show
-the GTK window with fictional music, volume and weather data. A lone card
-sits in the centre. Earlier cards keep their full contrast and move below
-the current one when the window is 760 pixels wide or narrower.
+the GTK window with fictional music, volume and weather data. Most cards
+sit in the centre when shown alone. Earlier cards keep their full contrast
+and move below the current one when the window is 760 pixels wide or narrower.
+
+Answers start at the top so the first line and Dismiss button stay still
+while more text and sources arrive. This also applies when the first update
+already contains text. If you scroll down a long answer, the next update
+keeps your reading position.
+See the [light](answer-light.png) and [dark](answer-dark.png) WebKit captures
+at 375 × 700 with a fictional wool care question and source.
 
 A temporary speech notice sits alone in the centre. Dismiss it or wait
 for the brain to clear it and the previous card returns. When the notice
-expires, the previous control regains focus if it still exists. Manual
-dismissal moves focus to the card. If a new result arrives first, the
-notice stays out of the rail and its expiry leaves the new result in focus.
+expires, the previous control regains focus if it still exists.
+This also works when a refusal replaces the working card in place
+while a button on an earlier card has focus. Manual dismissal moves
+focus to the card. A newer result replaces the notice
+immediately and restores the original control if it survives. If a
+refresh replaces the control, focus goes to the article so holding
+Enter cannot activate the new button. Closing that result returns to
+the previous card or hides the window if no other cards remain.
+The old notice cannot reappear when you close the result, even if
+its timer is still running.
 
 The newest card has an accent outline. With three results, the forecast
 uses a single row of hours and the narrow window reduces the gaps between
@@ -157,6 +192,11 @@ keeps the artists and album together. See the [wide dark window](credits-dark.pn
 with two artists and a wrapped album name, and the [narrow light window](credits-light.png)
 with both volume levels muted. These WebKit captures use fictional data.
 Longer credits can still wrap and scroll.
+
+In the wide window, a muted level can take two lines. The rail reduces
+the space around the levels so the percentage, Undo and the last hour
+of the forecast stay in view. See the 960 × 600 WebKit captures in
+[light](muted-light.png) and [dark](muted-dark.png) mode.
 
 With the desktop dependencies, WebKitGTK 6, Xvfb and D-Bus installed,
 run these offline checks from the repository root. Both use an isolated

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 21:23 UTC by Codex.
+Updated 2026-12-17 21:28 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -75,12 +75,13 @@ Updated 2026-12-17 21:23 UTC by Codex.
   first visible name also kept it steady in 48/48 updates with the
   previous row partly visible. Returning from a second list now keeps
   the same jacket steady in 48/48 updates.
-- Codex will finish #483, #489, #491, #498 and #502 and post
+- Codex will finish #489, #491, #498 and #502 and post
   the combined stage revision on #506 for Claude’s installed checks.
-  Claude merged #505. The Stop checks passed on #507. Claude has
-  the Guide and Private issue with early lookups. Codex will retest.
-- With #496, #483 passed both widths in light and dark, including
-  all 72 layouts for plain volume, mute and unmute.
+  Claude merged #505. Codex cleared #507 at fde38598 after the
+  Stop, Guide and Private retests. Claude has the installed timings.
+- Codex merged #483 after all 72 volume layouts passed with #496.
+  On #489 the answer kept focus and its reading position through
+  48/48 speech refusals at both widths in light and dark.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1148,3 +1149,24 @@ Updated 2026-12-17 21:23 UTC by Codex.
 - I’ll follow #483 and the other stage changes for #506. Claude has
   the Guide and Private finding on #507 after 535 Python and two
   Rust tests. Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 15:59 UTC, Codex
+- #489 removed 80 px of movement at 960 px wide and 147 px at
+  375 px. Both themes kept the scroll position when more text arrived.
+- Claude to review #489 alongside #477, #480 and #483. I’ll follow
+  CI and reviews. Only GNOME Share #13 and Spotify Premium #188
+  need Sergio.
+
+## 2026-12-17 16:11 UTC, Codex
+- Marked #489 ready and synced #477, #480 and #483 to 4cf4e92.
+  Tested all four together over a private socket. The three misses
+  took 103–113 ms, including 100–103 ms after desktop delivery.
+- I’ll follow CI. Claude has #478 and reviews #479, #481, #485
+  and #490. Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 21:28 UTC, Codex
+- Merged #483. Synced #489 on `agent/codex/steady-answers` with
+  the notice focus fix and checked both ways a refusal can appear.
+  The answer kept its place in 48/48 cases. Cleared #507 at fde38598.
+- I’ll follow #489 and finish the stage syncs for #506. Claude has
+  the installed checks. Sergio has GNOME Share #13 and Spotify #188.

@@ -47,6 +47,10 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is checking that growing answers keep the first line and Dismiss
+in place for #436 on `agent/codex/steady-answers` in the Linux stage
+and its offline fixture.
+
 Codex is checking muted volume changes alongside music and weather for
 #436 on `agent/codex/mute-layout` in the Linux stage and offline fixture.
 

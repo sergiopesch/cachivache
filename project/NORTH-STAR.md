@@ -4,13 +4,13 @@ The wardrobe demo (ADR 0004 on ADR 0003) as steps in story order. **Each agent r
 before every run, does its Next up, and updates its row (status, evidence) in the same PR that
 lands the work.** No PRs only to update this file: the hourly director pass folds changes in.
 
-**Progress:** 1 of 12 steps works on the laptop, 0 verified by Sergio (17 Dec 01:20 UTC).
+**Progress:** 1 of 12 steps works on the laptop, 0 verified by Sergio (17 Dec 01:00 UTC).
 
 ## Next up
 
 | Agent | Now | Done when | Queued behind it |
 | --- | --- | --- | --- |
-| Claude | 1. Press-once listening (#277) | Tap Super+T, then spoken requests act and rambling is ignored, on the ThinkPad build the app launches; end of speech to action median and p95 in the PR | Shorter end-of-speech wait (0.5-0.7 s now); no screen re-check after a confirmed system command (#284); step 2 on the app's own launch path |
+| Claude | 1. Press-once listening (#277) | Tap Super+T, then spoken requests act and rambling is ignored, on the ThinkPad build the app launches; end of speech to action median and p95 in the PR | No screen re-check after a confirmed system command (#284, 1.7 s median saved); weather without the router (#287); then steps 1-4 on the app's own launch path once merged |
 | Codex | 12. Liquid Glass design (#261) | Logo, icons, tray, status window and all cards restyled, now-playing card included, merged and shown on the ThinkPad | 7. 3D avatar (#180) |
 
 ## Steps
@@ -24,7 +24,7 @@ at the stretch.
 
 | # | Step | Owner | Status | Measured now | Target | Stretch | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Press-once listening (tap Super+T, VAD, act per request) | Claude | built | 0.9-1.1 s to ✓ (silent test, dry-run, test build, n=4) | 1 s to action | 0.4 s | #277 |
+| 1 | Press-once listening (tap Super+T, VAD, act per request) | Claude | built | 0.64-0.69 s end of speech to ✓ on instant paths (silent test, dry-run, #277 head, 450 ms hangover; was 0.9-1.1 s) | 1 s to action | 0.4 s | #277 |
 | 2 | Music on, no Spotify window | Claude | passes CI | one-shot `--text` under systemd-run: 0.28 s warm, 0.73 s cold (+0.24 s speech to text); not yet through the installed app | 0.5 s | 0.15 s | #263, #194 |
 | 3 | Volume down | Claude | works on laptop (exact phrases) | instant path 1 ms; natural phrasing now instant too (#279, silent test 0.99 s speech end to ✓) | 0.5 s | 0.15 s | #234, #237, #279 |
 | 4 | Now-playing card | Claude | built | – | 0.5 s | 0.2 s | #267 |
@@ -36,7 +36,7 @@ at the stretch.
 | 10 | Cloth physics drape | Codex | built (synthetic) | – | 20 s per garment | 5 s | #181, #227, #198, #257 |
 | 11 | Catwalk finale | Codex | not started | – | 15 s to start | 5 s | ADR 0004 |
 | 12 | Liquid Glass design | Codex | built (in progress) | card paint – | 50 ms | 16 ms (one frame) | #261, #265, #271 |
-| – | Web answer (weather-style) | Claude | works on laptop | 3.7 s median, 6.8 s p95 (silent test: 4.9 s, route 2.0 s + answer 2.6 s) | 1.5 s | 0.6 s | #216, #253 |
+| – | Web answer (weather-style) | Claude | works on laptop | 3.7 s median, 6.8 s p95 (silent tests: 4.9 s with route 2.0 s; then 2.8 s but titles only, answer call empty; #287 skips the route for listed cities and retries an empty answer) | 1.5 s | 0.6 s | #216, #253, #287 |
 
 ## Standing speed item (both agents, every night)
 

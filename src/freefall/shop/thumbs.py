@@ -18,7 +18,10 @@ from ..tools import cover
 from .record import Product
 
 # Where product pictures may come from: Channel3's image host and each shop's.
-HOSTS = frozenset({"cdn.trychannel3.com", "static.zara.net", "image.uniqlo.com", "assets.burberry.com"})
+# Only hosts seen serving the pictures on the ThinkPad (17 Dec): the catalog's
+# CDN (Zara, Uniqlo) and Burberry's own product pages. Any other host is
+# named in the log (``skipped_hosts``), never fetched.
+HOSTS = frozenset({"cdn.trychannel3.com", "media.assets.burberry.com"})
 MAX_SIDE = 240
 MAX_DATA_URL = 16 * 1024  # characters of one thumbnail's data URL
 MAX_THUMBS = 12
@@ -42,6 +45,15 @@ def cached(products: list[Product]) -> dict[str, str]:
         if hit is not None:
             out[p.url] = hit
     return _bounded(out)
+
+
+def missing(products: list[Product]) -> bool:
+    """True when a fetch could add a picture: a product whose picture is on
+    an allowed host and not cached yet."""
+    return any(
+        p.images and cover.allowed(p.images[0], HOSTS) and _cache.get(p.images[0]) is None
+        for p in products[:MAX_THUMBS]
+    )
 
 
 def _bounded(thumbs: dict[str, str]) -> dict[str, str]:

@@ -1895,7 +1895,7 @@ class Session:
         from .cards import products_card
 
         hub = self.stage
-        if hub is None or len(thumbs.cached(found)) == sum(bool(p.images) for p in found[: thumbs.MAX_THUMBS]):
+        if hub is None or not thumbs.missing(found):
             return  # nothing to fetch: the ready card already has them all
 
         async def add():

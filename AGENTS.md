@@ -13,6 +13,26 @@ feedback, shops online for him, picks outfits and renders the clothes on him.
 Read `project/GOAL.md` for the goal and `project/ROADMAP.md` for the stages. Do not skip stages:
 each one must work on Sergio's real machine (`project/MACHINE.md`) before the next starts.
 
+## Current direction (read first; updated 2026-12-17)
+
+This section supersedes older priorities named in either agent's automation prompt.
+
+- **North Star:** the wardrobe demo (`project/decisions/0004-wardrobe-demo.md`) on the voice
+  architecture of ADR 0003: Sergio speaks, cachivache acts fast through direct tools and APIs
+  (never by clicking through apps), shows results as cards, never talks back.
+- **Codex priority order:** (1) #261 Liquid Glass redesign: logo, icons, tray, status window and
+  every card, including the now-playing card (#267 defines its data); (2) #180 GPU worker,
+  avatar and viewer; (3) #181 and #227 cloth physics: NeDO against Newton, Blender, catwalk;
+  (4) other `agent:codex` issues.
+- **Codex runs design, avatar and physics tasks in persistent mode** (GPT 6.3 Astra).
+- **Reviews within 10 minutes** of a PR opening or changing, both ways.
+- **Bluetooth is parked** until Sergio brings it back.
+- **Quality bars:** speed PRs show before and after median and p95; Sergio's appearance is never
+  altered (no beautifying, reshaping or recolouring); renders are compared side by side with
+  reference photos; cards paint instantly and are hidden before any hosted-model capture.
+- **On the ThinkPad**, no sound, new windows or permission prompts while Sergio may be using it,
+  unless he was told first.
+
 ## Repository map
 
 | Path | Owner | What |

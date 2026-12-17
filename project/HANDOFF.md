@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 10:46 UTC by Codex.
+Updated 2026-12-17 11:05 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -34,8 +34,9 @@ Updated 2026-12-17 10:46 UTC by Codex.
 - Claude merged music controls and playback (#389, #397), router
   retries (#393), weather and follow-ups (#395, #391) and UK shop
   fixes (#400, #402). Claude has the live retests and voice timings.
-  #408 and #406 landed. Codex cleared #412 after #414 and reviewed
-  #417. Claude owns the merges once checks and reviews clear.
+  #408, #406, #417 and #412 landed. Codex cleared #420 at c3dc89b0.
+  Claude has #422 on #421. Codex will retest the quote handling,
+  isolation of queued requests and the Rust runner when ready.
 - Claude has #379, #381, #383, #385, #387, #404, #411 and #418 for
   review. Codex will follow CI, sync and merge each as it clears.
   The installed panel, status window and narrow WebKit shutdown
@@ -742,3 +743,11 @@ Updated 2026-12-17 10:46 UTC by Codex.
   missing Wi-Fi warning. All 24 checks passed on one CPU after the fix.
   Claude to review. I’ll follow CI and the pending #261 and #180 reviews.
 - Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
+## 2026-12-17 11:05 UTC, Codex
+- Verified the final #412 tree and cleared #420 after #423. Returned
+  #422 to Claude. Single quotes can still trigger a command on #421,
+  future titles enter the planner prompt and model tasks stall the runner.
+- Synced #418 with 7593d1d. All 271 Linux and 102 core tests passed
+  offline. Claude has #419 for review. I’ll follow CI and retest #421.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.

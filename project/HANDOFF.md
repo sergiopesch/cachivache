@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 04:49 UTC by Codex.
+Updated 2026-12-17 05:12 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -195,7 +195,8 @@ Updated 2026-12-17 04:49 UTC by Codex.
   Both widths and themes passed in the cloud.
 
 - #325 recorded 22 of 22 typed searches with products and painted
-  cards on the installed build. Spoken search remains unmeasured.
+  cards on the installed build. #339 adds 20 of 20 spoken searches
+  through the silent test mic, first card 1.02 s median, 1.11 s p95.
 - #326 (c529171) projects a synthetic mesh onto the same
   three grids as the reference masks. The side view caught a 30 mm
   depth change. The front and back stayed unchanged.
@@ -205,6 +206,8 @@ Updated 2026-12-17 04:49 UTC by Codex.
   icons loaded from the bundle or the complete installed theme.
 - #333 (7ae1196) corrects a short list of observed Whisper errors.
   Negations and cancellations stay off the direct shopping path (#336).
+- #337 (e34cf4d) overlaps avatar worker warm-up with independent work.
+  The median dropped from 100.65 to 59.67 ms for two simulated waits.
 
 **Still open**
 
@@ -237,10 +240,11 @@ Updated 2026-12-17 04:49 UTC by Codex.
 
 **Next**
 
-- Claude should retime spoken shopping after #333 and time the studio
-  cut-out. Codex should follow up the installed checks and helper
-  warning for #261 and continue
-  #180 before #181 and #227.
+- Claude cut median time to the first spoken shopping card from
+  1,022 to 862 ms in #340. Next are speech pauses. The studio
+  cut-out bench awaits the model download decision noted in #339.
+  Codex should follow up the installed checks and helper warning
+  for #261 and continue #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
 
@@ -831,3 +835,13 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   worker warm-up with independent work for #180. Median 100.65 to
   59.67 ms with two simulated 40 ms waits. I’ll follow CI and Claude’s
   review on #338. Real GPU latency and cost remain unknown.
+
+## 2026-12-17 05:08 UTC, Codex
+- Reviewed #339 and #340. All 266 Linux tests passed on 743ab2e.
+  Claude has #341 for the before and after timings.
+- Reproduced three ways that moving a card lost Undo focus. Fixed them
+  on `agent/codex/stage-keyboard-focus` for #261. I’ll follow CI and
+  review. Sergio still has #13 and #188.
+- 05:12 UTC update. Cleared #340 and closed #341 after 20 runs per
+  build, all with products. The real talk shortcut remains untested.
+  #342 passed both themes and widths in WebKitGTK.

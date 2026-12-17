@@ -2,9 +2,16 @@
 //! user picked other keys), speak, let go. Each request then runs like
 //! `--listen`, with the stop shortcut (Super+Escape) live throughout.
 //!
+//! A tap of the talk keys (press and release in under half a second) turns
+//! on hands-free listening instead: the microphone stays open, each
+//! utterance is cut by a voice-activity detector and sent as a request, and
+//! speech that is not a request is ignored quietly. The next tap of the talk
+//! keys, or the stop shortcut, turns it off.
+//!
 //! One GlobalShortcuts session serves every request, so GNOME asks about
-//! the keys once. The microphone is open only while the key is held and the
-//! audio stays in memory.
+//! the keys once. The microphone is open only while the key is held or
+//! hands-free listening is on (GNOME shows its indicator), and the audio
+//! stays in memory.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -154,14 +161,12 @@ pub fn push_to_talk(a: Args) -> Result<(), String> {
 fn run(a: Args) -> Result<(), String> {
     use std::sync::{Arc, Mutex};
 
-    use freefall_client_core::runner::{self, FAKE_TARGET, RunHooks};
     use freefall_client_core::voice;
-
-    use crate::monitor;
 
     /// Shorter than this is a slip of the finger, not a request.
     const MIN_SPEECH: Duration = Duration::from_millis(300);
-    const LOST: &str = "the stop or talk shortcut went away (GNOME closed the shortcut session or a binding was removed); start again to rebind";
+    /// A press and release quicker than this is a tap: hands-free listening.
+    const TAP: Duration = Duration::from_millis(500);
 
     if a.fake || a.text.is_some() || a.wav.is_some() || a.listen.is_some() {
         return Err("--push-to-talk takes no request of its own (no --text, --wav, --listen or --fake)".into());
@@ -196,9 +201,15 @@ fn run(a: Args) -> Result<(), String> {
     // the screen again with no picker.
     eprintln!("{}", crate::disclosure(&a));
     eprintln!("Ready. Hold {talk_keys}, say your request, let go. {stop_keys} stops everything. Ctrl+C quits.");
+    eprintln!("Or tap {talk_keys} once to talk hands-free.");
     let mut gate = Gate::new(Instant::now());
     // The answer notification on screen, closed when the next request starts.
     let mut shown: Option<u32> = None;
+    // CACHIVACHE_LISTEN_ON_START=1: start hands-free at once, as if tapped.
+    if std::env::var("CACHIVACHE_LISTEN_ON_START").is_ok_and(|v| v == "1") {
+        hands_free(&a, &rx, &mut gate, &mut shown, &talk_keys)?;
+        eprintln!("Ready. Hold {talk_keys} to talk again.");
+    }
     loop {
         let signal = rx.lock().map_err(|_| "shortcut channel")?.recv();
         let Ok(signal) = signal else {
@@ -246,6 +257,15 @@ fn run(a: Args) -> Result<(), String> {
             }
             Hold::Lost => return Err(format!("{LOST}; nothing was sent")),
         }
+        // The hold itself, not the recorder's shutdown that follows it.
+        if end == Hold::Released && held < TAP {
+            // A tap (too short to say anything): listen hands-free until
+            // the next tap or Stop. What the tap recorded is dropped.
+            drop(pcm);
+            hands_free(&a, &rx, &mut gate, &mut shown, &talk_keys)?;
+            eprintln!("Ready. Hold {talk_keys} to talk again.");
+            continue;
+        }
         let pcm = match pcm {
             Ok(p) => p,
             Err(e) => {
@@ -253,72 +273,148 @@ fn run(a: Args) -> Result<(), String> {
                 continue;
             }
         };
-        // The hold itself, not the recorder's shutdown that follows it.
         if held < MIN_SPEECH {
             eprintln!("(too short, hold the key while you speak)");
             continue;
         }
-        let mut req = a.clone();
-        req.speech = Some(pcm);
-        let real = match crate::real_backends_with(req.mode, req.private.as_deref(), false) {
-            Ok(r) => r,
-            Err(e) => {
-                eprintln!("✗ {e}");
-                continue;
-            }
-        };
-        let monitor_rx = rx.clone();
-        // A Lost seen while the task runs must also end the ready loop.
-        let lost = Arc::new(AtomicBool::new(false));
-        let lost_in_task = lost.clone();
-        let t0 = Instant::now();
-        let hooks = RunHooks {
-            target: real.target.unwrap_or(FAKE_TARGET),
-            user_events: Box::new(move || {
-                let Ok(rx) = monitor_rx.lock() else {
-                    return monitor::stop_events(t0.elapsed().as_secs_f64()).to_vec();
-                };
-                task_events(&rx, &lost_in_task, t0.elapsed().as_secs_f64())
-            }),
-        };
-        let mut printed = Vec::new();
-        let result = runner::run_with_launcher(
-            crate::CLIENT_NAME,
-            &req,
-            real.backends,
-            hooks,
-            Box::new(crate::apps::GioLauncher::default()),
-            |line| {
-                println!("{line}");
-                printed.push(line);
-            },
-        );
-        // Answers (a question looked up on the web) and search failures show
-        // as a desktop notification: nothing is spoken back.
-        let mut popup = crate::notify::from_output(&printed);
-        match &result {
-            Ok(()) => eprintln!("✓ done ({:.1} s)", t0.elapsed().as_secs_f64()),
-            Err(e) => {
-                eprintln!("✗ {e}");
-                if e.starts_with("Web search failed")
-                    || e.starts_with("I heard more than one thing")
-                    || e.starts_with("I couldn't tell what to do")
-                {
-                    popup = Some(("Cachivache".into(), e.clone()));
-                }
-            }
-        }
-        if let Some((title, body)) = popup {
-            match crate::notify::show(&title, &body) {
-                Ok(id) => shown = Some(id),
-                Err(e) => eprintln!("(could not show the answer as a notification: {e})"),
-            }
-        }
-        if lost.load(Ordering::SeqCst) {
-            return Err(LOST.into());
-        }
+        request(&a, pcm, &rx, &mut shown, false)?;
         eprintln!("Ready. Hold {talk_keys} to talk again.");
     }
+}
+
+#[cfg(target_os = "linux")]
+const LOST: &str = "the stop or talk shortcut went away (GNOME closed the shortcut session or a binding was removed); start again to rebind";
+
+/// One spoken request, run like `--listen`, with Stop live. `quiet`:
+/// hands-free, where speech that was not a request shows nothing.
+#[cfg(target_os = "linux")]
+fn request(
+    a: &Args,
+    pcm: Vec<u8>,
+    rx: &std::sync::Arc<std::sync::Mutex<Receiver<Signal>>>,
+    shown: &mut Option<u32>,
+    quiet: bool,
+) -> Result<(), String> {
+    use std::sync::Arc;
+
+    use freefall_client_core::runner::{self, FAKE_TARGET, RunHooks};
+
+    use crate::monitor;
+
+    let mut req = a.clone();
+    req.speech = Some(pcm);
+    let real = match crate::real_backends_with(req.mode, req.private.as_deref(), false) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("✗ {e}");
+            return Ok(());
+        }
+    };
+    let monitor_rx = rx.clone();
+    // A Lost seen while the task runs must also end the ready loop.
+    let lost = Arc::new(AtomicBool::new(false));
+    let lost_in_task = lost.clone();
+    let t0 = Instant::now();
+    let hooks = RunHooks {
+        target: real.target.unwrap_or(FAKE_TARGET),
+        user_events: Box::new(move || {
+            let Ok(rx) = monitor_rx.lock() else {
+                return monitor::stop_events(t0.elapsed().as_secs_f64()).to_vec();
+            };
+            task_events(&rx, &lost_in_task, t0.elapsed().as_secs_f64())
+        }),
+    };
+    let mut printed = Vec::new();
+    let result = runner::run_with_launcher(
+        crate::CLIENT_NAME,
+        &req,
+        real.backends,
+        hooks,
+        Box::new(crate::apps::GioLauncher::default()),
+        |line| {
+            println!("{line}");
+            printed.push(line);
+        },
+    );
+    // Answers (a question looked up on the web) and search failures show
+    // as a desktop notification: nothing is spoken back.
+    let mut popup = crate::notify::from_output(&printed);
+    match &result {
+        Ok(()) => eprintln!("✓ done ({:.1} s)", t0.elapsed().as_secs_f64()),
+        Err(e) => {
+            eprintln!("✗ {e}");
+            let unclear = e.starts_with("I heard more than one thing") || e.starts_with("I couldn't tell what to do");
+            // Hands-free hears everything said in the room: speech that
+            // was not a request is ignored quietly, never a popup.
+            if e.starts_with("Web search failed") || (unclear && !quiet) {
+                popup = Some(("Cachivache".into(), e.clone()));
+            }
+        }
+    }
+    if let Some((title, body)) = popup {
+        match crate::notify::show(&title, &body) {
+            Ok(id) => *shown = Some(id),
+            Err(e) => eprintln!("(could not show the answer as a notification: {e})"),
+        }
+    }
+    if lost.load(Ordering::SeqCst) {
+        return Err(LOST.into());
+    }
+    Ok(())
+}
+
+/// Hands-free: after a tap of the talk keys the microphone stays open and
+/// every utterance is sent as a request, until the talk keys are pressed
+/// again, Stop, or the microphone goes away. The audio stays in memory.
+#[cfg(target_os = "linux")]
+fn hands_free(
+    a: &Args,
+    rx: &std::sync::Arc<std::sync::Mutex<Receiver<Signal>>>,
+    gate: &mut Gate,
+    shown: &mut Option<u32>,
+    talk_keys: &str,
+) -> Result<(), String> {
+    let (listener, heard) = match crate::mic::Listener::start(crate::mic::pw_record(), crate::vad::Params::default()) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("✗ {e}");
+            return Ok(());
+        }
+    };
+    let listening = || eprintln!("Listening… hands-free, just speak. Press {talk_keys} again to stop listening.");
+    listening();
+    let end = loop {
+        let signal = rx
+            .lock()
+            .map_err(|_| "shortcut channel")?
+            .recv_timeout(Duration::from_millis(40));
+        match signal {
+            Ok(s @ (Signal::TalkDown | Signal::TalkUp)) => {
+                if gate.step(&s, Instant::now()) == Idle::Talk {
+                    // The press that turned it off may repeat: wait for its release.
+                    gate.after(&Hold::PressedAgain, Instant::now());
+                    break "Stopped listening.";
+                }
+            }
+            Ok(Signal::Stop) => break "Stopped listening.",
+            Ok(Signal::Lost) | Err(RecvTimeoutError::Disconnected) => return Err(LOST.into()),
+            Ok(Signal::User(_)) | Err(RecvTimeoutError::Timeout) => {}
+        }
+        match heard.try_recv() {
+            Ok(pcm) => {
+                if let Some(id) = shown.take() {
+                    crate::notify::close(id);
+                }
+                request(a, pcm, rx, shown, true)?;
+                listening();
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => break "✗ the microphone stopped; stopped listening",
+        }
+    };
+    drop(listener);
+    eprintln!("{end}");
+    Ok(())
 }
 
 #[cfg(test)]
@@ -434,5 +530,23 @@ mod tests {
         let done = AtomicBool::new(false);
         assert_eq!(hold(&rx, &done, Duration::from_secs(5)), Hold::Lost);
         assert!(done.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_tap_turns_hands_free_on_and_the_next_press_turns_it_off_once() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut g = Gate::new(t0);
+        assert_eq!(g.step(&Signal::TalkDown, ms(0)), Idle::Talk);
+        g.after(&Hold::Released, ms(150)); // the tap
+        // Listening: the next press turns it off...
+        assert_eq!(g.step(&Signal::TalkDown, ms(5000)), Idle::Talk);
+        g.after(&Hold::PressedAgain, ms(5000));
+        // ...and its key repeat never turns it back on.
+        for i in 1..20 {
+            assert_eq!(g.step(&Signal::TalkDown, ms(5000 + i * 33)), Idle::Ignore);
+        }
+        assert_eq!(g.step(&Signal::TalkUp, ms(5800)), Idle::Ignore);
+        assert_eq!(g.step(&Signal::TalkDown, ms(9000)), Idle::Talk);
     }
 }

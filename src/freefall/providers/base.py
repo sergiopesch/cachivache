@@ -39,10 +39,46 @@ class ProviderError(RuntimeError):
     configured keys and token shapes (`freefall.redact`) as a backstop;
     adapters should still never put a key in it."""
 
-    def __init__(self, *args: object) -> None:
+    def __init__(self, *args: object, code: object = None) -> None:
         from ..redact import redact
 
         super().__init__(*(redact(a) if isinstance(a, str) else a for a in args))
+        # Only known diagnostic identifiers are kept, so the log never holds
+        # anything a provider could fill with the request or a key. Any other
+        # value becomes "other".
+        self.code = _known(code) if code is not None else None
+
+
+# Stop kinds and reasons OpenAI-style APIs document. Extend only with fixed
+# identifiers from a provider's documentation, never with observed values.
+STOP_KINDS = frozenset({"error", "response.failed", "response.incomplete", "response.refusal.done"})
+STOP_REASONS = frozenset(
+    {
+        "max_output_tokens",
+        "content_filter",
+        "server_error",
+        "rate_limit_exceeded",
+        "insufficient_quota",
+        "invalid_request_error",
+        "invalid_prompt",
+        "context_length_exceeded",
+        "model_not_found",
+        "timeout",
+        "overloaded",
+    }
+)
+
+
+def _known(code: object) -> str:
+    if not isinstance(code, str):
+        return "other"
+    if code in STOP_KINDS or code in STOP_REASONS:
+        return code
+    for kind in STOP_KINDS:
+        if code.startswith(kind + "."):
+            reason = code[len(kind) + 1 :]
+            return code if reason in STOP_REASONS else kind + ".other"
+    return "other"
 
 
 @dataclass

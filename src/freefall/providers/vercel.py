@@ -108,7 +108,8 @@ class VercelProvider(OpenAICompatibleProvider):
             if "error" in ev:
                 err = ev["error"]
                 msg = err.get("message", "") if isinstance(err, dict) else str(err)
-                raise ProviderError(f"vercel error: {redact(msg)[:200]}")
+                code = (err.get("code") or err.get("type")) if isinstance(err, dict) else None
+                raise ProviderError(f"vercel error: {redact(msg)[:200]}", code=code)
             for choice in ev.get("choices") or []:
                 delta = choice.get("delta") or {}
                 text = delta.get("content")

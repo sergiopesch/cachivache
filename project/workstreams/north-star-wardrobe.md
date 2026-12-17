@@ -35,6 +35,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 Codex is updating the app mark, wordmarks and six symbolic tray states
 for #261 on `agent/codex/glass-icons` in `assets/` and the Linux desktop.
 
+Codex owns the private now-playing card (#261, #267) on `agent/codex/music-card`
+in the stage renderer and offline previews under `assets/linux/stage/`.
+
 For step A (#182), Codex checked paint timings on `agent/codex/stage-paint-timing`
 (#217). With two updates in one frame, the desktop now records the latest
 update once. Offline Chromium checks matched 60 of 60 rapid replacements,

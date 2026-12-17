@@ -111,6 +111,9 @@ It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
 
+Codex is testing orbit controls and repeated angle updates in the isolated
+WebKit viewer for #180 on `agent/codex/orbit-controls` in `gpu-worker/`.
+
 Codex is checking 32-bit indices and stable depth sorting on synthetic
 point clouds for #180 on `agent/codex/orbit-indices` in `gpu-worker/`.
 

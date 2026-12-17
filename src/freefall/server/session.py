@@ -1101,11 +1101,12 @@ class Session:
                 supports_now_playing="media.now" in self.capabilities,
                 supports_music_search=self.music_search_ok(),
             )
-            if intent is not None and intent.kind == "music" and stt_ms is not None:
+            if stt_ms is not None and (intent is None or intent.kind == "music") and self.music_search_ok():
                 # Spoken: only the one request clause may reach Spotify, like
-                # any hosted service (#173). An aside is dropped; a withdrawal
-                # or more than one request searches nothing and takes the
-                # usual path, which asks for a repeat (Codex review on #397).
+                # any hosted service (#173). An aside is dropped ("Play jazz.
+                # Meet me downstairs." searches "jazz"); a withdrawal or more
+                # than one request searches nothing and takes the usual
+                # path, which asks for a repeat (Codex review on #397).
                 from ..tools import answer as answers
 
                 clause = answers.spoken_clause(text)

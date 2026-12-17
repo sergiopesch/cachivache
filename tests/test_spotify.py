@@ -33,7 +33,20 @@ def test_play_something_asks_spotify(text, query):
 
 @pytest.mark.parametrize(
     "text",
-    ["play the video", "play it again", "play house music on youtube", "play chess and open firefox", "play the game"],
+    [
+        "play the video",
+        "play it again",
+        "play house music on youtube",
+        "play jazz on Apple Music",
+        "play jazz on the tv",
+        "play chess and open firefox",
+        "play the game",
+        "Play jazz. Meet me downstairs.",
+        "Play jazz. Never mind.",
+        "pon el volumen al 101%",
+        "pon el volumen al ciento uno por ciento",
+        "pon el brillo al máximo",
+    ],
 )
 def test_other_things_to_play_stay_with_the_planner(text):
     assert instant.match(text, platform="linux", supports_media=True, supports_music_search=True) is None
@@ -44,6 +57,14 @@ def test_music_commands_keep_their_mpris_line(text, op):
     assert instant.match(text, platform="linux", supports_media=True, supports_music_search=True) == instant.Intent(
         "media", text=op
     )
+
+
+@pytest.mark.parametrize("text", ["pon el volumen al 30%", "pon el volumen al treinta por ciento"])
+def test_spanish_volume_stays_a_volume_command(text):
+    kw = dict(platform="linux", supports_media=True, supports_app_only=True)
+    plain = instant.match(text, **kw)
+    assert plain is not None and plain.kind == "volume"
+    assert instant.match(text, supports_music_search=True, **kw) == plain
 
 
 def test_without_a_spotify_sign_in_nothing_is_searched():
@@ -188,7 +209,7 @@ def test_play_house_music_opens_the_playlist_spotify_found(monkeypatch):
 
 @pytest.mark.parametrize(
     "found,message",
-    [(None, "Nothing on Spotify"), (spotify.SpotifyError("Spotify search: HTTP 503"), "HTTP 503")],
+    [(None, "nothing found"), (spotify.SpotifyError("HTTP 503"), "HTTP 503")],
 )
 def test_nothing_found_or_a_failed_search_says_so_and_plays_nothing(monkeypatch, found, message):
     _with(monkeypatch, FakeSpotify(found))
@@ -202,7 +223,12 @@ def test_nothing_found_or_a_failed_search_says_so_and_plays_nothing(monkeypatch,
                     ev = json.loads(await ws.recv())
                     seen.append(ev)
                     if ev["type"] == "error":
-                        assert message in ev["data"]["message"]
+                        # `search` is a code every voice client shows; the
+                        # message starts the way the Linux popup expects and
+                        # never carries the words asked for.
+                        assert ev["data"]["code"] == "search"
+                        assert ev["data"]["message"].startswith("Spotify search failed: ")
+                        assert message in ev["data"]["message"] and "house" not in ev["data"]["message"]
                         break
             assert not any(e["type"] == "computer.commands" for e in seen)
 
@@ -217,3 +243,53 @@ def test_with_no_sign_in_play_something_goes_to_the_planner_as_before(monkeypatc
             assert not s.music_search_ok()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "said,words",
+    [
+        ("Play jazz. Meet me downstairs.", ["jazz"]),  # the aside never leaves the machine
+        ("Okay, play some house music.", ["house music"]),
+        ("Play jazz. Never mind.", []),  # withdrawn: nothing is searched
+        ("Play jazz. Actually, play rock.", []),  # two requests: nothing is searched
+    ],
+)
+def test_spoken_only_the_one_request_clause_reaches_spotify(monkeypatch, said, words):
+    sp = FakeSpotify(spotify.Found(f"spotify:playlist:{ID}", "x", "playlist"))
+    _with(monkeypatch, sp)
+
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            if words:
+                cmd = (await until(ws, "computer.commands"))["cmds"][0]
+                assert cmd["line"].startswith("media open ")
+                await ack(ws, cmd)
+                await until(ws, "task.updated", state="done")
+            else:
+                assert (await until(ws, "error"))["code"] == "unclear"
+
+    asyncio.run(run())
+    assert sp.words == words
+
+
+def test_typed_text_with_a_second_sentence_is_not_a_spotify_search(monkeypatch):
+    sp = FakeSpotify(spotify.Found(f"spotify:playlist:{ID}", "x", "playlist"))
+    _with(monkeypatch, sp)
+
+    async def run():
+        async with client(platform="linux", capabilities=["open.app_only", "media.mpris"]) as (ws, s):
+            assert (
+                instant.match(
+                    "Play jazz. Meet me downstairs.",
+                    platform="linux",
+                    supports_media=True,
+                    supports_music_search=s.music_search_ok(),
+                )
+                is None
+            )
+
+    asyncio.run(run())
+    assert sp.words == []

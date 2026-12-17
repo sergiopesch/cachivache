@@ -203,7 +203,7 @@ def test_the_spotify_search_starts_on_a_peek_and_the_request_reuses_it(monkeypat
     monkeypatch.setattr(spotify, "_shared", [music])
 
     async def run():
-        caps = ["open.app_only", "media.mpris", "answers.disclosed"]
+        caps = ["open.app_only", "media.mpris", "answers.disclosed", "lookups.ahead"]
         async with client(platform="linux", capabilities=caps) as (ws, s):
             s.cfg.answers = ""
             s.look_ahead(heard)
@@ -222,7 +222,7 @@ def test_nothing_is_looked_up_ahead_in_guide_mode(monkeypatch):
     monkeypatch.setattr(spotify, "_shared", [music])
 
     async def run():
-        async with client(platform="linux", capabilities=["media.mpris"]) as (ws, s):
+        async with client(platform="linux", capabilities=["lookups.ahead", "media.mpris"]) as (ws, s):
             s.mode = "guide"
             assert s.look_ahead("Play some house music.") == []
             await asyncio.sleep(0.02)
@@ -234,11 +234,15 @@ def test_nothing_is_looked_up_ahead_in_guide_mode(monkeypatch):
 @pytest.mark.parametrize(
     "caps,spotify_calls,router_calls",
     [
-        (["media.mpris", "answers.disclosed"], 1, 1),
+        (["lookups.ahead", "media.mpris", "answers.disclosed"], 1, 1),
         # Each check stands alone, as for the request itself (Codex on #507).
-        (["answers.disclosed"], 0, 1),  # this client plays no Spotify items
-        (["media.mpris"], 1, 0),  # this client does not say where answers are sent
-        ([], 0, 0),
+        (["lookups.ahead", "answers.disclosed"], 0, 1),  # this client plays no Spotify items
+        (["lookups.ahead", "media.mpris"], 1, 0),  # this client does not say where answers are sent
+        (["lookups.ahead"], 0, 0),
+        # No lookups.ahead: a Guide or Private listener, or an older client.
+        # The second list is what such a peek really sends (runner::peek_over).
+        (["media.mpris", "answers.disclosed"], 0, 0),
+        (["ax.query", "answers.disclosed", "capture.after_ts", "requests.queue"], 0, 0),
     ],
 )
 def test_a_peek_starts_only_what_its_client_declared(monkeypatch, caps, spotify_calls, router_calls):
@@ -280,7 +284,7 @@ def test_a_music_request_never_goes_to_the_answer_model_ahead(monkeypatch):
     monkeypatch.setattr(session_mod, "get_provider", lambda spec, cfg: provider)
 
     async def run():
-        async with client(platform="linux", capabilities=["answers.disclosed"]) as (ws, s):
+        async with client(platform="linux", capabilities=["lookups.ahead", "answers.disclosed"]) as (ws, s):
             s.cfg.answers = "fake:router"
             for heard in ("Play some house music.", "Pause the music.", "Turn the volume down.", "What's playing?"):
                 assert s.look_ahead(heard) == []
@@ -314,7 +318,7 @@ def _peek_rig(monkeypatch):
 
 
 _SPEECH = b"\x00\x10\x00\xf0" * 12000
-_CAPS = ["media.mpris", "answers.disclosed"]
+_CAPS = ["media.mpris", "answers.disclosed", "lookups.ahead"]
 
 
 @pytest.mark.parametrize("stop", ["none", "session", "after close", "control, no app"])

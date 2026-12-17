@@ -60,15 +60,20 @@ on one side and not here fails the tests.
   finishes speaking: the Spotify search, the web search, and the answer
   model's routing call. The words so far therefore go to those services
   even if he then takes them back or keeps talking; a result for words he
-  withdrew is dropped unused. The same checks as for the request apply, on
-  the peek's own `session.create`: the answer model and web search only
-  with `answers.disclosed`, Spotify only with `media.mpris`, so the peek
-  must advertise what the listening client supports and no more (a Guide
-  or Private-capture client leaves `media.mpris` out). Nothing starts in
+  withdrew is dropped unused. This happens only when the peek's own
+  `session.create` carries `lookups.ahead`. A peek's session is always
+  dry-run and full screen, so the brain cannot see from it that the
+  listening client is in Guide or in a Private capture: such a client must
+  leave `lookups.ahead` (and `media.mpris`) out, and its peek is then
+  transcribed and nothing else. A client that sends no `lookups.ahead`
+  gets no early lookup at all. With it, the request's own checks apply on
+  the peek's session: the answer model and web search only with
+  `answers.disclosed`, Spotify only with `media.mpris`. Nothing starts in
   Guide, in a Private capture, during Live, for a stop or a bare pause, for
   a shop search, or for the planner. A lookup's result is kept in memory
   for at most 20 s (at most 8 at a time), apart from the 10 s transcript,
-  and is used only by a request with the same words.
+  and is used only by a request with the same words. A Stop cancels the
+  lookups not yet used, and a peek heard before a Stop starts none.
 - Live uses continuous `audio_in` between Live start and stop. It needs
   no `input.audio.end`. When the brain ends Live (including double Esc)
   or startup fails,

@@ -1086,8 +1086,9 @@ class Session:
                     if heard is not None:
                         from ..tools.ahead import AHEAD
 
-                        # Only the count is kept, never this session: a
-                        # Stop anywhere in the brain moves it on.
+                        # The callback holds this short session until the
+                        # transcript is in (10 s at most, speculative.TTL_S).
+                        # A Stop anywhere in the brain moves the count on.
                         heard.add_done_callback(partial(self._heard_so_far, stops=AHEAD.generation))
             case "input.text.append":
                 self.request_pointer = _point(d.get("pointer"))
@@ -2124,12 +2125,18 @@ class Session:
         from ..tools import spotify
         from ..tools.ahead import AHEAD
 
+        # A peek's session is always dry-run and full screen, whatever the
+        # client that is listening: only that client can say, with
+        # lookups.ahead, that it is neither in Guide nor in a Private
+        # capture. Without it the peek is transcribed and nothing else.
+        if "lookups.ahead" not in self.capabilities:
+            return []
         if self.mode == "guide" or self.private_capture or self.live is not None:
             return []
         text = clean_transcript(text or "")
         if not text or is_stop(text) or instant.bare_pause(text):
             return []
-        # The same checks as the request itself (start, music_search_ok):
+        # Then the same checks as the request itself (start, music_search_ok):
         # the answer model and web search only for a client that tells the
         # user where they send the request, Spotify only for a client that
         # plays its items. A peek that says neither starts nothing.

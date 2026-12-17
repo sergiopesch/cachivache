@@ -223,3 +223,32 @@ def products_card(query: str, products, state: str = "ready", cid: str | None = 
         "actions": [],
         "private": False,
     }
+
+
+_WHEN_TITLE = {"": "", "today": "today", "tonight": "tonight", "tomorrow": "tomorrow", "this weekend": "this weekend"}
+
+
+def weather_card(fc, cid: str | None = None) -> dict:
+    """A forecast (tools.weather.Forecast) as the info card's weather variant:
+    only the asked place and day, the temperature, a few words, the next hours."""
+    when = fc.when
+    title = f"{fc.place} {when}".strip() if when else fc.place
+    if when in ("tomorrow", "mañana"):
+        text = f"{fc.place} {when}: {fc.summary}, high {fc.temp_c}°C"
+    else:
+        text = f"{fc.place}: {fc.temp_c}°C, {fc.summary.lower()}"
+    return {
+        "id": cid or card_id(),
+        "kind": "info",
+        "state": "ready",
+        "title": _cut(title, TITLE_MAX),
+        "data": {
+            "variant": "weather",
+            "place": _cut(fc.place, 80),
+            "now": {"temp_c": fc.temp_c, "summary": _cut(fc.summary, 80), "icon": fc.icon},
+            "hours": [dict(h) for h in fc.hours[:6]],
+            "text": _cut(text, 200),
+        },
+        "actions": [],
+        "private": False,
+    }

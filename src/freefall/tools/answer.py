@@ -80,6 +80,7 @@ class Outcome:
     # Why the answer model gave nothing (exception type, or "empty"), per
     # attempt; for the log only, never the request or the model's text.
     failed: list[str] = field(default_factory=list)
+    spanish: bool = False  # weather: answer in Spanish
 
 
 async def _complete(provider, system: str, user: str, max_tokens: int) -> str:
@@ -331,6 +332,33 @@ _WEATHER_EN = re.compile(
 _WEATHER_ES = re.compile(r"(?:qué tiempo (?:hace|hará|va a hacer)|(?:va a llover|lloverá)) en (?P<rest>.+)", re.I)
 
 
+_FORECAST_WHEN = frozenset({"", "today", "hoy", "tomorrow", "mañana"})
+
+
+def weather_place(clause: str) -> tuple[str, str, bool] | None:
+    """(listed city, day word or "", Spanish?) for a weather question in the
+    narrow grammar about a listed city, else None. Same grammar as early_query."""
+    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
+    text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
+    for grammar, spanish in ((_WEATHER_EN, False), (_WEATHER_ES, True)):
+        m = grammar.fullmatch(text)
+        if not m:
+            continue
+        rest = " ".join((m.groupdict().get("rest") or m.groupdict().get("rest2") or "").split()).casefold()
+        when = ""
+        for phrase in sorted(_WHEN, key=len, reverse=True):
+            if rest.endswith(" " + phrase):
+                rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
+                break
+        place = _PLACES.get(rest)
+        # The forecast covers now and tomorrow; "tonight" or "this weekend"
+        # stay on the web path rather than show the wrong hours.
+        if not place or when not in _FORECAST_WHEN:
+            return None
+        return place, when, spanish
+    return None
+
+
 def early_query(clause: str) -> str | None:
     """The Brave query to run while the router decides, or None. Only a
     weather question in a fixed grammar about a listed city qualifies, and
@@ -397,6 +425,14 @@ def _weather_parts(query: str) -> tuple[str, str] | None:
             rest, when = rest[: -len(phrase) - 1], phrase
             break
     return (word, when) if rest in _PLACES else None
+
+
+def _split_when(rest: str) -> tuple[str, str]:
+    """("Madrid", "today") from the "Madrid today" of a rebuilt weather query."""
+    for phrase in sorted(set(_WHEN.values()), key=len, reverse=True):
+        if rest.endswith(" " + phrase):
+            return rest[: -len(phrase) - 1], phrase
+    return rest, ""
 
 
 def follow_up_query(previous: str, subject: str) -> str | None:
@@ -581,6 +617,7 @@ async def answer(
     speculate: bool = False,
     partial: Callable[[str, list[web.Result]], None] | None = None,
     previous: str | None = None,
+    weather: bool = False,
 ) -> Outcome | None:
     """None: not a question, hand it to the planner (ACT or an unrecognised
     reply). A failed router call raises RouteError. Once the router chose SEARCH the request never goes to the
@@ -606,11 +643,25 @@ async def answer(
     subject = follow_up(request) if previous else None
     guess = None
     if subject is not None:
-        if speculate and brave_key:
+        if speculate and (brave_key or weather):
             guess = follow_up_query(previous, subject)
+        parts = guess.split(" ", 1) if guess else []
+        place, when = _split_when(parts[1]) if parts else ("", "")
+        if weather and place and when in _FORECAST_WHEN:
+            # A weather follow-up about a listed city: the same forecast card.
+            ms["route"] = (perf_counter() - t0) * 1000
+            return Outcome("weather", when, place, ms=ms, spanish=parts[0] == "tiempo")
+        if not brave_key:
+            guess = None
         request = with_previous(previous, request)
-    elif speculate and brave_key:
-        guess = early_query(request)
+    else:
+        # weather: a listed-city weather question becomes a forecast card from a
+        # weather API (tools/weather.py), not web snippets (Sergio, 17 Dec).
+        spot = weather_place(request) if speculate and weather else None
+        if spot:
+            ms["route"] = (perf_counter() - t0) * 1000
+            return Outcome("weather", spot[1], spot[0], ms=ms, spanish=spot[2])
+        guess = early_query(request) if speculate and brave_key else None
     shop = early_shop(request) if speculate and not guess and subject is None else None
     if shop:
         # Names a shop in the fixed shopping grammar: it can only be SHOP.

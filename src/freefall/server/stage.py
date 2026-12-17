@@ -283,6 +283,14 @@ class StageHub:
         async with self._order:
             await self._dismiss_locked(card_id)
 
+    async def clear(self) -> None:
+        """Take every card down: a new request starts on an empty stage
+        (Sergio, 17 Dec: show only what he just asked for, never the history).
+        Their Undo goes with them, and nothing replays to a later window."""
+        async with self._order:
+            for cid in list(self.cards):
+                await self._dismiss_locked(cid)
+
     @asynccontextmanager
     async def masked(self, timeout: float = MASK_TIMEOUT_S):
         """Hold the stage empty for a screen capture (ADR 0003 masking).

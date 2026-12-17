@@ -14,7 +14,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, replace
 
 from ..tools import web
-from .brands import BRANDS, SPOKEN, narrower, product_url, site_query
+from .brands import BRANDS, SPOKEN, narrower, product_url, singular, site_query
 from .page import PageError, fetch_product
 from .record import Product
 
@@ -119,7 +119,7 @@ def _longer(a: str, b: str) -> bool:
 
 
 # A listing-page crumb read as the colour: "Basic slim jeans - View All-JEANS-MAN".
-_CRUMB = re.compile(r"\s+[-·]\s+view all\b.*$", re.I)
+_CRUMB = re.compile(r"\s+[-·]\s+view all\b.*$|\s+-\s+the item\b(?:(?!\s[-·]\s).)*", re.I)
 
 
 # Shop and marketing words after a separator: "| Burberry® Official".
@@ -221,12 +221,13 @@ async def stream(
     taken: dict[str, int] = {}  # shop -> product pages started, capped at per_brand
     shop_of: dict[str, str] = {}  # page url -> shop key
     by_name = {BRANDS[k].name: k for k in brands}
-    # What is on the card, per shop: [name, tail, url, from the web?, priced?].
+    # What is on the card, per shop: [name, tail, url, from the web?, priced?, not men's?].
     card: dict[str, list[list]] = {k: [] for k in brands}
 
     def mark(product: Product, web: bool) -> list:
         name, _, tail = tidy(product).name.partition(" · ")
-        return [name.casefold(), tail.casefold(), product.url, web, product.price is not None]
+        other = bool(NOT_MENS.search(product.name) or NOT_MENS.search(product.url)) and not NOT_MENS.search(what)
+        return [name.casefold(), tail.casefold(), product.url, web, product.price is not None, other]
 
     def twin(mine: list, other: list) -> bool:
         """The same product. Across sources: the same url, or the same name
@@ -265,7 +266,9 @@ async def stream(
             card[key].append(mine)
             return tidy(product)
         if out is None:
-            out = next((o for o in reversed(card[key]) if o[3] and not o[4]), None)
+            # A record kept only for want of better (a women's page) goes first.
+            unpriced = [o for o in reversed(card[key]) if o[3] and not o[4]]
+            out = next((o for o in unpriced if o[5]), unpriced[0] if unpriced else None)
         if out is None:
             return None
         card[key][card[key].index(out)] = mine
@@ -327,6 +330,10 @@ async def stream(
                 result = task.result()
                 if task.get_name() == "catalog":
                     shop, products = result
+                    # "Slim jeans" brought chinos too (ThinkPad, 17 Dec):
+                    # products that name the garment asked for go first.
+                    noun = singular(what).casefold().split()[-1:] or [""]
+                    products = sorted(products, key=lambda p: noun[0] not in p.name.casefold())
                     for product in products:
                         event = priced(shop, product) if by_name.get(product.brand) == shop else None
                         if event is not None:

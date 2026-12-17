@@ -708,3 +708,38 @@ def test_the_web_deadline_holds_with_a_catalog_and_only_the_catalog_may_finish_l
     t0 = time.monotonic()
     out = asyncio.run(collect(search=slow, fetch=_unreadable(), brands=("zara",), deadline=0.05, catalog=catalog))
     assert [p.source for p in out] == ["channel3"] and time.monotonic() - t0 < 0.4
+
+
+def test_the_item_crumb_is_dropped_from_a_zara_name():
+    p = search_mod.tidy(
+        Product(
+            brand="Zara",
+            name="CROPPED BUTTONED JACKET - THE ITEM ZARA WOMAN - Black",
+            url="https://www.zara.com/uk/en/x-p01234567.html",
+        )
+    )
+    assert p.name == "Cropped buttoned jacket · Black"
+
+
+def test_priced_products_replace_the_womens_record_first_and_garment_matches_come_first():
+    async def run(query):
+        return [
+            Result("WOOL JACKET - Grey", "https://www.zara.com/uk/en/wool-jacket-p01234561.html", ""),
+            Result(
+                "VELVET JACKET ZARA WOMAN - Black", "https://www.zara.com/uk/en/woman-velvet-jacket-p01234562.html", ""
+            ),
+            Result("DENIM JACKET - Blue", "https://www.zara.com/uk/en/denim-jacket-p01234563.html", ""),
+            Result("RAIN JACKET - Navy", "https://www.zara.com/uk/en/rain-jacket-p01234564.html", ""),
+        ]
+
+    async def catalog(what, brands):
+        await asyncio.sleep(0.2)
+        return [_priced("Zara", "Slim chino trousers"), _priced("Zara", "Suede jacket")]
+
+    out = asyncio.run(
+        collect(what="jackets", search=run, fetch=_unreadable(), brands=("zara",), per_brand=4, catalog=catalog)
+    )
+    names = [p.name for p in out]
+    # The jacket is placed first and takes the women's record's place; the chinos take the last one left.
+    assert "Suede jacket" in names and not any("woman" in n.casefold() for n in names)
+    assert len(out) == 4 and sum(p.price is not None for p in out) == 2

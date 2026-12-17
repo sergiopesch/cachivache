@@ -79,6 +79,11 @@ the GTK window with fictional music, volume and weather data. A lone card
 sits in the centre. Earlier cards keep their full contrast and move below
 the current one when the window is 760 pixels wide or narrower.
 
+A temporary speech notice sits alone in the centre. Dismiss it or wait
+for the brain to clear it and the previous card returns. If a new result
+arrives first, the notice stays out of the rail and its expiry leaves the
+new result in focus.
+
 With the desktop dependencies, WebKitGTK 6, Xvfb and D-Bus installed,
 run these offline checks from the repository root. Both use an isolated
 display, an in-memory settings backend and synthetic cards.

@@ -250,6 +250,32 @@ def main():
             dismiss_focused("system", "#focus article[data-card-id=forecast]")
             dismiss_focused("forecast", "body")
             wait_for(lambda: not stage.window.get_visible())
+            # A speech notice temporarily replaces the view, keeping
+            # earlier cards available for both expiry and manual dismissal.
+            notice = card("status", "I didn’t get that", variant="notice", text="Please say that again.")
+            notice.update(state="error", private=False)
+            show(volume)
+            show(track)
+            for manual in (False, True):
+                show(notice)
+                assert evaluate("document.querySelector('#focus [data-card-id=status]').offsetWidth > 0")
+                assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
+                assert evaluate("document.querySelectorAll('#rail article').length === 2")
+                if manual:
+                    dismiss_focused("status", "#focus article[data-card-id=info]")
+                else:
+                    stage.show({"type": "dismiss", "v": 1, "id": "status"})
+                assert evaluate("document.querySelector('#focus [data-card-id=info]').offsetWidth > 0")
+                assert evaluate("document.querySelector('#rail [data-action=undo]').offsetWidth > 0")
+            stage.clear()
+            # A new result beats the timer. The old notice must neither
+            # reserve rail space nor displace that result on expiry.
+            show(notice)
+            show(forecast)
+            assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
+            stage.show({"type": "dismiss", "v": 1, "id": "status"})
+            assert evaluate("document.querySelector('#focus [data-card-id=forecast]').offsetWidth > 0")
+            stage.clear()
             # Deliver a burst in one JS turn so the oldest card leaves the
             # eight-slot rail before the page gets an animation frame.
             scripts = []

@@ -96,6 +96,13 @@ cover. The second shows the record used when artwork is missing or invalid.
 Only the optional `artwork` field can supply a cover, as an inline JPEG
 up to 320 × 320 pixels and 96 KiB. The stage ignores remote URLs.
 
+The [live stage check](#live-stage-window) starts with a fictional playlist,
+then supplies the song, artist and album, followed by a locally generated
+JPEG. The title has room for two lines and the artist and album for one
+each. Longer text wraps and the card can grow. At both widths in light
+and dark, the example keeps the card, cover, playback row and Dismiss
+button still. Dismiss keeps keyboard focus.
+
 ## Card surfaces
 
 GNOME high contrast, a browser contrast preference or reduced transparency
@@ -114,6 +121,15 @@ The [light](window-light.png) and [dark](window-dark.png) captures show
 the GTK window with fictional music, volume and weather data. A lone card
 sits in the centre. Earlier cards keep their full contrast and move below
 the current one when the window is 760 pixels wide or narrower.
+
+The newest card has an accent outline. With three results, the forecast
+uses a single row of hours and the narrow window reduces the gaps between
+cards. The same 375 × 700 GTK stage shows the difference below. All data
+is fictional.
+
+| Before | After |
+| --- | --- |
+| ![The music card runs below the window](three-before.png) | ![All three cards fit and the forecast is outlined](three-after.png) |
 
 With the desktop dependencies, WebKitGTK 6, Xvfb and D-Bus installed,
 run these offline checks from the repository root. Both use an isolated

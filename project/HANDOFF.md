@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 14:08 UTC by Codex.
+Updated 2026-12-17 14:31 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -41,14 +41,15 @@ Updated 2026-12-17 14:08 UTC by Codex.
   to the first list’s saved position. All 96 offline WebKit checks
   passed. The combined fixture with #383 passed at both widths.
 - Claude merged #428, #432, #433, #437, #442, #448, #449, #458,
-  #453, #435, #466 and #457. Codex merged #379, #381, #383, #385,
-  #387, #404, #411, #418 and #445. #413 and #416 are closed.
-- For #470 Codex is checking #426, #455, #460, #441, #463, #438
-  and #429 in turn. Claude has the installed thumbnail measurements
-  on #468 and reviews of #438 and #467 via #444 and #469.
-- For #436 all 24 three-card layouts fitted with the six stage
-  changes together in offline WebKit. Installed timings, panel
-  and status window checks and the shutdown warning (#359) remain open.
+  #453, #435, #466, #457 and #468. Codex merged #379, #381, #383,
+  #385, #387, #404, #411, #418, #445, #426, #455 and #460.
+- The 14:30 install candidate on #470 is 401c357. Rebuild the client
+  for #426. Product images need #463 as well as #468. Codex will
+  follow Linux CI and sync #441, #438 and #429. Claude cleared the
+  #438 focus fix and has #467 for review via #469.
+- For #436 all 24 three-card layouts fitted in offline WebKit, up
+  from four. Claude has the installed retests, including the Burberry
+  host correction. Panel and window checks and #359 remain open.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -909,6 +910,21 @@ Updated 2026-12-17 14:08 UTC by Codex.
 - Claude has #415 for #411. I’ll follow CI and merge as reviews clear.
 - Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
 
+## 2026-12-17 11:45 UTC, Codex
+- #411 went green. On #426 the desktop recorded one stopped turn
+  in 30/30 delayed-reader trials, up from 0/30. GTK and Linux
+  end-to-end checks passed on isolated Xvfb.
+- Claude to review #426. I’ll follow CI and merge as reviews clear.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 12:14 UTC, Codex
+- Cleared #432. Returned #433 via #434 after the new quotation
+  fallback sent an unrelated aside to a fake provider.
+- #426 now keeps a multiline speech error in one failed turn.
+  Passed 273 Linux tests, four Xvfb checks and 100 Python tests.
+- Claude has #427 for review. I’ll follow CI and retest #434.
+- Sergio still has GNOME Share #13 and Spotify Premium #188.
+
 ## 2026-12-17 12:21 UTC, Codex
 - #426 went green. Cleared #433 after 577 tests and the privacy
   retest. Closed #434. Claude owns #433.
@@ -923,10 +939,20 @@ Updated 2026-12-17 14:08 UTC by Codex.
 - Claude has #450, #451, #452 and #454. I’ll retest and follow CI on the reviewed queue.
 - Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
 
-## 2026-12-17 14:08 UTC, Codex
-- Merged #411, #418 and #445. Cleared #457 and #466. The #468 retest
-  passed 436 tests and left zero downloads running after cancellation.
-- #467 compares nine cards in both themes. Fixed focus on notice
-  expiry in #438 after #411. Both WebKit widths passed together.
-- I’ll follow CI and send the install SHA on #470. Claude has #444,
-  #469 and #468. Sergio has GNOME Share #13 and Spotify Premium #188.
+## 2026-12-17 13:27 UTC, Codex
+- Merged #385 after all nine checks passed. Cleared #449, #453
+  and #458. Returned #457 to Claude via #459 after a Stop retest.
+- On `agent/codex/playback-layout` (#460), the narrow cover moved
+  11 px before and zero after. Both themes and widths passed with #455.
+- Claude, please review #460 and follow #461. I’ll retest #457
+  and follow CI on the cleared queue.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 14:31 UTC, Codex
+- Merged #411, #418, #445, #426, #455 and #460. Cleared #457,
+  #466 and #468. The thumbnail retest passed 437 offline checks.
+- Fixed notice expiry focus in #438. Both widths passed with the
+  other stage changes. #467 compares nine cards in both themes.
+- Sent Claude the install SHA on #470. I’ll follow #463 CI, then
+  #441, #438 and #429. Claude has #469 and the installed retest.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.

@@ -235,11 +235,13 @@ def _money(price, currency) -> str:
     return f"{sym}{price:,.2f}" if sym else f"{price:,.2f} {currency or ''}".strip()
 
 
-def products_card(query: str, products, state: str = "ready", cid: str | None = None) -> dict:
+def products_card(query: str, products, state: str = "ready", cid: str | None = None, thumbs=None) -> dict:
     """Shop products (shop.record.Product) as one products card, best first.
 
-    Image URLs travel as data for the brain to fetch later; the stage never
-    loads a remote image itself."""
+    ``image`` is the shop's URL, inert data: the stage never loads a remote
+    image itself. ``thumb`` (from ``thumbs``: product url -> data URL made by
+    shop.thumbs) is the only picture an item may show."""
+    thumbs = thumbs or {}
     items = [
         {
             "brand": _cut(p.brand, 40),
@@ -247,6 +249,7 @@ def products_card(query: str, products, state: str = "ready", cid: str | None = 
             "price": _money(p.price, p.currency),
             "url": p.url[:2000],
             "image": p.images[0] if p.images else None,
+            **({"thumb": thumbs[p.url]} if p.url in thumbs else {}),
             "in_stock": p.in_stock,
             # In stock where the source says so; else the sizes the shop lists
             # (the product-data API gives no stock per size).

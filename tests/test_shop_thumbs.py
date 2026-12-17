@@ -1,0 +1,178 @@
+"""Product thumbnails (#439): fetched only from the listed image hosts,
+re-encoded small, bounded per picture and per card, never holding the card."""
+
+import asyncio
+import base64
+import random
+from io import BytesIO
+
+import httpx
+import pytest
+from PIL import Image
+
+from freefall.server.cards import products_card
+from freefall.shop import thumbs
+from freefall.shop.record import Product
+from freefall.tools import cover
+
+IMG = "https://cdn.trychannel3.com/p/1.jpg"
+
+
+def _image(size=(900, 1200), noise=False) -> bytes:
+    im = Image.new("RGB", size, (200, 120, 60))
+    if noise:
+        rnd = random.Random(1)
+        im.putdata([(rnd.randrange(256), rnd.randrange(256), rnd.randrange(256)) for _ in range(size[0] * size[1])])
+    out = BytesIO()
+    im.save(out, "JPEG", quality=95)
+    return out.getvalue()
+
+
+def _http(handler):
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False)
+
+
+def _product(n=1, image=IMG):
+    return Product(
+        brand="Zara", name=f"Jacket {n}", url=f"https://buy.trychannel3.com/{n}", images=(image,) if image else ()
+    )
+
+
+@pytest.fixture(autouse=True)
+def _empty_cache():
+    thumbs._cache.clear()
+    cover._cache.clear()
+    yield
+    thumbs._cache.clear()
+
+
+def test_a_thumbnail_is_a_small_jpeg_within_the_bounds():
+    async def run():
+        async with _http(lambda r: httpx.Response(200, content=_image())) as http:
+            return await thumbs.fetch([_product()], http=http)
+
+    got = asyncio.run(run())
+    art = got["https://buy.trychannel3.com/1"]
+    assert art.startswith(cover.PREFIX) and len(art) <= thumbs.MAX_DATA_URL
+    with Image.open(BytesIO(base64.b64decode(art[len(cover.PREFIX) :]))) as im:
+        assert im.format == "JPEG" and max(im.size) <= thumbs.MAX_SIDE
+    assert cover._cache == {}  # its own cache, not the album covers'
+
+
+@pytest.mark.parametrize(
+    "image",
+    [
+        "https://evil.example/p/1.jpg",
+        "http://cdn.trychannel3.com/p/1.jpg",
+        "https://cdn.trychannel3.com:8443/p/1.jpg",
+        "https://cdn.trychannel3.com.evil.example/p/1.jpg",
+        None,
+    ],
+)
+def test_other_hosts_are_never_fetched(image):
+    asked = []
+
+    def handler(request):
+        asked.append(str(request.url))
+        return httpx.Response(200, content=_image())
+
+    async def run():
+        async with _http(handler) as http:
+            return await thumbs.fetch([_product(image=image)], http=http)
+
+    assert asyncio.run(run()) == {} and asked == []
+    if image:
+        assert len(thumbs.skipped_hosts([_product(image=image)])) == 1
+
+
+def test_a_redirect_a_failure_or_a_picture_too_heavy_is_no_thumbnail():
+    def handler(request):
+        if request.url.path.endswith("/2.jpg"):
+            return httpx.Response(302, headers={"Location": "https://evil.example/x.jpg"})
+        if request.url.path.endswith("/3.jpg"):
+            return httpx.Response(404)
+        if request.url.path.endswith("/4.jpg"):
+            return httpx.Response(200, content=b"not an image")
+        return httpx.Response(200, content=_image())
+
+    async def run():
+        async with _http(handler) as http:
+            items = [_product(n, f"https://cdn.trychannel3.com/p/{n}.jpg") for n in (1, 2, 3, 4)]
+            return await thumbs.fetch(items, http=http)
+
+    assert list(asyncio.run(run())) == ["https://buy.trychannel3.com/1"]
+    # Noise that cannot fit the bound at any quality: nothing, never a cut picture.
+    assert cover.encode(_image((240, 240), noise=True), thumbs.MAX_SIDE, 2000) is None
+
+
+def test_at_most_twelve_and_the_whole_set_stays_under_the_card_bound(monkeypatch):
+    async def run():
+        async with _http(lambda r: httpx.Response(200, content=_image())) as http:
+            items = [_product(n, f"https://cdn.trychannel3.com/p/{n}.jpg") for n in range(20)]
+            return await thumbs.fetch(items, http=http)
+
+    got = asyncio.run(run())
+    assert len(got) == thumbs.MAX_THUMBS
+    monkeypatch.setattr(thumbs, "MAX_TOTAL", 3 * max(len(a) for a in got.values()))
+    assert len(thumbs._bounded(got)) == 3
+
+
+def test_a_slow_host_does_not_hold_the_others():
+    async def handler(request):
+        if request.url.path.endswith("/2.jpg"):
+            await asyncio.sleep(5)
+        return httpx.Response(200, content=_image())
+
+    async def run():
+        async with _http(handler) as http:
+            items = [_product(n, f"https://cdn.trychannel3.com/p/{n}.jpg") for n in (1, 2, 3)]
+            loop = asyncio.get_running_loop()
+            t0 = loop.time()
+            got = await thumbs.fetch(items, http=http, timeout=0.2, all_s=0.5)
+            return got, loop.time() - t0
+
+    got, took = asyncio.run(run())
+    assert sorted(got) == ["https://buy.trychannel3.com/1", "https://buy.trychannel3.com/3"] and took < 1.0
+
+
+def test_a_cancelled_batch_stops_its_downloads_and_starts_no_queued_one():
+    started: list[str] = []
+
+    async def run():
+        release = asyncio.Event()
+
+        async def handler(request):
+            started.append(request.url.path)
+            await release.wait()
+            return httpx.Response(200, content=_image())
+
+        async with _http(handler) as http:
+            items = [_product(n, f"https://cdn.trychannel3.com/p/{n}.jpg") for n in range(1, 13)]
+            before = asyncio.all_tasks()
+            batch = asyncio.create_task(thumbs.fetch(items, http=http, timeout=5, all_s=5))
+            while len(started) < thumbs.AT_ONCE:
+                await asyncio.sleep(0.01)
+            batch.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await batch
+            left = asyncio.all_tasks() - before - {batch}
+            release.set()
+            await asyncio.sleep(0.05)
+            return left
+
+    left = asyncio.run(run())
+    assert not left and len(started) == thumbs.AT_ONCE
+
+
+def test_the_card_carries_thumb_only_where_one_was_made_and_a_repeat_has_it_at_once():
+    async def run():
+        async with _http(lambda r: httpx.Response(200, content=_image())) as http:
+            return await thumbs.fetch([_product(1)], http=http)
+
+    got = asyncio.run(run())
+    items = products_card("jackets", [_product(1), _product(2, None)], thumbs=got)["data"]["items"]
+    assert items[0]["thumb"].startswith(cover.PREFIX) and items[0]["image"] == IMG
+    assert "thumb" not in items[1]
+    assert "thumb" not in products_card("jackets", [_product(1)])["data"]["items"][0]
+    # Fetched before: there with the items, no second fetch needed.
+    assert thumbs.cached([_product(1), _product(2, None)]) == got

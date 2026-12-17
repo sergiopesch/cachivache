@@ -1275,3 +1275,117 @@ def test_a_code_on_any_other_exception_is_never_logged():
     out = run(answers.answer("What's the weather in London?", Leaky(), "k", today=TODAY, search=search, speculate=True))
     assert _why(out) == ["Coded", "ProviderError[other]"]
     assert not any("sample" in f for f in out.failed)
+
+
+def test_ignored_speech_keeps_the_card_and_a_real_request_clears_it(monkeypatch):
+    """Background speech that is not a request must not take down the last
+    card or its Undo (Codex review on #395); the next real request does."""
+    from freefall.server.stage import StageHub
+
+    from test_stage import TOKEN, Owner, card, undo_job
+
+    async def fake_answer(request, provider, key, **kw):
+        return answers.Outcome("answer", "Ada Lovelace wrote the first program.", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def go():
+        hub = StageHub(TOKEN)
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            s.stage = hub
+            await hub.publish(
+                card("c_vol", kind="system", actions=[{"id": "undo", "label": "Undo"}]),
+                owner=Owner(),
+                undo=undo_job([]),
+            )
+            await s.start("That was nice.", user=True, stt_ms=5)
+            await s.job
+            kept = "c_vol" in hub.cards and "undo" in hub.cards["c_vol"].offered
+            await s.start("Who is Ada Lovelace?", user=True, stt_ms=5)
+            await s.job
+            return kept, "c_vol" in hub.cards
+
+    assert asyncio.run(go()) == (True, False)
+
+
+@pytest.mark.parametrize("text", ["scroll down", "Who is Ada Lovelace?"])
+def test_stop_before_the_first_step_leaves_no_unawaited_coroutine(text, recwarn):
+    import gc
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            await s.start(text, user=True)
+            await s.stop()
+
+    asyncio.run(go())
+    gc.collect()
+    assert not [w for w in recwarn if "never awaited" in str(w.message)]
+
+
+def test_a_router_error_gets_one_more_try_before_failing():
+    from freefall.providers.base import ProviderError
+
+    class FlakyOnce:
+        def __init__(self):
+            self.calls = 0
+
+        async def stream(self, *a, **k):
+            self.calls += 1
+            if self.calls == 1:
+                raise ProviderError("the request text echoed back")
+            yield "ANSWER 30.48 cm."
+
+    p = FlakyOnce()
+    out = run(answers.answer("12 inches in cm", p, "k", today=TODAY, speculate=True))
+    assert p.calls == 2 and out.kind == "answer" and out.text == "30.48 cm."
+
+
+def test_two_router_errors_fail_and_name_only_the_error_types():
+    from freefall.providers.base import ProviderError
+
+    class Broken:
+        calls = 0
+
+        async def stream(self, *a, **k):
+            Broken.calls += 1
+            raise ProviderError("the request text echoed back (HTTP 503)")
+            yield ""
+
+    with pytest.raises(answers.RouteError) as err:
+        run(answers.answer("12 inches in cm", Broken(), "k", today=TODAY, speculate=True))
+    assert Broken.calls == 2
+    assert "echoed" not in str(err.value) and "12 inches" not in str(err.value)
+    assert str(err.value).count("ProviderError(HTTP 503)") == 2
+
+
+def test_a_router_timeout_is_not_retried_past_the_deadline():
+    class Slow:
+        calls = 0
+
+        async def stream(self, *a, **k):
+            Slow.calls += 1
+            await asyncio.sleep(5)
+            yield "ACT"
+
+    t = asyncio.run
+    with pytest.raises(answers.RouteError) as err:
+        t(answers.answer("12 inches in cm", Slow(), "k", today=TODAY, speculate=True, route_timeout_s=0.1))
+    assert Slow.calls == 1 and "TimeoutError" in str(err.value)
+
+
+def test_a_provider_raised_timeout_is_not_retried_and_never_plans():
+    class TimesOut:
+        calls = 0
+
+        async def stream(self, *a, **k):
+            TimesOut.calls += 1
+            if TimesOut.calls == 1:
+                raise TimeoutError
+            yield "ACT"
+
+    with pytest.raises(answers.RouteError) as err:
+        run(answers.answer("12 inches in cm", TimesOut(), "k", today=TODAY, speculate=True))
+    assert TimesOut.calls == 1
+    assert str(err.value).count("TimeoutError") == 1

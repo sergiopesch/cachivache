@@ -76,6 +76,7 @@ class Outcome:
     # Why the answer model gave nothing (exception type, or "empty"), per
     # attempt; for the log only, never the request or the model's text.
     failed: list[str] = field(default_factory=list)
+    spanish: bool = False  # weather: answer in Spanish
 
 
 async def _complete(provider, system: str, user: str, max_tokens: int) -> str:
@@ -327,6 +328,33 @@ _WEATHER_EN = re.compile(
 _WEATHER_ES = re.compile(r"(?:qué tiempo (?:hace|hará|va a hacer)|(?:va a llover|lloverá)) en (?P<rest>.+)", re.I)
 
 
+_FORECAST_WHEN = frozenset({"", "today", "hoy", "tomorrow", "mañana"})
+
+
+def weather_place(clause: str) -> tuple[str, str, bool] | None:
+    """(listed city, day word or "", Spanish?) for a weather question in the
+    narrow grammar about a listed city, else None. Same grammar as early_query."""
+    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
+    text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
+    for grammar, spanish in ((_WEATHER_EN, False), (_WEATHER_ES, True)):
+        m = grammar.fullmatch(text)
+        if not m:
+            continue
+        rest = " ".join((m.groupdict().get("rest") or m.groupdict().get("rest2") or "").split()).casefold()
+        when = ""
+        for phrase in sorted(_WHEN, key=len, reverse=True):
+            if rest.endswith(" " + phrase):
+                rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
+                break
+        place = _PLACES.get(rest)
+        # The forecast covers now and tomorrow; "tonight" or "this weekend"
+        # stay on the web path rather than show the wrong hours.
+        if not place or when not in _FORECAST_WHEN:
+            return None
+        return place, when, spanish
+    return None
+
+
 def early_query(clause: str) -> str | None:
     """The Brave query to run while the router decides, or None. Only a
     weather question in a fixed grammar about a listed city qualifies, and
@@ -455,6 +483,43 @@ def early_shop(clause: str) -> str | None:
     return None
 
 
+def _failure(exc: BaseException) -> str:
+    """A log-safe name for a failed model call: the exception type, an HTTP
+    status and a known provider code only, never the provider's message (it
+    can echo the request back)."""
+    why = type(exc).__name__
+    status = re.search(r"\bHTTP (\d{3})\b", str(exc))
+    if status:
+        why += f"(HTTP {status.group(1)})"
+    if isinstance(exc, ProviderError) and exc.code:  # known identifiers only
+        why += f"[{exc.code}]"
+    return why
+
+
+async def _route(provider, system: str, request: str, timeout_s: float, t0: float) -> str:
+    """The router's reply. A model error gets one more try inside the same
+    deadline (17 Dec: two of sixteen spoken requests lost to a router error);
+    a timeout or a second failure raises RouteError."""
+    failed: list[str] = []
+    try:
+        async with asyncio.timeout(timeout_s):
+            for attempt in range(2):
+                try:
+                    return await _complete(provider, system, request, 120)
+                except TimeoutError:
+                    raise  # a slow model is not retried: named once below
+                except Exception as exc:
+                    failed.append(f"{_failure(exc)}@{(perf_counter() - t0) * 1000:.0f}ms")
+                    if attempt:
+                        raise
+    except Exception as exc:
+        if isinstance(exc, TimeoutError):
+            failed.append(f"TimeoutError@{(perf_counter() - t0) * 1000:.0f}ms")
+        # No decision: report it, never plan.
+        raise RouteError("router " + ",".join(failed)) from None
+    raise RouteError("router gave no reply")  # pragma: no cover - the loop returns or raises
+
+
 async def answer(
     request: str,
     provider,
@@ -467,6 +532,7 @@ async def answer(
     why: list[str] | None = None,
     speculate: bool = False,
     partial: Callable[[str, list[web.Result]], None] | None = None,
+    weather: bool = False,
 ) -> Outcome | None:
     """None: not a question, hand it to the planner (ACT or an unrecognised
     reply). A failed router call raises RouteError. Once the router chose SEARCH the request never goes to the
@@ -484,6 +550,12 @@ async def answer(
     ms: dict[str, float] = {}
     t0 = perf_counter()
     early = None
+    # weather: a listed-city weather question becomes a forecast card from a
+    # weather API (tools/weather.py), not web snippets (Sergio, 17 Dec).
+    spot = weather_place(request) if speculate and weather else None
+    if spot:
+        ms["route"] = (perf_counter() - t0) * 1000
+        return Outcome("weather", spot[1], spot[0], ms=ms, spanish=spot[2])
     guess = early_query(request) if speculate and brave_key else None
     shop = early_shop(request) if speculate and not guess else None
     if shop:
@@ -498,12 +570,7 @@ async def answer(
         early = asyncio.create_task(search(guess, brave_key))
         reply = f"SEARCH {guess}"
     else:
-        try:
-            async with asyncio.timeout(route_timeout_s):
-                reply = await _complete(provider, ROUTE_PROMPT.format(today=today), request, 120)
-        except Exception as exc:
-            # Timeout or model error before any decision: report it, never plan.
-            raise RouteError(f"router {type(exc).__name__} after {(perf_counter() - t0) * 1000:.0f}ms") from None
+        reply = await _route(provider, ROUTE_PROMPT.format(today=today), request, route_timeout_s, t0)
     ms["route"] = (perf_counter() - t0) * 1000
     kind, text = route(reply)
     if kind == "answer":
@@ -569,12 +636,7 @@ async def answer(
         except Exception as exc:
             # Only a fixed category and a numeric HTTP status reach the log:
             # a provider's message can echo the request back.
-            why_failed = type(exc).__name__
-            status = re.search(r"\bHTTP (\d{3})\b", str(exc))
-            if status:
-                why_failed += f"(HTTP {status.group(1)})"
-            if isinstance(exc, ProviderError) and exc.code:  # known identifiers only
-                why_failed += f"[{exc.code}]"
+            why_failed = _failure(exc)
             # When it failed and whether text had started tell a slow model
             # from a reply cut short.
             why_failed += f"@{(perf_counter() - t2) * 1000:.0f}ms" + ("+text" if parts else "")

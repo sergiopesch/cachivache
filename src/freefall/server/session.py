@@ -64,7 +64,9 @@ MAX_MEMORY_CHARS = 2000
 
 UNCLEAR_TITLE = "(unclear speech, nothing sent)"
 # The answer router failed before deciding (#214): nothing was planned.
-ROUTE_FAILED = "I couldn't tell what to do with that, so I did nothing. Please say it again."
+# Shown, hands-free too: the model failed, not the speech (17 Dec: two router
+# errors read as "ignored" and the user never knew).
+ROUTE_FAILED = "The answer model did not respond, so I did nothing. Please say it again."
 
 
 class LiveStartError(ValueError):
@@ -705,9 +707,16 @@ class Session:
             if not text:
                 await self.emit("error", code="audio", message="No speech heard")
                 return
-            if is_stop(text):
-                # "stop", "arrête", "توقف" ...: stop like Esc twice, even while
-                # a task runs (a new task would only be refused as busy).
+            bare = instant.bare_pause(text)
+            if is_stop(text) or bare:
+                # Nothing running and music under our control: a bare "stop" or
+                # "pause" means the music (hands-free, the user hears it), and
+                # listening goes on. A withdrawal ("cancel", "never mind") never
+                # touches playback. Otherwise stop like Esc twice, even while a
+                # task runs (a new task would only be refused as busy).
+                if bare and not self.turn_busy() and self.music_stop_ok():
+                    self.start_instant(text, instant.Intent("media", text="pause"), user=True, stt_ms=stt_ms)
+                    return
                 await self.stop()
                 return
             if not self.guard_tripped():
@@ -1048,6 +1057,16 @@ class Session:
         self._history.append((self.clock.now(), self.mode, t.title[:300], outcome[:400], t.id in self.user_tasks))
         del self._history[:-TASK_HISTORY]
 
+    def music_stop_ok(self):
+        """A spoken bare stop may pause the music: a client that controls it,
+        outside Guide (which never acts) and Private capture."""
+        return (
+            "media.mpris" in self.capabilities
+            and self.mode != "guide"
+            and not self.private_capture
+            and not self.guard_tripped()
+        )
+
     def turn_busy(self):
         """True while a planner task or a Live `act` owns the single turn."""
         return self.stopping or self.acting or (self.job is not None and not self.job.done())
@@ -1106,11 +1125,27 @@ class Session:
         # search send the request (session.created answers/web_search).
         answers = self.cfg.answers and key is None and provider is None and "answers.disclosed" in self.capabilities
         self.job = asyncio.create_task(
-            self.answer_or_plan(b, t, spoken=stt_ms is not None) if answers else self.plan(b, t)
+            self.answer_or_plan(b, t, spoken=stt_ms is not None, fresh=user)
+            if answers
+            else self._fresh_stage(user, lambda: self.plan(b, t))
         )
         return self.describe(t)
 
-    async def answer_or_plan(self, b, t, spoken=False):
+    async def _clear_stage(self, user=True):
+        """A request of the user's starts on an empty stage: earlier cards
+        (answers, products, system cards and their Undo) come down first, so
+        the stage only ever shows what was just asked for and nothing from an
+        earlier request can be repainted by a later one."""
+        if user and self.stage is not None:
+            await self.stage.clear()
+
+    async def _fresh_stage(self, user, work):
+        """Clear the stage, then run `work()` (built only then, so a Stop
+        before the first step leaves no coroutine that was never awaited)."""
+        await self._clear_stage(user)
+        return await work()
+
+    async def answer_or_plan(self, b, t, spoken=False, fresh=False):
         """Questions are answered by a text model and Brave Search, shown as
         a say line; ACT or an unrecognised route goes to the planner. A
         router call that fails stops the task without planning (#214)."""
@@ -1135,6 +1170,9 @@ class Session:
             self.tasks.note(message, t.id)
             await self.emit("error", code="unclear", message=message)
             return await self._answer_finished(t)
+        # Only now: speech that was not a request (ignored above) leaves the
+        # last card and its Undo where they are.
+        await self._clear_stage(fresh)
         if request != t.title:
             # The task list, follow-up history and the planner's prompt all
             # read the title: keep only the request there too.
@@ -1165,7 +1203,7 @@ class Session:
                         with suppress(Exception):
                             await self.stage.dismiss(stream.cid)
 
-    async def _answer(self, b, t, request, provider, today, started, stream):
+    async def _answer(self, b, t, request, provider, today, started, stream, weather=True):
         from ..tools import answer as answers
         from ..tools.web import SearchError
 
@@ -1175,7 +1213,7 @@ class Session:
             why: list[str] = []
             # One deadline for the whole request: routing and search count
             # against the same task limit as the planner that may follow.
-            async with asyncio.timeout(self.cfg.max_seconds):
+            async with asyncio.timeout(self._left(started)):
                 out = await answers.answer(
                     request,
                     provider,
@@ -1184,6 +1222,7 @@ class Session:
                     why=why,
                     speculate=True,
                     partial=stream.update if stream is not None else None,
+                    weather=weather,
                 )
         except answers.RouteError as exc:
             # The router never decided: no planner run on its own (#214).
@@ -1209,6 +1248,22 @@ class Session:
         if out is None:
             log(f"task {t.id} to the planner: {'; '.join(why) or 'no route'}")
             return await self.plan(b, t, budget=self.cfg.max_seconds - (time.monotonic() - started), request=request)
+        if out.kind == "weather":
+            # The forecast and any web fallback share the task's one deadline.
+            try:
+                async with asyncio.timeout(self._left(started)):
+                    shown = await self._weather(t, out)
+            except TimeoutError:
+                message = "Web search failed: the task time limit was reached"
+                log(f"task {t.id} answer: {message}")
+                self.stopped.add(t.id)
+                self.tasks.note(message, t.id)
+                await self.emit("error", code="search", message=message)
+                return await self._answer_finished(t)
+            if shown:
+                return await self._answer_finished(t)
+            # The weather service failed: answer from the web in the time left.
+            return await self._answer(b, t, request, provider, today, started, stream, weather=False)
         if out.kind == "shop":
             if stream is not None:
                 await stream.close()  # nothing was written into it
@@ -1251,6 +1306,32 @@ class Session:
             self.guide_history.append((t.title[:300], out.text[:600]))
             del self.guide_history[:-GUIDE_HISTORY]
         await self._answer_finished(t)
+
+    def _left(self, started) -> float:
+        """Seconds left of the task limit that began at `started`."""
+        return max(0.001, self.cfg.max_seconds - (time.monotonic() - started))
+
+    async def _weather(self, t, out) -> bool:
+        """A forecast card for a listed-city weather question (tools/weather.py):
+        temperature, a few words, an icon and the next hours. False when the
+        weather service failed, so the caller answers from the web instead."""
+        from ..tools import weather
+        from .cards import weather_card
+
+        try:
+            fc = await weather.forecast(out.query, out.text, out.spanish)
+        except weather.WeatherError as exc:
+            log(f"task {t.id} weather service failed: {exc}")
+            return False
+        card = weather_card(fc)
+        async with self._showing() as stage_ok:
+            shown = stage_ok and await self.show_card(card, keep_undelivered=False)
+        if not shown:
+            await self.emit("say", text=card["data"]["text"])
+        log(f"task {t.id} weather: route={out.ms.get('route', 0):.0f}ms forecast={fc.ms:.0f}ms")
+        self.tasks.note(card["data"]["text"][:800], t.id)
+        self.remember(t, card["data"]["text"])
+        return True
 
     async def _shop(self, t, out):
         """Product cards for a shopping request (ADR 0004 step C): the three
@@ -1502,7 +1583,9 @@ class Session:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant=intent.kind)
         self.stopped.discard(t.id)
         self.current = t.id
-        self.job = asyncio.create_task(self.run_instant(t, intent, decider, stt_ms=stt_ms))
+        self.job = asyncio.create_task(
+            self._fresh_stage(user, lambda: self.run_instant(t, intent, decider, stt_ms=stt_ms))
+        )
         return self.describe(t)
 
     def pointer_px(self, frame):

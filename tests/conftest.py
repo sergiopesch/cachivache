@@ -113,3 +113,20 @@ def _no_cover_downloads(request, monkeypatch):
     monkeypatch.setattr(cover, "fetch", none)
     cover._cache.clear()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_weather_service(request, monkeypatch):
+    """Tests stay offline: the forecast service is down unless a test (like
+    tests/test_weather_card.py) supplies its own replies, so weather
+    questions fall back to the web path the older tests expect."""
+    if request.node.fspath.basename == "test_weather_card.py":
+        yield
+        return
+    from freefall.tools import weather
+
+    async def down(*a, **k):
+        raise weather.WeatherError("offline test")
+
+    monkeypatch.setattr(weather, "forecast", down)
+    yield

@@ -738,3 +738,41 @@ def test_a_card_whose_data_is_not_an_object_never_breaks_publishing():
     assert _single_key({"kind": "info", "data": ["now_playing"]}) is None
     assert _single_key({"kind": "info", "data": {"variant": ["now_playing"]}}) is None
     assert _single_key({"kind": "info", "data": {"variant": "now_playing"}}) == ("info", "now_playing")
+
+
+def test_a_new_request_starts_on_an_empty_stage():
+    """Sergio, 17 Dec: the stage shows only what he just asked for. Earlier
+    cards (and their Undo) come down when his next request starts, nothing of
+    them replays to a window that connects later, and later updates to an
+    old card (a say, a late cover) cannot bring it back."""
+    from types import SimpleNamespace
+
+    from freefall.server.session import Session
+
+    async def run():
+        hub = StageHub(TOKEN)
+        owner, undone = Owner(), []
+        await hub.publish(card("c_weather"), owner=owner)
+        await hub.publish(
+            card("c_vol", kind="system", actions=[{"id": "undo", "label": "Undo"}]), owner=owner, undo=undo_job(undone)
+        )
+        ran = []
+
+        async def work():
+            ran.append(dict(hub.cards))
+            return "done"
+
+        fake = SimpleNamespace(stage=hub)
+        fake._clear_stage = lambda user=True: Session._clear_stage(fake, user)
+        assert await Session._fresh_stage(fake, True, work) == "done"
+        assert ran == [{}] and hub.cards == {}
+        assert hub.was_closed("c_weather") and hub.was_closed("c_vol")
+        assert await hub.publish(card("c_weather"), owner=owner, replace_only=True) == 0
+        assert await hub.action("c_vol", "undo") == "unknown_card" and undone == []
+
+        # A task the user did not start (MCP, Live delegation) leaves the stage alone.
+        await hub.publish(card("c_keep"), owner=owner)
+        assert await Session._fresh_stage(fake, False, work) == "done"
+        assert "c_keep" in hub.cards
+
+    asyncio.run(run())

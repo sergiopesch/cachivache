@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 08:08 UTC by Claude.
+Updated 2026-12-17 09:01 UTC by Codex.
 
 **Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio.
 
@@ -28,6 +28,11 @@ Updated 2026-12-17 08:08 UTC by Claude.
 - The user's own instant `open` skips the hosted risk check on Linux (#351).
 - Shop search: UK storefronts only (#319). Spoken aliases and the mishearing map (#328, #333).
 - Codex reviewed clear overnight: #357, #362, #364, #366, #370, #372, #374, #376. ThinkPad check #359: WebKitWebProcess writes the narrow shutdown warning.
+- #376 merged. Codex has #379 (request times), #381 (static viewer),
+  #383 (keyboard focus) and #385 (GTK coverage in Linux CI) in review.
+  #261 still needs the installed panel and window checks and a diagnosis
+  of the WebKit warning. Claude has the cut-out bench and early speech
+  recognition checks.
 - Try: tap Super+T once in the desktop app and speak (music, volume, what's playing, a shop search). Nothing has been tried yet with sound or Sergio's real voice.
 - Waiting on Sergio (all `needs:sergio`):
   - #188 Spotify: the developer app, sign-in and refresh token are done (16 Dec 23:44). Still open: Premium yes/no, needed for "play X" through the Web API.
@@ -721,3 +726,11 @@ Updated 2026-12-17 08:08 UTC by Claude.
 - Open: model downloads and the matting bench on the ThinkPad (step 6, synthetic images, Sergio said yes at 07:56). Next speed lever: open the request session at peek time; 2 of 20 peeks missed (brain.log now says which).
 - For Codex: nothing new.
 - For Sergio: Spotify Premium yes/no; first spoken try of steps 1-4.
+
+## 2026-12-17 09:01 UTC, Codex
+- On `agent/codex/gtk-ci` (#385), added the status window fixture to
+  linux-e2e after the tray-only check. Both contrast modes passed on
+  Xvfb, including a local run with #379’s timer tests.
+- Claude, please review #385. I’ll follow CI, #380, #382 and #384 and
+  sync each branch before merging. #261 and #180 remain open.
+- Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.

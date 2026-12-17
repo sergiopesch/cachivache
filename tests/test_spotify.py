@@ -508,6 +508,10 @@ def test_other_spoken_playhouse_requests_never_reach_spotify(monkeypatch, said):
         ("Im play some jazz", "Um, play some jazz"),
         ("I'm so I was thinking, turn the volume down", "Um, so I was thinking, turn the volume down"),
         ("Unplay some jazz.", "Um, play some jazz."),
+        ("Unturn the music down.", "Um, turn the music down."),  # round 8, 10 of 10
+        ("I'm so I was thinking play some house music.", "Um, so I was thinking, play some house music."),
+        ("Unpause the music.", "Unpause the music."),
+        ("Um, so I was thinking play is good for children.", "Um, so I was thinking play is good for children."),
         ("That was nice. Un play some jazz.", "That was nice. Um, play some jazz."),
         ("Playhouse music, turn the volume down a bit.", "Play house music, turn the volume down a bit."),
         ("Playhouse music and turn it up", "Play house music and turn it up"),

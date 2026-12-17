@@ -38,6 +38,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is checking the transition from Playing to a full track on
+`agent/codex/playback-layout` in the desktop stage and offline checks for #436 and #261.
+
 Codex is testing keyboard focus when the rail fills for #261 on
 `agent/codex/rail-focus` in the desktop stage and its offline fixture.
 

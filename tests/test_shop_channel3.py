@@ -6,6 +6,8 @@ from decimal import Decimal
 import httpx
 import pytest
 
+from freefall.shop.record import Product
+
 from freefall.shop import channel3
 
 ZARA_UK = "https://www.zara.com/uk/en/check-bomber-jacket-p01234567.html"
@@ -330,7 +332,7 @@ def test_a_repeated_garment_is_answered_from_memory_and_an_empty_answer_is_not_k
     assert asyncio.run(run("Black  Jacket", ("zara",))) == []
     assert asyncio.run(run("black jacket", ("zara",))) == ["first"]
     assert asyncio.run(run("BLACK jacket", ("zara",))) == ["first"] and len(calls) == 2
-    assert asyncio.run(run("black jacket", ("uniqlo",))) == ["second"]  # another shop is another search
+    assert asyncio.run(run("black jacket", ("burberry",))) == ["second"]  # another shop is another search
     clock[0] = channel3.CACHE_S + 1
     assert asyncio.run(run("black jacket", ("zara",))) == ["third"]  # too old: asked again
 
@@ -363,3 +365,56 @@ def test_a_fibre_name_is_not_a_childrens_item(title):
 def test_a_title_that_opens_with_whose_it_is_is_dropped_unless_marked_adult(title):
     assert channel3.read({"products": [product(title=title)]}, "zara") == []
     assert len(channel3.read({"products": [product(title=title, age=["adult"])]}, "zara")) == 1
+
+
+def test_a_womens_title_is_dropped_unless_the_request_asked_for_it():
+    items = {"products": [product(title="Women's Fluffy Hooded Jacket"), product()]}
+    assert [p.name for p in channel3.read(items, "zara")] == ["Check Bomber Jacket"]
+    assert len(channel3.read(items, "zara", adults_only=False)) == 2
+
+
+def test_the_gender_filter_can_be_left_out_and_the_age_filter_stays():
+    f = channel3.request_body("hoodie", "uniqlo", any_gender=True)["filters"]
+    assert "gender" not in f and f["age"] == ["adult"]
+
+
+def _named(*names):
+    return [Product(brand="Uniqlo", name=n, url=f"https://buy.trychannel3.com/{i}") for i, n in enumerate(names)]
+
+
+@pytest.mark.parametrize(
+    ("what", "shop", "first", "second", "calls", "kept"),
+    [
+        # None of the garment with the men's filter: asked again without it.
+        (
+            "grey hoodie",
+            "uniqlo",
+            ("Fleece Sweater",),
+            ("Unisex Sweat Hoodie", "Windbreaker"),
+            2,
+            "Unisex Sweat Hoodie",
+        ),
+        # The wider answer has none either: the first stands.
+        ("grey hoodie", "uniqlo", ("Fleece Sweater",), ("Windbreaker",), 2, "Fleece Sweater"),
+        # The garment is there, another shop, a women's request or an unknown garment: one search.
+        ("grey hoodie", "uniqlo", ("Zip Hoodie",), (), 1, "Zip Hoodie"),
+        ("grey hoodie", "zara", ("Fleece Sweater",), (), 1, "Fleece Sweater"),
+        ("women's hoodie", "uniqlo", ("Fleece Sweater",), (), 1, "Fleece Sweater"),
+        ("something warm", "uniqlo", ("Fleece Sweater",), (), 1, "Fleece Sweater"),
+    ],
+)
+def test_uniqlo_is_asked_again_without_the_gender_filter_only_when_the_garment_is_missing(
+    monkeypatch, what, shop, first, second, calls, kept
+):
+    asked = []
+
+    async def fake(what, brands, key, **kw):
+        asked.append(kw.get("any_gender", False))
+        return _named(*(second if kw.get("any_gender") else first))
+
+    monkeypatch.setattr(channel3, "search", fake)
+    monkeypatch.setattr(channel3, "_cache", {})
+    run = channel3.catalog("k")
+    found = asyncio.run(run(what, (shop,)))
+    assert asked == [False, True][:calls] and found[0].name == kept
+    assert asyncio.run(run(what, (shop,)))[0].name == kept and len(asked) == calls  # the repeat is free

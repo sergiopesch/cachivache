@@ -35,14 +35,14 @@
       old.remove();
     }
     if (active?.isConnected && active !== document.body && document.activeElement === document.body) {
-      active.focus();
+      active.focus({ preventScroll: slot.productTop != null });
     }
   }
 
   // WebKit can scroll a just-focused article back to its heading. Restore
   // the list only after the last focus change, including manual dismissal.
   function restoreProductPosition(slot) {
-    if (slot?.productTop) {
+    if (slot?.productTop != null) {
       window.scrollTo(0, slot.productTop);
       delete slot.productTop;
     }
@@ -55,16 +55,14 @@
       slot.dataset.slotFor = msg.id;
       slots.set(msg.id, slot);
     }
-    // WebKit resets the viewport when the article is replaced. Keep the
-    // reader's place as more products arrive on the same foreground card.
-    if (msg.kind === "products" && slot.parentNode === focus) slot.productTop = window.scrollY;
-    const target = renderCard(slot, withDismiss(msg), { deferFocus: slot.parentNode === rail });
-    // A temporary notice moves the list into the rail. Keep the offset
-    // on that slot alone so clearing the stage also forgets it.
+    // A refresh replaces the article. A notice or another request in
+    // the same utterance moves it to the rail. Keep each list's position
+    // on its own slot so clearing the stage also forgets it.
     const current = focus.firstElementChild;
-    if (msg.data?.variant === "notice" && current?.querySelector(".cc-product")) {
-      current.productTop = window.scrollY;
-    }
+    if (current?.querySelector(".cc-product")) current.productTop = window.scrollY;
+    // Restoring focus to a rail control can scroll a new list out of view.
+    if (msg.kind === "products") slot.productTop ??= 0;
+    const target = renderCard(slot, withDismiss(msg), { deferFocus: slot.parentNode === rail });
     toFocus(slot);
     target?.focus();
     restoreProductPosition(slot);

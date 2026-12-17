@@ -261,6 +261,14 @@ def main():
                 show(products | {"state": state})
                 assert evaluate("window.scrollY === 120"), "Product update lost the reading position"
                 assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            # A later request in the same utterance can cover the list.
+            # Its own results start at the top, even above a focused rail card.
+            show(products | {"id": "second"})
+            assert evaluate("window.scrollY === 0"), "Second list opened partway down"
+            assert evaluate("document.activeElement.matches('#rail .cc-close')")
+            dismiss_focused("second", "#focus article[data-card-id=products]")
+            assert evaluate("window.scrollY === 120"), "Second request lost the first list position"
+            evaluate("document.querySelector('.cc-close').focus(); window.scrollTo(0, 120); true")
             # An unclear spoken request briefly covers the results, then expires.
             notice = card("status", "Please repeat", variant="notice", text="Please say one request.")
             show(notice | {"state": "error"})

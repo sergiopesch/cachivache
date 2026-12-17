@@ -203,8 +203,7 @@ async def stream(
     comes (within ``catalog_wait``, which may outlast ``deadline``), its priced products take the places
     left, then the places of that shop's unpriced records, as ``Swap``
     events. Use ``apply`` to keep a list of what is on the card."""
-    # The web part keeps its deadline; a catalog still out may use its own wait.
-    end = time.monotonic() + (deadline if catalog is None else max(deadline, catalog_wait + 0.2))
+    end = time.monotonic() + deadline  # for searches and pages; a catalog task ends by its own wait
     gate = asyncio.Semaphore(PAGES_AT_ONCE)
     seen: set[str] = set()
 
@@ -310,9 +309,18 @@ async def stream(
     try:
         while pending:
             left = end - time.monotonic()
-            if left <= 0:
-                return
-            done, pending = await asyncio.wait(pending, timeout=left, return_when=asyncio.FIRST_COMPLETED)
+            late = {t for t in pending if t.get_name() != "catalog"} if left <= 0 else set()
+            if late:
+                # Past the deadline only a catalog still out is waited for.
+                for task in late:
+                    task.cancel()
+                await asyncio.gather(*late, return_exceptions=True)
+                pending -= late
+                if not pending:
+                    return
+            done, pending = await asyncio.wait(
+                pending, timeout=left if left > 0 else None, return_when=asyncio.FIRST_COMPLETED
+            )
             for task in done:
                 if task.cancelled() or task.exception() is not None:
                     continue

@@ -680,3 +680,31 @@ def test_an_unpriced_catalog_offer_takes_nobodys_place(catalog_delay):
 
     out = asyncio.run(collect(search=run, fetch=fetch, brands=("zara",), catalog=catalog))
     assert [(p.name, p.price) for p in out] == [("Puffer jacket", Decimal("49.99"))]
+
+
+def test_the_web_deadline_holds_with_a_catalog_and_only_the_catalog_may_finish_later():
+    async def slow(query):
+        await asyncio.sleep(0.5)
+        return results("burberry" if "burberry" in query else "zara")
+
+    async def catalog(what, brands):
+        await asyncio.sleep(0.2)
+        return [_priced("Zara", "Wool jacket")]
+
+    # No catalog task for Burberry: over at the deadline, as without a catalog.
+    t0 = time.monotonic()
+    out = asyncio.run(
+        collect(
+            search=slow,
+            fetch=_unreadable(),
+            brands=("burberry",),
+            deadline=0.05,
+            catalog=catalog,
+            catalog_brands=("zara",),
+        )
+    )
+    assert out == [] and time.monotonic() - t0 < 0.2
+    # Zara: the slow web search is dropped at the deadline, the catalog still lands.
+    t0 = time.monotonic()
+    out = asyncio.run(collect(search=slow, fetch=_unreadable(), brands=("zara",), deadline=0.05, catalog=catalog))
+    assert [p.source for p in out] == ["channel3"] and time.monotonic() - t0 < 0.4

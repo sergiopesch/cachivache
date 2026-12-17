@@ -36,14 +36,22 @@
 }
 /* Opaque by default. Keep the tint on the card itself so a streamed
    answer never needs a blur of the pixels behind the stage window. */
-@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
-  .cc-card {
+@media (prefers-contrast: no-preference) {
+  :where(html:not(.cc-high-contrast)) .cc-card {
     border-color: var(--cc-edge);
     background:
       linear-gradient(126deg, var(--cc-edge), transparent 32%, transparent 77%, #87b6ff14),
       radial-gradient(ellipse at top left, color-mix(in srgb, var(--cc-accent) 12%, transparent), transparent 67%),
       color-mix(in srgb, var(--cc-surface) 89%, transparent);
     box-shadow: var(--cc-lens), 0 12px 28px #0712301c, 0 2px 4px #0712300a;
+  }
+}
+/* WebKitGTK 2.52 matches neither value of this preference. */
+@media (prefers-reduced-transparency: reduce) {
+  .cc-card {
+    background: var(--cc-surface);
+    border-color: var(--cc-line);
+    box-shadow: none;
   }
 }
 .cc-card :is(h2, p, ol) { margin: 0; padding: 0; }

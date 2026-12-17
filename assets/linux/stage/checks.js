@@ -4,11 +4,14 @@ function checkCards() {
     if (!ok) throw new Error(message);
   }
   const slot = slots[1];
-  // Unrecognised display preferences and requests for an opaque surface
-  // both take the solid path. The preview must exercise the host CSS.
-  const glass = matchMedia("(prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference)");
+  const glass = matchMedia("(prefers-contrast: no-preference)").matches &&
+    !matchMedia("(prefers-reduced-transparency: reduce)").matches;
   const surface = getComputedStyle(slot.querySelector(".cc-card"));
-  if (!glass.matches) check(surface.backgroundImage === "none", "expected solid card");
+  check((surface.backgroundImage !== "none") === glass, "unexpected card surface");
+  document.documentElement.classList.add("cc-high-contrast");
+  check(surface.backgroundImage === "none", "GNOME high contrast needs a solid card");
+  document.documentElement.classList.remove("cc-high-contrast");
+  check((surface.backgroundImage !== "none") === glass, "contrast change stuck");
   const statusSlot = document.createElement("div");
   slot.after(statusSlot);
   renderCard(statusSlot, { ...samples[2], kind: "status", id: "demo-status", private: true,

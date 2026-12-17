@@ -38,9 +38,9 @@ together so that the two themes are easy to compare.
 
 ## Card surfaces
 
-The card starts opaque. When both contrast and transparency preferences
-allow it, a translucent surface picks up the background through a light
-tint. Browsers without either media query keep the solid surface. The
+GNOME high contrast, a browser contrast preference or reduced transparency
+keeps the card opaque. WebKitGTK 2.52 recognises the contrast query but
+neither transparency value. It uses the tint at normal contrast. The
 coloured backdrop belongs to the preview only. The stage adds no extra
 windows and uses no backdrop blur. To check the fallback, emulate reduced
 transparency, reload with `?test` and check that the card stays solid.

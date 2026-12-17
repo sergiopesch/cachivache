@@ -620,7 +620,15 @@ def test_a_router_failure_reads_no_early_search():
 
 
 @pytest.mark.parametrize(
-    "said", ["What is the verification code 123456 for?", "What does the password reset link in the clipboard say?"]
+    "said",
+    [
+        "What is the verification code 123456 for?",
+        "What does the password reset link in the clipboard say?",
+        "Translate Acme acquisition postponed until Friday into Spanish",
+        "How do you say the merger is off in French?",
+        "Traduce la reunión se cancela al inglés",
+        "¿Cómo se dice despido en inglés?",
+    ],
 )
 @pytest.mark.parametrize("reply", ["ANSWER I can't tell.\n", "ACT\n", "SEARCH something\n"])
 def test_a_sensitive_question_is_never_searched_before_the_route(said, reply):

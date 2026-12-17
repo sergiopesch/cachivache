@@ -556,6 +556,14 @@ _HOW_MUCH_ES = re.compile(r"cu[aá]nt[oa]s?\b", re.I)
 EARLY_SEARCH_MAX = 160
 
 
+# A request to translate carries the text itself ("translate Acme deal postponed
+# into Spanish"): it opens like a question for the router, but it is a command,
+# and its words must not reach the search service before the router has decided.
+_TRANSLATION = re.compile(
+    r"\b(?:translat\w*|traduc\w*|tradúc\w*|how (?:do|would|can) (?:you|i|we) say|c[oó]mo se dice)\b", re.I
+)
+
+
 def early_search(clause: str) -> str | None:
     """The words to search for while the router is still deciding, or None.
 
@@ -569,6 +577,8 @@ def early_search(clause: str) -> str | None:
     text = " ".join(clause.split()).lstrip("¿¡ ")
     if not text or len(text) > EARLY_SEARCH_MAX or not (_ASKS.match(text) or _HOW_MUCH_ES.match(text)):
         return None
+    if _TRANSLATION.search(text):
+        return None  # the words to translate are the user's own text, not a thing to look up
     if _POINTS_BACK.search(text) or _PERSONAL.search(text) or _QUOTED.search(text) or _SENSITIVE.search(text):
         return None
     return text.rstrip("?.! ").strip() or None

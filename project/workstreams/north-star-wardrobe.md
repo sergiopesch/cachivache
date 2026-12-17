@@ -45,6 +45,10 @@ Codex is checking final WebKit stage cleanup for #261 on
 `agent/codex/stage-release` in the desktop host, offline window check
 and synthetic WebGL viewer probe (#180).
 
+Codex is checking the position of Working, the result heading and Dismiss
+on `agent/codex/working-position` in the desktop stage and offline fixture
+for #436 and #506.
+
 ## Demo story
 
 Basic actions first (music on through Spotify's API, volume down), then "take my picture" builds

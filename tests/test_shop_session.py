@@ -136,8 +136,11 @@ def test_a_search_that_fails_midway_takes_its_card_down(monkeypatch):
     seen, shown, replay = _stage_session_answer(monkeypatch, True, fake_answer)
     types = [(m.get("type"), m.get("id"), m.get("state")) for m in shown]
     # The half-filled card comes down, then the failure shows as a notice
-    # card (#410; this test gives every card the id c_shop).
-    assert types[-2:] == [("dismiss", "c_shop", None), ("card", "c_shop", "error")]
+    # card (#410). The products card took the working card's id; this test
+    # gives every other new card the id c_shop.
+    filling = next(m["id"] for m in shown if m.get("kind") == "products")
+    assert filling.startswith("w_")
+    assert types[-2:] == [("dismiss", filling, None), ("card", "c_shop", "error")]
     assert shown[-1]["kind"] == "status" and shown[-1]["data"]["text"] == "Shop search failed: RuntimeError"
     assert [m.get("kind") for m in replay if m.get("type") == "card"] == ["status"]  # no products card replays
     assert not [e for e in seen if e["type"] == "error"]
@@ -153,7 +156,8 @@ def test_a_card_the_user_closed_while_it_filled_gets_no_notification(monkeypatch
     async def closes(what, search, brands=(), **kw):
         yield Product(brand="Zara", name="Jacket", url=ZARA)
         await asyncio.sleep(0.05)
-        await hubs[0].dismiss("c_shop")  # as a Dismiss click does
+        (filling,) = hubs[0].cards  # the products card, under the working card's id
+        await hubs[0].dismiss(filling)  # as a Dismiss click does
         yield Product(brand="Uniqlo", name="Tee", url=UNIQLO)
 
     monkeypatch.setattr(shop, "stream", closes)
@@ -242,7 +246,6 @@ def test_a_shopping_request_naming_a_shop_skips_the_router(said, line, brands, w
 @pytest.mark.parametrize(
     "said",
     [
-        "find me a black jacket",  # no shop named: the router decides
         "find me a black jacket on Zara and then email it to Ana",
         "find me the cheapest black jacket on Zara under 50 pounds",
         "find me 2 jackets on Zara",
@@ -422,3 +425,39 @@ def test_ask_words_the_router_echoes_never_reach_the_shop_search(line, what):
 
 def test_new_before_a_garment_is_still_dropped_by_the_closed_grammar():
     assert answers.early_shop("let's buy new jackets in Zara") == "jackets on Zara"
+
+
+@pytest.mark.parametrize(
+    "said, line",
+    [
+        ("Find me a black jacket.", "black jacket"),
+        ("show me slim jeans", "slim jeans"),
+        ("Let's buy some jackets", "jackets"),
+        ("I want a white t-shirt", "white t-shirt"),
+        ("I need new leather shoes, please", "leather shoes"),
+        ("I'm looking for a trench coat", "trench coat"),
+        ("búscame una chaqueta negra", "chaqueta negra"),
+        ("quiero unos vaqueros", "vaqueros"),
+    ],
+)
+def test_a_garment_with_a_request_word_needs_no_shop(said, line):
+    assert answers.early_shop(said) == line
+    assert shop.parse_query(line) == (("zara", "uniqlo", "burberry"), line)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "jeans",  # bare word, no shop: the router decides
+        "black jacket",
+        "find me a jacket for Alice",
+        "I want to wash my jeans",
+        "I need a lawyer",
+        "show me the weather",
+        "find my jacket",
+        "I want a jacket and a refund",
+        "get me a taxi",
+    ],
+)
+def test_without_a_shop_anything_else_still_goes_to_the_router(said):
+    assert answers.early_shop(said) is None

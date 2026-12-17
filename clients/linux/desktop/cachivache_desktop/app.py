@@ -83,9 +83,10 @@ class CachivacheApp(BaseApp):
     def do_startup(self):
         BaseApp.do_startup(self)
         self.hold()  # live in the top bar with no window open
-        self.tray = Tray(
-            APP_ID, "Cachivache", self.do, lambda: self.do("show"), str(ICON_DIR) if ICON_DIR.is_dir() else ""
-        )
+        # AppIndicators searches a custom path without the system theme
+        # index. Point it directly at the bundled status SVGs.
+        icons = ICON_DIR / "hicolor" / "scalable" / "status"
+        self.tray = Tray(APP_ID, "Cachivache", self.do, lambda: self.do("show"), str(icons) if icons.is_dir() else "")
         if self.config is not None:
             try:
                 self.launch = LaunchToken()

@@ -255,6 +255,8 @@ async def stream(
     def priced(key: str, product: Product) -> Product | Swap | None:
         """A catalog product: added, swapped in for an unpriced web record
         (its own twin first, else the last one shown), or dropped."""
+        if product.price is None:
+            return None  # the catalog is there for prices: an unpriced offer takes nobody's place
         mine = mark(product, False)
         twins = [o for o in card[key] if twin(mine, o)]
         if any(o[4] or not o[3] for o in twins):

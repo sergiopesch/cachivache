@@ -661,3 +661,22 @@ def test_the_card_lists_the_shops_sizes_when_stock_per_size_is_unknown():
         brand="Zara", name="Jacket", url="https://buy.trychannel3.com/y", sizes=("S", "M"), sizes_in_stock=("M",)
     )
     assert products_card("jackets", [q])["data"]["items"][0]["sizes"] == ["M"]
+
+
+@pytest.mark.parametrize("catalog_delay", [0.0, 0.2])
+def test_an_unpriced_catalog_offer_takes_nobodys_place(catalog_delay):
+    url = "https://www.zara.com/uk/en/puffer-jacket-p01234567.html"
+
+    async def run(query):
+        return [Result("PUFFER JACKET", url, "")]
+
+    async def fetch(page):
+        await asyncio.sleep(0.03)
+        return Product(brand="Zara", name="PUFFER JACKET", url=page, price=Decimal("49.99"), currency="GBP")
+
+    async def catalog(what, brands):
+        await asyncio.sleep(catalog_delay)
+        return [Product(brand="Zara", name="PUFFER JACKET", url=url, source="channel3")]
+
+    out = asyncio.run(collect(search=run, fetch=fetch, brands=("zara",), catalog=catalog))
+    assert [(p.name, p.price) for p in out] == [("Puffer jacket", Decimal("49.99"))]

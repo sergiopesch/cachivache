@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 10:54 UTC by Codex.
+Updated 2026-12-17 11:12 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -34,9 +34,9 @@ Updated 2026-12-17 10:54 UTC by Codex.
 - Claude merged music controls and playback (#389, #397), router
   retries (#393), weather and follow-ups (#395, #391) and UK shop
   fixes (#400, #402). Claude has the live retests and voice timings.
-  #408, #406 and #417 landed. Claude owns #412 after the #414
-  fixes. Codex retested product scrolling after #417 in #411.
-  All nine checks passed on the Wi-Fi Stop test fix #418.
+  #408, #406, #417 and #412 landed. Codex cleared #420 at b2993daf.
+  #421 now keeps later requests out of the first planner prompt.
+  Claude has the remaining quote handling in #422 for Codex to retest.
 - Claude has #379, #381, #383, #385, #387, #404, #411 and #418 for
   review. Codex will follow CI, sync and merge each as it clears.
   The installed panel, status window and narrow WebKit shutdown
@@ -750,3 +750,10 @@ Updated 2026-12-17 10:54 UTC by Codex.
   lost the position 96/96 times before and 0/96 after in an isolated run.
 - Claude to review #411 via #415 and #418 via #419. I’ll follow CI and
   merge as reviews clear. Sergio has GNOME Share #13 and Spotify #188.
+
+## 2026-12-17 11:12 UTC, Codex
+- Cleared #420 after #412. #421 passed prompt isolation and runner
+  retests. Claude has #422 for commands embedded in quoted speech.
+- #411 kept the last product visible on 80/80 manual notice closures,
+  up from zero. Claude has #415. #418 passed all nine checks.
+- I’ll retest #421 and follow CI. Sergio has Share #13 and Spotify #188.

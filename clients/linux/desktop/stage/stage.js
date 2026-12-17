@@ -37,7 +37,12 @@
     if (active?.isConnected && active !== document.body && document.activeElement === document.body) {
       active.focus();
     }
-    if (slot.productTop) {
+  }
+
+  // WebKit can scroll a just-focused article back to its heading. Restore
+  // the list only after the last focus change, including manual dismissal.
+  function restoreProductPosition(slot) {
+    if (slot?.productTop) {
       window.scrollTo(0, slot.productTop);
       delete slot.productTop;
     }
@@ -52,7 +57,7 @@
     }
     // WebKit resets the viewport when the article is replaced. Keep the
     // reader's place as more products arrive on the same foreground card.
-    const top = msg.kind === "products" && slot.parentNode === focus ? window.scrollY : 0;
+    if (msg.kind === "products" && slot.parentNode === focus) slot.productTop = window.scrollY;
     const target = renderCard(slot, withDismiss(msg), { deferFocus: slot.parentNode === rail });
     // A temporary notice moves the list into the rail. Keep the offset
     // on that slot alone so clearing the stage also forgets it.
@@ -62,7 +67,7 @@
     }
     toFocus(slot);
     target?.focus();
-    if (top) window.scrollTo(0, top);
+    restoreProductPosition(slot);
     // Visibility: sent at once, in order with "empty", because a hidden view
     // may hold animation frames back. "painted" below is for timing only.
     post({ type: "shown" });
@@ -96,6 +101,7 @@
       article.tabIndex = -1;
       article.focus();
     }
+    if (wasFocus) restoreProductPosition(focus.firstElementChild);
   }
 
   document.addEventListener("card_action", event => {

@@ -272,6 +272,14 @@ def main():
             wait_for(lambda: evaluate("!!document.querySelector('#focus [data-card-id=products]')"))
             assert evaluate("window.scrollY === 120"), "Notice expiry lost the reading position"
             assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            # Closing the notice by hand moves focus to the article. WebKit
+            # can scroll its heading into view, losing the last product.
+            evaluate("window.scrollTo(0, document.documentElement.scrollHeight); true")
+            wait_for(lambda: evaluate("window.scrollY > 120"))
+            bottom = evaluate("window.scrollY", text=True)
+            show(notice | {"state": "error"})
+            dismiss_focused("status", "#focus article[data-card-id=products]")
+            assert evaluate("window.scrollY", text=True) == bottom, "Closing the notice lost the last product"
             stage.show({"type": "dismiss", "v": 1, "id": "products"})
             wait_for(lambda: not stage.window.get_visible())
             show(products | {"id": "another"})

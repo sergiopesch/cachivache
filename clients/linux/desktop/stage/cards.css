@@ -10,7 +10,7 @@
   --cc-glyph: color-mix(in srgb, var(--cc-accent) 55%, var(--cc-ink));
   --cc-glint: light-dark(#ffffffed, #ffffff45);
   --cc-edge: light-dark(#ffffffb8, #ffffff2b);
-  --cc-lens: inset 0 1px 1px var(--cc-glint), inset 0 -1px 2px #0912331c, 0 2px 6px #0d214310;
+  --cc-lens: inset 0 1px var(--cc-glint), inset 0 -1px #0912331c;
   --cc-unit: 4px;
   --cc-gap: calc(4 * var(--cc-unit));
   --cc-pad: clamp(16px, 4vw, 28px);

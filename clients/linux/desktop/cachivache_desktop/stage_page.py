@@ -84,6 +84,7 @@ class PageState:
                               starts or stops its link to the brain on this
       ("action", card, id)    a checked click to forward to the brain
       ("painted", card, state, seconds)  card-to-paint time, for the speed log
+      ("working_latency", seconds)  acceptance to paint, including delivery
 
     Visibility follows only the page's own ordered messages, sent right after
     each DOM change ("shown" after a card, "empty" after the last dismiss),
@@ -97,7 +98,7 @@ class PageState:
         self.loaded = False
         self.pending: list[dict] = []
         self.paint_seq = 0
-        self.arrived: dict[str, tuple[int, str, float]] = {}
+        self.arrived: dict[str, tuple[int, str, float, float | None]] = {}
         # Between a mask and the next card nothing may show the window: a late
         # "shown" can only belong to a card from before the mask.
         self.masked = False
@@ -120,7 +121,23 @@ class PageState:
             # Only the local page needs the sequence, never the stage hub.
             self.paint_seq += 1
             msg = dict(msg, paint_seq=self.paint_seq)
-            self.arrived[cid] = (self.paint_seq, msg["state"], self.clock())
+            now = self.clock()
+            accepted = None
+            data = msg.get("data")
+            if isinstance(data, dict) and "accepted_mono_us" in data:
+                # The brain and host share Linux's monotonic clock. Keep the
+                # timestamp out of WebKit without modifying the original card.
+                msg["data"] = data.copy()
+                mark = msg["data"].pop("accepted_mono_us")
+                if (
+                    msg.get("kind") == "status"
+                    and msg["state"] == "pending"
+                    and data.get("variant") == "working"
+                    and type(mark) is int
+                    and 0 <= mark <= int(now * 1_000_000)
+                ):
+                    accepted = mark / 1_000_000
+            self.arrived[cid] = (self.paint_seq, msg["state"], now, accepted)
         elif msg.get("type") == "dismiss":
             self.arrived.pop(str(msg.get("id", "")), None)
         if self.loaded:
@@ -153,7 +170,11 @@ class PageState:
             del self.arrived[msg["card"]]
             if kind == "evicted":
                 return []  # left the rail before paint, so there is no timing sample
-            return [("painted", msg["card"], msg["state"], self.clock() - arrival[2])]
+            now = self.clock()
+            effects = [("painted", msg["card"], msg["state"], now - arrival[2])]
+            if arrival[3] is not None:
+                effects.append(("working_latency", now - arrival[3]))
+            return effects
         return [("action", msg["card"], msg["action"])]
 
     def gone(self) -> list[tuple]:

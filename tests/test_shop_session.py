@@ -243,6 +243,9 @@ def test_a_shopping_request_naming_a_shop_skips_the_router(said, line, brands, w
         "find me 2 jackets on Zara",
         "open Zara",
         "find me a jacket on Amazon",
+        "find me the return policy on Zara",  # not clothing (Codex bot on #307)
+        "show me opening hours at Uniqlo",
+        "búscame el horario de tiendas en Zara",
     ],
 )
 def test_anything_else_still_goes_to_the_router(said):

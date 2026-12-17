@@ -362,6 +362,25 @@ _SHOP_ES = re.compile(
 )
 
 
+# Only a request for one of these (a closed list, English and Spanish)
+# skips the router; "find me the return policy on Zara" still goes to it.
+_GARMENTS = frozenset(
+    """jacket coat trench blazer overshirt shirt t-shirt tee top polo sweater jumper knit cardigan
+    hoodie sweatshirt gilet vest parka puffer jeans trousers pants chinos joggers shorts skirt dress
+    suit sneakers trainers shoes boots loafers sandals heels bag backpack belt scarf hat cap beanie
+    socks gloves sunglasses chaqueta cazadora abrigo gabardina americana sobrecamisa camisa camiseta
+    jersey sudadera chaleco vaqueros pantalón pantalones falda vestido traje zapatillas zapatos botas
+    mocasines sandalias bolso mochila cinturón bufanda gorro gorra sombrero calcetines guantes gafas""".split()
+)
+
+
+def _garment(item: str) -> bool:
+    for word in item.casefold().replace("'", " ").split():
+        if word in _GARMENTS or word.rstrip("s") in _GARMENTS or word.removesuffix("es") in _GARMENTS:
+            return True
+    return False
+
+
 def early_shop(clause: str) -> str | None:
     """The SHOP line for a shopping request in a fixed grammar that names at
     least one of the three shops ("find me a black jacket on Zara or
@@ -374,6 +393,8 @@ def early_shop(clause: str) -> str | None:
         m = grammar.fullmatch(text)
         if m:
             item = " ".join(m.group("item").split())
+            if not _garment(item):
+                return None  # not clearly clothing: the router decides
             shops = re.findall(_SHOP, m.group("shops"), re.I)
             names = " or ".join(dict.fromkeys(s.capitalize() for s in shops))
             return f"{item} on {names}"

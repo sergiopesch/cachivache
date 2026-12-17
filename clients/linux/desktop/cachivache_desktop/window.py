@@ -17,7 +17,7 @@ from gi.repository import Adw, Gdk, Gtk, Pango  # noqa: E402
 
 from . import APP_ID, ICON_DIR  # noqa: E402
 from .config import LABELS  # noqa: E402
-from .state import Phase, Status, icon_name  # noqa: E402
+from .state import Phase, Status, Turn, icon_name  # noqa: E402
 
 CSS = """
 .cv-hero {
@@ -64,6 +64,8 @@ CSS = """
 }
 """
 
+TURN_ICONS = {None: "content-loading-symbolic", True: "object-select-symbolic", False: "dialog-warning-symbolic"}
+
 SERVICE_WORDS = {
     "stopped": ("Stopped", "dim-label"),
     "starting": ("Starting…", "dim-label"),
@@ -80,6 +82,36 @@ def _ago(t: float) -> str:
     if s < 3600:
         return f"{s // 60} min ago"
     return time.strftime("%H:%M", time.localtime(t))
+
+
+class _TurnRow(Adw.ActionRow):
+    """One visible position in the history. A turn can change in place."""
+
+    def __init__(self):
+        super().__init__(use_markup=False)
+        self.icon = Gtk.Image()
+        self.add_prefix(self.icon)
+
+    def render(self, turn: Turn) -> None:
+        title = turn.heard or ("Listening…" if turn.ok is None else "(nothing heard)")
+        bits = [_ago(turn.at)]
+        if turn.seconds is not None:
+            bits.append(f"{turn.seconds:.1f} s")
+        if turn.detail:
+            bits.append(turn.detail)
+        subtitle = " · ".join(bits)
+        if self.get_title() != title:
+            self.set_title(title)
+        if self.get_subtitle() != subtitle:
+            self.set_subtitle(subtitle)
+
+        icon = TURN_ICONS[turn.ok]
+        if self.icon.get_icon_name() != icon:
+            self.icon.set_from_icon_name(icon)
+            self.icon.remove_css_class("warning")
+            self.icon.remove_css_class("success")
+            if turn.ok is not None:
+                self.icon.add_css_class("success" if turn.ok else "warning")
 
 
 class StatusWindow(Adw.ApplicationWindow):
@@ -139,7 +171,7 @@ class StatusWindow(Adw.ApplicationWindow):
         self.turns_group = Adw.PreferencesGroup(title="Recent requests")
         self.turns_empty = Adw.ActionRow(title="No recent requests", subtitle="Your spoken requests will appear here.")
         self.turns_empty.add_css_class("dim-label")
-        self.turn_rows: list[Adw.ActionRow] = []
+        self.turn_rows: list[_TurnRow] = []
         self.turns_group.add(self.turns_empty)
         prefs.add(self.turns_group)
 
@@ -193,29 +225,16 @@ class StatusWindow(Adw.ApplicationWindow):
         self.primary.set_label(label)
         self.primary.set_sensitive(status.phase != Phase.STARTING)
 
-        for row in self.turn_rows:
-            self.turns_group.remove(row)
-        self.turn_rows = []
-        self.turns_empty.set_visible(not status.turns)
-        for t in list(status.turns)[::-1][:6]:
-            title = t.heard or ("Listening…" if t.ok is None else "(nothing heard)")
-            bits = [_ago(t.at)]
-            if t.seconds is not None:
-                bits.append(f"{t.seconds:.1f} s")
-            if t.detail:
-                bits.append(t.detail)
-            row = Adw.ActionRow(title=GLib_escape(title), subtitle=GLib_escape(" · ".join(bits)))
-            icon = {None: "content-loading-symbolic", True: "object-select-symbolic", False: "dialog-warning-symbolic"}[
-                t.ok
-            ]
-            img = Gtk.Image(icon_name=icon)
-            if t.ok is False:
-                img.add_css_class("warning")
-            elif t.ok:
-                img.add_css_class("success")
-            row.add_prefix(img)
-            self.turns_group.add(row)
-            self.turn_rows.append(row)
+        turns = list(status.turns)[-6:]
+        self.turns_empty.set_visible(not turns)
+        while len(self.turn_rows) > len(turns):
+            self.turns_group.remove(self.turn_rows.pop())
+        for index, turn in enumerate(reversed(turns)):
+            if index == len(self.turn_rows):
+                row = _TurnRow()
+                self.turns_group.add(row)
+                self.turn_rows.append(row)
+            self.turn_rows[index].render(turn)
 
         for name, (row, word) in self.svc_rows.items():
             state = status.services.get(name)
@@ -225,9 +244,3 @@ class StatusWindow(Adw.ApplicationWindow):
                 word.remove_css_class(c)
             word.add_css_class(cls)
             word.set_label(text)
-
-
-def GLib_escape(text: str) -> str:  # noqa: N802 - rows take markup
-    from gi.repository import GLib
-
-    return GLib.markup_escape_text(text)

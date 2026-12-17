@@ -99,3 +99,25 @@ white at 16, 20 and 24 px. It checks the colour of pixels with at least
 in position across at least a tenth of the tile for every pair of states.
 These thresholds catch faint or duplicated artwork. Only the icon texture
 is read in memory. Check legibility in the installed GNOME panel separately.
+
+### Recent request updates
+
+The status window reuses up to six rows, newest first. It refreshes the
+age, result and icon even when a request changes in place. Request text
+and details appear as plain text. Clearing the history removes the rows.
+
+The [status window check](#status-window-check) covers these transitions.
+For timings alone, append `--measure` to that command. It measures the
+synchronous `StatusWindow.render` call with six synthetic requests. GTK
+settles between samples, outside the timer. These figures exclude layout,
+painting and speech processing.
+
+On cloud Xvfb with the Cairo renderer, each figure is median / p95 in
+milliseconds for 30 updates after five warm-ups. The same fixture ran on
+15076b1 and the branch.
+
+| Update | Rebuild rows | Reuse rows |
+| --- | ---: | ---: |
+| Unchanged history | 2.99 / 5.69 | 0.21 / 1.68 |
+| New request | 2.70 / 5.52 | 0.38 / 1.34 |
+| Request completed | 2.71 / 4.93 | 0.22 / 0.30 |

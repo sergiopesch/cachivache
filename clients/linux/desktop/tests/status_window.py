@@ -1,5 +1,7 @@
 """Check the real GTK status window on an isolated display with no services."""
 
+import argparse
+import statistics
 import sys
 import time
 from pathlib import Path
@@ -80,7 +82,82 @@ def check_tray(renderer, theme):
         print(f"{size}px passed {len(names)} tray icons in black and white")
 
 
+def check_history(window):
+    status = Status()
+    status.turns.extend(Turn(heard=f"Request {i}", ok=True) for i in range(7))
+    window.render(status)
+    rows = window.turn_rows.copy()
+    assert [row.get_title() for row in rows] == [f"Request {i}" for i in range(6, 0, -1)]
+    assert not window.turns_empty.get_visible()
+    window.render(status)
+    assert rows == window.turn_rows, "unchanged requests replaced their widgets"
+
+    turn = Turn()
+    status.turns.append(turn)
+    window.render(status)
+    assert rows == window.turn_rows
+    first = rows[0]
+    assert first.get_title() == "Listening…"
+    assert first.icon.get_icon_name() == "content-loading-symbolic"
+    assert not first.icon.has_css_class("success")
+    assert rows[-1].get_title() == "Request 2"
+
+    turn.heard = "A & <B>"
+    turn.ok, turn.detail, turn.seconds = False, "<error>", 1.2
+    window.render(status)
+    assert not first.get_use_markup()
+    assert first.get_title() == "A & <B>"
+    assert first.get_subtitle() == "just now · 1.2 s · <error>"
+    assert first.icon.get_icon_name() == "dialog-warning-symbolic"
+    assert first.icon.has_css_class("warning")
+    turn.at -= 125
+    window.render(status)
+    assert first.get_subtitle().startswith("2 min ago · ")
+
+    status.turns.pop()
+    window.render(status)
+    assert first.get_title() == "Request 6" and first.get_subtitle() == "just now"
+    assert first.icon.get_icon_name() == "object-select-symbolic"
+    assert first.icon.has_css_class("success") and not first.icon.has_css_class("warning")
+    status.turns.clear()
+    status.turns.append(Turn(ok=False))
+    window.render(status)
+    assert window.turn_rows == [first] and first.get_title() == "(nothing heard)"
+    assert all(row.get_parent() is None for row in rows[1:])
+    status.turns.clear()
+    window.render(status)
+    assert not window.turn_rows and window.turns_empty.get_visible()
+    assert all(row.get_parent() is None for row in rows)
+
+
+def measure_history(window):
+    """Time only the synchronous widget updates, excluding layout and drawing."""
+    status = Status(phase=Phase.IDLE)
+    status.turns.extend(Turn(heard=f"Request {i}", ok=True) for i in range(6))
+    window.render(status)
+    settle(window)
+    samples = {"unchanged": [], "new": [], "completed": []}
+    for i in range(35):
+        for case, times in samples.items():
+            if case == "new":
+                status.turns.append(Turn(heard=f"Sample {i}"))
+            elif case == "completed":
+                status.turns[-1].ok = True
+            start = time.perf_counter_ns()
+            window.render(status)
+            elapsed = (time.perf_counter_ns() - start) / 1e6
+            if i >= 5:
+                times.append(elapsed)
+            settle(window)
+    for case, times in samples.items():
+        times.sort()
+        print(f"{case} n=30 median={statistics.median(times):.3f} ms p95={times[28]:.3f} ms")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--measure", action="store_true", help="time GTK updates with six recent requests")
+    args = parser.parse_args()
     if not Gtk.init_check() or Gdk.Display.get_default() is None:
         raise RuntimeError("Run the fixture on an isolated display")
     app = Adw.Application(application_id="org.example.StatusCheck", flags=Gio.ApplicationFlags.NON_UNIQUE)
@@ -104,6 +181,10 @@ def main():
     assert {case[0] for case in cases} == set(Phase)
     manager = Adw.StyleManager.get_default()
     try:
+        if args.measure:
+            window.present()
+            measure_history(window)
+            return
         for scheme in (Adw.ColorScheme.FORCE_LIGHT, Adw.ColorScheme.FORCE_DARK):
             manager.set_color_scheme(scheme)
             for phase, label, action in cases:
@@ -131,6 +212,7 @@ def main():
                     window.primary.emit("clicked")
                     assert events == [action]
                     events.clear()
+            check_history(window)
             print(f"{scheme.value_nick} passed {len(cases)} states, high contrast={manager.get_high_contrast()}")
         check_tray(window.get_renderer(), theme)
         window.close()

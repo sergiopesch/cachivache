@@ -497,8 +497,12 @@ fn hands_free(
         let a = peek_args.clone();
         std::thread::spawn(move || {
             // Guide and Private listeners are handled in runner::PeekFor.
-            let media = cfg!(target_os = "linux");
-            let _ = freefall_client_core::runner::peek(crate::CLIENT_NAME, &a, &pcm, media, &cancel);
+            // Lookups ahead also need the standby connection: it is what
+            // carries a Stop pressed while nothing runs to the brain.
+            let launch = freefall_client_core::transport::launch_token_from_env();
+            let standby = crate::standby::wanted(a.mode, a.private.is_some(), launch.as_deref());
+            let listener = freefall_client_core::runner::PeekFor::of(&a, cfg!(target_os = "linux"), standby);
+            let _ = freefall_client_core::runner::peek(crate::CLIENT_NAME, &a, &pcm, listener, &cancel);
         });
     };
     let end = listen(rx, &heard, gate, listening, peek, |pcm, peeked| {

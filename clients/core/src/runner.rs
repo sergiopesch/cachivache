@@ -389,15 +389,15 @@ fn send_speech_peeked<T: Transport>(
 /// keys again, the shortcuts lost or an error), nothing more is sent, so a
 /// slow handshake never uploads speech after the user stopped listening.
 ///
-/// `media` says whether the listening client runs `media` lines. What the
-/// peek's session then tells the brain is decided by [`PeekFor::of`].
-pub fn peek(client_name: &str, a: &Args, pcm: &[u8], media: bool, cancel: &AtomicBool) -> Result<(), String> {
+/// What the peek's session tells the brain about the listening client is
+/// decided by [`PeekFor::of`].
+pub fn peek(client_name: &str, a: &Args, pcm: &[u8], listener: PeekFor, cancel: &AtomicBool) -> Result<(), String> {
     if cancel.load(Ordering::SeqCst) {
         return Ok(());
     }
     let launch = crate::transport::launch_token_from_env();
     let t = WsTransport::connect_with(&a.brain, Duration::from_secs(2), launch.as_deref())?;
-    peek_over(client_name, t, a.cloud_speech, pcm, PeekFor::of(a, media), || {
+    peek_over(client_name, t, a.cloud_speech, pcm, listener, || {
         cancel.load(Ordering::SeqCst)
     })
 }
@@ -416,8 +416,11 @@ pub struct PeekFor {
 impl PeekFor {
     /// Guide never acts and a Private capture stays in its app: for both
     /// the peek is transcribed and nothing else (no lookups, no media).
-    pub fn of(a: &Args, media: bool) -> Self {
-        let lookups = a.mode != Mode::Guide && a.private.is_none();
+    /// The same when a Stop pressed while nothing runs would not reach the
+    /// brain (`stop_reaches_brain` false: no standby connection), because
+    /// the brain could then start a lookup after he stopped listening.
+    pub fn of(a: &Args, media: bool, stop_reaches_brain: bool) -> Self {
+        let lookups = stop_reaches_brain && a.mode != Mode::Guide && a.private.is_none();
         PeekFor {
             lookups,
             media: lookups && media,
@@ -1002,7 +1005,7 @@ mod tests {
     fn a_peek_says_what_the_listening_client_allows_and_no_more() {
         let caps = |args: &[&str], media: bool| {
             let a = parse_args(&s(args)).unwrap();
-            let c = peek_capabilities(PeekFor::of(&a, media));
+            let c = peek_capabilities(PeekFor::of(&a, media, true));
             let has = |name: &str| c.iter().any(|x| x == name);
             // Never an opener or device capability: a peek runs nothing.
             assert!(
@@ -1020,6 +1023,9 @@ mod tests {
         assert_eq!(caps(&guide, true), (false, false));
         let private = ["--fake", "--private", "Text Editor", "--text", "x"];
         assert_eq!(caps(&private, true), (false, false));
+        // No standby connection to carry an idle Stop: nothing either.
+        let a = parse_args(&s(&normal)).unwrap();
+        assert_eq!(PeekFor::of(&a, true, false), PeekFor::default());
         // A peek that was told nothing (an older caller) says nothing.
         assert_eq!(
             peek_capabilities(PeekFor::default())
@@ -1047,7 +1053,7 @@ mod tests {
         assert_eq!(peek_with(true, stop_after_one), (1, false));
         // The public entry point checks before it even connects.
         let a = parse_args(&s(&["--brain", "ws://127.0.0.1:9/v1/session", "--text", "x"])).unwrap();
-        assert!(peek("test", &a, &[0; 4], false, &AtomicBool::new(true)).is_ok());
+        assert!(peek("test", &a, &[0; 4], PeekFor::default(), &AtomicBool::new(true)).is_ok());
     }
 
     #[test]

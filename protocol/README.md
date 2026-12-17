@@ -64,7 +64,8 @@ on one side and not here fails the tests.
   `session.create` carries `lookups.ahead`. A peek's session is always
   dry-run and full screen, so the brain cannot see from it that the
   listening client is in Guide or in a Private capture: such a client must
-  leave `lookups.ahead` (and `media.mpris`) out, and its peek is then
+  leave `lookups.ahead` (and `media.mpris`) out, as must a client whose
+  Stop would not reach the brain while nothing runs, and its peek is then
   transcribed and nothing else. A client that sends no `lookups.ahead`
   gets no early lookup at all. With it, the request's own checks apply on
   the peek's session: the answer model and web search only with

@@ -158,3 +158,46 @@ def test_a_card_the_user_closed_while_it_filled_gets_no_notification(monkeypatch
     assert [e for e in seen if e["type"] == "say"] == []
     assert not [m for m in shown if m.get("type") == "card" and m["state"] == "ready"]
     assert seen[-1]["data"]["state"] == "done"
+
+
+def test_the_summary_waits_for_another_sessions_capture(monkeypatch):
+    """#289: with no window the first card is never delivered, so the result
+    goes out as one say line; that line must not go out while another
+    session captures the screen, and no card is kept for a late window."""
+    from freefall.server.session import Session
+
+    hubs = _hub_spy(monkeypatch)
+    said = []
+    emit = Session.emit
+
+    async def spy(self, type_, **data):
+        if type_ == "say":
+            said.append((data["text"], hubs[0]._masks))
+        return await emit(self, type_, **data)
+
+    monkeypatch.setattr(Session, "emit", spy)
+    masked = []
+
+    async def fake_answer(request, provider, k, **kw):
+        return answers.Outcome("shop", "", "black jacket", ms={"route": 1.0})
+
+    async def capture(entered):
+        async with hubs[0].masked():
+            entered.set()
+            await asyncio.sleep(0.3)
+            masked.append(list(said))  # what went out while the capture ran
+
+    async def under_capture(what, search, brands=(), **kw):
+        yield Product(brand="Zara", name="Jacket", url=ZARA)
+        entered = asyncio.Event()
+        asyncio.get_running_loop().create_task(capture(entered))
+        await entered.wait()
+
+    monkeypatch.setattr(shop, "stream", under_capture)
+    monkeypatch.setattr(shop, "brave", lambda k: None)
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "k")
+    seen, _, replay = _stage_session_answer(monkeypatch, False, fake_answer)
+    assert masked == [[]]
+    assert said == [("black jacket: 1 from Zara", 0)]
+    assert [e["data"]["text"] for e in seen if e["type"] == "say"] == ["black jacket: 1 from Zara"]
+    assert replay == [{"type": "ready", "v": 1}] and hubs[0].cards == {}

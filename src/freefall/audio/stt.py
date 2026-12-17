@@ -227,6 +227,9 @@ def loopback_url(url: str) -> str:
     return str(u).rstrip("/")
 
 
+LOCAL_PROMPT = "Zara, Uniqlo, Burberry, Spotify, Cachivache."
+
+
 class LocalWhisper(OpenAITranscription):
     """OpenAI-compatible transcription on a Whisper server bound to loopback.
 
@@ -237,6 +240,11 @@ class LocalWhisper(OpenAITranscription):
     def __init__(self, model: str, base_url: str, language: str = "", timeout_s: float = 60.0):
         super().__init__(model or LOCAL_DEFAULT_MODEL, None, loopback_url(base_url), LOCAL_VENDOR, language)
         self.timeout_s = timeout_s
+
+    def form(self) -> dict[str, str]:
+        # Shop names Whisper misspells otherwise ("Unico", "Uniclo"); proper
+        # names only, so the prompt does not pull the language either way.
+        return {**super().form(), "prompt": LOCAL_PROMPT}
 
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(

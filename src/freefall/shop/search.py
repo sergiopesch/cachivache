@@ -13,7 +13,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 from ..tools import web
-from .brands import BRANDS, product_url, site_query
+from .brands import BRANDS, SPOKEN, product_url, site_query
 from .page import PageError, fetch_product
 from .record import Product
 
@@ -28,14 +28,17 @@ Search = Callable[[str], Awaitable[list[web.Result]]]
 Fetch = Callable[[str], Awaitable[Product | None]]
 
 
-_BRAND_WORD = re.compile(r"\b(?:(?:on|at|from|in|en|de)\s+)?(zara|uniqlo|burberry)('s)?\b", re.I)
+# ASCII-only case folding for the shop token (see tools/answer.py _SHOP).
+_BRAND_WORD = re.compile(
+    r"\b(?:(?:on|at|from|in|en|de)\s+)?((?a:" + "|".join(sorted(SPOKEN, key=len, reverse=True)) + r"))('s)?\b", re.I
+)
 _JOIN = re.compile(r"\s*(?:,|\band\b|\bor\b|\by\b|\bo\b)\s*(?=$)|^\s*(?:,|\band\b|\bor\b)\s*", re.I)
 
 
 def parse_query(text: str) -> tuple[tuple[str, ...], str]:
     """(shops named, item words): "black jacket on Zara or Uniqlo" ->
     (("zara", "uniqlo"), "black jacket"). No shop named: all three."""
-    named = tuple(dict.fromkeys(m.group(1).lower() for m in _BRAND_WORD.finditer(text)))
+    named = tuple(dict.fromkeys(k for k in (SPOKEN.get(m.group(1).lower()) for m in _BRAND_WORD.finditer(text)) if k))
     what = _BRAND_WORD.sub(" ", text)
     what = " ".join(what.split())
     for _ in range(3):

@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from time import perf_counter
 
 from ..providers.base import ProviderError
+from ..shop.brands import SPOKEN
 from ..types import Message
 from . import web
 
@@ -129,7 +130,8 @@ _CANCEL = re.compile(
 
 
 def _is_request(clause: str) -> bool:
-    return clause.rstrip().endswith("?") or bool(_REQUEST.match(clause.strip()))
+    # "slim jeans on Zara" has no request word but can only be a shop search.
+    return clause.rstrip().endswith("?") or bool(_REQUEST.match(clause.strip())) or early_shop(clause) is not None
 
 
 def spoken_clause(text: str) -> str | None:
@@ -347,16 +349,20 @@ def early_query(clause: str) -> str | None:
     return None
 
 
-_SHOP = r"(?:zara|uniqlo|burberry)"
+# Shop names as spoken, misheard spellings included (shop/brands.py).
+SHOP_ALIASES = SPOKEN
+# ASCII-only case folding for the shop token: under re.I, Unicode "İ" and
+# "ı" match "i", and no lookup key exists for them (Codex review on #328).
+_SHOP = r"(?a:" + "|".join(sorted(SHOP_ALIASES, key=len, reverse=True)) + r")"
 _SHOPS = rf"{_SHOP}(?:(?:\s*,\s*|\s+(?:or|and|o|y)\s+){_SHOP})*"
 _ITEM = r"(?P<item>[^\W\d_]+(?:[\s'-][^\W\d_]+){0,5})"
 _SHOP_EN = re.compile(
-    rf"(?:can you |could you )?(?:(?:find|show|get)(?: me)?|(?:search|look) for) (?:(?:a pair of|an|a|some) )?{_ITEM}"
+    rf"(?:can you |could you )?(?:(?:(?:find|show|get)(?: me)?|(?:search|look) for) )?(?:(?:a pair of|an|a|some) )?{_ITEM}"
     rf" (?:on|at|from|in) (?P<shops>{_SHOPS})",
     re.I,
 )
 _SHOP_ES = re.compile(
-    rf"(?:búscame|buscame|busca|enséñame|enseñame|muéstrame|muestrame) (?:(?:un|una|unos|unas) )?{_ITEM}"
+    rf"(?:(?:búscame|buscame|busca|enséñame|enseñame|muéstrame|muestrame) )?(?:(?:un|una|unos|unas) )?{_ITEM}"
     rf" (?:en|de) (?P<shops>{_SHOPS})",
     re.I,
 )
@@ -410,7 +416,9 @@ def _garment(item: str) -> bool:
 def early_shop(clause: str) -> str | None:
     """The SHOP line for a shopping request in a fixed grammar that names at
     least one of the three shops ("find me a black jacket on Zara or
-    Uniqlo"), or None. Such a request can only be SHOP, so the router is
+    Uniqlo", or just "slim jeans on Zara"), or None. The item must be
+    clothing words only (see _garment), so a bare phrase cannot be anything
+    else. Such a request can only be SHOP, so the router is
     skipped; nothing here buys anything (buy is not in the grammar)."""
     text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
     text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
@@ -422,7 +430,10 @@ def early_shop(clause: str) -> str | None:
             if not _garment(item):
                 return None  # not clearly clothing: the router decides
             shops = re.findall(_SHOP, m.group("shops"), re.I)
-            names = " or ".join(dict.fromkeys(s.capitalize() for s in shops))
+            keys = [SHOP_ALIASES.get(s.lower()) for s in shops]
+            if not keys or None in keys:
+                return None
+            names = " or ".join(dict.fromkeys(k.capitalize() for k in keys))
             return f"{item} on {names}"
     return None
 

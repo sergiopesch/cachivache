@@ -24,6 +24,7 @@ import pytest
 from freefall.audio import write_wav
 from freefall.audio.stt import (
     LocalURLError,
+    LOCAL_PROMPT,
     LocalWhisper,
     OpenAITranscription,
     language_name,
@@ -286,7 +287,7 @@ def test_local_transcription_sends_language_and_16k_audio_and_no_key(offline, wh
     assert text == SPANISH
     (req,) = whisper.posts()
     assert req["path"] == "/v1/audio/transcriptions"
-    assert req["fields"] == {"model": "whisper-1", "response_format": "json", "language": "es"}
+    assert req["fields"] == {"model": "whisper-1", "response_format": "json", "language": "es", "prompt": LOCAL_PROMPT}
     assert req["audio"]["rate"] == 16000 and abs(req["audio"]["seconds"] - 1.0) < 0.01
     assert req["auth"] is None
     assert offline == []  # nothing tried to leave the machine
@@ -663,3 +664,11 @@ def test_cli_flags_exist():
         ["doctor", "--stt", "whisper-local"],
     ):
         assert build_parser().parse_args(argv).stt_language in {"es", "fr", None}
+
+
+def test_local_whisper_is_prompted_with_the_shop_names_only():
+    from freefall.audio.stt import LOCAL_PROMPT
+
+    stt = LocalWhisper("", "http://127.0.0.1:8178/v1")
+    assert stt.form()["prompt"] == LOCAL_PROMPT
+    assert all(w.strip(".").istitle() for w in LOCAL_PROMPT.replace(",", "").split())

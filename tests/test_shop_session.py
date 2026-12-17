@@ -283,3 +283,49 @@ def test_unrelated_words_never_reach_a_speculative_shop_search():
     ):
         out = asyncio.run(answers.answer(said, FakeProvider(script="ACT\n"), "k", today="today", speculate=True))
         assert out is None  # the router's ACT: handed to the planner, no shop search
+
+
+@pytest.mark.parametrize(
+    "said, line",
+    [
+        # ThinkPad Whisper transcripts of spoken shop requests (17 Dec).
+        ("Find me a black jacket on Zara or Unico.", "black jacket on Zara or Uniqlo"),
+        ("Show me white sneakers on Uniclo.", "white sneakers on Uniqlo"),
+        # No request word: clothing words and a shop can only be a search.
+        ("Slim jeans on Zara.", "Slim jeans on Zara"),
+        ("trench coat on Burberry", "trench coat on Burberry"),
+        ("vaqueros negros en Zara", "vaqueros negros on Zara"),
+    ],
+)
+def test_spoken_shop_requests_and_misheard_shop_names(said, line):
+    assert answers.early_shop(said) == line
+    assert answers.spoken_clause(said) == said.strip()
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["Crinch coat on Burberry", "my sister on Zara", "Sara on Zara", "the jacket I bought on Zara", "Unico"],
+)
+def test_bare_phrases_that_are_not_clothing_stay_unclear(said):
+    assert answers.early_shop(said) is None
+    assert answers.spoken_clause(said) is None
+
+
+def test_misheard_shop_names_pick_the_right_shop():
+    assert shop.parse_query("black jacket on Zara or Unico") == (("zara", "uniqlo"), "black jacket")
+    assert shop.parse_query("coat from Burbery") == (("burberry",), "coat")
+
+
+@pytest.mark.parametrize("said", ["jacket on UNİQLO", "coat on Unıqlo", "find me a jacket on ZARA or UNİQLO"])
+def test_non_ascii_lookalikes_of_a_shop_name_are_a_miss_not_an_error(said):
+    # re.I alone lets "İ" and "ı" match "i" (Codex review on #328).
+    assert answers.early_shop(said) is None
+    # A bare phrase is unclear; with a request word the router decides.
+    assert answers.spoken_clause(said) == (said if said.startswith("find") else None)
+    # Not read as Uniqlo: no shop named means all three, as for any query.
+    assert shop.parse_query(said)[0] == (("zara",) if "ZARA" in said else ("zara", "uniqlo", "burberry"))
+
+
+def test_accented_spanish_still_names_the_shop():
+    assert answers.early_shop("búscame una chaqueta en Zara") == "chaqueta on Zara"
+    assert answers.early_shop("cinturón de cuero en ZARA") == "cinturón de cuero on Zara"

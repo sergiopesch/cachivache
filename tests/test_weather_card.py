@@ -105,6 +105,7 @@ def _with_transport(handler, monkeypatch):
     c = httpx.AsyncClient(transport=httpx.MockTransport(wrap))
     monkeypatch.setattr(weather, "client", lambda url: c)
     monkeypatch.setattr(weather, "_coords", {})
+    monkeypatch.setattr(weather, "_bodies", {})
     return seen
 
 
@@ -123,9 +124,60 @@ def test_forecast_looks_the_city_up_once_and_sends_only_its_name_and_coordinates
     fc = asyncio.run(go())
     assert fc.temp_c == 13
     hosts = [r.url.host for r in seen]
-    assert hosts.count("geocoding-api.open-meteo.com") == 1 and hosts.count("api.open-meteo.com") == 2
+    # One reply holds today and tomorrow: the second question asks nobody.
+    assert hosts.count("geocoding-api.open-meteo.com") == 1 and hosts.count("api.open-meteo.com") == 1
     assert dict(seen[0].url.params)["name"] == "London"
     assert dict(seen[1].url.params)["latitude"] == "51.5085"
+
+
+def test_a_recent_forecast_answers_when_the_service_fails_and_an_old_one_does_not(monkeypatch):
+    """17 Dec: one HTTP 503 from the weather service cost a 3 s web answer.
+    Within ten minutes nothing is asked again; after that a failure is
+    covered by the last reply for half an hour, then reported as before."""
+    up = [True]
+
+    def h(r):
+        if r.url.host.startswith("geocoding"):
+            return httpx.Response(200, json={"results": [{"latitude": 51.5085, "longitude": -0.1257}]})
+        return httpx.Response(200, json=body()) if up[0] else httpx.Response(503)
+
+    seen = _with_transport(h, monkeypatch)
+
+    async def go():
+        loop = asyncio.get_running_loop()
+        first = await weather.forecast("London")
+        up[0] = False
+        spot = next(iter(weather._bodies))
+
+        def aged(seconds):
+            weather._bodies[spot] = (loop.time() - seconds, weather._bodies[spot][1])
+
+        aged(weather.FRESH_S - 5)
+        fresh = await weather.forecast("London", "tomorrow")
+        asked = len(seen)
+        aged(weather.FRESH_S + 5)
+        covered = await weather.forecast("London")
+        assert len(seen) == asked + 1  # it did ask; the answer was a 503
+        aged(weather.STALE_S + 5)
+        with pytest.raises(weather.WeatherError):
+            await weather.forecast("London")
+        return first, fresh, covered, asked
+
+    first, fresh, covered, asked = asyncio.run(go())
+    assert asked == 2  # the city, then one forecast
+    assert covered.temp_c == first.temp_c and fresh.when == "tomorrow"
+
+
+def test_a_reply_that_cannot_be_read_is_never_kept(monkeypatch):
+    def h(r):
+        if r.url.host.startswith("geocoding"):
+            return httpx.Response(200, json={"results": [{"latitude": 51.5085, "longitude": -0.1257}]})
+        return httpx.Response(200, json={"current": {}})
+
+    _with_transport(h, monkeypatch)
+    with pytest.raises(weather.WeatherError):
+        asyncio.run(weather.forecast("London"))
+    assert weather._bodies == {}
 
 
 @pytest.mark.parametrize(

@@ -158,23 +158,45 @@ def read(body: dict, place: str, when: str = "", spanish: bool = False, hours: i
     return Forecast(place, when, temp, icon, summary, strip)
 
 
+# The last reply per city. One reply holds now, the next hours and tomorrow,
+# so "and tomorrow?" after "weather in London" needs no second call; and when
+# the service fails (17 Dec: one HTTP 503 cost a 3 s web fallback) a recent
+# reply still answers. The service's own "current" values move every 15 min.
+FRESH_S = 600.0  # served without asking again
+STALE_S = 1800.0  # served only when asking again failed
+_bodies: dict[tuple[float, float], tuple[float, dict]] = {}
+
+
 async def forecast(place: str, when: str = "", spanish: bool = False) -> Forecast:
     """Open-Meteo forecast for a listed city, local time, within TIMEOUT_S per call."""
     loop = asyncio.get_running_loop()
     t0 = loop.time()
-    lat, lon = await coordinates(place)
-    body = await _get(
-        FORECAST_URL,
-        {
-            "latitude": f"{lat:.4f}",
-            "longitude": f"{lon:.4f}",
-            "current": "temperature_2m,weather_code,is_day",
-            "hourly": "temperature_2m,weather_code,is_day",
-            "daily": "temperature_2m_max,temperature_2m_min,weather_code",
-            "forecast_days": 2,
-            "timezone": "auto",
-        },
-    )
+    spot = await coordinates(place)
+    held = _bodies.get(spot)
+    age = loop.time() - held[0] if held else None
+    if held and age < FRESH_S:
+        body = held[1]
+    else:
+        try:
+            body = await _get(
+                FORECAST_URL,
+                {
+                    "latitude": f"{spot[0]:.4f}",
+                    "longitude": f"{spot[1]:.4f}",
+                    "current": "temperature_2m,weather_code,is_day",
+                    "hourly": "temperature_2m,weather_code,is_day",
+                    "daily": "temperature_2m_max,temperature_2m_min,weather_code",
+                    "forecast_days": 2,
+                    "timezone": "auto",
+                },
+            )
+        except WeatherError:
+            if not held or age >= STALE_S:
+                raise
+            body = held[1]
+        else:
+            read(body, place)  # only a reply that reads is kept
+            _bodies[spot] = (loop.time(), body)
     out = read(body, place, when, spanish)
     out.ms = (loop.time() - t0) * 1000
     return out

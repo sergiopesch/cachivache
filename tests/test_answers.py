@@ -595,8 +595,8 @@ def test_a_spoken_aside_stays_out_of_the_planner_fallback_and_unclear_speech_sen
             await s.start(text, user=True, stt_ms=5)
             return await _events(ws)
 
-    asyncio.run(go("PRIVATE_ASIDE. Open the calculator please."))
-    assert planned == ["Open the calculator please."]
+    asyncio.run(go("PRIVATE_ASIDE. Summarize this page please."))
+    assert planned == ["Summarize this page please."]
     sent = [str(m.content) for p in providers for c in getattr(p, "calls", []) for m in c["messages"]]
     assert sent and [m for m in sent if "PRIVATE_ASIDE" in m] == []
     for unclear in (
@@ -610,7 +610,7 @@ def test_a_spoken_aside_stays_out_of_the_planner_fallback_and_unclear_speech_sen
         providers.clear()
         seen = asyncio.run(go(unclear))
         assert [c for p in providers for c in getattr(p, "calls", [])] == []
-        assert planned == ["Open the calculator please."]
+        assert planned == ["Summarize this page please."]
         errors = [e["data"] for e in seen if e["type"] == "error"]
         assert errors and errors[0]["code"] == "unclear"
         assert all("PRIVATE_ASIDE" not in str(e["data"]) for e in seen if e["type"] == "task.updated")
@@ -672,14 +672,14 @@ def test_a_broken_answer_model_still_keeps_spoken_asides_from_the_planner(monkey
             await s.start(text, user=True, stt_ms=5)
             return await _events(ws)
 
-    seen = asyncio.run(go("PRIVATE_ASIDE. Open the calculator please."))
-    assert planned == ["Open the calculator please."]
+    seen = asyncio.run(go("PRIVATE_ASIDE. Summarize this page please."))
+    assert planned == ["Summarize this page please."]
     sent = [str(m.content) for p in providers for c in getattr(p, "calls", []) for m in c["messages"]]
     assert sent and [m for m in sent if "PRIVATE_ASIDE" in m] == []
     assert all("PRIVATE_ASIDE" not in str(e["data"]) for e in seen if e["type"] == "task.updated")
     providers.clear()
     seen = asyncio.run(go("PRIVATE_ASIDE. ANOTHER_ASIDE."))
-    assert planned == ["Open the calculator please."]
+    assert planned == ["Summarize this page please."]
     assert [c for p in providers for c in getattr(p, "calls", [])] == []
     errors = [e["data"] for e in seen if e["type"] == "error"]
     assert errors and errors[0]["code"] == "unclear"

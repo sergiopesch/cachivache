@@ -104,7 +104,7 @@ _REQUEST = re.compile(
     r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|did|can|"
     r"could|would|should|tell|show|find|search|look|open|close|play|pause|resume|skip|next|mute|unmute|"
     r"set|turn|give|convert|check|launch|start|stop|connect|disconnect|put|go|take|make|translate|"
-    r"calculate|i want|i'd like|id like|i need|let's|lets|summarize|summarise|write|reply|draft|"
+    r"calculate|lower|raise|louder|quieter|softer|volume|increase|decrease|reduce|i want|i'd like|id like|i need|let's|lets|summarize|summarise|write|reply|draft|"
     r"read|copy|paste|save|click|type|scroll|select|fill|create|add|remove|delete|send|cancel|"
     # Spanish (Sergio speaks both): question words and common imperatives.
     r"qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cuánto|cuanto|cuánta|cuanta|cómo|como|"

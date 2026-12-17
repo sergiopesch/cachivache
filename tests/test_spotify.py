@@ -321,3 +321,59 @@ def test_a_spoken_aside_is_not_kept_in_the_task_or_replayed_to_the_planner(monke
 
     asyncio.run(run())
     assert planned and all("downstairs" not in title for title in planned)
+
+
+def test_playing_something_shows_what_is_coming_at_once(monkeypatch):
+    from test_system_cards import EXACT, _client, _next, _stage_hub
+
+    sp = FakeSpotify(spotify.Found(f"spotify:playlist:{ID}", "House Classics", "playlist"))
+    _with(monkeypatch, sp)
+
+    async def run():
+        async with _stage_hub() as (hub, reader), _client(hub, capabilities=[*EXACT, "media.mpris"]) as (ws, s):
+            await send(ws, "input.text.append", text="play house music")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            await ack(ws, cmd)
+            card = await _next(reader)
+            while card.get("type") != "card":  # the request first clears the stage
+                card = await _next(reader)
+            assert card["title"] == "House Classics" and card["private"] is True
+            assert card["data"]["variant"] == "now_playing" and card["data"]["status"] == "Playing"
+            assert card["data"]["album"] == "Playlist" and "uri" not in json.dumps(card)
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "said,line",
+    [
+        ("That is too loud. Turn the music down.", "volume -10"),
+        ("Okay so, um, turn the music down a bit please.", "volume -10"),
+        ("Hmm nice song. Can you turn the volume up?", "volume +10"),
+        ("Lower the music please.", "volume -10"),
+    ],
+)
+def test_a_spoken_request_inside_filler_still_gets_its_instant_line(said, line):
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            s.cfg.answers = "fake:router"
+            started = await s.start(said, user=True, stt_ms=4)
+            assert "too loud" not in json.dumps(started) and "nice song" not in json.dumps(started)
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == line
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("said", ["Turn the music down. Actually, never mind.", "Turn the music down. Turn it up."])
+def test_a_withdrawn_or_double_spoken_request_gets_no_instant_line(said):
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            assert (await until(ws, "error"))["code"] == "unclear"
+
+    asyncio.run(run())

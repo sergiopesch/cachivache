@@ -222,3 +222,27 @@ def test_a_later_request_is_in_no_task_list_or_planner_summary_before_its_turn()
             assert "calculator" not in listed and "music" not in listed
 
     asyncio.run(run())
+
+
+RAMBLE = (
+    "So yeah, I just got back and it's freezing outside, honestly I can't believe how cold it got this week. "
+    "Anyway, play some jazz. I think I'll make some tea."
+)
+
+
+def test_one_request_inside_a_long_ramble_is_found():
+    # ThinkPad, 17 Dec: this 16 s clip was refused as unclear 10 times of 10.
+    from freefall import instant
+
+    clause = answers.spoken_clause(RAMBLE)
+    assert clause == "Anyway, play some jazz."
+    found = instant.match(
+        instant.spoken_form(clause), platform="linux", supports_media=True, supports_music_search=True
+    )
+    assert found == instant.Intent("music", text="jazz")
+
+
+def test_a_follow_up_after_a_question_keeps_the_word_that_marks_it():
+    said = "What's the weather in London? And tomorrow?"
+    assert answers.spoken_requests(said) == ["What's the weather in London?", "And tomorrow?"]
+    assert answers.follow_up("And tomorrow?") is not None

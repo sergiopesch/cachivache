@@ -1,0 +1,34 @@
+/* Offline examples only. Use the live theme, including its solid fallback. */
+.demo-details {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  gap: 12px;
+  padding: 16px;
+  background: var(--cc-tint);
+  border-radius: 20px;
+}
+.demo-details dt { display: flex; align-items: center; gap: 10px; }
+.demo-details dd { margin: 0; font-weight: 650; text-align: end; }
+.demo-sage { --cloth: #879d85; }
+.demo-navy { --cloth: #253964; }
+.demo-ecru { --cloth: #f0e7cf; }
+.demo-details dt[class]::before {
+  content: "";
+  flex: none;
+  width: 1em;
+  height: 1em;
+  background: var(--cloth);
+  border: 1px solid var(--cc-line);
+  border-radius: 50%;
+}
+.demo-wardrobe .cc-action + .cc-action {
+  background: var(--cc-tint);
+  color: var(--cc-ink);
+}
+.demo-wardrobe .cc-action { max-width: 100%; }
+@container (max-width: 280px) {
+  .demo-details { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .demo-details dd { text-align: start; }
+  .demo-details dd + dt { margin-top: 10px; }
+}

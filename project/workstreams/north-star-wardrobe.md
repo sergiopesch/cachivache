@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex owns the remaining offline wardrobe and choice previews for #261
+on `agent/codex/wardrobe-sheet` in `assets/linux/stage/`.
+
 ## Demo story
 
 Basic actions first (music on through Spotify's API, volume down), then "take my picture" builds
@@ -65,7 +68,13 @@ Humanoit review (2026-12-16, `project/research/2026-12-16-humanoit.md`): not ado
 runtime. F also spikes NeDO next to Newton VBD; E checks the body mesh against the three matted
 shots by per-view silhouette overlap; F and D use a same-camera, separate-critic visual check.
 
+Codex tested the step C products card for #261 on `agent/codex/shop-cards`.
+It uses the existing #286 fields and synthetic offline results.
+
 ## Spikes versus stages
+
+Codex is timing the three-view edge extraction for #180 and #227
+on `agent/codex/mask-edges` with synthetic masks in `gpu-worker/` and `tests/`.
 
 Codex calibrated [triangle stretch](../../assets/blender/README.md#does-a-fold-look-like-stretch)
 for #181 on `agent/codex/shirt-stretch`. Under a synthetic 98 cm chest

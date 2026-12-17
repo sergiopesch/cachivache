@@ -4,6 +4,15 @@ Codex owns the first four card templates on `agent/codex/stage-cards` (#182).
 Claude owns the stage window, schema and action bridge (#183). The examples
 use synthetic data and the same renderer as the stage.
 
+## Wardrobe previews
+
+Append `?wardrobe` to the preview URL for the [light](wardrobe-light.png)
+and [dark](wardrobe-dark.png) examples. These show the profile, outfit,
+colour choice, confirmation, try-on, avatar, comparison and listening layouts.
+They use the stage renderer with fictional details. Buttons have no effect
+outside the page. The try-on and avatar examples show preparation states.
+They use no photos, measurements from a person or 3D models.
+
 ## Host
 
 Load `cards.css` and `cards.js` as local resources. Call
@@ -30,6 +39,9 @@ together so that the two themes are easy to compare.
   from the shutter. The card never starts a timer, opens the camera or
   receives a photograph. See the [light](camera-light.png) and
   [dark](camera-dark.png) previews.
+- Append `?products` to compare a partial search with a completed one.
+  Prices and sizes are fictional. The stage ignores retailer links and
+  remote images. See the [light](products-light.png) and [dark](products-dark.png) examples.
 - Append `?test` to check actions, updates, keyboard focus, inert source text,
   private markers, pending and error states and viewport overflow.
 - Append `?measure` for timings in milliseconds. Keep the tab visible with the entire first card in view.

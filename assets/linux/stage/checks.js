@@ -22,6 +22,24 @@ function checkCards() {
   check(cameraSlot.querySelector(".cc-lens").textContent === "" &&
     !cameraSlot.textContent.includes("Auto shutter on"), "stale countdown");
   cameraSlot.remove();
+  const shop = document.createElement("div");
+  slot.after(shop);
+  const item = { ...jackets[0], name: "<img src=x>", price: "", sizes: ["XS", "M"] };
+  renderCard(shop, { ...productSample, state: "pending", data: { items: [item] } });
+  check(shop.firstChild.ariaBusy === "true" && shop.querySelector(".cc-searching"), "partial results");
+  check(!shop.querySelector("a,img,video") && shop.textContent.includes(item.name), "active product content");
+  check(shop.textContent.includes("Price unavailable") && shop.querySelectorAll(".cc-size").length === 2,
+    "product details");
+  shop.querySelector(".cc-close").focus();
+  renderCard(shop, productSample);
+  check(document.activeElement === shop.querySelector(".cc-close"), "lost product dismiss focus");
+  check(!shop.querySelector(".cc-searching") && shop.firstChild.ariaBusy === "false", "stale progress");
+  check(shop.querySelectorAll(".cc-product").length === 3 && shop.textContent.includes("Sold out") &&
+    shop.textContent.includes("Stock unknown") && !shop.textContent.includes(item.name), "wrong stock");
+  check(shop.firstChild.scrollWidth <= shop.clientWidth + 1, "product overflow");
+  renderCard(shop, { ...productSample, data: { items: [] } });
+  check(!shop.querySelector(".cc-product") && shop.textContent.includes("Nothing found"), "stale products");
+  shop.remove();
   const glass = matchMedia("(prefers-contrast: no-preference)").matches &&
     !matchMedia("(prefers-reduced-transparency: reduce)").matches;
   const surface = getComputedStyle(slot.querySelector(".cc-card"));
@@ -37,6 +55,21 @@ function checkCards() {
   check(statusSlot.querySelector(".cc-card[data-private=true] .cc-message")?.textContent ===
     "Ready for your next request.", "private status");
   statusSlot.remove();
+  const example = document.createElement("div");
+  slot.after(example);
+  example.className = "demo-wardrobe";
+  for (const sample of wardrobe) {
+    previewWardrobe(example, sample);
+    const panel = example.firstElementChild;
+    check(panel.dataset.private === "true" && panel.querySelector(".cc-close"), sample.kind + " privacy");
+    check(!panel.querySelector("img, video, a, canvas"), sample.kind + " active media");
+    check(panel.scrollWidth <= panel.clientWidth + 1, sample.kind + " overflow");
+    check(panel.querySelectorAll("dt").length === (sample.rows?.length || 0), sample.kind + " details");
+    const buttons = panel.querySelectorAll(".cc-action");
+    check(buttons.length === (sample.choices?.length || 0), sample.kind + " choices");
+    if (sample.kind === "confirm") check(buttons[0].textContent === "Keep profile", "destructive default");
+  }
+  example.remove();
   const system = samples[1];
   const events = [];
   slot.parentNode.addEventListener("card_action", e => events.push(e.detail), { once: true });
@@ -114,7 +147,7 @@ async function measureCards() {
   document.addEventListener("visibilitychange", interrupt);
   try {
     await document.fonts.ready;
-    for (const card of [...samples, cameraSamples[1], musicSample]) {
+    for (const card of [...samples, cameraSamples[1], musicSample, productSample]) {
       const times = [];
       for (let i = 0; i < 35; i++) {
         renderCard(slot, { ...card, state: "pending", data: {} });

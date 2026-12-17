@@ -22,6 +22,7 @@ function renderCard(container, card) {
       complete: "m4 12 5 5L20 6",
       answer: "M4 8v8M9 3v18m5-15v12m5-8v4",
       info: "M12 3a9 9 0 1 0 .01 0M12 11v5m0-9v.2",
+      products: "M4 8h16l1 13H3L4 8Zm5 3V6a3 3 0 0 1 6 0v5",
       results: "M10 3a7 7 0 1 0 .01 0m5 12 6 6",
       system: "M3 7h4m4 0h10M3 17h10m4 0h4M9 5a2 2 0 1 0 .01 0M15 15a2 2 0 1 0 .01 0",
       undo: "M9 4 3 10l6 6M3 10h11a6 6 0 0 1 6 6v3",
@@ -140,6 +141,34 @@ function renderCard(container, card) {
     }
   }
 
+  // Shop records contain remote URLs. The stage only draws local text.
+  function products(panel) {
+    const items = Array.isArray(data.items) ? data.items.filter(item => item?.name) : [];
+    if (items.length) {
+      const list = add(panel, "ol", "cc-products");
+      for (const item of items) {
+        const row = add(list, "li", "cc-product");
+        const details = add(row, "div", "cc-details");
+        if (item.brand) add(details, "span", "cc-brand", item.brand);
+        add(details, "strong", "cc-product-name", item.name);
+        add(row, "strong", "cc-price", item.price || "Price unavailable");
+        const sizes = Array.isArray(item.sizes) ? item.sizes.filter(size => typeof size === "string") : [];
+        const stock = add(row, "div", "cc-stock");
+        if (item.in_stock === false) {
+          add(stock, "span", "cc-muted", "Sold out");
+        } else if (sizes.length) {
+          add(stock, "span", "cc-muted", "Sizes");
+          for (const size of sizes) add(stock, "span", "cc-size", size);
+        } else {
+          add(stock, "span", "cc-muted", item.in_stock === true ? "In stock" : "Stock unknown");
+        }
+      }
+    } else if (state === "ready") {
+      add(panel, "p", "cc-muted", data.text || "Nothing found.");
+    }
+    if (state === "pending") add(panel, "p", "cc-searching", "Checking shops…");
+  }
+
   const panel = document.createElement("article");
   panel.className = "cc-card";
   panel.dataset.private = String(card.private === true);
@@ -163,20 +192,7 @@ function renderCard(container, card) {
   } else if (kind === "info" && data.variant === "now_playing" && data.track) {
     nowPlaying(panel);
   } else if (kind === "products") {
-    if (data.items?.length) {
-      references(panel, data.items.map((item) => ({
-        title: item.name,
-        url: item.url,
-        snippet: [
-          item.brand,
-          item.price,
-          item.in_stock === false ? "Sold out" : item.sizes?.length ? "Sizes " + item.sizes.join(", ") : "",
-        ].filter(Boolean).join(" · "),
-      })), false);
-    } else {
-      add(panel, "p", "cc-muted", data.text || "Nothing found.");
-    }
-    if (state === "pending") panel.setAttribute("aria-busy", "true");
+    products(panel);
   } else if (kind === "results") {
     if (data.items?.length) references(panel, data.items, false);
     else add(panel, "p", "cc-muted", "No results found.");

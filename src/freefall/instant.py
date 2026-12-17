@@ -244,12 +244,16 @@ def now_playing(low: str) -> bool:
     return bool(_NOW_EN.match(low) or _NOW_ES.match(low))
 
 
-_BARE_PAUSE = re.compile(r"^(?:pause|pause it|pause that|pausa|para la m[uú]sica)$")
+# Only these explicit words pause the music when nothing runs. Withdrawals
+# ("cancel", "never mind", "abort", "cancela") never touch playback (Codex
+# review on #389), and a phrase that names the music ("para la música") is an
+# ordinary media request.
+_BARE_PAUSE = re.compile(r"^(?:pause|pause it|pause that|pausa|stop|stop it|stop that|stop stop|para|páralo|paralo)$")
 
 
 def bare_pause(text: str) -> bool:
-    """A bare "pause" (no music named). It pauses the music only when no task
-    runs; while one runs it stops the task like "stop"."""
+    """A bare "stop" or "pause" (no music named). It pauses the music only
+    when no task runs; while one runs it stops the task."""
     low = _MEDIA_TRAIL.sub("", _MEDIA_LEAD.sub("", text.lower().strip(" .!,?¿")))
     return bool(_BARE_PAUSE.match(low))
 

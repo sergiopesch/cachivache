@@ -705,12 +705,14 @@ class Session:
             if not text:
                 await self.emit("error", code="audio", message="No speech heard")
                 return
-            if is_stop(text) or instant.bare_pause(text):
+            bare = instant.bare_pause(text)
+            if is_stop(text) or bare:
                 # Nothing running and music under our control: a bare "stop" or
                 # "pause" means the music (hands-free, the user hears it), and
-                # listening goes on. Otherwise stop like Esc twice, even while a
+                # listening goes on. A withdrawal ("cancel", "never mind") never
+                # touches playback. Otherwise stop like Esc twice, even while a
                 # task runs (a new task would only be refused as busy).
-                if not self.turn_busy() and self.music_stop_ok():
+                if bare and not self.turn_busy() and self.music_stop_ok():
                     self.start_instant(text, instant.Intent("media", text="pause"), user=True, stt_ms=stt_ms)
                     return
                 await self.stop()

@@ -1123,7 +1123,7 @@ def test_longer_requests_about_music_still_go_to_the_model(text):
     assert intent is None or intent.kind not in ("volume", "media")
 
 
-@pytest.mark.parametrize("text", ["pause", "Pause.", "okay, pause", "pause it please", "pausa"])
+@pytest.mark.parametrize("text", ["pause", "Pause.", "okay, pause", "pause it please", "pausa", "stop", "okay, stop"])
 def test_a_bare_pause_is_recognised_but_never_an_instant_line(text):
     # The session decides: music when idle, a stop while a task runs.
     assert instant.bare_pause(text)
@@ -1131,6 +1131,18 @@ def test_a_bare_pause_is_recognised_but_never_an_instant_line(text):
     assert intent is None or intent.kind != "media"
 
 
-@pytest.mark.parametrize("text", ["pause the video", "pause and open firefox", "paused"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "pause the video",
+        "pause and open firefox",
+        "paused",
+        "cancel",
+        "never mind",
+        "abort",
+        "cancela",
+        "para la música",
+    ],
+)
 def test_pause_with_other_words_is_not_bare(text):
     assert not instant.bare_pause(text)

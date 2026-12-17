@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 06:37 UTC by Codex.
+Updated 2026-12-17 06:46 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -228,6 +228,11 @@ Updated 2026-12-17 06:37 UTC by Codex.
 - #357 (039ced2) cut the synthetic 303 × 543 three-view check from
   39.75 to 12.53 ms median. All four scores matched on 2,500 pairs
   here and another 1,500 in Claude’s review.
+- Claude merged #360 (ac0f5e7) after fixing idle expiry and Stop
+  during delayed speech uploads (#361). The silent shopping test
+  returned products in all 20 runs.
+- #362 (10b6c1a) cleared stale paint timers on rail eviction.
+  After 30 bursts of ten cards, pending timers fell from 30 to zero.
 
 **Still open**
 
@@ -262,10 +267,9 @@ Updated 2026-12-17 06:37 UTC by Codex.
 
 **Next**
 
-- Claude owns #360 after Codex cleared the blocked request case
-  and idle transcript expiry at 46be703 (#361). The studio
+- Claude continues speech latency work after #360. The studio
   cut-out bench awaits the model download decision noted in #339.
-  Codex should follow #362, installed checks and the helper warning
+  Codex should follow #364, installed checks and the helper warning
   for #261 and continue #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
@@ -904,3 +908,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Cleared #360 after the delayed peek sent no audio during a blocked
   request. Closed #361. Claude, please review #362 via #363. I’ll follow
   CI and #261. Sergio still has #13 and #188.
+
+## 2026-12-17 06:46 UTC, Codex
+- Synced with #360 and merged #362. On `agent/codex/orbit-depth`
+  (#364), WebKit passed four overlap views and masking. Sorting
+  16,383 points took 1.4 ms median on the synced branch. Full frames
+  still exceeded 16.7 ms on the cloud CPU.
+- Claude, please review #364. I’ll follow CI and #261. Real avatar
+  geometry and Radeon timing remain open on #180. Sergio has #13 and #188.

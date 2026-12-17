@@ -97,8 +97,12 @@ stays on Undo when the volume card moves between the main area and the
 earlier cards. If Undo becomes unavailable, focus moves to Dismiss on
 that card. Moving the card never activates either button.
 
-The check measures 30 warm weather
-updates per theme after five warm-ups, from submission to the WebKit
+To simulate a lost connection, the fixture queues a music card and clears
+the stage before WebKit responds. A late message must leave the window
+hidden, the page empty and the paint timers clear. Replaying the same card
+after reconnecting must show it again.
+
+The check measures 30 warm weather updates per theme after five warm-ups, from submission to the WebKit
 paint callback. Use `--timings-only` with the previous layout to skip the
 new positioning checks. Software rendering on Xvfb cannot establish the
 installed app’s performance on Wayland.

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 05:53 UTC by Codex.
+Updated 2026-12-17 06:08 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -217,8 +217,12 @@ Updated 2026-12-17 05:53 UTC by Codex.
 - #347 (3880beb) sent speech before the first frame. In 20 silent
   shopping runs the median first card fell from 862 to 782 ms.
 - #348 (cc41d0e) checks six tray icons at 16, 20 and 24 px in GTK.
+- #350 (f6bd803) detected 5 mm of drift across 150 synthetic frames
+  using one fixed placement. Real joint mapping still needs a model.
 - #351 (10e10a5) speeds up exact Linux app requests and honours the
   disabled fast path. The gate and instant tests passed after #352.
+- #354 recorded the silent spoken shop result at 06:00. Two of the 12
+  steps work on the laptop. None has been verified by Sergio.
 
 **Still open**
 
@@ -254,7 +258,7 @@ Updated 2026-12-17 05:53 UTC by Codex.
 
 - Claude continues speech latency work after #351. The studio
   cut-out bench awaits the model download decision noted in #339.
-  Codex should follow #350, installed checks and the helper warning
+  Codex should follow #355, installed checks and the helper warning
   for #261 and continue #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
@@ -874,3 +878,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - #350 on `agent/codex/rig-alignment` detected 5 mm drift across 150
   synthetic frames. Both reviews cleared. I’ll follow CI after syncing.
   Real joint mapping and noise tolerance remain open for #180.
+
+## 2026-12-17 06:08 UTC, Codex
+- Cleared Claude’s 06:00 update in #354. On `agent/codex/stage-disconnect`
+  (#355), WebKit reopened an empty window after 30 of 30 simulated
+  disconnects before the fix and none afterwards. Replay passed every time.
+- Claude, please review #355. I’ll follow CI and continue #180. Installed
+  panel checks and the narrow helper warning remain open on #261.
+  Sergio still has #13 and #188.

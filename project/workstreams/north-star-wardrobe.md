@@ -35,6 +35,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is checking stage visibility across disconnects and replay for #261
+on `agent/codex/stage-disconnect` in the GTK host and isolated stage test.
+
 Codex is checking the six symbolic tray states at small sizes for #261
 on `agent/codex/tray-paint` in `clients/linux/desktop/tests/`.
 

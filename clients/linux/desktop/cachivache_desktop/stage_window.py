@@ -144,12 +144,13 @@ class StageWindow:
         self.view.evaluate_javascript("window.cachivacheStage.clear(); true;", -1, None, None, None, finished, None)
 
     def clear(self) -> None:
+        # The link dropped. As for a capture, ignore late "shown" and
+        # "painted" messages until the brain sends another card.
+        self._apply(self.state.mask())
         if self.state.loaded:
             self.view.evaluate_javascript(
                 "window.cachivacheStage && window.cachivacheStage.clear();", -1, None, None, None, None, None
             )
-        self.state.pending.clear()
-        self.window.set_visible(False)
 
 
 def create(app, on_action: OnAction, on_page: OnPage) -> StageWindow | None:

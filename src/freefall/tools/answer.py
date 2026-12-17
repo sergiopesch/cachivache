@@ -438,6 +438,11 @@ async def answer(
             failed.append("TimeoutError")
             break
         except Exception as exc:
-            failed.append(type(exc).__name__)
+            # A provider error says only the status or error kind (never the
+            # request or the reply), so it is kept short for the log.
+            why_failed = type(exc).__name__
+            if type(exc).__name__ == "ProviderError":
+                why_failed += f"({' '.join(str(exc).split())[:80]})"
+            failed.append(why_failed)
     ms["answer"] = (perf_counter() - t2) * 1000
     return Outcome("search", said[:600] or results_answer(text, results), text, results, ms, failed)

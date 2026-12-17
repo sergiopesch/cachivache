@@ -1158,3 +1158,19 @@ def test_an_empty_or_failed_answer_gets_one_retry_before_the_titles():
         )
     )
     assert out.text.startswith("Top results") and out.failed == ["RuntimeError", "RuntimeError"]
+
+
+def test_a_provider_error_names_its_status_in_the_log_line():
+    from freefall.providers.base import ProviderError
+
+    calls, search = _timed_search(WEATHER, delay=0)
+
+    class Failing:
+        async def stream(self, *a, **k):
+            raise ProviderError("OpenAI Responses: HTTP 503")
+            yield ""
+
+    out = run(
+        answers.answer("What's the weather in London?", Failing(), "k", today=TODAY, search=search, speculate=True)
+    )
+    assert out.failed == ["ProviderError(OpenAI Responses: HTTP 503)"] * 2

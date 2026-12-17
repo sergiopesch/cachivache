@@ -45,7 +45,7 @@ def allowed_navigation(uri: str) -> bool:
 def page_message(raw: str) -> dict | None:
     """A validated message from the page, or None. Kinds: loaded, shown,
     empty, painted/evicted {card, state, paint_seq}, card_action {card, action}.
-    Only painted may also carry product or studio picture counts."""
+    Only painted may also carry product, studio or try-on picture counts."""
     try:
         msg = json.loads(raw)
     except (TypeError, ValueError):
@@ -169,7 +169,7 @@ class PageState:
                 msg["state"],
                 now,
                 accepted=accepted,
-                picture_limit=12 if kind == "products" else 3 if kind == "profile" else 0,
+                picture_limit={"products": 12, "profile": 3, "tryon": 1}.get(kind, 0) if isinstance(kind, str) else 0,
             )
         elif msg.get("type") == "dismiss":
             self.arrived.pop(str(msg.get("id", "")), None)

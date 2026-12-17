@@ -46,6 +46,12 @@ HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
 STAGE_FRAME_TIMEOUT_S = 5.0  # for a frame grabbed after the stage hid its cards
+# Waits before each `media now` read that fills a Playing card: the first at
+# once (the song before the switch), then while Spotify starts the new item
+# (about 3 s on the ThinkPad, 17 Dec). Five reads, the last 4.6 s after the play.
+PLAYING_READS_S = (0.1, 0.9, 1.0, 1.0, 1.6)
+PLAYING_READ_TIMEOUT_S = 1.5  # a read is a local D-Bus call: milliseconds when it works
+_NO_REPLY = object()
 # What a standby session (session.create standby) may send.
 STANDBY_EVENTS = frozenset({"computer.command.results", "computer.input.nack", "confirm.reply", "client.state"})
 # What the user is told when a screen capture is refused (CaptureRefused.cause).
@@ -478,6 +484,30 @@ class Session:
         self.job = asyncio.create_task(run())
         return self.job
 
+    def can_read_now(self) -> bool:
+        """`media now` may be asked here outside a request: where an Undo
+        could run, on a client that reads the music app."""
+        return self.can_run_undo() and "media.now" in self.capabilities
+
+    async def start_read_now(self) -> asyncio.Task:
+        """Ask the client what is playing, as this session's job (so Stop
+        cancels it and it never runs beside another task). Read only. The
+        job's result is the track, {} for nothing playing, None for no
+        usable reply."""
+        self.idle()
+
+        async def run():
+            try:
+                b = self.brain()
+                await b.raw(["media now"], task="Now playing")
+                failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
+                return None if failed or len(b.timings) != 1 else b.executor.now_playing
+            finally:
+                await self.label("Listening")
+
+        self.job = asyncio.create_task(run())
+        return self.job
+
     @staticmethod
     def _undo(lines, task, exact=False):
         """The card keeps only the lines, never this session: Undo runs on
@@ -557,10 +587,107 @@ class Session:
             if not stage_ok:
                 return False
             try:
-                return await self.show_card(now_playing_card(track), keep_undelivered=False)
+                card = now_playing_card(track)
+                shown = await self.show_card(card, keep_undelivered=False)
             except ValueError as exc:  # a card the hub refused: log no content
                 log(f"playing card refused: {exc}")
                 return False
+        if shown and self.mode != "dry-run":
+            self._fill_playing(found, card["id"])
+        return bool(shown)
+
+    @staticmethod
+    def _is_item(found, track) -> bool:
+        """The track the music app reports belongs to what was asked to play:
+        the song itself, a song of that album, or one by that artist. A
+        playlist cannot be told this way (see _fill_playing)."""
+        name = (found.name or "").casefold()
+        if found.kind == "track":
+            return (track.get("url") or "").rstrip("/").endswith("/track/" + found.uri.rsplit(":", 1)[-1])
+        if found.kind == "album":
+            return bool(name) and (track.get("album") or "").casefold() == name
+        if found.kind == "artist":
+            return bool(name) and name in [a.casefold() for a in track.get("artists") or []]
+        return False
+
+    def _fill_playing(self, found, cid):
+        """Put the real title, artists, album and cover on the Playing card
+        once the music app reports the new track (#436 target 5). The
+        command is already done: this runs beside it, owned by the stage,
+        and asks the client `media now` a few times (PLAYING_READS_S).
+
+        The song that was playing before must never be shown as the new
+        one. A read is trusted when it matches what was asked (_is_item);
+        for a playlist, when it differs from the first read, which is taken
+        at once, before Spotify can have switched. If the first read already
+        was the new song, or nothing ever matches, the card stays as it is.
+
+        Ends with no further read on Stop, on a new request, when the card
+        is dismissed or a newer card is shown. Nothing is put on a card
+        while a screen capture holds the stage hidden."""
+        from ..tools import cover
+        from .cards import now_playing_card
+
+        hub = self.stage
+
+        def same(a, b):
+            """Two reads of one song. The track's address decides when both
+            reads have it. Otherwise the title, and the artists only when
+            both reads name some: details that arrive late (an address, the
+            artists, an album) are never read as a change of song."""
+            if a.get("url") and b.get("url"):
+                return a["url"] == b["url"]
+            if (a.get("title") or "").casefold() != (b.get("title") or "").casefold():
+                return False
+            who = [[x.casefold() for x in t.get("artists") or []] for t in (a, b)]
+            return not (who[0] and who[1]) or who[0] == who[1]
+
+        async def read():
+            runner = hub.reader()
+            if runner is None:
+                return None  # every client is busy or gone: try at the next turn
+            try:
+                job = await runner.start_read_now()
+            except ValueError:
+                return None  # it became busy meanwhile
+            try:
+                # wait_for cancels the session's job with it: no read is left open.
+                return await asyncio.wait_for(job, PLAYING_READ_TIMEOUT_S)
+            except TimeoutError:
+                return _NO_REPLY
+
+        async def fill():
+            first = None
+            for wait in PLAYING_READS_S:
+                await asyncio.sleep(wait)
+                if not hub.is_newest(cid):
+                    return
+                track = await read()
+                if track is _NO_REPLY or not hub.is_newest(cid):
+                    return  # a client that does not answer is not asked again
+                if track is None:
+                    continue
+                if first is None:
+                    first = track  # {} when nothing was playing
+                if not track or track.get("status") != "Playing":
+                    continue
+                changed = found.kind == "playlist" and track is not first and not (first and same(first, track))
+                if not (self._is_item(found, track) or changed):
+                    continue
+                url = track.get("art_url")
+                art = cover.cached(url)
+                async with self._showing() as stage_ok:
+                    if not stage_ok:
+                        return
+                    with suppress(ValueError):
+                        if not await hub.refresh(now_playing_card(track, cid, art)):
+                            return
+                if art is None and cover.allowed(url):
+                    self._add_cover(track, cid, url)
+                return
+
+        hub.stop_filling()  # an earlier play's reads are no longer wanted
+        hub.filling = asyncio.get_running_loop().create_task(fill())
 
     def _add_cover(self, track, cid, url):
         """Fetch the cover after the card is up (the card never waits for it)
@@ -2255,8 +2382,12 @@ class Session:
         self.job = asyncio.create_task(run())
         return self.job
 
-    async def stop(self, notify=True):
+    async def stop(self, notify=True, *, ending=False):
+        """ending: the socket closed (not a Stop). The reads that fill a
+        Playing card belong to the stage and go on after the request ends."""
         self.stopping = True
+        if self.stage is not None and not ending:
+            self.stage.stop_filling()  # no read or card update after a Stop
         # A separate control channel can stop push-to-talk mid-upload.
         # Only the end marker separates the remaining frames from a new request.
         if self.audio or self.audio_overflow:
@@ -2289,7 +2420,7 @@ class Session:
             if self.capture:
                 cleanup.callback(self.capture.stop)
             cleanup.push_async_callback(self.live_stop, notify=False)
-            await self.stop(False)
+            await self.stop(False, ending=True)
 
     async def call(self, op, **args):
         if self.local and op == "run_task":

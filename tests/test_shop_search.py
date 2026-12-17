@@ -187,3 +187,39 @@ def test_products_card():
     assert b["price"] == "1,234.00 JPY" and b["image"] is None
     assert card["data"]["text"] == "2 from Zara, Uniqlo"
     assert products_card("x", [], state="pending")["data"]["text"] == "Looking…"
+
+
+def test_shop_searches_ask_brave_for_twenty_uk_results(monkeypatch):
+    # Bare categories ("trench coat") fill the first 10 with listing pages,
+    # and without a country Brave returns the US storefronts.
+    seen = {}
+
+    async def fake(query, key, **kw):
+        seen.update(kw, query=query)
+        return []
+
+    monkeypatch.setattr(search_mod.web, "search", fake)
+    asyncio.run(search_mod.brave("k")("trench coat site:zara.com"))
+    assert seen == {"query": "trench coat site:zara.com", "count": 20, "country": "GB"}
+
+
+def test_web_search_sends_country_only_when_given(monkeypatch):
+    from freefall.tools import web
+
+    sent = []
+
+    class Resp:
+        status_code = 200
+
+        def json(self):
+            return {"web": {"results": []}}
+
+    class Client:
+        async def get(self, url, params, **kw):
+            sent.append(params)
+            return Resp()
+
+    monkeypatch.setattr(web, "client", lambda _url: Client())
+    asyncio.run(web.search("q", "k", country="GB"))
+    asyncio.run(web.search("q", "k"))
+    assert sent[0]["country"] == "GB" and "country" not in sent[1]

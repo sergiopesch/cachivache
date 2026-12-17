@@ -143,10 +143,18 @@ async def stream(
             await asyncio.gather(*pending, return_exceptions=True)
 
 
-def brave(key: str, count: int = 10) -> Search:
+# A bare category ("trench coat") fills the first 10 results with listing
+# pages on Zara and Burberry; product pages rank 4th to 10th even when found
+# (ThinkPad, 17 Dec). 20 is Brave's maximum and costs one request all the same.
+SEARCH_COUNT = 20
+# Sergio shops in the UK: without this Brave returns the US storefronts.
+SHOP_COUNTRY = "GB"
+
+
+def brave(key: str, count: int = SEARCH_COUNT, country: str = SHOP_COUNTRY) -> Search:
     """A ``Search`` backed by the Brave Search API with ``key``."""
 
     async def run(query: str) -> list[web.Result]:
-        return await web.search(query, key, count=count)
+        return await web.search(query, key, count=count, country=country)
 
     return run

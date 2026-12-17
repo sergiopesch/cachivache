@@ -46,6 +46,10 @@ ACT
   The request asks to do something on the computer (open, close, click, type, write, play,
   change a setting, send, buy, delete), mentions what is on the screen, or you are unsure.
 
+The request may start with the user's previous question, then a short follow-up to it ("what
+about in Madrid?", "and tomorrow?"). Then route the previous question with the follow-up's
+change applied, never ACT for the follow-up alone.
+
 Today is {today}."""
 
 ANSWER_MAX_TOKENS = 1024
@@ -377,6 +381,86 @@ def early_query(clause: str) -> str | None:
     return None
 
 
+# A short follow-up to the previous question: "what about in Madrid?",
+# "and tomorrow?", "¿y en Madrid?". Only the subject after the lead words is
+# taken; the previous question gives it its meaning (17 Dec: "what about in
+# Madrid?" after a London weather card went to the screen planner, 14 s).
+_FOLLOW_LEAD = r"(?:(?:ok|okay|so|um|uh|right|hmm|vale|bueno)[,\s]+)*"
+_FOLLOW_UP = re.compile(
+    _FOLLOW_LEAD
+    + r"(?:(?:(?:and )?(?:what|how) about|y qué tal|y que tal|qué tal|que tal)\s+(?:(?:in|for|at|en|para)\s+)?"
+    r"|(?:and|y)\s+(?:in|for|at|en|para)\s+)"
+    r"(?P<subject>[^\W\d_][\w' -]{0,59})",
+    re.I,
+)
+FOLLOW_UP_TTL_S = 5 * 60  # an earlier question is the context of a follow-up for five minutes
+
+
+def follow_up(clause: str) -> str | None:
+    """The subject of a short follow-up ("Madrid" in "what about in
+    Madrid?", "tomorrow" in "and tomorrow?"), or None when the clause is
+    not one. After a bare "and"/"y" only a place preposition or a
+    recognised day counts: "and open Firefox" is a request of its own."""
+    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
+    m = _FOLLOW_UP.fullmatch(text)
+    if not m:
+        bare = re.fullmatch(_FOLLOW_LEAD + r"(?:and|y)\s+(?P<when>.+)", text, re.I)
+        when = " ".join(bare.group("when").split()).casefold() if bare else ""
+        return when if when in _WHEN else None
+    subject = " ".join(m.group("subject").split())
+    return subject if len(subject.split()) <= 4 else None
+
+
+def _weather_parts(query: str) -> tuple[str, str] | None:
+    """(word, day) of a weather query made only of the word, a listed city
+    and an optional recognised day ("weather London today"), else None: a
+    query with anything more ("next week", a date) keeps the router, which
+    can carry that over."""
+    word, _, rest = " ".join(query.split()).casefold().partition(" ")
+    if word not in ("weather", "tiempo") or not rest:
+        return None
+    when = ""
+    for phrase in sorted(set(_WHEN.values()), key=len, reverse=True):
+        if rest.endswith(" " + phrase):
+            rest, when = rest[: -len(phrase) - 1], phrase
+            break
+    return (word, when) if rest in _PLACES else None
+
+
+def _split_when(rest: str) -> tuple[str, str]:
+    """("Madrid", "today") from the "Madrid today" of a rebuilt weather query."""
+    for phrase in sorted(set(_WHEN.values()), key=len, reverse=True):
+        if rest.endswith(" " + phrase):
+            return rest[: -len(phrase) - 1], phrase
+    return rest, ""
+
+
+def follow_up_query(previous: str, subject: str) -> str | None:
+    """A weather search rebuilt for a follow-up about a listed city, or None.
+    The previous question must be a weather question in the fixed grammar
+    (or the query built from one): only its word and day are kept, the place
+    comes from the closed city list, so nothing else said ever reaches Brave
+    on this path and no date the user gave is dropped."""
+    parts = _weather_parts(early_query(previous) or previous)
+    if parts is None:
+        return None
+    word, when = parts
+    rest = subject.casefold()
+    for phrase in sorted(_WHEN, key=len, reverse=True):
+        if rest == phrase:
+            return None  # "and tomorrow?": a new day, the same place; the router rewrites it
+        if rest.endswith(" " + phrase):
+            rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
+            break
+    place = _PLACES.get(rest)
+    return " ".join(p for p in (word, place, when) if p) if place else None
+
+
+def with_previous(previous: str, request: str) -> str:
+    """What the router and the answer model see for a follow-up."""
+    return f"Previous question: {previous}\nFollow-up: {request}"
+
+
 # Shop names as spoken, misheard spellings included (shop/brands.py).
 SHOP_ALIASES = SPOKEN
 # ASCII-only case folding for the shop token: under re.I, Unicode "İ" and
@@ -532,6 +616,7 @@ async def answer(
     why: list[str] | None = None,
     speculate: bool = False,
     partial: Callable[[str, list[web.Result]], None] | None = None,
+    previous: str | None = None,
     weather: bool = False,
 ) -> Outcome | None:
     """None: not a question, hand it to the planner (ACT or an unrecognised
@@ -546,18 +631,38 @@ async def answer(
 
     partial: called (never awaited) once the search results are in, with no
     text yet, then with the answer so far as the answer model writes it (cut
-    like the final text), so a card can show it before the model finishes."""
+    like the final text), so a card can show it before the model finishes.
+
+    previous: the user's previous question (or its search query), when the
+    request is a short follow-up to it (see follow_up). A weather follow-up
+    about a listed city is searched at once; any other follow-up goes to the
+    router and the answer model together with the previous question."""
     ms: dict[str, float] = {}
     t0 = perf_counter()
     early = None
-    # weather: a listed-city weather question becomes a forecast card from a
-    # weather API (tools/weather.py), not web snippets (Sergio, 17 Dec).
-    spot = weather_place(request) if speculate and weather else None
-    if spot:
-        ms["route"] = (perf_counter() - t0) * 1000
-        return Outcome("weather", spot[1], spot[0], ms=ms, spanish=spot[2])
-    guess = early_query(request) if speculate and brave_key else None
-    shop = early_shop(request) if speculate and not guess else None
+    subject = follow_up(request) if previous else None
+    guess = None
+    if subject is not None:
+        if speculate and (brave_key or weather):
+            guess = follow_up_query(previous, subject)
+        parts = guess.split(" ", 1) if guess else []
+        place, when = _split_when(parts[1]) if parts else ("", "")
+        if weather and place and when in _FORECAST_WHEN:
+            # A weather follow-up about a listed city: the same forecast card.
+            ms["route"] = (perf_counter() - t0) * 1000
+            return Outcome("weather", when, place, ms=ms, spanish=parts[0] == "tiempo")
+        if not brave_key:
+            guess = None
+        request = with_previous(previous, request)
+    else:
+        # weather: a listed-city weather question becomes a forecast card from a
+        # weather API (tools/weather.py), not web snippets (Sergio, 17 Dec).
+        spot = weather_place(request) if speculate and weather else None
+        if spot:
+            ms["route"] = (perf_counter() - t0) * 1000
+            return Outcome("weather", spot[1], spot[0], ms=ms, spanish=spot[2])
+        guess = early_query(request) if speculate and brave_key else None
+    shop = early_shop(request) if speculate and not guess and subject is None else None
     if shop:
         # Names a shop in the fixed shopping grammar: it can only be SHOP.
         # Saves the router call (552 ms median, 1.4 s p95 on the ThinkPad).

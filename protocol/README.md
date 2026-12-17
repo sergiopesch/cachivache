@@ -47,6 +47,14 @@ on one side and not here fails the tests.
   that end marker. A client keeping the connection open must still send
   the marker before another recording or a switch to Live. A client
   closing the connection can simply disconnect.
+- Hands-free speculation: while the voice detector's hangover runs, a client
+  may send the utterance so far in a short session of its own, ending with
+  `input.audio.peek`. The brain starts transcribing it and keeps only the
+  pending transcript, in memory, for at most 10 s. The request's
+  `input.audio.end` may then carry `peeked`, the byte length of that peek,
+  when no speech followed it; the brain reuses the transcript only if the
+  request's first `peeked` bytes are the same audio. Nothing is planned or
+  run from a peek.
 - Live uses continuous `audio_in` between Live start and stop. It needs
   no `input.audio.end`. When the brain ends Live (including double Esc)
   or startup fails,

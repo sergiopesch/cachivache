@@ -307,7 +307,7 @@ fn run(a: Args) -> Result<(), String> {
             eprintln!("(too short, hold the key while you speak)");
             continue;
         }
-        request(&a, pcm, &rx, &mut shown, false)?;
+        request(&a, pcm, None, &rx, &mut shown, false)?;
         eprintln!("Ready. Hold {talk_keys} to talk again.");
     }
 }
@@ -321,6 +321,7 @@ const LOST: &str = "the stop or talk shortcut went away (GNOME closed the shortc
 fn request(
     a: &Args,
     pcm: Vec<u8>,
+    peeked: Option<usize>,
     rx: &std::sync::Arc<std::sync::Mutex<Receiver<Signal>>>,
     shown: &mut Option<u32>,
     hands_free: bool,
@@ -333,6 +334,7 @@ fn request(
 
     let mut req = a.clone();
     req.speech = Some(pcm);
+    req.peeked = peeked;
     let real = match crate::real_backends_with(req.mode, req.private.as_deref(), false) {
         Ok(r) => r,
         Err(e) => {
@@ -421,16 +423,51 @@ fn hands_free(
         }
     };
     let listening = || eprintln!("Listening… hands-free, just speak. Press {talk_keys} again to stop listening.");
-    let end = listen(rx, &heard, gate, listening, |pcm| {
+    let peek_args = a.clone();
+    let peek = move |pcm: Vec<u8>, cancel: std::sync::Arc<AtomicBool>| {
+        // In the background: the brain starts transcribing during the
+        // hangover. A failed peek only costs the usual transcription.
+        let a = peek_args.clone();
+        std::thread::spawn(move || {
+            let _ = freefall_client_core::runner::peek(crate::CLIENT_NAME, &a, &pcm, &cancel);
+        });
+    };
+    let end = listen(rx, &heard, gate, listening, peek, |pcm, peeked| {
         if let Some(id) = shown.take() {
             crate::notify::close(id);
         }
-        request(a, pcm, rx, shown, true)
+        request(a, pcm, peeked, rx, shown, true)
     })?;
     drop(heard);
     drop(listener);
     eprintln!("{end}");
     Ok(())
+}
+
+/// The cancel flag shared by the peeks not yet retired. Retiring sets it
+/// (a peek still connecting then sends nothing) and starts a fresh one for
+/// the next utterance; dropping it retires too, so every way out of a
+/// listening session (Stop, the talk keys, lost shortcuts, `?`, a panic)
+/// cancels its peeks.
+struct Peeks(std::sync::Arc<AtomicBool>);
+
+impl Peeks {
+    fn new() -> Self {
+        Peeks(std::sync::Arc::new(AtomicBool::new(false)))
+    }
+    fn flag(&self) -> std::sync::Arc<AtomicBool> {
+        self.0.clone()
+    }
+    fn retire(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+        self.0 = std::sync::Arc::new(AtomicBool::new(false));
+    }
+}
+
+impl Drop for Peeks {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
 }
 
 /// How often the hands-free loop looks for a finished utterance.
@@ -440,15 +477,24 @@ const POLL: Duration = Duration::from_millis(10);
 /// the talk keys are pressed again, Stop, or the microphone goes away. A
 /// Stop or off tap seen while a request runs ends listening right after it,
 /// and utterances queued meanwhile are never run. Returns the closing line.
+/// Peeks (the utterance so far, during the hangover) go to `peek`, unless
+/// something newer is already queued behind them, with a cancel flag. The
+/// flag is set when the utterance closes, before `run` blocks on its own
+/// request (whose handshake can take seconds before it sees a Stop), and
+/// when listening ends: a peek sends audio only while its utterance is
+/// still being heard. One already sent stays usable by the brain.
 pub fn listen(
     rx: &std::sync::Mutex<Receiver<Signal>>,
-    heard: &Receiver<Vec<u8>>,
+    heard: &Receiver<crate::vad::Heard>,
     gate: &mut Gate,
     listening: impl Fn(),
-    mut run: impl FnMut(Vec<u8>) -> Result<std::sync::Arc<Latch>, String>,
+    mut peek: impl FnMut(Vec<u8>, std::sync::Arc<AtomicBool>),
+    mut run: impl FnMut(Vec<u8>, Option<usize>) -> Result<std::sync::Arc<Latch>, String>,
 ) -> Result<&'static str, String> {
+    use crate::vad::Heard;
     use std::sync::mpsc::TryRecvError;
     const STOPPED: &str = "Stopped listening.";
+    let mut peeks = Peeks::new();
     listening();
     loop {
         // Short: an utterance waits at most this long before its request
@@ -466,9 +512,19 @@ pub fn listen(
             Ok(Signal::Lost) | Err(RecvTimeoutError::Disconnected) => return Err(LOST.into()),
             Ok(Signal::User(_)) | Err(RecvTimeoutError::Timeout) => {}
         }
-        match heard.try_recv() {
-            Ok(pcm) => {
-                let latch = run(pcm)?;
+        let mut next = heard.try_recv();
+        // A peek queued while a request ran is stale once more came after it.
+        while matches!(next, Ok(Heard::Peek(_))) {
+            match heard.try_recv() {
+                Ok(newer) => next = Ok(newer),
+                Err(_) => break,
+            }
+        }
+        match next {
+            Ok(Heard::Peek(pcm)) => peek(pcm, peeks.flag()),
+            Ok(Heard::Utterance(pcm, peeked)) => {
+                peeks.retire();
+                let latch = run(pcm, peeked)?;
                 if latch.lost.load(Ordering::SeqCst) {
                     return Err(LOST.into());
                 }
@@ -489,6 +545,85 @@ pub fn listen(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The reviewer's case: a peek whose handshake is held until the
+    /// utterance's request has started and a Stop is queued, then released
+    /// before the request returns. The brain must see no audio and no marker.
+    #[test]
+    fn a_peek_released_during_the_request_sends_nothing() {
+        use freefall_client_core::protocol::{encode, ev};
+        use freefall_client_core::transport::{Incoming, Transport, mem_pair};
+        use std::sync::{Arc, Mutex};
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (htx, heard) = std::sync::mpsc::channel();
+        htx.send(crate::vad::Heard::Peek(vec![0u8; 9_600])).unwrap();
+        let rx = Mutex::new(rx);
+        let mut gate = Gate::new(Instant::now());
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let release_rx = Mutex::new(Some(release_rx));
+        let peek_thread: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+        let brain_end: Mutex<Option<freefall_client_core::transport::MemTransport>> = Mutex::new(None);
+        let mut ran = 0;
+        let end = listen(
+            &rx,
+            &heard,
+            &mut gate,
+            || {},
+            |pcm, cancel| {
+                let (transport, brain) = mem_pair();
+                *brain_end.lock().unwrap() = Some(brain);
+                let release = release_rx.lock().unwrap().take().unwrap();
+                *peek_thread.lock().unwrap() = Some(std::thread::spawn(move || {
+                    release.recv().unwrap(); // the handshake is held back
+                    let _ = freefall_client_core::runner::peek_over("test", transport, false, &pcm, || {
+                        cancel.load(Ordering::SeqCst)
+                    });
+                }));
+                // The utterance closes while the peek is still connecting.
+                htx.send(crate::vad::Heard::Utterance(vec![0u8; 19_200], Some(9_600)))
+                    .unwrap();
+            },
+            |_pcm, _peeked| {
+                ran += 1;
+                tx.send(Signal::Stop).unwrap(); // pressed while this request connects
+                let mut brain = brain_end.lock().unwrap().take().unwrap();
+                let created = serde_json::json!({"session": "s_1", "brain": "test", "voice_local": true});
+                brain
+                    .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+                    .unwrap();
+                release_tx.send(()).unwrap();
+                peek_thread.lock().unwrap().take().unwrap().join().unwrap();
+                let (mut frames, mut marker) = (0, false);
+                while let Some(m) = brain.recv(Duration::from_millis(50)).unwrap() {
+                    match m {
+                        Incoming::Binary(_) => frames += 1,
+                        Incoming::Text(t) if t.contains(ev::INPUT_AUDIO_PEEK) => marker = true,
+                        Incoming::Closed => break,
+                        _ => {}
+                    }
+                }
+                assert_eq!((frames, marker), (0, false));
+                Ok(Arc::new(Latch::default()))
+            },
+        );
+        assert_eq!((end, ran), (Ok("Stopped listening."), 1));
+    }
+
+    #[test]
+    fn retiring_or_dropping_cancels_outstanding_peeks() {
+        let mut p = Peeks::new();
+        let first = p.flag();
+        p.retire();
+        assert!(first.load(Ordering::SeqCst));
+        let second = p.flag();
+        assert!(!second.load(Ordering::SeqCst)); // the next utterance starts fresh
+        let r = std::panic::catch_unwind(move || {
+            let _p = p;
+            panic!("an error path");
+        });
+        assert!(r.is_err() && second.load(Ordering::SeqCst));
+    }
 
     #[test]
     fn only_the_talk_key_starts_a_request_and_losing_the_shortcuts_quits() {
@@ -630,8 +765,9 @@ mod tests {
         use std::sync::{Arc, Mutex};
         let (tx, rx) = std::sync::mpsc::channel();
         let (htx, heard) = std::sync::mpsc::channel();
-        htx.send(vec![1u8]).unwrap();
-        htx.send(vec![2u8]).unwrap();
+        htx.send(crate::vad::Heard::Peek(vec![1u8])).unwrap(); // stale: more came after it
+        htx.send(crate::vad::Heard::Utterance(vec![1u8], Some(1))).unwrap();
+        htx.send(crate::vad::Heard::Utterance(vec![2u8], None)).unwrap();
         let rx = Mutex::new(rx);
         let t0 = Instant::now();
         let mut gate = Gate::new(t0);
@@ -643,7 +779,8 @@ mod tests {
             &heard,
             &mut gate,
             || {},
-            |_pcm| {
+            |_pcm, _cancel| panic!("a stale peek was sent"),
+            |_pcm, _peeked| {
                 ran += 1;
                 let latch = Latch::default();
                 if ran == 1

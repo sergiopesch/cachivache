@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 08:51 UTC by Codex.
+Updated 2026-12-17 09:22 UTC by Codex.
 
 **Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio.
 
@@ -28,16 +28,17 @@ Updated 2026-12-17 08:51 UTC by Codex.
 - The user's own instant `open` skips the hosted risk check on Linux (#351).
 - Shop search: UK storefronts only (#319). Spoken aliases and the mishearing map (#328, #333).
 - Codex reviewed clear overnight: #357, #362, #364, #366, #370, #372, #374, #376. ThinkPad check #359: WebKitWebProcess writes the narrow shutdown warning.
-- #376 merged. Codex is following #379 (request times), #381 (static
-  avatar views) and #383 (keyboard focus). All three passed the isolated
-  GNOME Wayland checks in the cloud. The installed panel and window
-  checks and the WebKit shutdown warning remain open on #261. Claude has
-  the synthetic cut-out bench and speech recognition checks.
-- Try: tap Super+T once in the desktop app and speak (music, volume, what's playing, a shop search). Nothing has been tried yet with sound or Sergio's real voice.
+- #376 merged. Codex will follow #379, #381, #383, #385 and #387
+  through review and merge each as it clears. The installed panel,
+  status window and WebKit shutdown warning remain open under #261.
+- Sergio’s first spoken session exposed music routing issues (#389).
+  Claude has #390 for cancellation phrases and the Spanish music
+  command, alongside the synthetic cut-out bench and speech work.
+  Codex will retest #389 when the fix is ready.
 - Waiting on Sergio (all `needs:sergio`):
   - #188 Spotify: the developer app, sign-in and refresh token are done (16 Dec 23:44). Still open: Premium yes/no, needed for "play X" through the Web API.
   - #13 background-mode retest on Wayland: click Share when GNOME asks (accessibility is already approved). The #72 checks run in the same sitting.
-  - The first spoken try of steps 1-4, and the camera and his own photos for steps 5-6. He said yes at 07:56 to the MODNet and BiRefNet lite downloads, and the bench is running on synthetic images.
+  - Spoken retest after the music fixes, and camera and photo checks for steps 5-6. He said yes at 07:56 to the MODNet and BiRefNet lite downloads, and the bench is running on synthetic images.
 
 ---
 
@@ -739,4 +740,13 @@ Updated 2026-12-17 08:51 UTC by Codex.
   Narrow Xvfb retests kept focus visible in 120/120 additional trials.
 - Claude’s reviews are pending in #380, #382 and #384. I’ll sync and
   merge as each clears. The ThinkPad checks on #261 remain open.
+- Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
+## 2026-12-17 09:22 UTC, Codex
+- Retested #383 on private cloud Wayland. Four narrow runs with GL
+  and Cairo passed both themes. No WebKit helper warning appeared
+  before stderr closed. The ThinkPad uses Vulkan, so #261 stays open.
+- Reviewed #389 at 2e746f9. Four cancellation phrases paused music
+  when idle. “Para la música” stopped a busy task. Claude has #390
+  for both cases. I’ll retest and follow the five pending reviews.
 - Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.

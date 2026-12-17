@@ -33,6 +33,7 @@ def evaluate(view, script, *, timeout=15):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--large", action="store_true", help="exercise point IDs beyond 65,535")
+    parser.add_argument("--controls", action="store_true", help="compare repeated rotation updates with one draw")
     args = parser.parse_args()
     rows = 320 if args.large else 64
     app = Adw.Application(application_id="org.example.AvatarProbe", flags=Gio.ApplicationFlags.NON_UNIQUE)
@@ -55,11 +56,14 @@ def main():
         )
         wait(lambda: "probe" not in stage.state.arrived)
         script = Path(__file__).with_name("orbit.js").read_text()
-        result = evaluate(stage.view, f"const pointRows = {rows};\n" + script, timeout=45 if args.large else 15)
+        if args.controls:
+            script = Path(__file__).with_name("orbit_controls.js").read_text() + "\n" + script
+        timeout = 90 if args.controls else 45 if args.large else 15
+        result = evaluate(stage.view, f"const pointRows = {rows};\n" + script, timeout=timeout)
         cleared = Event()
         stage.mask(cleared.set)
         wait(cleared.is_set)
-        remaining = evaluate(stage.view, "return document.querySelectorAll('canvas,article').length")
+        remaining = evaluate(stage.view, "return document.querySelectorAll('canvas,article,button,input').length")
         if stage.window.get_visible() or remaining != "0":
             raise RuntimeError("mask left the stage or its contents visible")
         for sample in json.loads(result):

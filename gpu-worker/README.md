@@ -426,3 +426,33 @@ Frame intervals cannot establish GPU completion time or 60 fps on the
 ThinkPad. The check covers centre depth for synthetic points only.
 Real avatar geometry, an animated rig and a comparison with the
 original captures remain open.
+
+### Orbit controls
+
+Add `--controls` to the [WebKit command](#webgl-2-stage-probe) to run the
+interaction check in place of the sort and frame timing loops. Use
+`--controls --large` for the larger cloud. The private card has Front
+and Back buttons and a labelled slider from −180° to 180°. The slider
+accepts keyboard and pointer input. Changes before the next animation
+frame share a single draw at the latest angle.
+
+For each of 35 views the check sends four slider updates in one turn.
+It compares all 384 × 384 RGBA pixels with a reference that draws every
+angle. It also checks both presets against direct draws, removes the
+card with a request pending and verifies that the detached canvas gets
+no draw. Finally the host masks the restored card, including its controls.
+
+On cloud WebKit, all pixels matched. The table shows median / p95 in ms
+from the first draw through one full image readback. Each run alternates
+the order of the two methods and keeps 30 samples after five warm-ups.
+
+| Points | Disable DMA-BUF | Draw every angle | Draw latest angle |
+| ---: | ---: | ---: | ---: |
+| 16,383 | 0 | 53.5 / 87 | 14.5 / 35 |
+| 16,383 | 1 | 50 / 72 | 14 / 19 |
+| 81,919 | 0 | 194 / 261 | 54 / 72 |
+| 81,919 | 1 | 214 / 280 | 61.5 / 100 |
+
+This saves work when several updates arrive before a frame. The timings
+exclude event dispatch and the wait for that frame. A single draw of
+the large cloud still exceeds the 16.7 ms budget on this CPU.

@@ -164,38 +164,42 @@ return (async () => {
     times.sort((a, b) => a - b);
     results.push({ mode, points, median: (times[14] + times[15]) / 2, p95: times[28] });
   }
-  const timings = [[], []];
-  for (let i = 0; i < 35; i++) {
-    const a = i * Math.PI / 15;
-    const c = Math.fround(Math.cos(a)), s = Math.fround(Math.sin(a));
-    for (const method of i % 2 ? [0, 1] : [1, 0]) {
-      const start = performance.now();
-      for (let j = 0; j < 5; j++) {
-        if (method === 0) pack(c, s);
-        else backToFront(1, count - 1, c, s);
-      }
-      if (i >= 5) timings[method].push((performance.now() - start) / 5);
-    }
-    compare(c, s);
-    if (reference.some((id, j) => order[j] !== id || baseline[j] !== id)) {
-      throw new Error("Depth order mismatch");
-    }
-  }
-  record("CPU packed", count - 1, timings[0]);
-  record("CPU radix", count - 1, timings[1]);
-
-  const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
-  for (const [mode, n] of [["clear", 0], ["unsorted", count - 1], ["sorted", count - 1]]) {
-    const times = [];
-    let last = await nextFrame();
+  if (typeof checkControls === "function") {
+    await checkControls(gl, draw, count - 1, record);
+  } else {
+    const timings = [[], []];
     for (let i = 0; i < 35; i++) {
-      draw(i * Math.PI / 15, 1, n, mode === "sorted");
-      const now = await nextFrame();
-      if (i >= 5) times.push(now - last);
-      last = now;
+      const a = i * Math.PI / 15;
+      const c = Math.fround(Math.cos(a)), s = Math.fround(Math.sin(a));
+      for (const method of i % 2 ? [0, 1] : [1, 0]) {
+        const start = performance.now();
+        for (let j = 0; j < 5; j++) {
+          if (method === 0) pack(c, s);
+          else backToFront(1, count - 1, c, s);
+        }
+        if (i >= 5) timings[method].push((performance.now() - start) / 5);
+      }
+      compare(c, s);
+      if (reference.some((id, j) => order[j] !== id || baseline[j] !== id)) {
+        throw new Error("Depth order mismatch");
+      }
     }
-    if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error("WebGL error");
-    record(mode, n, times);
+    record("CPU packed", count - 1, timings[0]);
+    record("CPU radix", count - 1, timings[1]);
+
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    for (const [mode, n] of [["clear", 0], ["unsorted", count - 1], ["sorted", count - 1]]) {
+      const times = [];
+      let last = await nextFrame();
+      for (let i = 0; i < 35; i++) {
+        draw(i * Math.PI / 15, 1, n, mode === "sorted");
+        const now = await nextFrame();
+        if (i >= 5) times.push(now - last);
+        last = now;
+      }
+      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error("WebGL error");
+      record(mode, n, times);
+    }
   }
   gl.deleteBuffer(indices);
   gl.deleteTexture(texture);

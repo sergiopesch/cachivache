@@ -29,6 +29,8 @@
     focus.replaceChildren(slot);
     while (rail.children.length > RAIL_MAX) {
       const old = rail.lastElementChild;
+      // No dismiss comes from the brain when only the rail drops a card.
+      if (old.pendingPaint) post({ type: "evicted", ...old.pendingPaint });
       slots.delete(old.dataset.slotFor);
       old.remove();
     }
@@ -50,12 +52,15 @@
     // Visibility: sent at once, in order with "empty", because a hidden view
     // may hold animation frames back. "painted" below is for timing only.
     post({ type: "shown" });
+    const paint = { card: msg.id, state: msg.state, paint_seq: msg.paint_seq };
+    slot.pendingPaint = paint;
     // After the next frame has been produced: close to when it is on screen.
     // Skipped if the card was dismissed meanwhile, so a late "painted" never
     // shows the window after the "empty" that followed it.
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (slots.get(msg.id) === slot) {
-        post({ type: "painted", card: msg.id, state: msg.state, paint_seq: msg.paint_seq });
+      if (slots.get(paint.card) === slot && slot.pendingPaint === paint) {
+        slot.pendingPaint = null;
+        post({ type: "painted", ...paint });
       }
     }));
   }

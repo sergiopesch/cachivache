@@ -20,6 +20,9 @@
 Codex owns the remaining offline wardrobe and choice previews for #261
 on `agent/codex/wardrobe-sheet` in `assets/linux/stage/`.
 
+Codex is checking paint timers on rail eviction for #261 on
+`agent/codex/rail-timers` in the desktop stage and its offline fixtures.
+
 ## Demo story
 
 Basic actions first (music on through Spotify's API, volume down), then "take my picture" builds

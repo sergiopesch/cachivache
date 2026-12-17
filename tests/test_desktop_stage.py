@@ -279,6 +279,9 @@ def test_view_never_navigates_away():
         ('{"type":"painted","card":"c_1","state":"ready","paint_seq":1}', True),
         ('{"type":"card_action","card":"c_1","action":"rm -rf"}', False),
         ('{"type":"card_action","card":"c_1","action":"undo","extra":1}', False),
+        ('{"type":"evicted","card":"c_1","state":"ready","paint_seq":1}', True),
+        ('{"type":"evicted","card":"c_1","state":"ready","paint_seq":true}', False),
+        ('{"type":"evicted","card":"c_1","state":"ready"}', False),
         ('{"type":"painted","card":"c_1","state":"done","paint_seq":1}', False),
         ('{"type":"painted","card":"c_1","state":"ready"}', False),
         ('{"type":"painted","card":"c_1","state":"ready","paint_seq":true}', False),
@@ -382,6 +385,22 @@ def test_late_paint_does_not_consume_the_latest_timing(previous):
     clock.t = 0.064
     assert st.from_page(painted(latest)) == [("painted", "c_1", "ready", pytest.approx(0.034))]
     assert st.arrived == {}
+
+
+def test_rail_eviction_retires_only_its_own_timer_without_reporting_a_paint():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("a"))
+    st.from_brain(_card("b"))
+    old = '{"type":"evicted","card":"a","state":"ready","paint_seq":1}'
+    assert st.from_page(old) == []
+    assert set(st.arrived) == {"b"}
+    st.from_brain(_card("a"))
+    assert st.from_page(old) == []
+    assert st.from_page('{"type":"painted","card":"a","state":"ready","paint_seq":3}') == [
+        ("painted", "a", "ready", 0.0)
+    ]
+    assert set(st.arrived) == {"b"}
 
 
 def test_malformed_card_cannot_unmask_the_page_or_start_a_timer():

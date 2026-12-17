@@ -6,6 +6,7 @@ import statistics
 import time
 from threading import Event
 
+from cachivache_desktop.stage_page import receive_script
 from cachivache_desktop.stage_window import Adw, GLib, StageWindow, WebKit
 from gi.repository import Gdk, Gio
 
@@ -221,6 +222,15 @@ def main():
             show(volume | {"data": volume["data"] | {"undoable": False}})
             assert evaluate("document.activeElement.matches('#focus .cc-close')")
             assert not actions
+            # Deliver a burst in one JS turn so the oldest card leaves the
+            # eight-slot rail before the page gets an animation frame.
+            scripts = []
+            for i in range(10):
+                (effect,) = stage.state.from_brain(track | {"id": f"burst_{i}"})
+                scripts.append(receive_script(effect[1]))
+            assert evaluate("".join(scripts) + "document.querySelectorAll('article').length === 9")
+            wait_for(lambda: "burst_9" not in stage.state.arrived)
+            assert not stage.state.arrived, "Evicted cards left pending paint timers"
         cleared = Event()
         stage.mask(cleared.set)
         wait_for(cleared.is_set)

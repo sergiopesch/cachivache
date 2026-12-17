@@ -102,6 +102,12 @@ the stage before WebKit responds. A late message must leave the window
 hidden, the page empty and the paint timers clear. Replaying the same card
 after reconnecting must show it again.
 
+The fixture also delivers ten music cards in one JavaScript turn.
+The stage keeps one in focus and eight in the rail. When a card leaves
+the rail before its first paint, the page retires that update’s timer
+without recording a paint or dismissing the card in the brain. Reusing
+the card ID starts a new timer that a late eviction cannot remove.
+
 The check measures 30 warm weather updates per theme after five warm-ups, from submission to the WebKit
 paint callback. Use `--timings-only` with the previous layout to skip the
 new positioning checks. Software rendering on Xvfb cannot establish the
@@ -143,5 +149,7 @@ On the ThinkPad with Wayland at 80a1f08, the weather card reached
 33.4–33.6 ms median and 34.0–34.8 ms p95 across both themes and widths
 ([#313](https://github.com/sergiopesch/cachivache/issues/313)). These
 are paint callbacks. The [contrast check](https://github.com/sergiopesch/cachivache/issues/324)
-also passed on Wayland at c529171. A helper intermittently logged a heap
-warning when the narrow fixture shut down ([#332](https://github.com/sergiopesch/cachivache/issues/332)).
+also passed on Wayland at c529171. On the ThinkPad, `WebKitWebProcess`
+logged an intermittent heap warning when the narrow fixture shut down
+([#359](https://github.com/sergiopesch/cachivache/issues/359)). The fixture
+exited successfully. The cause remains open.

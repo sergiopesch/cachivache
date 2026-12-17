@@ -43,7 +43,7 @@ def allowed_navigation(uri: str) -> bool:
 
 def page_message(raw: str) -> dict | None:
     """A validated message from the page, or None. Kinds: loaded, shown,
-    empty, painted {card, state, paint_seq}, card_action {card, action}."""
+    empty, painted/evicted {card, state, paint_seq}, card_action {card, action}."""
     try:
         msg = json.loads(raw)
     except (TypeError, ValueError):
@@ -56,7 +56,7 @@ def page_message(raw: str) -> dict | None:
     if kind == "card_action" and set(msg) == {"type", "card", "action"}:
         if all(isinstance(msg[k], str) and _ID.fullmatch(msg[k]) for k in ("card", "action")):
             return msg
-    if kind == "painted" and set(msg) == {"type", "card", "state", "paint_seq"}:
+    if kind in ("painted", "evicted") and set(msg) == {"type", "card", "state", "paint_seq"}:
         if (
             isinstance(msg["card"], str)
             and _ID.fullmatch(msg["card"])
@@ -146,11 +146,13 @@ class PageState:
             return [("hide",)]
         if kind == "shown":
             return [] if self.masked else [("present",)]
-        if kind == "painted":
+        if kind in ("painted", "evicted"):
             arrival = self.arrived.get(msg["card"])
             if arrival is None or arrival[:2] != (msg["paint_seq"], msg["state"]):
                 return []
             del self.arrived[msg["card"]]
+            if kind == "evicted":
+                return []  # left the rail before paint, so there is no timing sample
             return [("painted", msg["card"], msg["state"], self.clock() - arrival[2])]
         return [("action", msg["card"], msg["action"])]
 

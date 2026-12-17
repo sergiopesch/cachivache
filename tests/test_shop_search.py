@@ -398,3 +398,39 @@ def test_names_are_tidied_for_the_card_without_inventing_words():
     same = Product(brand="Uniqlo", name="Ultra Light Down Jacket", url="https://www.uniqlo.com/uk/en/products/E1")
     assert search_mod.tidy(same) is same
     assert named("New Balance 550 - White") == ("New Balance 550 - White", None)
+
+
+def test_mens_and_unmarked_pages_come_before_womens_unless_asked():
+    base = "https://uk.burberry.com/"
+    found = [
+        Result(
+            "Long Trench Coat in Sepia brown - Women, Cotton | Burberry® Official",
+            base + "long-trench-coat-p81112221",
+            "",
+        ),
+        Result(
+            "Kensington Trench Coat - Men, Cotton | Burberry® Official", base + "kensington-trench-coat-p81112222", ""
+        ),
+        Result("Castleford Trench Coat | Burberry® Official", base + "castleford-trench-coat-p81112223", ""),
+        Result("Trench Coat | Burberry® Official", base + "womens-short-trench-coat-p81112224", ""),
+    ]
+    order = [u[-1] for u in candidates(found, "burberry", 4, "trench coats")]
+    assert order == ["2", "3", "1", "4"]
+    assert [u[-1] for u in candidates(found, "burberry", 2, "trench coats")] == ["2", "3"]
+    assert [u[-1] for u in candidates(found, "burberry", 4, "women's trench coats")] == ["1", "2", "3", "4"]
+
+
+def test_a_search_with_too_few_products_also_tries_the_narrower_kinds():
+    queries = []
+
+    async def run(q):
+        queries.append(q)
+        kind = q.split()[1]  # coat, wool, trench, puffer
+        n = 2 if q.startswith("black coat ") else 4
+        return [
+            Result(f"{kind} {i} | ZARA", f"https://www.zara.com/uk/en/{kind}-p0000000{i}.html", "") for i in range(n)
+        ]
+
+    f, _ = fake_fetch()
+    got = asyncio.run(collect(what="black coats", search=run, fetch=f, brands=("zara",)))
+    assert len(queries) == 4 and len(got) == 4

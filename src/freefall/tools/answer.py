@@ -154,7 +154,12 @@ _CANCEL = re.compile(
 
 def _is_request(clause: str) -> bool:
     # "slim jeans on Zara" has no request word but can only be a shop search.
-    return clause.rstrip().endswith("?") or bool(_REQUEST.match(clause.strip())) or early_shop(clause) is not None
+    return (
+        clause.rstrip().endswith("?")
+        or bool(_REQUEST.match(clause.strip()))
+        or early_shop(clause) is not None
+        or early_photo(clause)
+    )
 
 
 # A quotation: double quotes of any kind, or single quotes that open at a
@@ -796,6 +801,34 @@ _HEARD = {
 }
 
 
+_PHOTO_EN = re.compile(
+    r"(?:can you |could you |will you )?(?:let's |lets )?"
+    r"(?:(?:take|snap|shoot|get)(?: me)? (?:my|a|some|the|a few|three)(?: new)? (?:pictures?|photos?|portraits?|shots?)"
+    r"(?: of (?:me|myself))?|photograph me|take me a (?:picture|photo))"
+    r"(?: (?:now|again|for (?:the|my) (?:studio|avatar|wardrobe|profile)))?",
+    re.I,
+)
+_PHOTO_ES = re.compile(
+    r"(?:puedes |podrías |podrias )?"
+    r"(?:(?:hazme|házme|tómame|tomame|sácame|sacame|échame|echame)"
+    r"|(?:haz|toma|saca|hacer|tomar|sacar)(?:me)?)"
+    r" (?:una|unas|mi|mis|la|las|tres|otra) (?:fotos?|fotografías?|fotografias?)(?: mía| mia| de mí| de mi)?"
+    r"(?: (?:ahora|otra vez))?",
+    re.I,
+)
+
+
+def early_photo(clause: str) -> bool:
+    """True for a request to take his picture, in a fixed grammar ("take my
+    picture", "can you take some photos of me", "hazme una foto"). Such a
+    request can only start the hands-free capture (studio/shoot.py), so no
+    model is asked and nothing about it leaves the machine."""
+    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
+    text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
+    text = re.sub(r"[,\s]+(?:please|por favor)$", "", text, flags=re.I)
+    return bool(_PHOTO_EN.fullmatch(text) or _PHOTO_ES.fullmatch(text))
+
+
 def early_shop(clause: str) -> str | None:
     """The SHOP line for a shopping request in a fixed grammar, or None.
     Either it names at least one of the three shops ("find me a black jacket
@@ -927,7 +960,7 @@ def look_ahead(
         if AHEAD.start(("search", guess), lambda: search(guess, brave_key)):
             started.append("search")
         return started
-    if early_shop(request):
+    if early_shop(request) or early_photo(request):
         return []
     words = early_search(request) if early_questions and brave_key else None
     if words and AHEAD.start(("search", words), lambda: search(words, brave_key)):

@@ -1590,6 +1590,10 @@ class Session:
             self.tasks.retitle(t.id, request)
             t.title = request
         await self.publish_tasks()
+        if answers.early_photo(request):
+            # Local only: the camera, the pose check and the cut-out run on
+            # this machine, so no model is looked up or asked.
+            return await self._photo(t)
         await self.label("Thinking")
         try:
             provider = get_provider(self.cfg.answers, self.cfg)
@@ -1796,6 +1800,64 @@ class Session:
         self.tasks.note(card["data"]["text"][:800], t.id)
         self.remember(t, card["data"]["text"])
         return True
+
+    async def _photo(self, t):
+        """ "Take my picture" (ADR 0004 step B): the camera card leads him
+        through three poses hands-free, then the studio view shows the
+        photos cut out on white. The camera is read on this machine, frames
+        stay in memory and nothing is sent anywhere. Until the profile store
+        exists the shutter is never armed: the photos are shown, not saved."""
+        from ..studio import live
+        from ..studio.camera import CameraError
+        from .cards import camera_card, studio_card
+
+        cid = self._result_id()
+        t0 = time.monotonic()
+
+        async def show(view) -> None:
+            async with self._showing() as stage_ok:
+                if stage_ok:
+                    await self.show_card(camera_card(view, cid), keep_undelivered=False)
+
+        async def refuse(message: str):
+            log(f"task {t.id} photo: {message}")
+            self.stopped.add(t.id)
+            self.tasks.note(message, t.id)
+            await self._refuse("camera", message)
+            return await self._answer_finished(t)
+
+        if self.stage is None:
+            return await refuse("Photos need the Cachivache window: open the desktop app.")
+        await self.label("Camera")
+        try:
+            done = await live.photos(show, armed=False)
+        except live.NotReady as exc:
+            return await refuse(str(exc))
+        except CameraError as exc:
+            return await refuse(f"The camera did not work: {exc}")
+        looks = sorted(done.look_ms)
+        log(
+            f"task {t.id} photo: ended={done.ended} photos={len(done.photos)} frames={done.frames}"
+            f" look_ms={looks[len(looks) // 2]:.0f}/{looks[int(0.95 * (len(looks) - 1))]:.0f}"
+            f" cut_ms={'/'.join(f'{p.ms:.0f}' for p in done.photos) or '-'}"
+            f" retakes={done.retakes} total={time.monotonic() - t0:.1f}s"
+            if looks
+            else f"task {t.id} photo: ended={done.ended} no frames"
+        )
+        if done.ended == "done" and done.photos:
+            card = studio_card(done.photos, cid)
+            async with self._showing() as stage_ok:
+                if stage_ok:
+                    await self.show_card(card, keep_undelivered=False)
+            self.tasks.note(card["data"]["text"], t.id)
+        else:
+            why = {
+                "timeout": "No photos taken: nobody held the poses in time.",
+                "retakes": "No photos taken: the cut-out kept failing its check.",
+            }.get(done.ended, "Capture stopped.")
+            self.tasks.note(why, t.id)
+            self.stage.dismiss_later(cid, NOTICE_S)
+        return await self._answer_finished(t)
 
     async def _shop(self, t, out):
         """Product cards for a shopping request (ADR 0004 step C): the three

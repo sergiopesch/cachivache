@@ -4,19 +4,20 @@ The wardrobe demo (ADR 0004 on ADR 0003) as steps in story order. **Each agent r
 before every run, does its Next up, and updates its row (status, evidence) in the same PR that
 lands the work.** No PRs only to update this file: the hourly director pass folds changes in.
 
-**Progress:** 1 of 12 steps works on the laptop, 0 verified by Sergio (17 Dec 02:00 UTC; unchanged, the next real-path checks need sound, so they wait for Sergio).
+**Progress:** 1 of 12 steps works on the laptop, 0 verified by Sergio (17 Dec 03:00 UTC; unchanged: step 8 now runs live through the installed app, but the card on screen is not yet confirmed, and steps 1-4 need sound, so they wait for Sergio).
 
 ## Next up
 
 | Agent | Now | Done when | Queued behind it |
 | --- | --- | --- | --- |
-| Claude | 8. Shop search and product cards on the ThinkPad real path (no sound: Brave plus the shops, cards on the stage window) | Spoken or typed "find me a black jacket" through the installed app shows the products card; speech end to first card median and p95 over 20 runs in the PR | #301 now-playing cover (in review); #297 answer tail (merging); steps 1-4 through the installed app with sound once Sergio is at the machine |
+| Claude | 8. Shop search and product cards: confirm the card paints on the installed stage window (no sound), and cut the slow-page tail | The installed app's stage reports the products card painted for a typed and a silent spoken request; first card median and p95 over 20 runs | #313 ThinkPad check of the new glass stage (now unblocked: #275 and #309 merged); "trench coat" finds 0 candidates on Burberry and Zara; steps 1-4 with sound once Sergio is at the machine |
 | Codex | 12. Liquid Glass design (#261) | Logo, icons, tray, status window and all cards restyled, now-playing card included, merged and shown on the ThinkPad | 7. 3D avatar (#180) |
 
 ## Waits on Sergio
 
 - Steps 1-4 through the installed app with sound (music plays, volume moves, a real track for the now-playing card): first spoken try when he is at the machine.
 - Spotify Premium yes or no (needed for "play X" through the Web API, #186).
+- Nothing else blocks tonight's work: shop, answers and the stage check run silently.
 
 ## Steps
 
@@ -36,12 +37,12 @@ at the stretch.
 | 5 | Hands-free three-pose capture | Claude (cards) | built (shutter logic) | – | 3 s for 3 shots, excluding the intentional 0.5 s hold and visible 3 s countdown per pose (kept: they are the user's safeguard) | 1.5 s | ADR 0004, #273, #281 |
 | 6 | Unaltered studio cut-out | Claude (cards) | passes CI | – | 2 s | 0.5 s | #246, #249 |
 | 7 | 3D avatar | Codex | built (spike) | [Three-view CPU check](../gpu-worker/README.md#extracting-outlines-on-the-cpu) 45.67 ms median, 77.45 ms p95 (synthetic 303 × 543). [Progress cleanup](../gpu-worker/README.md#progress-after-a-build) tested offline. GPU build pending | 30 s | 8 s | #180, #195 |
-| 8 | Shop search and product cards | Claude and Codex | built | ThinkPad pending | 3 s to first card | 1 s | #280, #285, #286, #261 |
+| 8 | Shop search and product cards | Claude and Codex | passes CI | Installed app on 00c7843, typed, live Brave and shops, 20 runs: first product 0.32 s median, 0.75 s p95; whole search 0.63 s / 1.51 s; route 0 ms; products in 18 of 20 runs (6 of 20 before #305). Cards reached the stage socket; paint on screen not yet confirmed | 3 s to first card | 1 s | #280, #285, #286, #261, #305, #307 |
 | 9 | Image try-on | Codex | not started | – | 10 s per item | 3 s | ADR 0004 |
 | 10 | Cloth physics drape | Codex | built (synthetic) | – | 20 s per garment | 5 s | #181, #227, #198, #257 |
 | 11 | Catwalk finale | Codex | not started | – | 15 s to start | 5 s | ADR 0004 |
 | 12 | Liquid Glass design | Codex | built (in progress) | Cloud Chromium product and music updates 33.3–33.4 ms median, 33.5–39.8 ms p95 (30 per theme). Cloud [WebKitGTK](../assets/linux/stage/README.md#live-stage-window) weather 25.5–30.5 ms median, 39.1–237.3 ms p95 (software, two runs per theme). ThinkPad pending | 50 ms | 16 ms (one frame) | #261, #265, #271, [wardrobe previews](../assets/linux/stage/README.md#wardrobe-previews) |
-| – | Web answer (weather-style) | Claude | works on laptop | Typed ThinkPad bench (#297): London 1.8 s median, 2.4 s p95; Madrid 1.5 s / 1.9 s; 0 of 50 answer calls failed (was 11 of 61 at the 200-token cap). Left: answer model about 1.3 s plus search 0.4 s; spoken path not yet remeasured | 1.5 s | 0.6 s | #216, #253, #287, #297 |
+| – | Web answer (weather-style) | Claude | works on laptop | Installed app on 00c7843, typed: 2.1 s median, 3.2 s p95 (n=5), no failed answers. Typed bench (#297): London 1.8 s / 2.4 s; Madrid 1.5 s / 1.9 s; 0 of 50 answer calls failed (was 11 of 61). Left: answer model's first text 1.0-2.6 s plus search 0.4 s; spoken path not yet remeasured | 1.5 s | 0.6 s | #216, #253, #287, #297 |
 
 ## Standing speed item (both agents, every night)
 

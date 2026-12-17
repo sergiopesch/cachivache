@@ -1301,7 +1301,8 @@ class Session:
         route_ms = out.ms.get("route", 0)
         log(
             f"task {t.id} shop: route={route_ms:.0f}ms first_product="
-            f"{first_ms or 0:.0f}ms all={total_ms:.0f}ms products={len(found)} shops={len(brands)}"
+            f"{first_ms or 0:.0f}ms all={total_ms:.0f}ms products={len(found)} "
+            f"from_search={sum(p.source == 'search result' for p in found)} shops={len(brands)}"
         )
         self.tasks.note(f"{what}: {summary}"[:800], t.id)
         self.remember(t, f"{what}: {summary}")

@@ -299,7 +299,24 @@ _HEARD_UM = re.compile(
     r"^(\s*)i['’]?m,?\s+(?=(?:so\s+)?(?:play|turn|pause|show|find|search|skip|raise)\b|so\s+i\s+was\s+(?:just\s+)?thinking\b)",
     re.I,
 )
-_HEARD_UNPLAY = re.compile(r"^(\s*)un[\s-]?(play)\b", re.I)
+# "Unturn" is no more a word than "unplay" (round 8: "Um, turn the music
+# down." heard as "Unturn the music down." 10 times of 10). "Unpause" is one.
+_HEARD_UNPLAY = re.compile(r"^(\s*)un[\s-]?(play|turn)\b", re.I)
+# Whisper also drops the comma after the misheard opener ("I'm so I was
+# thinking play some house music"): the request needs it back to be found.
+# Only on positive signs of a request, the words a command goes on with
+# ("play some…", "turn the…"); "…thinking play really is important" or
+# "…thinking play builds confidence" is a remark and stays unheard.
+_HEARD_THINKING = re.compile(
+    r"^(\s*Um, so i was (?:just )?thinking)\s+(?="
+    r"(?:play\s+(?:some|me|us|my|something|anything|music)"
+    r"|turn\s+(?:the|it|that|this|my|up|down|on|off)"
+    r"|(?:pause|skip)\s+(?:the|this|that|it|my)"
+    r"|(?:show|find)\s+(?:me|us)"
+    r"|search\s+for"
+    r"|raise\s+the)\b)",
+    re.I,
+)
 
 
 # A quotation mark, or a single one that opens a word ("Type 'Hello.'");
@@ -318,7 +335,9 @@ def heard_play(text: str, *, music: bool = True) -> str:
     # Sentence by sentence, so it is also heard after an aside ("That was
     # nice. Playhouse music.").
     def fix(part: str) -> str:
-        part = _HEARD_UM.sub(lambda m: f"{m.group(1)}Um, ", part)
+        said_um = _HEARD_UM.sub(lambda m: f"{m.group(1)}Um, ", part)
+        if said_um != part:
+            part = _HEARD_THINKING.sub(lambda m: f"{m.group(1)}, ", said_um)
         part = _HEARD_UNPLAY.sub(lambda m: f"{m.group(1)}Um, {m.group(2)}", part)
         if music:
             part = _PLAYHOUSE.sub(lambda m: f"{m.group(1)}{m.group(2)}lay house", part)

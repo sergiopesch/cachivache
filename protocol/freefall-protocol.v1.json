@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "open.app_only", "open.desktop_id", "answers.disclosed", "media.mpris", "media.now", "open.brave_snap", "capture.after_ts", "system.exact", "speech.hands_free", "live", "voice.out", "draw", "draw.visible"],
+  "x-capabilities": ["ax.query", "ax.elements", "open.app_only", "open.desktop_id", "answers.disclosed", "media.mpris", "media.now", "open.brave_snap", "capture.after_ts", "system.exact", "speech.hands_free", "requests.queue", "live", "voice.out", "draw", "draw.visible"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "bad_command", "draw_limit", "draw_secure_field", "draw_paused", "unknown_app", "launch_failed", "volume_failed", "bluetooth_failed", "wifi_failed", "media_failed"],
   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay", "gio-launch", "gio-open", "wpctl", "bluez-connect", "bluez-disconnect", "bluez-already-connected", "bluez-already-disconnected", "nmcli", "mpris"],
   "x-draw": {

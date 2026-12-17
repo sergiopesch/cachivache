@@ -6,6 +6,7 @@ colour. Closing it keeps Cachivache running in the top bar.
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 
@@ -13,7 +14,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gtk, Pango  # noqa: E402
+from gi.repository import Adw, Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from . import APP_ID, ICON_DIR  # noqa: E402
 from .config import LABELS  # noqa: E402
@@ -75,15 +76,6 @@ SERVICE_WORDS = {
 }
 
 
-def _ago(t: float) -> str:
-    s = int(time.time() - t)
-    if s < 60:
-        return "just now"
-    if s < 3600:
-        return f"{s // 60} min ago"
-    return time.strftime("%H:%M", time.localtime(t))
-
-
 class _TurnRow(Adw.ActionRow):
     """One visible position in the history. A turn can change in place."""
 
@@ -94,16 +86,14 @@ class _TurnRow(Adw.ActionRow):
 
     def render(self, turn: Turn) -> None:
         title = turn.heard or ("Listening…" if turn.ok is None else "(nothing heard)")
-        bits = [_ago(turn.at)]
+        self.at = turn.at
+        self.suffix = ""
         if turn.seconds is not None:
-            bits.append(f"{turn.seconds:.1f} s")
+            self.suffix += f" · {turn.seconds:.1f} s"
         if turn.detail:
-            bits.append(turn.detail)
-        subtitle = " · ".join(bits)
+            self.suffix += f" · {turn.detail}"
         if self.get_title() != title:
             self.set_title(title)
-        if self.get_subtitle() != subtitle:
-            self.set_subtitle(subtitle)
 
         icon = TURN_ICONS[turn.ok]
         if self.icon.get_icon_name() != icon:
@@ -112,6 +102,19 @@ class _TurnRow(Adw.ActionRow):
             self.icon.remove_css_class("success")
             if turn.ok is not None:
                 self.icon.add_css_class("success" if turn.ok else "warning")
+
+    def refresh_age(self, now: float) -> float | None:
+        """Return seconds until the next label change, if any."""
+        elapsed = max(0, now - self.at)
+        minutes = int(elapsed // 60)
+        if minutes >= 60:
+            age = time.strftime("%H:%M", time.localtime(self.at))
+        else:
+            age = f"{minutes} min ago" if minutes else "just now"
+        subtitle = age + self.suffix
+        if self.get_subtitle() != subtitle:
+            self.set_subtitle(subtitle)
+        return 60 - elapsed % 60 if minutes < 60 else None
 
 
 class StatusWindow(Adw.ApplicationWindow):
@@ -172,6 +175,9 @@ class StatusWindow(Adw.ApplicationWindow):
         self.turns_empty = Adw.ActionRow(title="No recent requests", subtitle="Your spoken requests will appear here.")
         self.turns_empty.add_css_class("dim-label")
         self.turn_rows: list[_TurnRow] = []
+        self._age_timer = 0
+        self.connect("map", self._refresh_ages)
+        self.connect("unmap", self._cancel_age_timer)
         self.turns_group.add(self.turns_empty)
         prefs.add(self.turns_group)
 
@@ -189,6 +195,24 @@ class StatusWindow(Adw.ApplicationWindow):
 
         view.set_content(page)
         self.set_content(view)
+
+    def _cancel_age_timer(self, *_):
+        if self._age_timer:
+            GLib.source_remove(self._age_timer)
+            self._age_timer = 0
+
+    def _refresh_ages(self, *_):
+        self._cancel_age_timer()
+        now = time.time()
+        delays = [row.refresh_age(now) for row in self.turn_rows]
+        delay = min((d for d in delays if d is not None), default=None)
+        if delay is not None and self.get_mapped():
+            self._age_timer = GLib.timeout_add(math.ceil(delay * 1000), self._age_tick)
+
+    def _age_tick(self):
+        self._age_timer = 0
+        self._refresh_ages()
+        return GLib.SOURCE_REMOVE
 
     def _contrast(self, *_):
         if Adw.StyleManager.get_default().get_high_contrast():
@@ -235,6 +259,7 @@ class StatusWindow(Adw.ApplicationWindow):
                 self.turns_group.add(row)
                 self.turn_rows.append(row)
             self.turn_rows[index].render(turn)
+        self._refresh_ages()
 
         for name, (row, word) in self.svc_rows.items():
             state = status.services.get(name)

@@ -19,6 +19,15 @@
     return { ...card, actions: [...actions, { id: "dismiss", label: "Dismiss" }] };
   }
 
+  // Keep Tab near the removed card. Never put another action under
+  // a held Enter key, even when the next card also offers Dismiss.
+  function focusArticle(slot) {
+    if (document.activeElement !== document.body) return;
+    const article = slot.querySelector("article");
+    article.tabIndex = -1;
+    article.focus();
+  }
+
   function toFocus(slot) {
     const current = focus.firstElementChild;
     if (current === slot) return;
@@ -32,10 +41,21 @@
       // No dismiss comes from the brain when only the rail drops a card.
       if (old.pendingPaint) post({ type: "evicted", ...old.pendingPaint });
       slots.delete(old.dataset.slotFor);
+      const restore = old.contains(active);
       old.remove();
+      if (restore) focusArticle(rail.lastElementChild);
     }
     if (active?.isConnected && active !== document.body && document.activeElement === document.body) {
-      active.focus();
+      active.focus({ preventScroll: slot.productTop != null });
+    }
+  }
+
+  // WebKit can scroll a just-focused article back to its heading. Restore
+  // the list only after the last focus change, including manual dismissal.
+  function restoreProductPosition(slot) {
+    if (slot?.productTop != null) {
+      window.scrollTo(0, slot.productTop);
+      delete slot.productTop;
     }
   }
 
@@ -46,9 +66,17 @@
       slot.dataset.slotFor = msg.id;
       slots.set(msg.id, slot);
     }
+    // A refresh replaces the article. A notice or another request in
+    // the same utterance moves it to the rail. Keep each list's position
+    // on its own slot so clearing the stage also forgets it.
+    const current = focus.firstElementChild;
+    if (current?.querySelector(".cc-product")) current.productTop = window.scrollY;
+    // Restoring focus to a rail control can scroll a new list out of view.
+    if (msg.kind === "products") slot.productTop ??= 0;
     const target = renderCard(slot, withDismiss(msg), { deferFocus: slot.parentNode === rail });
     toFocus(slot);
     target?.focus();
+    restoreProductPosition(slot);
     // Visibility: sent at once, in order with "empty", because a hidden view
     // may hold animation frames back. "painted" below is for timing only.
     post({ type: "shown" });
@@ -75,13 +103,8 @@
     slot.remove();
     if (wasFocus && rail.firstElementChild) toFocus(rail.firstElementChild);
     if (!slots.size) post({ type: "empty" });
-    else if (restore && document.activeElement === document.body) {
-      // Keep Tab near the removed card. Never put another action under
-      // a held Enter key, even when the next card also offers Dismiss.
-      const article = (neighbour ?? focus).querySelector("article");
-      article.tabIndex = -1;
-      article.focus();
-    }
+    else if (restore) focusArticle(neighbour ?? focus);
+    if (wasFocus) restoreProductPosition(focus.firstElementChild);
   }
 
   document.addEventListener("card_action", event => {

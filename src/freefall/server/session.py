@@ -63,6 +63,8 @@ MAX_MEMORY_CHARS = 2000
 
 
 UNCLEAR_TITLE = "(unclear speech, nothing sent)"
+# A spoken request waiting behind an earlier one of the same utterance.
+QUEUED_TITLE = "Next request"
 # A refusal or failure card stays this long, then leaves by itself.
 NOTICE_S = 6.0
 # The answer router failed before deciding (#214): nothing was planned.
@@ -212,6 +214,16 @@ class Session:
         self.audio_overflow = False
         self.audio_cancelled = False
         self.job = None
+        # Several spoken requests run in order (start_chain): the runner, the
+        # tasks still queued, and the queued task the next start() takes over.
+        self.chain = None
+        self.chain_rest: list[int] = []
+        self._adopt = None
+        self._chain_later = False
+        self._working: str | None = None  # this request's "working" card, until a result takes its id
+        self._working_up: str | None = None  # the same id, kept until the request ends, for the clean-up
+        self._closing = None  # the Stop started by closing a working card
+        self._closed_request = None  # the task whose working card the user closed, until that Stop ends
         # live_act is in progress. idle() watches this as well as `job`:
         # Live does not use `job`, and a second turn would share one cmd_id.
         self.acting = False
@@ -311,7 +323,9 @@ class Session:
                 )
             )
 
-    async def show_card(self, card, *, on_action=None, undo=None, keep_undelivered=True, replace_only=False) -> bool:
+    async def show_card(
+        self, card, *, on_action=None, undo=None, keep_undelivered=True, replace_only=False, on_dismiss=None
+    ) -> bool:
         """Publish a card to the stage window. True only when at least one
         connected stage received it; False when this session may not publish
         (not from the desktop launch) or no stage is connected right now, so
@@ -319,6 +333,10 @@ class Session:
         stage that connects later."""
         if self.stage is None:
             return False
+        if self._closed_request is not None and self._closed_request == self.current:
+            # The user closed this request's working card and its Stop has
+            # not run yet: the request ends here, as the Stop would end it.
+            raise asyncio.CancelledError
         delivered = await self.stage.publish(
             card,
             owner=self,
@@ -326,6 +344,7 @@ class Session:
             undo=undo,
             keep_undelivered=keep_undelivered,
             replace_only=replace_only,
+            on_dismiss=on_dismiss,
         )
         return delivered > 0
 
@@ -337,7 +356,7 @@ class Session:
         if self.stage is not None and not (heard and "speech.hands_free" in self.capabilities):
             from .cards import notice_card
 
-            card = notice_card(code, message)
+            card = notice_card(code, message, self._result_id())
             try:
                 async with self._showing() as stage_ok:
                     shown = stage_ok and await self.show_card(card, keep_undelivered=False)
@@ -360,11 +379,70 @@ class Session:
             # card the answer was streamed into replaces it in place, unless
             # the user closed it meanwhile.
             return await self.show_card(
-                answer_card(request, out, cid), keep_undelivered=False, replace_only=cid is not None
+                answer_card(request, out, cid or self._result_id()),
+                keep_undelivered=False,
+                replace_only=cid is not None,
             )
         except ValueError as exc:  # a card the hub refused: fall back, log no content
             log(f"answer card refused: {exc}")
             return False
+
+    def _result_id(self) -> str:
+        """The id for a request's result card: its working card's id, taken
+        once, so the result replaces "working" in place; else a new id."""
+        from .cards import card_id
+
+        cid, self._working = getattr(self, "_working", None), None
+        return cid or card_id()
+
+    async def _show_working(self, label: str, accepted: float) -> None:
+        """Something on screen the moment a request is accepted (#436): a
+        quiet pending card with a label from a closed list, never the user's
+        words. Never waits: skipped while a screen capture holds the stage."""
+        from .cards import working_card
+
+        if self.stage is None or self.live_masks or self.stage.masked_now:
+            return
+        card = working_card(label, (time.monotonic() - accepted) * 1000)
+        # Before the publish: a Stop that lands while the card is being
+        # written to the stage still finds the id to take down.
+        self._working_up = card["id"]
+        try:
+            if await self.show_card(card, keep_undelivered=False, on_dismiss=self._working_closed):
+                self._working = card["id"]
+            else:
+                self._working_up = None  # no window took it: nothing is kept
+        except ValueError as exc:  # a card the hub refused: log no content
+            self._working_up = None
+            log(f"working card refused: {exc}")
+
+    def _working_closed(self) -> None:
+        """The user closed the working card: that request is not wanted any
+        more. It stops like any Stop (nothing shown, no notification), so no
+        result brings back the card they just closed. Marked at once, before
+        the Stop itself runs: a result that is ready in that instant is not
+        shown either (show_card)."""
+        self._closed_request = self.current
+        if self.job is not None and not self.job.done():
+            self.job.cancel()
+        stop = asyncio.ensure_future(self.stop())
+        self._closing = stop  # held until it ends
+
+        def ended(_):
+            self._closing = self._closed_request = None
+
+        stop.add_done_callback(ended)
+
+    async def _drop_working(self) -> None:
+        """The request ended or went to the planner: a working card that no
+        result replaced (Stop, an answer shown as a notification) comes down."""
+        cid = getattr(self, "_working_up", None)
+        self._working = self._working_up = None
+        # Also when a result took the id but its card never reached the
+        # stage (shown as a notification instead): "working" must not stay.
+        if cid is not None and self.stage is not None and self.stage.is_working(cid):
+            with suppress(Exception):
+                await self.stage.dismiss(cid)
 
     def can_run_undo(self, undo=None) -> bool:
         """A card's Undo may run here: a Linux client of this launch that acts
@@ -1117,7 +1195,11 @@ class Session:
 
     def turn_busy(self):
         """True while a planner task or a Live `act` owns the single turn."""
-        return self.stopping or self.acting or (self.job is not None and not self.job.done())
+        if self.stopping or self.acting or (self.job is not None and not self.job.done()):
+            return True
+        # Between two requests of a chain the turn is still taken, except
+        # for the chain itself, which starts the next one.
+        return self.chain is not None and not self.chain.done() and asyncio.current_task() is not self.chain
 
     def idle(self):
         if self.turn_busy():
@@ -1155,6 +1237,33 @@ class Session:
             if stt_ms is not None and self.music_search_ok():
                 text = instant.heard_play(text)  # spoken "Playhouse music"
             intent = matched(text)
+            if stt_ms is not None and user and self._adopt is None and "requests.queue" in self.capabilities:
+                # Several requests in one go run one after another, each as
+                # a task of its own (Sergio, 17 Dec).
+                from ..tools import answer as answers
+
+                several = answers.spoken_requests(text) if intent is None or intent.kind == "music" else None
+                if several and len(several) > 1:
+                    found = [(r, self._spoken_intent(matched)(r)) for r in several]
+                    kinds = [(i.kind if i.kind != "media" else i.text) for _, i in found if i]
+                    kinds += ["pause" for r, i in found if i is None and instant.bare_pause(r)]
+                    # Two that undo or replace each other ("turn it down…
+                    # turn it up", "play jazz… play rock") are not a list:
+                    # the usual path asks for a repeat.
+                    clash = (
+                        len(kinds) != len(set(kinds))
+                        or {"play", "pause"} <= set(kinds)
+                        or {"music", "pause"} <= set(kinds)
+                    )
+                    if not clash:
+                        return await self.start_chain(several, mode, decider, stt_ms=stt_ms)
+                    # Also when they came in one sentence ("turn it down and
+                    # turn it up"), which would otherwise read as one request.
+                    t = self._new_task(text)
+                    self.user_tasks.add(t.id)
+                    self.current = t.id
+                    self.job = asyncio.create_task(self._unclear(t))
+                    return self.describe(t)
             if stt_ms is not None and (intent is None or intent.kind == "music"):
                 # Spoken: people wrap the request in filler and asides ("That
                 # is too loud. Okay, turn the music down a bit please."; 17
@@ -1190,7 +1299,7 @@ class Session:
         except Exception:
             self.mode = previous
             raise
-        t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
+        t = self.tasks.activate(key) if key else self._new_task(text)
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)
         if user:
@@ -1201,18 +1310,84 @@ class Session:
         # search send the request (session.created answers/web_search).
         answers = self.cfg.answers and key is None and provider is None and "answers.disclosed" in self.capabilities
         self.job = asyncio.create_task(
-            self.answer_or_plan(b, t, spoken=stt_ms is not None, fresh=user)
+            self.answer_or_plan(b, t, spoken=stt_ms is not None, fresh=user, accepted=time.monotonic())
             if answers
             else self._fresh_stage(user, lambda: self.plan(b, t))
         )
         return self.describe(t)
+
+    def _new_task(self, text):
+        """The task for a request that starts now: a new one, or the queued
+        task a chain of spoken requests already listed for it."""
+        key, self._adopt = self._adopt, None
+        if key is None:
+            return self.tasks.add(text, activate=True)
+        self.chain_rest = [k for k in self.chain_rest if k != key]
+        self.tasks.retitle(key, text)
+        return self.tasks.activate(key)
+
+    @staticmethod
+    def _spoken_intent(matched):
+        return lambda clause: matched(clause) or matched(instant.spoken_form(clause))
+
+    async def start_chain(self, requests, mode=None, decider=None, *, stt_ms=None):
+        """Several spoken requests, one after another in the order said. The
+        first starts now; the rest are listed as queued tasks, so the client
+        keeps the session open until the last is done. Each runs exactly as
+        if said alone (instant line, answer or planner) and sees only its
+        own clause. A request that fails, or a Stop, ends the chain: the
+        ones after it are stopped, never run."""
+        first = await self.start(requests[0], mode, decider=decider, user=True, stt_ms=stt_ms)
+        # No await since start() made the job: these are listed before the
+        # first request can publish or finish.
+        # Under a neutral title until its turn: the task list is part of the
+        # planner's prompt (TaskStore.summary), and no model may see a
+        # request other than the one it is handling (#173).
+        self.chain_rest = [self.tasks.add(QUEUED_TITLE).id for _ in requests[1:]]
+        self.user_tasks.update(self.chain_rest)
+        log(f"chain: {len(requests)} spoken requests")
+
+        async def run():
+            previous = first["task_id"]
+            try:
+                for request in requests[1:]:
+                    await asyncio.gather(self.job, return_exceptions=True)
+                    if previous in self.stopped or not self.chain_rest:
+                        break
+                    self._adopt = self.chain_rest[0]
+                    self._chain_later = True
+                    try:
+                        started = await self.start(request, mode, decider=decider, user=True, stt_ms=stt_ms)
+                    except (ValueError, DryRunOnly) as exc:  # refused before it began
+                        log(f"chain: request not started: {redact(type(exc).__name__)}")
+                        break
+                    finally:
+                        self._adopt = None
+                    previous = started["task_id"]
+                await asyncio.gather(self.job, return_exceptions=True)
+            finally:
+                self._chain_later = False
+                await self._drop_chain()
+
+        self.chain = asyncio.create_task(run())
+        return first
+
+    async def _drop_chain(self, publish=True):
+        """Requests still queued behind one that failed or was stopped."""
+        rest, self.chain_rest = self.chain_rest, []
+        for key in rest:
+            self.stopped.add(key)
+            self.tasks.done(key)
+        if rest and publish:
+            await self.publish_tasks()
 
     async def _clear_stage(self, user=True):
         """A request of the user's starts on an empty stage: earlier cards
         (answers, products, system cards and their Undo) come down first, so
         the stage only ever shows what was just asked for and nothing from an
         earlier request can be repainted by a later one."""
-        if user and self.stage is not None:
+        # Later requests of one utterance add to what the first showed.
+        if user and self.stage is not None and not getattr(self, "_chain_later", False):
             await self.stage.clear()
 
     async def _fresh_stage(self, user, work):
@@ -1221,7 +1396,28 @@ class Session:
         await self._clear_stage(user)
         return await work()
 
-    async def answer_or_plan(self, b, t, spoken=False, fresh=False):
+    async def _unclear(self, t):
+        """Speech with no single request in it, or with requests that undo
+        each other: ask for a repeat, send nothing anywhere."""
+        message = "I heard more than one thing (or nothing that sounded like a request). Please say just the request."
+        log(f"task {t.id}: spoken request unclear, nothing sent")
+        # The rejected transcript never stays where a re-activation
+        # could send it on (task.activate replays the title).
+        self.tasks.retitle(t.id, UNCLEAR_TITLE)
+        t.title = UNCLEAR_TITLE
+        self.unclear_tasks.add(t.id)
+        self.stopped.add(t.id)
+        self.tasks.note(message, t.id)
+        await self._refuse("unclear", message, heard=True)
+        return await self._answer_finished(t)
+
+    async def answer_or_plan(self, b, t, spoken=False, fresh=False, accepted=None):
+        try:
+            return await self._answer_or_plan(b, t, spoken, fresh, accepted)
+        finally:
+            await self._drop_working()  # only when no result card took its id
+
+    async def _answer_or_plan(self, b, t, spoken, fresh, accepted):
         """Questions are answered by a text model and Brave Search, shown as
         a say line; ACT or an unrecognised route goes to the planner. A
         router call that fails stops the task without planning (#214)."""
@@ -1233,22 +1429,19 @@ class Session:
         # repeat and sends nothing (#173).
         request = answers.spoken_clause(t.title) if spoken else t.title
         if request is None:
-            message = (
-                "I heard more than one thing (or nothing that sounded like a request). Please say just the request."
-            )
-            log(f"task {t.id}: spoken request unclear, nothing sent")
-            # The rejected transcript never stays where a re-activation
-            # could send it on (task.activate replays the title).
-            self.tasks.retitle(t.id, UNCLEAR_TITLE)
-            t.title = UNCLEAR_TITLE
-            self.unclear_tasks.add(t.id)
-            self.stopped.add(t.id)
-            self.tasks.note(message, t.id)
-            await self._refuse("unclear", message, heard=True)
-            return await self._answer_finished(t)
+            return await self._unclear(t)
         # Only now: speech that was not a request (ignored above) leaves the
         # last card and its Undo where they are.
         await self._clear_stage(fresh)
+        if fresh and accepted is not None:
+            label = (
+                "shopping"
+                if answers.early_shop(request)
+                else "weather"
+                if answers.weather_place(request)
+                else "working"
+            )
+            await self._show_working(label, accepted)
         if request != t.title:
             # The task list, follow-up history and the planner's prompt all
             # read the title: keep only the request there too.
@@ -1323,6 +1516,7 @@ class Session:
                     today=today,
                     why=why,
                     speculate=True,
+                    early_questions=self.cfg.answers_early_search,
                     partial=stream.update if stream is not None else None,
                     previous=previous,
                     weather=weather,
@@ -1451,7 +1645,7 @@ class Session:
         except weather.WeatherError as exc:
             log(f"task {t.id} weather service failed: {exc}")
             return False
-        card = weather_card(fc)
+        card = weather_card(fc, self._result_id())
         async with self._showing() as stage_ok:
             shown = stage_ok and await self.show_card(card, keep_undelivered=False)
         if not shown:
@@ -1464,10 +1658,11 @@ class Session:
     async def _shop(self, t, out):
         """Product cards for a shopping request (ADR 0004 step C): the three
         shops searched at once, the card filled as each product page is read.
-        Only the item words reach Brave and the shops; nothing is bought."""
+        Only the item words reach Brave, the shops and (with its key saved) the
+        product-data API; nothing is bought."""
         from ..shop import search as shop
         from ..tools.web import SearchError
-        from .cards import card_id, products_card
+        from .cards import products_card
 
         key = self.cfg.api_key("brave")
         if not key:
@@ -1479,7 +1674,16 @@ class Session:
             await self._refuse("search", message)
             return await self._answer_finished(t)
         brands, what = shop.parse_query(out.query)
-        cid = card_id()
+        # Prices and sizes for shops whose pages give none. Saving the key in
+        # the keys window is the opt-in; only the item words and shops go out.
+        c3 = self.cfg.api_key("channel3")
+        catalog, catalog_brands = None, ()
+        if c3:
+            from ..shop import channel3
+
+            catalog = channel3.catalog(c3)
+            catalog_brands = channel3.SHOPS
+        cid = self._result_id()
         found: list = []
         t0 = time.monotonic()
         first_ms = None
@@ -1500,8 +1704,10 @@ class Session:
                     await self.stage.dismiss(cid)
 
         try:
-            async for product in shop.stream(what, shop.brave(key), brands=brands):
-                found.append(product)
+            async for product in shop.stream(
+                what, shop.brave(key), brands=brands, catalog=catalog, catalog_brands=catalog_brands
+            ):
+                shop.apply(found, product)  # a product, or a priced one taking an unpriced one's place
                 if first_ms is None:
                     first_ms = (time.monotonic() - t0) * 1000
                 if shown:
@@ -1539,7 +1745,9 @@ class Session:
         log(
             f"task {t.id} shop: route={route_ms:.0f}ms first_product="
             f"{first_ms or 0:.0f}ms all={total_ms:.0f}ms products={len(found)} "
-            f"from_search={sum(p.source == 'search result' for p in found)} shops={len(brands)}"
+            f"from_search={sum(p.source == 'search result' for p in found)} "
+            f"from_catalog={sum(p.source == 'channel3' for p in found)} priced={sum(p.price is not None for p in found)} "
+            f"shops={len(brands)}"
         )
         self.tasks.note(f"{what}: {summary}"[:800], t.id)
         self.remember(t, f"{what}: {summary}")
@@ -1633,6 +1841,7 @@ class Session:
         """budget: seconds left of the task limit (the answer tier may have
         used some of it already); default the whole limit."""
         try:
+            await self._drop_working()  # the planner hides the stage; nothing waits under the mask
             await self.publish_tasks()
             await self.label("Thinking")
             async with asyncio.timeout(self.cfg.max_seconds if budget is None else max(0.0, budget)):
@@ -1740,7 +1949,7 @@ class Session:
     def start_instant(self, text, intent, mode=None, decider=None, user=False, *, stt_ms=None):
         """Run an instant command as a task of its own (src/freefall/instant.py)."""
         self.mode = mode or self.mode
-        t = self.tasks.add(text, activate=True)
+        t = self._new_task(text)
         if user:
             self.user_tasks.add(t.id)
         if self.telemetry:
@@ -2057,10 +2266,12 @@ class Session:
         if self.live is not None:
             self.live.cancel_tools()
         self.fresh_after = self.clock.now()
-        for job in (self.transcription, self.job):
+        for job in (self.transcription, self.chain, self.job):
             if job and not job.done() and job != asyncio.current_task():
                 job.cancel()
                 await asyncio.gather(job, return_exceptions=True)
+        self._chain_later = False
+        await self._drop_chain(publish=False)
         if self.current:
             self.stopped.add(self.current)
             self.tasks.done(self.current)

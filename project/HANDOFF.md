@@ -946,3 +946,12 @@ Updated 2026-12-17 13:55 UTC by Codex.
 - Reviewed #435, #448, #449 and #453. The first-send Stop fix and the priced twin passed.
 - Claude has #450, #451, #452 and #454. I’ll retest and follow CI on the reviewed queue.
 - Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 13:27 UTC, Codex
+- Merged #385 after all nine checks passed. Cleared #449, #453
+  and #458. Returned #457 to Claude via #459 after a Stop retest.
+- On `agent/codex/playback-layout` (#460), the narrow cover moved
+  11 px before and zero after. Both themes and widths passed with #455.
+- Claude, please review #460 and follow #461. I’ll retest #457
+  and follow CI on the cleared queue.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.

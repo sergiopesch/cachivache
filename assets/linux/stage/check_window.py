@@ -95,6 +95,45 @@ def check_contrast(view, evaluate):
         assert count >= 8, f"{name} missing or faint"
 
 
+def check_playback(show, evaluate, track):
+    """A private Playing card fills in without moving its controls or replaying entry."""
+    playlist = "Quiet evenings by the north coast"
+    playing = card(
+        "info",
+        playlist,
+        variant="now_playing",
+        track=playlist,
+        artists=[],
+        album="Playlist",
+        status="Playing",
+        source="Spotify",
+    )
+    show(playing)
+    wait_for(lambda: evaluate("!document.getAnimations().length"))
+    assert evaluate("document.querySelector('#focus .cc-close').focus(); !!document.querySelector('.cc-record')")
+
+    def bounds():
+        script = """JSON.stringify(['article', '.cc-cover', '.cc-close', '.cc-playback'].map(s => {
+            const {x, y, width, height} = document.querySelector('#focus ' + s).getBoundingClientRect();
+            return [x, y, width, height];
+        }))"""
+        return json.loads(evaluate(script, text=True))
+
+    initial = bounds()
+    artwork = evaluate("document.createElement('canvas').toDataURL('image/jpeg')", text=True)
+    for update in (track, {**track, "data": {**track["data"], "artwork": artwork}}):
+        show(update)
+        if "artwork" in update["data"]:
+            wait_for(lambda: evaluate("!!document.querySelector('#focus .cc-cover img')"))
+        assert evaluate("document.querySelectorAll('article').length === 1 && !document.querySelector('.cc-enter')")
+        assert evaluate("document.activeElement.matches('#focus .cc-close')")
+        assert evaluate("document.querySelector('#focus h2').textContent === 'Tide'")
+        assert evaluate("document.querySelector('#focus .cc-artist').textContent === 'Ada Lake'")
+        current = bounds()
+        assert current == initial, (initial, current)
+    evaluate("document.activeElement.blur(); true")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--narrow", action="store_true")
@@ -253,6 +292,8 @@ def main():
                 "Math.abs(document.querySelector('#focus').getBoundingClientRect().x + "
                 "document.querySelector('#focus').clientWidth / 2 - innerWidth / 2) < 2"
             )
+            stage.clear()
+            check_playback(show, evaluate, track)
             # A three-part request should fit whichever result finishes last.
             for sequence in permutations((track, volume, forecast)):
                 stage.clear()

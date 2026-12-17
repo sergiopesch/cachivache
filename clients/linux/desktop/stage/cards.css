@@ -296,6 +296,12 @@
   white-space: nowrap;
 }
 
+/* A playlist can become a song. Allow two title lines and keep the
+   playback row in place until the artist and album arrive. */
+.cc-card:has(.cc-track) h2 {
+  min-block-size: 2lh;
+  align-content: center;
+}
 .cc-track {
   display: grid;
   grid-template-columns: clamp(76px, 25cqi, 116px) minmax(0, 1fr);
@@ -321,9 +327,15 @@
     repeating-radial-gradient(circle, #18162955 0 1px, transparent 1px 3px),
     conic-gradient(#19182e, #766ca2, #201e3b 33% 50%, #766ca2, #201e3b 83%);
 }
-.cc-track-copy { display: grid; gap: 3px; }
+.cc-track-copy {
+  display: grid;
+  grid-template-rows: minmax(1.15lh, auto) minmax(1lh, auto) auto;
+  gap: 3px;
+}
+.cc-track-copy > .cc-muted { grid-row: 2; }
 .cc-artist { font-size: 1.15em; }
 .cc-playback {
+  grid-row: 3;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

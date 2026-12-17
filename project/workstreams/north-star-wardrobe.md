@@ -44,6 +44,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is checking that superseded speech notices stay dismissed for #436
+on `agent/codex/notice-supersession` in the Linux stage and offline fixture.
+
 Codex is isolating the synthetic desktop services used by the tray and
 window checks for #261 on `agent/codex/desktop-fixtures`.
 

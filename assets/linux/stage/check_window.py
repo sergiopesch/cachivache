@@ -155,7 +155,17 @@ def main():
     for scheme in (Adw.ColorScheme.FORCE_LIGHT, Adw.ColorScheme.FORCE_DARK):
         Adw.StyleManager.get_default().set_color_scheme(scheme)
         dark = scheme == Adw.ColorScheme.FORCE_DARK
+        if not args.timings_only:
+            # Lose the link after queuing a card, before WebKit can tell
+            # GTK to present it. Read the DOM after both scripts have run.
+            stage.show(track)
+            stage.clear()
+            assert evaluate("document.querySelectorAll('article').length === 0")
+            assert not stage.window.get_visible(), "Late shown reopened a disconnected stage"
+            assert not stage.state.arrived
+        # Reconnecting can replay the same card id.
         show(track)
+        assert stage.window.get_visible()
         wait_for(lambda dark=dark: evaluate("matchMedia('(prefers-color-scheme: dark)').matches") == dark)
         if not args.timings_only:
             assert evaluate(

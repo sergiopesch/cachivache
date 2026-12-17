@@ -1215,6 +1215,65 @@ def test_an_answer_begun_by_a_failed_router_try_does_not_stay_when_the_second_tr
     assert not any(m.get("type") == "card" and m["data"].get("text") == "Half an" for m in replay)
 
 
+def test_a_forecast_that_fails_still_streams_its_web_answer(monkeypatch):
+    """Codex on #527: the clean-up for a half answer closed the unused
+    stream of a weather route, so the web fallback showed only its end."""
+    from freefall.server import session as session_mod
+
+    calls = []
+
+    async def fake_answer(request, provider, key, partial=None, weather=True, **kw):
+        calls.append(weather)
+        if weather:
+            return answers.Outcome("weather", "", "London", ms={"route": 1.0})
+        partial("Grey all", WEATHER)
+        await asyncio.sleep(0.2)
+        return answers.Outcome("search", SUMMARY, "weather London", WEATHER, {"route": 1.0})
+
+    async def no_forecast(self, t, out):
+        return False
+
+    monkeypatch.setattr(session_mod.Session, "_weather", no_forecast)
+    seen, shown, _ = _stage_session_answer(monkeypatch, True, fake_answer)
+    texts = [m["data"]["text"] for m in shown if m.get("type") == "card"]
+    assert calls == [True, False] and texts == ["Grey all", SUMMARY]
+
+
+def test_the_first_text_time_belongs_to_the_route_that_answered():
+    """Codex on #527: a first router try wrote "ANSWER partial" and failed;
+    the search that followed reported that try's time as its own."""
+
+    class Flaky:
+        name, model = "fake", "router"
+
+        def __init__(self):
+            self.calls = 0
+
+        async def stream(self, *a, **k):
+            self.calls += 1
+            if self.calls == 1:
+                yield "ANSWER partial"
+                raise RuntimeError("stream broke")
+            if self.calls == 2:
+                yield "SEARCH weather London"
+                return
+            await asyncio.sleep(0.1)
+            yield "Cloudy."
+
+    async def search(q, key):
+        return WEATHER
+
+    seen = []
+    out = asyncio.run(
+        answers.answer(
+            "is it cloudy in London", Flaky(), "key", today="x", search=search, partial=lambda *a: seen.append(a)
+        )
+    )
+    assert out.kind == "search" and out.text == "Cloudy."
+    assert seen[0] == ("partial", []) and seen[1] == ("", WEATHER)
+    assert out.ms["first_text"] >= 90  # the web answer's own first token
+
+
 def _streaming(steps, final=SUMMARY, fail=None):
     async def fake_answer(request, provider, key, partial=None, **kw):
         for text in steps:

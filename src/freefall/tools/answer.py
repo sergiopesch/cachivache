@@ -1048,10 +1048,14 @@ async def answer(
         maybe = asyncio.create_task(find(words)) if words else None
         growing = None
         if partial is not None:
+            written = [0]
 
             def growing(text, results):
                 # The router's own ANSWER, as it is written (see _route).
-                ms.setdefault("first_text", (perf_counter() - t0) * 1000)
+                # A second try starts its text again: the figure is its own.
+                if "first_text" not in ms or len(text) < written[0]:
+                    ms["first_text"] = (perf_counter() - t0) * 1000
+                written[0] = len(text)
                 partial(text, results)
 
         try:
@@ -1065,6 +1069,10 @@ async def answer(
             raise
     ms["route"] = (perf_counter() - t0) * 1000
     kind, text = route(reply)
+    if kind != "answer":
+        # A failed first try may have begun an ANSWER: its time is not the
+        # time of whatever the route became.
+        ms.pop("first_text", None)
     if kind != "search":
         await _discard(maybe)
     if kind == "answer":

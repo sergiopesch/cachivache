@@ -1684,10 +1684,12 @@ class Session:
             self.tasks.note(message, t.id)
             await self._refuse("search", message)
             return await self._answer_finished(t)
-        if stream is not None and (out is None or out.kind not in ("answer", "search")):
+        if stream is not None and stream.written() and (out is None or out.kind not in ("answer", "search")):
             # Only an ANSWER or a search writes into the card. If a first
             # router try began an ANSWER, failed, and the second chose
-            # something else, that text does not stay up.
+            # something else, that text does not stay up. A stream nothing
+            # was written into is left alone: a forecast that fails falls
+            # back to the web answer and writes into it then.
             await stream.close()
             if stream.shown:
                 with suppress(Exception):

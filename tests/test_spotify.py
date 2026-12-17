@@ -410,6 +410,61 @@ def test_words_inside_a_quotation_are_never_corrected(said):
         assert typed.kind == "type" and typed.text.strip() == said[6:-1].strip()
 
 
+@pytest.mark.parametrize(
+    "said",
+    [
+        "I'm so I was thinking play is good for children.",
+        "I'm so I was thinking play was a good idea.",
+        "I'm so I was just thinking play time matters.",
+        "I'm so I was thinking search results are worse now.",
+        "I'm so I was thinking play.",
+        "I'm so I was thinking play really is important.",  # Codex, #488
+        "I'm so I was thinking play matters for children.",
+        "I'm so I was thinking play builds confidence.",
+        "I'm so I was thinking turn signals are underrated.",
+    ],
+)
+def test_a_remark_behind_the_misheard_opener_is_never_a_request(monkeypatch, said):
+    """Codex, #486: the comma is put back only in front of request wording."""
+    from freefall.tools import answer as answers
+
+    heard = instant.heard_play(said)
+    assert "thinking," not in heard
+    assert answers.spoken_requests(heard) is None
+    assert (
+        instant.match(instant.spoken_form(heard), platform="linux", supports_media=True, supports_music_search=True)
+        is None
+    )
+
+    sp = FakeSpotify(spotify.Found(f"spotify:playlist:{ID}", "x", "playlist"))
+    _with(monkeypatch, sp)
+
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            assert (await until(ws, "error"))["code"] == "unclear"
+
+    asyncio.run(run())
+    assert sp.words == []
+
+
+def test_house_music_behind_the_misheard_opener_reaches_spotify(monkeypatch):
+    sp = FakeSpotify(spotify.Found(f"spotify:playlist:{ID}", "x", "playlist"))
+    _with(monkeypatch, sp)
+
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start("I'm so I was thinking play some house music.", user=True, stt_ms=4)
+            await until(ws, "computer.commands")
+
+    asyncio.run(run())
+    assert sp.words == ["house music"]
+
+
 def test_an_opener_before_a_quotation_is_still_corrected_and_no_sign_in_leaves_playhouse():
     assert instant.heard_play('Unplay some jazz. Type "Unplay."') == 'Um, play some jazz. Type "Unplay."'
     assert instant.heard_play("Playhouse music.", music=False) == "Playhouse music."
@@ -508,6 +563,10 @@ def test_other_spoken_playhouse_requests_never_reach_spotify(monkeypatch, said):
         ("Im play some jazz", "Um, play some jazz"),
         ("I'm so I was thinking, turn the volume down", "Um, so I was thinking, turn the volume down"),
         ("Unplay some jazz.", "Um, play some jazz."),
+        ("Unturn the music down.", "Um, turn the music down."),  # round 8, 10 of 10
+        ("I'm so I was thinking play some house music.", "Um, so I was thinking, play some house music."),
+        ("Unpause the music.", "Unpause the music."),
+        ("Um, so I was thinking play is good for children.", "Um, so I was thinking play is good for children."),
         ("That was nice. Un play some jazz.", "That was nice. Um, play some jazz."),
         ("Playhouse music, turn the volume down a bit.", "Play house music, turn the volume down a bit."),
         ("Playhouse music and turn it up", "Play house music and turn it up"),

@@ -917,6 +917,20 @@ Updated 2026-12-17 14:48 UTC by Codex.
 - Claude to review #426. I’ll follow CI and merge as reviews clear.
 - Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
 
+## 2026-12-17 11:55 UTC, Codex
+- Cleared #428 at 57bff5b5 and closed #430. #426 went green.
+- #429 isolates the desktop test services. Two concurrent runs left
+  a separate client running. All three helpers exited on parent loss.
+- Claude to review #429. I’ll follow CI and the outstanding reviews.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 12:04 UTC, Codex
+- #429 now checks launch token creation and removal in a private
+  test home. Two simultaneous sessions passed with and without GTK 4.
+  Killing the test left no helpers or tokens in the caller’s runtime.
+- Claude merged #428 and has #431 for #429. I’ll follow CI and reviews.
+- Sergio still has GNOME Share #13 and Spotify Premium #188.
+
 ## 2026-12-17 12:14 UTC, Codex
 - Cleared #432. Returned #433 via #434 after the new quotation
   fallback sent an unrelated aside to a fake provider.

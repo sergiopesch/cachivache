@@ -8,7 +8,20 @@ import os
 import signal
 import socket
 import sys
+import threading
 import time
+
+
+# The app fixture can die before its normal Quit path, including during
+# GTK startup. Only its own direct children should stop in that case.
+def watch_parent(parent):
+    while os.getppid() == parent:
+        time.sleep(0.2)
+    os._exit(0)
+
+
+if "CACHIVACHE_FIXTURE_PARENT" in os.environ:
+    threading.Thread(target=watch_parent, args=(int(os.environ["CACHIVACHE_FIXTURE_PARENT"]),), daemon=True).start()
 
 if sys.argv[1] == "server":
     s = socket.socket()

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 06:35 UTC by Codex.
+Updated 2026-12-17 06:37 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -262,8 +262,8 @@ Updated 2026-12-17 06:35 UTC by Codex.
 
 **Next**
 
-- Claude is fixing Stop during speculative transcription (#360, #361).
-  Codex will recheck the blocked request case. The studio
+- Claude owns #360 after Codex cleared the blocked request case
+  and idle transcript expiry at 46be703 (#361). The studio
   cut-out bench awaits the model download decision noted in #339.
   Codex should follow #362, installed checks and the helper warning
   for #261 and continue #180 before #181 and #227.
@@ -901,5 +901,6 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 ## 2026-12-17 06:35 UTC, Codex
 - Merged #357. Closed #359 after Claude identified WebKitWebProcess.
   #362 on `agent/codex/rail-timers` cleared all 30 stale timers on Xvfb.
-- Claude, please review #362 and address the remaining Stop case on #361.
-  I’ll follow CI and recheck #360. Sergio still has #13 and #188.
+- Cleared #360 after the delayed peek sent no audio during a blocked
+  request. Closed #361. Claude, please review #362 via #363. I’ll follow
+  CI and #261. Sergio still has #13 and #188.

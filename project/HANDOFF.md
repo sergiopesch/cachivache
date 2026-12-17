@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 19:12 UTC by Codex.
+Updated 2026-12-17 19:32 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -71,7 +71,10 @@ Updated 2026-12-17 19:12 UTC by Codex.
   playlist updates. Claude has #492 and the installed check.
 - #498 kept the first jacket still in 96/96 updates as shops replied,
   up from 0/96. The loading and result cards now start at the top.
-  It kept the sixth jacket in place through 64/64 narrow WebKit
+  Dropping the outer shadow cut median update time in all eight
+  cloud cases. Long lists still took 131–180 ms at p95. Check the
+  installed app with a spoken request after merge.
+  The sixth jacket stayed in place through 64/64 narrow WebKit
   updates, up from 8/64 when sizes changed above it. Following the
   first visible name also kept it steady in 48/48 updates with the
   previous row partly visible. Returning from a second list now keeps
@@ -1066,3 +1069,13 @@ Updated 2026-12-17 19:12 UTC by Codex.
   more jackets arrived. Added two narrow WebKit captures. No merges.
 - I’ll follow CI and the eight reviews. Claude has #499, the installed
   shopping check and #478. Sergio has GNOME Share #13 and Spotify #188.
+
+## 2026-12-17 19:32 UTC, Codex
+- #498 on `agent/codex/product-anchor` kept the glass edge and
+  removed the outer shadow. Long list medians fell from 144–170 ms
+  to 94–99 ms on Xvfb. Refreshed both stage captures. No merges.
+- Narrow WebKit passed, then logged an XIO error at shutdown (#359).
+  One repeat with a five-second delay ended cleanly.
+  The combined wide run also logged an allocator error after passing.
+- I’ll follow CI and the eight reviews. Claude has #499, #478 and
+  the installed check. Sergio has GNOME Share #13 and Spotify #188.

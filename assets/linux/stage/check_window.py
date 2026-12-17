@@ -153,12 +153,12 @@ def check_thumbnails(show, evaluate):
             text=True,
         )
 
-    def check_log(items, count):
+    def check_log(items, count, cid="products"):
         # Replay after load so the stage reuses the images. The first
         # paint is allowed to precede a slow JPEG decoder.
         log = StringIO()
         with redirect_stderr(log):
-            show(card("products", "Jackets", items=items))
+            show(card("products", "Jackets", items=items) | {"id": cid})
         assert log.getvalue().strip().endswith(f" ms thumbnails={count}"), log.getvalue()
 
     remote = "https://shop.example/coat.jpg"
@@ -182,6 +182,9 @@ def check_thumbnails(show, evaluate):
     check_log([dict(item, thumb=good)] * 13, 12)
     assert evaluate("!!document.querySelector('.cc-product:last-child .cc-thumb svg')")
     assert evaluate("window.firstThumb === document.querySelector('.cc-thumb img')")
+    # A new search must not count the first list's pictures in the rail.
+    check_log([item], 0, cid="second")
+    assert evaluate("document.querySelectorAll('#rail .cc-thumb img').length === 12")
     check_log([item], 0)
     assert evaluate("!window.firstThumb.isConnected && !document.querySelector('.cc-thumb img')")
     evaluate("delete window.firstThumb")

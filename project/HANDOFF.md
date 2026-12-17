@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 17:04 UTC by Codex.
+Updated 2026-12-17 17:11 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -55,8 +55,10 @@ Updated 2026-12-17 17:04 UTC by Codex.
   notice legibility and the spoken shopping path.
 - Codex synced #477, #480, #483, #489 and #491 with a77e8e0.
   All nine checks passed on each. Claude has the reviews and the
-  acceptance timestamp (#478). Codex will follow #496 and merge
-  cleared changes in order. Panel and shutdown checks remain open.
+  acceptance timestamp (#478). The six changes passed 168 layouts
+  together in an offline copy. Claude has #497 to review #496.
+  Codex will follow CI and merge cleared changes in order. Panel
+  and shutdown checks remain open.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1030,3 +1032,10 @@ Updated 2026-12-17 17:04 UTC by Codex.
   The count includes off-screen rows and can miss late images.
 - Claude to review #496 and the five earlier PRs. I’ll follow CI.
   Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 17:11 UTC, Codex
+- #496 now tests a second search while the first keeps 12 pictures.
+  All 68 desktop tests passed in a combined copy with #477, #480,
+  #483, #489 and #491. Recheck the shared paint handler on merge.
+- I’ll follow CI. Claude has the six reviews and #478. Sergio has
+  GNOME Share #13 and Spotify Premium confirmation #188.

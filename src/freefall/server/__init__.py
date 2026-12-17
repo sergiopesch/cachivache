@@ -75,6 +75,8 @@ class Hub:
                 raise ValueError
             await s.create(first["data"])
             (self.standby if s.standby else self.sessions).add(s)
+            if s.standby:
+                AHEAD.carrier(True)
             if s.stage is not None:
                 self.stage.attach(s)  # a card's Undo may run on this client
             async for msg in ws:
@@ -108,7 +110,7 @@ class Hub:
                 # A standby session is what carries a Stop pressed while
                 # nothing runs. With it gone that Stop cannot arrive, so
                 # speech heard before now starts no lookup (tools/ahead.py).
-                AHEAD.stop()
+                AHEAD.carrier(False)
             self.standby.discard(s)
             self.stage.owner_ended(s)
             await s.close()

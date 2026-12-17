@@ -43,6 +43,10 @@ class Ahead:
         # Counts Stops. A peek remembers the count when its audio came in
         # and starts nothing once it has moved on (Session._heard_so_far).
         self.generation = 0
+        # Standby sessions connected to the brain now. One of them is what
+        # carries a Stop pressed while nothing runs, so with none there is
+        # no lookup ahead at all (Session.look_ahead).
+        self.carriers = 0
 
     def __len__(self) -> int:
         return len(self._items)
@@ -101,6 +105,15 @@ class Ahead:
         request already took is that request's and ends with it."""
         self.generation += 1
         self.clear()
+
+    def carrier(self, connected: bool) -> None:
+        """A standby session came (True) or went (False). Its going counts
+        as a Stop: the Stop it would have carried can no longer arrive."""
+        if connected:
+            self.carriers += 1
+        else:
+            self.carriers = max(0, self.carriers - 1)
+            self.stop()
 
     def clear(self) -> None:
         for key, (task, _) in list(self._items.items()):

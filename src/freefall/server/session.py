@@ -833,6 +833,12 @@ class Session:
             self.display = data["displays"][0]["id"]
         self.displays = {d["id"]: d for d in displays if isinstance(d, dict) and type(d.get("id")) is int}
         self.capabilities = {c for c in data.get("capabilities", []) if isinstance(c, str)}
+        from ..tools.ahead import AHEAD
+
+        # For a hands-free peek: the Stop count when this session opened. A
+        # Stop, or the standby session going, at any time after this
+        # handshake (during the upload too) means its words start nothing.
+        self._stops_at_create = AHEAD.generation
         self.standby = data.get("standby") is True
         target = data.get("target_app")
         if target is not None and not (isinstance(target, str) and len(target) <= 256 and target.isprintable()):
@@ -1084,12 +1090,11 @@ class Session:
                         return  # the request itself reports a missing key
                     heard = SPECULATIVE.start(self.cfg.stt, pcm, lambda b: stt.transcribe(b, 24000))
                     if heard is not None:
-                        from ..tools.ahead import AHEAD
-
                         # The callback holds this short session until the
                         # transcript is in (10 s at most, speculative.TTL_S).
-                        # A Stop anywhere in the brain moves the count on.
-                        heard.add_done_callback(partial(self._heard_so_far, stops=AHEAD.generation))
+                        # A Stop anywhere in the brain since this session
+                        # opened has moved the count on.
+                        heard.add_done_callback(partial(self._heard_so_far, stops=self._stops_at_create))
             case "input.text.append":
                 self.request_pointer = _point(d.get("pointer"))
                 replay = d.get("replay", False)
@@ -2130,6 +2135,10 @@ class Session:
         # lookups.ahead, that it is neither in Guide nor in a Private
         # capture. Without it the peek is transcribed and nothing else.
         if "lookups.ahead" not in self.capabilities:
+            return []
+        # The client's word is not enough: the brain itself must hold a
+        # standby session now, the one that would carry a Stop.
+        if AHEAD.carriers < 1:
             return []
         if self.mode == "guide" or self.private_capture or self.live is not None:
             return []

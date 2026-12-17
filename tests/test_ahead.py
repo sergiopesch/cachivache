@@ -1,6 +1,7 @@
 """Lookups started on the words so far (Sergio, 17 Dec 20:54 UTC)."""
 
 import asyncio
+import contextlib
 
 import pytest
 
@@ -13,8 +14,12 @@ from test_server import ack, client, until
 
 @pytest.fixture(autouse=True)
 def _empty():
+    # As with the desktop app running: one standby session on the brain.
+    # The tests about its absence set their own.
+    AHEAD.carriers = 1
     yield
     AHEAD._items.clear()
+    AHEAD.carriers = 0
 
 
 def test_a_lookup_started_ahead_is_taken_once_and_not_run_again():
@@ -305,10 +310,11 @@ class _SlowSTT:
     """Speech to text that answers only when the test lets it."""
 
     def __init__(self, text):
-        self.text, self.go = text, asyncio.Event()
+        self.text, self.go, self.done = text, asyncio.Event(), 0
 
     async def transcribe(self, pcm, rate):
         await self.go.wait()
+        self.done += 1
         return self.text
 
 
@@ -552,6 +558,7 @@ def test_a_standby_session_ending_counts_as_a_stop_for_speech_already_heard(monk
     stt, music = _peek_rig(monkeypatch)
 
     async def run():
+        AHEAD.carriers = 0  # the hub counts its own standby session here
         hub = Hub(Config(provider="fake", decider="fake", stt="fake:search"))
         modes = ["dry-run", "background", "drive"]
         with socket_dir() as tmp:
@@ -571,5 +578,55 @@ def test_a_standby_session_ending_counts_as_a_stop_for_speech_already_heard(monk
             stt.go.set()
             await asyncio.sleep(0.05)
             assert music.words == []
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("order", ["standby goes during the upload", "standby stays", "no standby at all"])
+def test_lookups_need_the_brains_own_standby_session_from_handshake_to_words(monkeypatch, order):
+    """Codex on #507: the client samples its standby before it connects.
+    The brain checks for itself: a standby session must be connected when
+    the words come in, and none may have gone (nor a Stop come) since the
+    peek's handshake, the upload included. Transcription goes on regardless."""
+    from freefall.config import Config
+    from freefall.server import Hub
+    from ws_test_server import socket_dir, ws_connection
+
+    from test_server import HEADER, send
+
+    stt, music = _peek_rig(monkeypatch)
+
+    async def run():
+        AHEAD.carriers = 0
+        hub = Hub(Config(provider="fake", decider="fake", stt="fake:search"))
+        modes = ["dry-run", "background", "drive"]
+        create = dict(mode="dry-run", modes=modes, platform="linux", capabilities=_CAPS)
+        with socket_dir() as tmp:
+            async with contextlib.AsyncExitStack() as stack:
+                standby = contextlib.AsyncExitStack()
+                if order != "no standby at all":
+                    ws2 = await standby.enter_async_context(ws_connection(hub.websocket, tmp + "/standby"))
+                    await send(ws2, "session.create", mode="background", modes=modes, platform="linux", standby=True)
+                    await until(ws2, "session.created", brain="freefall/0.2")
+                    assert AHEAD.carriers == 1
+                stack.push_async_callback(standby.aclose)
+                ws = await stack.enter_async_context(ws_connection(hub.websocket, tmp + "/peek"))
+                await send(ws, "session.create", **create)
+                await until(ws, "session.created", brain="freefall/0.2")
+                await ws.send(HEADER.pack(2, 0, 1) + _SPEECH)
+                if order == "standby goes during the upload":
+                    before = AHEAD.generation
+                    await standby.aclose()
+                    for _ in range(100):
+                        if AHEAD.generation == before + 1:
+                            break
+                        await asyncio.sleep(0.01)
+                    assert AHEAD.generation == before + 1 and AHEAD.carriers == 0
+                await send(ws, "input.audio.peek")
+                await asyncio.sleep(0.05)
+                stt.go.set()
+                await asyncio.sleep(0.05)
+                assert stt.done == 1  # the peek was still transcribed
+                assert music.words == (["house music"] if order == "standby stays" else [])
 
     asyncio.run(run())

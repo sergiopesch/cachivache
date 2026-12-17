@@ -1,0 +1,218 @@
+"""Weather as a forecast card (Sergio, 17 Dec: the weather card was messy).
+Offline: synthetic Open-Meteo replies through httpx's MockTransport."""
+
+import asyncio
+
+import httpx
+import pytest
+
+from freefall.server.cards import weather_card
+from freefall.tools import answer as answers
+from freefall.tools import weather
+
+
+def body(now="2026-12-17T09:15", code=61, is_day=1):
+    times = [f"2026-12-17T{h:02d}:00" for h in range(24)] + [f"2026-12-18T{h:02d}:00" for h in range(24)]
+    return {
+        "current": {"time": now, "temperature_2m": 8.6, "weather_code": code, "is_day": is_day},
+        "hourly": {
+            "time": times,
+            "temperature_2m": [5 + (i % 24) * 0.4 for i in range(48)],
+            "weather_code": [3] * 48,
+            "is_day": [1 if 8 <= i % 24 < 16 else 0 for i in range(48)],
+        },
+        "daily": {
+            "time": ["2026-12-17", "2026-12-18"],
+            "temperature_2m_max": [10.2, 12.7],
+            "temperature_2m_min": [4.1, 6.4],
+            "weather_code": [61, 0],
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "said,spot",
+    [
+        ("what's the weather in London", ("London", "", False)),
+        ("What's the weather like in Madrid tomorrow?", ("Madrid", "tomorrow", False)),
+        ("¿Qué tiempo hace en Madrid hoy?", ("Madrid", "hoy", True)),
+        ("what's the weather in Atlantis", None),
+        ("what's the weather in London tonight", None),
+        ("what's the weather in London this weekend", None),
+        ("¿Qué tiempo hace en Madrid esta noche?", None),
+        ("qué tiempo hará en Madrid este fin de semana", None),
+        ("qué tiempo hará en Madrid mañana", ("Madrid", "mañana", True)),
+        ("what's the weather in London and book a table", None),
+    ],
+)
+def test_weather_place(said, spot):
+    assert answers.weather_place(said) == spot
+
+
+def test_now_and_the_next_hours():
+    fc = weather.read(body(), "London")
+    assert (fc.temp_c, fc.icon, fc.summary) == (9, "rain", "Light rain")
+    assert [h["t"] for h in fc.hours] == ["10:00", "11:00", "12:00", "13:00", "14:00"]
+    assert all(set(h) == {"t", "icon", "temp_c"} for h in fc.hours)
+
+
+def test_clear_at_night_shows_the_moon_and_spanish_words():
+    fc = weather.read(body(now="2026-12-17T22:00", code=0, is_day=0), "Madrid", spanish=True)
+    assert (fc.icon, fc.summary) == ("moon", "Despejado")
+
+
+def test_tomorrow_shows_its_high_low_and_daytime_hours():
+    fc = weather.read(body(), "Madrid", "tomorrow")
+    assert fc.temp_c == 13 and fc.summary == "Clear · low 6°" and fc.icon == "clear"
+    assert [h["t"] for h in fc.hours] == ["09:00", "12:00", "15:00", "18:00", "21:00"]
+
+
+@pytest.mark.parametrize("broken", [{}, {"current": {}}, {"current": {"time": "x"}, "hourly": {}}])
+def test_a_broken_reply_is_an_error_not_a_card(broken):
+    with pytest.raises(weather.WeatherError):
+        weather.read(broken, "London")
+
+
+def test_the_card_holds_only_the_place_asked_for():
+    card = weather_card(weather.read(body(), "London"), cid="c_w")
+    assert card["kind"] == "info" and card["title"] == "London" and card["private"] is False
+    d = card["data"]
+    assert d["variant"] == "weather" and d["now"] == {"temp_c": 9, "summary": "Light rain", "icon": "rain"}
+    assert d["text"] == "London: 9°C, light rain" and len(d["hours"]) == 5
+    assert "sources" not in d
+
+
+def test_card_validates_against_the_stage_schema():
+    import json
+    from pathlib import Path
+
+    from jsonschema import Draft202012Validator
+
+    from freefall.server.stage import card_message
+
+    spec = json.loads((Path(__file__).resolve().parents[1] / "protocol" / "stage.v1.json").read_text())
+    msg = card_message(weather_card(weather.read(body(), "Madrid", "tomorrow")))
+    assert not list(Draft202012Validator(spec).iter_errors(msg))
+
+
+def _with_transport(handler, monkeypatch):
+    seen = []
+
+    def wrap(request):
+        seen.append(request)
+        return handler(request)
+
+    c = httpx.AsyncClient(transport=httpx.MockTransport(wrap))
+    monkeypatch.setattr(weather, "client", lambda url: c)
+    monkeypatch.setattr(weather, "_coords", {})
+    return seen
+
+
+def test_forecast_looks_the_city_up_once_and_sends_only_its_name_and_coordinates(monkeypatch):
+    def h(r):
+        if r.url.host.startswith("geocoding"):
+            return httpx.Response(200, json={"results": [{"latitude": 51.5085, "longitude": -0.1257}]})
+        return httpx.Response(200, json=body())
+
+    seen = _with_transport(h, monkeypatch)
+
+    async def go():
+        await weather.forecast("London")
+        return await weather.forecast("London", "tomorrow")
+
+    fc = asyncio.run(go())
+    assert fc.temp_c == 13
+    hosts = [r.url.host for r in seen]
+    assert hosts.count("geocoding-api.open-meteo.com") == 1 and hosts.count("api.open-meteo.com") == 2
+    assert dict(seen[0].url.params)["name"] == "London"
+    assert dict(seen[1].url.params)["latitude"] == "51.5085"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [httpx.Response(503), httpx.Response(200, text="nope"), httpx.Response(200, json={"results": []})],
+)
+def test_service_failures_raise_weather_error(monkeypatch, reply):
+    _with_transport(lambda r: reply, monkeypatch)
+    with pytest.raises(weather.WeatherError):
+        asyncio.run(weather.forecast("Paris"))
+
+
+def test_answer_hands_a_listed_city_weather_question_to_the_forecast():
+    async def no_search(*a, **kw):
+        raise AssertionError("web search")
+
+    out = asyncio.run(
+        answers.answer(
+            "what's the weather in London tomorrow",
+            None,
+            "k",
+            today="t",
+            search=no_search,
+            speculate=True,
+            weather=True,
+        )
+    )
+    assert (out.kind, out.query, out.text) == ("weather", "London", "tomorrow")
+
+
+def test_session_shows_the_forecast_card_and_falls_back_to_the_web_when_the_service_fails(monkeypatch):
+    from test_answers import _stage_session_answer
+
+    async def ok(place, when="", spanish=False):
+        return weather.read(body(), place, when, spanish)
+
+    monkeypatch.setattr(weather, "forecast", ok)
+    real = answers.answer
+    calls = []
+
+    async def spy(*a, **kw):
+        calls.append(kw.get("weather"))
+        if kw.get("weather"):
+            return await real(*a, **kw)
+        return answers.Outcome("search", "Web answer.", "weather London", [], {"route": 1.0})
+
+    seen, shown, _ = _stage_session_answer(monkeypatch, True, spy)
+    cards = [m for m in shown if m.get("type") == "card"]
+    assert [c["data"].get("variant") for c in cards] == ["weather"] and calls == [True]
+
+    async def down(place, when="", spanish=False):
+        raise weather.WeatherError("weather service: HTTP 503")
+
+    monkeypatch.setattr(weather, "forecast", down)
+    calls.clear()
+    seen, shown, _ = _stage_session_answer(monkeypatch, True, spy)
+    cards = [m for m in shown if m.get("type") == "card"]
+    assert calls == [True, False] and cards[-1]["kind"] == "answer"
+
+
+def test_a_slow_forecast_stops_at_the_task_limit_and_starts_nothing_new(monkeypatch):
+    from freefall.config import Config
+
+    from test_answers import _events, _send, _session
+
+    calls = []
+
+    async def slow(place, when="", spanish=False):
+        calls.append("forecast")
+        await asyncio.sleep(5)
+
+    real = answers.answer
+
+    async def spy(*a, **kw):
+        calls.append(("answer", kw.get("weather")))
+        return await real(*a, **kw)
+
+    monkeypatch.setattr(weather, "forecast", slow)
+    monkeypatch.setattr(answers, "answer", spy)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router", max_seconds=0.3)
+        async with _session(cfg, "dry-run") as (ws, s):
+            await _send(ws, "input.text.append", text="what's the weather in London")
+            return await _events(ws)
+
+    seen = asyncio.run(go())
+    assert calls == [("answer", True), "forecast"]
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["search"]
+    assert not any(e["type"] == "computer.commands" for e in seen)

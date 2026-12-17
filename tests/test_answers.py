@@ -1277,6 +1277,53 @@ def test_a_code_on_any_other_exception_is_never_logged():
     assert not any("sample" in f for f in out.failed)
 
 
+def test_ignored_speech_keeps_the_card_and_a_real_request_clears_it(monkeypatch):
+    """Background speech that is not a request must not take down the last
+    card or its Undo (Codex review on #395); the next real request does."""
+    from freefall.server.stage import StageHub
+
+    from test_stage import TOKEN, Owner, card, undo_job
+
+    async def fake_answer(request, provider, key, **kw):
+        return answers.Outcome("answer", "Ada Lovelace wrote the first program.", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def go():
+        hub = StageHub(TOKEN)
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            s.stage = hub
+            await hub.publish(
+                card("c_vol", kind="system", actions=[{"id": "undo", "label": "Undo"}]),
+                owner=Owner(),
+                undo=undo_job([]),
+            )
+            await s.start("That was nice.", user=True, stt_ms=5)
+            await s.job
+            kept = "c_vol" in hub.cards and "undo" in hub.cards["c_vol"].offered
+            await s.start("Who is Ada Lovelace?", user=True, stt_ms=5)
+            await s.job
+            return kept, "c_vol" in hub.cards
+
+    assert asyncio.run(go()) == (True, False)
+
+
+@pytest.mark.parametrize("text", ["scroll down", "Who is Ada Lovelace?"])
+def test_stop_before_the_first_step_leaves_no_unawaited_coroutine(text, recwarn):
+    import gc
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            await s.start(text, user=True)
+            await s.stop()
+
+    asyncio.run(go())
+    gc.collect()
+    assert not [w for w in recwarn if "never awaited" in str(w.message)]
+
+
 def test_a_router_error_gets_one_more_try_before_failing():
     from freefall.providers.base import ProviderError
 
@@ -1342,3 +1389,243 @@ def test_a_provider_raised_timeout_is_not_retried_and_never_plans():
         run(answers.answer("12 inches in cm", TimesOut(), "k", today=TODAY, speculate=True))
     assert TimesOut.calls == 1
     assert str(err.value).count("TimeoutError") == 1
+
+
+# Follow-ups (17 Dec: "what about in Madrid?" after a London weather card
+# went to the screen planner, which opened a browser for 14 s).
+
+
+@pytest.mark.parametrize(
+    "clause,subject",
+    [
+        ("Okay, what about in Madrid?", "Madrid"),
+        ("what about Paris", "Paris"),
+        ("and in Paris?", "Paris"),
+        ("How about tomorrow?", "tomorrow"),
+        ("¿Y en Madrid?", "Madrid"),
+        ("¿Qué tal en Barcelona?", "Barcelona"),
+        ("and tomorrow?", "tomorrow"),
+        ("¿Y mañana?", "mañana"),
+        ("okay, and this weekend", "this weekend"),
+        ("and open Firefox", None),
+        ("and Firefox", None),
+        ("what's the weather in Madrid", None),
+        ("what about the news in Spain today and also the football results", None),
+    ],
+)
+def test_short_follow_ups_are_recognised(clause, subject):
+    assert answers.follow_up(clause) == subject
+
+
+@pytest.mark.parametrize(
+    "previous,subject,query",
+    [
+        ("weather London today", "Madrid", "weather Madrid today"),
+        ("What's the weather in London tomorrow?", "madrid", "weather Madrid tomorrow"),
+        ("weather London", "Madrid tomorrow", "weather Madrid tomorrow"),
+        ("tiempo Sevilla hoy", "Madrid", "tiempo Madrid hoy"),
+        ("weather London next week", "Madrid", None),  # a day we cannot keep: the router carries it
+        ("weather London December 25 2026", "Madrid", None),
+        ("weather in London tomorrow", "Madrid", None),  # not the rebuilt form
+        ("weather London", "tomorrow", None),  # a new day: the router rewrites it
+        ("weather London", "Gotham", None),  # not a listed city
+        ("news London", "Madrid", None),  # not a weather question
+    ],
+)
+def test_a_weather_follow_up_about_a_listed_city_is_rebuilt(previous, subject, query):
+    assert answers.follow_up_query(previous, subject) == query
+
+
+def test_a_weather_follow_up_skips_the_router_and_searches_the_new_city():
+    calls, search = _timed_search(WEATHER, delay=0.05)
+    provider = FakeProvider(script=["14°C and sunny.\n"], first_token_s=0.05)
+    out = run(
+        answers.answer(
+            "Okay, what about in Madrid?",
+            provider,
+            "k",
+            today=TODAY,
+            search=search,
+            speculate=True,
+            previous="weather London today",
+        )
+    )
+    assert calls == ["weather Madrid today"]
+    assert out.kind == "search" and out.query == "weather Madrid today"
+    assert len(provider.calls) == 1  # the answer model only, no router call
+    assert "London" in provider.calls[0]["messages"][1].content  # it sees what is followed up
+
+
+def test_any_other_follow_up_reaches_the_router_with_the_previous_question():
+    calls, search = _timed_search(WEATHER, delay=0.01)
+    provider = FakeProvider(script=["SEARCH Real Madrid score\n", "2-1.\n"], first_token_s=0.01)
+    out = run(
+        answers.answer(
+            "what about Real Madrid?",
+            provider,
+            "k",
+            today=TODAY,
+            search=search,
+            speculate=True,
+            previous="Barcelona score",
+        )
+    )
+    routed = provider.calls[0]["messages"][1].content
+    assert routed == "Previous question: Barcelona score\nFollow-up: what about Real Madrid?"
+    assert calls == ["Real Madrid score"] and out.query == "Real Madrid score"
+
+
+def test_without_a_previous_question_a_follow_up_is_routed_as_it_is():
+    provider = FakeProvider(script=["ACT\n"], first_token_s=0.01)
+    out = run(answers.answer("what about in Madrid?", provider, "k", today=TODAY, speculate=True))
+    assert out is None
+    assert provider.calls[0]["messages"][1].content == "what about in Madrid?"
+
+
+def test_a_follow_up_in_the_next_session_reuses_the_launchs_last_question(monkeypatch):
+    from freefall.server.stage import StageHub
+
+    seen_previous = []
+
+    async def fake_answer(request, provider, key, **kw):
+        seen_previous.append(kw.get("previous"))
+        city = "Madrid" if "Madrid" in request else "London"
+        return answers.Outcome("search", "Mild.", f"weather {city} today", WEATHER, {"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+    stage = StageHub(None)
+
+    async def ask(text):
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            s.stage = stage  # each utterance is its own session in the voice client
+            await _send(ws, "input.text.append", text=text)
+            return await _events(ws)
+
+    run(ask("what's the weather in London"))
+    run(ask("what about in Madrid?"))
+    run(ask("and in Paris?"))
+    assert seen_previous == [None, "weather London today", "weather Madrid today"]
+
+
+def test_an_old_question_is_not_followed_up(monkeypatch):
+    import freefall.server.session as session_mod
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            s.keep_question("weather London today")
+            assert s.previous_question() == "weather London today"
+            now = session_mod.time.monotonic()
+            monkeypatch.setattr(session_mod.time, "monotonic", lambda: now + answers.FOLLOW_UP_TTL_S + 1)
+            return s.previous_question()
+
+    assert run(go()) is None
+
+
+@pytest.mark.parametrize("previous", [None, "weather London today"])
+def test_a_follow_up_the_router_calls_an_action_never_starts_the_planner(monkeypatch, previous):
+    async def fake_answer(*a, **kw):
+        return None
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+    planned = []
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            if previous:
+                s.keep_question(previous)
+
+            async def plan(*a, **kw):
+                planned.append(a)
+
+            s.plan = plan
+            await _send(ws, "input.text.append", text="what about in Madrid?")
+            return await _events(ws)
+
+    seen = run(go())
+    assert planned == [] and not any(e["type"] == "computer.commands" for e in seen)
+    (err,) = [e["data"] for e in seen if e["type"] == "error"]
+    assert err["code"] == "unclear" and "in full" in err["message"]
+    assert seen[-1]["data"]["state"] == "stopped"
+
+
+@pytest.mark.parametrize("previous", [None, "weather London today"])
+def test_a_follow_up_never_reaches_the_planner_when_the_answer_model_cannot_start(monkeypatch, previous):
+    import freefall.server.session as session_mod
+
+    real = session_mod.get_provider
+
+    def broken(spec, cfg):
+        if spec == "fake:router":
+            raise ValueError("no such model")
+        return real(spec, cfg)
+
+    monkeypatch.setattr(session_mod, "get_provider", broken)
+    planned = []
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            if previous:
+                s.keep_question(previous)
+
+            async def plan(*a, **kw):
+                planned.append(a)
+
+            s.plan = plan
+            await s.start("Okay, what about in Madrid?", user=True, stt_ms=5)
+            return await _events(ws)
+
+    seen = run(go())
+    assert planned == [] and not any(e["type"] == "computer.commands" for e in seen)
+    (err,) = [e["data"] for e in seen if e["type"] == "error"]
+    assert err == {"code": "unclear", "message": session_mod.FOLLOW_UP_NO_MODEL}
+
+
+def test_a_bare_day_follow_up_reaches_the_router_with_the_previous_question():
+    calls, search = _timed_search(WEATHER, delay=0.01)
+    provider = FakeProvider(script=["SEARCH weather London tomorrow\n", "Rain.\n"], first_token_s=0.01)
+    out = run(
+        answers.answer(
+            "and tomorrow?", provider, "k", today=TODAY, search=search, speculate=True, previous="weather London today"
+        )
+    )
+    assert (
+        provider.calls[0]["messages"][1].content == "Previous question: weather London today\nFollow-up: and tomorrow?"
+    )
+    assert calls == ["weather London tomorrow"] and out.query == calls[0]
+
+
+def test_a_weather_follow_up_about_a_listed_city_gets_the_forecast_card():
+    out = run(
+        answers.answer(
+            "Okay, what about in Madrid?",
+            FakeProvider(script=["ACT\n"]),
+            None,
+            today=TODAY,
+            speculate=True,
+            weather=True,
+            previous="weather London tomorrow",
+        )
+    )
+    assert (out.kind, out.query, out.text, out.spanish) == ("weather", "Madrid", "tomorrow", False)
+
+
+def test_a_forecast_card_is_the_question_a_follow_up_refers_to(monkeypatch):
+    import freefall.server.session as session_mod
+
+    async def shown(self, t, out):
+        return True
+
+    monkeypatch.setattr(session_mod.Session, "_weather", shown)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            await _send(ws, "input.text.append", text="what's the weather in London tomorrow")
+            await _events(ws)
+            return s.previous_question()
+
+    assert run(go()) == "weather London tomorrow"

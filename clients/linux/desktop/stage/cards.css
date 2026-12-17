@@ -324,10 +324,6 @@
   .cc-card h2 { font-size: 1rem; }
   .cc-site { display: block; margin: 2px 0; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .cc-enter { animation: cc-appear var(--cc-motion); }
-  @keyframes cc-appear { from { transform: translateY(4px); } }
-}
 @media (prefers-reduced-motion: reduce) {
   .cc-card button { transition: none; }
 }

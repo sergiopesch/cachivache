@@ -58,6 +58,9 @@ for #436 and #506.
 Codex is building the private studio profile card for #526 in the Linux
 stage on `agent/codex/studio-view` with synthetic WebKit checks.
 
+Codex is checking Working above a scrolled result for #436 and #506 on
+`agent/codex/working-scroll` in the stage and its offline WebKit fixture.
+
 ## Demo story
 
 Basic actions first (music on through Spotify's API, volume down), then "take my picture" builds

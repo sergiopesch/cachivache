@@ -8,7 +8,7 @@ import pytest
 
 from freefall.server.cards import products_card
 from freefall.shop import search as search_mod
-from freefall.shop.page import PageError
+from freefall.shop.page import PageError, PageGone
 from freefall.shop.record import Product
 from freefall.shop.search import candidates, stream
 from freefall.tools.web import Result, SearchError
@@ -25,7 +25,7 @@ def results(brand):
         Result("Jackets", "https://www.zara.com/uk/en/man-jackets-l640.html", ""),
         Result("Other", "https://evil.example/x-p01234567.html", ""),
     ]
-    return junk + [Result(u, u, "") for u in PAGES[brand]]
+    return junk + [Result(f"Jacket {u}", u, "") for u in PAGES[brand]]
 
 
 def fake_search(delays=None, fail=()):
@@ -43,7 +43,7 @@ def fake_search(delays=None, fail=()):
     return run, queries
 
 
-def fake_fetch(delay=0.01, slow=(), broken=()):
+def fake_fetch(delay=0.01, slow=(), broken=(), gone=(), garment="Jacket"):
     live = {"now": 0, "max": 0}
 
     async def run(url):
@@ -53,7 +53,11 @@ def fake_fetch(delay=0.01, slow=(), broken=()):
             await asyncio.sleep(1.0 if url in slow else delay)
             if url in broken:
                 raise PageError("HTTP 403")
-            return Product(brand="X", name=url, url=url, price=Decimal("10"), currency="GBP", in_stock=True)
+            if url in gone:
+                raise PageGone("HTTP 404")
+            return Product(
+                brand="X", name=f"{garment} {url}", url=url, price=Decimal("10"), currency="GBP", in_stock=True
+            )
         finally:
             live["now"] -= 1
 
@@ -446,7 +450,7 @@ def test_a_search_with_too_few_products_also_tries_the_narrower_kinds():
             Result(f"{kind} {i} | ZARA", f"https://www.zara.com/uk/en/{kind}-p0000000{i}.html", "") for i in range(n)
         ]
 
-    f, _ = fake_fetch()
+    f, _ = fake_fetch(garment="Coat")
     got = asyncio.run(collect(what="black coats", search=run, fetch=f, brands=("zara",)))
     assert len(queries) == 4 and len(got) == 4
 
@@ -811,3 +815,28 @@ def test_a_request_that_says_who_it_is_for_gets_no_second_audience_word(said, qu
     f, _ = fake_fetch()
     asyncio.run(collect(said, search=s, fetch=f, brands=("burberry",)))
     assert queries[0] == f"{query} site:uk.burberry.com"
+
+
+def test_a_product_burberry_no_longer_sells_is_not_shown_and_the_next_page_takes_its_place():
+    s, _ = fake_search()
+    f, _ = fake_fetch(gone=PAGES["burberry"][:2] + PAGES["zara"][:1])
+    got = asyncio.run(collect(search=s, fetch=f, brands=("burberry", "zara")))
+    burberry = [p.url for p in got if p.url in PAGES["burberry"]]
+    assert sorted(burberry) == PAGES["burberry"][2:6]  # the two gone ones replaced by the next two
+    # Zara's pages cannot be read at all, so its answer says nothing: the search result stays.
+    zara = [p for p in got if p.url in PAGES["zara"]]
+    assert len(zara) == 4 and next(p for p in zara if p.url == PAGES["zara"][0]).source == "search result"
+
+
+def test_a_web_item_that_is_another_garment_is_not_shown():
+    async def search(q):
+        return [
+            Result("Nylon Hooded Jacket | Burberry® Official", PAGES["burberry"][0], ""),
+            Result("Check Trim Hoodie | Burberry® Official", PAGES["burberry"][1], ""),
+        ]
+
+    async def fetch(url):
+        raise PageError("HTTP 403")
+
+    got = asyncio.run(collect("grey hoodie", search=search, fetch=fetch, brands=("burberry",)))
+    assert [p.name for p in got] == ["Check Trim Hoodie"]

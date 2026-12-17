@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 
 from ..tools import web
 from .brands import BRANDS, SPOKEN, narrower, product_url, site_query
-from .page import PageError, fetch_product
+from .page import PageError, PageGone, fetch_product
 from .record import Product
 
 PER_BRAND = 4  # product pages read per shop
@@ -289,12 +289,29 @@ async def stream(
         async with gate:
             try:
                 found = await asyncio.wait_for(fetch(url), page_wait)
+            except PageGone:
+                # A shop whose pages we can read says the product is gone:
+                # the search result is stale, not a product to show.
+                return url, None if BRANDS[shop_of[url]].readable else fallback.get(url)
             except (PageError, TimeoutError):
                 found = None
         # A page that gives no product data still names a real product page.
         return url, found if found is not None else fallback.get(url)
 
     taken: dict[str, int] = {}  # shop -> product pages started, capped at per_brand
+    spare: dict[str, list[str]] = {}  # shop -> further product pages, for a place a page gave back
+
+    def next_page(key: str) -> asyncio.Task | None:
+        """The shop's next unread product page, when a page it started gave
+        nothing to show (gone, or not the garment asked for)."""
+        while spare.get(key):
+            url = spare[key].pop(0)
+            if url not in seen:
+                seen.add(url)
+                shop_of[url] = key
+                return asyncio.create_task(one_page(url), name="page")
+        return None
+
     shop_of: dict[str, str] = {}  # page url -> shop key
     by_name = {BRANDS[k].name: k for k in brands}
     # What is on the card, per shop: [name, tail, url, from the web?, priced?, not men's?].
@@ -363,14 +380,16 @@ async def stream(
             return key, [], False  # a refused search is not "only listing pages": no more are sent
         # A narrower kind takes half the shop's places at most, so the card
         # is not four bomber jackets because that search answered first.
-        urls = candidates(results, key, per_brand if first else max(1, per_brand // 2), what)
+        limit = per_brand if first else max(1, per_brand // 2)
+        urls = candidates(results, key, limit + per_brand, what)
+        spare.setdefault(key, []).extend(u for u in urls[limit:] if u not in spare[key])
         for r in results:
             url = r.url.split("#", 1)[0]
             if url in urls and url not in fallback:
                 record = from_result(r, key)
                 if record is not None:
                     fallback[url] = record
-        return key, urls, first
+        return key, urls[:limit], first
 
     def searching(key: str, query: str, first: bool) -> asyncio.Task:
         return asyncio.create_task(one_search(key, query, first), name="search")
@@ -424,10 +443,16 @@ async def stream(
                             taken[key] = taken.get(key, 0) + 1
                             shop_of[url] = key
                             pending.add(asyncio.create_task(one_page(url), name="page"))
-                elif result[1] is not None:
+                else:
                     key, product = shop_of[result[0]], result[1]
-                    if fresh(key, product):
-                        yield tidy(product)
+                    # A web item must name the garment too: "Nylon Hooded
+                    # Jacket" sat on a hoodie card. Over 87 web items on the
+                    # ThinkPad (17 Dec) this dropped 2, both wrong.
+                    if product is not None and names_garment(what, product.name):
+                        if fresh(key, product):
+                            yield tidy(product)
+                    elif (more := next_page(key)) is not None:
+                        pending.add(more)
     finally:
         for task in pending:
             task.cancel()

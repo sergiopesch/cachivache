@@ -71,7 +71,7 @@ These captures use sample requests and the Cachivache icons from [#271](https://
 
 ### Status window check
 
-Use an isolated display with GTK 4, libadwaita and PyGObject. From the
+Use an isolated display with GTK 4.12 or newer, libadwaita and PyGObject. From the
 repository root on Linux with Xvfb and D-Bus installed, run
 
 ```sh
@@ -87,7 +87,12 @@ assistant, captures a screen or opens the microphone.
 
 In light and dark mode it cycles through all seven states, checks the
 shortcut hint and resolves the logo and six status icons through GTK.
-It checks that the headline, icon and action
-fit inside the window, and verifies the primary action and close behaviour.
-This exercises the GTK layout. Panel icon legibility and the installed
-app still need checking on the target desktop.
+It checks that the headline, icon and action fit inside the window, and
+verifies the primary action and close behaviour.
+
+The fixture also asks GTK to paint the six symbolic icons in black and
+white at 16, 20 and 24 px. It checks the colour of pixels with at least
+75% opacity. These must cover at least one eighth of each tile and differ
+in position across at least a tenth of the tile for every pair of states.
+These thresholds catch faint or duplicated artwork. Only the icon texture
+is read in memory. Check legibility in the installed GNOME panel separately.

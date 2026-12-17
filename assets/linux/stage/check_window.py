@@ -472,6 +472,21 @@ def main():
             wait_for(lambda: not stage.window.get_visible())
             stage.show({"type": "dismiss", "v": 1, "id": "status"})
             assert evaluate("!document.querySelector('article')")
+            # A result can beat expiry while WebKit has hidden the focused
+            # button. Restore only that exact control, never a replacement.
+            show(volume)
+            evaluate("window.savedUndo = document.querySelector('#focus [data-action=undo]'); savedUndo.focus(); true")
+            show(notice)
+            show(forecast)
+            assert evaluate("document.activeElement === savedUndo && savedUndo.matches('#rail button')")
+            stage.show({"type": "dismiss", "v": 1, "id": "status"})
+            assert evaluate("document.activeElement === savedUndo")
+            show(notice)
+            show(volume)
+            assert evaluate("!savedUndo.isConnected && document.activeElement.matches('#focus article')")
+            assert not actions
+            evaluate("delete window.savedUndo")
+            stage.clear()
             # Consecutive notices keep the original control for expiry.
             show(volume)
             evaluate("document.querySelector('#focus [data-action=undo]').focus(); true")

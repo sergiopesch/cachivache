@@ -45,7 +45,8 @@
     // A notice hides the whole rail. WebKit cannot focus a hidden
     // control, so remember it for expiry while this notice is on top.
     const superseded = current?.querySelector(".cc-notice");
-    if (slot.querySelector(".cc-notice")) {
+    const notice = slot.querySelector(".cc-notice");
+    if (notice) {
       if (superseded) slot.previousControl = current.previousControl;
       else if (current?.contains(active) || rail.contains(active)) slot.previousControl = active;
     }
@@ -60,6 +61,12 @@
       const restore = old.contains(active);
       evict(old);
       if (restore) focusArticle(rail.lastElementChild);
+    }
+    // The notice hid the focused control. If a refresh replaced it,
+    // focus the article so a held key cannot trigger a new action.
+    if (superseded && !notice && active === document.body && current.previousControl) {
+      if (current.previousControl.isConnected) current.previousControl.focus({ preventScroll: true });
+      else focusArticle(slot);
     }
     if (active?.isConnected && active !== document.body && document.activeElement === document.body) {
       active.focus({ preventScroll: slot.productTop != null });

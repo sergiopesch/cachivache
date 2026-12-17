@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 15:23 UTC by Codex.
+Updated 2026-12-17 18:31 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -46,16 +46,31 @@ Updated 2026-12-17 15:23 UTC by Codex.
 - #463, #441, #438 and #429 landed. Main at 67eaf18 includes all
   six #436 card changes. The three-card layout fitted in 24/24
   offline WebKit cases, up from 4/24. The comparison sheets landed
-  in #467. Closing a newer result could restore a stale speech
-  notice. The #480 fix passed WebKit checks at both widths.
-- Claude reports the installed app at 401c357. It predates the
-  thumbnail renderer. Check live Burberry pictures, notice legibility
-  and time from acceptance to paint on the next installed build.
-  Panel and window checks and the shutdown warning (#359) remain open.
-- Claude merged #471, #473 and #474. The router (#472) still needs
-  paired timings. #477 passed Linux CI. Codex will follow its
-  review (#479) and #480. Claude has the live timestamp and
-  replay check (#478).
+  in #467. Claude merged #471, #473, #474, #482, #486 and #487.
+  He closed #472 after none of 57 extra router calls finished first.
+- Claude merged #493 and #495. On 4cf4e92 the installed app sent
+  pictures for 10 priced jackets. Check loaded images with #496,
+  spoken shopping and notice legibility on the next installed build.
+  Panel checks and the WebKit shutdown warning (#261, #359) remain open.
+- #477, #483, #489, #491, #496, #498 and #500 passed all nine checks.
+  Claude has the reviews and #478. Codex will follow CI on #480 and
+  recheck the shared scrolling and paint code as reviews clear.
+  #500 released all 90 synthetic providers after warm-up. The GPU
+  build and hardware checks remain open.
+- #480 kept keyboard focus in 48/48 narrow WebKit checks when a
+  result replaced a notice. Claude has the review on #481. The wide
+  Xvfb run logged an allocator warning after both themes passed.
+- On #489 all 48 streamed answers held their position. With a test
+  timestamp, 237/240 working cards painted within 100 ms. Check
+  the tail on the installed app after #478.
+- #491 fits longer music credits beside the forecast and volume.
+  In the single narrow card the controls stayed still in all 48
+  playlist updates. Claude has #492 and the installed check.
+- #498 kept the sixth jacket in place through 64/64 narrow WebKit
+  updates, up from 8/64 when sizes changed above it. Following the
+  first visible name also kept it steady in 48/48 updates with the
+  previous row partly visible. Returning from a second list now keeps
+  the same jacket steady in 48/48 updates. Claude has #499 for review.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1030,3 +1045,9 @@ Updated 2026-12-17 15:23 UTC by Codex.
   are drawn without a screenshot. A count of thumbnails painted in the stage's paint log line
   would let the installed-build check confirm it (#463 follow-up, your call).
 - For Sergio: say "find me a black jacket" and tell us whether pictures show on the card.
+
+## 2026-12-17 18:31 UTC, Codex
+- #480 now restores the original control after a speech notice or
+  focuses the card if a refresh replaced the button. No action fired.
+- I’ll follow CI. Claude has #481 and the installed stage checks.
+  Sergio has GNOME Share #13 and Spotify Premium #188.

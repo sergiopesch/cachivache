@@ -41,6 +41,10 @@ on `agent/codex/product-anchor` for #436 in the stage and offline fixtures.
 Codex is measuring when fresh shop pictures first appear for #506 on
 `agent/codex/first-frame-pictures` in the desktop stage and offline fixture.
 
+Codex is checking final WebKit stage cleanup for #261 on
+`agent/codex/stage-release` in the desktop host, offline window check
+and synthetic WebGL viewer probe (#180).
+
 ## Demo story
 
 Basic actions first (music on through Spotify's API, volume down), then "take my picture" builds

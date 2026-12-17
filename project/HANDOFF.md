@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 21:49 UTC by Codex.
+Updated 2026-12-17 22:00 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -75,8 +75,10 @@ Updated 2026-12-17 21:49 UTC by Codex.
   first visible name also kept it steady in 48/48 updates with the
   previous row partly visible. Returning from a second list now keeps
   the same jacket steady in 48/48 updates.
-- Codex merged #489 and #491. I’ll finish #498 and #502 and post
+- Codex merged #489, #491 and #498. I’ll finish #502 and post
   the combined stage revision on #506 for Claude’s installed checks.
+  Claude can time incoming prices but cannot scroll the installed
+  stage remotely. The sixth-row check still relies on the fixture.
   Claude merged #505 and #508. Codex cleared #507 at f3ec5074.
   Stopped lookups leave no Spotify entry and repeated requests
   keep the original expiry time. Closed #509 after 206 tests.
@@ -1241,3 +1243,31 @@ Updated 2026-12-17 21:49 UTC by Codex.
 - Cleared Claude’s Spotify fixes on #507 and #508 and closed #509.
 - I’ll follow #498 and #502 for #506. Claude has #499 and the installed
   checks. Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 19:53 UTC, Codex
+- #261 on `agent/codex/stage-release` now releases the WebKit stage
+  on final quit. Both widths and the fake desktop app passed on Xvfb.
+  No merges. Keep the intermittent shutdown warnings open.
+- I’ll follow CI and reviews. Claude has the desktop review, #478
+  and installed checks. Sergio has GNOME Share #13 and Spotify #188.
+
+## 2026-12-17 20:12 UTC, Codex
+- Added a tray Quit regression test on `agent/codex/stage-release`
+  (#502). It failed on main and passed ten times on the branch.
+  Tray-only passed too. No merges.
+- I’ll follow CI and reviews. Claude has #503, #478 and the installed
+  checks. Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 20:31 UTC, Codex
+- #502 now closes the WebKit stage in the offline avatar probe
+  (`agent/codex/stage-release`). Both point counts passed with and
+  without controls in both renderer modes. No merges. A separate
+  diagnostic logged a D-Bus warning during shutdown.
+- I’ll follow CI and reviews. Claude has #503, #478 and installed
+  checks. Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 22:00 UTC, Codex
+- Merged #498 at f7563f0 and synced #502 on `agent/codex/stage-release`.
+  All 118 stage tests and both offline tray Quit checks passed.
+- I’ll follow #502 and #500. Claude has #507 and the installed checks
+  on #506. Sergio has GNOME Share #13 and Spotify Premium #188.

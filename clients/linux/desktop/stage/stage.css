@@ -60,6 +60,10 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 }
 #rail:has(> :nth-child(2)) .cc-hours .cc-muted { font-size: .8125rem; }
 
+/* Leave room for two lines each of artists and album next to the
+   forecast. Keep full credits even when the names wrap further. */
+#rail:has(> :nth-child(2)) .cc-track-copy { line-height: 1.25; }
+
 @media (max-width: 760px) {
   #stage:has(#rail > :nth-child(2)) {
     gap: 10px;
@@ -72,6 +76,8 @@ body { margin: 0; font-family: system-ui, sans-serif; }
     .cc-summary { margin-top: 4px; font-size: 1rem; }
     .cc-hours { grid-template-columns: repeat(auto-fit, minmax(min(46px, 100%), 1fr)); }
     .cc-hours li { gap: 2px; }
+    .cc-track-copy { line-height: 1.25; }
+    .cc-artist { font-size: 1rem; }
     .cc-change { font-size: 1.375rem; padding-block: 0; }
   }
 }

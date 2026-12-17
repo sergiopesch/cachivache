@@ -4,7 +4,7 @@ import argparse
 import json
 import statistics
 import time
-from itertools import permutations
+from itertools import chain, permutations
 from threading import Event
 
 from cachivache_desktop.stage_page import receive_script
@@ -337,7 +337,17 @@ def main():
             stage.clear()
             check_playback(show, evaluate, track)
             # A three-part request should fit whichever result finishes last.
-            for sequence in permutations((track, volume, forecast)):
+            title = "Under the Northern Lights"
+            credits = dict(
+                track=title, artists=["Ada Lake", "The Harbour Players"], album="Quiet Evenings by the North Coast"
+            )
+            duet = track | {"title": title, "data": track["data"] | credits}
+            cases = [(track, volume), (duet, volume)]
+            if args.narrow:
+                # Both levels can wrap onto separate rows while the output stays muted.
+                levels = {"what": "Volume", "from": "Muted (40%)", "to": "Muted (30%)"}
+                cases.append((duet, volume | {"title": "Volume", "data": levels}))
+            for sequence in chain.from_iterable(permutations((song, change, forecast)) for song, change in cases):
                 stage.clear()
                 for message in sequence:
                     show(message)
@@ -356,6 +366,9 @@ def main():
                     """Array.from(document.querySelectorAll(".cc-hours li")).every(
                       hour => hour.offsetTop === hour.parentNode.firstElementChild.offsetTop
                         && hour.scrollWidth <= hour.clientWidth)
+                    && Array.from(document.querySelectorAll(".cc-track-copy > *")).every(
+                      item => item.scrollWidth <= item.clientWidth && item.scrollHeight <= item.clientHeight)
+                    && document.documentElement.scrollHeight <= innerHeight
                     && document.querySelector("#rail").scrollHeight <= document.querySelector("#rail").clientHeight"""
                 ), bounds
                 for _, left, top, right, bottom in boxes:

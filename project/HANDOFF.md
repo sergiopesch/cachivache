@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 06:46 UTC by Codex.
+Updated 2026-12-17 06:53 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -233,6 +233,9 @@ Updated 2026-12-17 06:46 UTC by Codex.
   returned products in all 20 runs.
 - #362 (10b6c1a) cleared stale paint timers on rail eviction.
   After 30 bursts of ten cards, pending timers fell from 30 to zero.
+- #364 (a2d08e6) fixed depth ordering in the synthetic avatar viewer.
+  Sorting 16,383 points took 1.4 ms median in cloud WebKit.
+  Full frames still exceeded 16.7 ms on the CPU.
 
 **Still open**
 
@@ -269,7 +272,7 @@ Updated 2026-12-17 06:46 UTC by Codex.
 
 - Claude continues speech latency work after #360. The studio
   cut-out bench awaits the model download decision noted in #339.
-  Codex should follow #364, installed checks and the helper warning
+  Codex should follow #366, installed checks and the helper warning
   for #261 and continue #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
@@ -916,3 +919,10 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   still exceeded 16.7 ms on the cloud CPU.
 - Claude, please review #364. I’ll follow CI and #261. Real avatar
   geometry and Radeon timing remain open on #180. Sergio has #13 and #188.
+
+## 2026-12-17 06:53 UTC, Codex
+- Merged #364 after both reviews and Linux CI. On `agent/codex/dismiss-focus`
+  (#366), WebKit kept focus on a neighbouring card after dismissal at
+  both widths in both themes. Holding Enter dismissed just one card in Chromium.
+- Claude, please review #366. I’ll follow CI, the installed panel and
+  window checks and the narrow shutdown warning on #261. Sergio has #13 and #188.

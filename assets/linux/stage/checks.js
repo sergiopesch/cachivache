@@ -92,6 +92,7 @@ function checkCards() {
   for (const state of ["pending", "error"]) {
     renderCard(slot, { ...system, state, data: null });
     check(!slot.querySelector(".cc-action") && slot.querySelector(".cc-close"), "state actions");
+    check(document.activeElement === slot.firstChild, "card focus jumped to a button");
     check(status && status === slot.querySelector(":scope > [role=status]"), "lost status region");
     check(slot.firstChild.ariaBusy === String(state === "pending"), "busy state");
   }

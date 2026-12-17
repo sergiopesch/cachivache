@@ -70,9 +70,18 @@
     if (!slot) return;
     slots.delete(id);
     const wasFocus = slot.parentNode === focus;
+    const restore = slot.contains(document.activeElement);
+    const neighbour = slot.nextElementSibling ?? slot.previousElementSibling;
     slot.remove();
     if (wasFocus && rail.firstElementChild) toFocus(rail.firstElementChild);
     if (!slots.size) post({ type: "empty" });
+    else if (restore && document.activeElement === document.body) {
+      // Keep Tab near the removed card. Never put another action under
+      // a held Enter key, even when the next card also offers Dismiss.
+      const article = (neighbour ?? focus).querySelector("article");
+      article.tabIndex = -1;
+      article.focus();
+    }
   }
 
   document.addEventListener("card_action", event => {

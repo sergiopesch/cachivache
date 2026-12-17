@@ -471,6 +471,75 @@ def main():
             stage.show({"type": "dismiss", "v": 1, "id": "status"})
             assert evaluate("document.querySelector('#focus [data-card-id=forecast]').offsetWidth > 0")
             stage.clear()
+            # Dismiss the newer result before the old notice expires.
+            # A hidden notice must never be promoted back into view.
+            show(volume)
+            show(notice)
+            show(forecast)
+            dismiss_focused("forecast", "#focus article[data-card-id=system]")
+            stage.show({"type": "dismiss", "v": 1, "id": "status"})
+            assert evaluate("document.activeElement.matches('#focus article[data-card-id=system]')")
+            stage.clear()
+            show(notice)
+            evaluate("document.querySelector('#focus .cc-close').focus(); true")
+            show(forecast)
+            assert evaluate("document.activeElement.matches('#focus article[data-card-id=forecast]')")
+            dismiss_focused("forecast", "body")
+            wait_for(lambda: not stage.window.get_visible())
+            stage.show({"type": "dismiss", "v": 1, "id": "status"})
+            assert evaluate("!document.querySelector('article')")
+            # A result can beat expiry while WebKit has hidden the focused
+            # button. Restore only that exact control, never a replacement.
+            show(volume)
+            evaluate("window.savedUndo = document.querySelector('#focus [data-action=undo]'); savedUndo.focus(); true")
+            show(notice)
+            show(forecast)
+            assert evaluate("document.activeElement === savedUndo && savedUndo.matches('#rail button')")
+            stage.show({"type": "dismiss", "v": 1, "id": "status"})
+            assert evaluate("document.activeElement === savedUndo")
+            show(notice)
+            show(volume)
+            assert evaluate("!savedUndo.isConnected && document.activeElement.matches('#focus article')")
+            assert not actions
+            evaluate("delete window.savedUndo")
+            stage.clear()
+            # A refused request reuses its working ID. The rail disappears
+            # in place, without moving the notice between slots.
+            for supersede in (False, True):
+                show(volume)
+                working = card("status", "Working", variant="working", label="weather")
+                show(working | {"state": "pending"})
+                assert evaluate(
+                    "window.savedUndo = document.querySelector('#rail [data-action=undo]'); "
+                    "savedUndo.focus(); document.activeElement === savedUndo"
+                )
+                show(notice)
+                assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
+                if supersede:
+                    show(forecast)
+                else:
+                    stage.show({"type": "dismiss", "v": 1, "id": "status"})
+                assert evaluate("document.activeElement === savedUndo"), "In-place refusal lost the rail control"
+                assert not actions
+                evaluate("delete window.savedUndo")
+                stage.clear()
+            # Consecutive notices keep the original control for expiry.
+            show(volume)
+            evaluate("document.querySelector('#focus [data-action=undo]').focus(); true")
+            show(notice)
+            show(notice | {"id": "next"})
+            stage.show({"type": "dismiss", "v": 1, "id": "next"})
+            assert evaluate("document.activeElement.matches('#focus [data-action=undo]')")
+            stage.clear()
+            # A replacement in the same turn cancels the notice paint.
+            scripts = []
+            for message in (notice, forecast):
+                (effect,) = stage.state.from_brain(message)
+                scripts.append(receive_script(effect[1]))
+            assert evaluate("".join(scripts) + "!document.querySelector('.cc-notice')")
+            wait_for(lambda: "forecast" not in stage.state.arrived)
+            assert not stage.state.arrived and not actions
+            stage.clear()
             # A shopper can scroll while the other shops are still answering.
             items = [dict(brand="Example", name=f"Jacket {i}", price="£50") for i in range(10)]
             products = card("products", "Jackets", items=items[:8])

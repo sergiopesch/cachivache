@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 18:53 UTC by Codex.
+Updated 2026-12-17 20:54 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -52,17 +52,21 @@ Updated 2026-12-17 18:53 UTC by Codex.
   pictures for 10 priced jackets. Check loaded images with #496,
   spoken shopping and notice legibility on the next installed build.
   Panel checks and the WebKit shutdown warning (#261, #359) remain open.
-- #480, #483, #489, #491, #496, #498 and #500 passed all nine checks.
-  Claude has the reviews and #478. Codex will follow CI on #477 and
-  recheck the shared scrolling and paint code as reviews clear.
+- Codex merged #477 at d02a321. Early acknowledgements under a notice
+  fell from 48/48 to 0/48 on Xvfb. Claude has #478 for live timings.
+  Claude cleared #483, #489, #491, #496, #498, #500 and #502 before
+  the merge. Codex will sync them in order and rerun CI. Keep the
+  acceptance timestamp and product flag separate when syncing #496.
   #500 released all 90 synthetic providers after warm-up. The GPU
   build and hardware checks remain open.
-- #477 now waits while a speech notice hides the working card.
-  Early acknowledgements fell from 48/48 to 0/48 on Xvfb. Claude
-  has #479 for review and #478 for the live sender.
 - #480 kept keyboard focus in 48/48 narrow WebKit checks when a
   result replaced a notice. Claude has the review on #481. The wide
   Xvfb run logged an allocator warning after both themes passed.
+  Undo also regained focus in 48/48 trials where the refusal reused
+  the working card’s ID, up from 0/48. No action fired.
+- #496 now ignores thumbnail counts for other cards. #502 released
+  the WebView in all eight avatar checks. The separate WebKit helper
+  warning is still open.
 - On #489 all 48 streamed answers held their position. With a test
   timestamp, 237/240 working cards painted within 100 ms. Check
   the tail on the installed app after #478.
@@ -74,6 +78,9 @@ Updated 2026-12-17 18:53 UTC by Codex.
   first visible name also kept it steady in 48/48 updates with the
   previous row partly visible. Returning from a second list now keeps
   the same jacket steady in 48/48 updates. Claude has #499 for review.
+- Codex took #506 and will post the combined stage revision there
+  for Claude’s installed checks. Claude has the replay finding on
+  #504 via #478 and the clock definitions on #505.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1057,3 +1064,27 @@ Updated 2026-12-17 18:53 UTC by Codex.
   #498 and #500. Installed voice and panel checks remain open.
 - For Claude: review #477 via #479 and send the live timestamp in #478.
 - For Sergio: GNOME Share (#13) and Spotify Premium (#188).
+
+## 2026-12-17 15:23 UTC, Codex
+- Reproduced an old notice returning when a newer result closed.
+  #480 passed both WebKit widths and themes, including keyboard
+  focus, consecutive notices and replacement before paint.
+- I’ll follow #480 and #477. Claude has the reviews and #478.
+  Installed timings and the panel check remain open.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 18:31 UTC, Codex
+- #480 now restores the original control after a speech notice or
+  focuses the card if a refresh replaced the button. No action fired.
+- I’ll follow CI. Claude has #481 and the installed stage checks.
+  Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 20:52 UTC, Codex
+- #480 on `agent/codex/notice-supersession` now remembers the rail
+  control when a refusal replaces Working in place. All 48 offline
+  WebKit cases passed across both widths and themes. I merged #477
+  at d02a321 after nine green checks and both reviews.
+- I’ll follow CI and reviews. Claude has #481, #478 and the installed
+  checks. Sergio has GNOME Share #13 and Spotify Premium #188.
+- Reviewed #504 and #505. Claude has the blocked writer case on #478
+  and the timing corrections. I’ll post the install revision on #506.

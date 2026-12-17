@@ -187,18 +187,23 @@ async def stream(
     held: list[tuple[str, Product]] = []  # unpriced records waiting for the catalog
     by_name = {BRANDS[k].name: k for k in brands}
     # One product from both sources shows once, whichever answered first.
-    # Compared across sources only (shop + name before the " · " tail, or the
-    # same url): two colours of one jacket from the same source both stay.
-    told: dict[bool, set[tuple[str, str]]] = {True: set(), False: set()}  # web? -> identities shown
+    # Compared across sources only: the same url, or the same shop and name
+    # unless both go on to name different tails ("· Black" and "· Brown" are
+    # two products; "Puffer jacket" and "Puffer jacket · Black" are one).
+    told: dict[bool, list[tuple[str, str, str, str]]] = {True: [], False: []}  # web? -> shown
 
-    def marks(key: str, product: Product) -> set[tuple[str, str]]:
-        return {(key, tidy(product).name.split(" · ")[0].casefold()), (key, product.url)}
+    def mark(key: str, product: Product) -> tuple[str, str, str, str]:
+        name, _, tail = tidy(product).name.partition(" · ")
+        return key, name.casefold(), tail.casefold(), product.url
 
     def fresh(key: str, product: Product, web: bool = True) -> bool:
-        mine = marks(key, product)
-        if shown.get(key, 0) >= per_brand or mine & told[not web]:
+        mine = mark(key, product)
+        if shown.get(key, 0) >= per_brand:
             return False
-        told[web] |= mine
+        for shop, name, tail, url in told[not web]:
+            if shop == key and (url == mine[3] or (name == mine[1] and (not tail or not mine[2] or tail == mine[2]))):
+                return False
+        told[web].append(mine)
         shown[key] = shown.get(key, 0) + 1
         return True
 

@@ -551,3 +551,22 @@ def test_a_priced_page_and_its_catalog_twin_show_once_in_either_order(catalog_de
         assert names == ["Puffer jacket · Black", "Puffer jacket · Brown", "Wool jacket"]
     else:
         assert names == ["Puffer jacket", "Wool jacket"]
+
+
+@pytest.mark.parametrize("catalog_delay", [0.0, 0.1])
+def test_different_colours_from_the_two_sources_are_two_products(catalog_delay):
+    url = "https://www.zara.com/uk/en/puffer-jacket-p01234567.html"
+
+    async def run(query):
+        return [Result("PUFFER JACKET - Black", url, "")]
+
+    async def fetch(page):
+        await asyncio.sleep(0.03)
+        return Product(brand="Zara", name="PUFFER JACKET - Black", url=page, price=Decimal("49.99"), currency="GBP")
+
+    async def catalog(what, brands):
+        await asyncio.sleep(catalog_delay)
+        return [_priced("Zara", "PUFFER JACKET - Brown"), _priced("Zara", "PUFFER JACKET - Black")]
+
+    out = asyncio.run(collect(search=run, fetch=fetch, brands=("zara",), catalog=catalog))
+    assert sorted(p.name for p in out) == ["Puffer jacket · Black", "Puffer jacket · Brown"]

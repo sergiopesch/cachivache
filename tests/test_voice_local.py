@@ -666,9 +666,7 @@ def test_cli_flags_exist():
         assert build_parser().parse_args(argv).stt_language in {"es", "fr", None}
 
 
-def test_local_whisper_is_prompted_with_the_shop_names_only():
-    from freefall.audio.stt import LOCAL_PROMPT
-
+def test_local_whisper_is_prompted_with_a_word_list():
     stt = LocalWhisper("", "http://127.0.0.1:8178/v1")
     assert stt.form()["prompt"] == LOCAL_PROMPT
-    assert all(w.strip(".").istitle() for w in LOCAL_PROMPT.replace(",", "").split())
+    assert {"Uniqlo", "trench coat"} <= {w.strip(" .") for w in LOCAL_PROMPT.split(",")}

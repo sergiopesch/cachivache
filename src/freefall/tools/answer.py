@@ -413,6 +413,20 @@ def _garment(item: str) -> bool:
     )
 
 
+# Mishearings seen on the ThinkPad's Whisper (17 Dec), corrected only inside
+# a clothing phrase that then reads as clothing. A closed list: any other
+# unknown word (a name, "no", "cancel", "sin") still keeps the request out
+# (Codex review on #333).
+_HEARD = {
+    "sim": "slim",
+    "crinch": "trench",
+    "trinch": "trench",
+    "crinchcoat": "trench coat",
+    "trinchcoat": "trench coat",
+    "wallcoat": "wool coat",
+}
+
+
 def early_shop(clause: str) -> str | None:
     """The SHOP line for a shopping request in a fixed grammar that names at
     least one of the three shops ("find me a black jacket on Zara or
@@ -428,7 +442,10 @@ def early_shop(clause: str) -> str | None:
         if m:
             item = " ".join(m.group("item").split())
             if not _garment(item):
-                return None  # not clearly clothing: the router decides
+                fixed = " ".join(_HEARD.get(w.casefold(), w) for w in item.split())
+                if not _garment(fixed):
+                    return None  # not clearly clothing: the router decides
+                item = fixed
             shops = re.findall(_SHOP, m.group("shops"), re.I)
             keys = [SHOP_ALIASES.get(s.lower()) for s in shops]
             if not keys or None in keys:

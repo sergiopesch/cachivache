@@ -227,7 +227,10 @@ def loopback_url(url: str) -> str:
     return str(u).rstrip("/")
 
 
-LOCAL_PROMPT = "Zara, Uniqlo, Burberry, Spotify, Cachivache."
+# Picked on the ThinkPad (17 Dec, 8 clips x 4 prompts, file and mic path):
+# names alone fixed "Unico" but turned "trench coat" into "Crinchcoat";
+# this one got both right and cost nothing (150 ms median either way).
+LOCAL_PROMPT = "Zara, Uniqlo, Burberry, trench coat, jeans, sneakers, jacket, Spotify, Cachivache."
 
 
 class LocalWhisper(OpenAITranscription):
@@ -242,8 +245,8 @@ class LocalWhisper(OpenAITranscription):
         self.timeout_s = timeout_s
 
     def form(self) -> dict[str, str]:
-        # Shop names Whisper misspells otherwise ("Unico", "Uniclo"); proper
-        # names only, so the prompt does not pull the language either way.
+        # Shop names and garment words Whisper misspells otherwise ("Unico",
+        # "Crinchcoat"); a word list, not a sentence in either language.
         return {**super().form(), "prompt": LOCAL_PROMPT}
 
     def _client(self) -> httpx.AsyncClient:

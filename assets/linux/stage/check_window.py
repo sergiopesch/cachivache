@@ -198,6 +198,35 @@ def check_thumbnails(show, evaluate):
     item = dict(name="Cotton jacket", price="£69.99", sizes=["S", "M"], image=remote, url=remote)
     good = jpeg(240)
     thumbs = [good, remote, jpeg(241), good + "A" * 22000, "data:image/jpeg;base64,AAAA"]
+    # Two updates in the same turn race the JPEG load event. A price
+    # must preserve the pending picture. A different JPEG must replace it.
+    assert evaluate("""(() => {
+      const host = window.thumbHost = document.createElement("div");
+      const canvas = document.createElement("canvas");
+      const item = {name: "Jacket"};
+      const second = {name: "Coat"};
+      const data = {items: [item, second]};
+      const draw = () => renderCard(host, {id: "shop", kind: "products", state: "pending", data});
+      const frame = () => host.querySelector(".cc-thumb");
+      canvas.width = 236;
+      item.thumb = second.thumb = canvas.toDataURL("image/jpeg");
+      draw();
+      const original = frame();
+      item.price = "£25";
+      draw();
+      if (frame() !== original || !frame().querySelector("svg") || !host.querySelector(".cc-price")) return false;
+      canvas.width = 237;
+      item.thumb = canvas.toDataURL("image/jpeg");
+      draw();
+      return frame() !== original && !!frame().querySelector("svg");
+    })()"""), "Price update restarted a picture or a replacement reused the old one"
+    wait_for(
+        lambda: evaluate("""(() => {
+      const pictures = window.thumbHost.querySelectorAll(".cc-thumb img");
+      return pictures.length === 2 && pictures[0].naturalWidth === 237 && pictures[1].naturalWidth === 236;
+    })()""")
+    )
+    evaluate("delete window.thumbHost")
     check_log([item] * len(thumbs), 0)
     assert evaluate("document.querySelectorAll('.cc-thumb svg').length === 5 && !document.querySelector('img,a')")
     wait_for(lambda: evaluate("!document.getAnimations().length"))

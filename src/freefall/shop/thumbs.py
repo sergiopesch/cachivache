@@ -30,6 +30,9 @@ MAX_TOTAL = 200 * 1024  # all thumbnails of one card (the card line stays under 
 TIMEOUT_S = 1.5
 ALL_S = 3.0  # the whole set: past this the card keeps what arrived
 AT_ONCE = 6
+# Burberry serves 4200 x 4725 JPEG originals (19.8 MP, up to 1 MB; measured
+# 17 Dec, thumbnail in 70 ms median). Decoded at 1/8 scale, never in full.
+JPEG_PIXELS = 32_000_000
 # base64 grows bytes by 4/3: the JPEG itself may be this large.
 _MAX_JPEG = (MAX_DATA_URL - len(cover.PREFIX)) * 3 // 4
 
@@ -102,6 +105,7 @@ async def fetch(
             art = await cover.fetch(
                 url,
                 why=why,
+                jpeg_pixels=JPEG_PIXELS,
                 http=http,
                 timeout=timeout,
                 hosts=HOSTS,

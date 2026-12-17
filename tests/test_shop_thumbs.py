@@ -203,3 +203,24 @@ def test_a_picture_that_failed_is_not_asked_for_again_and_the_log_says_why(monke
     clock = thumbs.time.monotonic()
     monkeypatch.setattr(thumbs.time, "monotonic", lambda: clock + thumbs.FAILED_S + 1)
     assert thumbs.missing(items) and thumbs.failures(items) == []
+
+
+def test_a_very_large_jpeg_original_still_gets_a_thumbnail_but_a_large_png_does_not():
+    big = Image.new("RGB", (4200, 4725), (120, 90, 60))
+    jpeg, png = BytesIO(), BytesIO()
+    big.save(jpeg, "JPEG", quality=60)
+    big.save(png, "PNG", compress_level=1)
+
+    def handler(request):
+        return httpx.Response(200, content=png.getvalue() if request.url.path.endswith("2.jpg") else jpeg.getvalue())
+
+    async def run():
+        async with _http(handler) as http:
+            items = [_product(1), _product(2, "https://cdn.trychannel3.com/p/2.jpg")]
+            return items, await thumbs.fetch(items, http=http, timeout=10, all_s=20)
+
+    items, got = asyncio.run(run())
+    assert list(got) == [items[0].url]
+    im = Image.open(BytesIO(base64.b64decode(got[items[0].url].split(",", 1)[1])))
+    assert max(im.size) == 240 and im.format == "JPEG"
+    assert cover.encode(jpeg.getvalue()) is None  # album art keeps its own cap

@@ -50,13 +50,17 @@ def allowed(url: object, hosts: frozenset[str] = ART_HOSTS) -> bool:
     )
 
 
-def encode(raw: bytes, side: int = MAX_SIDE, limit: int = MAX_JPEG) -> str | None:
-    """A JPEG data URL of at most ``side`` square and ``limit`` bytes, or None."""
+def encode(raw: bytes, side: int = MAX_SIDE, limit: int = MAX_JPEG, jpeg_pixels: int = MAX_PIXELS) -> str | None:
+    """A JPEG data URL of at most ``side`` square and ``limit`` bytes, or None.
+    ``jpeg_pixels`` may raise the size cap for a JPEG source only: a JPEG is
+    decoded at a reduced scale (``draft``), so a large one stays cheap."""
     from PIL import Image
 
     try:
         with Image.open(BytesIO(raw)) as im:
-            if im.width * im.height > MAX_PIXELS or im.format not in ("JPEG", "PNG", "WEBP"):
+            if im.format not in ("JPEG", "PNG", "WEBP"):
+                return None
+            if im.width * im.height > (max(jpeg_pixels, MAX_PIXELS) if im.format == "JPEG" else MAX_PIXELS):
                 return None
             im.draft("RGB", (side, side))  # JPEG: decode at a reduced scale
             rgb = im.convert("RGB")
@@ -104,6 +108,7 @@ async def fetch(
     cache: OrderedDict[str, str] | None = None,
     cache_size: int = CACHE_SIZE,
     why: list[str] | None = None,
+    jpeg_pixels: int = MAX_PIXELS,
 ) -> str | None:
     """The cover at ``url`` as a JPEG data URL, or None. Cached by URL.
     ``hosts``, ``side``, ``limit`` and ``cache`` let another kind of picture
@@ -133,7 +138,7 @@ async def fetch(
                     body += chunk
                     if len(body) > MAX_FETCH:
                         return no("too large")
-            art = await asyncio.to_thread(encode, bytes(body), side, limit)
+            art = await asyncio.to_thread(encode, bytes(body), side, limit, jpeg_pixels)
     except TimeoutError:
         return no("timeout")
     except httpx.HTTPError as e:

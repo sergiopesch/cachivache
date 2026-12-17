@@ -192,7 +192,8 @@ def check_thumbnails(show, evaluate):
         log = StringIO()
         with redirect_stderr(log):
             show(card("products", "Jackets", items=items) | {"id": cid})
-        assert log.getvalue().strip().endswith(f" ms thumbnails={count}"), log.getvalue()
+        suffix = f" ms thumbnails={count} thumbnails_next={count} thumbnails_expected={count}"
+        assert log.getvalue().strip().endswith(suffix), log.getvalue()
 
     remote = "https://shop.example/coat.jpg"
     item = dict(name="Cotton jacket", price="£69.99", sizes=["S", "M"], image=remote, url=remote)
@@ -240,6 +241,9 @@ def check_thumbnails(show, evaluate):
         observer.disconnect();
         requestAnimationFrame(() => {
           window.firstCount = focus.querySelectorAll(".cc-thumb img").length;
+          requestAnimationFrame(() => {
+            window.nextCount = focus.querySelectorAll(".cc-thumb img").length;
+          });
         });
       });
       observer.observe(focus, {childList: true, subtree: true});
@@ -248,8 +252,11 @@ def check_thumbnails(show, evaluate):
     with redirect_stderr(log):
         show(card("products", "Jackets", items=mixed))
     first = evaluate("window.firstCount", text=True)
-    assert first in ("0", "1") and log.getvalue().strip().endswith(f" ms thumbnails={first}"), log.getvalue()
-    evaluate("delete window.firstCount")
+    following = evaluate("window.nextCount", text=True)
+    assert first in ("0", "1") and following in ("0", "1")
+    suffix = f" ms thumbnails={first} thumbnails_next={following} thumbnails_expected=1"
+    assert log.getvalue().strip().endswith(suffix), log.getvalue()
+    evaluate("delete window.firstCount; delete window.nextCount")
     wait_for(lambda: evaluate("document.querySelector('.cc-thumb img')?.naturalWidth === 240"))
     assert evaluate("document.querySelectorAll('.cc-thumb svg').length === 4 && !document.querySelector('a')")
     assert evaluate("document.documentElement.scrollWidth <= innerWidth")

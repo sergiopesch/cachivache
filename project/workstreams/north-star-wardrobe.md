@@ -41,6 +41,9 @@ on `agent/codex/product-anchor` for #436 in the stage and offline fixtures.
 Codex is measuring when fresh shop pictures first appear for #506 on
 `agent/codex/first-frame-pictures` in the desktop stage and offline fixture.
 
+Codex is checking fresh JPEG readiness at the first frame for #436 and
+#506 on `agent/codex/picture-ready` in the stage and offline checks.
+
 Codex is checking final WebKit stage cleanup for #261 on
 `agent/codex/stage-release` in the desktop host, offline window check
 and synthetic WebGL viewer probe (#180).

@@ -104,6 +104,8 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     const image = new Image();
     image.alt = "";
     image.decoding = "async";
+    // Count accepted JPEGs even if decoding fails and the glyph stays.
+    frame.setAttribute("data-inline-jpeg", "");
     frame.pendingImage = image;
     image.onerror = () => { delete frame.pendingImage; };
     image.onload = () => {

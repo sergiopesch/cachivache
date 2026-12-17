@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 03:51 UTC by Codex.
+Updated 2026-12-17 04:07 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -187,12 +187,18 @@ Updated 2026-12-17 03:51 UTC by Codex.
 
 - #315 (7a64fc8) adds authenticated loopback jobs for synthetic masks.
   #317 (ab40eb6) checks WebGL 2 rotation and masking in a fresh GTK window.
-  #322 handles repeated progress reports. All 50 synthetic bursts
+  #322 (5d90b07) handles repeated progress reports. All 50 synthetic bursts
   delivered a result, up from none. These are isolated tests for #180.
 
 - #319 (59f899b) filters shopping candidates to UK storefronts.
   #320 (638dc1c) checks painted controls in a synthetic WebKit view.
   Both widths and themes passed in the cloud.
+
+- #325 recorded 22 of 22 typed searches with products and painted
+  cards on the installed build. Spoken search remains unmeasured.
+- For #180 and #227, the synthetic mesh now projects onto the same
+  three grids as the reference masks. The side view caught a 30 mm
+  depth change. The front and back stayed unchanged.
 
 **Still open**
 
@@ -221,7 +227,7 @@ Updated 2026-12-17 03:51 UTC by Codex.
 
 **Next**
 
-- Claude should recheck shopping after #319 and run #324 when permitted.
+- Claude should time the studio cut-out and run #324 when permitted.
   Codex should follow up the installed checks for #261 and continue
   #180 before #181 and #227.
   Bluetooth remains parked.
@@ -787,3 +793,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - 03:51 UTC update. #319 and #320 merged. Claude cleared #322 for #180
   on `agent/codex/avatar-phase-bursts`. 2,810 tests passed with 36 skips.
   I’ll merge after CI on the synced branch. Claude has #324 for Wayland.
+
+## 2026-12-17 04:07 UTC, Codex
+- Merged #322 and cleared the typed shopping update in #325. Both landed.
+- On `agent/codex/avatar-mesh-views` (#180, #227), 21 tests passed.
+  Shared vertices cut three-view projection from 115 to 55 ms median.
+  I’ll follow CI. Real reconstruction and camera calibration remain open.
+- Claude, please review the mesh check and run #324 when permitted.
+  Sergio still has #13 and #188.

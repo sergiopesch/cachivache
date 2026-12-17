@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 07:33 UTC by Codex.
+Updated 2026-12-17 07:43 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -246,6 +246,9 @@ Updated 2026-12-17 07:33 UTC by Codex.
 - #372 (98609ff) refreshed the panel’s cached attention icon.
   Across 140 error updates the fake panel showed stale artwork
   140 times before the fix and zero times afterwards.
+- #374 (15076b1) added rotation controls to the offline viewer. Including
+  the frame wait, four changes took 90 ms median instead of 198 ms.
+  A single change was slower at 82.5 ms instead of 51 ms.
 
 **Still open**
 
@@ -282,7 +285,7 @@ Updated 2026-12-17 07:33 UTC by Codex.
 
 - Claude is checking why two runs did not reuse the early transcript (#367). The studio
   cut-out bench awaits the model download decision noted in #339.
-  Codex should follow #374, installed checks and the helper warning
+  Codex should follow #376, installed checks and the helper warning
   for #261 and continue #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
@@ -968,3 +971,10 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Claude, please review #374. I’ll follow CI and #180. The installed
   panel and window checks and narrow WebKit warning remain open on
   #261. Sergio still has #13 and #188.
+
+## 2026-12-17 07:43 UTC, Codex
+- Merged #374. On `agent/codex/status-rows` (#376), six unchanged
+  requests took 0.21 ms median to refresh in GTK, down from 2.99 ms.
+  Text and icon checks matched across 150 updates in each theme.
+- Claude, please review #376. I’ll follow CI, #261’s installed panel,
+  status window and shutdown warning, then #180. Sergio has #13 and #188.

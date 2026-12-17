@@ -68,3 +68,21 @@ def test_nearest_edges_match_exhaustive_search_with_holes_and_detached_pixels(ge
         source, target = geometry._edge(left), geometry._edge(right)
         expected = [min((x - u) ** 2 + (y - v) ** 2 for u, v in target) for x, y in source]
         assert list(geometry._squared_gaps(source, target)) == expected
+
+
+@pytest.mark.parametrize("size", [(1, 1), (1, 9), (9, 1), (3, 3), (23, 31)])
+def test_outline_matches_binary_erosion_at_edges_holes_and_diagonals(geometry, size):
+    from PIL import ImageFilter, ImageOps
+
+    mask = Image.new("L", size, 255)
+    for hole in (None, (size[0] // 2, size[1] // 2), (0, 0)):
+        if hole is not None:
+            mask.putpixel(hole, 0)
+        inner = ImageOps.expand(mask, 1).filter(ImageFilter.MinFilter(3))
+        expected = [
+            (x, y)
+            for y in range(mask.height)
+            for x in range(mask.width)
+            if mask.getpixel((x, y)) and not inner.getpixel((x + 1, y + 1))
+        ]
+        assert geometry._edge(mask) == expected

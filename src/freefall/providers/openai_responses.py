@@ -26,6 +26,14 @@ def inputs(messages, images):
     return items
 
 
+# The lowest reasoning effort each model accepts (model pages, 16 Dec 2026).
+# Left out, GPT-6 Luna reasons at "medium": seconds of thinking, counted
+# against max_output_tokens, before a one-line route or a two-sentence
+# answer. Only listed models get the field: others answer HTTP 400 to an
+# effort they do not have (GPT-6 Astra and the 6.2 models reject "none").
+QUICK_EFFORT = {"gpt-6-luna": "none"}
+
+
 class OpenAIResponses:
     supports_images = True
     supports_audio_in = False
@@ -35,8 +43,11 @@ class OpenAIResponses:
         self.name = f"openai:{model}"
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
+        # For callers that want speed over deliberation (the answer path's
+        # router and summary); None when this model has no known low effort.
+        self.quick_effort = QUICK_EFFORT.get(model)
 
-    async def stream(self, messages: list[Message], *, images=(), tools=(), max_tokens=800):
+    async def stream(self, messages: list[Message], *, images=(), tools=(), max_tokens=800, effort=None):
         self.timing = StreamTiming()
         body = {
             "model": self.model,
@@ -45,6 +56,8 @@ class OpenAIResponses:
             "store": False,
             "max_output_tokens": max_tokens,
         }
+        if effort:
+            body["reasoning"] = {"effort": effort}
         if tools:
             body["tools"] = [{"type": "function", **asdict(t)} for t in tools]
         key = self.api_key or os.environ.get("OPENAI_API_KEY")

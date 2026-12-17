@@ -250,6 +250,9 @@ def test_with_no_sign_in_play_something_goes_to_the_planner_as_before(monkeypatc
     [
         ("Play jazz. Meet me downstairs.", ["jazz"]),  # the aside never leaves the machine
         ("Okay, play some house music.", ["house music"]),
+        ("Playhouse music.", ["house music"]),  # how Whisper hears "Play house music."
+        ("okay, playhouse music", ["house music"]),
+        ("That was nice. Playhouse music.", ["house music"]),
         ("Play jazz. Never mind.", []),  # withdrawn: nothing is searched
         ("Play jazz. Actually, play rock.", []),  # two requests: nothing is searched
     ],
@@ -321,3 +324,124 @@ def test_a_spoken_aside_is_not_kept_in_the_task_or_replayed_to_the_planner(monke
 
     asyncio.run(run())
     assert planned and all("downstairs" not in title for title in planned)
+
+
+def test_playing_something_shows_what_is_coming_at_once(monkeypatch):
+    from test_system_cards import EXACT, _client, _next, _stage_hub
+
+    sp = FakeSpotify(spotify.Found(f"spotify:playlist:{ID}", "House Classics", "playlist"))
+    _with(monkeypatch, sp)
+
+    async def run():
+        async with _stage_hub() as (hub, reader), _client(hub, capabilities=[*EXACT, "media.mpris"]) as (ws, s):
+            await send(ws, "input.text.append", text="play house music")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            await ack(ws, cmd)
+            card = await _next(reader)
+            while card.get("type") != "card":  # the request first clears the stage
+                card = await _next(reader)
+            assert card["title"] == "House Classics" and card["private"] is True
+            assert card["data"]["variant"] == "now_playing" and card["data"]["status"] == "Playing"
+            assert card["data"]["album"] == "Playlist" and "uri" not in json.dumps(card)
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "said,line",
+    [
+        ("That is too loud. Turn the music down.", "volume -10"),
+        ("Okay so, um, turn the music down a bit please.", "volume -10"),
+        ("Hmm nice song. Can you turn the volume up?", "volume +10"),
+        ("Lower the music please.", "volume -10"),
+        ("Well, turn the music down.", "volume -10"),
+    ],
+)
+def test_a_spoken_request_inside_filler_still_gets_its_instant_line(said, line):
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            s.cfg.answers = "fake:router"
+            started = await s.start(said, user=True, stt_ms=4)
+            assert "too loud" not in json.dumps(started) and "nice song" not in json.dumps(started)
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == line
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Turn the music down. Actually, never mind.",
+        "Turn the music down. Turn it up.",
+        # Filler in front of the second clause hides nothing (Codex, #414).
+        "Turn the volume down. Well, turn the music up.",
+        "Turn the music down. Okay, only if the meeting has ended.",
+        "Turn the music down. Okay, wait.",
+    ],
+)
+def test_a_withdrawn_or_double_spoken_request_gets_no_instant_line(said):
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            assert (await until(ws, "error"))["code"] == "unclear"
+
+    asyncio.run(run())
+
+
+def test_a_quotation_is_never_cut_into_clauses(monkeypatch):
+    instant_runs = []
+
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            s.cfg.answers = "fake:router"
+            monkeypatch.setattr(s, "start_instant", lambda *a, **k: instant_runs.append(a))
+            await s.start('That was nice. Type "Hello. World."', user=True, stt_ms=4)
+
+    asyncio.run(run())
+    # The whole quotation is typed, not the part before its first full stop.
+    assert [a[0] for a in instant_runs] == ['Type "Hello. World."']
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "the playhouse is open",
+        "open Playhouse",
+        "playhouses",
+        "Playhouse opening hours?",
+        "Playhouse tickets for Friday.",
+        "Playhouse.",
+        "Playhouse music festival tickets",
+    ],
+)
+def test_only_a_leading_playhouse_is_read_as_play_house(text):
+    assert instant.heard_play(text) == text
+
+
+def test_typed_playhouse_is_left_alone(monkeypatch):
+    sp = FakeSpotify(spotify.Found(f"spotify:playlist:{ID}", "x", "playlist"))
+    _with(monkeypatch, sp)
+    assert instant.match("Playhouse music", platform="linux", supports_media=True, supports_music_search=True) is None
+
+
+@pytest.mark.parametrize("said", ["Playhouse opening hours?", "Playhouse tickets for Friday.", "Playhouse."])
+def test_other_spoken_playhouse_requests_never_reach_spotify(monkeypatch, said):
+    sp = FakeSpotify(spotify.Found(f"spotify:playlist:{ID}", "x", "playlist"))
+    _with(monkeypatch, sp)
+
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            await until(ws, "task.updated")
+            await s.stop()
+
+    asyncio.run(run())
+    assert sp.words == []

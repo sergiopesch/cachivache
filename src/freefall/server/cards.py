@@ -107,7 +107,7 @@ def undo_bluetooth_line(op: str, device: str) -> str:
     return f"bluetooth {'disconnect' if op == 'connect' else 'connect'} {quote(device)}"
 
 
-def now_playing_card(track: dict, cid: str | None = None) -> dict:
+def now_playing_card(track: dict, cid: str | None = None, artwork: str | None = None) -> dict:
     """What is playing, from the music app (`media now`): an info card with
     variant now_playing. data.text is the plain fallback for renderers that
     do not know the variant. {} means nothing is playing."""
@@ -134,6 +134,8 @@ def now_playing_card(track: dict, cid: str | None = None) -> dict:
         "source": "Spotify",
         "text": _cut(line or track["title"], TEXT_MAX),
     }
+    if artwork:  # the brain's own re-encoded JPEG (tools/cover.py), never a remote URL
+        data["artwork"] = artwork
     return {
         "id": cid or card_id(),
         "kind": "info",

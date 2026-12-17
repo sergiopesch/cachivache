@@ -647,3 +647,81 @@ def test_a_new_track_replaces_only_the_last_now_playing_card_whoever_published_i
             assert all(c.msg["private"] for k, c in hub.cards.items() if k != "c_weather")
 
     asyncio.run(run())
+
+
+ART = "data:image/jpeg;base64,/9j/AAAA"
+
+
+async def _ask_whats_playing(ws, track=TRACK):
+    await send(ws, "input.text.append", text="what's playing")
+    cmd = (await until(ws, "computer.commands"))["cmds"][0]
+    await send(
+        ws,
+        "computer.command.results",
+        results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True, observed={"via": "mpris", "now": track})],
+    )
+
+
+def test_the_cover_follows_the_card_and_a_repeat_shows_it_at_once(monkeypatch):
+    from freefall.tools import cover
+
+    gate = asyncio.Event()
+    asked = []
+
+    async def fetch(url, **kw):
+        asked.append(url)
+        await gate.wait()  # the card is up before the cover arrives
+        cover._cache[url] = ART
+        return ART
+
+    monkeypatch.setattr(cover, "fetch", fetch)
+
+    async def run():
+        caps = [*EXACT, "media.mpris", "media.now"]
+        async with _stage_hub() as (hub, reader), _client(hub, capabilities=caps) as (ws, s):
+            await _ask_whats_playing(ws)
+            card = await _next(reader)
+            assert "artwork" not in card["data"]
+            await until(ws, "task.updated", state="done")  # the task never waits for the cover
+            gate.set()
+            update = await _next(reader)
+            assert update["id"] == card["id"] and update["data"]["artwork"] == ART
+            await _ask_whats_playing(ws)
+            again = await _next(reader)
+            if again["type"] == "dismiss":  # the single now-playing slot replaces the old card
+                again = await _next(reader)
+            assert again["data"]["artwork"] == ART and asked == [TRACK["art_url"]]
+
+    asyncio.run(run())
+
+
+def test_a_closed_card_gets_no_cover_and_other_hosts_are_never_asked(monkeypatch):
+    from freefall.tools import cover
+
+    gate = asyncio.Event()
+    asked = []
+
+    async def fetch(url, **kw):
+        asked.append(url)
+        await gate.wait()
+        return ART
+
+    monkeypatch.setattr(cover, "fetch", fetch)
+
+    async def run():
+        caps = [*EXACT, "media.mpris", "media.now"]
+        async with _stage_hub() as (hub, reader), _client(hub, capabilities=caps) as (ws, s):
+            await _ask_whats_playing(ws, {**TRACK, "art_url": "https://example.com/cover.jpg"})
+            await _next(reader)
+            await until(ws, "task.updated", state="done")
+            await _ask_whats_playing(ws)
+            card = await _next(reader)
+            if card["type"] == "dismiss":
+                card = await _next(reader)
+            await hub.dismiss(card["id"])  # closed before the cover came
+            gate.set()
+            await asyncio.sleep(0.05)
+            assert card["id"] not in hub.cards
+            assert asked == [TRACK["art_url"]]
+
+    asyncio.run(run())

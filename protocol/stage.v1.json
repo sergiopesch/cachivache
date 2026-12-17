@@ -64,7 +64,7 @@
     },
     "Card": {
       "x-direction": "brain-to-stage",
-      "description": "Kinds plus data, never HTML or pixels. The stage renders text with textContent only. private cards are masked before any hosted planner screenshot (ADR 0003).",
+      "description": "Kinds plus data, never HTML or pixels, except data.artwork on a private info card with variant now_playing: a JPEG data URL (data:image/jpeg;base64,...) the brain re-encoded itself, at most 320 x 320 px and 96 KiB, never a remote URL. The stage renders text with textContent only. private cards are masked before any hosted planner screenshot (ADR 0003).",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "v", "id", "kind", "state", "title", "data", "actions", "private"],

@@ -1,6 +1,9 @@
 """Stage hub: cards for the cachivache stage window (ADR 0004, protocol/stage.v1.json).
 
-The brain never sends HTML or pixels to the stage, only typed cards. The stage
+The brain never sends HTML or pixels to the stage, only typed cards. The one
+exception is the private info/now_playing card's `artwork`: a JPEG data URL
+the brain fetched from Spotify's image host and re-encoded itself (at most
+320 x 320 and 96 KiB, tools/cover.py); never a remote URL. The stage
 connects over an owner-only Unix socket next to the control socket; every
 connection must come from this user (SO_PEERCRED) and present the per-launch
 token the desktop app wrote to a 0600 file (FREEFALL_STAGE_TOKEN_FILE). Only

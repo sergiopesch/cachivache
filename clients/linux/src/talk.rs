@@ -433,6 +433,9 @@ fn hands_free(
     Ok(())
 }
 
+/// How often the hands-free loop looks for a finished utterance.
+const POLL: Duration = Duration::from_millis(10);
+
 /// The hands-free loop: each utterance in `heard` runs through `run` until
 /// the talk keys are pressed again, Stop, or the microphone goes away. A
 /// Stop or off tap seen while a request runs ends listening right after it,
@@ -448,10 +451,9 @@ pub fn listen(
     const STOPPED: &str = "Stopped listening.";
     listening();
     loop {
-        let signal = rx
-            .lock()
-            .map_err(|_| "shortcut channel")?
-            .recv_timeout(Duration::from_millis(40));
+        // Short: an utterance waits at most this long before its request
+        // starts (it was 40 ms, 20 ms on average added to every request).
+        let signal = rx.lock().map_err(|_| "shortcut channel")?.recv_timeout(POLL);
         match signal {
             Ok(s @ (Signal::TalkDown | Signal::TalkUp)) => {
                 if gate.step(&s, Instant::now()) == Idle::Talk {

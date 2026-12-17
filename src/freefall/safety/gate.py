@@ -34,7 +34,10 @@ boxes, password fields, unnamed elements, elements in a dialog, or a name,
 label, placeholder, help or id that `fast_name_ok` does not clear (a risk
 word, a credential, payment, identity or recovery stem in any language of
 the lists, digits, or a script it does not cover). The name floor must be
-empty too. Everything else takes the normal path.
+empty too. On Linux the user's own instant `open` (one line the instant
+grammar reads as opening exactly that app or folder, `_asks_to_open`) takes it
+too: opening is undone by closing the window. Everything else takes the
+normal path.
 
 `confirmations=False` (the user turned confirmations off) turns every
 `confirm` into `allow`; deny rules still apply.
@@ -667,6 +670,8 @@ class SafetyGate:
             why = self.fast_allow(cmd, held)
             if (
                 why is None
+                and self.fast_path
+                and self.platform == "linux"
                 and cmd.verb == "open"
                 and not (self.held_keys(held) or self.mouse_held(held))
                 and self.user_request()

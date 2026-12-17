@@ -43,6 +43,9 @@ Codex checked the [GTK status window](../../clients/linux/desktop/README.md)
 for #261 on `agent/codex/glass-status`. All seven phases, the primary action
 and close-to-tray passed on a private X display. Check GNOME on Wayland next.
 
+Codex owns the private now-playing card (#261, #267) on `agent/codex/music-card`
+in `clients/linux/desktop/stage/` and offline previews under `assets/linux/stage/`.
+
 For step A (#182), Codex checked paint timings on `agent/codex/stage-paint-timing`
 (#217). With two updates in one frame, the desktop now records the latest
 update once. Offline Chromium checks matched 60 of 60 rapid replacements,

@@ -96,6 +96,31 @@ function renderCard(container, card) {
     }
   }
 
+  function nowPlaying(panel) {
+    const row = add(panel, "div", "cc-track");
+    const cover = add(row, "div", "cc-cover");
+    cover.setAttribute("aria-hidden", "true");
+    add(cover, "span", "cc-record");
+    // The brain supplies a small re-encoded JPEG. Never follow art_url or url.
+    if (isCover(data.artwork)) {
+      const image = new Image();
+      image.alt = "";
+      image.decoding = "async";
+      image.onload = () => {
+        if (image.naturalWidth <= 320 && image.naturalHeight <= 320) cover.replaceChildren(image);
+      };
+      image.src = data.artwork;
+    }
+    const copy = add(row, "div", "cc-track-copy");
+    if (Array.isArray(data.artists) && data.artists.length) {
+      add(copy, "strong", "cc-artist", data.artists.join(", "));
+    }
+    if (data.album) add(copy, "span", "cc-muted", data.album);
+    const meta = add(copy, "div", "cc-playback");
+    if (data.status) add(meta, "span", "", data.status);
+    add(meta, "span", "cc-muted", data.source || "Spotify");
+  }
+
   function references(panel, entries, compact) {
     if (!entries?.length) return;
     const list = add(panel, "ol", compact ? "cc-sources" : "cc-results");
@@ -136,11 +161,7 @@ function renderCard(container, card) {
   } else if (kind === "camera" && ["waiting", "steady", "countdown", "done", "stopped"].includes(data.phase)) {
     camera(panel);
   } else if (kind === "info" && data.variant === "now_playing" && data.track) {
-    const track = add(panel, "div", "cc-track");
-    if (data.artists?.length) add(track, "strong", "cc-artist", data.artists.join(", "));
-    if (data.album) add(track, "span", "cc-muted", data.album);
-    if (data.status && data.status !== "Playing") add(track, "span", "cc-muted", data.status);
-    add(track, "span", "cc-site", data.source || "Spotify");
+    nowPlaying(panel);
   } else if (kind === "products") {
     if (data.items?.length) {
       references(panel, data.items.map((item) => ({
@@ -217,4 +238,36 @@ function renderCard(container, card) {
     panel.tabIndex = -1;
     (match ?? panel.querySelector(".cc-close") ?? panel).focus({ preventScroll: true });
   }
+}
+
+// Limit the compressed payload and the frame dimensions before asking the
+// browser to decode it. Accept baseline and progressive JPEGs from the brain.
+function isCover(value) {
+  const prefix = "data:image/jpeg;base64,";
+  if (typeof value !== "string" || !value.startsWith(prefix)) return false;
+  if (value.length > prefix.length + 128 * 1024) return false; // 96 KiB decoded
+  const encoded = value.slice(prefix.length);
+  if (encoded.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return false;
+  let bytes;
+  try {
+    bytes = atob(encoded);
+  } catch {
+    return false;
+  }
+  const word = i => bytes.charCodeAt(i) * 256 + bytes.charCodeAt(i + 1);
+  if (word(0) !== 0xffd8) return false;
+  for (let i = 2; i + 4 <= bytes.length;) {
+    if (bytes.charCodeAt(i) !== 0xff) return false;
+    const marker = bytes.charCodeAt(i + 1);
+    const length = word(i + 2);
+    if (length < 2 || i + 2 + length > bytes.length) return false;
+    if (marker === 0xc0 || marker === 0xc2) {
+      const height = word(i + 5), width = word(i + 7);
+      return length >= 8 && height > 0 && height <= 320 && width > 0 && width <= 320;
+    }
+    // Skip only metadata, quantisation and Huffman tables before the frame.
+    if (!(marker >= 0xe0 && marker <= 0xef) && ![0xfe, 0xdb, 0xc4].includes(marker)) return false;
+    i += length + 2;
+  }
+  return false;
 }

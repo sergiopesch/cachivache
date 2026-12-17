@@ -92,7 +92,12 @@ done
 ```
 
 The check exercises both themes, Dismiss, promotion of the previous card
-and clearing the stage before a capture. It measures 30 warm weather
+and clearing the stage before a capture. It also checks that keyboard focus
+stays on Undo when the volume card moves between the main area and the
+earlier cards. If Undo becomes unavailable, focus moves to Dismiss on
+that card. Moving the card never activates either button.
+
+The check measures 30 warm weather
 updates per theme after five warm-ups, from submission to the WebKit
 paint callback. Use `--timings-only` with the previous layout to skip the
 new positioning checks. Software rendering on Xvfb cannot establish the
@@ -133,4 +138,6 @@ The median fell in every pair. The second dark run had a slower p95.
 On the ThinkPad with Wayland at 80a1f08, the weather card reached
 33.4–33.6 ms median and 34.0–34.8 ms p95 across both themes and widths
 ([#313](https://github.com/sergiopesch/cachivache/issues/313)). These
-are paint callbacks. The new contrast check still needs a Wayland run.
+are paint callbacks. The [contrast check](https://github.com/sergiopesch/cachivache/issues/324)
+also passed on Wayland at c529171. A helper intermittently logged a heap
+warning when the narrow fixture shut down ([#332](https://github.com/sergiopesch/cachivache/issues/332)).

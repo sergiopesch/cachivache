@@ -157,12 +157,19 @@ _HIDE = str.maketrans(".!?;, \n\t", "\ue000\ue001\ue002\ue003\ue004\ue005\ue006\
 _SHOW = str.maketrans("\ue000\ue001\ue002\ue003\ue004\ue005\ue006\ue007", ".!?;, \n\t")
 
 
+# …when a new sentence (a capital) follows; "…" into Spanish' goes on.
+_QUOTE_END = re.compile("(?<=[\ue000\ue001\ue002][\"\u201d\u00bb'\u2019])\\s+(?=[A-Z\u00c0-\u00dd\u00bf\u00a1])")
+
+
 def _split(text: str) -> list[str]:
     """The clauses of a transcript. Words inside a quotation are what is
     quoted, never clauses of their own: 'Translate "Hello. Turn the volume
     down." into Spanish' is one clause."""
     hidden = _SPAN.sub(lambda m: m.group().translate(_HIDE), text)
-    return [p.strip(" ,").translate(_SHOW) for p in _BREAK.split(hidden) if p and p.strip(" ,")]
+    # A quotation that ends its sentence ('…thinking, "…house music." Then…')
+    # ends the clause too.
+    pieces = [q for p in _BREAK.split(hidden) if p for q in _QUOTE_END.split(p)]
+    return [p.strip(" ,").translate(_SHOW) for p in pieces if p and p.strip(" ,")]
 
 
 def spoken_clause(text: str) -> str | None:
@@ -232,8 +239,16 @@ def _halves(part: str) -> list[str]:
     """A sentence as its requests: split at "and" / "then" / a comma only
     where every piece reads as a request by itself and none points back at
     an earlier one ("rock and roll", "find it and open it" stay whole)."""
+    if _QUOTED.search(part):
+        return [part]  # words inside a quotation are never requests of their own
     if _ASKS.match(part):
-        return [part]  # a question about "mute and play music" is one question
+        # A question about "mute and play music" is one question. Only a
+        # weather question in the fixed grammar is known to end where a
+        # request follows it ("…in London tomorrow and play some music?").
+        left, _, right = part.rpartition(" and ")
+        if left and weather_place(left) and _REQUEST.match(right) and not _ASKS.match(right):
+            return [left, right]
+        return [part]
     pieces = [p.strip(" ,") for p in _AND.split(part) if p and p.strip(" ,")]
     if len(pieces) < 2 or not _is_request(pieces[0]) or not all(_REQUEST.match(p) for p in pieces[1:]):
         return [part]  # "…in London and Madrid?" is one question
@@ -250,12 +265,6 @@ def spoken_requests(text: str) -> list[str] | None:
     no hosted model sees more than one clause at a time (#173). None under
     the same rules as spoken_clause: nothing that reads as a request, a
     clause that qualifies or corrects another, or a cancellation."""
-    if _QUOTED.search(text):
-        # Words inside a quotation are never requests of their own
-        # ('Translate "Hello. Turn the volume down." into Spanish'): no
-        # list is read out of speech that quotes something.
-        clause = _strict_clause(text)
-        return [clause] if clause else None
     parts = [p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())]
     text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
     if any(m.start() > 0 for m in _CANCEL.finditer(text)) or (len(parts) > 1 and any(_CANCEL.search(p) for p in parts)):
@@ -274,8 +283,8 @@ def spoken_requests(text: str) -> list[str] | None:
             # ("I was thinking, um, play some house music"): the request is
             # what follows the comma.
             cut = next((m for m in re.finditer(r",\s+", part) if _REQUEST.match(part[m.end() :])), None)
-            if cut is None:
-                continue
+            if cut is None or _QUOTED.search(part):
+                continue  # chatter; a clause that quotes something is never cut
             before = [p.strip() for p in part[: cut.start()].split(",")]
             if any(_QUALIFIER.match(p) for p in before):
                 return None  # "that was good, no, play it again"
@@ -573,7 +582,10 @@ def follow_up_query(previous: str, subject: str) -> str | None:
     rest = subject.casefold()
     for phrase in sorted(_WHEN, key=len, reverse=True):
         if rest == phrase:
-            return None  # "and tomorrow?": a new day, the same place; the router rewrites it
+            # "and tomorrow?": a new day for the same listed city.
+            _, _, tail = " ".join((early_query(previous) or previous).split()).partition(" ")
+            place = _PLACES.get(_split_when(tail.casefold())[0])
+            return " ".join((word, place, _WHEN[phrase])) if place else None
         if rest.endswith(" " + phrase):
             rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
             break

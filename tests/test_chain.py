@@ -274,3 +274,28 @@ def test_reported_or_rejected_words_before_a_comma_never_run(said):
             assert not _lines(seen) and seen[-1]["data"]["state"] == "stopped" and s.chain is None
 
     asyncio.run(run())
+
+
+def test_whisper_quoting_a_misheard_aside_does_not_send_the_whole_ramble_to_the_planner():
+    # ThinkPad, 17 Dec: what Whisper returned for "…um, play some house music. Then…".
+    said = (
+        'Okay, so I was thinking, "I\'m playing some house music." Then turn the volume down a bit, '
+        "and what's the weather in London?"
+    )
+    assert answers.spoken_requests(said) == ["turn the volume down a bit", "what's the weather in London?"]
+    assert answers.spoken_requests('Translate "Hello. Turn it down." into Spanish.') == [
+        'Translate "Hello. Turn it down." into Spanish.'
+    ]
+
+
+def test_a_weather_question_run_together_with_a_request_is_two_requests():
+    said = "What's the weather in London tomorrow and play some music?"
+    assert answers.spoken_requests(said) == ["What's the weather in London tomorrow", "play some music?"]
+    whole = "What does mute and play some music mean?"
+    assert answers.spoken_requests(whole) == [whole]
+
+
+def test_a_new_day_follows_the_forecast_of_the_same_city():
+    assert answers.follow_up_query("weather London", "tomorrow") == "weather London tomorrow"
+    assert answers.follow_up_query("weather London today", "tomorrow") == "weather London tomorrow"
+    assert answers.follow_up_query("who won the final", "tomorrow") is None

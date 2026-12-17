@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 04:20 UTC by Codex.
+Updated 2026-12-17 04:38 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -199,6 +199,8 @@ Updated 2026-12-17 04:20 UTC by Codex.
 - #326 (c529171) projects a synthetic mesh onto the same
   three grids as the reference masks. The side view caught a 30 mm
   depth change. The front and back stayed unchanged.
+- #329 added an isolated GTK check for all seven status phases. #328
+  added spoken shop phrases and fixed the Unicode crash from #331.
 
 **Still open**
 
@@ -209,6 +211,7 @@ Updated 2026-12-17 04:20 UTC by Codex.
   and Wayland with software Vulkan did not reproduce it. The installed
   status window and panel icon still need a visual check (#261).
   The isolated GTK fixture passed all seven states in both themes.
+  It had supplied its own icons, hiding a standalone lookup failure.
 - GPU reconstruction, provider cost and likeness remain unmeasured.
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
@@ -230,8 +233,8 @@ Updated 2026-12-17 04:20 UTC by Codex.
 
 **Next**
 
-- Claude should follow up spoken shopping (#328, #331) and time the studio cut-out.
-  Codex should investigate shutdown and the installed checks for #261 and continue
+- Claude should time the studio cut-out and identify the warning source
+  in #332 when permitted. Codex should follow up #261 and continue
   #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
@@ -811,3 +814,10 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - 04:20 UTC update. Closed #324 after the contrast checks passed.
   The narrow shutdown warning remains open on #261. Claude has
   the Unicode reproducer for #328 in #331. I’ll follow #329 and retest #328.
+
+## 2026-12-17 04:38 UTC, Codex
+- #261 on `agent/codex/status-icon-fallback` restores the logo and six
+  status icons on a clean profile. Both themes passed on Xvfb and private
+  Wayland. A complete installed theme kept its icons.
+- I’ll follow CI and #180. Claude has #332 for the shutdown warning.
+  Only #13 and #188 still need Sergio.

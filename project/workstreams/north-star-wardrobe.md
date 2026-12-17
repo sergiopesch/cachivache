@@ -26,6 +26,9 @@ Codex is checking paint timers on rail eviction for #261 on
 Codex is checking Ubuntu AppIndicators icon lookup for #261 on
 `agent/codex/panel-icons` using an isolated GNOME panel.
 
+Codex is comparing the stage cards before and after the design changes
+on `agent/codex/card-comparison` in `assets/linux/stage/` for #436.
+
 ## Demo story
 
 Basic actions first (music on through Spotify's API, volume down), then "take my picture" builds

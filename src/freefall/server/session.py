@@ -1081,7 +1081,9 @@ class Session:
                         stt = make_stt(self.cfg.stt, self.cfg)
                     except Exception:
                         return  # the request itself reports a missing key
-                    SPECULATIVE.start(self.cfg.stt, pcm, lambda b: stt.transcribe(b, 24000))
+                    heard = SPECULATIVE.start(self.cfg.stt, pcm, lambda b: stt.transcribe(b, 24000))
+                    if heard is not None:
+                        heard.add_done_callback(self._heard_so_far)
             case "input.text.append":
                 self.request_pointer = _point(d.get("pointer"))
                 replay = d.get("replay", False)
@@ -2092,17 +2094,78 @@ class Session:
             and spotify.shared() is not None
         )
 
+    def _heard_so_far(self, task):
+        """The words of a peek are in: start the lookups its request will
+        need (tools/ahead.py; Sergio's choice of 17 Dec 20:54 UTC). Nothing
+        is acted on, shown or planned from here, and nothing in Guide, in a
+        Private capture or for speech that holds no request."""
+        if task.cancelled() or task.exception() is not None:
+            return
+        try:
+            started = self.look_ahead(task.result())
+        except Exception as exc:  # never let a look ahead break the peek
+            log(f"ahead: skipped ({redact(type(exc).__name__)})")
+            return
+        if started:
+            # Kinds only, never the words.
+            log(f"ahead: started {','.join(started)}")
+
+    def look_ahead(self, text) -> list[str]:
+        from ..tools import answer as answers
+        from ..tools import spotify
+        from ..tools.ahead import AHEAD
+
+        if self.mode == "guide" or self.private_capture or self.live is not None:
+            return []
+        text = clean_transcript(text or "")
+        if not text or is_stop(text) or instant.bare_pause(text):
+            return []
+        music = spotify.shared()
+        text = instant.heard_play(text, music=music is not None)
+        started: list[str] = []
+        provider = None
+        for clause in answers.spoken_requests(text) or []:
+            if clause.count('"') % 2 or clause.count("\u201c") != clause.count("\u201d"):
+                continue
+
+            def matched(words):
+                return instant.match(
+                    words, platform="linux", supports_media=True, supports_music_search=music is not None
+                )
+
+            intent = matched(clause) or matched(instant.spoken_form(clause))
+            if intent is not None:
+                if intent.kind == "music" and music is not None:
+                    words = intent.text
+                    if AHEAD.start(("spotify", words), lambda words=words: music.find(words)):
+                        started.append("spotify")
+                continue  # any other instant line needs no lookup
+            if not self.cfg.answers:
+                continue
+            if provider is None:
+                provider = get_provider(self.cfg.answers, self.cfg)
+            started += answers.look_ahead(
+                clause,
+                provider,
+                self.cfg.api_key("brave"),
+                today=time.strftime("%A %d %B %Y, %H:%M %Z"),
+                early_questions=self.cfg.answers_early_search,
+            )
+        return started
+
     async def _spotify_find(self, words):
         """The Spotify item for "play <words>"; InstantError (shown) when
         there is none or Spotify failed. Only the words are sent."""
         from ..tools import spotify
+        from ..tools.ahead import AHEAD
 
         client = spotify.shared()
         if client is None:
             raise instant.InstantError("Spotify search failed: not signed in, run Cachivache Spotify sign-in.")
         t0 = time.monotonic()
         try:
-            found = await client.find(words)
+            # The search may already be running from the words so far.
+            found = await AHEAD.get(("spotify", words), lambda: client.find(words))
         except spotify.SpotifyError as exc:
             log(f"spotify: search failed after {(time.monotonic() - t0) * 1000:.0f}ms: {exc}")
             raise instant.InstantError(f"Spotify search failed: {exc}") from None

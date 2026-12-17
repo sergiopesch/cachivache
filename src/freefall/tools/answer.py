@@ -26,6 +26,7 @@ from ..providers.base import ProviderError
 from ..shop.brands import SPOKEN
 from ..types import Message
 from . import web
+from .ahead import AHEAD
 
 ROUTE_PROMPT = """You route one spoken request for a desktop assistant on Linux. The user sees
 your answer on screen; nothing is spoken back. Reply with exactly one line, nothing else:
@@ -897,6 +898,48 @@ async def _early_or(task, search_now):
     return await search_now()
 
 
+def look_ahead(
+    request: str,
+    provider,
+    brave_key: str | None,
+    *,
+    today: str,
+    search=web.search,
+    route_timeout_s: float = 4.0,
+    weather: bool = True,
+    early_questions: bool = False,
+) -> list[str]:
+    """Start, on a request heard in the speech so far, the lookups answer()
+    would begin with for a fresh request: the router call and the web search
+    in the question's own words. answer() takes them by the same keys.
+    Nothing is answered, shown or planned here. Returns the kinds started.
+
+    Not started: a forecast for a listed city (no hosted call to save), a
+    shop search (the shop cache is its own), and a follow-up, which needs the
+    previous question and is rare as a first clause."""
+    if follow_up(request) is not None:
+        return []
+    if weather and weather_place(request):
+        return []
+    started: list[str] = []
+    guess = early_query(request) if brave_key else None
+    if guess:
+        if AHEAD.start(("search", guess), lambda: search(guess, brave_key)):
+            started.append("search")
+        return started
+    if early_shop(request):
+        return []
+    words = early_search(request) if early_questions and brave_key else None
+    if words and AHEAD.start(("search", words), lambda: search(words, brave_key)):
+        started.append("search")
+    if AHEAD.start(
+        ("route", request),
+        lambda: _route(provider, ROUTE_PROMPT.format(today=today), request, route_timeout_s, perf_counter()),
+    ):
+        started.append("route")
+    return started
+
+
 async def answer(
     request: str,
     provider,
@@ -939,6 +982,11 @@ async def answer(
     ms: dict[str, float] = {}
     t0 = perf_counter()
     early = maybe = None
+
+    def find(words: str):
+        # A search started on the words so far (look_ahead) is taken here.
+        return AHEAD.get(("search", words), lambda: search(words, brave_key))
+
     subject = follow_up(request) if previous else None
     guess = None
     if subject is not None:
@@ -972,15 +1020,19 @@ async def answer(
         # question: the router could only say SEARCH, so it is skipped and
         # the search starts at once with the rebuilt query. Saves the whole
         # router call (2.0 s of 4.9 s on the ThinkPad, 17 Dec).
-        early = asyncio.create_task(search(guess, brave_key))
+        early = asyncio.create_task(find(guess))
         reply = f"SEARCH {guess}"
     else:
         # A plain question is searched in its own words while the router
         # decides: the two waits overlap instead of adding up.
         words = early_search(request) if early_questions and brave_key and subject is None else None
-        maybe = asyncio.create_task(search(words, brave_key)) if words else None
+        maybe = asyncio.create_task(find(words)) if words else None
         try:
-            reply = await _route(provider, ROUTE_PROMPT.format(today=today), request, route_timeout_s, t0)
+            # The router call may already be running from the words so far.
+            reply = await AHEAD.get(
+                ("route", request),
+                lambda: _route(provider, ROUTE_PROMPT.format(today=today), request, route_timeout_s, t0),
+            )
         except BaseException:
             await _discard(maybe)
             raise

@@ -1,0 +1,231 @@
+"""Lookups started on the words so far (Sergio, 17 Dec 20:54 UTC)."""
+
+import asyncio
+
+import pytest
+
+from freefall.tools import answer as answers
+from freefall.tools import spotify, web
+from freefall.tools.ahead import AHEAD, MAX_ENTRIES, Ahead
+
+from test_server import client, until
+
+
+@pytest.fixture(autouse=True)
+def _empty():
+    yield
+    AHEAD._items.clear()
+
+
+def test_a_lookup_started_ahead_is_taken_once_and_not_run_again():
+    async def run():
+        ahead, calls = Ahead(), []
+
+        async def lookup():
+            calls.append(1)
+            await asyncio.sleep(0.01)
+            return "found"
+
+        assert ahead.start(("spotify", "jazz"), lookup)
+        assert not ahead.start(("spotify", "jazz"), lookup)  # the same words: one lookup
+        assert await ahead.get(("spotify", "jazz"), lookup) == "found"
+        assert calls == [1] and len(ahead) == 0
+        assert await ahead.get(("spotify", "jazz"), lookup) == "found"  # nothing held: as before
+        assert calls == [1, 1]
+
+    asyncio.run(run())
+
+
+def test_a_lookup_that_failed_early_gets_its_usual_try():
+    async def run():
+        ahead = Ahead()
+
+        async def broken():
+            raise spotify.SpotifyError("HTTP 503")
+
+        async def works():
+            return "found"
+
+        ahead.start(("spotify", "jazz"), broken)
+        await asyncio.sleep(0)
+        assert await ahead.get(("spotify", "jazz"), works) == "found"
+
+    asyncio.run(run())
+
+
+def test_an_unused_lookup_is_cancelled_when_its_time_is_up_and_the_store_is_bounded():
+    async def run():
+        ahead, cancelled = Ahead(ttl=0.02), []
+
+        async def slow(n):
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                cancelled.append(n)
+                raise
+
+        for n in range(MAX_ENTRIES + 2):
+            ahead.start(("search", n), lambda n=n: slow(n))
+            await asyncio.sleep(0)  # each one is under way before the next
+        assert len(ahead) == MAX_ENTRIES
+        await asyncio.sleep(0.01)
+        assert sorted(cancelled) == [0, 1]  # the oldest made room
+        await asyncio.sleep(0.05)
+        assert len(ahead) == 0 and len(cancelled) == MAX_ENTRIES + 2
+
+    asyncio.run(run())
+
+
+def test_a_stop_while_waiting_for_a_lookup_cancels_it():
+    async def run():
+        ahead, state = Ahead(), []
+
+        async def slow():
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                state.append("cancelled")
+                raise
+
+        ahead.start(("route", "q"), slow)
+        waiter = asyncio.create_task(ahead.get(("route", "q"), slow))
+        await asyncio.sleep(0.01)
+        waiter.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiter
+        await asyncio.sleep(0)
+        assert state == ["cancelled"]
+
+    asyncio.run(run())
+
+
+class _Provider:
+    name = "fake"
+    model = "router"
+
+    def __init__(self, reply):
+        self.reply, self.calls = reply, 0
+
+
+def _fake_route(monkeypatch, provider):
+    async def complete(p, system, user, max_tokens):
+        p.calls += 1
+        await asyncio.sleep(0.01)
+        return p.reply
+
+    monkeypatch.setattr(answers, "_complete", complete)
+
+
+def test_the_router_call_and_search_started_ahead_are_the_ones_the_request_uses(monkeypatch):
+    provider = _Provider("SEARCH tallest building in the world")
+    _fake_route(monkeypatch, provider)
+    searched = []
+
+    async def search(q, key):
+        searched.append(q)
+        return [web.Result("Burj Khalifa", "https://example.org/b", "828 m")]
+
+    async def run():
+        request = "What is the tallest building in the world?"
+        started = answers.look_ahead(request, provider, "k", today="today", search=search, early_questions=True)
+        assert started == ["search", "route"]
+        await asyncio.sleep(0.05)  # he is still speaking: both finish meanwhile
+        assert provider.calls == 1 and len(searched) == 1
+        shown = []
+        monkeypatch.setattr(answers, "_complete", _answer_text)
+        out = await answers.answer(
+            request,
+            provider,
+            "k",
+            today="later",
+            search=search,
+            early_questions=True,
+            partial=lambda *a: shown.append(a),
+        )
+        assert out is not None and out.kind == "search"
+        assert provider.calls == 1 and len(searched) == 1  # neither ran again
+        assert out.ms["route"] < 10
+
+    asyncio.run(run())
+
+
+async def _answer_text(p, system, user, max_tokens):
+    return "828 metres."
+
+
+@pytest.mark.parametrize(
+    "request_,kinds",
+    [
+        ("What's the weather in London?", []),  # a forecast card: no hosted call to save
+        ("Show me black jackets from Zara", []),  # the shop cache is its own
+        ("And tomorrow?", []),  # a follow-up needs the previous question
+        ("Open the calculator and type hello", ["route"]),  # not a plain question: router only
+    ],
+)
+def test_what_is_and_is_not_started_ahead(monkeypatch, request_, kinds):
+    provider = _Provider("ACT")
+    _fake_route(monkeypatch, provider)
+
+    async def search(q, key):
+        return []
+
+    async def run():
+        assert answers.look_ahead(request_, provider, "k", today="t", search=search, early_questions=True) == kinds
+        AHEAD.clear()
+
+    asyncio.run(run())
+
+
+class _Music:
+    def __init__(self):
+        self.words = []
+
+    async def find(self, words):
+        self.words.append(words)
+        await asyncio.sleep(0.01)
+        return spotify.Found("spotify:playlist:" + "a" * 22, "House", "playlist")
+
+
+@pytest.mark.parametrize(
+    "heard,searched",
+    [
+        ("Okay so, um, play some house music.", ["house music"]),
+        ("That was nice. Playhouse music.", ["house music"]),
+        ("Turn the volume down.", []),  # an instant line needs no lookup
+        ("Play jazz. Never mind.", []),  # withdrawn in what was heard: nothing leaves
+        ("Yeah it was a long day, the meeting ran over again.", []),  # no request
+        ("Stop.", []),
+        ('Type "play some jazz"', []),
+    ],
+)
+def test_the_spotify_search_starts_on_a_peek_and_the_request_reuses_it(monkeypatch, heard, searched):
+    music = _Music()
+    monkeypatch.setattr(spotify, "_shared", [music])
+
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            s.cfg.answers = ""
+            s.look_ahead(heard)
+            await asyncio.sleep(0.03)
+            assert music.words == searched
+            if searched:
+                await s.start(heard, user=True, stt_ms=4)
+                await until(ws, "computer.commands")
+                assert music.words == searched  # one search, not two
+
+    asyncio.run(run())
+
+
+def test_nothing_is_looked_up_ahead_in_guide_mode(monkeypatch):
+    music = _Music()
+    monkeypatch.setattr(spotify, "_shared", [music])
+
+    async def run():
+        async with client(platform="linux", capabilities=["media.mpris"]) as (ws, s):
+            s.mode = "guide"
+            assert s.look_ahead("Play some house music.") == []
+            await asyncio.sleep(0.02)
+            assert music.words == []
+
+    asyncio.run(run())

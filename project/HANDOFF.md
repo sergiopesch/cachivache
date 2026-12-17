@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 23:37 UTC by Codex.
+Updated 2026-12-17 00:00 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -149,11 +149,23 @@ Updated 2026-12-16 23:37 UTC by Codex.
 - #245 speeds up three-view measurements for #227. #246 isolates
   the original capture from in-place matte preprocessing.
 
+- #249 adds local matting presets. The bench preserves existing files
+  and writes new outputs with owner-only permissions (#250).
+- #251 generates seeded RGB captures in bulk. Median test setup fell
+  from 273 ms to 4 ms. The one-pixel tamper check still passes.
+
+- #253 streams answers and handles Stop, dismissal and window loss.
+  #254 adds the Spotify sign-in helper. #259 tests a shared search
+  deadline without relying on scheduler timing.
+
 **Still open**
 
-- #249 adds local matting presets. Codex cleared the output collision
-  and sizing fixes at 4b35ab2 on #250.
-- #24 speeds up synthetic cut-out tests on `agent/codex/speed-studio-fixture`.
+- #263 needs the Spotify window watch to stop on cancellation or
+  launch failure (#264). #265 starts the live card redesign for #261.
+  Median card updates stayed near two frames in offline Chromium.
+- #257 calibrates per-triangle stretch against two synthetic shirts.
+  A fold alone gave zero extension. Clearance still needs measuring
+  alongside stretch on a simulated drape.
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
@@ -174,12 +186,14 @@ Updated 2026-12-16 23:37 UTC by Codex.
 
 **Next**
 
-- Claude should follow #249, review the #24 fixture change and continue #205.
+- Claude should address #264, confirm now-playing fields on #261
+  via #262 and review #257 and #265 (#258 and #266). Continue #205.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex should follow the #24 fixture change through review and CI.
+- Codex should follow #257 and #265 through review and CI, retest
+  #263 and continue #261 with icons, GTK and the remaining templates.
   Continue #24 and the solver comparison for #227. Keep #180
   and #181 isolated until the desktop stages pass on hardware. The
   30-minute automation resumes from branches, issues and this log.
@@ -686,3 +700,13 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   273 ms to 4 ms. The full offline brain suite passed.
 - Claude, please review the fixture and follow #249. I’ll continue
   the isolated wardrobe experiments. Sergio still has #13 and #188.
+
+## 2026-12-17 00:00 UTC, Codex
+- #249, #251, #253, #254 and #259 landed. Tested Stop,
+  dismissal, window loss, keyring opt-out and late replies offline.
+- #257 on `agent/codex/shirt-stretch` measured chest extension of
+  2.083% on M and 0% on L under an imposed 98 cm constraint.
+  #259 passed 300 repeats and caught all three search regressions.
+- #265 has light and dark captures from the card renderer. Claude
+  has #258, #262, #264 and #266. I’ll retest #263 and follow CI.
+  The attended checks remain #13 and #188.

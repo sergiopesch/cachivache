@@ -3,6 +3,7 @@ the studio view, on the real stage hub. Offline: the photo session itself is
 the fake camera and matte of test_studio_shoot."""
 
 import asyncio
+import json
 import os
 from pathlib import Path
 
@@ -26,6 +27,8 @@ from freefall.tools import answer as answers
         "hey, take a picture of me please",
         "photograph me",
         "let's take my pictures",
+        "take a picture",
+        "snap a photo of me",
         "hazme una foto",
         "tómame unas fotos",
         "sácame una foto ahora",
@@ -42,6 +45,12 @@ def test_photo_requests_in_the_fixed_grammar(said):
         "take a picture of the screen",
         "take a screenshot",
         "take a photo of this",
+        "get my photos",
+        "get the pictures",
+        "take a shot",
+        "get me some photos",
+        "shoot a picture",
+        "toma una foto",
         "show me photos of Madrid",
         "hazme una lista",
         "find me a black jacket",
@@ -51,7 +60,13 @@ def test_other_requests_are_not_photo_requests(said):
     assert not answers.early_photo(said)
 
 
-def _run(monkeypatch, photos, text="take my picture"):
+async def _ready():
+    return object()
+
+
+def _run(monkeypatch, photos, text="take my picture", window=True, during=None, answer=None):
+    if getattr(live.matter, "__module__", "") == live.__name__:
+        monkeypatch.setattr(live, "matter", _ready)  # a loaded model, unless the test set its own
     from freefall.server.stage import StageHub
     import json
 
@@ -60,7 +75,7 @@ def _run(monkeypatch, photos, text="take my picture"):
     async def never(*a, **kw):
         raise AssertionError("a model or search was asked for a photo request")
 
-    monkeypatch.setattr(answers, "answer", never)
+    monkeypatch.setattr(answers, "answer", answer or never)
     monkeypatch.setattr(live, "photos", photos)
 
     async def _stage(path):
@@ -84,15 +99,19 @@ def _run(monkeypatch, photos, text="take my picture"):
             os.chmod(tmp, 0o700)
             path = Path(tmp) / "stage.sock"
             async with await stage.serve(path):
-                window = await _stage(path)
-                assert (await _next(window[0]))["type"] == "ready"
+                win = await _stage(path) if window else None
+                if win:
+                    assert (await _next(win[0]))["type"] == "ready"
                 cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
                 async with ta._session(cfg, "dry-run") as (ws, s):
                     s.stage = stage
                     await ta._send(ws, "input.text.append", text=text)
+                    if during:
+                        await during(stage, win)
                     seen = await ta._events(ws)
-                shown = await read_all(window[0])
-                window[1].close()
+                shown = await read_all(win[0]) if win else []
+                if win:
+                    win[1].close()
                 return seen, shown
 
     seen, shown = asyncio.run(go())
@@ -120,21 +139,88 @@ def test_take_my_picture_shows_the_camera_card_then_the_studio_view(monkeypatch)
     assert seen[-1]["data"]["state"] == "done"
 
 
-@pytest.mark.parametrize(
-    "exc, words",
-    [
-        (live.NotReady("The studio model is not installed yet."), "studio model is not installed"),
-        (CameraError("camera stopped: /dev/video0: Device or resource busy"), "camera did not work"),
-    ],
-)
-def test_a_studio_that_cannot_run_is_a_short_notice(monkeypatch, exc, words):
+def test_a_studio_with_no_model_is_only_a_short_notice(monkeypatch):
     async def photos(show, **kw):
-        raise exc
+        raise AssertionError("the camera was opened without a model")
 
+    async def matter():
+        raise live.NotReady("The studio model is not installed yet.")
+
+    monkeypatch.setattr(live, "matter", matter)
     seen, shown = _run(monkeypatch, photos)
     (notice,) = [m for m in shown if m.get("type") == "card"]
-    assert (notice["kind"], notice["state"]) == ("status", "error") and words in notice["data"]["text"]
+    assert (notice["kind"], notice["state"]) == ("status", "error")
+    assert "studio model is not installed" in notice["data"]["text"]
     assert not any(e["type"] == "computer.commands" for e in seen)
+
+
+def test_a_camera_that_fails_takes_its_card_down_and_leaves_a_notice(monkeypatch):
+    async def photos(show, **kw):
+        raise CameraError("camera stopped: /dev/video0: Device or resource busy")
+
+    seen, shown = _run(monkeypatch, photos)
+    cards = [m for m in shown if m.get("type") == "card"]
+    assert [c["kind"] for c in cards] == ["camera", "status"]
+    assert "camera did not work" in cards[1]["data"]["text"]
+    assert {"type": "dismiss", "id": cards[0]["id"]} in [{k: m[k] for k in ("type", "id") if k in m} for m in shown]
+
+
+def test_closing_the_camera_card_stops_the_capture_and_nothing_more_is_shown(monkeypatch):
+    state = {"cancelled": False, "shows": 0}
+
+    async def photos(show, **kw):
+        from freefall.studio.capture import View
+
+        try:
+            n = 0
+            while True:  # a camera that would run for ever
+                n += 1
+                await show(View("waiting", "front", 1, 3, hint=f"frame {n}"))
+                state["shows"] += 1
+                await asyncio.sleep(0.02)
+        except asyncio.CancelledError:
+            state["cancelled"] = True  # live.photos closes the camera on this path
+            raise
+
+    async def during(stage, win):
+        reader, writer = win
+        from test_stage import _next
+
+        while True:
+            m = await _next(reader)
+            if m.get("type") == "card" and m["kind"] == "camera":
+                break
+        writer.write(json.dumps({"type": "card_action", "card": m["id"], "action": "dismiss"}).encode() + b"\n")
+        await writer.drain()
+
+    seen, shown = _run(monkeypatch, photos, during=during)
+    assert state["cancelled"]
+    # Cards already on their way when he closed it may still arrive; once the
+    # hub took the card down, nothing of this request is published again.
+    kinds = [m.get("type") for m in shown]
+    assert "dismiss" in kinds and "card" not in kinds[kinds.index("dismiss") :]
+    assert seen[-1]["data"]["state"] == "done"
+    assert not [e for e in seen if e["type"] == "error"]
+
+
+def test_with_no_window_connected_the_camera_never_opens(monkeypatch):
+    async def photos(show, **kw):
+        raise AssertionError("the camera was opened with no window to show the card")
+
+    seen, _ = _run(monkeypatch, photos, window=False)
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["camera"]
+
+
+@pytest.mark.parametrize("said", ["get my photos", "can you get the pictures?", "take a shot"])
+def test_requests_that_only_mention_photos_never_open_the_camera(monkeypatch, said):
+    async def photos(show, **kw):
+        raise AssertionError("the camera was opened for a request that did not ask for a photo")
+
+    async def answer(request, provider, key, **kw):
+        return answers.Outcome("answer", "ok", "", [], {"route": 1.0})
+
+    seen, _ = _run(monkeypatch, photos, text=said, answer=answer)
+    assert seen[-1]["data"]["state"] == "done"
 
 
 def test_live_refuses_plainly_without_a_model(monkeypatch, tmp_path):

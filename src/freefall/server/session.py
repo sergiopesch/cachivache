@@ -1816,11 +1816,35 @@ class Session:
 
         cid = self._result_id()
         t0 = time.monotonic()
+        closed = False
+        job: asyncio.Task | None = None
+
+        def on_dismiss() -> None:
+            # He closed the camera card: the capture ends with it. The camera
+            # is released as the cancelled session unwinds, and nothing more
+            # of this request is published.
+            nonlocal closed
+            closed = True
+            if job is not None:
+                job.cancel()
+
+        async def publish(card, first: bool = False) -> bool:
+            if closed:
+                return False
+            async with self._showing() as stage_ok:
+                # After the first card only ever a replacement: a card he
+                # dismissed (or another request cleared) never comes back.
+                return bool(
+                    stage_ok
+                    and not closed
+                    and await self.show_card(
+                        card, keep_undelivered=False, replace_only=not first, on_dismiss=on_dismiss
+                    )
+                )
 
         async def show(view) -> None:
-            async with self._showing() as stage_ok:
-                if stage_ok:
-                    await self.show_card(camera_card(view, cid), keep_undelivered=False)
+            if not await publish(camera_card(view, cid)):
+                raise asyncio.CancelledError  # no window shows the card any more: stop the camera
 
         async def refuse(message: str):
             log(f"task {t.id} photo: {message}")
@@ -1829,15 +1853,36 @@ class Session:
             await self._refuse("camera", message)
             return await self._answer_finished(t)
 
+        async def ended_quietly(why: str):
+            log(f"task {t.id} photo: {why}")
+            self.tasks.note(why, t.id)
+            return await self._answer_finished(t)
+
         if self.stage is None:
             return await refuse("Photos need the Cachivache window: open the desktop app.")
-        await self.label("Camera")
+        from ..studio.capture import Shutter
+
         try:
-            done = await live.photos(show, armed=False)
+            await live.matter()  # before any card: a studio that cannot run shows only its notice
         except live.NotReady as exc:
             return await refuse(str(exc))
-        except CameraError as exc:
-            return await refuse(f"The camera did not work: {exc}")
+        # The camera opens only once a window has really taken the card.
+        if not await publish(camera_card(Shutter(armed=False).view, cid), first=True):
+            return await refuse("Photos need the Cachivache window: open the desktop app.")
+        await self.label("Camera")
+        job = asyncio.ensure_future(live.photos(show, armed=False))
+        try:
+            done = await job
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise  # Stop: the capture was cancelled with this task and closes the camera
+            # The card was closed, or no window shows it any more: the
+            # capture ended itself and the camera is released.
+            return await ended_quietly("Capture closed.")
+        except (live.NotReady, CameraError) as exc:
+            with suppress(Exception):
+                await self.stage.dismiss(cid)  # the camera card gives way to the notice
+            return await refuse(str(exc) if isinstance(exc, live.NotReady) else f"The camera did not work: {exc}")
         looks = sorted(done.look_ms)
         log(
             f"task {t.id} photo: ended={done.ended} photos={len(done.photos)} frames={done.frames}"
@@ -1848,11 +1893,10 @@ class Session:
             else f"task {t.id} photo: ended={done.ended} no frames"
         )
         if done.ended == "done" and done.photos:
-            self.stage.photos = list(done.photos)  # this launch only, in memory, for try-on
             card = studio_card(done.photos, cid)
-            async with self._showing() as stage_ok:
-                if stage_ok:
-                    await self.show_card(card, keep_undelivered=False)
+            if not await publish(card):
+                return await ended_quietly("Capture closed.")
+            self.stage.photos = list(done.photos)  # this launch only, in memory, for try-on
             self.tasks.note(card["data"]["text"], t.id)
         else:
             why = {

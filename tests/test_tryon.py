@@ -156,6 +156,73 @@ def test_a_small_stray_change_outside_the_band_is_left_as_the_photo():
     assert out.getpixel((300, 340))[0] > 140
 
 
+HAND = (175, 350, 229, 420)
+
+
+def with_hand():
+    """Codex's second reproduction (#524): a bare hand beside the torso."""
+    studio, matte = photo()
+    ImageDraw.Draw(studio).rectangle(HAND, fill=(205, 160, 130))
+    ImageDraw.Draw(matte).rectangle(HAND, fill=255)
+    return studio, matte
+
+
+def test_skin_is_found_from_the_face_tone_and_clothing_is_not():
+    from freefall.tryon import skin
+
+    studio, matte = with_hand()
+    found = skin.skin(studio, matte, (HEAD[0], HEAD[1], HEAD[2], 207))
+    assert found.getpixel((200, 385)) == 255 and found.getpixel((300, 195)) == 255  # hand, neck
+    assert found.getpixel((300, 340)) == 0 and found.getpixel((300, 650)) == 0  # top, trousers
+    assert found.getpixel((100, 385)) == 0  # white background
+    assert skin.skin(studio, Image.new("L", studio.size, 0), HEAD) is None  # no face: no map
+
+
+def test_a_top_with_a_repainted_hand_never_changes_the_hand():
+    studio, matte = with_hand()
+    f = back.frame(studio, matte)
+    new = studio.copy()
+    d = ImageDraw.Draw(new)
+    d.rectangle(TORSO, fill=(170, 30, 30))
+    d.rectangle(HAND, fill=(0, 250, 0))
+    with pytest.raises(back.Misaligned, match="skin"):
+        back.back(studio, matte, f, back.frame(new, matte).image, "tops")
+
+
+def test_a_hand_the_provider_only_touched_up_stays_the_photos_hand():
+    studio, matte = with_hand()
+    f = back.frame(studio, matte)
+    new = studio.copy()
+    d = ImageDraw.Draw(new)
+    d.rectangle(TORSO, fill=(170, 30, 30))
+    d.rectangle((HAND[0] + 10, HAND[1] + 10, HAND[0] + 30, HAND[1] + 40), fill=(150, 100, 80))  # a redrawn knuckle
+    out, kept = back.back(studio, matte, f, back.frame(new, matte).image, "tops")
+    assert kept.altered == 0 and same(out, studio, HAND) and out.getpixel((300, 340))[0] > 140
+
+
+def test_an_independent_garment_map_is_the_only_place_clothing_may_come_from():
+    studio, matte = with_hand()
+    f = back.frame(studio, matte)
+    new = studio.copy()
+    d = ImageDraw.Draw(new)
+    d.rectangle(TORSO, fill=(170, 30, 30))
+    garment = Image.new("L", studio.size, 0)
+    ImageDraw.Draw(garment).rectangle((TORSO[0], TORSO[1], 300, TORSO[3]), fill=255)  # the left half only
+    out, kept = back.back(studio, matte, f, back.frame(new, matte).image, "tops", garment=garment)
+    assert kept.altered == 0 and out.getpixel((260, 340))[0] > 140
+    assert same(out, studio, (310, TORSO[1], TORSO[2], TORSO[3])) and same(out, studio, HAND)
+
+
+def test_a_photo_whose_head_gives_no_skin_tone_is_not_composited():
+    studio, matte = photo()
+    f = back.frame(studio, matte)
+    headless = matte.copy()
+    ImageDraw.Draw(headless).rectangle((0, 0, W, 199), fill=0)  # the matte lost the head
+    # The "face" sampled is now the top itself, so the top reads as skin: refused, not guessed.
+    with pytest.raises(back.Misaligned):
+        back.back(studio, headless, f, worn(f), "tops")
+
+
 def test_trousers_change_the_legs_and_leave_the_top_alone():
     studio, matte = photo()
     f = back.frame(studio, matte)

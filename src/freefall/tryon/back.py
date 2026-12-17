@@ -20,11 +20,19 @@ as it is. Instead:
 4. Everything else is the studio photo's own pixels, and ``Kept`` counts it:
    ``altered`` (pixels outside the band's region that differ) must be 0.
 
-Known limit, said plainly: inside the band the photo has no map of skin, so
-hands or forearms in front of the garment's area can come from the
-provider. Telling them apart needs a local human-parsing model, which is a
-download and so Sergio's decision; until then ``Kept.share`` says how much
-of the picture is generated and the card shows it.
+Skin is never generated. Inside the band, clothing may be taken only where
+an independent map says clothing can be: ``garment`` when the caller has one
+(a parsing model's), otherwise everything except the photo's own skin
+(tryon/skin.py: body pixels with the tone of his face). Hands, forearms and
+an open collar stay as photographed, and a proposal that would repaint a
+large area of skin (long sleeves over bare arms) is refused, not shown with
+his arms patched in. With no face tone to go by (a back view) there is no
+skin map and no compositing at all.
+
+Known limit, said plainly: clothing of his skin's tone counts as skin and
+stays as photographed, and an item that covers more skin than what he wears
+in the photo cannot be tried on until a local human-parsing model exists.
+That model is a download and so Sergio's decision.
 
 Pillow only. Nothing here calls a provider or writes a file.
 """
@@ -55,6 +63,7 @@ BANDS = {
     "one-pieces": (HEAD, 1.0),  # dresses and long coats
 }
 OUTSIDE_MAX = 0.02  # share of the body that may differ outside the band before the proposal is refused
+SKIN_MAX = 0.03  # share of the body that is skin the proposal repainted, before it is refused
 
 
 class Misaligned(TryOnError):
@@ -145,11 +154,19 @@ def _line_up(
 
 
 def back(
-    studio: Image.Image, matte: Image.Image, framed: Framed, generated: Image.Image, category: str
+    studio: Image.Image,
+    matte: Image.Image,
+    framed: Framed,
+    generated: Image.Image,
+    category: str,
+    garment: Image.Image | None = None,
 ) -> tuple[Image.Image, Kept]:
     """The photo with only the changed clothing of ``category`` (a key of
-    BANDS) taken from ``generated``. Raises Misaligned when the proposal does
-    not line up with the photo or changed the body outside that garment."""
+    BANDS) taken from ``generated``. ``garment`` (L, the photo's size, 255
+    where clothing may be generated) comes from a source that never saw the
+    proposal; without it the photo's own skin map is used. Raises Misaligned
+    when the proposal does not line up with the photo, changed the body
+    outside that garment or repainted skin."""
     if category not in BANDS:
         # "auto" would let the proposal say where the garment is.
         raise TryOnError("try-on: say what kind of garment it is (tops, bottoms or one-pieces)")
@@ -206,7 +223,26 @@ def back(
     outside = elsewhere.histogram()[255] / max(1, body_small.histogram()[255])
     if outside > OUTSIDE_MAX:
         raise Misaligned(f"try-on: the picture changed more than the garment ({outside:.0%} of the body elsewhere)")
-    region = ImageChops.multiply(allowed, band)
+    # Where clothing may be, from a source that never saw the proposal.
+    if garment is not None:
+        if garment.mode != "L" or garment.size != studio.size:
+            raise ValueError("the garment map must be L and the photo's size")
+        safe = garment.resize(small, Image.Resampling.BILINEAR).point(lambda v: 255 if v >= 250 else 0)
+        # The map is the authority: what it leaves out simply stays the photo.
+        bare = Image.new("L", small, 0)
+    else:
+        from .skin import skin
+
+        found = skin(studio, matte, (x0, y0, x1, neck))
+        if found is None:
+            raise Misaligned("try-on: I cannot tell skin from clothing in this photo")
+        bare = found.resize(small, Image.Resampling.BILINEAR).point(lambda v: 255 if v else 0)
+        safe = ImageChops.invert(bare)
+    repainted = ImageChops.multiply(ImageChops.multiply(changed, bare), ImageChops.multiply(band, below_neck))
+    skin_share = repainted.histogram()[255] / max(1, body_small.histogram()[255])
+    if skin_share > SKIN_MAX:
+        raise Misaligned(f"try-on: the item would cover skin I must not redraw ({skin_share:.0%} of the body)")
+    region = ImageChops.multiply(ImageChops.multiply(allowed, band), safe)
     seam = max(1, round(0.012 * height / WORK)) * 2 + 1
     mask = ImageChops.multiply(changed.filter(ImageFilter.MaxFilter(seam)), region)
     mask = mask.resize((w, h), Image.Resampling.BILINEAR).filter(ImageFilter.GaussianBlur(max(1.0, 0.003 * height)))
@@ -222,14 +258,10 @@ def back(
     mask = ImageChops.multiply(mask, gate)
     # Snap the ends: near-zero is the photo exactly, near-full the proposal.
     mask = mask.point(lambda v: 0 if v <= 5 else 255 if v >= 250 else v)
-    # The independent check: a mask made only from the photo (band and body
-    # outline, no proposal in it). Outside it the result must be the photo.
-    limit = ImageChops.multiply(
-        region.filter(ImageFilter.MaxFilter(3))
-        .resize((w, h), Image.Resampling.BILINEAR)
-        .point(lambda v: 255 if v else 0),
-        gate.point(lambda v: 255 if v else 0),
-    )
+    # The independent check: a mask made only from the photo (band, body
+    # outline and skin map, no proposal in it). Outside it the result must
+    # be the photo. Nearest-neighbour up, so it never grows into skin.
+    limit = ImageChops.multiply(region.resize((w, h), Image.Resampling.NEAREST), gate.point(lambda v: 255 if v else 0))
     mask = ImageChops.multiply(mask, limit)
 
     out = Image.composite(prop, studio, mask)

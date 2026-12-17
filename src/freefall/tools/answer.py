@@ -802,17 +802,19 @@ _HEARD = {
 }
 
 
+# Only an explicit request to take a photo of him: the verb is "take" (or
+# "snap", "photograph me"), never "get", "show" or "find" (those can mean
+# photos that already exist), and never a bare "shot".
 _PHOTO_EN = re.compile(
     r"(?:can you |could you |will you )?(?:let's |lets )?"
-    r"(?:(?:take|snap|shoot|get)(?: me)? (?:my|a|some|the|a few|three)(?: new)? (?:pictures?|photos?|portraits?|shots?)"
-    r"(?: of (?:me|myself))?|photograph me|take me a (?:picture|photo))"
+    r"(?:(?:take|snap) (?:my|a|some|the|a few|three)(?: new)? (?:pictures?|photos?|portraits?)(?: of (?:me|myself))?"
+    r"|(?:take|snap) me a (?:picture|photo)|photograph me)"
     r"(?: (?:now|again|for (?:the|my) (?:studio|avatar|wardrobe|profile)))?",
     re.I,
 )
 _PHOTO_ES = re.compile(
     r"(?:puedes |podrías |podrias )?"
-    r"(?:(?:hazme|házme|tómame|tomame|sácame|sacame|échame|echame)"
-    r"|(?:haz|toma|saca|hacer|tomar|sacar)(?:me)?)"
+    r"(?:hazme|házme|tómame|tomame|sácame|sacame|échame|echame)"
     r" (?:una|unas|mi|mis|la|las|tres|otra) (?:fotos?|fotografías?|fotografias?)(?: mía| mia| de mí| de mi)?"
     r"(?: (?:ahora|otra vez))?",
     re.I,

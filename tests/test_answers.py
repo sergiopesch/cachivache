@@ -1157,7 +1157,7 @@ def test_an_empty_or_failed_answer_gets_one_retry_before_the_titles():
             speculate=True,
         )
     )
-    assert out.text.startswith("Top results") and out.failed == ["RuntimeError(HTTP 500)"] * 2
+    assert out.text.startswith("Top results") and _why(out) == ["RuntimeError(HTTP 500)"] * 2
 
 
 def test_a_provider_error_names_its_status_in_the_log_line():
@@ -1173,7 +1173,7 @@ def test_a_provider_error_names_its_status_in_the_log_line():
     out = run(
         answers.answer("What's the weather in London?", Failing(), "k", today=TODAY, search=search, speculate=True)
     )
-    assert out.failed == ["ProviderError(HTTP 503)"] * 2
+    assert _why(out) == ["ProviderError(HTTP 503)"] * 2
 
 
 def test_a_provider_message_never_reaches_the_log():
@@ -1189,5 +1189,51 @@ def test_a_provider_message_never_reaches_the_log():
     out = run(
         answers.answer("What's the weather in London?", Echoing(), "k", today=TODAY, search=search, speculate=True)
     )
-    assert out.failed == ["ProviderError", "ProviderError"]
+    assert _why(out) == ["ProviderError", "ProviderError"]
     assert not any("sample-private-query" in f for f in out.failed)
+
+
+def _why(out):
+    """Failure categories without the elapsed-time suffix."""
+    import re
+
+    return [re.sub(r"@\d+ms$", "", f) for f in out.failed]
+
+
+def test_a_failure_logs_its_code_when_and_whether_text_had_started():
+    from freefall.providers.base import ProviderError
+
+    calls, search = _timed_search(WEATHER, delay=0)
+
+    class CutShort:
+        def __init__(self):
+            self.n = 0
+
+        async def stream(self, *a, **k):
+            self.n += 1
+            if self.n == 1:
+                yield "Heavy rain and"
+                raise ProviderError(
+                    "OpenAI Responses: response.incomplete", code="response.incomplete.max_output_tokens"
+                )
+            raise ProviderError("sample-private-query", code="Not an identifier: sample-private-query")
+            yield ""
+
+    out = run(
+        answers.answer("What's the weather in London?", CutShort(), "k", today=TODAY, search=search, speculate=True)
+    )
+    first, second = out.failed
+    assert first.startswith("ProviderError[response.incomplete.max_output_tokens]@") and first.endswith("ms+text")
+    assert second.startswith("ProviderError@") and second.endswith("ms")
+    assert not any("sample-private-query" in f for f in out.failed)
+
+
+def test_responses_stop_reasons_are_identifiers_only():
+    from freefall.providers.openai_responses import _why as why
+
+    incomplete = {"type": "response.incomplete", "response": {"incomplete_details": {"reason": "max_output_tokens"}}}
+    assert why("response.incomplete", incomplete) == "response.incomplete.max_output_tokens"
+    failed = {"type": "response.failed", "response": {"error": {"code": "server_error", "message": "x"}}}
+    assert why("response.failed", failed) == "response.failed.server_error"
+    assert why("error", {"type": "error", "code": "rate_limit_exceeded", "message": "x"}) == "error.rate_limit_exceeded"
+    assert why("error", {"type": "error", "message": "x"}) == "error"

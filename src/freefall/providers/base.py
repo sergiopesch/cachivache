@@ -18,6 +18,7 @@ Adapter conventions (all providers, including the OpenAI ones):
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 from typing import AsyncIterator, Protocol, Sequence, runtime_checkable
@@ -39,10 +40,17 @@ class ProviderError(RuntimeError):
     configured keys and token shapes (`freefall.redact`) as a backstop;
     adapters should still never put a key in it."""
 
-    def __init__(self, *args: object) -> None:
+    def __init__(self, *args: object, code: object = None) -> None:
         from ..redact import redact
 
         super().__init__(*(redact(a) if isinstance(a, str) else a for a in args))
+        # A provider's fixed error identifier (e.g. "server_error"), safe to
+        # log; anything that does not look like one is dropped, since the
+        # field could carry free text.
+        self.code = code if isinstance(code, str) and _CODE.fullmatch(code) else None
+
+
+_CODE = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
 
 
 @dataclass

@@ -386,18 +386,11 @@ def _named(*names):
     ("what", "shop", "first", "second", "calls", "kept"),
     [
         # None of the garment with the men's filter: asked again without it.
-        (
-            "grey hoodie",
-            "uniqlo",
-            ("Fleece Sweater",),
-            ("Unisex Sweat Hoodie", "Windbreaker"),
-            2,
-            "Unisex Sweat Hoodie",
-        ),
+        ("wool jumper", "uniqlo", ("Fleece Jacket",), ("Unisex Wool Jumper", "Windbreaker"), 2, "Unisex Wool Jumper"),
         # The wider answer has none either: the first stands.
-        ("grey hoodie", "uniqlo", ("Fleece Sweater",), ("Windbreaker",), 2, "Fleece Sweater"),
+        ("wool jumper", "uniqlo", ("Fleece Jacket",), ("Windbreaker",), 2, "Fleece Jacket"),
         # The garment is there, another shop, a women's request or an unknown garment: one search.
-        ("grey hoodie", "uniqlo", ("Zip Hoodie",), (), 1, "Zip Hoodie"),
+        ("wool jumper", "uniqlo", ("Zip Jumper",), (), 1, "Zip Jumper"),
         ("grey hoodie", "zara", ("Fleece Sweater",), (), 1, "Fleece Sweater"),
         ("women's hoodie", "uniqlo", ("Fleece Sweater",), (), 1, "Fleece Sweater"),
         ("something warm", "uniqlo", ("Fleece Sweater",), (), 1, "Fleece Sweater"),
@@ -418,3 +411,17 @@ def test_uniqlo_is_asked_again_without_the_gender_filter_only_when_the_garment_i
     found = asyncio.run(run(what, (shop,)))
     assert asked == [False, True][:calls] and found[0].name == kept
     assert asyncio.run(run(what, (shop,)))[0].name == kept and len(asked) == calls  # the repeat is free
+
+
+@pytest.mark.parametrize("what", ["grey hoodie", "sweatshirts", "sudadera gris"])
+def test_hoodies_and_sweatshirts_go_to_uniqlo_without_the_gender_filter_in_one_search(monkeypatch, what):
+    asked = []
+
+    async def fake(what, brands, key, **kw):
+        asked.append((kw.get("any_gender", False), kw.get("limit")))
+        return _named("Fleece Sweater")  # even an answer without the garment is not asked for twice
+
+    monkeypatch.setattr(channel3, "search", fake)
+    monkeypatch.setattr(channel3, "_cache", {})
+    asyncio.run(channel3.catalog("k")(what, ("uniqlo",)))
+    assert asked == [(True, channel3.ANY_GENDER_LIMIT)]

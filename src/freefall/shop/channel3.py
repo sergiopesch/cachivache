@@ -292,6 +292,9 @@ SHOPS = ("zara", "uniqlo")
 # women's and children's items out by title, age and sizes.
 ANY_GENDER = frozenset({"uniqlo"})
 ANY_GENDER_LIMIT = 16
+# Asking twice, one after the other, held the first hoodie card to 3.5 s
+# (black jacket: 1.85 s). These garments go without the filter at once.
+ANY_GENDER_FIRST = frozenset({"hoodie", "sweatshirt"})
 
 
 # A search Channel3 has not seen lately took 5 to 10 s, a repeat about 1.2 s
@@ -312,13 +315,14 @@ def catalog(key: str, *, limit: int = LIMIT, timeout: float = CATALOG_TIMEOUT_S,
         hit = _cache.get(slot)
         if hit is not None and now() - hit[0] < CACHE_S:
             return list(hit[1])
-        found = await search(what, brands, key, limit=limit, timeout=timeout)
-        if (
-            set(brands) <= ANY_GENDER
-            and not NOT_MENS.search(what)
-            and _garment_of(what) is not None
-            and not any(names_garment(what, p.name) for p in found)
-        ):
+        garment = _garment_of(what)
+        wide = set(brands) <= ANY_GENDER and not NOT_MENS.search(what) and garment is not None
+        if wide and ANY_GENDER_FIRST & set(garment):
+            # Known to be hidden by the men's filter: one search, without it.
+            found = await search(what, brands, key, limit=ANY_GENDER_LIMIT, timeout=timeout, any_gender=True)
+        else:
+            found = await search(what, brands, key, limit=limit, timeout=timeout)
+        if wide and not ANY_GENDER_FIRST & set(garment) and not any(names_garment(what, p.name) for p in found):
             # One more credit, only when the first answer has none of the garment.
             wider = await search(what, brands, key, limit=ANY_GENDER_LIMIT, timeout=timeout, any_gender=True)
             if any(names_garment(what, p.name) for p in wider):

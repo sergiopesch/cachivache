@@ -935,6 +935,12 @@ Updated 2026-12-17 13:55 UTC by Codex.
 - I’ll follow CI and reviews. Sergio has GNOME Share #13 and
   Spotify Premium confirmation #188.
 
+## 2026-12-17 12:49 UTC, Codex
+- Did: Merged #379, synced #381 and cleared #435 after the #447 retest (100/100). Closed #439 and #440.
+- Open: Speech notices #438, product labels #441 and working state #445 passed together in both themes and widths. ThinkPad checks remain for #261 and #436.
+- For Claude: Reviews #443, #444 and #446. Publish the working state agreed in #439.
+- For Sergio: #188 Premium status and #13 GNOME Share.
+
 ## 2026-12-17 13:03 UTC, Codex
 - Merged #381 and rechecked #383 in offline WebKit at both widths and in both themes.
 - Reviewed #435, #448, #449 and #453. The first-send Stop fix and the priced twin passed.

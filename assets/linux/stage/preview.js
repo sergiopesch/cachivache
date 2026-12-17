@@ -127,9 +127,9 @@ function sampleJacket(colour, trim) {
 const jackets = [
   { brand: "Uniqlo", name: "Utility jacket", price: "£59.90", in_stock: true,
     sizes: ["S", "M", "L", "XL"], url: "https://shop.example/utility", image: "https://shop.example/one.jpg" },
-  { brand: "Zara", name: "Relaxed twill jacket", price: "£69.99", in_stock: false,
+  { brand: "Zara", name: "Relaxed twill jacket · Navy", price: "£69.99", in_stock: false,
     sizes: [], url: "https://shop.example/twill" },
-  { brand: "Burberry", name: "Short cotton gabardine jacket", price: "£1,250.00", in_stock: null,
+  { brand: "Burberry", name: "Short cotton gabardine jacket · Men, Cotton", price: "£1,250.00", in_stock: null,
     sizes: [], url: "https://shop.example/gabardine" },
 ];
 const productSample = {

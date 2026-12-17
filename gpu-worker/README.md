@@ -440,7 +440,10 @@ For each of 35 views the check sends four slider updates in one turn.
 It compares all 384 × 384 RGBA pixels with a reference that draws every
 angle. It also checks both presets against direct draws, removes the
 card with a request pending and verifies that the detached canvas gets
-no draw. Finally the host masks the restored card, including its controls.
+no draw. After restoring the card, the check queues one last frame.
+It cancels that frame and disconnects the buttons and slider before
+releasing both saved views. Neither the queued frame nor fresh input
+may draw again. The host then masks the card and its controls.
 
 On cloud WebKit, all pixels matched. The table shows median / p95 in ms
 from the first draw through one full image readback. Each run alternates
@@ -456,3 +459,37 @@ the order of the two methods and keeps 30 samples after five warm-ups.
 This saves work when several updates arrive before a frame. The timings
 exclude event dispatch and the wait for that frame. A single draw of
 the large cloud still exceeds the 16.7 ms budget on this CPU.
+
+### Returning to Front and Back
+
+The same `--controls` check also measures repeat visits to the two
+presets. At 0° and 180° the first draw saves the colour buffer in the
+private card's WebGL context. Returning to that angle copies the saved
+pixels. All other angles still sort and draw the points. Two 384 × 384
+RGBA8 images cost 1.125 MiB before driver overhead. The probe deletes
+both renderbuffers and framebuffers before returning to the host.
+
+This only works for the fixed synthetic model and canvas. A change of
+pose, geometry, appearance, lighting or canvas size would require
+discarding both views. A walk cycle cannot reuse these stills.
+
+Each of 18 rounds draws two references, then selects Front, Back, Front
+and Back. The check compares every byte after each selection and counts
+point draws. WebKit returned black pixels on a repeat until the probe
+cleared the canvas immediately before copying the saved view.
+
+Cloud WebKit on Xvfb, median / p95 in ms through full readback. Each
+column includes 30 samples after three warm-up rounds. Timing starts
+inside the animation callback and excludes the wait for that callback.
+
+| Points | Disable DMA-BUF | Fresh draw | First visit including storage | Repeat visit |
+| ---: | ---: | ---: | ---: | ---: |
+| 16,383 | 0 | 13 / 16 | 13.5 / 27 | 2 / 3 |
+| 16,383 | 1 | 15 / 20 | 15 / 28 | 1.5 / 6 |
+| 81,919 | 0 | 58.5 / 106 | 65 / 85 | 2 / 5 |
+| 81,919 | 1 | 52.5 / 77 | 52 / 64 | 1 / 4 |
+
+All 288 preset selections matched their references. The first visit
+can cost more than a fresh draw. These measurements cover a static
+probe on a cloud CPU. Continuous rotation still exceeds the frame
+budget there, and the Radeon remains unmeasured.

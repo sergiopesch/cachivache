@@ -331,7 +331,9 @@ def spoken_requests(text: str) -> list[str] | None:
             before = [p.strip() for p in part[: cut.start()].split(",")]
             if any(_QUALIFIER.match(p) for p in before):
                 return None  # "that was good, no, play it again"
-            if not all(_THINKING.fullmatch(p) for p in before):
+            # A piece that is only a filler word ("Um") has lost the comma
+            # the filler pattern ends on: give it its separator back.
+            if not all(_THINKING.fullmatch(p) or _THINKING.fullmatch(p + " ") for p in before):
                 # Anything else in front may report or reject the words that
                 # follow ("My friend said, turn it down", "I was told not
                 # to, open Firefox"): not a request of the user's.

@@ -340,6 +340,9 @@ def test_details_that_arrive_during_a_screen_capture_are_not_put_on_the_stage(mo
         [OLD, dict(OLD, url="")],
         [dict(OLD, album=""), OLD],
         [OLD, dict(OLD, title=OLD["title"].upper(), url="")],
+        [dict(OLD, url="", artists=[]), OLD],  # the artists arrive late too
+        [OLD, dict(OLD, url="", artists=[])],
+        [dict(OLD, url="", artists=[], album=""), dict(OLD, url="")],
     ],
 )
 def test_the_same_song_with_more_details_is_not_a_new_song(monkeypatch, reads):
@@ -405,3 +408,27 @@ def test_a_cover_still_being_fetched_ends_with_stop_but_not_with_the_socket(monk
         assert painted == []
     else:
         assert [(m["id"], "artwork" in m["data"]) for m in painted] == [(first["id"], True)]
+
+
+def test_a_different_title_without_addresses_is_a_new_song(monkeypatch):
+    """The positive case of the fallback: no addresses on either read, the
+    title changed, so the playlist has moved on to its own first song."""
+    _scene(monkeypatch, PLAYLIST)
+    new = dict(TRACK, url="")
+
+    async def run():
+        asked = []
+        async with (
+            _stage_hub() as (hub, reader),
+            _standby(hub) as (ws2, s2),
+            _client(hub, capabilities=CAPS) as (ws, s),
+        ):
+            answering = asyncio.create_task(_answer_reads(ws2, [dict(OLD, url="", artists=[]), new], asked))
+            first = await _play(ws, reader)
+            await _filled(hub)
+            later = await _cards(reader)
+            answering.cancel()
+            return first, later
+
+    first, later = asyncio.run(run())
+    assert [(m["id"], m["title"]) for m in later] == [(first["id"], TRACK["title"])]

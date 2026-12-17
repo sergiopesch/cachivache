@@ -632,15 +632,15 @@ class Session:
 
         def same(a, b):
             """Two reads of one song. The track's address decides when both
-            reads have it; otherwise title and artists, so details that
-            arrive late (an address, an album) are never read as a change."""
+            reads have it. Otherwise the title, and the artists only when
+            both reads name some: details that arrive late (an address, the
+            artists, an album) are never read as a change of song."""
             if a.get("url") and b.get("url"):
                 return a["url"] == b["url"]
-
-            def named(t):
-                return ((t.get("title") or "").casefold(), [x.casefold() for x in t.get("artists") or []])
-
-            return named(a) == named(b)
+            if (a.get("title") or "").casefold() != (b.get("title") or "").casefold():
+                return False
+            who = [[x.casefold() for x in t.get("artists") or []] for t in (a, b)]
+            return not (who[0] and who[1]) or who[0] == who[1]
 
         async def read():
             runner = hub.reader()

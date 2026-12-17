@@ -38,6 +38,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is checking attention icon updates on the Linux tray bus for
+#261 on `agent/codex/tray-attention` with a private test panel.
+
 Codex is checking keyboard focus after a card is dismissed for #261 on
 `agent/codex/dismiss-focus` in the Linux stage and offline WebKit fixture.
 

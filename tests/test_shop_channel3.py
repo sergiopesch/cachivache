@@ -63,10 +63,14 @@ def test_request_names_the_shop_and_only_the_item_words():
     body = channel3.request_body("  black   jackets ", "zara")
     assert body == {
         "query": "black jackets",
-        "filters": {"website_ids": ["zara.com"], "availability": ["InStock"], "gender": "male"},
+        "filters": {"website_ids": ["zara.com"], "availability": ["InStock"], "gender": "male", "age": ["adult"]},
         "limit": channel3.LIMIT,
+        # Inside `config`: at the top level the API answers 422 (ThinkPad, 17 Dec).
+        "config": {"country": "GB", "currency": "GBP", "language": "en"},
     }
     assert "gender" not in channel3.request_body("women's jackets", "zara")["filters"]
+    kids = channel3.request_body("kids jackets", "zara")["filters"]
+    assert "gender" not in kids and "age" not in kids
 
 
 def test_the_uk_offer_on_the_shops_own_site_becomes_the_record():
@@ -166,7 +170,10 @@ def test_the_measuring_command_needs_a_key_and_prints_none(monkeypatch, capsys):
     _with_transport(monkeypatch, lambda request: httpx.Response(200, json={"products": [product()]}))
     assert channel3.main(["black jacket", "--shop", "zara", "-n", "2"]) == 0
     out = capsys.readouterr().out
-    assert "1 products, 1 on the UK shop, 1 priced, 1 with sizes" in out and "k3-secret" not in out
+    assert (
+        "1 products {'Zara': 1}, 1 priced, 1 in GBP, 1 with sizes, 1 with sizes in stock" in out
+        and "k3-secret" not in out
+    )
 
 
 @pytest.mark.parametrize(
@@ -230,3 +237,106 @@ def test_the_gender_filter_agrees_with_the_shop_ranking(what, mens):
 
     assert ("gender" in channel3.request_body(what, "zara")["filters"]) is mens
     assert (shop_search.NOT_MENS.search(what) is None) is mens
+
+
+BUY = "https://buy.trychannel3.com/abc123"
+
+
+def _buy(domain, price=59.99, currency="GBP", url=BUY, **over):
+    return product(
+        offers=[
+            {"url": url, "domain": domain, "availability": "InStock", "price": {"price": price, "currency": currency}}
+        ],
+        **over,
+    )
+
+
+def test_channel3s_own_link_counts_when_the_offer_domain_is_the_shops():
+    # What the live API returns (ThinkPad, 17 Dec): every url is a redirect
+    # link, the shop is in `domain`.
+    [p] = channel3.read({"products": [_buy("zara.com")]}, "zara")
+    assert (p.brand, p.url, p.price, p.currency) == ("Zara", BUY, Decimal("59.99"), "GBP")
+    assert p.notes == ("link goes through Channel3, not straight to the shop's page",)
+    [p] = channel3.read({"products": [_buy("www.Zara.com", currency="USD")]}, "zara")
+    assert "price is not in pounds" in p.notes
+
+
+@pytest.mark.parametrize(
+    "offer",
+    [
+        {"domain": "reseller.example"},
+        {"domain": "zara.com.evil.example"},
+        {"domain": None},
+        {"domain": "zara.com", "url": "http://buy.trychannel3.com/abc"},
+        {"domain": "zara.com", "url": "https://buy.trychannel3.com.evil.example/abc"},
+        {"domain": "zara.com", "url": "https://user" + "@" + "buy.trychannel3.com/abc"},  # userinfo in the url
+        {"domain": "zara.com", "url": "https://buy.trychannel3.com:x/abc"},
+        {"domain": "uniqlo.com"},  # a real shop, but not one that was asked for
+    ],
+)
+def test_a_redirect_link_for_anything_but_the_shop_asked_for_is_dropped(offer):
+    item = _buy(offer.get("domain"), url=offer.get("url", BUY))
+    assert channel3.read({"products": [item]}, "zara") == []
+
+
+def test_one_request_covers_several_shops_and_keeps_the_apis_order():
+    body = channel3.request_body("jeans", ("zara", "uniqlo", "burberry"))
+    assert body["filters"]["website_ids"] == ["zara.com", "uniqlo.com", "burberry.com"]
+    found = channel3.read(
+        {"products": [_buy("uniqlo.com", title="Slim jeans"), _buy("zara.com", title="Baggy jeans"), _buy("asos.com")]},
+        ("zara", "uniqlo", "burberry"),
+    )
+    assert [(p.brand, p.name) for p in found] == [("Uniqlo", "Slim jeans"), ("Zara", "Baggy jeans")]
+
+
+def _sized(labels, **over):
+    item = _buy("zara.com", **over)
+    item["variants"] = {"options": [{"name": "Size", "values": [{"label": x, "exists": True} for x in labels]}]}
+    return item
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        _sized(["6-7 years", "8-9 years"]),
+        _sized(["1½ years (86 cm)"]),
+        _sized(["1C", "6.5C"]),
+        _sized(["S", "M"], age="kids"),
+        _sized(["S"], age=["toddler", "kids"]),
+    ],
+)
+def test_childrens_items_are_dropped_unless_asked_for(item):
+    assert channel3.read({"products": [item]}, "zara") == []
+    assert len(channel3.read({"products": [item]}, "zara", adults_only=False)) == 1
+
+
+def test_adult_sizes_stay_and_letter_sizes_are_upper_case():
+    [p] = channel3.read({"products": [_sized(["Xs", "m", "3xl", "32", "UK 9", "28inch"], age="adult")]}, "zara")
+    assert p.sizes == ("XS", "M", "3XL", "32", "UK 9", "28inch")
+
+
+def test_a_repeated_garment_is_answered_from_memory_and_an_empty_answer_is_not_kept(monkeypatch):
+    calls = []
+    answers = iter([[], ["first"], ["second"], ["third"]])
+
+    async def fake(what, brands, key, **kw):
+        calls.append((what, brands))
+        return list(next(answers))
+
+    monkeypatch.setattr(channel3, "search", fake)
+    monkeypatch.setattr(channel3, "_cache", {})
+    clock = [0.0]
+    run = channel3.catalog("k", now=lambda: clock[0])
+    assert asyncio.run(run("Black  Jacket", ("zara",))) == []
+    assert asyncio.run(run("black jacket", ("zara",))) == ["first"]
+    assert asyncio.run(run("BLACK jacket", ("zara",))) == ["first"] and len(calls) == 2
+    assert asyncio.run(run("black jacket", ("uniqlo",))) == ["second"]  # another shop is another search
+    clock[0] = channel3.CACHE_S + 1
+    assert asyncio.run(run("black jacket", ("zara",))) == ["third"]  # too old: asked again
+
+
+def test_letter_sizes_are_put_in_order_and_other_lists_left_alone():
+    [p] = channel3.read({"products": [_sized(["3XL", "L", "M", "S", "XL", "XS", "XXL"])]}, "zara")
+    assert p.sizes == ("XS", "S", "M", "L", "XL", "XXL", "3XL")
+    [p] = channel3.read({"products": [_sized(["32", "30", "M"])]}, "zara")
+    assert p.sizes == ("32", "30", "M")

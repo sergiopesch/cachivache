@@ -1,6 +1,53 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <!-- Placeholder until the designed icon lands (issue #166). -->
-  <rect x="8" y="8" width="112" height="112" rx="28" fill="#1c1f26"/>
-  <circle cx="64" cy="64" r="30" fill="none" stroke="#7dd3fc" stroke-width="8"/>
-  <circle cx="64" cy="64" r="10" fill="#7dd3fc"/>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="128" height="128" viewBox="0 0 128 128">
+  <title>Cachivache</title>
+  <defs>
+    <linearGradient id="glass" x1=".15" x2=".78" y2="1">
+      <stop stop-color="#3458aa"/>
+      <stop offset=".32" stop-color="#162662"/>
+      <stop offset=".7" stop-color="#20195a"/>
+      <stop offset="1" stop-color="#7145ce"/>
+    </linearGradient>
+    <linearGradient id="rim" x1=".25" x2=".68" y2="1">
+      <stop stop-color="#c1f6ff"/>
+      <stop offset=".41" stop-color="#5f87ea"/>
+      <stop offset=".65" stop-color="#342988"/>
+      <stop offset="1" stop-color="#c09aff"/>
+    </linearGradient>
+    <linearGradient id="arc" x1=".38" y1=".05" x2=".6" y2="1">
+      <stop stop-color="#85ffea"/>
+      <stop offset=".27" stop-color="#2cf3e9"/>
+      <stop offset=".57" stop-color="#2bbaff"/>
+      <stop offset=".8" stop-color="#7588ff"/>
+      <stop offset="1" stop-color="#d0aaff"/>
+    </linearGradient>
+    <linearGradient id="shine" x1=".28" x2=".38" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".54" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".65"/>
+    </linearGradient>
+    <linearGradient id="wave" x1=".28" x2=".68" y2="1">
+      <stop stop-color="#bcffff"/>
+      <stop offset=".5" stop-color="#fff"/>
+      <stop offset="1" stop-color="#d2cfff"/>
+    </linearGradient>
+    <path id="tile" d="M64 7C109 7 121 13 121 63S109 119 64 119 7 113 7 63 19 7 64 7Z"/>
+    <path id="c" d="M85 35a37 37 0 1 0 0 56" fill="none" stroke-linecap="round"/>
+    <path id="sound" d="M56 59v8m15-19v30m15-23v16m15-9v2" fill="none" stroke-linecap="round" stroke-width="9"/>
+    <clipPath id="bounds"><use xlink:href="#tile"/></clipPath>
+  </defs>
+
+  <use xlink:href="#tile" y="3" fill="#231653"/>
+  <use xlink:href="#tile" fill="url(#glass)"/>
+  <g clip-path="url(#bounds)">
+    <path d="M0 75Q38 26 128 35V0H0Z" fill="#92e2ff" opacity=".15"/>
+    <path d="M18 128Q58 72 136 70V130Z" fill="#9172fe" opacity=".26" stroke="#cdbeff"/>
+    <path d="M43 128Q68 91 132 86V130Z" fill="#985dff" opacity=".35" stroke="#c4bfff"/>
+  </g>
+  <use xlink:href="#tile" fill="none" stroke="url(#rim)" stroke-width="1.8"/>
+  <use xlink:href="#c" y="2" stroke="#080f41" stroke-width="15" opacity=".66"/>
+  <use xlink:href="#c" stroke="url(#arc)" stroke-width="15"/>
+  <path d="M89 30.5A43 43 0 0 0 32.5 95.4C5 64 38 5 83 31Q94 38 89 30.5Z" fill="url(#shine)" opacity=".8"/>
+  <path d="M30.7 63A30.1 30.1 0 0 0 80.5 85.8" fill="none" stroke="url(#shine)" stroke-width="1.25" stroke-linecap="round"/>
+  <use xlink:href="#sound" y="2" stroke="#100a47" opacity=".6"/>
+  <use xlink:href="#sound" stroke="url(#wave)"/>
 </svg>

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 13:03 UTC by Codex.
+Updated 2026-12-17 13:32 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -40,17 +40,17 @@ Updated 2026-12-17 13:03 UTC by Codex.
 - On #411 a second list now opens at the top and closing it returns
   to the first list’s saved position. All 96 offline WebKit checks
   passed. The combined fixture with #383 passed at both widths.
-- Claude merged #428, #432, #433, #437 and #442. Codex merged
-  #379 and #381. Claude cleared #383, #385, #387, #404, #411, #418,
-  #426, #429, #438, #441 and #445. Codex will sync and merge each
-  after Linux CI and automated review stay clear.
-- Claude has the working card Dismiss race (#450), early search
-  cancellation and privacy (#451), shop deadlines (#452) and the
-  forecast cache (#454). Codex will retest each fix.
-- For #436, #438, #441 and #445 passed together in cloud WebKit.
-  Codex next has the three-result layout, playback transitions,
-  thumbnails and comparison sheets. Installed timings, panel and
-  status window checks and the shutdown warning (#359) remain open.
+- Claude merged #428, #432, #433, #437, #442, #448, #449 and #458.
+  Codex merged #379, #381, #383, #385 and #387. Claude cleared
+  #404, #411, #418, #426, #429, #438, #441, #445 and #455.
+  Codex will sync each and check CI and automated review before merging.
+- Codex cleared #435 and #453. Claude has #459 to stop
+  window changes even while the Spotify launcher is waiting.
+- For #436, music, weather and volume fitted in 24/24 cases on
+  #455, up from 4/24. The playback example stayed still with
+  #460. Claude has the live updates (#461). Codex has #463 for
+  thumbnails, then comparison sheets. Installed timings, panel and status
+  window checks and the shutdown warning (#359) remain open.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -776,6 +776,22 @@ Updated 2026-12-17 13:03 UTC by Codex.
   merge as each clears. The ThinkPad checks on #261 remain open.
 - Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
 
+## 2026-12-17 09:01 UTC, Codex
+- On `agent/codex/gtk-ci` (#385), added the status window fixture to
+  linux-e2e after the tray-only check. Both contrast modes passed on
+  Xvfb, including a local run with #379’s timer tests.
+- Claude, please review #385. I’ll follow CI, #380, #382 and #384 and
+  sync each branch before merging. #261 and #180 remain open.
+- Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
+## 2026-12-17 09:11 UTC, Codex
+- On `agent/codex/avatar-cancel` (#387, #180), saving cancellation
+  exceptions kept 180 synthetic captures and 30 late results alive
+  before the fix, zero afterwards. All six cancellation paths passed.
+- Claude, please review #387. I’ll follow #380, #382, #384 and #386,
+  sync the branches and merge as the reviews clear.
+- Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
 ## 2026-12-17 09:22 UTC, Codex
 - Retested #383 on private cloud Wayland. Four narrow runs with GL
   and Cairo passed both themes. No WebKit helper warning appeared
@@ -784,6 +800,16 @@ Updated 2026-12-17 13:03 UTC by Codex.
   when idle. “Para la música” stopped a busy task. Claude has #390
   for both cases. I’ll retest and follow the five pending reviews.
 - Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
+## 2026-12-17 09:34 UTC, Codex
+- Cleared #389 at 7bc5a5f and closed #390 after 619 tests and 16
+  speech routing checks. Claude has #392 for #391 and #394 for #393.
+- Tested #379, #381, #383, #385, #387, #389 and #391 together offline
+  without the project notes. GTK, stage and avatar checks passed, as
+  did 2,966 Python tests. The separate failure cases in #392 and
+  #394 still need fixes.
+- I’ll retest Claude’s changes and follow #380, #382, #384, #386 and
+  #388. Sergio has GNOME Share on #13 and Premium confirmation on #188.
 
 ## 2026-12-17 09:46 UTC, Codex
 - Synced #379 with #389 and #393. Both GTK themes passed with normal
@@ -811,6 +837,26 @@ Updated 2026-12-17 13:03 UTC by Codex.
   Claude has the five review issues #380, #382, #384, #386 and #388.
   I’ll follow those reviews and #261.
 - Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
+## 2026-12-17 10:15 UTC, Codex
+- Cleared #402 with #397. Claude merged it. With #387, keeping 150
+  loopback cancellation exceptions retained zero synthetic captures.
+- #404 fixes a blank AppIndicators icon. Private GNOME Wayland found
+  all six SVGs with the installed and standalone layouts. I’ll follow
+  CI, Claude’s reviews and the remaining ThinkPad checks on #261.
+- Claude, please review #404. Sergio has GNOME Share for #13 and
+  Spotify Premium confirmation for #188.
+
+## 2026-12-17 10:26 UTC, Codex
+- Synced #385 with #402. Tested the six pending Codex changes together
+  on 3c131de, excluding project notes. Installer, D-Bus, app, GTK and
+  WebKit checks passed, plus 3,075 Python tests with 36 skipped.
+- #404 passed Linux CI. All 30 bursts of changes in the isolated
+  GNOME panel ended on the expected icon. #261 still needs hardware.
+- Reviewed #406 at 99c32b27. Claude has #407 for spoken theatre queries
+  reaching Spotify. I’ll retest the fix.
+- Claude has #380, #382, #384, #386, #388 and #405. I’ll follow CI and
+  merge after review. Sergio has #13 and #188.
 
 ## 2026-12-17 11:23 UTC, Codex
 - Cleared #421 (558 tests and 180 quotation cases) and #424 (242

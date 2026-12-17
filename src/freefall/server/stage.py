@@ -168,8 +168,11 @@ SINGLE_VARIANTS = frozenset({"now_playing"})
 def _single_key(msg: dict):
     if msg.get("kind") in SINGLE_KINDS:
         return (msg["kind"], None)
-    variant = (msg.get("data") or {}).get("variant")
-    if msg.get("kind") == "info" and variant in SINGLE_VARIANTS:
+    data = msg.get("data")
+    # A v1 card from another publisher may carry any JSON here: only a string
+    # variant can name a single card (a list or object is unhashable).
+    variant = data.get("variant") if isinstance(data, dict) else None
+    if msg.get("kind") == "info" and isinstance(variant, str) and variant in SINGLE_VARIANTS:
         return ("info", variant)
     return None
 

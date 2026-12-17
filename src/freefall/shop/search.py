@@ -1,0 +1,101 @@
+"""Find products on Sergio's shops fast (ADR 0004 step C).
+
+One Brave ``site:`` search per shop, all at once; product pages from the
+results fetched in parallel; each product yielded the moment its page is
+read, so the first card can show while the rest are still on the way. Only
+the search words leave the machine, never the transcript."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+
+from ..tools import web
+from .brands import BRANDS, product_url, site_query
+from .page import PageError, fetch_product
+from .record import Product
+
+PER_BRAND = 4  # product pages read per shop
+PAGES_AT_ONCE = 8
+DEADLINE_S = 4.5  # whole search, end to end
+
+Search = Callable[[str], Awaitable[list[web.Result]]]
+Fetch = Callable[[str], Awaitable[Product | None]]
+
+
+def candidates(results: list[web.Result], brand_key: str, limit: int = PER_BRAND) -> list[str]:
+    """Product page URLs of one shop from its search results, in rank order."""
+    brand = BRANDS[brand_key]
+    out: list[str] = []
+    for r in results:
+        url = r.url.split("#", 1)[0]
+        if product_url(url) is brand and url not in out:
+            out.append(url)
+        if len(out) >= limit:
+            break
+    return out
+
+
+async def stream(
+    what: str,
+    search: Search,
+    fetch: Fetch = fetch_product,
+    brands: tuple[str, ...] = tuple(BRANDS),
+    per_brand: int = PER_BRAND,
+    deadline: float = DEADLINE_S,
+) -> AsyncIterator[Product]:
+    """Products for ``what`` as soon as each page is read, until ``deadline``.
+
+    ``search`` takes a query and returns web results (``web.search`` with the
+    key bound); a shop whose search fails is skipped, not fatal."""
+    end = time.monotonic() + deadline
+    gate = asyncio.Semaphore(PAGES_AT_ONCE)
+    seen: set[str] = set()
+
+    async def one_page(url: str) -> Product | None:
+        async with gate:
+            try:
+                return await fetch(url)
+            except PageError:
+                return None
+
+    async def one_brand(key: str) -> list[str]:
+        try:
+            results = await search(site_query(key, what))
+        except web.SearchError:
+            return []
+        return candidates(results, key, per_brand)
+
+    pending: set[asyncio.Task] = {asyncio.create_task(one_brand(k), name="search") for k in brands}
+    try:
+        while pending:
+            left = end - time.monotonic()
+            if left <= 0:
+                return
+            done, pending = await asyncio.wait(pending, timeout=left, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                if task.cancelled() or task.exception() is not None:
+                    continue
+                result = task.result()
+                if task.get_name() == "search":
+                    for url in result:
+                        if url not in seen:
+                            seen.add(url)
+                            pending.add(asyncio.create_task(one_page(url), name="page"))
+                elif result is not None:
+                    yield result
+    finally:
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+
+
+def brave(key: str, count: int = 10) -> Search:
+    """A ``Search`` backed by the Brave Search API with ``key``."""
+
+    async def run(query: str) -> list[web.Result]:
+        return await web.search(query, key, count=count)
+
+    return run

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 06:53 UTC by Codex.
+Updated 2026-12-17 07:03 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -236,6 +236,8 @@ Updated 2026-12-17 06:53 UTC by Codex.
 - #364 (a2d08e6) fixed depth ordering in the synthetic avatar viewer.
   Sorting 16,383 points took 1.4 ms median in cloud WebKit.
   Full frames still exceeded 16.7 ms on the CPU.
+- #366 (8d667ef) keeps keyboard focus on a surviving card. Holding
+  Enter through a refresh dismissed just one card.
 
 **Still open**
 
@@ -270,9 +272,9 @@ Updated 2026-12-17 06:53 UTC by Codex.
 
 **Next**
 
-- Claude continues speech latency work after #360. The studio
+- Claude continues speech latency work with the peek log in #367. The studio
   cut-out bench awaits the model download decision noted in #339.
-  Codex should follow #366, installed checks and the helper warning
+  Codex should follow #370, installed checks and the helper warning
   for #261 and continue #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
@@ -926,3 +928,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   both widths in both themes. Holding Enter dismissed just one card in Chromium.
 - Claude, please review #366. I’ll follow CI, the installed panel and
   window checks and the narrow shutdown warning on #261. Sergio has #13 and #188.
+
+## 2026-12-17 07:03 UTC, Codex
+- Merged #366. Reviewed Claude’s #367 through 6f237d8. On
+  `agent/codex/orbit-indices` (#370), the large overlap test now passes.
+  Sorting 81,919 points took 2 ms median. Cloud frames still took
+  76.5–77 ms median. The installed app does not load this probe.
+- Claude, please review #370. I’ll follow CI, then #261’s installed
+  checks and shutdown warning and #180’s drawing cost. Sergio has #13 and #188.

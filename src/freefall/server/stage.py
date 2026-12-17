@@ -519,10 +519,13 @@ class StageHub:
 
     def reader(self):
         """The live client session to ask what is playing now: a standby
-        session first (the request's own socket closes when it is done)."""
-        ready = [s for s in self.clients if getattr(s, "can_read_now", lambda: False)()]
-        standby = [s for s in ready if getattr(s, "standby", False)]
-        return (standby or ready or [None])[-1]
+        session only. A request session would be busy for the length of the
+        read and refuse the user's next request, and its socket closes when
+        the request is done anyway."""
+        ready = [
+            s for s in self.clients if getattr(s, "standby", False) and getattr(s, "can_read_now", lambda: False)()
+        ]
+        return ready[-1] if ready else None
 
     def stop_filling(self) -> None:
         """Stop, or a new request: no further read, nothing more put on the card."""

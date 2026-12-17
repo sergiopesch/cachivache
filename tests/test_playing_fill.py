@@ -287,6 +287,23 @@ def test_a_dry_run_or_a_client_that_cannot_read_asks_nothing(monkeypatch):
     assert asked == []
 
 
+def test_a_request_session_is_never_used_for_the_reads(monkeypatch):
+    """With no standby client the request session could answer, but a read
+    there would make it busy and refuse the user's next request: no read."""
+    _scene(monkeypatch, PLAYLIST)
+
+    async def run():
+        async with _stage_hub() as (hub, reader), _client(hub, capabilities=CAPS) as (ws, s):
+            await _play(ws, reader)
+            await until(ws, "task.updated", state="done")
+            await _filled(hub)
+            assert s.can_read_now() and hub.reader() is None and not s.turn_busy()
+            await send(ws, "input.text.append", text="volume down")  # the next request is taken
+            assert (await until(ws, "computer.commands"))["cmds"][0]["line"].startswith("volume")
+
+    asyncio.run(run())
+
+
 def test_details_that_arrive_during_a_screen_capture_are_not_put_on_the_stage(monkeypatch):
     """Another session holds the stage hidden for a capture when the new
     track is read: the fill waits for the capture to end like any answer

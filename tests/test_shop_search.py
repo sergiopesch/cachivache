@@ -631,7 +631,8 @@ def test_one_coat_read_from_its_page_and_its_search_result_shows_once():
         ]
 
     out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("burberry",)))
-    assert [p.name for p in out] == ["Bideford Puffer Jacket in Black · Men, Nylon"]
+    # Either reading may arrive first: one of the two, never both.
+    assert len(out) == 1 and out[0].name.startswith("Bideford Puffer Jacket in Black · Men")
 
 
 def test_a_listing_crumb_is_not_shown_as_the_colour():

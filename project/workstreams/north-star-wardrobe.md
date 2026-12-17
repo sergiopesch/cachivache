@@ -83,6 +83,9 @@ It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
 
+Codex is measuring authenticated loopback jobs for #180 on
+`agent/codex/avatar-loopback` with synthetic masks only.
+
 Codex is checking that retained progress callbacks release the capture after
 a job on `agent/codex/avatar-progress` for #180 (synthetic inputs only).
 

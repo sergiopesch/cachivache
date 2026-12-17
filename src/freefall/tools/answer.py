@@ -128,7 +128,11 @@ _REQUEST = re.compile(
     r"qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cuánto|cuanto|cuánta|cuanta|cómo|como|"
     r"por qué|dime|dame|muéstrame|muestrame|enséñame|enseñame|busca|buscar|abre|abrir|cierra|pon|"
     r"ponme|sube|baja|reproduce|toca|para|pausa|silencia|conecta|desconecta|convierte|calcula|traduce|"
-    r"quiero|necesito|puedes|podrías|podrias)\b",
+    r"quiero|necesito|puedes|podrías|podrias|"
+    # A question asked sideways ("I was wondering what's the weather in
+    # Lisbon"; ThinkPad, 17 Dec: refused as unclear 20 of 20).
+    r"(?:i was (?:just )?wondering|i wonder|i'm wondering|im wondering),? "
+    r"(?:what|what's|whats|how|how's|who|who's|when|where|which|if|whether))\b",
     re.I,
 )
 # A clause that qualifies or corrects another (a condition, an exception, a
@@ -506,9 +510,39 @@ _WHEN = {
 }
 _WEATHER_EN = re.compile(
     r"(?:what(?:'s| is)|how(?:'s| is)) the weather(?: like)?(?: going to be(?: like)?)? (?:in|for) (?P<rest>.+)"
-    r"|will it (?:rain|snow) in (?P<rest2>.+)",
+    r"|will it (?:rain|snow) in (?P<rest2>.+)"
+    # After a lead-in: "I wonder what the weather is like in Paris".
+    r"|(?:what|how) the weather(?:'s| is)(?: like)? (?:in|for) (?P<rest3>.+)",
     re.I,
 )
+# How a spoken weather question is wrapped: filler and a lead-in before it,
+# a reason after it. Neither changes the city or the day asked about.
+_WEATHER_LEAD = re.compile(
+    r"^(?:(?:please|hey|ok|okay|so|um|uh|well|cachivache|oye|por favor)[,\s]+)*"
+    r"(?:(?:i was (?:just )?wondering|i wonder|i'm wondering|im wondering|do you know|can you tell me|"
+    r"could you tell me|tell me)[,\s]+(?:if |whether )?)?",
+    re.I,
+)
+# A reason that goes on to something else ("… because I want to go out and
+# then book a table") is not dropped: that stays with the router.
+_WEATHER_REASON = re.compile(
+    r",?\s+(?:because|'cause|cause|cos|porque|ya que)\s(?:(?!\b(?:and|then|also|y|luego)\b).)+$", re.I
+)
+
+
+def _weather_question(clause: str):
+    """(match, Spanish?) of the weather grammar in a spoken clause, or None."""
+    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip().replace("\u2019", "'")
+    text = _WEATHER_LEAD.sub("", text, count=1)
+    for candidate in dict.fromkeys((_WEATHER_REASON.sub("", text).rstrip("?.!, "), text)):
+        for grammar, spanish in ((_WEATHER_EN, False), (_WEATHER_ES, True)):
+            m = grammar.fullmatch(candidate)
+            if m:
+                rest = next((v for v in m.groupdict().values() if v), "")
+                return " ".join(rest.split()).casefold(), spanish
+    return None
+
+
 _WEATHER_ES = re.compile(r"(?:qué tiempo (?:hace|hará|va a hacer)|(?:va a llover|lloverá)) en (?P<rest>.+)", re.I)
 
 
@@ -518,25 +552,21 @@ _FORECAST_WHEN = frozenset({"", "today", "hoy", "tomorrow", "mañana"})
 def weather_place(clause: str) -> tuple[str, str, bool] | None:
     """(listed city, day word or "", Spanish?) for a weather question in the
     narrow grammar about a listed city, else None. Same grammar as early_query."""
-    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
-    text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
-    for grammar, spanish in ((_WEATHER_EN, False), (_WEATHER_ES, True)):
-        m = grammar.fullmatch(text)
-        if not m:
-            continue
-        rest = " ".join((m.groupdict().get("rest") or m.groupdict().get("rest2") or "").split()).casefold()
-        when = ""
-        for phrase in sorted(_WHEN, key=len, reverse=True):
-            if rest.endswith(" " + phrase):
-                rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
-                break
-        place = _PLACES.get(rest)
-        # The forecast covers now and tomorrow; "tonight" or "this weekend"
-        # stay on the web path rather than show the wrong hours.
-        if not place or when not in _FORECAST_WHEN:
-            return None
-        return place, when, spanish
-    return None
+    found = _weather_question(clause)
+    if found is None:
+        return None
+    rest, spanish = found
+    when = ""
+    for phrase in sorted(_WHEN, key=len, reverse=True):
+        if rest.endswith(" " + phrase):
+            rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
+            break
+    place = _PLACES.get(rest)
+    # The forecast covers now and tomorrow; "tonight" or "this weekend"
+    # stay on the web path rather than show the wrong hours.
+    if not place or when not in _FORECAST_WHEN:
+        return None
+    return place, when, spanish
 
 
 # Words that tie a question to the screen or to the person asking. Such a
@@ -592,21 +622,17 @@ def early_query(clause: str) -> str | None:
     weather question in a fixed grammar about a listed city qualifies, and
     the query is rebuilt from the city's listed name and a recognised day;
     anything else waits for the router."""
-    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
-    text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
-    for grammar, word in ((_WEATHER_EN, "weather"), (_WEATHER_ES, "tiempo")):
-        m = grammar.fullmatch(text)
-        if not m:
-            continue
-        rest = " ".join((m.groupdict().get("rest") or m.groupdict().get("rest2") or "").split()).casefold()
-        when = ""
-        for phrase in sorted(_WHEN, key=len, reverse=True):
-            if rest.endswith(" " + phrase):
-                rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
-                break
-        place = _PLACES.get(rest)
-        return " ".join(p for p in (word, place, when) if p) if place else None
-    return None
+    found = _weather_question(clause)
+    if found is None:
+        return None
+    rest, spanish = found
+    when = ""
+    for phrase in sorted(_WHEN, key=len, reverse=True):
+        if rest.endswith(" " + phrase):
+            rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
+            break
+    place = _PLACES.get(rest)
+    return " ".join(p for p in ("tiempo" if spanish else "weather", place, when) if p) if place else None
 
 
 # A short follow-up to the previous question: "what about in Madrid?",

@@ -1154,6 +1154,34 @@ def test_without_a_partial_callback_answer_is_unchanged():
     assert out.text == "Cloudy." and "first_text" not in out.ms
 
 
+@pytest.mark.parametrize(
+    "said,clause",
+    [
+        (
+            "Okay so, um, I was wondering what's the weather in Lisbon because we might go out.",
+            "Okay so, um, I was wondering what's the weather in Lisbon because we might go out.",
+        ),
+        ("I wonder how tall the Eiffel Tower is.", "I wonder how tall the Eiffel Tower is."),
+        (
+            "It was a long day. I was just wondering if it will rain in Paris.",
+            "I was just wondering if it will rain in Paris.",
+        ),
+        # Wondering that asks nothing stays chatter.
+        ("I wonder why he said that.", None),
+        ("I was wondering about that jacket.", None),
+        ("Yeah, I wonder.", None),
+    ],
+)
+def test_a_question_asked_sideways_is_a_request(said, clause):
+    assert answers.spoken_clause(said) == clause
+
+
+def test_the_sideways_weather_question_becomes_a_forecast_and_its_web_query_has_only_the_city():
+    said = "Okay so, um, I was wondering what's the weather in Lisbon this weekend because we might go out."
+    assert answers.weather_place(answers.spoken_clause(said)) is None  # the weekend is not on the forecast card
+    assert answers.early_query(answers.spoken_clause(said)) == "weather Lisbon this weekend"  # none of his other words
+
+
 def _streaming(steps, final=SUMMARY, fail=None):
     async def fake_answer(request, provider, key, partial=None, **kw):
         for text in steps:

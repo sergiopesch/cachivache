@@ -498,6 +498,192 @@ def test_anything_outside_the_grammar_is_routed_and_never_searched_early(reply):
     assert (out is None) == (not reply.startswith("ANSWER"))
 
 
+@pytest.mark.parametrize(
+    "said, words",
+    [
+        ("Who won the last Formula 1 race?", "Who won the last Formula 1 race"),
+        ("¿Cuánto es un euro en libras hoy?", "Cuánto es un euro en libras hoy"),
+        (
+            "what time does the Zara on Oxford Street close today",
+            "what time does the Zara on Oxford Street close today",
+        ),
+        # Something to do, never a search before the router says so.
+        ("open the weather app", None),
+        ("search for flights to Madrid", None),
+        ("play some music", None),
+        # The screen, an earlier request or the person asking.
+        ("what does this say?", None),
+        ("what is on the screen?", None),
+        ("when is my next meeting?", None),
+        ("where did I save the report?", None),
+        ("¿qué pone en la pantalla?", None),
+        ('how do you say "good morning" in Spanish?', None),
+        ("what is " + "very " * 40 + "long?", None),
+        # Anything that could be a secret or an identifier.
+        ("What is the verification code 123456 for?", None),
+        ("What does the password reset link in the clipboard say?", None),
+        ("what is the phone number of the dentist", None),
+        ("which bank has sort code 40-47-84", None),
+        ("¿cuál es la contraseña del wifi?", None),
+    ],
+)
+def test_only_a_plain_question_is_searched_before_the_router_decides(said, words):
+    assert answers.early_search(said) == words
+
+
+def _routed(question, reply, search, **kw):
+    provider = FakeProvider(script=[reply, "It was him.\n"], first_token_s=0.2)
+    return provider, answers.answer(
+        question, provider, "k", today=TODAY, search=search, speculate=True, early_questions=True, **kw
+    )
+
+
+def test_a_plain_question_is_searched_while_the_router_decides():
+    """Router 0.2 s and search 0.2 s overlap: the answer model starts at
+    about 0.2 s, not 0.4 s. The results searched in the user's words are
+    used; the router's query is kept as the question for follow-ups."""
+    calls, search = _timed_search(WEATHER, delay=0.2)
+
+    async def go():
+        t0 = asyncio.get_running_loop().time()
+        _, coro = _routed("Who won the last Formula 1 race?", "SEARCH last Formula 1 race winner\n", search)
+        out = await coro
+        return out, asyncio.get_running_loop().time() - t0
+
+    out, took = run(go())
+    assert calls == ["Who won the last Formula 1 race"]  # one search, started before the route
+    assert out.kind == "search" and out.text == "It was him." and out.query == "last Formula 1 race winner"
+    assert out.ms["search"] < 100  # only the wait left after routing
+    assert took < 0.75  # 0.2 (both) + 0.2 + answer 0.2, never 0.2 + 0.2 + ...
+
+
+@pytest.mark.parametrize("reply", ["ANSWER 391.\n", "ACT\n", "SHOP black coat\n"])
+def test_an_early_search_the_route_did_not_need_is_dropped_unread(reply):
+    done = []
+
+    async def search(query, key):
+        try:
+            await asyncio.sleep(1)
+            done.append(query)
+        except asyncio.CancelledError:
+            done.append("cancelled")
+            raise
+        return WEATHER
+
+    _, coro = _routed("What is 17 times 23?", reply, search)
+    out = run(coro)
+    assert done == ["cancelled"]
+    assert (out.kind if out else None) == {"ANSWER": "answer", "ACT": None, "SHOP": "shop"}[reply.split()[0]]
+
+
+@pytest.mark.parametrize("fail", [None, web.SearchError("Brave Search: HTTP 503")])
+def test_an_early_search_that_fails_or_finds_nothing_falls_back_to_the_routers_query(fail):
+    calls = []
+
+    async def search(query, key):
+        calls.append(query)
+        if len(calls) == 1:
+            if fail:
+                raise fail
+            return []
+        return WEATHER
+
+    _, coro = _routed("Who won the last Formula 1 race?", "SEARCH last Formula 1 race winner\n", search)
+    out = run(coro)
+    assert calls == ["Who won the last Formula 1 race", "last Formula 1 race winner"]
+    assert out.text == "It was him."
+
+
+def test_a_router_failure_reads_no_early_search():
+    done = []
+
+    async def search(query, key):
+        try:
+            await asyncio.sleep(1)
+        except asyncio.CancelledError:
+            done.append("cancelled")
+            raise
+
+    class Broken:
+        async def stream(self, *a, **k):
+            await asyncio.sleep(0.05)
+            raise RuntimeError("HTTP 500")
+            yield ""
+
+    with pytest.raises(answers.RouteError):
+        run(
+            answers.answer(
+                "Who won the last Formula 1 race?", Broken(), "k", today=TODAY, search=search, early_questions=True
+            )
+        )
+    assert done == ["cancelled"]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "What is the verification code 123456 for?",
+        "What does the password reset link in the clipboard say?",
+        "Translate Acme acquisition postponed until Friday into Spanish",
+        "How do you say the merger is off in French?",
+        "Traduce la reunión se cancela al inglés",
+        "¿Cómo se dice despido en inglés?",
+    ],
+)
+@pytest.mark.parametrize("reply", ["ANSWER I can't tell.\n", "ACT\n", "SEARCH something\n"])
+def test_a_sensitive_question_is_never_searched_before_the_route(said, reply):
+    calls, search = _timed_search(WEATHER, delay=0.01)
+    _, coro = _routed(said, reply, search)
+    run(coro)
+    assert calls == (["something"] if reply.startswith("SEARCH") else [])
+
+
+@pytest.mark.parametrize("how", ["stop", "deadline"])
+def test_a_stop_or_the_deadline_during_the_early_search_searches_nothing_more(how):
+    """Router says SEARCH at 0.1 s while the early search is still out. A
+    Stop, or the answer deadline, in that wait ends the request: the caller
+    is told, and the router's own query is never searched as a fallback."""
+    calls = []
+
+    async def search(query, key):
+        calls.append(query)
+        await asyncio.sleep(5)
+        return WEATHER
+
+    async def go():
+        provider = FakeProvider(script=["SEARCH last Formula 1 race winner\n", "It was him.\n"], first_token_s=0.1)
+        job = asyncio.create_task(
+            answers.answer(
+                "Who won the last Formula 1 race?",
+                provider,
+                "k",
+                today=TODAY,
+                search=search,
+                early_questions=True,
+                answer_timeout_s=0.3 if how == "deadline" else 6.0,
+            )
+        )
+        if how == "stop":
+            await asyncio.sleep(0.3)
+            job.cancel()
+        with pytest.raises(asyncio.CancelledError if how == "stop" else web.SearchError):
+            await job
+
+    run(go())
+    assert calls == ["Who won the last Formula 1 race"]
+
+
+def test_the_setting_is_off_unless_the_user_turns_it_on():
+    assert Config().answers_early_search is False
+
+
+def test_with_the_setting_off_nothing_is_searched_before_the_route():
+    calls, search = _timed_search(WEATHER, delay=0.01)
+    provider = FakeProvider(script=["ANSWER 391.\n"], first_token_s=0.05)
+    out = run(answers.answer("What is 17 times 23?", provider, "k", today=TODAY, search=search, speculate=True))
+    assert calls == [] and out.kind == "answer"
+
+
 def test_a_router_failure_searches_nothing():
     calls, search = _timed_search(WEATHER, delay=0.5)
 

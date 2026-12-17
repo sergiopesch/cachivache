@@ -331,7 +331,9 @@ def spoken_requests(text: str) -> list[str] | None:
             before = [p.strip() for p in part[: cut.start()].split(",")]
             if any(_QUALIFIER.match(p) for p in before):
                 return None  # "that was good, no, play it again"
-            if not all(_THINKING.fullmatch(p) for p in before):
+            # A piece that is only a filler word ("Um") has lost the comma
+            # the filler pattern ends on: give it its separator back.
+            if not all(_THINKING.fullmatch(p) or _THINKING.fullmatch(p + " ") for p in before):
                 # Anything else in front may report or reject the words that
                 # follow ("My friend said, turn it down", "I was told not
                 # to, open Firefox"): not a request of the user's.
@@ -534,6 +536,54 @@ def weather_place(clause: str) -> tuple[str, str, bool] | None:
             return None
         return place, when, spanish
     return None
+
+
+# Words that tie a question to the screen or to the person asking. Such a
+# question waits for the router before anything goes to the search service.
+_PERSONAL = re.compile(
+    r"\b(?:i|i'm|i've|i'd|me|my|mine|we|our|ours|us|here|screen|window|page|tab|file|email|message|"
+    r"yo|mi|mis|me|nos|nuestro|nuestra|aquí|aqui|pantalla|ventana|página|pagina|correo|mensaje)\b",
+    re.I,
+)
+# Nothing that looks like a secret or an identifier is searched early: a
+# run of digits, or words for codes, sign-ins, money accounts and addresses.
+_SENSITIVE = re.compile(
+    r"\d{4,}|\b(?:code|codes|password|passcode|pin|otp|token|key|secret|login|log in|sign in|account|"
+    r"clipboard|link|url|address|phone|number|card|bank|iban|ssn|passport|invoice|salary|"
+    r"código|codigo|contraseña|clave|cuenta|portapapeles|enlace|dirección|direccion|teléfono|telefono|"
+    r"número|numero|tarjeta|banco|pasaporte|factura|sueldo)\b",
+    re.I,
+)
+_HOW_MUCH_ES = re.compile(r"cu[aá]nt[oa]s?\b", re.I)
+EARLY_SEARCH_MAX = 160
+
+
+# A request to translate carries the text itself ("translate Acme deal postponed
+# into Spanish"): it opens like a question for the router, but it is a command,
+# and its words must not reach the search service before the router has decided.
+_TRANSLATION = re.compile(
+    r"\b(?:translat\w*|traduc\w*|tradúc\w*|how (?:do|would|can) (?:you|i|we) say|c[oó]mo se dice)\b", re.I
+)
+
+
+def early_search(clause: str) -> str | None:
+    """The words to search for while the router is still deciding, or None.
+
+    Only a question in the user's own words (it opens with a question word),
+    short, with nothing that points at the screen, at an earlier request or
+    at the person asking. For those the router nearly always says SEARCH or
+    ANSWER, and the search (0.2 to 0.7 s on the ThinkPad) is the wait the
+    answer model starts after. The clause is the one accepted request, which
+    the web search service is already named for (session.created
+    web_search); a request to do something never qualifies."""
+    text = " ".join(clause.split()).lstrip("¿¡ ")
+    if not text or len(text) > EARLY_SEARCH_MAX or not (_ASKS.match(text) or _HOW_MUCH_ES.match(text)):
+        return None
+    if _TRANSLATION.search(text):
+        return None  # the words to translate are the user's own text, not a thing to look up
+    if _POINTS_BACK.search(text) or _PERSONAL.search(text) or _QUOTED.search(text) or _SENSITIVE.search(text):
+        return None
+    return text.rstrip("?.! ").strip() or None
 
 
 def early_query(clause: str) -> str | None:
@@ -793,6 +843,31 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
     raise RouteError("router gave no reply")  # pragma: no cover - the loop returns or raises
 
 
+async def _discard(task) -> None:
+    """A search started ahead of the router that the route did not need."""
+    if task is not None:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def _early_or(task, search_now):
+    """The results of the search started ahead of the router; when it failed
+    or found nothing, the router's own query is searched as before. A Stop or
+    the deadline while waiting ends the wait and the search: nothing more is
+    searched."""
+    if task is not None:
+        try:
+            # wait() leaves the search alone when this caller is cancelled,
+            # so a Stop is told apart from a search that was cancelled.
+            await asyncio.wait({task})
+        finally:
+            if not task.done():
+                await _discard(task)
+        if not task.cancelled() and task.exception() is None and task.result():
+            return task.result()
+    return await search_now()
+
+
 async def answer(
     request: str,
     provider,
@@ -807,6 +882,7 @@ async def answer(
     partial: Callable[[str, list[web.Result]], None] | None = None,
     previous: str | None = None,
     weather: bool = False,
+    early_questions: bool = False,
 ) -> Outcome | None:
     """None: not a question, hand it to the planner (ACT or an unrecognised
     reply). A failed router call raises RouteError. Once the router chose SEARCH the request never goes to the
@@ -825,10 +901,15 @@ async def answer(
     previous: the user's previous question (or its search query), when the
     request is a short follow-up to it (see follow_up). A weather follow-up
     about a listed city is searched at once; any other follow-up goes to the
-    router and the answer model together with the previous question."""
+    router and the answer model together with the previous question.
+
+    early_questions: a plain question (see early_search) is searched in its
+    own words while the router decides. SEARCH then uses those results (the
+    router's query only when they are empty or failed); any other route
+    drops them unread."""
     ms: dict[str, float] = {}
     t0 = perf_counter()
-    early = None
+    early = maybe = None
     subject = follow_up(request) if previous else None
     guess = None
     if subject is not None:
@@ -864,9 +945,19 @@ async def answer(
         early = asyncio.create_task(search(guess, brave_key))
         reply = f"SEARCH {guess}"
     else:
-        reply = await _route(provider, ROUTE_PROMPT.format(today=today), request, route_timeout_s, t0)
+        # A plain question is searched in its own words while the router
+        # decides: the two waits overlap instead of adding up.
+        words = early_search(request) if early_questions and brave_key and subject is None else None
+        maybe = asyncio.create_task(search(words, brave_key)) if words else None
+        try:
+            reply = await _route(provider, ROUTE_PROMPT.format(today=today), request, route_timeout_s, t0)
+        except BaseException:
+            await _discard(maybe)
+            raise
     ms["route"] = (perf_counter() - t0) * 1000
     kind, text = route(reply)
+    if kind != "search":
+        await _discard(maybe)
     if kind == "answer":
         return Outcome("answer", text, ms=ms)
     if kind == "shop":
@@ -884,7 +975,7 @@ async def answer(
     try:
         async with asyncio.timeout_at(deadline):
             # The early search already has the query (the router was skipped).
-            results = await (early if early else search(text, brave_key))
+            results = await early if early else await _early_or(maybe, lambda: search(text, brave_key))
     except TimeoutError:
         raise web.SearchError("Brave Search did not answer in time") from None
     ms["search"] = (perf_counter() - t1) * 1000  # only the wait after routing

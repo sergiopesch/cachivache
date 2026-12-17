@@ -201,3 +201,63 @@ def test_the_summary_waits_for_another_sessions_capture(monkeypatch):
     assert said == [("black jacket: 1 from Zara", 0)]
     assert [e["data"]["text"] for e in seen if e["type"] == "say"] == ["black jacket: 1 from Zara"]
     assert replay == [{"type": "ready", "v": 1}] and hubs[0].cards == {}
+
+
+@pytest.mark.parametrize(
+    "said,line,brands,what",
+    [
+        (
+            "Find me a black jacket on Zara or Uniqlo.",
+            "black jacket on Zara or Uniqlo",
+            ("zara", "uniqlo"),
+            "black jacket",
+        ),
+        ("can you show me some white sneakers at Uniqlo?", "white sneakers on Uniqlo", ("uniqlo",), "white sneakers"),
+        ("hey, look for a trench coat from Burberry please", "trench coat on Burberry", ("burberry",), "trench coat"),
+        (
+            "get me a pair of slim jeans on Zara, Uniqlo and Burberry",
+            "slim jeans on Zara or Uniqlo or Burberry",
+            ("zara", "uniqlo", "burberry"),
+            "slim jeans",
+        ),
+        (
+            "búscame una chaqueta negra en Zara y Uniqlo",
+            "chaqueta negra on Zara or Uniqlo",
+            ("zara", "uniqlo"),
+            "chaqueta negra",
+        ),
+    ],
+)
+def test_a_shopping_request_naming_a_shop_skips_the_router(said, line, brands, what):
+    assert answers.early_shop(said) == line
+    assert shop.parse_query(line) == (brands, what)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "buy me a black jacket on Zara",  # buying is never this path
+        "find me a black jacket",  # no shop named: the router decides
+        "find me a black jacket on Zara and then email it to Ana",
+        "find me the cheapest black jacket on Zara under 50 pounds",
+        "find me 2 jackets on Zara",
+        "open Zara",
+        "find me a jacket on Amazon",
+    ],
+)
+def test_anything_else_still_goes_to_the_router(said):
+    assert answers.early_shop(said) is None
+
+
+def test_the_router_is_not_called_for_a_named_shop():
+    from freefall.providers.fake import FakeProvider
+
+    class NoRouter(FakeProvider):
+        async def stream(self, *a, **k):
+            raise AssertionError("router called")
+            yield ""
+
+    out = asyncio.run(
+        answers.answer("find me a black jacket on Zara", NoRouter(script=""), "k", today="today", speculate=True)
+    )
+    assert out.kind == "shop" and out.query == "black jacket on Zara" and out.ms["route"] < 50

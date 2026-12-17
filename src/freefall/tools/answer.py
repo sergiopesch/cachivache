@@ -347,6 +347,39 @@ def early_query(clause: str) -> str | None:
     return None
 
 
+_SHOP = r"(?:zara|uniqlo|burberry)"
+_SHOPS = rf"{_SHOP}(?:(?:\s*,\s*|\s+(?:or|and|o|y)\s+){_SHOP})*"
+_ITEM = r"(?P<item>[^\W\d_]+(?:[\s'-][^\W\d_]+){0,5})"
+_SHOP_EN = re.compile(
+    rf"(?:can you |could you )?(?:(?:find|show|get)(?: me)?|(?:search|look) for) (?:(?:a pair of|an|a|some) )?{_ITEM}"
+    rf" (?:on|at|from|in) (?P<shops>{_SHOPS})",
+    re.I,
+)
+_SHOP_ES = re.compile(
+    rf"(?:búscame|buscame|busca|enséñame|enseñame|muéstrame|muestrame) (?:(?:un|una|unos|unas) )?{_ITEM}"
+    rf" (?:en|de) (?P<shops>{_SHOPS})",
+    re.I,
+)
+
+
+def early_shop(clause: str) -> str | None:
+    """The SHOP line for a shopping request in a fixed grammar that names at
+    least one of the three shops ("find me a black jacket on Zara or
+    Uniqlo"), or None. Such a request can only be SHOP, so the router is
+    skipped; nothing here buys anything (buy is not in the grammar)."""
+    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
+    text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
+    text = re.sub(r"[,\s]+(?:please|por favor)$", "", text, flags=re.I)
+    for grammar in (_SHOP_EN, _SHOP_ES):
+        m = grammar.fullmatch(text)
+        if m:
+            item = " ".join(m.group("item").split())
+            shops = re.findall(_SHOP, m.group("shops"), re.I)
+            names = " or ".join(dict.fromkeys(s.capitalize() for s in shops))
+            return f"{item} on {names}"
+    return None
+
+
 async def answer(
     request: str,
     provider,
@@ -377,7 +410,12 @@ async def answer(
     t0 = perf_counter()
     early = None
     guess = early_query(request) if speculate and brave_key else None
-    if guess:
+    shop = early_shop(request) if speculate and not guess else None
+    if shop:
+        # Names a shop in the fixed shopping grammar: it can only be SHOP.
+        # Saves the router call (552 ms median, 1.4 s p95 on the ThinkPad).
+        reply = f"SHOP {shop}"
+    elif guess:
         # The narrow weather grammar about a listed city can only be a web
         # question: the router could only say SEARCH, so it is skipped and
         # the search starts at once with the rebuilt query. Saves the whole

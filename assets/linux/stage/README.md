@@ -113,6 +113,11 @@ invalid picture leaves the bag in place. The live stage check uses
 local test images and checks the row positions, limits and replacement
 of a previous picture. The shop supplies the thumbnails separately.
 
+If a price arrives while the same JPEG is loading in the same row,
+the stage keeps the original image request. A changed picture gets a
+new frame so the earlier image cannot replace it when it finishes.
+A failed load leaves the bag visible and can be retried on an update.
+
 For a product card the local paint log ends with `thumbnails=N`. This
 counts loaded images attached to the card at its first eligible animation
 frame, including rows below the fold. A bag icon counts as zero. Pictures

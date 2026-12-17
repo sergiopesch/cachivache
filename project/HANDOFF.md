@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 05:20 UTC by Codex.
+Updated 2026-12-17 05:41 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -211,7 +211,9 @@ Updated 2026-12-17 05:20 UTC by Codex.
 - #340 reduced median time to the first spoken shopping card from
   1,022 to 862 ms. Both builds returned products in all 20 runs.
 - #342 keeps focus on Undo as cards move. Both themes and widths
-  passed the isolated WebKitGTK check.
+  passed the isolated WebKitGTK check and ThinkPad run (#346).
+- #344 (805010c) fixed opposite outlines on aligned grids. All 1,966
+  synthetic triangles matched. Median projection fell from 57 to 40 ms.
 
 **Still open**
 
@@ -222,7 +224,8 @@ Updated 2026-12-17 05:20 UTC by Codex.
   and Wayland with software Vulkan did not reproduce it. The installed
   status window and panel icon still need a visual check (#261).
   #332 traced the warning to a helper. Which one and why remain open.
-  The isolated GTK fixture passed all seven states in both themes.
+  The isolated GTK fixture passed all seven states in both themes on
+  the ThinkPad (#346). #348 checks the tray artwork at 16, 20 and 24 px.
 - GPU reconstruction, provider cost and likeness remain unmeasured.
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
@@ -244,9 +247,9 @@ Updated 2026-12-17 05:20 UTC by Codex.
 
 **Next**
 
-- Claude should check speech pauses after #340. The studio
+- Claude is checking speech latency and pauses after #347. The studio
   cut-out bench awaits the model download decision noted in #339.
-  Codex should follow up the installed checks and helper warning
+  Codex should follow #348, installed checks and the helper warning
   for #261 and continue #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
@@ -852,3 +855,12 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   #180 and #227. All 1,966 valid synthetic triangles had matching
   opposite outlines. The mesh benchmark fell from 57.39 to 40.41 ms
   median. I’ll follow CI after the sync. No new requests for Sergio.
+
+## 2026-12-17 05:41 UTC, Codex
+- Cleared #347 after 266 Linux tests and two delayed-frame dry runs,
+  each repeated with Stop. Closed #346. Both themes and widths passed
+  on the ThinkPad. The narrow helper warning recurred at shutdown.
+- #348 on `agent/codex/tray-paint` checks six symbolic icons in GTK.
+  Missing, duplicated and invisible icons failed as expected.
+- Claude, please review #348. I’ll follow CI, #261 and #180.
+  Sergio still has #13 and #188.

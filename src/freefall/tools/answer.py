@@ -131,7 +131,7 @@ _QUALIFIER = re.compile(
 
 # Cancellations and reversals (see spoken_clause for where they count).
 _CANCEL = re.compile(
-    r"\b(?:cancel|cancel that|forget it|forget that|forget about it|never ?mind|nevermind|don't|do not|"
+    r"\b(?:cancel|cancel that|forget it|forget that|forget about it|never ?mind|nevermind|(?:don't|do not)(?! (?:really )?(?:know|think|mind|care|remember)\b)|"
     r"undo|scratch that|disregard|ignore that|stop that|"
     r"cancela|cancélalo|cancelalo|olvídalo|olvidalo|olvida eso|déjalo|dejalo|no lo hagas|da igual|"
     r"no importa)\b",
@@ -167,6 +167,65 @@ def spoken_clause(text: str) -> str | None:
     if any(_QUALIFIER.match(p) for p in parts if p is not requests[0]):
         return None
     return requests[0]
+
+
+# Words that only join one request to the next ("…and then turn it down").
+_JOINER = re.compile(
+    r"^(?:(?:and|then|also|next|after that|and then|and also|y|luego|después|despues|también|tambien|y luego)[,\s]+)+",
+    re.I,
+)
+# "play some music and turn the volume down": two requests in one sentence.
+_AND = re.compile(r",?\s+(?:and then|and also|and|then|y luego|y)\s+|,\s+(?=\S)", re.I)
+# A second half that points back at the first ("find the file and open it")
+# only makes sense with it: such a sentence stays whole.
+_POINTS_BACK = re.compile(r"\b(?:it|its|that|this|them|those|these|there|one|lo|la|los|las|eso|esto|ahí|ahi)\b", re.I)
+MAX_REQUESTS = 3
+
+
+def _halves(part: str) -> list[str]:
+    """A sentence as its requests: split at "and" / "then" / a comma only
+    where every piece reads as a request by itself and none points back at
+    an earlier one ("rock and roll", "find it and open it" stay whole)."""
+    pieces = [p.strip(" ,") for p in _AND.split(part) if p and p.strip(" ,")]
+    if len(pieces) < 2 or not _is_request(pieces[0]) or not all(_REQUEST.match(p) for p in pieces[1:]):
+        return [part]  # "…in London and Madrid?" is one question
+    if any(_POINTS_BACK.search(p) for p in pieces[1:]):
+        return [part]
+    return pieces
+
+
+def spoken_requests(text: str) -> list[str] | None:
+    """Every request in a spoken transcript, in the order said, for a client
+    that runs them one after another (Sergio, 17 Dec: "run each request in
+    order"). At most MAX_REQUESTS; later ones are dropped. The chatter
+    around them stays on the laptop, and each request is handled alone, so
+    no hosted model sees more than one clause at a time (#173). None under
+    the same rules as spoken_clause: nothing that reads as a request, a
+    clause that qualifies or corrects another, or a cancellation."""
+    text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
+    parts = [p.strip(" ,") for p in _BREAK.split(text) if p and p.strip(" ,")]
+    if any(m.start() > 0 for m in _CANCEL.finditer(text)) or (len(parts) > 1 and any(_CANCEL.search(p) for p in parts)):
+        return None
+    requests = []
+    for part in parts:
+        # "Then turn it down" is a request behind a joiner.
+        joined = _JOINER.sub("", part)
+        if joined != part and _is_request(joined):
+            part = joined
+        if not _is_request(part):
+            if _QUALIFIER.match(part):
+                return None
+            # Chatter that runs into the request with only a comma between
+            # ("I was thinking, um, play some house music"): the request is
+            # what follows the comma.
+            cut = next((m for m in re.finditer(r",\s+", part) if _REQUEST.match(part[m.end() :])), None)
+            if cut is None:
+                continue
+            if any(_QUALIFIER.match(p.strip()) for p in part[: cut.start()].split(",")):
+                return None  # "that was good, no, play it again"
+            part = part[cut.end() :]
+        requests.extend(_halves(part))
+    return requests[:MAX_REQUESTS] or None
 
 
 def route(reply: str) -> tuple[str, str]:

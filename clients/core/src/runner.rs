@@ -457,6 +457,9 @@ fn wait_for<T: Transport>(
 ) -> Result<(), String> {
     let mut started = false;
     let mut last_frame = Duration::ZERO;
+    // Every task's latest state: several spoken requests arrive as one
+    // active task and queued ones behind it (capability requests.queue).
+    let mut states: Vec<(String, String)> = Vec::new();
     loop {
         let remaining = budget.saturating_sub(elapsed());
         if remaining.is_zero() {
@@ -476,8 +479,16 @@ fn wait_for<T: Transport>(
                     heard(&t.title);
                 }
                 started = true;
+                let id = t.task_id.to_string();
+                match states.iter_mut().find(|(k, _)| *k == id) {
+                    Some(known) => known.1 = t.state.clone(),
+                    None => states.push((id, t.state.clone())),
+                }
                 match t.state.as_str() {
-                    "done" => return Ok(()),
+                    // Done once nothing else is queued or running.
+                    "done" if !states.iter().any(|(_, s)| s == "queued" || s == "active") => {
+                        return Ok(());
+                    }
                     "stopped" => return Err("task stopped".into()),
                     _ => {}
                 }
@@ -586,6 +597,55 @@ mod tests {
         let mut clock = [0, 0, 0].into_iter().map(Duration::from_secs);
         let outcome = wait_for_task(&mut c, budget, || clock.next().unwrap_or(budget));
         assert_eq!(outcome, Err("Web search failed: Brave Search: HTTP 429".into()));
+    }
+
+    #[test]
+    fn queued_requests_keep_the_session_open_until_the_last_is_done() {
+        use crate::protocol::{encode, ev};
+        use crate::transport::mem_pair;
+        use serde_json::json;
+
+        let check = |events: &[(u64, &str)], expected: Result<(), String>| {
+            let (transport, mut brain) = mem_pair();
+            let (backends, _h) = fakes::backends(Some(FAKE_TARGET));
+            let mut c = Client::new(ClientConfig::new("test"), transport, backends);
+            let created = json!({"session": "s_1", "brain": "test"});
+            brain
+                .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+                .unwrap();
+            c.start(Duration::from_secs(1)).unwrap();
+            for (i, (id, state)) in events.iter().enumerate() {
+                let task = json!({"task_id": id, "state": state, "title": "test"});
+                brain
+                    .send_text(encode(ev::TASK_UPDATED, Some("s_1"), 1.0, i as u64 + 2, &task))
+                    .unwrap();
+            }
+            let budget = Duration::from_secs(5);
+            let mut clock = std::iter::repeat_n(Duration::ZERO, events.len() * 3 + 3);
+            let outcome = wait_for_task(&mut c, budget, || clock.next().unwrap_or(budget));
+            assert_eq!(outcome, expected, "{events:?}");
+        };
+        // The first of two is done while the second waits: not finished.
+        check(
+            &[(1, "active"), (2, "queued"), (1, "done"), (2, "queued")],
+            Err(TASK_TIMEOUT.into()),
+        );
+        check(
+            &[
+                (1, "active"),
+                (2, "queued"),
+                (1, "done"),
+                (2, "active"),
+                (1, "done"),
+                (2, "done"),
+            ],
+            Ok(()),
+        );
+        // A failed request ends the wait at once.
+        check(
+            &[(1, "active"), (2, "queued"), (1, "stopped")],
+            Err("task stopped".into()),
+        );
     }
 
     #[test]

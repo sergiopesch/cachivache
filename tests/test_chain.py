@@ -1,0 +1,153 @@
+"""Several spoken requests in one go run one after another (17 Dec)."""
+
+import asyncio
+import json
+
+import pytest
+
+from freefall.tools import answer as answers
+
+from test_server import ack, client, send
+
+CAPS = ["open.app_only", "media.mpris", "answers.disclosed", "requests.queue"]
+
+
+@pytest.mark.parametrize(
+    "said,requests",
+    [
+        (
+            "Okay so I was thinking, um, play some house music. Then turn the volume down a bit. "
+            "And what's the weather in London?",
+            ["um, play some house music.", "turn the volume down a bit.", "what's the weather in London?"],
+        ),
+        ("Play some music and turn the volume down.", ["Play some music", "turn the volume down."]),
+        ("Play music, turn the volume down and open the calculator.", None),
+        ("That is too loud. Turn the music down.", ["Turn the music down."]),
+        # One request, however it reads.
+        ("Search for rock and roll.", ["Search for rock and roll."]),
+        ("Find the file and open it.", ["Find the file and open it."]),
+        ("What is the weather in London and Madrid?", ["What is the weather in London and Madrid?"]),
+        ("I don't know. Play some music.", ["Play some music."]),
+        # A condition, a correction or a withdrawal: nothing runs.
+        ("Turn the music down. Okay, only if the meeting has ended.", None),
+        ("Play jazz. Never mind.", None),
+        ("Play jazz. Actually, play rock.", None),
+        ("That was good, no, play it again.", None),
+        ("Play some music. Don't do that.", None),
+        ("Nice day. I like it.", None),
+    ],
+)
+def test_the_requests_in_what_was_said(said, requests):
+    if said.startswith("Play music, turn"):
+        requests = ["Play music", "turn the volume down", "open the calculator."]
+    assert answers.spoken_requests(said) == requests
+
+
+def test_at_most_three_requests_run():
+    said = "Play music. Turn the volume down. Open the calculator. Open the settings."
+    assert answers.spoken_requests(said) == ["Play music.", "Turn the volume down.", "Open the calculator."]
+
+
+async def _events(ws, stop):
+    """Events until `stop(event)`; commands are acknowledged as they come."""
+    seen = []
+    async with asyncio.timeout(5):
+        while True:
+            event = json.loads(await ws.recv())
+            seen.append(event)
+            if event["type"] == "computer.commands":
+                for cmd in event["data"]["cmds"]:
+                    await ack(ws, cmd)
+            if stop(event):
+                return seen
+
+
+def _lines(seen):
+    return [c["line"] for e in seen if e["type"] == "computer.commands" for c in e["data"]["cmds"]]
+
+
+def _states(seen):
+    states = {}
+    for e in seen:
+        if e["type"] == "task.updated":
+            states.setdefault(e["data"]["title"], []).append(e["data"]["state"])
+    return states
+
+
+def test_two_spoken_requests_run_in_order_as_two_tasks():
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            started = await s.start("That is loud. Turn the volume down and play some music.", user=True, stt_ms=4)
+            assert started["title"] == "Turn the volume down"
+            done = set()
+
+            def finished(e):
+                if e["type"] == "task.updated" and e["data"]["state"] == "done":
+                    done.add(e["data"]["task_id"])
+                return len(done) == 2
+
+            seen = await _events(ws, finished)
+            assert _lines(seen) == ["volume -10", "media play"]
+            states = _states(seen)
+            assert "loud" not in json.dumps(seen)
+            # The second was listed as queued while the first ran.
+            assert states["play some music."][0] == "queued" and states["play some music."][-1] == "done"
+            assert not s.turn_busy() or await asyncio.sleep(0.05) or not s.turn_busy()
+
+    asyncio.run(run())
+
+
+def test_a_client_that_does_not_wait_for_queued_tasks_keeps_the_single_request_rule():
+    async def run():
+        async with client(platform="linux", capabilities=CAPS[:-1]) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start("Turn the volume down and play some music.", user=True, stt_ms=4)
+            assert len(s.tasks.list()) == 1 and s.chain is None
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["Turn the volume down. Well, turn the music up.", "Play some music. Then pause.", "Turn it up. Then cancel that."],
+)
+def test_requests_that_undo_each_other_are_not_a_list(said):
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            seen = await _events(ws, lambda e: e["type"] == "error")
+            assert seen[-1]["data"]["code"] == "unclear" and not _lines(seen) and s.chain is None
+
+    asyncio.run(run())
+
+
+def test_stop_ends_the_chain_and_the_queued_request_never_runs():
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start("Turn the volume down and play some music.", user=True, stt_ms=4)
+            await s.stop()
+            assert not s.turn_busy() and s.chain.done()
+            assert [t.status for t in s.tasks.list()] == ["done", "done"] and len(s.stopped) == 2
+
+    asyncio.run(run())
+
+
+def test_a_failed_request_stops_the_ones_after_it():
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start("Turn the volume down and play some music.", user=True, stt_ms=4)
+            lines = []
+            async with asyncio.timeout(5):
+                while not s.chain.done():
+                    event = json.loads(await ws.recv())
+                    if event["type"] == "computer.commands":
+                        lines += [c["line"] for c in event["data"]["cmds"]]
+                        failed = dict(cmd_id=event["data"]["cmds"][0]["cmd_id"], at=1, ok=False, error="volume_failed")
+                        await send(ws, "computer.command.results", results=[failed])
+            assert "media play" not in lines and len(s.stopped) == 2 and not s.turn_busy()
+
+    asyncio.run(run())

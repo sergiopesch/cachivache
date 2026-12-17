@@ -1030,3 +1030,37 @@ def test_music_requests_are_instant_media_lines_on_linux(text, op):
 def test_bare_or_unrelated_words_never_drive_music(text):
     intent = instant.match(text, platform="linux", supports_media=True)
     assert intent is None or intent.kind != "media"
+
+
+@pytest.mark.parametrize(
+    "text,line",
+    [
+        # Sergio's own words on 17 Dec, which went to the planner (7-16 s).
+        ("Turn the music lower.", "volume -10"),
+        ("Turn their music down a little bit.", "volume -10"),
+        ("turn the music up", "volume +10"),
+        ("turn up the music a bit", "volume +10"),
+        ("lower the music", "volume -10"),
+        ("make the music quieter", "volume -10"),
+        ("music louder", "volume +10"),
+        ("turn the sound down slightly", "volume -10"),
+    ],
+)
+def test_natural_music_loudness_phrases_are_instant(text, line):
+    intent = instant.match(text, platform="linux")
+    assert intent is not None and instant.plan(intent, 1920, 1080) == [line]
+
+
+@pytest.mark.parametrize(
+    "text", ["Hey, let's play some music.", "lets play music", "can we play some music", "listen to some music"]
+)
+def test_lets_play_some_music_is_instant(text):
+    assert instant.match(text, platform="linux", supports_media=True) == instant.Intent("media", text="play")
+
+
+@pytest.mark.parametrize(
+    "text", ["turn the music down and open firefox", "lower the music video quality", "turn the music off later"]
+)
+def test_longer_requests_about_music_still_go_to_the_model(text):
+    intent = instant.match(text, platform="linux", supports_media=True)
+    assert intent is None or intent.kind not in ("volume", "media")

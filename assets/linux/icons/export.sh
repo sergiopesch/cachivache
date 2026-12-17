@@ -13,3 +13,8 @@ mkdir -p ../../brand
 for mode in light dark; do
     inkscape "../../cachivache-$mode.svg" -w 1024 -o "../../brand/cachivache-$mode.png"
 done
+
+# Also ship the vector set when the desktop is packaged on its own.
+for folder in scalable/apps scalable/status symbolic/apps; do
+    cp "hicolor/$folder/$app"*.svg "../../../clients/linux/desktop/icons/hicolor/$folder/"
+done

@@ -64,7 +64,7 @@ def test_a_spoken_request_goes_ready_hearing_working_ready():
     s = Status()
     feed(s, ("stderr", READY))
     assert (s.phase, s.talk_keys, s.stop_keys) == (Phase.IDLE, "Super+T", "Super+Escape")
-    assert s.hint == "Hold Super+T and speak"
+    assert s.hint == "Hold Super+T to talk · tap for hands-free"
     feed(s, ("stderr", "Listening… let go (or press Super+T again) to send."))
     assert s.phase == Phase.HEARING
     feed(s, ("stdout", "heard: abre firefox"))
@@ -82,7 +82,11 @@ def test_gnome_shortcut_labels_read_naturally():
             "Ready. Hold Press <Super>t, say your request, let go. Press <Super>Escape stops everything. Ctrl+C quits.",
         ),
     )
-    assert (s.talk_keys, s.stop_keys, s.hint) == ("Super+T", "Super+Escape", "Hold Super+T and speak")
+    assert (s.talk_keys, s.stop_keys, s.hint) == (
+        "Super+T",
+        "Super+Escape",
+        "Hold Super+T to talk · tap for hands-free",
+    )
 
 
 def test_failures_stops_and_slips_are_told_apart():
@@ -229,7 +233,11 @@ def test_the_menu_offers_what_fits_the_state():
     labels = lambda items: [i.label for i in items if not i.separator]  # noqa: E731
     ready = feed(Status(), ("stderr", READY))
     items = menu_mod.build(ready, autostart=False, has_keys=True)
-    assert labels(items)[:3] == ["Ready: Hold Super+T and speak", "Show Cachivache", "Pause listening"]
+    assert labels(items)[:3] == [
+        "Ready: Hold Super+T to talk · tap for hands-free",
+        "Show Cachivache",
+        "Pause listening",
+    ]
     assert "API keys…" in labels(items) and labels(items)[-1] == "Quit Cachivache"
     paused = menu_mod.build(Status(phase=Phase.PAUSED), autostart=True, has_keys=False)
     assert "Resume listening" in labels(paused) and "API keys…" not in labels(paused)
@@ -373,3 +381,70 @@ def test_quit_wins_over_a_restart_and_a_pending_retry(tmp_path, monkeypatch):
     sup._restart_client()
     assert not port_open(port)
     assert all(not s.alive() for s in sup.services.values())
+
+
+def test_hands_free_lines_are_status_and_drive_the_listening_state():
+    talk = (ROOT / "clients/linux/src/talk.rs").read_text(encoding="utf-8")
+    for text in (
+        '"Or tap {talk_keys} once to talk hands-free."',
+        '"Listening… hands-free, just speak. Press {talk_keys} again to stop listening."',
+        '"Stopped listening."',
+        '"✗ the microphone stopped; stopped listening"',
+        '"(ignored: not a request)"',
+    ):
+        assert text in talk, text
+    err = ClientRedactor("stderr")
+    for line in (
+        "Or tap Super+T once to talk hands-free.",
+        "Listening… hands-free, just speak. Press Super+T again to stop listening.",
+        "Stopped listening.",
+        "✗ the microphone stopped; stopped listening",
+        "(ignored: not a request)",
+    ):
+        assert err(line) == line
+    assert err("Stopped listening. and private words") == "<5 words, not kept>"
+    status = feed(
+        Status(),
+        ("stderr", READY),
+        ("stderr", "Listening… hands-free, just speak. Press Super+T again to stop listening."),
+    )
+    assert status.phase == Phase.HEARING
+    feed(status, ("stderr", "Stopped listening."))
+    assert status.phase == Phase.IDLE
+
+
+def test_a_hands_free_session_leaves_no_unfinished_turn():
+    """Ready, a tap (the hold's Listening line), hands-free, one request,
+    one bit of talk that was not a request, then off: one finished turn."""
+    status = feed(
+        Status(),
+        ("stderr", READY),
+        ("stderr", "Listening… let go (or press Super+T again) to send."),
+        ("stderr", "Listening… hands-free, just speak. Press Super+T again to stop listening."),
+    )
+    assert status.phase == Phase.HEARING and status.hands_free
+    assert status.hint == "Just speak · press Super+T again to stop"
+    assert not status.turns, "the tap was not a request"
+    feed(status, ("stdout", "heard: turn the music down"), ("stderr", "✓ done (0.3 s)"))
+    feed(status, ("stderr", "Listening… hands-free, just speak. Press Super+T again to stop listening."))
+    feed(status, ("stdout", "heard: so I was thinking about dinner"), ("stderr", "(ignored: not a request)"))
+    feed(status, ("stderr", "Listening… hands-free, just speak. Press Super+T again to stop listening."))
+    feed(status, ("stderr", "Stopped listening."), ("stderr", "Ready. Hold Super+T to talk again."))
+    assert [t.ok for t in status.turns] == [True]
+    assert status.phase == Phase.IDLE and not status.hands_free
+    assert "tap for hands-free" in status.hint
+
+
+def test_hands_free_ends_cleanly_when_the_microphone_or_shortcuts_go():
+    for last in (
+        "✗ the microphone stopped; stopped listening",
+        "✗ the stop or talk shortcut went away (GNOME closed the shortcut session or a binding was removed); start again to rebind",
+    ):
+        status = feed(
+            Status(),
+            ("stderr", READY),
+            ("stderr", "Listening… hands-free, just speak. Press Super+T again to stop listening."),
+            ("stderr", last),
+        )
+        assert not status.hands_free and status.phase == Phase.IDLE
+        assert all(t.ok is not None for t in status.turns)

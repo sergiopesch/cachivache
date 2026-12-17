@@ -47,6 +47,7 @@ pub mod standby;
 pub mod talk;
 pub mod target;
 pub mod tool;
+pub mod vad;
 pub mod wifi;
 pub mod windows;
 

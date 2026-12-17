@@ -37,6 +37,11 @@ def body(now="2026-12-17T09:15", code=61, is_day=1):
         ("What's the weather like in Madrid tomorrow?", ("Madrid", "tomorrow", False)),
         ("¿Qué tiempo hace en Madrid hoy?", ("Madrid", "hoy", True)),
         ("what's the weather in Atlantis", None),
+        ("what's the weather in London tonight", None),
+        ("what's the weather in London this weekend", None),
+        ("¿Qué tiempo hace en Madrid esta noche?", None),
+        ("qué tiempo hará en Madrid este fin de semana", None),
+        ("qué tiempo hará en Madrid mañana", ("Madrid", "mañana", True)),
         ("what's the weather in London and book a table", None),
     ],
 )
@@ -179,3 +184,35 @@ def test_session_shows_the_forecast_card_and_falls_back_to_the_web_when_the_serv
     seen, shown, _ = _stage_session_answer(monkeypatch, True, spy)
     cards = [m for m in shown if m.get("type") == "card"]
     assert calls == [True, False] and cards[-1]["kind"] == "answer"
+
+
+def test_a_slow_forecast_stops_at_the_task_limit_and_starts_nothing_new(monkeypatch):
+    from freefall.config import Config
+
+    from test_answers import _events, _send, _session
+
+    calls = []
+
+    async def slow(place, when="", spanish=False):
+        calls.append("forecast")
+        await asyncio.sleep(5)
+
+    real = answers.answer
+
+    async def spy(*a, **kw):
+        calls.append(("answer", kw.get("weather")))
+        return await real(*a, **kw)
+
+    monkeypatch.setattr(weather, "forecast", slow)
+    monkeypatch.setattr(answers, "answer", spy)
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router", max_seconds=0.3)
+        async with _session(cfg, "dry-run") as (ws, s):
+            await _send(ws, "input.text.append", text="what's the weather in London")
+            return await _events(ws)
+
+    seen = asyncio.run(go())
+    assert calls == [("answer", True), "forecast"]
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["search"]
+    assert not any(e["type"] == "computer.commands" for e in seen)

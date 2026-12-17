@@ -328,6 +328,9 @@ _WEATHER_EN = re.compile(
 _WEATHER_ES = re.compile(r"(?:qué tiempo (?:hace|hará|va a hacer)|(?:va a llover|lloverá)) en (?P<rest>.+)", re.I)
 
 
+_FORECAST_WHEN = frozenset({"", "today", "hoy", "tomorrow", "mañana"})
+
+
 def weather_place(clause: str) -> tuple[str, str, bool] | None:
     """(listed city, day word or "", Spanish?) for a weather question in the
     narrow grammar about a listed city, else None. Same grammar as early_query."""
@@ -344,7 +347,11 @@ def weather_place(clause: str) -> tuple[str, str, bool] | None:
                 rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
                 break
         place = _PLACES.get(rest)
-        return (place, when, spanish) if place else None
+        # The forecast covers now and tomorrow; "tonight" or "this weekend"
+        # stay on the web path rather than show the wrong hours.
+        if not place or when not in _FORECAST_WHEN:
+            return None
+        return place, when, spanish
     return None
 
 

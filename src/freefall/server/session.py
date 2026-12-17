@@ -1211,7 +1211,7 @@ class Session:
             why: list[str] = []
             # One deadline for the whole request: routing and search count
             # against the same task limit as the planner that may follow.
-            async with asyncio.timeout(self.cfg.max_seconds):
+            async with asyncio.timeout(self._left(started)):
                 out = await answers.answer(
                     request,
                     provider,
@@ -1247,9 +1247,20 @@ class Session:
             log(f"task {t.id} to the planner: {'; '.join(why) or 'no route'}")
             return await self.plan(b, t, budget=self.cfg.max_seconds - (time.monotonic() - started), request=request)
         if out.kind == "weather":
-            if await self._weather(t, out):
+            # The forecast and any web fallback share the task's one deadline.
+            try:
+                async with asyncio.timeout(self._left(started)):
+                    shown = await self._weather(t, out)
+            except TimeoutError:
+                message = "Web search failed: the task time limit was reached"
+                log(f"task {t.id} answer: {message}")
+                self.stopped.add(t.id)
+                self.tasks.note(message, t.id)
+                await self.emit("error", code="search", message=message)
                 return await self._answer_finished(t)
-            # The weather service failed: answer from the web as before.
+            if shown:
+                return await self._answer_finished(t)
+            # The weather service failed: answer from the web in the time left.
             return await self._answer(b, t, request, provider, today, started, stream, weather=False)
         if out.kind == "shop":
             if stream is not None:
@@ -1293,6 +1304,10 @@ class Session:
             self.guide_history.append((t.title[:300], out.text[:600]))
             del self.guide_history[:-GUIDE_HISTORY]
         await self._answer_finished(t)
+
+    def _left(self, started) -> float:
+        """Seconds left of the task limit that began at `started`."""
+        return max(0.001, self.cfg.max_seconds - (time.monotonic() - started))
 
     async def _weather(self, t, out) -> bool:
         """A forecast card for a listed-city weather question (tools/weather.py):

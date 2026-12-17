@@ -155,24 +155,45 @@ def test_a_search_already_answered_is_not_asked_again_for_a_while(fake):
 
 
 def test_kept_words_are_gone_after_their_time_with_no_later_request(fake, monkeypatch):
-    """Codex on #508: expiry must not wait for the same words to be asked."""
-    fake()
-    monkeypatch.setattr(spotify, "CACHE_S", 0.05)
+    """Codex on #508: expiry must not wait for the same words to be asked,
+    and asking again must not move it forward."""
+    f = fake()
+    monkeypatch.setattr(spotify, "CACHE_S", 0.06)
     sp = spotify.Spotify("cid", "rt", save=lambda t: None)
 
     async def go():
-        await sp.find("house music")
+        found = await sp.find("house music")
+        first = sp._found["house music"]
         await asyncio.sleep(0.03)
         await sp.find("jazz music")  # another request does not extend the first
-        assert set(sp._found) == {"house music", "jazz music"}
-        await asyncio.sleep(0.03)
-        assert set(sp._found) == {"jazz music"}
-        # Kept again: the first entry's timer must not remove the newer one.
-        old = sp._found["jazz music"]
-        sp.keep("jazz music", old[1])
-        await asyncio.sleep(0.03)  # the old timer's time has passed
-        assert "jazz music" in sp._found and sp._found["jazz music"] is not old
+        assert await sp.find("house music") == found  # nor does a hit
+        sp.keep("house music", found)  # nor the accepted request keeping it again
+        assert sp._found["house music"] is first and _searches(f) == 2
         await asyncio.sleep(0.04)
+        assert set(sp._found) == {"jazz music"}  # gone 0.06 s after it was first kept
+        await asyncio.sleep(0.04)
+        assert sp._found == {}
+
+    asyncio.run(go())
+
+
+def test_an_old_timer_never_removes_a_newer_answer(fake, monkeypatch):
+    fake()
+    now = [0.0]
+    monkeypatch.setattr(spotify, "CACHE_S", 0.05)
+    sp = spotify.Spotify("cid", "rt", save=lambda t: None, clock=lambda: now[0])
+
+    async def go():
+        found = await sp.find("house music")
+        old = sp._found["house music"]
+        old[2].cancel()  # hold the old timer back and fire it by hand below
+        now[0] = 1.0  # by the clock the answer is too old: kept anew
+        sp.keep("house music", found)
+        new = sp._found["house music"]
+        assert new is not old
+        sp._forget("house music", old)  # the old entry's timer, late
+        assert sp._found.get("house music") is new
+        await asyncio.sleep(0.07)
         assert sp._found == {}
 
     asyncio.run(go())

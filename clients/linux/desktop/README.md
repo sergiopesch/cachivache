@@ -56,6 +56,13 @@ These captures use sample requests and the Cachivache icons from [#271](https://
   else becomes `<N words, not kept>`); other logs lose quoted text and anything
   after "heard". Both unless
   `keep_transcripts = true`. API keys stay in the keyring (`scripts/linux/keys.sh`).
+- **Request order**. The desktop sets `CACHIVACHE_ORDERED_OUTPUT=1` for
+  its voice client. That client writes one tagged line per result on the
+  same pipe as its status updates. The reader treats those lines as
+  private output before logging, so a stopped request stays in order
+  with its completion. Standalone use keeps the usual two streams.
+  Rebuild the Linux client as well as updating the desktop app to get
+  the ordering fix. Older clients still work with the two readers.
 - **Icons**: the installer uses the complete theme in
   `assets/linux/icons/`. The standalone package carries the same SVGs in `icons/`.
   If the desktop theme lacks the logo or a status icon, the window also

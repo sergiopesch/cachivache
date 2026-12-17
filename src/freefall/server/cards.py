@@ -105,3 +105,80 @@ def undo_bluetooth_line(op: str, device: str) -> str:
     from ..commands import quote
 
     return f"bluetooth {'disconnect' if op == 'connect' else 'connect'} {quote(device)}"
+
+
+_POSE_NAMES = {"front": "Front", "side": "Side", "back": "Back"}
+
+
+def camera_card(view, cid: str | None = None) -> dict:
+    """The hands-free capture's state (studio.capture.View) as a camera card.
+
+    Data only: which pose, the hint or the countdown, and whether photos are
+    being saved. The live preview never travels in a card. Private, so it is
+    masked like everything else before a hosted screen capture."""
+    if view.phase == "done":
+        title = "Photos taken" if view.armed else "Dry run: no photo saved"
+    elif view.phase == "stopped":
+        title = "Capture stopped"
+    else:
+        title = f"{_POSE_NAMES.get(view.pose, 'Pose')} · {view.step} of {view.of}"
+    data = {
+        "phase": view.phase,
+        "pose": view.pose,
+        "step": view.step,
+        "of": view.of,
+        "hint": _cut(view.hint, 80),
+        "countdown": view.countdown,
+        "saving": view.armed,
+        # Plain line for the generic template until Codex's camera look lands (#261).
+        "text": str(view.countdown) if view.phase == "countdown" else _cut(view.hint, 80),
+    }
+    return {
+        "id": cid or card_id(),
+        "kind": "camera",
+        "state": "ready",
+        "title": title,
+        "data": data,
+        "actions": [],
+        "private": True,
+    }
+
+
+ITEMS_MAX = 12
+
+
+def _money(price, currency) -> str:
+    if price is None:
+        return ""
+    sym = {"GBP": "£", "EUR": "€", "USD": "$"}.get(currency or "", "")
+    return f"{sym}{price:,.2f}" if sym else f"{price:,.2f} {currency or ''}".strip()
+
+
+def products_card(query: str, products, state: str = "ready", cid: str | None = None) -> dict:
+    """Shop products (shop.record.Product) as one products card, best first.
+
+    Image URLs travel as data for the brain to fetch later; the stage never
+    loads a remote image itself."""
+    items = [
+        {
+            "brand": _cut(p.brand, 40),
+            "name": _cut(p.name, 120),
+            "price": _money(p.price, p.currency),
+            "url": p.url[:2000],
+            "image": p.images[0] if p.images else None,
+            "in_stock": p.in_stock,
+            "sizes": list(p.sizes_in_stock[:12]),
+        }
+        for p in list(products)[:ITEMS_MAX]
+    ]
+    brands = ", ".join(dict.fromkeys(i["brand"] for i in items))
+    text = f"{len(items)} from {brands}" if items else ("Looking…" if state == "pending" else "Nothing found")
+    return {
+        "id": cid or card_id(),
+        "kind": "products",
+        "state": state,
+        "title": _cut(query, TITLE_MAX),
+        "data": {"items": items, "text": text},
+        "actions": [],
+        "private": False,
+    }

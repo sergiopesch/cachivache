@@ -50,13 +50,17 @@ def allowed(url: object, hosts: frozenset[str] = ART_HOSTS) -> bool:
     )
 
 
-def encode(raw: bytes, side: int = MAX_SIDE, limit: int = MAX_JPEG) -> str | None:
-    """A JPEG data URL of at most ``side`` square and ``limit`` bytes, or None."""
+def encode(raw: bytes, side: int = MAX_SIDE, limit: int = MAX_JPEG, jpeg_pixels: int = MAX_PIXELS) -> str | None:
+    """A JPEG data URL of at most ``side`` square and ``limit`` bytes, or None.
+    ``jpeg_pixels`` may raise the size cap for a JPEG source only: a JPEG is
+    decoded at a reduced scale (``draft``), so a large one stays cheap."""
     from PIL import Image
 
     try:
         with Image.open(BytesIO(raw)) as im:
-            if im.width * im.height > MAX_PIXELS or im.format not in ("JPEG", "PNG", "WEBP"):
+            if im.format not in ("JPEG", "PNG", "WEBP"):
+                return None
+            if im.width * im.height > (max(jpeg_pixels, MAX_PIXELS) if im.format == "JPEG" else MAX_PIXELS):
                 return None
             im.draft("RGB", (side, side))  # JPEG: decode at a reduced scale
             rgb = im.convert("RGB")
@@ -103,10 +107,19 @@ async def fetch(
     limit: int = MAX_JPEG,
     cache: OrderedDict[str, str] | None = None,
     cache_size: int = CACHE_SIZE,
+    why: list[str] | None = None,
+    jpeg_pixels: int = MAX_PIXELS,
 ) -> str | None:
     """The cover at ``url`` as a JPEG data URL, or None. Cached by URL.
     ``hosts``, ``side``, ``limit`` and ``cache`` let another kind of picture
-    (product thumbnails) use the same guarded route with its own bounds."""
+    (product thumbnails) use the same guarded route with its own bounds.
+    ``why`` collects a short reason for a failure (a status, "timeout"; never
+    the URL), so a log can say why a picture is missing."""
+
+    def no(reason: str) -> None:
+        if why is not None:
+            why.append(reason)
+
     _cache = globals()["_cache"] if cache is None else cache
     if not allowed(url, hosts):
         return None
@@ -119,16 +132,20 @@ async def fetch(
         async with asyncio.timeout(timeout):
             async with http.stream("GET", url, follow_redirects=False) as resp:
                 if resp.status_code != 200:
-                    return None
+                    return no(f"status {resp.status_code}")
                 body = bytearray()
                 async for chunk in resp.aiter_bytes():
                     body += chunk
                     if len(body) > MAX_FETCH:
-                        return None
-            art = await asyncio.to_thread(encode, bytes(body), side, limit)
-    except (TimeoutError, httpx.HTTPError):
-        return None
-    if art is not None:
+                        return no("too large")
+            art = await asyncio.to_thread(encode, bytes(body), side, limit, jpeg_pixels)
+    except TimeoutError:
+        return no("timeout")
+    except httpx.HTTPError as e:
+        return no(type(e).__name__)
+    if art is None:
+        no("not a picture within the bounds")
+    else:
         _cache[url] = art
         while len(_cache) > cache_size:
             _cache.popitem(last=False)

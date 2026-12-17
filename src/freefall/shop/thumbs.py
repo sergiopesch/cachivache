@@ -12,6 +12,7 @@ card: items show first and the pictures arrive as one refresh.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections import OrderedDict
 
 from ..tools import cover
@@ -29,11 +30,28 @@ MAX_TOTAL = 200 * 1024  # all thumbnails of one card (the card line stays under 
 TIMEOUT_S = 1.5
 ALL_S = 3.0  # the whole set: past this the card keeps what arrived
 AT_ONCE = 6
+# Burberry serves 4200 x 4725 JPEG originals (19.8 MP, up to 1 MB; measured
+# 17 Dec, thumbnail in 70 ms median). Decoded at 1/8 scale, never in full.
+JPEG_PIXELS = 32_000_000
 # base64 grows bytes by 4/3: the JPEG itself may be this large.
 _MAX_JPEG = (MAX_DATA_URL - len(cover.PREFIX)) * 3 // 4
 
 _cache: OrderedDict[str, str] = OrderedDict()  # image url -> data URL
 CACHE_SIZE = 96
+# A picture that could not be had is not asked for again for a while: a
+# repeated request must not fetch it, or show the same card twice, each time.
+_failed: OrderedDict[str, tuple[float, str]] = OrderedDict()  # image url -> (when, why)
+FAILED_S = 600.0
+
+
+def _gave_up(url: str) -> str | None:
+    hit = _failed.get(url)
+    if hit is None:
+        return None
+    if time.monotonic() - hit[0] > FAILED_S:
+        _failed.pop(url, None)
+        return None
+    return hit[1]
 
 
 def cached(products: list[Product]) -> dict[str, str]:
@@ -49,9 +67,12 @@ def cached(products: list[Product]) -> dict[str, str]:
 
 def missing(products: list[Product]) -> bool:
     """True when a fetch could add a picture: a product whose picture is on
-    an allowed host and not cached yet."""
+    an allowed host, not cached yet and not just found unobtainable."""
     return any(
-        p.images and cover.allowed(p.images[0], HOSTS) and _cache.get(p.images[0]) is None
+        p.images
+        and cover.allowed(p.images[0], HOSTS)
+        and _cache.get(p.images[0]) is None
+        and _gave_up(p.images[0]) is None
         for p in products[:MAX_THUMBS]
     )
 
@@ -76,9 +97,15 @@ async def fetch(
     out: dict[str, str] = {}
 
     async def one(p: Product) -> None:
+        url = p.images[0]
+        if _gave_up(url) is not None:
+            return
+        why: list[str] = []
         async with gate:
             art = await cover.fetch(
-                p.images[0],
+                url,
+                why=why,
+                jpeg_pixels=JPEG_PIXELS,
                 http=http,
                 timeout=timeout,
                 hosts=HOSTS,
@@ -89,6 +116,10 @@ async def fetch(
             )
         if art:
             out[p.url] = art
+        elif why:
+            _failed[url] = (time.monotonic(), why[0])
+            while len(_failed) > CACHE_SIZE:
+                _failed.popitem(last=False)
 
     tasks = [asyncio.create_task(one(p)) for p in products[:MAX_THUMBS] if p.images]
     if tasks:
@@ -102,6 +133,17 @@ async def fetch(
             await asyncio.gather(*tasks, return_exceptions=True)
     # In the card's order, so the bounds drop the last ones first.
     return _bounded({p.url: out[p.url] for p in products if p.url in out})
+
+
+def failures(products: list[Product]) -> list[str]:
+    """Why pictures on allowed hosts are missing, as "reason xN" (no URLs),
+    for the log."""
+    count: dict[str, int] = {}
+    for p in products[:MAX_THUMBS]:
+        why = _gave_up(p.images[0]) if p.images else None
+        if why:
+            count[why] = count.get(why, 0) + 1
+    return [f"{why} x{n}" for why, n in sorted(count.items())]
 
 
 def skipped_hosts(products: list[Product]) -> list[str]:

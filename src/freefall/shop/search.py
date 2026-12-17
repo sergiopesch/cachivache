@@ -40,7 +40,10 @@ def parse_query(text: str) -> tuple[tuple[str, ...], str]:
     return (named or tuple(BRANDS)), (what or text.strip())[:200]
 
 
-_TITLE_TAIL = re.compile(r"\s*(?:[|·–—-]\s*)?(?:zara|uniqlo|burberry)\b.*$", re.I)
+# A distinct retailer suffix only: separator, then the shop's name and what
+# follows it ("- ZARA United Kingdom"). A brand inside the name stays.
+_TITLE_TAIL = re.compile(r"\s+[|·–—-]\s+(?:zara|uniqlo|burberry)\b[^|·–—-]*$", re.I)
+_BRAND_ONLY = re.compile(r"(?:zara|uniqlo|burberry)\W*(?:official|uk|united kingdom)?\W*", re.I)
 
 
 def from_result(result: web.Result, brand_key: str) -> Product | None:
@@ -50,7 +53,7 @@ def from_result(result: web.Result, brand_key: str) -> Product | None:
     and sizes stay unknown, and the card says so."""
     name = result.title.split(" | ")[0]
     name = " ".join(_TITLE_TAIL.sub("", name).split()).strip(" -|·–—")
-    if not name:
+    if not name or _BRAND_ONLY.fullmatch(name):
         return None
     return Product(
         brand=BRANDS[brand_key].name,

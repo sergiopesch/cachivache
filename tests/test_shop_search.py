@@ -130,6 +130,16 @@ def test_a_page_with_no_product_data_shows_the_search_result_name_only():
     assert from_result(uniqlo, "uniqlo").name == "Utility Jacket"
     assert from_result(burberry, "burberry").name == "Short Cotton Gabardine Trench Coat in Honey - Women"
     assert from_result(Result("ZARA", PAGES["zara"][2], ""), "zara") is None
+    assert from_result(Result("Burberry® Official", PAGES["burberry"][2], ""), "burberry") is None
+    # A brand inside the product name is part of the name (Codex review on #305).
+    for title, name in [
+        ("UNIQLO U Crew Neck T-Shirt | UNIQLO UK", "UNIQLO U Crew Neck T-Shirt"),
+        ("Burberry Check Cotton Shirt | Burberry® Official", "Burberry Check Cotton Shirt"),
+        ("NAZARA Jacket | ZARA UK", "NAZARA Jacket"),
+        ("Basic T-Shirt - ZARA United Kingdom", "Basic T-Shirt"),
+        ("Zara-style Linen Blazer - Uniqlo", "Zara-style Linen Blazer"),
+    ]:
+        assert from_result(Result(title, PAGES["uniqlo"][3], ""), "uniqlo").name == name
 
     async def nothing(url):
         return None

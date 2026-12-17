@@ -97,8 +97,10 @@ def test_with_no_stage_the_result_is_one_say_line(monkeypatch):
 
 def test_no_brave_key_is_reported_not_planned(monkeypatch):
     seen, shown, _, calls = _shop_run(monkeypatch, connect_window=True, key=None)
-    assert calls == {} and not [m for m in shown if m.get("type") == "card"]
-    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["search"]
+    # With the stage up the failure is a notice card, not a notification (#410).
+    (notice,) = [m for m in shown if m.get("type") == "card"]
+    assert (notice["kind"], notice["state"]) == ("status", "error") and "Brave Search key" in notice["data"]["text"]
+    assert calls == {} and not [e for e in seen if e["type"] == "error"]
     assert not any(e["type"] == "computer.commands" for e in seen)
 
 
@@ -133,9 +135,12 @@ def test_a_search_that_fails_midway_takes_its_card_down(monkeypatch):
     monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "k")
     seen, shown, replay = _stage_session_answer(monkeypatch, True, fake_answer)
     types = [(m.get("type"), m.get("id"), m.get("state")) for m in shown]
-    assert types[-1] == ("dismiss", "c_shop", None)
-    assert replay == [{"type": "ready", "v": 1}]  # nothing left to replay
-    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["search"]
+    # The half-filled card comes down, then the failure shows as a notice
+    # card (#410; this test gives every card the id c_shop).
+    assert types[-2:] == [("dismiss", "c_shop", None), ("card", "c_shop", "error")]
+    assert shown[-1]["kind"] == "status" and shown[-1]["data"]["text"] == "Shop search failed: RuntimeError"
+    assert [m.get("kind") for m in replay if m.get("type") == "card"] == ["status"]  # no products card replays
+    assert not [e for e in seen if e["type"] == "error"]
     assert not any(e["type"] == "computer.commands" for e in seen)
 
 

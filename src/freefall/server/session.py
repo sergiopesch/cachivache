@@ -65,7 +65,9 @@ MAX_MEMORY_CHARS = 2000
 UNCLEAR_TITLE = "(unclear speech, nothing sent)"
 # The answer router failed before deciding (#214): nothing was planned.
 FOLLOW_UP_NO_MODEL = "The answer model is not available, so I could not follow that up. Please ask it in full."
-ROUTE_FAILED = "I couldn't tell what to do with that, so I did nothing. Please say it again."
+# Shown, hands-free too: the model failed, not the speech (17 Dec: two router
+# errors read as "ignored" and the user never knew).
+ROUTE_FAILED = "The answer model did not respond, so I did nothing. Please say it again."
 
 
 class LiveStartError(ValueError):

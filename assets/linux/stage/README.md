@@ -39,6 +39,9 @@ together so that the two themes are easy to compare.
   from the shutter. The card never starts a timer, opens the camera or
   receives a photograph. See the [light](camera-light.png) and
   [dark](camera-dark.png) previews.
+- Append `?products` to compare a partial search with a completed one.
+  Prices and sizes are fictional. The stage ignores retailer links and
+  remote images. See the [light](products-light.png) and [dark](products-dark.png) examples.
 - Append `?test` to check actions, updates, keyboard focus, inert source text,
   private markers, pending and error states and viewport overflow.
 - Append `?measure` for timings in milliseconds. Keep the tab visible with the entire first card in view.

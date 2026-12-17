@@ -1277,6 +1277,53 @@ def test_a_code_on_any_other_exception_is_never_logged():
     assert not any("sample" in f for f in out.failed)
 
 
+def test_ignored_speech_keeps_the_card_and_a_real_request_clears_it(monkeypatch):
+    """Background speech that is not a request must not take down the last
+    card or its Undo (Codex review on #395); the next real request does."""
+    from freefall.server.stage import StageHub
+
+    from test_stage import TOKEN, Owner, card, undo_job
+
+    async def fake_answer(request, provider, key, **kw):
+        return answers.Outcome("answer", "Ada Lovelace wrote the first program.", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def go():
+        hub = StageHub(TOKEN)
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            s.stage = hub
+            await hub.publish(
+                card("c_vol", kind="system", actions=[{"id": "undo", "label": "Undo"}]),
+                owner=Owner(),
+                undo=undo_job([]),
+            )
+            await s.start("That was nice.", user=True, stt_ms=5)
+            await s.job
+            kept = "c_vol" in hub.cards and "undo" in hub.cards["c_vol"].offered
+            await s.start("Who is Ada Lovelace?", user=True, stt_ms=5)
+            await s.job
+            return kept, "c_vol" in hub.cards
+
+    assert asyncio.run(go()) == (True, False)
+
+
+@pytest.mark.parametrize("text", ["scroll down", "Who is Ada Lovelace?"])
+def test_stop_before_the_first_step_leaves_no_unawaited_coroutine(text, recwarn):
+    import gc
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            await s.start(text, user=True)
+            await s.stop()
+
+    asyncio.run(go())
+    gc.collect()
+    assert not [w for w in recwarn if "never awaited" in str(w.message)]
+
+
 def test_a_router_error_gets_one_more_try_before_failing():
     from freefall.providers.base import ProviderError
 

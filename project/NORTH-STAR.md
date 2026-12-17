@@ -6,6 +6,33 @@ lands the work.** No PRs only to update this file: the hourly director pass fold
 
 **Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio (17 Dec 08:00 UTC; step 8 works spoken through the silent test mic on the installed app (ac0f5e7): products card in every run, first card 0.57 s after end of speech, down from 1.76 s at midnight. Steps 1-4 with sound wait for Sergio).
 
+## The 10x bar (Sergio, 17 Dec 12:28 UTC)
+
+"Make sure this is 10x better: speed, accuracy, design and UI and UX, end to end." Baseline is
+his own first sessions on 17 Dec (09:08 and 10:27 UTC, installed app). "Now" is main 637c1b3,
+installed at 12:25 UTC, measured with long, real-style spoken clips (Piper through Whisper on a
+silent test mic, dry-run test brain running the installed code, 10 to 20 runs, median / p95 from
+end of speech). A row is met only when Sergio's own session shows it; until then it says so.
+
+| Everyday path | Baseline (his sessions) | Now (silent spoken checks) | 10x target | Largest cost left |
+| --- | --- | --- | --- | --- |
+| Volume wording inside a longer sentence | 6.6 s through the planner | 0.23 s / 0.23 s, 20 of 20 | 0.5 s (met in checks) | end of speech to transcript (0.2 s) |
+| "Play some music" | 13.1 s (router, planner, Spotify cold start) | command at 0.36 s / 0.39 s | 1.3 s to sound | Spotify cold start 6.6 s when it is not running: keep it warm and hidden |
+| "Play house music" / an artist | did not work | search and command at 0.48 s / 0.62 s, 10 of 10 | 0.5 s to command, 1 s to sound | sound began about 3 s after the command in his 10:27 session: Spotify's own start of a new item |
+| Weather for a listed city | messy card with history; 3.7 s web answer the night before | forecast card 0.23 s | 0.4 s (met in checks) | one Open-Meteo 503 gave a 3 s fallback |
+| "And tomorrow?" / "what about Madrid?" | 14.4 s, planner opened a browser | 0.29 s / 3.3 s (the p95 is the 503) | 1.4 s (median meets it in checks, p95 does not) | a cached last forecast would remove the service from the path |
+| Several requests in one go | whole 17.7 s utterance refused | 2 or 3 run in order, last done 0.22 s to 0.9 s | each within its own target | Whisper joining sentences into one question |
+| Any other question (router and answer model) | 2 router errors shown as "ignored" | 4.9 s / 8.0 s, 3 of 10 router errors on a three-part weather question | 1.5 s, no errors | router 1.0 to 2.8 s, then search, then the answer model's first text |
+| "Let's buy some jackets in Zara" | 0 products | first product 0.26 s, card 0.33 s / 1.2 s, 10 of 10 | 1 s (median meets it in checks, p95 does not) | no price or sizes for Zara and Uniqlo (Channel3 key now saved) |
+| Request inside a long ramble | 7 of 16 utterances refused as unclear | 16 s ramble: 10 of 10, 0.78 s / 0.89 s | under 2 % of real requests refused | fillers misheard by Whisper ("um, play" as "I'm playing") in the test voice; his voice unmeasured |
+| Anything that still reaches the screen planner | 6.5 s to 14 s, wrong actions | 6.5 s, then a stop | never for a supported request; a clear notice card in 0.3 s otherwise | requests the router calls ACT with no direct tool |
+| What he sees while it works | nothing until the result (music: 3 s of nothing) | "Playing…" card with the command; notice cards for refusals | something on screen within 0.1 s of every request | cards and states are Codex's (#261 and the 10x design issue) |
+
+Accuracy bar: a fixed set of real-style clips (rambling, fillers, two or three requests, Spanish,
+his own recordings once he allows keeping them) run on every install; 10x means at most 1 wrong or
+refused request in 50, and no request silently dropped. Design and UX bar: see the Codex issue
+linked from AGENTS.md "Current direction".
+
 ## Next up
 
 | Agent | Now | Done when | Queued behind it |
@@ -43,7 +70,7 @@ at the stretch.
 | 9 | Image try-on | Codex | not started | – | 10 s per item | 3 s | ADR 0004 |
 | 10 | Cloth physics drape | Codex | built (synthetic) | – | 20 s per garment | 5 s | #181, #227, #198, #257 |
 | 11 | Catwalk finale | Codex | not started | – | 15 s to start | 5 s | ADR 0004 |
-| 12 | Liquid Glass design | Codex | built (in progress) | ThinkPad Wayland, Radeon 780M (c529171, #324). Weather paint 33.3–33.6 ms median, 34.1–35.1 ms p95 (30 per theme and run). [Painted controls](../assets/linux/stage/README.md#painted-controls) passed contrast at both widths. WebKitWebProcess logged the narrow shutdown warning (#359). Products 26 / 33 ms (#313, 72 updates). [Seven GTK states](../clients/linux/desktop/README.md#status-window-check) passed on isolated GNOME Wayland and Xvfb. ThinkPad fixture (#346, 805010c) passed seven states and [keyboard focus](../assets/linux/stage/README.md#live-stage-window) at both widths, 33.5 ms median and 33.8–34.7 ms p95 for weather. Six tray icons passed GTK rendering at 16, 20 and 24 px in the cloud (#348). [Disconnect check](../assets/linux/stage/README.md#live-stage-window) on Xvfb reduced stale window openings from 30/30 to 0/30 (#355). After 30 ten-card bursts on Xvfb, pending timers fell from 30 to zero (#362). Focus after dismissal passed on Xvfb in WebKit at both widths in both themes (#366). The cached attention icon followed error and recovery on 30 private buses (#372). [Six unchanged rows](../clients/linux/desktop/README.md#recent-request-updates) took 0.21 / 1.68 ms to update on Xvfb, down from 2.99 / 5.69 ms excluding paint (#376). Speech notices restored the previous cards after dismissal in WebKit at both widths (#438). Installed panel and window checks pending | 50 ms | 16 ms (one frame) | #261, #265, #271, [wardrobe previews](../assets/linux/stage/README.md#wardrobe-previews) |
+| 12 | Liquid Glass design | Codex | built (in progress) | ThinkPad Wayland, Radeon 780M (c529171, #324). Weather paint 33.3–33.6 ms median, 34.1–35.1 ms p95 (30 per theme and run). [Painted controls](../assets/linux/stage/README.md#painted-controls) passed contrast at both widths. WebKitWebProcess logged the narrow shutdown warning (#359). Products 26 / 33 ms (#313, 72 updates). [Seven GTK states](../clients/linux/desktop/README.md#status-window-check) passed on isolated GNOME Wayland and Xvfb. ThinkPad fixture (#346, 805010c) passed seven states and [keyboard focus](../assets/linux/stage/README.md#live-stage-window) at both widths, 33.5 ms median and 33.8–34.7 ms p95 for weather. Six tray icons passed GTK rendering at 16, 20 and 24 px in the cloud (#348). [Disconnect check](../assets/linux/stage/README.md#live-stage-window) on Xvfb reduced stale window openings from 30/30 to 0/30 (#355). After 30 ten-card bursts on Xvfb, pending timers fell from 30 to zero (#362). Focus after dismissal passed on Xvfb in WebKit at both widths in both themes (#366). The cached attention icon followed error and recovery on 30 private buses (#372). [Six unchanged rows](../clients/linux/desktop/README.md#recent-request-updates) took 0.21 / 1.68 ms to update on Xvfb, down from 2.99 / 5.69 ms excluding paint (#376). Idle request times updated in 30/30 Xvfb trials, up from 0/30 (#379). Speech notices restored the previous cards after dismissal in WebKit at both widths (#438). Installed panel and window checks pending | 50 ms | 16 ms (one frame) | #261, #265, #271, [wardrobe previews](../assets/linux/stage/README.md#wardrobe-previews) |
 | – | Web answer (weather-style) | Claude | works on laptop | Installed app on 00c7843, typed: 2.1 s median, 3.2 s p95 (n=5), no failed answers. Typed bench (#297): London 1.8 s / 2.4 s; Madrid 1.5 s / 1.9 s; 0 of 50 answer calls failed (was 11 of 61). Left: answer model's first text 1.0-2.6 s plus search 0.4 s; spoken path not yet remeasured | 1.5 s | 0.6 s | #216, #253, #287, #297 |
 
 ## Standing speed item (both agents, every night)

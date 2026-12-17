@@ -41,7 +41,7 @@ at the stretch.
 | 9 | Image try-on | Codex | not started | – | 10 s per item | 3 s | ADR 0004 |
 | 10 | Cloth physics drape | Codex | built (synthetic) | – | 20 s per garment | 5 s | #181, #227, #198, #257 |
 | 11 | Catwalk finale | Codex | not started | – | 15 s to start | 5 s | ADR 0004 |
-| 12 | Liquid Glass design | Codex | built (in progress) | Cloud Chromium product and music updates 33.3–33.4 ms median, 33.5–39.8 ms p95 (30 per theme). Cloud [WebKitGTK](../assets/linux/stage/README.md#live-stage-window) weather 25.5–30.5 ms median, 39.1–237.3 ms p95 (software, two runs per theme). ThinkPad pending | 50 ms | 16 ms (one frame) | #261, #265, #271, [wardrobe previews](../assets/linux/stage/README.md#wardrobe-previews) |
+| 12 | Liquid Glass design | Codex | built (in progress) | Wayland 80a1f08 (#313), paint callbacks on Radeon 780M. Weather 33.4–33.6 ms median, 34.0–34.8 ms p95 (30 per theme and run). Products 26 / 33 ms (72 updates). Installed visual checks pending | 50 ms | 16 ms (one frame) | #261, #265, #271, [wardrobe previews](../assets/linux/stage/README.md#wardrobe-previews) |
 | – | Web answer (weather-style) | Claude | works on laptop | Installed app on 00c7843, typed: 2.1 s median, 3.2 s p95 (n=5), no failed answers. Typed bench (#297): London 1.8 s / 2.4 s; Madrid 1.5 s / 1.9 s; 0 of 50 answer calls failed (was 11 of 61). Left: answer model's first text 1.0-2.6 s plus search 0.4 s; spoken path not yet remeasured | 1.5 s | 0.6 s | #216, #253, #287, #297 |
 
 ## Standing speed item (both agents, every night)

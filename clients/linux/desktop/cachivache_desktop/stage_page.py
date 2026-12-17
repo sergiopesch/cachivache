@@ -45,7 +45,7 @@ def allowed_navigation(uri: str) -> bool:
 def page_message(raw: str) -> dict | None:
     """A validated message from the page, or None. Kinds: loaded, shown,
     empty, painted/evicted {card, state, paint_seq}, card_action {card, action}.
-    Only painted may also carry the number of loaded product thumbnails."""
+    Only painted may also carry product thumbnail counts."""
     try:
         msg = json.loads(raw)
     except (TypeError, ValueError):
@@ -64,6 +64,16 @@ def page_message(raw: str) -> dict | None:
             if type(msg["thumbnails"]) is not int or not 0 <= msg["thumbnails"] <= 12:
                 return None
             fields.add("thumbnails")
+            # The two extra counts travel together. Older pages only
+            # report the first frame. No row can lose its picture between
+            # samples without a new paint sequence.
+            if "thumbnails_next" in msg and "thumbnails_expected" in msg:
+                following, expected = msg["thumbnails_next"], msg["thumbnails_expected"]
+                if type(following) is not int or type(expected) is not int:
+                    return None
+                if not msg["thumbnails"] <= following <= expected <= 12:
+                    return None
+                fields.update(("thumbnails_next", "thumbnails_expected"))
         if (
             set(msg) == fields
             and isinstance(msg["card"], str)
@@ -99,7 +109,7 @@ class PageState:
       ("page", bool)          page usable (renderer loaded) or gone: the app
                               starts or stops its link to the brain on this
       ("action", card, id)    a checked click to forward to the brain
-      ("painted", card, state, seconds[, thumbnails])  local paint log
+      ("painted", card, state, seconds[, thumbnails[, next, expected]])  local paint log
       ("working_latency", seconds)  acceptance to paint, including delivery
 
     Visibility follows only the page's own ordered messages, sent right after
@@ -194,7 +204,11 @@ class PageState:
                 return []  # left the rail before paint, so there is no timing sample
             now = self.clock()
             paint = ("painted", msg["card"], msg["state"], now - arrival.received)
-            effects = [(*paint, msg["thumbnails"]) if "thumbnails" in msg else paint]
+            if "thumbnails" in msg:
+                paint += (msg["thumbnails"],)
+                if "thumbnails_next" in msg:
+                    paint += (msg["thumbnails_next"], msg["thumbnails_expected"])
+            effects = [paint]
             if arrival.accepted is not None:
                 effects.append(("working_latency", now - arrival.accepted))
             return effects

@@ -283,3 +283,34 @@ def test_unrelated_words_never_reach_a_speculative_shop_search():
     ):
         out = asyncio.run(answers.answer(said, FakeProvider(script="ACT\n"), "k", today="today", speculate=True))
         assert out is None  # the router's ACT: handed to the planner, no shop search
+
+
+@pytest.mark.parametrize(
+    "said, line",
+    [
+        # ThinkPad Whisper transcripts of spoken shop requests (17 Dec).
+        ("Find me a black jacket on Zara or Unico.", "black jacket on Zara or Uniqlo"),
+        ("Show me white sneakers on Uniclo.", "white sneakers on Uniqlo"),
+        # No request word: clothing words and a shop can only be a search.
+        ("Slim jeans on Zara.", "Slim jeans on Zara"),
+        ("trench coat on Burberry", "trench coat on Burberry"),
+        ("vaqueros negros en Zara", "vaqueros negros on Zara"),
+    ],
+)
+def test_spoken_shop_requests_and_misheard_shop_names(said, line):
+    assert answers.early_shop(said) == line
+    assert answers.spoken_clause(said) == said.strip()
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["Crinch coat on Burberry", "my sister on Zara", "Sara on Zara", "the jacket I bought on Zara", "Unico"],
+)
+def test_bare_phrases_that_are_not_clothing_stay_unclear(said):
+    assert answers.early_shop(said) is None
+    assert answers.spoken_clause(said) is None
+
+
+def test_misheard_shop_names_pick_the_right_shop():
+    assert shop.parse_query("black jacket on Zara or Unico") == (("zara", "uniqlo"), "black jacket")
+    assert shop.parse_query("coat from Burbery") == (("burberry",), "coat")

@@ -43,6 +43,21 @@ BRANDS = {
 }
 
 
+# Spellings the ThinkPad's Whisper produced for the shops on 17 Dec ("Unico",
+# "Uniclo"). A closed list: a spoken shop name maps here, nothing looser.
+SPOKEN = {
+    "zara": "zara",
+    "uniqlo": "uniqlo",
+    "unico": "uniqlo",
+    "uniclo": "uniqlo",
+    "uniklo": "uniqlo",
+    "uniquelo": "uniqlo",
+    "burberry": "burberry",
+    "burbery": "burberry",
+    "burberri": "burberry",
+}
+
+
 def brand_of(url: str) -> Brand | None:
     """The brand whose domain serves ``url`` over https, else None."""
     try:

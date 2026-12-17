@@ -38,6 +38,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is checking recent request ages in the GTK status window for
+#261 on `agent/codex/status-age` with a synthetic clock.
+
 Codex is checking product names and shop details at both stage widths
 for #261 and #436 on `agent/codex/product-labels`.
 

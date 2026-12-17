@@ -1144,7 +1144,9 @@ class Session:
 
                 clause = answers.spoken_clause(text)
                 intent = None
-                if clause:
+                # A clause cut inside a quotation ('Type "Hello. World."') is
+                # not the whole request: no instant line from a fragment.
+                if clause and not (clause.count('"') % 2 or clause.count("\u201c") != clause.count("\u201d")):
                     intent = matched(clause) or matched(instant.spoken_form(clause))
                 if intent is not None:
                     # Only the accepted clause is the task: its title is what a
@@ -1777,9 +1779,10 @@ class Session:
                     await self._show_bluetooth_card(*b.executor.bluetooth_change)
                 elif b.executor.now_playing is not None:
                     await self._show_now_playing(b.executor.now_playing)
-                elif found is not None:
+                elif found is not None and not b.cfg.dry_run:
                     # Spotify takes a few seconds to start the item (17 Dec:
                     # ~3 s of nothing on screen): say what is coming at once.
+                    # A dry run played nothing, so it shows nothing.
                     await self._show_playing(found)
             if failed or len(b.timings) < len(lines):
                 self.stopped.add(t.id)

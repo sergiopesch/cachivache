@@ -352,6 +352,7 @@ def test_playing_something_shows_what_is_coming_at_once(monkeypatch):
         ("Okay so, um, turn the music down a bit please.", "volume -10"),
         ("Hmm nice song. Can you turn the volume up?", "volume +10"),
         ("Lower the music please.", "volume -10"),
+        ("Well, turn the music down.", "volume -10"),
     ],
 )
 def test_a_spoken_request_inside_filler_still_gets_its_instant_line(said, line):
@@ -367,7 +368,17 @@ def test_a_spoken_request_inside_filler_still_gets_its_instant_line(said, line):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("said", ["Turn the music down. Actually, never mind.", "Turn the music down. Turn it up."])
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Turn the music down. Actually, never mind.",
+        "Turn the music down. Turn it up.",
+        # Filler in front of the second clause hides nothing (Codex, #414).
+        "Turn the volume down. Well, turn the music up.",
+        "Turn the music down. Okay, only if the meeting has ended.",
+        "Turn the music down. Okay, wait.",
+    ],
+)
 def test_a_withdrawn_or_double_spoken_request_gets_no_instant_line(said):
     async def run():
         caps = ["open.app_only", "media.mpris", "answers.disclosed"]
@@ -377,3 +388,18 @@ def test_a_withdrawn_or_double_spoken_request_gets_no_instant_line(said):
             assert (await until(ws, "error"))["code"] == "unclear"
 
     asyncio.run(run())
+
+
+def test_a_clause_cut_inside_a_quotation_gets_no_instant_line(monkeypatch):
+    instant_runs = []
+
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            s.cfg.answers = "fake:router"
+            monkeypatch.setattr(s, "start_instant", lambda *a, **k: instant_runs.append(a))
+            await s.start('That was nice. Type "Hello".', user=True, stt_ms=4)
+            await s.start('That was nice. Type "Hello. World."', user=True, stt_ms=4)
+
+    asyncio.run(run())
+    assert [a[0] for a in instant_runs] == ['Type "Hello".']

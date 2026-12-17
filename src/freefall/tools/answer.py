@@ -99,8 +99,13 @@ _BREAK = re.compile(
 )
 
 
+# Filler people open a spoken clause with. It never decides what a clause is:
+# "Well, turn the music up" is a request and "Okay, only if…" a condition.
+_FILLER = (
+    r"(?:(?:please|hey|ok|okay|so|and|um|uh|er|oh|well|right|alright|now|vale|bueno|pues|cachivache|freefall)[,.\s]+)*"
+)
 _REQUEST = re.compile(
-    r"^(?:(?:please|hey|ok|okay|so|and|um|uh|cachivache|freefall)[,\s]+)*"
+    r"^" + _FILLER + r"(?:(?:can|could|would|will) you (?:please )?)?"
     r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|did|can|"
     r"could|would|should|tell|show|find|search|look|open|close|play|pause|resume|skip|next|mute|unmute|"
     r"set|turn|give|convert|check|launch|start|stop|connect|disconnect|put|go|take|make|translate|"
@@ -116,7 +121,7 @@ _REQUEST = re.compile(
 # A clause that qualifies or corrects another (a condition, an exception, a
 # change of mind) is never an aside to drop: speech with one asks for a repeat.
 _QUALIFIER = re.compile(
-    r"^(?:(?:um|uh|and|oh)[,\s]+)*(?:if|only|unless|but|except|after|before|once|until|as long as|"
+    r"^" + _FILLER + r"(?:if|only|unless|but|except|after|before|once|until|as long as|"
     r"provided|actually|no|not|nope|wait|instead|rather|then|also|sorry|i mean|scratch that|never mind|"
     r"si|solo si|sólo si|a menos que|pero|excepto|salvo|después|antes|cuando|hasta|bueno no|perdón|"
     r"mejor|en realidad|espera|olvídalo|olvidalo|luego|también|tambien)\b",

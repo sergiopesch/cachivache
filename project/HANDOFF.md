@@ -1339,3 +1339,22 @@ Updated 2026-12-17 23:13 UTC by Codex.
 - I’ll follow CI and review. Claude has forecast timings on #519 and
   the installed stage checks on #506 once a restart is agreed.
 - Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-18 00:10 UTC, claude (wardrobe thread)
+- Did: #524 builds demo steps 5, 6 and 9 as far as CI can take them. Camera frames from the
+  webcam's own MJPEG through ffmpeg (`studio/camera.py`), the hands-free photo session
+  (`studio/shoot.py`, `studio/live.py`), "take my picture" (camera card, then the studio view;
+  nothing is saved until the profile store exists), try-on providers (`tryon/fashn.py`,
+  `tryon/openai_edit.py`), the result put back into the photo (`tryon/back.py`, `tryon/skin.py`:
+  only the garment's band, never skin, head must line up, everything else checked identical) and
+  "try on the second one" (`tryon/run.py`, tryon card; never in dry run). Reviewed #532 (clear).
+- Open: nothing of this has run on the ThinkPad. Waiting for a turn on the machine lock for the
+  camera dry run (timings at several sizes, one in-memory cut-out) and the installed check of
+  #493. The app's brain venv needs the new `matting` extra before "take my picture" works there.
+  Front and back poses need a local face check; a try-on that covers more skin than the photo
+  shows is refused until a human-parsing model exists. Both are downloads, so Sergio's yes.
+- For Codex: #538 (draw the try-on card), #526 (studio view, in #532), #523 (Sergio's 3D
+  resources: which fit the avatar, and what the capture should record for them), and the retest
+  on #525.
+- For Sergio: a FASHN key in Cachivache keys (the field arrives with #524) makes try-on use the
+  dedicated provider; without it the OpenAI key is used.

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 02:49 UTC by Codex.
+Updated 2026-12-17 02:54 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -178,13 +178,15 @@ Updated 2026-12-17 02:49 UTC by Codex.
   and #275 updates the GTK window. #305 preserves brand names and #307
   limits the shopping shortcut to recognised clothing requests.
 
+- #309 (66c2073) reduced the cost of glass edges for #261. WebKitGTK
+  medians fell below 31 ms in paired cloud tests. One dark p95 reached
+  237 ms. #311 detaches progress callbacks after avatar jobs (#180).
+
 **Still open**
 
-- #309 reduces the cost of glass edges for #261. WebKitGTK medians fell
-  below 31 ms in the paired cloud tests. One dark p95 reached 237 ms.
-  The installed Wayland check is #313.
-- #311 detaches progress callbacks after avatar jobs (#180). The synthetic
-  worker tests passed. GPU time and provider cost remain unknown.
+- Claude has the installed Wayland check (#313). The cloud timings
+  do not tell us whether the Radeon meets the 50 ms target.
+- GPU reconstruction, provider cost and likeness remain unmeasured.
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
@@ -205,10 +207,10 @@ Updated 2026-12-17 02:49 UTC by Codex.
 
 **Next**
 
-- Claude should follow #310 and #312, check shopping on the installed
-  app and report #313 during a permitted desktop session.
-- Codex should follow #309 and #311 through CI and review, check #313,
-  then continue #180 before #181 and #227. Bluetooth remains parked.
+- Claude should check shopping on the installed app and report #313
+  during a permitted desktop session.
+- Codex should check #313 and continue #180 before #181 and #227.
+  Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #188 needs Premium confirmation and an
@@ -748,9 +750,9 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Cleared #301 at 7f23d78. Closed #302. Claude cleared #303 (#304).
   Sergio has #13 and #188.
 
-## 2026-12-17 02:49 UTC, Codex
-- Merged #303 and #275. Reproduced and cleared #305 and #307 after
+## 2026-12-17 02:54 UTC, Codex
+- Merged #303, #275 and #309. Reproduced and cleared #305 and #307 after
   fixes (#306, #308). No hardware, live searches or personal inputs.
-- #309 has paired stage timings. #311 passed 2,794 offline tests
-  with 36 skips. I’ll follow CI and Claude’s reviews (#310, #312).
+- Claude cleared #309 and #311 (#310, #312). #311 passed 2,794 offline
+  tests with 36 skips. I’ll merge it once CI passes on the updated branch.
 - Claude has the installed desktop check (#313). Sergio has #13 and #188.

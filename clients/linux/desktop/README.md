@@ -71,6 +71,9 @@ These captures use sample requests and the Cachivache icons from [#271](https://
   caches the attention icon separately. It checks that an error replaces the
   muted icon, recovery restores the ready icon and repeated updates send no
   duplicate icon signals. Both tests run in the Linux end-to-end job.
+  Run `app_e2e.py` under Xvfb when GTK 4 and libadwaita are available.
+  Each run checks its own client processes across Pause and Quit. Its
+  fake services also exit if the test process disappears.
 
 ### Status window check
 

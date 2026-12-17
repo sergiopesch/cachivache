@@ -7,6 +7,7 @@ its services. The D-Bus tray and the whole app run in the Linux e2e job
 from __future__ import annotations
 
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -255,6 +256,13 @@ def _free_port():
 
 
 FAKE = [sys.executable, str(DESKTOP / "tests" / "fake_service.py")]
+
+
+@pytest.mark.parametrize("args", [["server", "0"], ["client"]])
+def test_app_fixture_exits_if_its_parent_has_already_gone(args, monkeypatch):
+    # Model a test that exited before the child started its interpreter.
+    monkeypatch.setenv("CACHIVACHE_FIXTURE_PARENT", "-1")
+    subprocess.run([*FAKE, *args], check=True, timeout=5)
 
 
 def _cfg(tmp_path, port, client=True):

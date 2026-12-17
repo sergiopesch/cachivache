@@ -42,6 +42,29 @@ def answer_card(request: str, outcome, cid: str | None = None) -> dict:
     }
 
 
+WORKING_LABELS = ("working", "searching", "shopping", "weather")
+
+
+def working_card(label: str, accepted_ms: float, cid: str | None = None) -> dict:
+    """Shown the moment a request is accepted, until its result replaces it
+    under the same id (#436, #439). Carries nothing the user said: only a
+    label from a closed list and how long after acceptance the brain
+    published it (the stage adds its paint time for the 100 ms goal)."""
+    return {
+        "id": cid or "w_" + uuid.uuid4().hex[:24],
+        "kind": "status",
+        "state": "pending",
+        "title": "",
+        "data": {
+            "variant": "working",
+            "label": label if label in WORKING_LABELS else "working",
+            "accepted_ms": max(0, round(accepted_ms)),
+        },
+        "actions": [],
+        "private": False,
+    }
+
+
 _NOTICE_TITLE = {"unclear": "I didn't get that", "search": "That didn't work"}
 
 

@@ -23,6 +23,9 @@ on `agent/codex/wardrobe-sheet` in `assets/linux/stage/`.
 Codex is checking paint timers on rail eviction for #261 on
 `agent/codex/rail-timers` in the desktop stage and its offline fixtures.
 
+Codex is checking Ubuntu AppIndicators icon lookup for #261 on
+`agent/codex/panel-icons` using an isolated GNOME panel.
+
 ## Demo story
 
 Basic actions first (music on through Spotify's API, volume down), then "take my picture" builds
@@ -40,6 +43,18 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 Codex is checking WebKit scroll position as products arrive for #261
 on `agent/codex/product-scroll` in the stage renderer and live fixture.
+
+Codex is adding GTK status window checks for #261 to the existing Linux
+CI job on `agent/codex/gtk-ci` in `.github/workflows/ci.yml`.
+
+Codex is testing keyboard focus when the rail fills for #261 on
+`agent/codex/rail-focus` in the desktop stage and its offline fixture.
+
+Codex is testing repeat visits to the synthetic Front and Back views
+for #180 on `agent/codex/orbit-presets` in `gpu-worker/`.
+
+Codex is checking recent request ages in the GTK status window for
+#261 on `agent/codex/status-age` with a synthetic clock.
 
 Codex is measuring recent request rows in the GTK status window for
 #261 on `agent/codex/status-rows` with synthetic history.
@@ -116,6 +131,9 @@ Codex tested the step C products card for #261 on `agent/codex/shop-cards`.
 It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
+
+Codex is checking cancellation cleanup for #180 on
+`agent/codex/avatar-cancel` in `gpu-worker/` and its offline tests.
 
 Codex is testing orbit controls and repeated angle updates in the isolated
 WebKit viewer for #180 on `agent/codex/orbit-controls` in `gpu-worker/`.

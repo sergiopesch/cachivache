@@ -303,6 +303,23 @@ def main():
             assert evaluate("".join(scripts) + "document.querySelectorAll('article').length === 9")
             wait_for(lambda: "burst_9" not in stage.state.arrived)
             assert not stage.state.arrived, "Evicted cards left pending paint timers"
+            assert evaluate("document.activeElement === document.body")
+            # A full rail loses its oldest card on every arrival. Keep the
+            # keyboard near that end without selecting another action.
+            assert evaluate(
+                "document.querySelector('[data-card-id=burst_1] .cc-close').focus(); "
+                "document.activeElement.matches('.cc-close')"
+            )
+            for i in (10, 11):
+                show(track | {"id": f"burst_{i}"})
+                assert evaluate(
+                    f"document.activeElement.matches('#rail article[data-card-id=burst_{i - 8}]') && "
+                    "document.activeElement.tabIndex === -1"
+                ), "Lost keyboard position when the oldest card left the rail"
+            evaluate("document.querySelector('[data-card-id=burst_7] .cc-close').focus(); true")
+            show(track | {"id": "burst_12"})
+            assert evaluate("document.activeElement.matches('[data-card-id=burst_7] .cc-close')")
+            assert not actions and not stage.state.arrived
         cleared = Event()
         stage.mask(cleared.set)
         wait_for(cleared.is_set)

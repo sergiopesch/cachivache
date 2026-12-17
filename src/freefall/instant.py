@@ -319,7 +319,7 @@ def music_query(low: str) -> str | None:
 
 
 _SPOKEN_LEAD = re.compile(
-    r"^(?:(?:hey|so|ok|okay|right|alright|um|uh|er|well|and|now|cachivache)[,.]?\s+"
+    r"^(?:(?:hey|so|ok|okay|right|alright|um|uh|er|well|and|now|anyway|anyways|cachivache)[,.]?\s+"
     r"|(?:can|could|would|will)\s+you\s+(?:please\s+)?|please[,]?\s+)+",
     re.I,
 )

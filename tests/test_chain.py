@@ -35,6 +35,12 @@ CAPS = ["open.app_only", "media.mpris", "answers.disclosed", "requests.queue"]
         ("That was good, no, play it again.", None),
         ("Play some music. Don't do that.", None),
         ("Nice day. I like it.", None),
+        # Words in front of a comma that report or reject what follows (Codex, #430).
+        ("My friend said, turn the volume down.", None),
+        ("I was told not to, open Firefox.", None),
+        ("The instructions say, turn the volume down.", None),
+        ("Play some music. My friend said, turn the volume down.", ["Play some music."]),
+        ("I was thinking, um, turn the volume down.", ["um, turn the volume down."]),
         ("Turn the volume down. I don't think so.", None),
         ("Play some music. I don't think you should.", None),
         ("Turn the volume down. I meant, play some music.", None),
@@ -222,3 +228,132 @@ def test_a_later_request_is_in_no_task_list_or_planner_summary_before_its_turn()
             assert "calculator" not in listed and "music" not in listed
 
     asyncio.run(run())
+
+
+RAMBLE = (
+    "So yeah, I just got back and it's freezing outside, honestly I can't believe how cold it got this week. "
+    "Anyway, play some jazz. I think I'll make some tea."
+)
+
+
+def test_one_request_inside_a_long_ramble_is_found():
+    # ThinkPad, 17 Dec: this 16 s clip was refused as unclear 10 times of 10.
+    from freefall import instant
+
+    clause = answers.spoken_clause(RAMBLE)
+    assert clause == "Anyway, play some jazz."
+    found = instant.match(
+        instant.spoken_form(clause), platform="linux", supports_media=True, supports_music_search=True
+    )
+    assert found == instant.Intent("music", text="jazz")
+
+
+def test_a_follow_up_after_a_question_keeps_the_word_that_marks_it():
+    said = "What's the weather in London? And tomorrow?"
+    assert answers.spoken_requests(said) == ["What's the weather in London?", "And tomorrow?"]
+    assert answers.follow_up("And tomorrow?") is not None
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "My friend said, turn the volume down.",
+        "I was told not to, open Firefox.",
+        "The instructions say, turn the volume down.",
+        "My friend said, turn the volume down. The instructions say, open Firefox.",
+    ],
+)
+def test_reported_or_rejected_words_before_a_comma_never_run(said):
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            seen = await _events(
+                ws, lambda e: e["type"] == "task.updated" and e["data"]["state"] in ("done", "stopped")
+            )
+            assert not _lines(seen) and seen[-1]["data"]["state"] == "stopped" and s.chain is None
+
+    asyncio.run(run())
+
+
+def test_whisper_quoting_a_misheard_aside_does_not_send_the_whole_ramble_to_the_planner():
+    # ThinkPad, 17 Dec: what Whisper returned for "…um, play some house music. Then…".
+    said = (
+        'Okay, so I was thinking, "I\'m playing some house music." Then turn the volume down a bit, '
+        "and what's the weather in London?"
+    )
+    assert answers.spoken_requests(said) == ["turn the volume down a bit", "what's the weather in London?"]
+    assert answers.spoken_requests('Translate "Hello. Turn it down." into Spanish.') == [
+        'Translate "Hello. Turn it down." into Spanish.'
+    ]
+
+
+def test_a_weather_question_run_together_with_a_request_is_two_requests():
+    said = "What's the weather in London tomorrow and play some music?"
+    assert answers.spoken_requests(said) == ["What's the weather in London tomorrow", "play some music?"]
+    whole = "What does mute and play some music mean?"
+    assert answers.spoken_requests(whole) == [whole]
+    back = "What's the weather in London and show it in Fahrenheit?"
+    assert answers.spoken_requests(back) == [back]
+    for whole in (
+        "Will it rain in London and stop?",
+        "Will it rain in London and turn to snow?",
+        "Will it rain in London and make the roads slippery?",
+    ):
+        assert answers.spoken_requests(whole) == [whole]
+
+
+def test_nested_quotation_marks_release_nothing():
+    said = "My friend said \u201cThe song is called \u201cHello.\u201d Turn the volume down. Thanks.\u201d"
+    assert answers.spoken_requests(said) is None and answers.spoken_clause(said) is None
+
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            seen = await _events(
+                ws, lambda e: e["type"] == "task.updated" and e["data"]["state"] in ("done", "stopped")
+            )
+            assert not _lines(seen) and seen[-1]["data"]["state"] == "stopped"
+
+    asyncio.run(run())
+
+
+def test_a_new_day_follows_the_forecast_of_the_same_city():
+    assert answers.follow_up_query("weather London", "tomorrow") == "weather London tomorrow"
+    assert answers.follow_up_query("weather London today", "tomorrow") == "weather London tomorrow"
+    assert answers.follow_up_query("who won the final", "tomorrow") is None
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "PRIVATE_ASIDE. He said \u201cThe song is \u201cHello.\u201d Nice.\u201d What time is it?",
+        "PRIVATE_ASIDE. She said \u201dHello. What time is it?",
+        "What time is it? He said \u201cThe song is \u201cHello.\u201d Nice.\u201d PRIVATE_ASIDE.",
+    ],
+)
+def test_ambiguous_quotation_marks_send_nothing_anywhere(said, monkeypatch):
+    assert answers.spoken_clause(said) is None and answers.spoken_requests(said) is None
+    sent = []
+
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+
+            async def plan(b, t, *a, **kw):
+                sent.append(t.title)
+
+            s.plan = plan
+            await s.start(said, user=True, stt_ms=4)
+            seen = await _events(
+                ws, lambda e: e["type"] == "task.updated" and e["data"]["state"] in ("done", "stopped")
+            )
+            assert seen[-1]["data"]["state"] == "stopped" and not _lines(seen)
+            assert "PRIVATE_ASIDE" not in json.dumps(seen) or all(
+                "PRIVATE_ASIDE" not in json.dumps(e) for e in seen if e["type"] != "task.updated"
+            )
+            assert all("PRIVATE_ASIDE" not in t.title for t in s.tasks.list())
+
+    asyncio.run(run())
+    assert not sent

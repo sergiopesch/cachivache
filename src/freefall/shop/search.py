@@ -87,6 +87,10 @@ def from_result(result: web.Result, brand_key: str) -> Product | None:
 _SHOP_TAIL = re.compile(r"\s+[|·]\s+[^|·]*\b(?:zara|uniqlo|burberry)\b[^|·]*$", re.I)
 
 
+# A shop's own tail naming who the garment is for: "Men, Nylon".
+_WHO_TAIL = re.compile(r"(?:men|women|boys?|girls?|children|kids|baby|unisex)\b(?:,|$)", re.I)
+
+
 def tidy(product: Product) -> Product:
     """The same product with a name fit for a card: no shop tail, and a shop's
     ALL-CAPS name ("PRINTED BOMBER JACKET - Multicoloured") in sentence case
@@ -100,6 +104,10 @@ def tidy(product: Product) -> Product:
         name = f"{head[0]}{head[1:].lower()} · {tail}"
     elif not sep and len(name) > 3 and name.isupper():
         name = name[0] + name[1:].lower()
+    elif sep and _WHO_TAIL.match(tail):
+        # "… in Honey beige - Women, Cotton Gabardine": who it is for and
+        # the fabric read as a second line, like a Zara colour.
+        name = f"{head} · {tail}"
     if not name or name == product.name:
         return product
     return replace(product, name=name[:200])

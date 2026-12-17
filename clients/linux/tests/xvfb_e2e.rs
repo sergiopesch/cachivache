@@ -261,6 +261,7 @@ fn xvfb_end_to_end() {
             listen: None,
             speech: None,
             peeked: None,
+            hands_free: false,
             mode: Mode::DryRun,
             private: Some("freefall-fixture".into()),
             fake: false,

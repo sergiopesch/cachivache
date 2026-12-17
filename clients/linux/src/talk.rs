@@ -335,6 +335,7 @@ fn request(
     let mut req = a.clone();
     req.speech = Some(pcm);
     req.peeked = peeked;
+    req.hands_free = hands_free;
     let real = match crate::real_backends_with(req.mode, req.private.as_deref(), false) {
         Ok(r) => r,
         Err(e) => {
@@ -384,7 +385,9 @@ fn request(
             }
             // A model or search failure is shown hands-free too: the request
             // was heard and nothing happened, so the user has to know.
-            let failed = e.starts_with("Web search failed") || e.starts_with("The answer model");
+            let failed = e.starts_with("Web search failed")
+                || e.starts_with("The answer model")
+                || e.starts_with("Spotify search failed");
             if failed || (unclear && !hands_free) {
                 popup = Some(("Cachivache".into(), e.clone()));
             }

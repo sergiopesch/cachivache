@@ -63,7 +63,10 @@ MAX_MEMORY_CHARS = 2000
 
 
 UNCLEAR_TITLE = "(unclear speech, nothing sent)"
+# A refusal or failure card stays this long, then leaves by itself.
+NOTICE_S = 6.0
 # The answer router failed before deciding (#214): nothing was planned.
+FOLLOW_UP_NO_MODEL = "The answer model is not available, so I could not follow that up. Please ask it in full."
 # Shown, hands-free too: the model failed, not the speech (17 Dec: two router
 # errors read as "ignored" and the user never knew).
 ROUTE_FAILED = "The answer model did not respond, so I did nothing. Please say it again."
@@ -270,6 +273,11 @@ class Session:
         # HISTORY_TTL_S. In this session only; never in run logs.
         self._history = []  # (brain clock, mode, request, result, from_user)
         self.guide_history = []  # Guide mode: (question, what was said and shown), oldest first
+        # (brain clock, question) of the last question answered in this session,
+        # the context of a short follow-up ("what about in Madrid?"). A
+        # launch-tied session keeps it on the stage hub instead, since the
+        # voice client opens a session per utterance. Memory only, never logged.
+        self._last_question = None
         self.planning = None  # the Brain of the running task, for draw.event feedback
         self.draw_notes = []  # draw.event feedback that arrived between tasks (next task's hints)
         self.guard_refresh = None
@@ -320,6 +328,26 @@ class Session:
             replace_only=replace_only,
         )
         return delivered > 0
+
+    async def _refuse(self, code: str, message: str, *, heard: bool = False) -> None:
+        """Tell the user a request was refused or failed: a small card that
+        leaves by itself when a stage takes it, else the `error` event (the
+        client's notification). `heard`: speech that held no single request;
+        a client listening hands-free ignores that quietly, so no card."""
+        if self.stage is not None and not (heard and "speech.hands_free" in self.capabilities):
+            from .cards import notice_card
+
+            card = notice_card(code, message)
+            try:
+                async with self._showing() as stage_ok:
+                    shown = stage_ok and await self.show_card(card, keep_undelivered=False)
+            except ValueError as exc:
+                log(f"notice card refused: {exc}")
+                shown = False
+            if shown:
+                self.stage.dismiss_later(card["id"], NOTICE_S)
+                return
+        await self.emit("error", code=code, message=message)
 
     async def _show_answer_card(self, request, out, cid=None) -> bool:
         if self.stage is None:
@@ -435,6 +463,26 @@ class Session:
             else:
                 await self.emit("say", text="Nothing is playing.")
         return False
+
+    async def _show_playing(self, found) -> bool:
+        """What "play <something>" found on Spotify, as a now-playing card the
+        moment the command is acknowledged. Card only: with no stage window
+        nothing is shown (the music itself is the answer). Private, like any
+        now-playing card."""
+        from .cards import now_playing_card
+
+        if self.stage is None:
+            return False
+        kind = {"playlist": "Playlist", "artist": "Artist", "track": "Song", "album": "Album"}.get(found.kind, "")
+        track = {"title": found.name or "Spotify", "artists": [], "album": kind, "status": "Playing"}
+        async with self._showing() as stage_ok:
+            if not stage_ok:
+                return False
+            try:
+                return await self.show_card(now_playing_card(track), keep_undelivered=False)
+            except ValueError as exc:  # a card the hub refused: log no content
+                log(f"playing card refused: {exc}")
+                return False
 
     def _add_cover(self, track, cid, url):
         """Fetch the cover after the card is up (the card never waits for it)
@@ -1087,19 +1135,47 @@ class Session:
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
         if key is None and provider is None:
-            intent = instant.match(
-                text,
-                last_scroll=self.last_scroll,
-                now=self.clock.now(),
-                platform=self.platform,
-                guide=(mode or self.mode) == "guide",
-                private_target=self.target_app if self.private_capture else None,
-                supports_app_only="open.app_only" in self.capabilities,
-                supports_brave_snap="open.brave_snap" in self.capabilities,
-                supports_desktop_id="open.desktop_id" in self.capabilities,
-                supports_media="media.mpris" in self.capabilities,
-                supports_now_playing="media.now" in self.capabilities,
-            )
+
+            def matched(words):
+                return instant.match(
+                    words,
+                    last_scroll=self.last_scroll,
+                    now=self.clock.now(),
+                    platform=self.platform,
+                    guide=(mode or self.mode) == "guide",
+                    private_target=self.target_app if self.private_capture else None,
+                    supports_app_only="open.app_only" in self.capabilities,
+                    supports_brave_snap="open.brave_snap" in self.capabilities,
+                    supports_desktop_id="open.desktop_id" in self.capabilities,
+                    supports_media="media.mpris" in self.capabilities,
+                    supports_now_playing="media.now" in self.capabilities,
+                    supports_music_search=self.music_search_ok(),
+                )
+
+            if stt_ms is not None and self.music_search_ok():
+                text = instant.heard_play(text)  # spoken "Playhouse music"
+            intent = matched(text)
+            if stt_ms is not None and (intent is None or intent.kind == "music"):
+                # Spoken: people wrap the request in filler and asides ("That
+                # is too loud. Okay, turn the music down a bit please."; 17
+                # Dec: "turn the music down" took 6.6 s through the planner).
+                # The one request clause, without its filler, gets the instant
+                # phrases too. It is also all that may reach Spotify, like any
+                # hosted service (#173): an aside is dropped; a withdrawal or
+                # more than one request matches nothing here and takes the
+                # usual path, which asks for a repeat (Codex review on #397).
+                from ..tools import answer as answers
+
+                clause = answers.spoken_clause(text)
+                intent = None
+                # A clause cut inside a quotation ('Type "Hello. World."') is
+                # not the whole request: no instant line from a fragment.
+                if clause and not (clause.count('"') % 2 or clause.count("\u201c") != clause.count("\u201d")):
+                    intent = matched(clause) or matched(instant.spoken_form(clause))
+                if intent is not None:
+                    # Only the accepted clause is the task: its title is what a
+                    # later task.activate hands to the planner.
+                    text = clause
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user, stt_ms=stt_ms)
         # A scripted planner (fake:demo and friends) replays fixed clicks and
@@ -1168,7 +1244,7 @@ class Session:
             self.unclear_tasks.add(t.id)
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self.emit("error", code="unclear", message=message)
+            await self._refuse("unclear", message, heard=True)
             return await self._answer_finished(t)
         # Only now: speech that was not a request (ignored above) leaves the
         # last card and its Undo where they are.
@@ -1184,6 +1260,13 @@ class Session:
             provider = get_provider(self.cfg.answers, self.cfg)
         except Exception as exc:
             log(f"task {t.id} answer tier skipped: {redact(type(exc).__name__)}")
+            if answers.follow_up(request) is not None:
+                # A follow-up means nothing to the screen planner (Codex
+                # review on #391): say the model is missing, plan nothing.
+                self.stopped.add(t.id)
+                self.tasks.note(FOLLOW_UP_NO_MODEL, t.id)
+                await self._refuse("unclear", FOLLOW_UP_NO_MODEL)
+                return await self._answer_finished(t)
             return await self.plan(b, t, request=request)
         today = time.strftime("%A %d %B %Y, %H:%M %Z")
         started = time.monotonic()
@@ -1203,10 +1286,29 @@ class Session:
                         with suppress(Exception):
                             await self.stage.dismiss(stream.cid)
 
+    def previous_question(self):
+        """The last question answered in this launch (this session without
+        one), while it can still be followed up."""
+        from ..tools.answer import FOLLOW_UP_TTL_S
+
+        held = self.stage.last_question if self.stage is not None else self._last_question
+        if held is None or time.monotonic() - held[0] > FOLLOW_UP_TTL_S:
+            return None
+        return held[1]
+
+    def keep_question(self, question):
+        held = (time.monotonic(), question[:300]) if question else None
+        if self.stage is not None:
+            self.stage.last_question = held
+        else:
+            self._last_question = held
+
     async def _answer(self, b, t, request, provider, today, started, stream, weather=True):
         from ..tools import answer as answers
         from ..tools.web import SearchError
 
+        previous = self.previous_question()
+        subject = answers.follow_up(request)
         try:
             # None only after an ACT or unrecognised route; after
             # SEARCH, answer() never hands the request to the planner.
@@ -1222,6 +1324,7 @@ class Session:
                     why=why,
                     speculate=True,
                     partial=stream.update if stream is not None else None,
+                    previous=previous,
                     weather=weather,
                 )
         except answers.RouteError as exc:
@@ -1229,7 +1332,7 @@ class Session:
             log(f"task {t.id} not planned: {exc}")
             self.stopped.add(t.id)
             self.tasks.note(ROUTE_FAILED, t.id)
-            await self.emit("error", code="unclear", message=ROUTE_FAILED)
+            await self._refuse("unclear", ROUTE_FAILED)
             return await self._answer_finished(t)
         except Exception as exc:
             reason = (
@@ -1243,7 +1346,20 @@ class Session:
             log(f"task {t.id} answer: {message}")
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self.emit("error", code="search", message=message)
+            await self._refuse("search", message)
+            return await self._answer_finished(t)
+        if out is None and subject is not None:
+            # "What about in Madrid?" is never a reason to work the screen
+            # (17 Dec: the planner opened a browser for it, 14 s).
+            message = (
+                "I don't have an earlier question for that. Please ask it in full."
+                if previous is None
+                else "I couldn't tell what that follows. Please ask it in full."
+            )
+            log(f"task {t.id} follow-up not planned: {'; '.join(why) or 'no route'} previous={previous is not None}")
+            self.stopped.add(t.id)
+            self.tasks.note(message, t.id)
+            await self._refuse("unclear", message)
             return await self._answer_finished(t)
         if out is None:
             log(f"task {t.id} to the planner: {'; '.join(why) or 'no route'}")
@@ -1258,9 +1374,12 @@ class Session:
                 log(f"task {t.id} answer: {message}")
                 self.stopped.add(t.id)
                 self.tasks.note(message, t.id)
-                await self.emit("error", code="search", message=message)
+                await self._refuse("search", message)
                 return await self._answer_finished(t)
             if shown:
+                # A later "what about in Madrid?" follows this forecast.
+                word = "tiempo" if out.spanish else "weather"
+                self.keep_question(" ".join(p for p in (word, out.query, out.text) if p))
                 return await self._answer_finished(t)
             # The weather service failed: answer from the web in the time left.
             return await self._answer(b, t, request, provider, today, started, stream, weather=False)
@@ -1268,11 +1387,20 @@ class Session:
             if stream is not None:
                 await stream.close()  # nothing was written into it
             return await self._shop(t, out)
+        # The question a later follow-up refers to: the search query, or the
+        # question itself (with its follow-up) for a direct answer.
+        if out.query:
+            self.keep_question(out.query)
+        elif subject is not None and previous is not None:
+            self.keep_question(f"{previous} ({request})")
+        else:
+            self.keep_question(request)
         timing = " ".join(f"{k}={v:.0f}ms" for k, v in out.ms.items())
         # The query is the user's words: log only its size.
         log(
             f"task {t.id} {out.kind}: {timing}"
             + (f" query_chars={len(out.query)}" if out.query else "")
+            + (" follow_up=1" if subject is not None and previous is not None else "")
             + (f" answer_failed={','.join(out.failed)}" if out.failed else "")
         )
         if self.telemetry:
@@ -1348,7 +1476,7 @@ class Session:
             )
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self.emit("error", code="search", message=message)
+            await self._refuse("search", message)
             return await self._answer_finished(t)
         brands, what = shop.parse_query(out.query)
         cid = card_id()
@@ -1388,7 +1516,7 @@ class Session:
             log(f"task {t.id} {message}")
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self.emit("error", code="search", message=message)
+            await self._refuse("search", message)
             return await self._answer_finished(t)
         except BaseException:
             await take_down()  # stopped: same clean-up, then let the Stop through
@@ -1573,6 +1701,42 @@ class Session:
         "guide_mode": "Guide mode never acts; switch to Background or Drive to run it",
     }
 
+    def music_search_ok(self):
+        """ "Play <something>" searches Spotify: a client that plays Spotify
+        items over MPRIS, a brain signed in to Spotify, not Guide, not a
+        Private capture."""
+        from ..tools import spotify
+
+        return (
+            "media.mpris" in self.capabilities
+            and self.mode != "guide"
+            and not self.private_capture
+            and spotify.shared() is not None
+        )
+
+    async def _spotify_find(self, words):
+        """The Spotify item for "play <words>"; InstantError (shown) when
+        there is none or Spotify failed. Only the words are sent."""
+        from ..tools import spotify
+
+        client = spotify.shared()
+        if client is None:
+            raise instant.InstantError("Spotify search failed: not signed in, run Cachivache Spotify sign-in.")
+        t0 = time.monotonic()
+        try:
+            found = await client.find(words)
+        except spotify.SpotifyError as exc:
+            log(f"spotify: search failed after {(time.monotonic() - t0) * 1000:.0f}ms: {exc}")
+            raise instant.InstantError(f"Spotify search failed: {exc}") from None
+        # The words are the user's: log only their size and the kind found.
+        log(
+            f"spotify: search {(time.monotonic() - t0) * 1000:.0f}ms chars={len(words)} "
+            f"found={found.kind if found else 'none'}"
+        )
+        if found is None:
+            raise instant.InstantError("Spotify search failed: nothing found for that.")
+        return found
+
     def start_instant(self, text, intent, mode=None, decider=None, user=False, *, stt_ms=None):
         """Run an instant command as a task of its own (src/freefall/instant.py)."""
         self.mode = mode or self.mode
@@ -1598,10 +1762,26 @@ class Session:
     async def run_instant(self, t, intent, decider=None, *, stt_ms=None):
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called."""
+        found = None
+        found_failed = False
         try:
             async with asyncio.timeout(self.cfg.max_seconds):
-                await self.fresh()
-                frame = self.ring.newest() or await self.ring.wait_first()
+                # "Play house music": Spotify's search runs while the frame comes.
+                search = asyncio.create_task(self._spotify_find(intent.text)) if intent.kind == "music" else None
+                try:
+                    await self.fresh()
+                    frame = self.ring.newest() or await self.ring.wait_first()
+                except BaseException:
+                    if search is not None:
+                        search.cancel()
+                    raise
+                if search is not None:
+                    try:
+                        found = await search
+                    except instant.InstantError:
+                        found_failed = True
+                        raise
+                    intent = instant.Intent("media", text=f"open {quote(found.uri)}")
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
@@ -1623,6 +1803,11 @@ class Session:
                     await self._show_bluetooth_card(*b.executor.bluetooth_change)
                 elif b.executor.now_playing is not None:
                     await self._show_now_playing(b.executor.now_playing)
+                elif found is not None and not b.cfg.dry_run:
+                    # Spotify takes a few seconds to start the item (17 Dec:
+                    # ~3 s of nothing on screen): say what is coming at once.
+                    # A dry run played nothing, so it shows nothing.
+                    await self._show_playing(found)
             if failed or len(b.timings) < len(lines):
                 self.stopped.add(t.id)
                 why = (
@@ -1654,7 +1839,9 @@ class Session:
         except instant.InstantError as exc:
             self.stopped.add(t.id)
             self.tasks.note(str(exc), t.id)
-            await self.emit("error", code="instant", message=str(exc))
+            # A failed Spotify search is `search`, which every voice client
+            # shows; the message never carries the words asked for.
+            await self.emit("error", code="search" if found_failed else "instant", message=str(exc))
         except TimeoutError:
             message = "Task exceeded its time limit"
             self.stopped.add(t.id)

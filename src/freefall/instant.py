@@ -258,6 +258,81 @@ def bare_pause(text: str) -> bool:
     return bool(_BARE_PAUSE.match(low))
 
 
+# "Play house music", "put on Daft Punk", "ponme algo de jazz": the words
+# after the verb go to Spotify's search and the item found plays (#186).
+# Only for a brain signed in to Spotify (session.Session.music_search_ok),
+# and only when no other instant command matched (see match).
+_PLAY_EN = re.compile(r"^(?:play|put\s+on|listen\s+to)\s+(?:me\s+)?(?:some\s+)?(?P<q>.+?)(?:\s+on\s+spotify)?$")
+_PLAY_ES = re.compile(
+    r"^(?:pon|ponme|reproduce|toca|quiero\s+escuchar)\s+(?:algo\s+de\s+|un\s+poco\s+de\s+)?(?P<q>.+?)(?:\s+en\s+spotify)?$"
+)
+# Never a Spotify search (Codex review on #397): things to play that are not
+# music, a pointer to the screen, another service or device, a system
+# setting ("pon el volumen al 101%"), or more than one thing said (a second
+# sentence, "and", punctuation). Those keep the path they had.
+_NOT_MUSIC = re.compile(
+    r"\b(?:video|videos|v[ií]deo|game|games|juego|level|movie|film|pel[ií]cula|clip|trailer|podcast|episode|tab|"
+    r"it|this|that|again|next|previous|last|esto|eso|otra\s+vez|"
+    r"youtube|netflix|twitch|apple\s+music|amazon\s+music|tidal|deezer|soundcloud|bandcamp|pandora|vlc|"
+    r"rhythmbox|radio|tv|tele|television|chromecast|phone|speaker|speakers|headphones|altavoz|altavoces|"
+    r"auriculares|bluetooth|wi-?fi|volume|volumen|sound|sonido|brightness|brillo|mute|silencio|"
+    r"percent|por\s+ciento|alarm|alarma|timer|temporizador)\b"
+    r"|\b(?:and|then|y|luego|never\s+mind|cancel|cancela|olv[ií]dalo)\b|[,;:!?%]|\.\s"
+)
+
+
+# Whisper joins "play house" into one word (17 Dec, ThinkPad: "Play house
+# music." was heard as "Playhouse music." 20 times of 20 and refused).
+_PLAYHOUSE = re.compile(
+    r"^(\s*(?:(?:hey|so|ok|okay|right|um|uh|well)[,.]?\s+)*)(p)layhouse"
+    r"(?=\s+music(?:\s+(?:please|now|for\s+me|on\s+spotify))*[\s.!?]*$)",
+    re.I,
+)
+
+
+def heard_play(text: str) -> str:
+    """A spoken "Playhouse music" as "Play house music", and only that
+    phrase: "Playhouse tickets" or a bare "Playhouse" stay as heard."""
+    # Sentence by sentence, so it is also heard after an aside ("That was
+    # nice. Playhouse music.").
+    return " ".join(
+        _PLAYHOUSE.sub(lambda m: f"{m.group(1)}{m.group(2)}lay house", part)
+        for part in re.split(r"(?<=[.!?;])\s+", text)
+    )
+
+
+def music_query(low: str) -> str | None:
+    """The words to search Spotify for in an exact "play <something>"
+    request, or None. Bare "play music" is media_op's (resume)."""
+    low = _POLITE_ES.sub("", low.strip()).strip(" .!,?¿¡")
+    low = _MEDIA_TRAIL.sub("", _MEDIA_LEAD.sub("", low))
+    low = re.sub(r"^(?:let'?s|i\s+want\s+to)\s+", "", low)
+    for grammar in (_PLAY_EN, _PLAY_ES):
+        m = grammar.match(low)
+        if not m:
+            continue
+        q = " ".join(m.group("q").split())
+        if not q or len(q) > 80 or len(q.split()) > 6 or _NOT_MUSIC.search(q):
+            return None
+        return q
+    return None
+
+
+_SPOKEN_LEAD = re.compile(
+    r"^(?:(?:hey|so|ok|okay|right|alright|um|uh|er|well|and|now|cachivache)[,.]?\s+"
+    r"|(?:can|could|would|will)\s+you\s+(?:please\s+)?|please[,]?\s+)+",
+    re.I,
+)
+_SPOKEN_TRAIL = re.compile(r"(?:,?\s+(?:please|for\s+me|now|right\s+now|thanks|thank\s+you))+[.!?]*$", re.I)
+
+
+def spoken_form(clause: str) -> str:
+    """A spoken request without the filler around it ("Okay so, um, turn the
+    music down a bit please." -> "turn the music down a bit"), so the fixed
+    instant phrases match the way people say them."""
+    return _SPOKEN_TRAIL.sub("", _SPOKEN_LEAD.sub("", clause.strip())).strip(" .!?,")
+
+
 def media_op(low: str) -> str | None:
     """play / pause / next / previous for an exact music request, else None.
     Only whole phrases: "play the next level" or "stop the build" never match."""
@@ -289,6 +364,38 @@ def _quoted(s: str) -> str | None:
 
 
 def match(
+    text: str,
+    *,
+    supports_music_search: bool = False,
+    platform: str | None = None,
+    guide: bool = False,
+    private_target: str | None = None,
+    supports_media: bool = False,
+    **kw,
+) -> Intent | None:
+    """_match, then "play <something>" as a Spotify search: last, so every
+    other instant command (volume, apps, music controls) keeps its meaning,
+    and only where the music controls themselves are allowed."""
+    intent = _match(
+        text, platform=platform, guide=guide, private_target=private_target, supports_media=supports_media, **kw
+    )
+    if (
+        intent is None
+        and supports_music_search
+        and supports_media
+        and not guide
+        and private_target is None
+        and resolve_platform(platform) == "linux"
+        and isinstance(text, str)
+        and "\n" not in text.strip()
+        and len(text) <= 200
+        and (q := music_query(_clean(text).lower())) is not None
+    ):
+        return Intent("music", text=q)
+    return intent
+
+
+def _match(
     text: str,
     *,
     last_scroll: tuple[float, int, int] | None = None,
@@ -563,6 +670,10 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
         return ["wifi " + intent.text]
     if k == "media":
         return ["media " + intent.text]
+    if k == "music":
+        # The session swaps it for `media open "spotify:…"` once Spotify's
+        # search has found the item (session.run_instant); never planned as is.
+        raise InstantError("Spotify search did not run.")
     if k == "bluetooth":
         return [f"bluetooth {intent.keys[0]} " + quote(intent.text)]
     if k == "click":

@@ -141,6 +141,8 @@ Answers start at the top so the first line and Dismiss button stay still
 while more text and sources arrive. This also applies when the first update
 already contains text. If you scroll down a long answer, the next update
 keeps your reading position.
+See the [light](answer-light.png) and [dark](answer-dark.png) WebKit captures
+at 375 × 700 with a fictional wool care question and source.
 
 A temporary speech notice sits alone in the centre. Dismiss it or wait
 for the brain to clear it and the previous card returns. When the notice

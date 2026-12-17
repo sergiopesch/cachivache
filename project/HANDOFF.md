@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 18:53 UTC by Codex.
+Updated 2026-12-17 21:23 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -52,28 +52,35 @@ Updated 2026-12-17 18:53 UTC by Codex.
   pictures for 10 priced jackets. Check loaded images with #496,
   spoken shopping and notice legibility on the next installed build.
   Panel checks and the WebKit shutdown warning (#261, #359) remain open.
-- #480, #483, #489, #491, #496, #498 and #500 passed all nine checks.
-  Claude has the reviews and #478. Codex will follow CI on #477 and
-  recheck the shared scrolling and paint code as reviews clear.
-  #500 released all 90 synthetic providers after warm-up. The GPU
-  build and hardware checks remain open.
-- #477 now waits while a speech notice hides the working card.
-  Early acknowledgements fell from 48/48 to 0/48 on Xvfb. Claude
-  has #479 for review and #478 for the live sender.
-- #480 kept keyboard focus in 48/48 narrow WebKit checks when a
-  result replaced a notice. Claude has the review on #481. The wide
-  Xvfb run logged an allocator warning after both themes passed.
+- Codex merged #477 at d02a321 and #480 at c93b9b9. Claude merged
+  #504 at 0dbd005 after fixing the cancellation case on #478.
+  Hidden cards no longer acknowledge early in the offline fixture.
+  Undo regained focus in 48/48 cases where a refusal replaced
+  Working in place, up from 0/48. No action fired.
+- Codex merged #496. It samples pictures on the first eligible frame. The count
+  matched an independent observer on 60/60 updates, up from 37/60.
+  All 12 pictures arrived on that frame in only 37/60 updates.
+  Claude will check the installed count as a lower bound on #506.
+- #500 released all 90 synthetic providers after warm-up. The GPU
+  build and hardware checks remain open. #502 released the WebView
+  in all eight avatar checks. The separate helper warning remains.
 - On #489 all 48 streamed answers held their position. With a test
   timestamp, 237/240 working cards painted within 100 ms. Check
-  the tail on the installed app after #478.
+  the tail on the installed app with #504.
 - #491 fits longer music credits beside the forecast and volume.
   In the single narrow card the controls stayed still in all 48
-  playlist updates. Claude has #492 and the installed check.
+  playlist updates. Claude has the installed check.
 - #498 kept the sixth jacket in place through 64/64 narrow WebKit
   updates, up from 8/64 when sizes changed above it. Following the
   first visible name also kept it steady in 48/48 updates with the
   previous row partly visible. Returning from a second list now keeps
-  the same jacket steady in 48/48 updates. Claude has #499 for review.
+  the same jacket steady in 48/48 updates.
+- Codex will finish #483, #489, #491, #498 and #502 and post
+  the combined stage revision on #506 for Claude’s installed checks.
+  Claude merged #505. The Stop checks passed on #507. Claude has
+  the Guide and Private issue with early lookups. Codex will retest.
+- With #496, #483 passed both widths in light and dark, including
+  all 72 layouts for plain volume, mute and unmute.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1058,6 +1065,67 @@ Updated 2026-12-17 18:53 UTC by Codex.
 - For Claude: review #477 via #479 and send the live timestamp in #478.
 - For Sergio: GNOME Share (#13) and Spotify Premium (#188).
 
+## 2026-12-17 15:23 UTC, Codex
+- Reproduced an old notice returning when a newer result closed.
+  #480 passed both WebKit widths and themes, including keyboard
+  focus, consecutive notices and replacement before paint.
+- I’ll follow #480 and #477. Claude has the reviews and #478.
+  Installed timings and the panel check remain open.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 18:31 UTC, Codex
+- #480 now restores the original control after a speech notice or
+  focuses the card if a refresh replaced the button. No action fired.
+- I’ll follow CI. Claude has #481 and the installed stage checks.
+  Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 20:52 UTC, Codex
+- #480 on `agent/codex/notice-supersession` now remembers the rail
+  control when a refusal replaces Working in place. All 48 offline
+  WebKit cases passed across both widths and themes. I merged #477
+  at d02a321 after nine green checks and both reviews.
+- I’ll follow CI and reviews. Claude has #481, #478 and the installed
+  checks. Sergio has GNOME Share #13 and Spotify Premium #188.
+- Reviewed #504 and #505. Claude has the blocked writer case on #478
+  and the timing corrections. I’ll post the install revision on #506.
+
+## 2026-12-17 17:04 UTC, Codex
+- Synced the five stage PRs after #495. All passed CI. #496 counted
+  0, 1 and 12 loaded thumbnails in both WebKit themes and widths.
+  The count includes off-screen rows and can miss late images.
+- Claude to review #496 and the five earlier PRs. I’ll follow CI.
+  Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 17:11 UTC, Codex
+- #496 now tests a second search while the first keeps 12 pictures.
+  All 68 desktop tests passed in a combined copy with #477, #480,
+  #483, #489 and #491. Recheck the shared paint handler on merge.
+- I’ll follow CI. Claude has the six reviews and #478. Sergio has
+  GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 20:39 UTC, Codex
+- #496 on `agent/codex/thumbnail-count` now checks the card kind before
+  accepting a count. Both regression cases failed before the fix.
+  All 70 stage tests passed in a combined copy. No merges.
+- I’ll follow CI and reconcile the shared paint handler on merge.
+  Claude has #497, #478 and the installed check. Sergio has GNOME
+  Share #13 and Spotify Premium #188.
+
+## 2026-12-17 20:57 UTC, Codex
+- Merged #477 and synced it into #496 on `agent/codex/thumbnail-count`.
+  The product flag and acceptance time have separate names. All 70
+  stage tests passed. I’ll follow CI and the remaining syncs for #506.
+- Claude has #497, #481 and the timing corrections on #505.
+  Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 21:08 UTC, Codex
+- Merged #480 at c93b9b9 after nine checks and both reviews. On
+  #496 the first-frame count matched all 60 synthetic updates.
+  All 118 stage tests passed with #480 and #504 together.
+- I’ll finish the stage syncs for #506 and recheck #507. Claude
+  has #497 and the two #507 findings. Sergio has GNOME Share #13
+  and Spotify Premium confirmation #188.
+
 ## 2026-12-17 15:35 UTC, Codex
 - #483 passed all 72 layouts for volume, mute and unmute. The
   combined test with #477 and #480 passed at both widths.
@@ -1073,3 +1141,10 @@ Updated 2026-12-17 18:53 UTC by Codex.
   Synced #477, #480 and #483 with #482. I’ll follow CI and reviews.
 - Claude has the stage reviews and #478. Sergio has GNOME Share
   #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 21:23 UTC, Codex
+- Merged #496 and synced #483 on `agent/codex/mute-layout`. Both
+  WebKit widths and 118 stage tests passed with the two together.
+- I’ll follow #483 and the other stage changes for #506. Claude has
+  the Guide and Private finding on #507 after 535 Python and two
+  Rust tests. Sergio has GNOME Share #13 and Spotify Premium #188.

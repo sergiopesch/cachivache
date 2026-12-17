@@ -353,6 +353,42 @@ def test_a_late_empty_cannot_hide_a_newer_card():
     assert window == [("hide",), ("present",)]  # ends visible
 
 
+@pytest.mark.parametrize("value", [True, False, -1, 13, 1.5, "2", None, [], {}])
+def test_thumbnail_count_is_a_bounded_integer(value):
+    report = dict(type="painted", card="c_1", state="ready", paint_seq=1, thumbnails=value)
+    assert stage_page.page_message(json.dumps(report)) is None
+
+
+@pytest.mark.parametrize("count", [0, 1, 12])
+def test_only_the_current_paint_can_report_loaded_thumbnails(count):
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    products = dict(_card("c_1"), kind="products")
+    st.from_brain(products)
+    st.from_brain(products)
+    report = dict(type="painted", card="c_1", state="ready", paint_seq=2, thumbnails=count)
+    for changes in (dict(paint_seq=1), dict(type="evicted"), dict(url="https://shop.example")):
+        assert st.from_page(json.dumps(report | changes)) == []
+    assert st.from_page(json.dumps(report)) == [("painted", "c_1", "ready", 0.0, count)]
+    assert st.from_page(json.dumps(report)) == []
+    st.from_brain(products)
+    st.from_brain(dict(type="dismiss", id="c_1"))
+    assert st.from_page(json.dumps(dict(report, paint_seq=3))) == []
+
+
+@pytest.mark.parametrize("count", [0, 12])
+def test_another_card_in_the_same_slot_cannot_report_thumbnails(count):
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    card = _card("c_1")
+    st.from_brain(dict(card, kind="products"))
+    st.from_brain(card)
+    report = dict(type="painted", card="c_1", state="ready", paint_seq=2)
+    # A malformed acknowledgement must leave the actual paint timer intact.
+    assert st.from_page(json.dumps(dict(report, thumbnails=count))) == []
+    assert st.from_page(json.dumps(report)) == [("painted", "c_1", "ready", 0.0)]
+
+
 def _working(**data):
     return dict(_card("w_1"), kind="status", state="pending", data={"variant": "working", "accepted_ms": 3, **data})
 
@@ -368,6 +404,8 @@ def test_working_latency_counts_delivery_and_paint_once():
     assert card["data"]["accepted_mono_us"] == 10_000_000
     clock.t = 10.105
     paint = '{"type":"painted","card":"w_1","state":"pending","paint_seq":1}'
+    # A thumbnail count never belongs to Working, even if it is zero.
+    assert st.from_page(json.dumps(dict(json.loads(paint), thumbnails=0))) == []
     assert st.from_page(paint) == [
         ("painted", "w_1", "pending", pytest.approx(0.025)),
         ("working_latency", pytest.approx(0.105)),

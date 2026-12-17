@@ -29,6 +29,14 @@
     article.focus();
   }
 
+  // The brain still owns the card and any expiry timer. Retire only
+  // the local slot and any paint callback that can no longer complete.
+  function evict(slot) {
+    if (slot.pendingPaint) post({ type: "evicted", ...slot.pendingPaint });
+    slots.delete(slot.dataset.slotFor);
+    slot.remove();
+  }
+
   function toFocus(slot) {
     const current = focus.firstElementChild;
     if (current === slot) return;
@@ -37,19 +45,29 @@
     const active = document.activeElement;
     // A notice hides the whole rail. WebKit cannot focus a hidden
     // control, so remember it for expiry while this notice is on top.
-    if (slot.querySelector(".cc-notice") && (current?.contains(active) || rail.contains(active))) {
-      slot.previousControl = active;
+    const superseded = current?.querySelector(".cc-notice");
+    const notice = slot.querySelector(".cc-notice");
+    if (notice) {
+      if (superseded) slot.previousControl = current.previousControl;
+      else if (current?.contains(active) || rail.contains(active)) slot.previousControl = active;
     }
-    if (current) rail.prepend(current);
+    // A notice is temporary. Putting it in the rail would resurrect
+    // it if the new result were dismissed before the timer fired.
+    if (superseded) evict(current);
+    else if (current) rail.prepend(current);
     focus.replaceChildren(slot);
+    if (superseded && current.contains(active)) focusArticle(slot);
     while (rail.children.length > RAIL_MAX) {
       const old = rail.lastElementChild;
-      // No dismiss comes from the brain when only the rail drops a card.
-      if (old.pendingPaint) post({ type: "evicted", ...old.pendingPaint });
-      slots.delete(old.dataset.slotFor);
       const restore = old.contains(active);
-      old.remove();
+      evict(old);
       if (restore) focusArticle(rail.lastElementChild);
+    }
+    // The notice hid the focused control. If a refresh replaced it,
+    // focus the article so a held key cannot trigger a new action.
+    if (superseded && !notice && active === document.body && current.previousControl) {
+      if (current.previousControl.isConnected) current.previousControl.focus({ preventScroll: true });
+      else focusArticle(slot);
     }
     if (active?.isConnected && active !== document.body && document.activeElement === document.body) {
       active.focus({ preventScroll: slot.productTop != null });
@@ -79,7 +97,13 @@
     if (current?.querySelector(".cc-product")) current.productTop = window.scrollY;
     // Restoring focus to a rail control can scroll a new list out of view.
     if (msg.kind === "products") slot.productTop ??= 0;
+    // A refusal can replace Working in place. Rendering the notice
+    // hides the rail before toFocus can see which control had focus.
+    const active = document.activeElement;
     const target = renderCard(slot, withDismiss(msg), { deferFocus: slot.parentNode === rail });
+    if (current === slot && rail.contains(active) && slot.querySelector(".cc-notice")) {
+      slot.previousControl = active;
+    }
     toFocus(slot);
     target?.focus();
     restoreProductPosition(slot);
@@ -87,6 +111,7 @@
     // may hold animation frames back. "painted" below is for timing only.
     post({ type: "shown" });
     const paint = { card: msg.id, state: msg.state, paint_seq: msg.paint_seq };
+    const products = msg.kind === "products";
     slot.pendingPaint = paint;
     slot.resumePaint = null;
     requestAnimationFrame(function beforePaint() {
@@ -98,9 +123,14 @@
         waitingForRail = true;
         return;
       }
+      // Count loaded images just before this card can first paint. More
+      // may load before the acknowledgement. Keep pendingPaint unchanged
+      // so an eviction between frames still carries only the update ID.
+      const thumbnails = products ? slot.querySelectorAll(".cc-thumb img").length : 0;
       requestAnimationFrame(() => {
         if (slots.get(paint.card) !== slot || slot.pendingPaint !== paint) return;
         slot.pendingPaint = null;
+        if (products) paint.thumbnails = thumbnails;
         post({ type: "painted", ...paint });
       });
     });

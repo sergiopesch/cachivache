@@ -113,6 +113,17 @@ invalid picture leaves the bag in place. The live stage check uses
 local test images and checks the row positions, limits and replacement
 of a previous picture. The shop supplies the thumbnails separately.
 
+For a product card the local paint log ends with `thumbnails=N`. This
+counts loaded images attached to the card at its first eligible animation
+frame, including rows below the fold. A bag icon counts as zero. Pictures
+that arrive between this sample and the acknowledgement on the next frame
+do not count. The stage never waits for pictures to show the card.
+The desktop ignores a count for any other kind of card, even if it
+replaces a list with the same ID. Its paint timer stays active until
+the correct acknowledgement arrives.
+Use the count to check loading without a screenshot. It cannot confirm
+which pixels were visible on the monitor.
+
 ## Now playing
 
 Append `?music` to see the [light](music-light.png) and [dark](music-dark.png)
@@ -149,9 +160,16 @@ the current one when the window is 760 pixels wide or narrower.
 
 A temporary speech notice sits alone in the centre. Dismiss it or wait
 for the brain to clear it and the previous card returns. When the notice
-expires, the previous control regains focus if it still exists. Manual
-dismissal moves focus to the card. If a new result arrives first, the
-notice stays out of the rail and its expiry leaves the new result in focus.
+expires, the previous control regains focus if it still exists.
+This also works when a refusal replaces the working card in place
+while a button on an earlier card has focus. Manual dismissal moves
+focus to the card. A newer result replaces the notice
+immediately and restores the original control if it survives. If a
+refresh replaces the control, focus goes to the article so holding
+Enter cannot activate the new button. Closing that result returns to
+the previous card or hides the window if no other cards remain.
+The old notice cannot reappear when you close the result, even if
+its timer is still running.
 
 The newest card has an accent outline. With three results, the forecast
 uses a single row of hours and the narrow window reduces the gaps between

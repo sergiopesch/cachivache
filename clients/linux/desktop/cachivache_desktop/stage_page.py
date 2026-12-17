@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from typing import NamedTuple
 
 SCHEME = "cachivache-stage"
 START_URI = f"{SCHEME}://stage/index.html"
@@ -43,7 +44,8 @@ def allowed_navigation(uri: str) -> bool:
 
 def page_message(raw: str) -> dict | None:
     """A validated message from the page, or None. Kinds: loaded, shown,
-    empty, painted/evicted {card, state, paint_seq}, card_action {card, action}."""
+    empty, painted/evicted {card, state, paint_seq}, card_action {card, action}.
+    Only painted may also carry the number of loaded product thumbnails."""
     try:
         msg = json.loads(raw)
     except (TypeError, ValueError):
@@ -56,9 +58,15 @@ def page_message(raw: str) -> dict | None:
     if kind == "card_action" and set(msg) == {"type", "card", "action"}:
         if all(isinstance(msg[k], str) and _ID.fullmatch(msg[k]) for k in ("card", "action")):
             return msg
-    if kind in ("painted", "evicted") and set(msg) == {"type", "card", "state", "paint_seq"}:
+    if kind in ("painted", "evicted"):
+        fields = {"type", "card", "state", "paint_seq"}
+        if kind == "painted" and "thumbnails" in msg:
+            if type(msg["thumbnails"]) is not int or not 0 <= msg["thumbnails"] <= 12:
+                return None
+            fields.add("thumbnails")
         if (
-            isinstance(msg["card"], str)
+            set(msg) == fields
+            and isinstance(msg["card"], str)
             and _ID.fullmatch(msg["card"])
             and msg["state"] in _STATES
             and type(msg["paint_seq"]) is int
@@ -74,6 +82,14 @@ def receive_script(msg: dict) -> str:
     return "window.cachivacheStage && window.cachivacheStage.receive(" + json.dumps(msg, ensure_ascii=True) + ");"
 
 
+class _Arrival(NamedTuple):
+    paint_seq: int
+    state: str
+    received: float
+    accepted: float | None
+    products: bool
+
+
 class PageState:
     """What the stage window does, decided without GTK so it is tested offline.
 
@@ -83,7 +99,7 @@ class PageState:
       ("page", bool)          page usable (renderer loaded) or gone: the app
                               starts or stops its link to the brain on this
       ("action", card, id)    a checked click to forward to the brain
-      ("painted", card, state, seconds)  card-to-paint time, for the speed log
+      ("painted", card, state, seconds[, thumbnails])  local paint log
       ("working_latency", seconds)  acceptance to paint, including delivery
 
     Visibility follows only the page's own ordered messages, sent right after
@@ -98,7 +114,7 @@ class PageState:
         self.loaded = False
         self.pending: list[dict] = []
         self.paint_seq = 0
-        self.arrived: dict[str, tuple[int, str, float, float | None]] = {}
+        self.arrived: dict[str, _Arrival] = {}
         # Between a mask and the next card nothing may show the window: a late
         # "shown" can only belong to a card from before the mask.
         self.masked = False
@@ -137,7 +153,9 @@ class PageState:
                     and 0 <= mark <= int(now * 1_000_000)
                 ):
                     accepted = mark / 1_000_000
-            self.arrived[cid] = (self.paint_seq, msg["state"], now, accepted)
+            self.arrived[cid] = _Arrival(
+                self.paint_seq, msg["state"], now, accepted=accepted, products=msg.get("kind") == "products"
+            )
         elif msg.get("type") == "dismiss":
             self.arrived.pop(str(msg.get("id", "")), None)
         if self.loaded:
@@ -165,15 +183,20 @@ class PageState:
             return [] if self.masked else [("present",)]
         if kind in ("painted", "evicted"):
             arrival = self.arrived.get(msg["card"])
-            if arrival is None or arrival[:2] != (msg["paint_seq"], msg["state"]):
+            if arrival is None or arrival.paint_seq != msg["paint_seq"] or arrival.state != msg["state"]:
+                return []
+            # A slot can change kind. Check the current update before
+            # consuming its timer, even when the reported count is zero.
+            if "thumbnails" in msg and not arrival.products:
                 return []
             del self.arrived[msg["card"]]
             if kind == "evicted":
                 return []  # left the rail before paint, so there is no timing sample
             now = self.clock()
-            effects = [("painted", msg["card"], msg["state"], now - arrival[2])]
-            if arrival[3] is not None:
-                effects.append(("working_latency", now - arrival[3]))
+            paint = ("painted", msg["card"], msg["state"], now - arrival.received)
+            effects = [(*paint, msg["thumbnails"]) if "thumbnails" in msg else paint]
+            if arrival.accepted is not None:
+                effects.append(("working_latency", now - arrival.accepted))
             return effects
         return [("action", msg["card"], msg["action"])]
 

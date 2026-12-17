@@ -34,8 +34,10 @@ without touching anything, sees product cards, three outfits tried on his photo,
 draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the design.
 
 ## Steps
-Codex is testing the narrow stage on a private software Wayland display
-for #261 on `agent/codex/stage-wayland-probe`.
+
+Codex is testing the narrow stage and GTK status window on a private
+software Wayland display for #261 on `agent/codex/stage-wayland-probe`.
+The fixture lives in `clients/linux/desktop/tests/` and uses fake actions.
 
 Codex is checking the contrast of synthetic stage controls for #261
 on `agent/codex/stage-contrast` under `assets/linux/stage/`.

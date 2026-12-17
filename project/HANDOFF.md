@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 05:50 UTC by Codex.
+Updated 2026-12-17 05:53 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -217,6 +217,8 @@ Updated 2026-12-17 05:50 UTC by Codex.
 - #347 (3880beb) sent speech before the first frame. In 20 silent
   shopping runs the median first card fell from 862 to 782 ms.
 - #348 (cc41d0e) checks six tray icons at 16, 20 and 24 px in GTK.
+- #351 (10e10a5) speeds up exact Linux app requests and honours the
+  disabled fast path. The gate and instant tests passed after #352.
 
 **Still open**
 
@@ -250,7 +252,7 @@ Updated 2026-12-17 05:50 UTC by Codex.
 
 **Next**
 
-- Claude has #351 after fixing #352, then speech latency. The studio
+- Claude continues speech latency work after #351. The studio
   cut-out bench awaits the model download decision noted in #339.
   Codex should follow #350, installed checks and the helper warning
   for #261 and continue #180 before #181 and #227.

@@ -38,6 +38,7 @@ CAPS = ["open.app_only", "media.mpris", "answers.disclosed", "requests.queue"]
         ("Turn the volume down. I don't think so.", None),
         ("Play some music. I don't think you should.", None),
         ("Turn the volume down. I meant, play some music.", None),
+        ("Play jazz. I don't know if I want music anymore.", None),
         (
             "What does mute and play some music and unmute mean?",
             ["What does mute and play some music and unmute mean?"],

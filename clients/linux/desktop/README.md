@@ -58,6 +58,8 @@ These captures use sample requests and the Cachivache icons from [#271](https://
   `keep_transcripts = true`. API keys stay in the keyring (`scripts/linux/keys.sh`).
 - **Icons**: the installer uses the complete theme in
   `assets/linux/icons/`. The standalone package carries the same SVGs in `icons/`.
+  If the desktop theme lacks the logo or a status icon, the window also
+  searches that folder. A complete installed theme keeps its own icons.
 
 ## Tests
 
@@ -84,7 +86,8 @@ records actions in memory. It never registers a tray item, launches the
 assistant, captures a screen or opens the microphone.
 
 In light and dark mode it cycles through all seven states, checks the
-shortcut hint and icon lookup, checks that the headline, icon and action
+shortcut hint and resolves the logo and six status icons through GTK.
+It checks that the headline, icon and action
 fit inside the window, and verifies the primary action and close behaviour.
 This exercises the GTK layout. Panel icon legibility and the installed
 app still need checking on the target desktop.

@@ -30,7 +30,7 @@ except (ValueError, ImportError):  # no GTK 4: tray and notifications only
     Adw = None
     StatusWindow = None
 
-from . import APP_ID  # noqa: E402
+from . import APP_ID, ICON_DIR  # noqa: E402
 from . import menu as menu_mod  # noqa: E402
 from .config import LABELS, AppConfig, ConfigError, load  # noqa: E402
 from .services import Supervisor  # noqa: E402
@@ -83,8 +83,9 @@ class CachivacheApp(BaseApp):
     def do_startup(self):
         BaseApp.do_startup(self)
         self.hold()  # live in the top bar with no window open
-        icons = Path(__file__).resolve().parent.parent / "icons"
-        self.tray = Tray(APP_ID, "Cachivache", self.do, lambda: self.do("show"), str(icons) if icons.is_dir() else "")
+        self.tray = Tray(
+            APP_ID, "Cachivache", self.do, lambda: self.do("show"), str(ICON_DIR) if ICON_DIR.is_dir() else ""
+        )
         if self.config is not None:
             try:
                 self.launch = LaunchToken()

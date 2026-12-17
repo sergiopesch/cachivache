@@ -1173,4 +1173,21 @@ def test_a_provider_error_names_its_status_in_the_log_line():
     out = run(
         answers.answer("What's the weather in London?", Failing(), "k", today=TODAY, search=search, speculate=True)
     )
-    assert out.failed == ["ProviderError(OpenAI Responses: HTTP 503)"] * 2
+    assert out.failed == ["ProviderError(HTTP 503)"] * 2
+
+
+def test_a_provider_message_never_reaches_the_log():
+    from freefall.providers.base import ProviderError
+
+    calls, search = _timed_search(WEATHER, delay=0)
+
+    class Echoing:
+        async def stream(self, *a, **k):
+            raise ProviderError("Service rejected sample-private-query")
+            yield ""
+
+    out = run(
+        answers.answer("What's the weather in London?", Echoing(), "k", today=TODAY, search=search, speculate=True)
+    )
+    assert out.failed == ["ProviderError", "ProviderError"]
+    assert not any("sample-private-query" in f for f in out.failed)

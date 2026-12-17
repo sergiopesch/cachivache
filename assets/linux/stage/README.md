@@ -38,9 +38,16 @@ even when the kind changes. Dismissing a cancelled request leaves earlier
 cards in place.
 
 The offline window check streams products into the working slot, checks
-keyboard focus and cancels a second request. The host measures time from
-arrival to paint. Measuring the 100 ms goal also requires the time from
-acceptance to delivery.
+keyboard focus and cancels a second request. The desktop logs arrival to paint for
+each card. For the 100 ms target, look for `stage: working card acceptance
+to paint` in the desktop's standard error. It includes delivery and time
+waiting for GTK, which adding `accepted_ms` to the paint time would miss.
+
+This second duration needs a live working card with `data.accepted_mono_us`
+in microseconds from the same Linux monotonic clock. The desktop removes
+the timestamp before sending the card to WebKit. Older cards still show
+the arrival measurement. A card replaced or dismissed before its paint
+callback contributes no sample, so count these separately in a live run.
 
 ## Offline preview
 

@@ -303,18 +303,27 @@ async def stream(
         # A page that gives no product data still names a real product page.
         return url, found if found is not None else fallback.get(url)
 
-    taken: dict[str, int] = {}  # shop -> product pages started, capped at per_brand
+    taken: dict[str, int] = {}  # shop -> product pages started
     flying: dict[str, int] = {}  # shop -> product pages being read now
-    spare: dict[str, list[str]] = {}  # shop -> further product pages, for a place a page gave back
+    # Further product pages of one search, for a place one of ITS pages gave
+    # back: a narrower kind's spare never takes another kind's place, so the
+    # card keeps its variety.
+    spare: dict[tuple[str, str], list[str]] = {}
+    asked_by: dict[str, tuple[str, str]] = {}  # page url -> (shop, query) that found it
 
-    def next_page(key: str) -> asyncio.Task | None:
-        """The shop's next unread product page, when a page it started gave
-        nothing to show (gone, or not the garment asked for)."""
-        while spare.get(key) and len(card[key]) + flying.get(key, 0) < per_brand:
-            url = spare[key].pop(0)
+    def next_page(failed: str) -> asyncio.Task | None:
+        """The next unread product page of the search that found ``failed``,
+        a page that gave nothing to show (gone, or not the garment asked
+        for). A shop reads ``2 * per_brand`` pages at the very most."""
+        key = shop_of[failed]
+        mine = spare.get(asked_by.get(failed, (key, "")), [])
+        while mine and taken.get(key, 0) < 2 * per_brand and len(card[key]) + flying.get(key, 0) < per_brand:
+            url = mine.pop(0)
             if url not in seen:
                 seen.add(url)
                 shop_of[url] = key
+                asked_by[url] = asked_by[failed]
+                taken[key] = taken.get(key, 0) + 1
                 flying[key] = flying.get(key, 0) + 1
                 return asyncio.create_task(one_page(url), name=f"page {key}")
         return None
@@ -391,7 +400,9 @@ async def stream(
         if first and BRANDS[key].readable:
             limit += PAGES_AHEAD
         urls = candidates(results, key, limit + per_brand, what)
-        spare.setdefault(key, []).extend(u for u in urls[limit:] if u not in spare[key])
+        spare[(key, query)] = urls[limit:]
+        for url in urls:
+            asked_by.setdefault(url, (key, query))
         for r in results:
             url = r.url.split("#", 1)[0]
             if url in urls and url not in fallback:
@@ -472,7 +483,7 @@ async def stream(
                             await asyncio.gather(*rest, return_exceptions=True)
                             pending -= rest
                             flying[key] = 0
-                    elif (more := next_page(key)) is not None:
+                    elif (more := next_page(result[0])) is not None:
                         pending.add(more)
     finally:
         for task in pending:

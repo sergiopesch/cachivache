@@ -863,3 +863,46 @@ def test_a_page_read_ahead_is_not_waited_for_once_the_shop_has_its_four():
     f, live = fake_fetch()
     asyncio.run(collect(search=s, fetch=f, brands=("zara",)))
     assert live["max"] == 4
+
+
+def _zara(kind, i, title):
+    return Result(
+        f"{title} | ZARA", f"https://www.zara.com/uk/en/{kind}-{i}-p0000{'jblp'.index(kind[0])}00{i}.html", ""
+    )
+
+
+async def _unreadable_page(url):
+    raise PageError("HTTP 403")
+
+
+def test_a_shop_reads_eight_pages_at_most_even_when_every_spare_is_the_wrong_garment():
+    fetched = []
+
+    async def search(q):
+        return [_zara(q.split()[0], i, "A shirt") for i in range(8)]
+
+    async def fetch(url):
+        fetched.append(url)
+        raise PageError("HTTP 403")
+
+    got = asyncio.run(collect("jackets", search=search, fetch=fetch, brands=("zara",)))
+    assert got == [] and len(fetched) == 8
+
+
+def test_a_narrower_kinds_spare_page_replaces_only_that_kinds_own_item():
+    async def search(q):
+        kind = q.split()[0]
+        if kind == "jacket":
+            return []
+        if kind == "bomber":
+            return [_zara(kind, i, f"Bomber Jacket {i}") for i in range(6)]
+        if kind == "leather":
+            await asyncio.sleep(0.04)
+            wrong = [_zara(kind, i, f"Leather Trousers {i}") for i in range(2)]
+            return wrong + [_zara(kind, i, f"Leather Jacket {i}") for i in range(2, 6)]
+        await asyncio.sleep(0.08)
+        return [_zara(kind, i, f"Puffer Jacket {i}") for i in range(6)]
+
+    got = asyncio.run(collect("jackets", search=search, fetch=_unreadable_page, brands=("zara",)))
+    names = sorted(p.name for p in got)
+    assert names == ["Bomber Jacket 0", "Bomber Jacket 1", "Leather Jacket 2", "Leather Jacket 3"]

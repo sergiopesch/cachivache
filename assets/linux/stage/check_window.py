@@ -170,7 +170,24 @@ def check_thumbnails(show, evaluate):
     wait_for(lambda: evaluate("!document.getAnimations().length"))
     empty = bounds()
     mixed = [dict(item, thumb=t) for t in thumbs]
-    show(card("products", "Jackets", items=mixed))
+    # Check a fresh load against the first frame even when decoding
+    # finishes between that frame and the paint acknowledgement.
+    evaluate("""(() => {
+      const focus = document.querySelector("#focus");
+      const observer = new MutationObserver(() => {
+        observer.disconnect();
+        requestAnimationFrame(() => {
+          window.firstCount = focus.querySelectorAll(".cc-thumb img").length;
+        });
+      });
+      observer.observe(focus, {childList: true, subtree: true});
+    })()""")
+    log = StringIO()
+    with redirect_stderr(log):
+        show(card("products", "Jackets", items=mixed))
+    first = evaluate("window.firstCount", text=True)
+    assert first in ("0", "1") and log.getvalue().strip().endswith(f" ms thumbnails={first}"), log.getvalue()
+    evaluate("delete window.firstCount")
     wait_for(lambda: evaluate("document.querySelector('.cc-thumb img')?.naturalWidth === 240"))
     assert evaluate("document.querySelectorAll('.cc-thumb svg').length === 4 && !document.querySelector('a')")
     assert evaluate("document.documentElement.scrollWidth <= innerWidth")

@@ -99,12 +99,14 @@
         waitingForRail = true;
         return;
       }
+      // Count loaded images just before this card can first paint. More
+      // may load before the acknowledgement. Keep pendingPaint unchanged
+      // so an eviction between frames still carries only the update ID.
+      const thumbnails = products ? slot.querySelectorAll(".cc-thumb img").length : 0;
       requestAnimationFrame(() => {
         if (slots.get(paint.card) !== slot || slot.pendingPaint !== paint) return;
         slot.pendingPaint = null;
-        // cards.js inserts an img only after a successful load. Sample
-        // this update alone without waiting for images or forcing layout.
-        if (products) paint.thumbnails = slot.querySelectorAll(".cc-thumb img").length;
+        if (products) paint.thumbnails = thumbnails;
         post({ type: "painted", ...paint });
       });
     });

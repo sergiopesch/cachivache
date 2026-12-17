@@ -155,3 +155,22 @@ def test_a_single_variant_object_is_read_like_a_list():
     assert p.sizes == ("M",) and p.sizes_in_stock == ("M",)
     weird = product(page({"@type": "ProductGroup", "name": "Tee", "hasVariant": "nope", "offers": offer()}), UNIQLO)
     assert weird.name == "Tee" and weird.sizes == ()
+
+
+def test_a_size_sold_out_in_one_colour_and_in_stock_in_another_is_available():
+    variants = [
+        {"@type": "Product", "size": "M", "color": "Black", "offers": offer(avail="https://schema.org/OutOfStock")},
+        {"@type": "Product", "size": "M", "color": "Navy", "offers": offer()},
+    ]
+    p = product(page({"@type": "ProductGroup", "name": "Tee", "hasVariant": variants}), UNIQLO)
+    assert p.sizes == ("M",) and p.sizes_in_stock == ("M",)
+
+
+def test_a_single_size_product_in_stock_lists_its_size_as_available():
+    p = product(page({"@type": "Product", "name": "Cap", "size": "M", "offers": offer()}), ZARA)
+    assert p.sizes == ("M",) and p.sizes_in_stock == ("M",)
+    gone = product(
+        page({"@type": "Product", "name": "Cap", "size": "M", "offers": offer(avail="https://schema.org/SoldOut")}),
+        ZARA,
+    )
+    assert gone.sizes == ("M",) and gone.sizes_in_stock == ()

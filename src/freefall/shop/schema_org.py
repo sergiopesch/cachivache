@@ -166,12 +166,16 @@ def product(page: str, url: str) -> Product | None:
             stock_flags.append(avail)
         if s and s not in sizes:
             sizes.append(s)
-            if avail:
-                in_stock_sizes.append(s)
+        # Separate from the size list: an earlier sold-out colour of the same
+        # size must not hide a later one in stock.
+        if s and avail and s not in in_stock_sizes:
+            in_stock_sizes.append(s)
     if not stock_flags:
         stock_flags = [a for a in (_available(o) for o in offers) if a is not None]
     if (s := _size(main)) and s not in sizes:
         sizes.append(s)
+        if not variants and any(stock_flags) and s not in in_stock_sizes:
+            in_stock_sizes.append(s)
     in_stock = any(stock_flags) if stock_flags else None
     images = _https(main.get("image"), IMAGES_MAX) or _https(
         [img for v in variants for img in _https(v.get("image"), 2)], IMAGES_MAX

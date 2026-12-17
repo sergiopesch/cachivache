@@ -3,7 +3,8 @@ order, the top bar item follows the client's lines, Pause stops only the
 client, and Quit stops everything it started and nothing else.
 
     dbus-run-session -- /usr/bin/python3 clients/linux/desktop/tests/app_e2e.py
-(use xvfb-run when GTK 4 and libadwaita are installed).
+(use xvfb-run when GTK 4 and libadwaita are installed). Add --check-stage
+with WebKitGTK 6.0 to exercise Quit after the renderer loads.
 """
 
 import os
@@ -180,6 +181,28 @@ def remember_client():
     clients.append(process)
 
 
+check_stage = "--check-stage" in sys.argv
+stage_loaded = threading.Event()
+stage_refs = {}
+
+
+def watch_stage():
+    # Inspect GTK objects only on the main loop. The fake brain never
+    # authenticates a stage link, so wait for the renderer itself.
+    app = Gio.Application.get_default()
+    stage = app.stage_window if app else None
+    if stage is None or not stage.state.loaded:
+        return GLib.SOURCE_CONTINUE
+    stage_refs.update(
+        window=stage.window.weak_ref(),
+        view=stage.view.weak_ref(),
+        session=stage.session.weak_ref(),
+        context=stage.view.get_context().weak_ref(),
+    )
+    stage_loaded.set()
+    return GLib.SOURCE_REMOVE
+
+
 def drive():
     try:
         wait(lambda: "name" in item, "the tray item")
@@ -209,6 +232,8 @@ def drive():
         wait(auto.exists, "the autostart entry")
         assert "--background" in auto.read_text()
         remember_client()
+        if check_stage:
+            assert stage_loaded.wait(10), "expected the WebKit stage to load before Quit"
         click("Quit Cachivache")
     except BaseException as e:  # noqa: BLE001
         errors.append(e)
@@ -218,6 +243,8 @@ def drive():
         os._exit(1)
 
 
+if check_stage:
+    GLib.timeout_add(25, watch_stage)
 threading.Thread(target=drive, daemon=True).start()
 timer = threading.Timer(30, lambda: (print("app e2e: timed out"), os._exit(1)))
 timer.start()
@@ -230,6 +257,9 @@ try:
     assert len(clients) == 2 and not any(p.exists() for p in clients), "Quit must stop the client"
     assert port_open(ext_port) and external.poll() is None, "Quit must leave a service it did not start"
     assert not any((tmp / "cachivache").glob("launch-*.token")), "Quit must remove the launch token"
+    if check_stage:
+        retained = [name for name, ref in stage_refs.items() if ref() is not None]
+        assert not retained, f"Quit retained stage objects: {retained}"
     print("app e2e: OK")
 finally:
     external.kill()

@@ -402,8 +402,10 @@ input order failed this check on the first view.
 For the rotating ellipsoid, points with a Gaussian opacity profile
 share a 384 × 384 canvas. The probe sorts the centres from back to front
 each frame and sends only the reordered indices to WebGL. Masking must
-hide the window and remove both the private card and its canvas. The
-installed stage never loads this script.
+hide the window and remove both the private card and its canvas. After
+masking, the probe closes the stage and checks that WebKit releases the
+native view. Teardown is outside the frame timings. The installed stage
+never loads this script.
 
 ### Depth ordering
 

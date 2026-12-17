@@ -105,10 +105,17 @@ function checkCards() {
   slot.querySelector(".cc-close").focus();
   const remote = "https://art.example/cover.jpg";
   const jpeg = "data:image/jpeg;base64,";
-  check(isCover(musicSample.data.artwork), "rejected local cover");
+  const thumb = sampleCover(240);
+  check(isInlineJpeg(thumb, 240, 16384), "rejected thumbnail at 240 px");
+  check(!isInlineJpeg(sampleCover(241), 240, 16384), "accepted oversized thumbnail before decode");
+  // These two payloads have the same encoded length because of base64 padding.
+  const padded = atob(thumb.slice(jpeg.length)).padEnd(16384, "x");
+  check(isInlineJpeg(jpeg + btoa(padded), 240, 16384), "rejected thumbnail at 16 KiB");
+  check(!isInlineJpeg(jpeg + btoa(padded + "x"), 240, 16384), "accepted extra thumbnail byte");
+  check(isInlineJpeg(musicSample.data.artwork, 320, 96 * 1024), "rejected local cover");
   for (const artwork of [remote, null, jpeg + "????", jpeg + "AAAA", sampleCover(321),
     musicSample.data.artwork + "A".repeat(128 * 1024)]) {
-    check(!isCover(artwork), "accepted invalid artwork");
+    check(!isInlineJpeg(artwork, 320, 96 * 1024), "accepted invalid artwork");
     renderCard(slot, { ...musicSample, data: { ...musicSample.data, artwork,
       art_url: remote, url: remote, artists: ["<img>"], status: "Paused" } });
     check(slot.querySelector(".cc-record") && !slot.querySelector("img,a") &&

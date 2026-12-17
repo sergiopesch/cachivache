@@ -233,6 +233,11 @@ NOT_MENS = re.compile(
 )
 
 
+# A request that already says who the clothes are for gets no audience word
+# added to its search ("men's trench coats" stays as said).
+_FOR_WHOM = re.compile(NOT_MENS.pattern + r"|\b(?:m[ae]n(?:['’]?s)?|hombres?|caballeros?|unisex)\b", re.I)
+
+
 def candidates(results: list[web.Result], brand_key: str, limit: int = PER_BRAND, what: str = "") -> list[str]:
     """UK product page URLs of one shop from its search results, in rank
     order, men's and unmarked pages first (see ``NOT_MENS``)."""
@@ -353,7 +358,7 @@ async def stream(
 
     async def one_search(key: str, query: str, first: bool) -> tuple[str, list[str], bool]:
         try:
-            results = await search(site_query(key, query, mens=not NOT_MENS.search(what)))
+            results = await search(site_query(key, query, mens=not _FOR_WHOM.search(what)))
         except web.SearchError:
             return key, [], False  # a refused search is not "only listing pages": no more are sent
         # A narrower kind takes half the shop's places at most, so the card

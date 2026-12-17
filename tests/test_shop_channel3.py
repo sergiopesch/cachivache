@@ -347,3 +347,19 @@ def test_a_title_that_says_kids_is_dropped_even_with_no_age_and_no_sizes():
     assert channel3.read({"products": [kids, product()]}, "zara")[0].name == "Check Bomber Jacket"
     assert len(channel3.read({"products": [kids, product()]}, "zara")) == 1
     assert len(channel3.read({"products": [kids]}, "zara", adults_only=False)) == 1
+
+
+@pytest.mark.parametrize(
+    "title", ["Men’s Baby Cashmere Jumper", "Men's Kid Mohair Cardigan", "Baby Alpaca Sweater", "Kid Mohair Cardigan"]
+)
+def test_a_fibre_name_is_not_a_childrens_item(title):
+    assert len(channel3.read({"products": [product(title=title)]}, "zara")) == 1
+    assert len(channel3.read({"products": [product(title=title, age=["adult"])]}, "zara")) == 1
+
+
+@pytest.mark.parametrize(
+    "title", ["Kids' Fleece Jacket", "Boys’ Puffer Jacket", "Baby's Knit Jumper", "KIDS Down Parka"]
+)
+def test_a_title_that_opens_with_whose_it_is_is_dropped_unless_marked_adult(title):
+    assert channel3.read({"products": [product(title=title)]}, "zara") == []
+    assert len(channel3.read({"products": [product(title=title, age=["adult"])]}, "zara")) == 1

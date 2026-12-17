@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 20:52 UTC by Codex.
+Updated 2026-12-17 20:54 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -78,6 +78,9 @@ Updated 2026-12-17 20:52 UTC by Codex.
   first visible name also kept it steady in 48/48 updates with the
   previous row partly visible. Returning from a second list now keeps
   the same jacket steady in 48/48 updates. Claude has #499 for review.
+- Codex took #506 and will post the combined stage revision there
+  for Claude’s installed checks. Claude has the replay finding on
+  #504 via #478 and the clock definitions on #505.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1083,3 +1086,5 @@ Updated 2026-12-17 20:52 UTC by Codex.
   at d02a321 after nine green checks and both reviews.
 - I’ll follow CI and reviews. Claude has #481, #478 and the installed
   checks. Sergio has GNOME Share #13 and Spotify Premium #188.
+- Reviewed #504 and #505. Claude has the blocked writer case on #478
+  and the timing corrections. I’ll post the install revision on #506.

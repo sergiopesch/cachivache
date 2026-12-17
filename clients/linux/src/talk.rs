@@ -192,12 +192,17 @@ pub fn push_to_talk(a: Args) -> Result<(), String> {
 /// waits for it. A failure is one log line; the first play then starts the
 /// app as before.
 #[cfg(target_os = "linux")]
-fn warm_music(mode: freefall_client_core::protocol::Mode, stops: &crate::standby::Stops) {
+fn warm_music(mode: freefall_client_core::protocol::Mode, private: bool, stops: &crate::standby::Stops) {
     use freefall_client_core::backend::Launcher;
     use freefall_client_core::protocol::Mode;
 
     let setting = std::env::var("CACHIVACHE_WARM_MUSIC").ok();
-    if !crate::media::warms(matches!(mode, Mode::Background | Mode::Drive), setting.as_deref()) {
+    // A Private client acts inside one app only (media lines are refused
+    // there): it starts no other app either.
+    if !crate::media::warms(
+        matches!(mode, Mode::Background | Mode::Drive) && !private,
+        setting.as_deref(),
+    ) {
         return;
     }
     // From here on: a Stop means no launch, and ends the window watch.
@@ -262,7 +267,7 @@ fn run(a: Args) -> Result<(), String> {
         stops.clone(),
         quit,
     );
-    warm_music(a.mode, &stops);
+    warm_music(a.mode, a.private.is_some(), &stops);
     // Said before any request: with a saved restore token GNOME may share
     // the screen again with no picker.
     eprintln!("{}", crate::disclosure(&a));

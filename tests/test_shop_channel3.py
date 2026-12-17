@@ -66,7 +66,7 @@ def test_request_names_the_shop_and_only_the_item_words():
         "filters": {"website_ids": ["zara.com"], "availability": ["InStock"], "gender": "male", "age": ["adult"]},
         "limit": channel3.LIMIT,
         # Inside `config`: at the top level the API answers 422 (ThinkPad, 17 Dec).
-        "config": {"country": "GB", "currency": "GBP", "language": "en", "offer_refresh_timeout_ms": 2000},
+        "config": {"country": "GB", "currency": "GBP", "language": "en"},
     }
     assert "gender" not in channel3.request_body("women's jackets", "zara")["filters"]
     kids = channel3.request_body("kids jackets", "zara")["filters"]
@@ -313,3 +313,23 @@ def test_childrens_items_are_dropped_unless_asked_for(item):
 def test_adult_sizes_stay_and_letter_sizes_are_upper_case():
     [p] = channel3.read({"products": [_sized(["Xs", "m", "3xl", "32", "UK 9", "28inch"], age="adult")]}, "zara")
     assert p.sizes == ("XS", "M", "3XL", "32", "UK 9", "28inch")
+
+
+def test_a_repeated_garment_is_answered_from_memory_and_an_empty_answer_is_not_kept(monkeypatch):
+    calls = []
+    answers = iter([[], ["first"], ["second"], ["third"]])
+
+    async def fake(what, brands, key, **kw):
+        calls.append((what, brands))
+        return list(next(answers))
+
+    monkeypatch.setattr(channel3, "search", fake)
+    monkeypatch.setattr(channel3, "_cache", {})
+    clock = [0.0]
+    run = channel3.catalog("k", now=lambda: clock[0])
+    assert asyncio.run(run("Black  Jacket", ("zara",))) == []
+    assert asyncio.run(run("black jacket", ("zara",))) == ["first"]
+    assert asyncio.run(run("BLACK jacket", ("zara",))) == ["first"] and len(calls) == 2
+    assert asyncio.run(run("black jacket", ("uniqlo",))) == ["second"]  # another shop is another search
+    clock[0] = channel3.CACHE_S + 1
+    assert asyncio.run(run("black jacket", ("zara",))) == ["third"]  # too old: asked again

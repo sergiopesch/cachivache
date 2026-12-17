@@ -24,10 +24,10 @@ DEADLINE_S = 4.5  # whole search, end to end
 # One product page. A slower page shows its search-result record instead of
 # holding the card open (ThinkPad: a rare page took 3.9 s of a 0.6 s search).
 PAGE_WAIT_S = 1.5
-# The product-data API answered in 1.2 s median, 1.5 s p95, 3.0 s worst
-# (ThinkPad, 17 Dec, n=20), and an hour later mostly more than 2 s. Nothing
-# is held for it; past this its prices no longer change the card.
-CATALOG_WAIT_S = 3.5
+# The product-data API answered a repeated search in about 1.2 s and a new
+# one in 5 to 10 s (ThinkPad, 17 Dec). Nothing is held for it: the card is
+# complete without it and stays open this long for its prices to swap in.
+CATALOG_WAIT_S = 8.0
 
 
 @dataclass(frozen=True)
@@ -200,10 +200,11 @@ async def stream(
     (ThinkPad, 17 Dec). Nothing waits for it: its answer took 0.8 to 6 s in
     one hour, and holding the card for it left most cards unpriced and 1 s
     slower. Web records show as they arrive; when a shop's catalog answer
-    comes (within ``catalog_wait``), its priced products take the places
+    comes (within ``catalog_wait``, which may outlast ``deadline``), its priced products take the places
     left, then the places of that shop's unpriced records, as ``Swap``
     events. Use ``apply`` to keep a list of what is on the card."""
-    end = time.monotonic() + deadline
+    # The web part keeps its deadline; a catalog still out may use its own wait.
+    end = time.monotonic() + (deadline if catalog is None else max(deadline, catalog_wait + 0.2))
     gate = asyncio.Semaphore(PAGES_AT_ONCE)
     seen: set[str] = set()
 

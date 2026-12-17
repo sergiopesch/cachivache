@@ -15,6 +15,7 @@ Measure coverage and speed before wiring it in:
 from __future__ import annotations
 
 import re
+import time
 from decimal import Decimal, InvalidOperation
 
 from urllib.parse import urlsplit
@@ -38,9 +39,9 @@ class Channel3Error(Exception):
 
 # Sergio shops in the UK. Without this every price came back in US dollars
 # (ThinkPad, 17 Dec); market fields are only accepted inside ``config``.
-# offer_refresh_timeout_ms: how long Channel3 may refresh offers before it
-# answers; 2000 is the least it takes. Answers took 0.8 to 6 s without it.
-CONFIG = {"country": "GB", "currency": "GBP", "language": "en", "offer_refresh_timeout_ms": 2000}
+# (config.offer_refresh_timeout_ms would bound the answer time, but the API
+# refuses it with 403 on this account: "restricted and not enabled".)
+CONFIG = {"country": "GB", "currency": "GBP", "language": "en"}
 # Channel3 gives its own redirect link for every offer, never the shop's page;
 # the shop is named by the offer's ``domain`` (ThinkPad, 17 Dec, 12 of 12).
 BUY_HOST = "buy.trychannel3.com"
@@ -243,12 +244,30 @@ async def search(
 SHOPS = ("zara", "uniqlo")
 
 
-def catalog(key: str, *, limit: int = LIMIT, timeout: float = TIMEOUT_S):
+# A search Channel3 has not seen lately took 5 to 10 s, a repeat about 1.2 s
+# (ThinkPad, 17 Dec). Answers are kept here for a while, so asking again for
+# the same garment is instant and costs no credit. Memory only.
+CACHE_S = 900.0
+CACHE_MAX = 64
+CATALOG_TIMEOUT_S = 10.0
+_cache: dict[tuple[str, tuple[str, ...]], tuple[float, list[Product]]] = {}
+
+
+def catalog(key: str, *, limit: int = LIMIT, timeout: float = CATALOG_TIMEOUT_S, now=time.monotonic):
     """A ``shop.search.Catalog`` backed by Channel3 with ``key``: one request
-    (one credit) for all the shops asked for."""
+    (one credit) per call, none for an answer still in the cache."""
 
     async def run(what: str, brands: tuple[str, ...]) -> list[Product]:
-        return await search(what, brands, key, limit=limit, timeout=timeout)
+        slot = (" ".join(what.casefold().split()), tuple(brands))
+        hit = _cache.get(slot)
+        if hit is not None and now() - hit[0] < CACHE_S:
+            return list(hit[1])
+        found = await search(what, brands, key, limit=limit, timeout=timeout)
+        if found:  # an empty answer may be a bad moment: ask again next time
+            while len(_cache) >= CACHE_MAX:
+                _cache.pop(next(iter(_cache)))
+            _cache[slot] = (now(), found)
+        return found
 
     return run
 

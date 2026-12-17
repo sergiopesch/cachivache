@@ -38,3 +38,32 @@ body { margin: 0; font-family: system-ui, sans-serif; }
   #focus, #rail { flex: none; width: 100%; max-width: 660px; }
   #rail { margin: 0; padding: 0; max-height: none; overflow: visible; }
 }
+
+/* Keep the latest result distinct when earlier cards are present. */
+#focus:has(+ #rail .cc-card) .cc-card {
+  border-color: var(--cc-glyph);
+}
+
+/* Six hourly readings fit in one row even in the 300px rail. Leave
+   enough room for the other result and its controls without scrolling. */
+#rail:has(> :nth-child(2)) .cc-hours {
+  grid-template-columns: repeat(auto-fit, minmax(min(40px, 100%), 1fr));
+  column-gap: 2px;
+}
+#rail:has(> :nth-child(2)) .cc-hours .cc-muted { font-size: .8125rem; }
+
+@media (max-width: 760px) {
+  #stage:has(#rail > :nth-child(2)) {
+    gap: 10px;
+
+    #rail { gap: 10px; }
+    .cc-card { --cc-pad: 14px; --cc-gap: 8px; }
+    .cc-now { padding: 10px 14px; }
+    .cc-temp { font-size: 2.5rem; }
+    .cc-now .cc-symbol { font-size: 48px; }
+    .cc-summary { margin-top: 4px; font-size: 1rem; }
+    .cc-hours { grid-template-columns: repeat(auto-fit, minmax(min(46px, 100%), 1fr)); }
+    .cc-hours li { gap: 2px; }
+    .cc-change { font-size: 1.375rem; padding-block: 0; }
+  }
+}

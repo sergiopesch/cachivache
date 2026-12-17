@@ -103,6 +103,13 @@ invalid picture leaves the bag in place. The live stage check uses
 local test images and checks the row positions, limits and replacement
 of a previous picture. The shop supplies the thumbnails separately.
 
+For a product card the local paint log ends with `thumbnails=N`. This
+counts loaded images in that card when WebKit reports the paint, including
+rows below the fold. A bag icon counts as zero. A late image may appear
+after the sample. The stage never waits for images to show the card.
+Use the count to check loading without a screenshot. It cannot confirm
+which pixels were visible on the monitor.
+
 ## Now playing
 
 Append `?music` to see the [light](music-light.png) and [dark](music-dark.png)

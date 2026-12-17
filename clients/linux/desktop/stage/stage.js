@@ -86,6 +86,7 @@
     // may hold animation frames back. "painted" below is for timing only.
     post({ type: "shown" });
     const paint = { card: msg.id, state: msg.state, paint_seq: msg.paint_seq };
+    const products = msg.kind === "products";
     slot.pendingPaint = paint;
     // After the next frame has been produced: close to when it is on screen.
     // Skipped if the card was dismissed meanwhile, so a late "painted" never
@@ -93,6 +94,9 @@
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (slots.get(paint.card) === slot && slot.pendingPaint === paint) {
         slot.pendingPaint = null;
+        // cards.js inserts an img only after a successful load. Sample
+        // this update alone without waiting for images or forcing layout.
+        if (products) paint.thumbnails = slot.querySelectorAll(".cc-thumb img").length;
         post({ type: "painted", ...paint });
       }
     }));

@@ -353,6 +353,29 @@ def test_a_late_empty_cannot_hide_a_newer_card():
     assert window == [("hide",), ("present",)]  # ends visible
 
 
+@pytest.mark.parametrize("value", [True, False, -1, 13, 1.5, "2", None, [], {}])
+def test_thumbnail_count_is_a_bounded_integer(value):
+    report = dict(type="painted", card="c_1", state="ready", paint_seq=1, thumbnails=value)
+    assert stage_page.page_message(json.dumps(report)) is None
+
+
+@pytest.mark.parametrize("count", [0, 1, 12])
+def test_only_the_current_paint_can_report_loaded_thumbnails(count):
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    products = dict(_card("c_1"), kind="products")
+    st.from_brain(products)
+    st.from_brain(products)
+    report = dict(type="painted", card="c_1", state="ready", paint_seq=2, thumbnails=count)
+    for changes in (dict(paint_seq=1), dict(type="evicted"), dict(url="https://shop.example")):
+        assert st.from_page(json.dumps(report | changes)) == []
+    assert st.from_page(json.dumps(report)) == [("painted", "c_1", "ready", 0.0, count)]
+    assert st.from_page(json.dumps(report)) == []
+    st.from_brain(products)
+    st.from_brain(dict(type="dismiss", id="c_1"))
+    assert st.from_page(json.dumps(dict(report, paint_seq=3))) == []
+
+
 def test_painted_reports_card_to_paint_time_once():
     clock = _Clock()
     st = stage_page.PageState(clock)

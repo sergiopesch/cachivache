@@ -43,7 +43,8 @@ def allowed_navigation(uri: str) -> bool:
 
 def page_message(raw: str) -> dict | None:
     """A validated message from the page, or None. Kinds: loaded, shown,
-    empty, painted/evicted {card, state, paint_seq}, card_action {card, action}."""
+    empty, painted/evicted {card, state, paint_seq}, card_action {card, action}.
+    Only painted may also carry the number of loaded product thumbnails."""
     try:
         msg = json.loads(raw)
     except (TypeError, ValueError):
@@ -56,9 +57,15 @@ def page_message(raw: str) -> dict | None:
     if kind == "card_action" and set(msg) == {"type", "card", "action"}:
         if all(isinstance(msg[k], str) and _ID.fullmatch(msg[k]) for k in ("card", "action")):
             return msg
-    if kind in ("painted", "evicted") and set(msg) == {"type", "card", "state", "paint_seq"}:
+    if kind in ("painted", "evicted"):
+        fields = {"type", "card", "state", "paint_seq"}
+        if kind == "painted" and "thumbnails" in msg:
+            if type(msg["thumbnails"]) is not int or not 0 <= msg["thumbnails"] <= 12:
+                return None
+            fields.add("thumbnails")
         if (
-            isinstance(msg["card"], str)
+            set(msg) == fields
+            and isinstance(msg["card"], str)
             and _ID.fullmatch(msg["card"])
             and msg["state"] in _STATES
             and type(msg["paint_seq"]) is int
@@ -83,7 +90,7 @@ class PageState:
       ("page", bool)          page usable (renderer loaded) or gone: the app
                               starts or stops its link to the brain on this
       ("action", card, id)    a checked click to forward to the brain
-      ("painted", card, state, seconds)  card-to-paint time, for the speed log
+      ("painted", card, state, seconds[, thumbnails])  local paint log
 
     Visibility follows only the page's own ordered messages, sent right after
     each DOM change ("shown" after a card, "empty" after the last dismiss),
@@ -153,7 +160,8 @@ class PageState:
             del self.arrived[msg["card"]]
             if kind == "evicted":
                 return []  # left the rail before paint, so there is no timing sample
-            return [("painted", msg["card"], msg["state"], self.clock() - arrival[2])]
+            paint = ("painted", msg["card"], msg["state"], self.clock() - arrival[2])
+            return [(*paint, msg["thumbnails"]) if "thumbnails" in msg else paint]
         return [("action", msg["card"], msg["action"])]
 
     def gone(self) -> list[tuple]:

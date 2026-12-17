@@ -276,6 +276,50 @@ def main():
             dismiss_focused("system", "#focus article[data-card-id=forecast]")
             dismiss_focused("forecast", "body")
             wait_for(lambda: not stage.window.get_visible())
+            # A shopper can scroll while the other shops are still answering.
+            items = [dict(brand="Example", name=f"Jacket {i}", price="£50") for i in range(10)]
+            products = card("products", "Jackets", items=items[:8])
+            show(products | {"state": "pending"})
+            evaluate("document.querySelector('.cc-close').focus(); window.scrollTo(0, 120); true")
+            wait_for(lambda: evaluate("window.scrollY === 120"))
+            for count, state in ((9, "pending"), (10, "ready")):
+                products["data"]["items"] = items[:count]
+                show(products | {"state": state})
+                assert evaluate("window.scrollY === 120"), "Product update lost the reading position"
+                assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            # A later request in the same utterance can cover the list.
+            # Its own results start at the top, even above a focused rail card.
+            show(products | {"id": "second"})
+            assert evaluate("window.scrollY === 0"), "Second list opened partway down"
+            assert evaluate("document.activeElement.matches('#rail .cc-close')")
+            dismiss_focused("second", "#focus article[data-card-id=products]")
+            assert evaluate("window.scrollY === 120"), "Second request lost the first list position"
+            evaluate("document.querySelector('.cc-close').focus(); window.scrollTo(0, 120); true")
+            # An unclear spoken request briefly covers the results, then expires.
+            notice = card("status", "Please repeat", variant="notice", text="Please say one request.")
+            show(notice | {"state": "error"})
+            assert evaluate(
+                "((rect) => rect.top >= 0 && rect.bottom <= innerHeight)("
+                "document.querySelector('#focus [data-card-id=status]').getBoundingClientRect())"
+            ), "Notice outside viewport"
+            stage.show({"type": "dismiss", "v": 1, "id": "status"})
+            wait_for(lambda: evaluate("!!document.querySelector('#focus [data-card-id=products]')"))
+            assert evaluate("window.scrollY === 120"), "Notice expiry lost the reading position"
+            assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            # Closing the notice by hand moves focus to the article. WebKit
+            # can scroll its heading into view, losing the last product.
+            evaluate("window.scrollTo(0, document.documentElement.scrollHeight); true")
+            wait_for(lambda: evaluate("window.scrollY > 120"))
+            bottom = evaluate("window.scrollY", text=True)
+            show(notice | {"state": "error"})
+            dismiss_focused("status", "#focus article[data-card-id=products]")
+            assert evaluate("window.scrollY", text=True) == bottom, "Closing the notice lost the last product"
+            stage.show({"type": "dismiss", "v": 1, "id": "products"})
+            wait_for(lambda: not stage.window.get_visible())
+            show(products | {"id": "another"})
+            assert evaluate("window.scrollY === 0"), "A new request inherited the previous scroll position"
+            stage.show({"type": "dismiss", "v": 1, "id": "another"})
+            wait_for(lambda: not stage.window.get_visible())
             # Deliver a burst in one JS turn so the oldest card leaves the
             # eight-slot rail before the page gets an animation frame.
             scripts = []
@@ -285,6 +329,23 @@ def main():
             assert evaluate("".join(scripts) + "document.querySelectorAll('article').length === 9")
             wait_for(lambda: "burst_9" not in stage.state.arrived)
             assert not stage.state.arrived, "Evicted cards left pending paint timers"
+            assert evaluate("document.activeElement === document.body")
+            # A full rail loses its oldest card on every arrival. Keep the
+            # keyboard near that end without selecting another action.
+            assert evaluate(
+                "document.querySelector('[data-card-id=burst_1] .cc-close').focus(); "
+                "document.activeElement.matches('.cc-close')"
+            )
+            for i in (10, 11):
+                show(track | {"id": f"burst_{i}"})
+                assert evaluate(
+                    f"document.activeElement.matches('#rail article[data-card-id=burst_{i - 8}]') && "
+                    "document.activeElement.tabIndex === -1"
+                ), "Lost keyboard position when the oldest card left the rail"
+            evaluate("document.querySelector('[data-card-id=burst_7] .cc-close').focus(); true")
+            show(track | {"id": "burst_12"})
+            assert evaluate("document.activeElement.matches('[data-card-id=burst_7] .cc-close')")
+            assert not actions and not stage.state.arrived
         cleared = Event()
         stage.mask(cleared.set)
         wait_for(cleared.is_set)

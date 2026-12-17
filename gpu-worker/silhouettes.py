@@ -1,6 +1,7 @@
 """Offline three-view geometry check. Both masks must use the same camera and pixel grid."""
 
 import math
+import re
 from bisect import bisect_left
 from dataclasses import dataclass
 
@@ -15,12 +16,17 @@ class Score:
     max_mm: float
 
 
+# Binary L pixels are 0 or 255. Eight times the centre minus the eight
+# neighbours is positive only on foreground next to at least one zero.
+_EDGE = ImageFilter.Kernel((3, 3), (-1, -1, -1, -1, 8, -1, -1, -1, -1), scale=1)
+
+
 def _edge(mask):
-    # Pad so that foreground touching the frame still has an outer edge.
-    eroded = ImageOps.expand(mask, 1).filter(ImageFilter.MinFilter(3))
-    inner = eroded.crop((1, 1, mask.width + 1, mask.height + 1))
-    outline = ImageChops.subtract(mask, inner)
-    return [(i % mask.width, i // mask.width) for i, v in enumerate(outline.get_flattened_data()) if v]
+    # The zero border makes the outermost foreground pixels count as edges.
+    width = mask.width + 2
+    outline = ImageOps.expand(mask, 1).filter(_EDGE).tobytes()
+    # Scan bytes in C and create Python objects only for the edge pixels.
+    return [(m.start() % width - 1, m.start() // width - 1) for m in re.finditer(b"\xff", outline)]
 
 
 def _squared_gaps(source, target):

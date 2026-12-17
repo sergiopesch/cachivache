@@ -74,6 +74,9 @@ It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
 
+Codex is timing the three-view edge extraction for #180 and #227
+on `agent/codex/mask-edges` with synthetic masks in `gpu-worker/` and `tests/`.
+
 Codex calibrated [triangle stretch](../../assets/blender/README.md#does-a-fold-look-like-stretch)
 for #181 on `agent/codex/shirt-stretch`. Under a synthetic 98 cm chest
 constraint M stretched 2.083% and L stayed unchanged. The solver

@@ -30,7 +30,8 @@ Codex is comparing the stage cards before and after the design changes
 on `agent/codex/card-comparison` in `assets/linux/stage/` for #436.
 
 Codex is checking final WebKit stage cleanup for #261 on
-`agent/codex/stage-release` in the desktop host and offline window check.
+`agent/codex/stage-release` in the desktop host, offline window check
+and synthetic WebGL viewer probe (#180).
 
 ## Demo story
 

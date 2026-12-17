@@ -117,6 +117,12 @@ _BREAK = re.compile(
 # Filler people open a spoken clause with. It never decides what a clause is:
 # "Well, turn the music up" is a request and "Okay, only if…" a condition.
 _FILLER = r"(?:(?:please|hey|ok|okay|so|and|um|uh|er|oh|well|right|alright|now|anyway|anyways|vale|bueno|pues|cachivache|freefall)[,.\s]+)*"
+# A question asked sideways: "I was wondering what's the weather in Lisbon".
+# Something must follow the question word: "I wonder if" alone asks nothing.
+_WONDER = (
+    r"(?:i was (?:just )?wondering|i wonder|i'm wondering|im wondering),? "
+    r"(?:what|what's|whats|how|how's|who|who's|when|where|which|if|whether)\b(?=\s+\S+\s+\S)"
+)
 _REQUEST = re.compile(
     r"^" + _FILLER + r"(?:(?:can|could|would|will) you (?:please )?)?"
     r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|did|can|"
@@ -131,8 +137,7 @@ _REQUEST = re.compile(
     r"quiero|necesito|puedes|podrías|podrias|"
     # A question asked sideways ("I was wondering what's the weather in
     # Lisbon"; ThinkPad, 17 Dec: refused as unclear 20 of 20).
-    r"(?:i was (?:just )?wondering|i wonder|i'm wondering|im wondering),? "
-    r"(?:what|what's|whats|how|how's|who|who's|when|where|which|if|whether))\b",
+     + _WONDER + r")\b",
     re.I,
 )
 # A clause that qualifies or corrects another (a condition, an exception, a
@@ -278,7 +283,10 @@ _THINKING = re.compile(
 # A sentence that opens as a question is one question, whatever it mentions.
 _ASKS = re.compile(
     r"^" + _FILLER + r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|"
-    r"did|should|translate|qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cómo|como|por qué|traduce)\b",
+    r"did|should|translate|qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cómo|como|por qué|traduce|"
+    # Asked sideways it is still one question ("I was wondering how to
+    # pause and open Firefox" is not a request to open Firefox).
+     + _WONDER + r")\b",
     re.I,
 )
 
@@ -523,10 +531,14 @@ _WEATHER_LEAD = re.compile(
     r"could you tell me|tell me)[,\s]+(?:if |whether )?)?",
     re.I,
 )
-# A reason that goes on to something else ("… because I want to go out and
-# then book a table") is not dropped: that stays with the router.
+# Only a plain reason is dropped. One that goes on to anything else (a
+# comma, a joiner, a correction, a second question: "… because we might go
+# out, actually make that Paris", "… porque quiero salir, pon música") is
+# kept, so the whole clause goes to the router or is asked again.
 _WEATHER_REASON = re.compile(
-    r",?\s+(?:because|'cause|cause|cos|porque|ya que)\s(?:(?!\b(?:and|then|also|y|luego)\b).)+$", re.I
+    r",?\s+(?:because|'cause|cause|cos|porque|ya que)\s"
+    r"(?:(?!\b(?:and|then|also|but|or|actually|instead|please|y|o|luego|pero|también|tambien|mejor)\b)[^,;:?¿!¡.])+$",
+    re.I,
 )
 
 

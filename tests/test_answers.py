@@ -1170,10 +1170,41 @@ def test_without_a_partial_callback_answer_is_unchanged():
         ("I wonder why he said that.", None),
         ("I was wondering about that jacket.", None),
         ("Yeah, I wonder.", None),
+        # Codex on #536: an unfinished one asks nothing.
+        ("I wonder if", None),
+        ("I was wondering whether.", None),
+        ("I wonder what.", None),
     ],
 )
 def test_a_question_asked_sideways_is_a_request(said, clause):
     assert answers.spoken_clause(said) == clause
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "I was wondering how to pause and open Firefox.",
+        "I wonder what happens if I close this and then delete it.",
+        "I was just wondering who sang that, and when.",
+    ],
+)
+def test_a_sideways_question_is_never_split_into_requests(said):
+    """Bot review on #536: "…how to pause" and "open Firefox" were run as
+    two requests. A question is one question, however it is asked."""
+    assert answers.spoken_requests(said) == [said]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "what's the weather in Lisbon because we might go out, actually make that Paris",
+        "what's the weather in Lisbon because we might go out, please play some jazz",
+        "qué tiempo hace en Madrid porque quiero salir, pon música",
+    ],
+)
+def test_a_weather_question_with_more_after_its_reason_is_neither_forecast_nor_searched_early(said):
+    clause = answers.spoken_clause(said) or said
+    assert answers.weather_place(clause) is None and answers.early_query(clause) is None
 
 
 def test_the_sideways_weather_question_becomes_a_forecast_and_its_web_query_has_only_the_city():

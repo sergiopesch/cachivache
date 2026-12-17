@@ -57,6 +57,12 @@ def body(now="2026-12-17T09:15", code=61, is_day=1):
         ("what's the weather in London because I want to go out and then book a table", None),
         ("I was wondering what's the weather in London this weekend because we might go out", None),
         ("what's the weather in Because", None),
+        # Codex on #536: a tail that corrects or asks for more is not a reason.
+        ("what's the weather in Lisbon because we might go out, actually make that Paris", None),
+        ("what's the weather in Lisbon because we might go out, please play some jazz", None),
+        ("what's the weather in Lisbon because we might go out but actually Paris", None),
+        ("what's the weather in Lisbon because we might go out? What about Paris", None),
+        ("qué tiempo hace en Madrid porque quiero salir, pon música", None),
     ],
 )
 def test_weather_place(said, spot):

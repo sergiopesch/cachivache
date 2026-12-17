@@ -39,13 +39,20 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 @media (prefers-reduced-transparency: reduce) {
   #rail .cc-card { box-shadow: none; }
 }
-/* As answers grow or shops add results, keep the first line and
-   Dismiss at the same height in both flex directions. */
+/* A working caption and its result share a top edge. Align the controls
+   with the first line even if the heading wraps or reserves two lines. */
+#focus .cc-from-working .cc-card:not(.cc-notice) .cc-header { align-items: flex-start; }
+#focus .cc-from-working .cc-card:not(.cc-notice) h2 {
+  box-sizing: border-box;
+  padding-block-start: max(0px, 18px - .5lh);
+  align-content: start;
+}
+
 @media (width > 760px) {
-  #focus:has(.cc-answer, .cc-shop) { align-self: flex-start; }
+  #focus:has(.cc-answer, .cc-shop, .cc-from-working .cc-card:not(.cc-notice)) { align-self: flex-start; }
 }
 @media (max-width: 760px) {
-  #stage:has(#focus .cc-answer, #focus .cc-shop) { justify-content: flex-start; }
+  #stage:has(#focus .cc-answer, #focus .cc-shop, #focus .cc-from-working .cc-card:not(.cc-notice)) { justify-content: flex-start; }
   #stage { flex-direction: column; gap: 16px; padding: 12px; }
   #focus, #rail { flex: none; width: 100%; max-width: 660px; }
   #rail { margin: 0; padding: 0; max-height: none; overflow: visible; }

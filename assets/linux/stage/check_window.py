@@ -269,6 +269,42 @@ def check_thumbnails(show, evaluate):
     evaluate("delete window.firstThumb")
 
 
+def check_working_position(stage, show, evaluate, track, volume, forecast):
+    """Keep the first line, badge and focused Dismiss at the same coordinates."""
+
+    def positions():
+        script = """(() => {
+            const header = document.querySelector("#focus .cc-header");
+            const line = document.createRange();
+            line.selectNodeContents(header.querySelector("h2"));
+            return JSON.stringify([line.getClientRects()[0], header.querySelector(".cc-badge").getBoundingClientRect(),
+                header.querySelector(".cc-close").getBoundingClientRect()].flatMap(r => [r.x, r.y]));
+        })()"""
+        return json.loads(evaluate(script, text=True))
+
+    cases = (
+        ("working", volume),
+        ("working", track),
+        ("weather", forecast),
+        ("searching", card("answer", "How do I care for a wool coat?", text="Brush it gently.")),
+        ("shopping", card("products", "Jackets", items=[dict(name="Coat", price="£49")])),
+    )
+    for count in range(3):
+        for label, result in cases:
+            stage.clear()
+            for i in range(count):
+                show(volume | {"id": f"prior_{i}"})
+            pending = card("status", "", variant="working", label=label)
+            show(pending | {"state": "pending", "private": False})
+            evaluate("document.querySelector('#focus .cc-close').focus(); true")
+            start = positions()
+            show(result | {"id": pending["id"]})
+            assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            end = positions()
+            assert max(abs(a - b) for a, b in zip(start, end, strict=True)) <= 1, (result["title"], start, end)
+    stage.clear()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--narrow", action="store_true")
@@ -371,6 +407,7 @@ def main():
             assert evaluate("document.querySelector('.cc-product-detail').textContent", text=True) == detail
             assert evaluate("document.querySelectorAll('.cc-product-detail')[1].textContent === 'Blue · <em>Navy</em>'")
             stage.clear()
+            check_working_position(stage, show, evaluate, track, volume, forecast)
             check_thumbnails(show, evaluate)
             stage.clear()
             # Lose the link after queuing a card, before WebKit can tell

@@ -121,6 +121,8 @@
     // hides the rail before toFocus can see which control had focus.
     const active = document.activeElement;
     const target = renderCard(slot, withDismiss(msg), { deferFocus: slot.parentNode === rail });
+    // Keep the result where its working caption appeared, even as it fills in.
+    if (slot.querySelector(".cc-working")) slot.classList.add("cc-from-working");
     if (current === slot && rail.contains(active) && slot.querySelector(".cc-notice")) {
       slot.previousControl = active;
     }

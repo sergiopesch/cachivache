@@ -323,3 +323,37 @@ def test_a_new_day_follows_the_forecast_of_the_same_city():
     assert answers.follow_up_query("weather London", "tomorrow") == "weather London tomorrow"
     assert answers.follow_up_query("weather London today", "tomorrow") == "weather London tomorrow"
     assert answers.follow_up_query("who won the final", "tomorrow") is None
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "PRIVATE_ASIDE. He said \u201cThe song is \u201cHello.\u201d Nice.\u201d What time is it?",
+        "PRIVATE_ASIDE. She said \u201dHello. What time is it?",
+        "What time is it? He said \u201cThe song is \u201cHello.\u201d Nice.\u201d PRIVATE_ASIDE.",
+    ],
+)
+def test_ambiguous_quotation_marks_send_nothing_anywhere(said, monkeypatch):
+    assert answers.spoken_clause(said) is None and answers.spoken_requests(said) is None
+    sent = []
+
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+
+            async def plan(b, t, *a, **kw):
+                sent.append(t.title)
+
+            s.plan = plan
+            await s.start(said, user=True, stt_ms=4)
+            seen = await _events(
+                ws, lambda e: e["type"] == "task.updated" and e["data"]["state"] in ("done", "stopped")
+            )
+            assert seen[-1]["data"]["state"] == "stopped" and not _lines(seen)
+            assert "PRIVATE_ASIDE" not in json.dumps(seen) or all(
+                "PRIVATE_ASIDE" not in json.dumps(e) for e in seen if e["type"] != "task.updated"
+            )
+            assert all("PRIVATE_ASIDE" not in t.title for t in s.tasks.list())
+
+    asyncio.run(run())
+    assert not sent

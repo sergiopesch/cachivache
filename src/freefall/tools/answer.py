@@ -190,9 +190,10 @@ def _split(text: str) -> list[str]:
     down." into Spanish' is one clause."""
     if _nested(text):
         # Quotation marks that nest or do not pair up: where the quotation
-        # ends cannot be told, so nothing in the transcript is a clause of
-        # its own.
-        return [text.strip(" ,")] if text.strip(" ,") else []
+        # ends cannot be told, so the transcript has no clause at all.
+        # Nothing of it is a request and nothing of it is sent anywhere
+        # (#173): the user is asked to say it again.
+        return []
     hidden = _SPAN.sub(lambda m: m.group().translate(_HIDE), text)
     # A quotation that ends its sentence ('…thinking, "…house music." Then…')
     # ends the clause too.

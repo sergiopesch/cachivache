@@ -374,7 +374,7 @@ fn request(
     match &result {
         Ok(()) => eprintln!("✓ done ({:.1} s)", t0.elapsed().as_secs_f64()),
         Err(e) => {
-            let unclear = e.starts_with("I heard more than one thing") || e.starts_with("I couldn't tell what to do");
+            let unclear = e.starts_with("I heard more than one thing");
             if unclear && hands_free {
                 // Hands-free hears everything said in the room: speech that
                 // was not a request is ignored quietly, never an error.
@@ -382,7 +382,12 @@ fn request(
             } else {
                 eprintln!("✗ {e}");
             }
-            if e.starts_with("Web search failed") || (unclear && !hands_free) {
+            // A model or search failure is shown hands-free too: the request
+            // was heard and nothing happened, so the user has to know.
+            let failed = e.starts_with("Web search failed")
+                || e.starts_with("The answer model")
+                || e.starts_with("Spotify search failed");
+            if failed || (unclear && !hands_free) {
                 popup = Some(("Cachivache".into(), e.clone()));
             }
         }

@@ -13,7 +13,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 from ..tools import web
-from .brands import BRANDS, SPOKEN, product_url, site_query
+from .brands import BRANDS, SPOKEN, narrower, product_url, site_query
 from .page import PageError, fetch_product
 from .record import Product
 
@@ -35,12 +35,24 @@ _BRAND_WORD = re.compile(
 _JOIN = re.compile(r"\s*(?:,|\band\b|\bor\b|\by\b|\bo\b)\s*(?=$)|^\s*(?:,|\band\b|\bor\b)\s*", re.I)
 
 
+# Words around the item that are not part of it (the router can echo them).
+_ASK = re.compile(
+    r"^(?:(?:let'?s|let us|i want to|i wanna|i'd like to|i would like to|i need to|help me|can you|could you|please|"
+    r"vamos a|quiero|quisiera|necesito)\s+)*"
+    r"(?:(?:find|show|get|buy|search for|look for|look at|shop for|go shopping for|see|browse|"
+    r"busca|buscar|búscame|comprar|compra|ver|mirar)(?:\s+me)?\s+)?"
+    r"(?:(?:a pair of|an|a|some|un|una|unos|unas)\s+)?(?=\S)",
+    re.I,
+)
+
+
 def parse_query(text: str) -> tuple[tuple[str, ...], str]:
     """(shops named, item words): "black jacket on Zara or Uniqlo" ->
     (("zara", "uniqlo"), "black jacket"). No shop named: all three."""
     named = tuple(dict.fromkeys(k for k in (SPOKEN.get(m.group(1).lower()) for m in _BRAND_WORD.finditer(text)) if k))
     what = _BRAND_WORD.sub(" ", text)
     what = " ".join(what.split())
+    what = _ASK.sub("", what)  # "let's buy some jackets" searches for "jackets"
     for _ in range(3):
         what = _JOIN.sub("", what).strip()
     return (named or tuple(BRANDS)), (what or text.strip())[:200]
@@ -111,21 +123,34 @@ async def stream(
         # A page that gives no product data still names a real product page.
         return found if found is not None else fallback.get(url)
 
-    async def one_brand(key: str) -> list[str]:
+    taken: dict[str, int] = {}  # shop -> product pages started, capped at per_brand
+
+    async def one_search(key: str, query: str, first: bool) -> tuple[str, list[str], bool]:
         try:
-            results = await search(site_query(key, what))
+            results = await search(site_query(key, query))
         except web.SearchError:
-            return []
-        urls = candidates(results, key, per_brand)
+            return key, [], False  # a refused search is not "only listing pages": no more are sent
+        # A narrower kind takes half the shop's places at most, so the card
+        # is not four bomber jackets because that search answered first.
+        urls = candidates(results, key, per_brand if first else max(1, per_brand // 2))
         for r in results:
             url = r.url.split("#", 1)[0]
             if url in urls and url not in fallback:
                 record = from_result(r, key)
                 if record is not None:
                     fallback[url] = record
-        return urls
+        return key, urls, first
 
-    pending: set[asyncio.Task] = {asyncio.create_task(one_brand(k), name="search") for k in brands}
+    def searching(key: str, query: str, first: bool) -> asyncio.Task:
+        return asyncio.create_task(one_search(key, query, first), name="search")
+
+    pending: set[asyncio.Task] = {searching(k, what, True) for k in brands}
+    # A bare garment word with narrower kinds ("jackets" on Zara) found no
+    # product page in any query shape (ThinkPad, 17 Dec), and waiting for that
+    # empty answer cost 0.6 to 0.8 s: its kinds go out at the same time.
+    early = {k for k in brands if " " not in " ".join(what.split()) and narrower(k, what)}
+    for k in early:
+        pending |= {searching(k, q, False) for q in narrower(k, what)}
     try:
         while pending:
             left = end - time.monotonic()
@@ -137,9 +162,15 @@ async def stream(
                     continue
                 result = task.result()
                 if task.get_name() == "search":
-                    for url in result:
-                        if url not in seen:
+                    key, urls, first = result
+                    if first and not urls and key not in early:
+                        # Only listing pages came back: the narrower kinds, all
+                        # at once, each feeding the card as it answers.
+                        pending |= {searching(key, q, False) for q in narrower(key, what)}
+                    for url in urls:
+                        if url not in seen and taken.get(key, 0) < per_brand:
                             seen.add(url)
+                            taken[key] = taken.get(key, 0) + 1
                             pending.add(asyncio.create_task(one_page(url), name="page"))
                 elif result is not None:
                     yield result

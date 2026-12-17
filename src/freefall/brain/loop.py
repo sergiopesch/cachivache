@@ -56,6 +56,9 @@ LET_GO_TIMEOUT_S = 3.0
 # "field" and "combobox": the roles the Rust clients (Windows, Linux) report.
 TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"}
 
+# Actions the client confirms and the screen never shows.
+OFF_SCREEN_VERBS = frozenset({"volume", "media", "bluetooth", "wifi"})
+
 
 def moves_focus(cmd: Command) -> bool:
     """A line after which keyboard focus may be somewhere else: the client's
@@ -840,6 +843,11 @@ class Brain:
         self._report(cmd, res.events, verdict, timing)
         if cmd.verb == "open" and res.error is None:
             self._opened = cmd.args["text"]
+        if cmd.verb in MUTATING and not self.cfg.dry_run:
+            if cmd.verb in OFF_SCREEN_VERBS and res.error is None and not res.events:
+                self._off_screen_ok = True
+            else:
+                self._screen_acted = True
         if res.error:
             timing.extra["error"] = res.error
             self._not_run(cmd)
@@ -1399,6 +1407,8 @@ class Brain:
 
     async def _run(self, task: str) -> RunResult:
         self.task = task
+        # A done after confirmed off-screen actions only is trusted (see below).
+        self._off_screen_ok = self._screen_acted = False
         start = self.clock.now()
         if self.tasks.active() is None:
             self.tasks.add(task, activate=True)
@@ -1494,6 +1504,14 @@ class Brain:
                 break
             if self._done_summary is not None:
                 summary = self._done_summary
+                if self._off_screen_ok and not self._screen_acted:
+                    # Only volume, music, Bluetooth or Wi-Fi changed, each
+                    # confirmed by the client: nothing on screen shows them,
+                    # so a screenshot check could only doubt them and repeat
+                    # the action (17 Dec: "turn the music lower" ran twice).
+                    self._log("done_trusted", turn=turn, reason="confirmed system actions only")
+                    result.status, result.summary, result.verified_p = "done", summary, None
+                    break
                 p = await self._verify_done(summary) if self.cfg.verify_done else None
                 result.verified_p = p
                 if self.cfg.verify_done and not self.cfg.dry_run and p is None:

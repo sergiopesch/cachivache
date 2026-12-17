@@ -131,7 +131,7 @@ _QUALIFIER = re.compile(
 
 # Cancellations and reversals (see spoken_clause for where they count).
 _CANCEL = re.compile(
-    r"\b(?:cancel|cancel that|forget it|forget that|forget about it|never ?mind|nevermind|(?:don't|do not)(?! (?:really )?(?:know|mind|care|remember)\s*(?:[.,!?]|$))|"
+    r"\b(?:cancel|cancel that|forget it|forget that|forget about it|never ?mind|nevermind|(?:don't|do not)(?! (?:really )?(?:know|mind|care|remember|worry)\s*(?:[.,!?]|$))|"
     r"undo|scratch that|disregard|ignore that|stop that|"
     r"cancela|cancélalo|cancelalo|olvídalo|olvidalo|olvida eso|déjalo|dejalo|no lo hagas|da igual|"
     r"no importa)\b",
@@ -186,7 +186,9 @@ _ASKS = re.compile(
     r"did|should|translate|qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cómo|como|por qué|traduce)\b",
     re.I,
 )
-_QUOTED = re.compile('["\u201c\u201d\u00ab\u00bb]')
+# Double quotes of any kind, an opening single quote, or a pair of single
+# quotes around words (an apostrophe inside a word is not one).
+_QUOTED = re.compile("[\"\u201c\u201d\u00ab\u00bb\u2018]|(?<!\\w)['\u2019][^'\u2019]*['\u2019](?!\\w)")
 
 
 def _halves(part: str) -> list[str]:

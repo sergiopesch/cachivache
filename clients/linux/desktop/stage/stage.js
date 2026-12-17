@@ -8,6 +8,7 @@
   const rail = document.getElementById("rail");
   const slots = new Map(); // card id -> slot element
   const RAIL_MAX = 8;
+  let waitingForRail = false;
 
   function post(msg) {
     const handler = window.webkit?.messageHandlers?.stage;
@@ -88,18 +89,25 @@
     const paint = { card: msg.id, state: msg.state, paint_seq: msg.paint_seq };
     const products = msg.kind === "products";
     slot.pendingPaint = paint;
-    // After the next frame has been produced: close to when it is on screen.
-    // Skipped if the card was dismissed meanwhile, so a late "painted" never
-    // shows the window after the "empty" that followed it.
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (slots.get(paint.card) === slot && slot.pendingPaint === paint) {
+    slot.resumePaint = null;
+    requestAnimationFrame(function beforePaint() {
+      if (slots.get(paint.card) !== slot || slot.pendingPaint !== paint) return;
+      // A speech notice hides the entire rail. Keep the original clock,
+      // but don't request more frames while the card cannot paint.
+      if (slot.parentNode === rail && focus.querySelector(".cc-notice")) {
+        slot.resumePaint = beforePaint;
+        waitingForRail = true;
+        return;
+      }
+      requestAnimationFrame(() => {
+        if (slots.get(paint.card) !== slot || slot.pendingPaint !== paint) return;
         slot.pendingPaint = null;
         // cards.js inserts an img only after a successful load. Sample
         // this update alone without waiting for images or forcing layout.
         if (products) paint.thumbnails = slot.querySelectorAll(".cc-thumb img").length;
         post({ type: "painted", ...paint });
-      }
-    }));
+      });
+    });
   }
 
   function dismiss(id) {
@@ -133,8 +141,17 @@
       if (msg.type === "card") card(msg);
       else if (msg.type === "dismiss") dismiss(msg.id);
       // "rejected": the card stays; the host logs it.
+      if (waitingForRail && !focus.querySelector(".cc-notice")) {
+        waitingForRail = false;
+        // Only surviving slots can resume. A refresh has its own callback.
+        for (const slot of slots.values()) {
+          if (slot.resumePaint) requestAnimationFrame(slot.resumePaint);
+          slot.resumePaint = null;
+        }
+      }
     },
     clear() {
+      waitingForRail = false;
       slots.clear();
       focus.replaceChildren();
       rail.replaceChildren();

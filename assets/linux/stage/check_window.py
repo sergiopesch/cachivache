@@ -443,6 +443,22 @@ def main():
             dismiss_focused("system", "#focus article[data-card-id=forecast]")
             dismiss_focused("forecast", "body")
             wait_for(lambda: not stage.window.get_visible())
+            # A notice in the same turn hides the rail before its first frame.
+            # The working card's clock must run until the rail becomes visible.
+            covered = card("status", "Working", variant="working", accepted_mono_us=time.monotonic_ns() // 1000)
+            covered.update(id="covered", state="pending")
+            warning = card("status", "Please repeat", variant="notice", text="Please say that again.")
+            scripts = []
+            for message in (covered, warning | {"state": "error"}):
+                (effect,) = stage.state.from_brain(message)
+                scripts.append(receive_script(effect[1]))
+            assert evaluate("".join(scripts) + "!document.querySelector('#rail').getClientRects().length")
+            wait_for(lambda: "status" not in stage.state.arrived)
+            assert "covered" in stage.state.arrived, "Hidden working card counted as painted"
+            stage.show({"type": "dismiss", "v": 1, "id": "status"})
+            wait_for(lambda: "covered" not in stage.state.arrived)
+            assert evaluate("document.querySelector('#focus .cc-working').offsetWidth > 0")
+            stage.clear()
             # A speech notice temporarily replaces the view, keeping
             # earlier cards available for both expiry and manual dismissal.
             notice = card("status", "I didn’t get that", variant="notice", text="Please say that again.")

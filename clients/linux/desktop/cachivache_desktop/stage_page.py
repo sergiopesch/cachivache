@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from typing import NamedTuple
 
 SCHEME = "cachivache-stage"
 START_URI = f"{SCHEME}://stage/index.html"
@@ -81,6 +82,14 @@ def receive_script(msg: dict) -> str:
     return "window.cachivacheStage && window.cachivacheStage.receive(" + json.dumps(msg, ensure_ascii=True) + ");"
 
 
+class _Arrival(NamedTuple):
+    paint_seq: int
+    state: str
+    received: float
+    accepted: float | None
+    products: bool
+
+
 class PageState:
     """What the stage window does, decided without GTK so it is tested offline.
 
@@ -91,6 +100,7 @@ class PageState:
                               starts or stops its link to the brain on this
       ("action", card, id)    a checked click to forward to the brain
       ("painted", card, state, seconds[, thumbnails])  local paint log
+      ("working_latency", seconds)  acceptance to paint, including delivery
 
     Visibility follows only the page's own ordered messages, sent right after
     each DOM change ("shown" after a card, "empty" after the last dismiss),
@@ -104,7 +114,7 @@ class PageState:
         self.loaded = False
         self.pending: list[dict] = []
         self.paint_seq = 0
-        self.arrived: dict[str, tuple[int, str, float, bool]] = {}
+        self.arrived: dict[str, _Arrival] = {}
         # Between a mask and the next card nothing may show the window: a late
         # "shown" can only belong to a card from before the mask.
         self.masked = False
@@ -127,7 +137,25 @@ class PageState:
             # Only the local page needs the sequence, never the stage hub.
             self.paint_seq += 1
             msg = dict(msg, paint_seq=self.paint_seq)
-            self.arrived[cid] = (self.paint_seq, msg["state"], self.clock(), msg.get("kind") == "products")
+            now = self.clock()
+            accepted = None
+            data = msg.get("data")
+            if isinstance(data, dict) and "accepted_mono_us" in data:
+                # The brain and host share Linux's monotonic clock. Keep the
+                # timestamp out of WebKit without modifying the original card.
+                msg["data"] = data.copy()
+                mark = msg["data"].pop("accepted_mono_us")
+                if (
+                    msg.get("kind") == "status"
+                    and msg["state"] == "pending"
+                    and data.get("variant") == "working"
+                    and type(mark) is int
+                    and 0 <= mark <= int(now * 1_000_000)
+                ):
+                    accepted = mark / 1_000_000
+            self.arrived[cid] = _Arrival(
+                self.paint_seq, msg["state"], now, accepted=accepted, products=msg.get("kind") == "products"
+            )
         elif msg.get("type") == "dismiss":
             self.arrived.pop(str(msg.get("id", "")), None)
         if self.loaded:
@@ -155,18 +183,21 @@ class PageState:
             return [] if self.masked else [("present",)]
         if kind in ("painted", "evicted"):
             arrival = self.arrived.get(msg["card"])
-            if arrival is None or arrival[:2] != (msg["paint_seq"], msg["state"]):
+            if arrival is None or arrival.paint_seq != msg["paint_seq"] or arrival.state != msg["state"]:
                 return []
             # A slot can change kind. Check the current update before
             # consuming its timer, even when the reported count is zero.
-            _, _, started, products = arrival
-            if "thumbnails" in msg and not products:
+            if "thumbnails" in msg and not arrival.products:
                 return []
             del self.arrived[msg["card"]]
             if kind == "evicted":
                 return []  # left the rail before paint, so there is no timing sample
-            paint = ("painted", msg["card"], msg["state"], self.clock() - started)
-            return [(*paint, msg["thumbnails"]) if "thumbnails" in msg else paint]
+            now = self.clock()
+            paint = ("painted", msg["card"], msg["state"], now - arrival.received)
+            effects = [(*paint, msg["thumbnails"]) if "thumbnails" in msg else paint]
+            if arrival.accepted is not None:
+                effects.append(("working_latency", now - arrival.accepted))
+            return effects
         return [("action", msg["card"], msg["action"])]
 
     def gone(self) -> list[tuple]:

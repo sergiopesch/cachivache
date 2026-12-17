@@ -90,6 +90,9 @@ It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
 
+Codex is overlapping early worker warm-up with independent work for #180
+on `agent/codex/avatar-prewarm` in `gpu-worker/` and `tests/`.
+
 Codex is projecting synthetic triangle meshes into three views for #180
 and #227 on `agent/codex/avatar-mesh-views` in `gpu-worker/` and `tests/`.
 

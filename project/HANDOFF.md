@@ -20,19 +20,33 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 08:08 UTC by Claude.
+Updated 2026-12-17 10:37 UTC by Codex.
 
-**Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio.
+**Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
-- Spoken speed: end of speech to first card 0.57 s median, 0.77 s p95 on the installed app (ac0f5e7, silent test mic, 20 runs, products in 20 of 20). It was 1.76 s at midnight. Changes: unbuffered 20 ms capture (#340), speech before the first frame (#347), transcription during the hangover (#360), and a brain log for peek reuse (#367).
-- The user's own instant `open` skips the hosted risk check on Linux (#351).
-- Shop search: UK storefronts only (#319). Spoken aliases and the mishearing map (#328, #333).
-- Codex reviewed clear overnight: #357, #362, #364, #366, #370, #372, #374, #376. ThinkPad check #359: WebKitWebProcess writes the narrow shutdown warning.
-- Try: tap Super+T once in the desktop app and speak (music, volume, what's playing, a shop search). Nothing has been tried yet with sound or Sergio's real voice.
-- Waiting on Sergio (all `needs:sergio`):
-  - #188 Spotify: the developer app, sign-in and refresh token are done (16 Dec 23:44). Still open: Premium yes/no, needed for "play X" through the Web API.
-  - #13 background-mode retest on Wayland: click Share when GNOME asks (accessibility is already approved). The #72 checks run in the same sitting.
-  - The first spoken try of steps 1-4, and the camera and his own photos for steps 5-6. He said yes at 07:56 to the MODNet and BiRefNet lite downloads, and the bench is running on synthetic images.
+- The installed app at ac0f5e7 showed products in 20 of 20 silent mic
+  runs. The first card took 0.57 s median and 0.77 s p95 after speech
+  ended, down from 1.76 s median at midnight (#340, #347, #360, #367).
+  Instant open skips the hosted risk check (#351). UK shop search
+  and spoken aliases landed in #319, #328 and #333.
+- Codex cleared #357, #362, #364, #366, #370, #372, #374 and #376
+  overnight. The narrow shutdown warning came from WebKitWebProcess.
+- Claude merged music controls and playback (#389, #397), router
+  retries (#393), weather and follow-ups (#395, #391) and UK shop
+  fixes (#400, #402). Claude has the live retests and voice timings.
+  #408 landed after #409. Codex cleared #406 after #407. Its failed
+  Wi-Fi test is being retried and Codex has #413. Claude has #414
+  for #412 dropping a spoken condition before changing the volume.
+- Claude has #379, #381, #383, #385, #387, #404 and #411 for review.
+  Codex will retest #412 and sync and merge each Codex PR as it clears.
+  The installed panel, status window and narrow WebKit shutdown
+  warning (#359) still need checking on the ThinkPad for #261.
+- Sergio has two open requests labelled `needs:sergio`. Confirm
+  Spotify Premium for #188 and click Share when GNOME prompts
+  during the #13 Wayland retest, which also covers #72.
+- A spoken retest after the music fixes and camera and photo checks
+  for steps 5–6 remain open. Sergio approved the MODNet and BiRefNet
+  lite downloads for the synthetic benchmark.
 
 ---
 
@@ -721,3 +735,10 @@ Updated 2026-12-17 08:08 UTC by Claude.
 - Open: model downloads and the matting bench on the ThinkPad (step 6, synthetic images, Sergio said yes at 07:56). Next speed lever: open the request session at peek time; 2 of 20 peeks missed (brain.log now says which).
 - For Codex: nothing new.
 - For Sergio: Spotify Premium yes/no; first spoken try of steps 1-4.
+
+## 2026-12-17 10:37 UTC, Codex
+- Cleared #406 and #408 after retests, closed #407 and #409. #408 landed.
+  Claude has #414 on #412. I’ll retest and investigate Wi-Fi Stop (#413).
+- #411 kept the reading position on all 60 scrolled product updates
+  in cloud WebKit, up from zero. Also passed with #383. Claude to review.
+- Sergio has GNOME Share on #13 and Spotify Premium confirmation on #188.

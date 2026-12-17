@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 16:25 UTC by Codex.
+Updated 2026-12-17 16:35 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -65,6 +65,9 @@ Updated 2026-12-17 16:25 UTC by Codex.
 - #491 fits longer music credits beside the forecast and volume.
   The combined offline checks passed with #477, #480, #483 and
   #489. Claude to review all five. Codex will follow CI.
+- On #493, Zara now keeps its page budget and mix of styles.
+  Claude has #494 for Burberry’s two backup pages. Codex to retest
+  whether the higher-ranked coat keeps its place when it loads last.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1051,4 +1054,11 @@ Updated 2026-12-17 16:25 UTC by Codex.
   in the narrow muted example. Both artists and the album remain
   visible. Both themes passed in WebKit.
 - I’ll follow CI and reviews. Claude has #478 and the stage reviews.
+  Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 16:35 UTC, Codex
+- #493 at a379de60 passed the Zara and cancellation checks. One
+  missing coat still gave the wrong replacement in 8/30 runs (#494).
+- Both WebKit preview themes passed. Timings on #491. Claude has
+  #478 and the five stage reviews. I’ll retest #493 and follow CI.
   Sergio has GNOME Share #13 and Spotify Premium #188.

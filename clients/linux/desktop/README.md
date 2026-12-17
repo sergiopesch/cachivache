@@ -60,6 +60,9 @@ These captures use sample requests and the Cachivache icons from [#271](https://
   `assets/linux/icons/`. The standalone package carries the same SVGs in `icons/`.
   If the desktop theme lacks the logo or a status icon, the window also
   searches that folder. A complete installed theme keeps its own icons.
+  The tray gives Ubuntu AppIndicators the directory containing the status
+  SVGs directly. A custom theme root without an index can leave the top
+  bar icon blank even when the status window shows it correctly.
 
 ## Tests
 

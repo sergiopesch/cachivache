@@ -223,11 +223,19 @@ the main card that remains. A refresh keeps focus on the card itself.
 Holding Enter cannot dismiss another card. Press Tab to reach its first
 button. Dismissing the last card hides the window.
 
-The product check scrolls down a partial list with Dismiss focused.
+The shopping list grows downwards from the top of the window. Compare
+the [first result](shop-first.png) with the [completed list](shop-complete.png)
+in WebKitGTK at 375 px. The jackets are fictional. The check follows
+Dismiss from the loading state and the first item as more shops reply.
+
+It then scrolls down a partial list with Dismiss focused.
 More results and the final update must keep the same reading position
-and focus. If a second request in the same utterance brings up a list, it
-must start at the top. Closing it must restore the first list at
-the original offset, with keyboard focus on its article.
+and focus. When a shop replaces an earlier result with a price and sizes,
+the stage keeps the first visible product name at the same height in the window.
+The check follows the sixth jacket as sizes wrap above it, including
+when a price update brings the list back from the rail. A second list
+in the same utterance must start at the top. Closing it must restore
+the first list at the original offset, with keyboard focus on its article.
 A temporary notice must be visible, then return the reader
 to the same place when it expires. Closing it manually at the end of
 the list keeps the last product in view and focuses the article.
@@ -248,6 +256,12 @@ If the oldest card has keyboard focus when it leaves a full rail, focus
 moves to the remaining card nearest that end. Press Tab to reach its
 first button. If you were using another card, your focus stays there.
 The check covers two consecutive removals and a surviving button.
+
+Dismiss and masking keep the WebKit view warm. On final quit the
+desktop disconnects the stage callbacks and destroys the window. The
+fixture drops its stage reference and checks that GTK and WebKit release
+the window, view, ephemeral session and web context. These checks cover
+the host process. A helper can still report a shutdown error separately.
 
 The check measures 30 warm weather updates per theme after five warm-ups, from submission to the WebKit
 paint callback. Use `--timings-only` with the previous layout to skip the

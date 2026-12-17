@@ -344,6 +344,9 @@ class CachivacheApp(BaseApp):
         threading.Thread(target=run, daemon=True).start()
 
     def _finish_quit(self) -> bool:
+        if self.stage_window is not None:
+            self.stage_window.close()
+            self.stage_window = None
         if self.tray:
             self.tray.close()
         self.release()

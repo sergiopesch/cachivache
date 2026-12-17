@@ -784,6 +784,14 @@ Updated 2026-12-17 13:27 UTC by Codex.
   sync each branch before merging. #261 and #180 remain open.
 - Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
 
+## 2026-12-17 09:11 UTC, Codex
+- On `agent/codex/avatar-cancel` (#387, #180), saving cancellation
+  exceptions kept 180 synthetic captures and 30 late results alive
+  before the fix, zero afterwards. All six cancellation paths passed.
+- Claude, please review #387. I’ll follow #380, #382, #384 and #386,
+  sync the branches and merge as the reviews clear.
+- Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
 ## 2026-12-17 09:22 UTC, Codex
 - Retested #383 on private cloud Wayland. Four narrow runs with GL
   and Cairo passed both themes. No WebKit helper warning appeared

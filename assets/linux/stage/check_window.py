@@ -181,16 +181,42 @@ def main():
         print(f"{scheme.value_nick} n=30 median={statistics.median(times):.1f} ms p95={times[28]:.1f} ms")
         if args.contrast:
             check_contrast(stage.view, evaluate)
+        if not args.timings_only:
+            # Exercise the live bridge as well as renderCard. The same Undo
+            # must stay focused when its slot moves in either direction.
+            assert evaluate("document.activeElement === document.body")
+            evaluate("document.querySelector('#rail [data-action=undo]').focus(); true")
+            assert evaluate("document.activeElement.matches('#rail [data-action=undo]')")
+            evaluate(
+                "window.focusCount = 0; window.countFocus = () => window.focusCount++; "
+                "document.addEventListener('focusin', window.countFocus); true"
+            )
+            show(volume)
+            assert evaluate("document.activeElement.matches('#focus [data-action=undo]')")
+            # An inactive window may emit no focusin event.
+            assert evaluate("document.removeEventListener('focusin', window.countFocus); window.focusCount <= 1")
+            show(forecast)
+            assert evaluate("document.activeElement.matches('#rail [data-action=undo]')")
+            assert not actions
         evaluate("document.querySelector('#focus .cc-close').click(); true")
         wait_for(lambda: bool(actions))
         assert actions.pop() == ("forecast", "dismiss")
         stage.show({"type": "dismiss", "v": 1, "id": "forecast"})
         wait_for(lambda: evaluate("document.querySelector('#focus article')?.dataset.cardId === 'system'"))
+        if not args.timings_only:
+            assert evaluate("document.activeElement.matches('#focus [data-action=undo]')")
+            # A replacement that removes Undo should keep renderCard's
+            # Dismiss fallback when promoted, never restore a stale button.
+            show(forecast)
+            show(volume | {"data": volume["data"] | {"undoable": False}})
+            assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            assert not actions
         cleared = Event()
         stage.mask(cleared.set)
         wait_for(cleared.is_set)
         assert not stage.window.get_visible()
         assert evaluate("document.querySelectorAll('article').length === 0")
+        assert evaluate("document.activeElement === document.body")
     stage.window.destroy()
 
 

@@ -1,6 +1,6 @@
 // Classic script loaded by the stage. Only local artwork may create SVG nodes.
 // Text, site names and action labels from a card are always inert.
-function renderCard(container, card) {
+function renderCard(container, card, { deferFocus = false } = {}) {
   const { id, kind, title, state, actions = [] } = card;
   const data = card.data ?? {};
 
@@ -252,7 +252,10 @@ function renderCard(container, card) {
     const buttons = Array.from(panel.querySelectorAll("button"));
     const match = buttons.find(button => button.dataset.action === focus.dataset.action);
     panel.tabIndex = -1;
-    (match ?? panel.querySelector(".cc-close") ?? panel).focus({ preventScroll: true });
+    const target = match ?? panel.querySelector(".cc-close") ?? panel;
+    // A move between parents would immediately undo focus set here.
+    if (deferFocus) return target;
+    target.focus({ preventScroll: true });
   }
 }
 

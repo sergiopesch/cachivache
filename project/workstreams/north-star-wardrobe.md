@@ -35,6 +35,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is checking keyboard focus as live cards move between the main area
+and the rail for #261 on `agent/codex/stage-keyboard-focus`.
+
 Codex is checking standalone status icon lookup for #261 on
 `agent/codex/status-icon-fallback` under `clients/linux/desktop/`.
 
@@ -92,6 +95,9 @@ Codex tested the step C products card for #261 on `agent/codex/shop-cards`.
 It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
+
+Codex is checking front and back projection symmetry for #180 and #227
+on `agent/codex/mesh-mirror` in `gpu-worker/` and `tests/`.
 
 Codex is overlapping early worker warm-up with independent work for #180
 on `agent/codex/avatar-prewarm` in `gpu-worker/` and `tests/`.

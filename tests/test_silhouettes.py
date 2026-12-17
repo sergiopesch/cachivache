@@ -138,3 +138,27 @@ def test_sloping_edge_rasterisation_is_independent_of_face_order(geometry):
 def test_mesh_rejects_invalid_grid_scale(geometry, scale):
     with pytest.raises(ValueError, match="pixel scale"):
         geometry.project_mesh(*geometry.synthetic_mesh(), size=(101, 181), origin=(50, 175), mm_per_pixel=scale)
+
+
+@pytest.mark.parametrize("width,cx", [(45, 22), (44, 21.5), (52, 22), (52, 29.5)])
+def test_back_outline_reflects_about_the_calibrated_origin(geometry, width, cx):
+    # Independent polygons disagree on this sloping edge. At half-pixel
+    # origins even the rounded vertex coordinates can disagree.
+    vertices = [(0, 12, -19), (-20, 20, 2), (12, 14, 20)]
+    views = geometry.project_mesh(vertices, [(0, 1, 2)], size=(width, 45), origin=(cx, 22), mm_per_pixel=1)
+    expected = {(int(2 * cx) - x, y) for x in range(width) for y in range(45) if views["front"].getpixel((x, y))}
+    assert expected == {(x, y) for x in range(width) for y in range(45) if views["back"].getpixel((x, y))}
+
+
+def test_back_still_checks_clipping_when_front_and_side_fit(geometry):
+    vertices = [(0, 0, 0), (5, 0, 1), (0, 1, 0)]
+    with pytest.raises(ValueError, match="outside back"):
+        geometry.project_mesh(vertices, [(0, 1, 2)], size=(10, 5), origin=(3.5, 2), mm_per_pixel=1)
+
+
+def test_subpixel_origin_uses_the_back_cameras_own_rounding(geometry):
+    # At cx=5.25, reflecting a pixel centre lands between pixels.
+    vertices = [(0.3, 0, 0), (2.3, 0, 2), (0.3, 2, 0)]
+    views = geometry.project_mesh(vertices, [(0, 1, 2)], size=(12, 6), origin=(5.25, 4), mm_per_pixel=1)
+    assert views["front"].getbbox() == (6, 2, 9, 5)
+    assert views["back"].getbbox() == (3, 2, 6, 5)

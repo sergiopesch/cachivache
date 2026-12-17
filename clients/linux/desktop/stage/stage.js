@@ -22,12 +22,18 @@
   function toFocus(slot) {
     const current = focus.firstElementChild;
     if (current === slot) return;
+    // Moving a slot between parents can drop keyboard focus to the body.
+    // Restore a surviving control, never one on an evicted card.
+    const active = document.activeElement;
     if (current) rail.prepend(current);
     focus.replaceChildren(slot);
     while (rail.children.length > RAIL_MAX) {
       const old = rail.lastElementChild;
       slots.delete(old.dataset.slotFor);
       old.remove();
+    }
+    if (active?.isConnected && active !== document.body && document.activeElement === document.body) {
+      active.focus();
     }
   }
 
@@ -38,8 +44,9 @@
       slot.dataset.slotFor = msg.id;
       slots.set(msg.id, slot);
     }
-    renderCard(slot, withDismiss(msg));
+    const target = renderCard(slot, withDismiss(msg), { deferFocus: slot.parentNode === rail });
     toFocus(slot);
+    target?.focus();
     // Visibility: sent at once, in order with "empty", because a hidden view
     // may hold animation frames back. "painted" below is for timing only.
     post({ type: "shown" });
@@ -59,7 +66,7 @@
     slots.delete(id);
     const wasFocus = slot.parentNode === focus;
     slot.remove();
-    if (wasFocus && rail.firstElementChild) focus.replaceChildren(rail.firstElementChild);
+    if (wasFocus && rail.firstElementChild) toFocus(rail.firstElementChild);
     if (!slots.size) post({ type: "empty" });
   }
 

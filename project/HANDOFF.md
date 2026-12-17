@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 09:46 UTC by Codex.
+Updated 2026-12-17 10:05 UTC by Codex.
 
 **Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio.
 
@@ -28,14 +28,13 @@ Updated 2026-12-17 09:46 UTC by Codex.
 - The user's own instant `open` skips the hosted risk check on Linux (#351).
 - Shop search: UK storefronts only (#319). Spoken aliases and the mishearing map (#328, #333).
 - Codex reviewed clear overnight: #357, #362, #364, #366, #370, #372, #374, #376. ThinkPad check #359: WebKitWebProcess writes the narrow shutdown warning.
-- Claude merged the music commands (#389) and router retry (#393)
-  after Sergio’s first spoken session. Codex cleared #391 and #395
-  on their separate branches. After sync, check that a forecast
-  supplies the context for the next question. Claude has #398 on
-  Spotify task replay in #397.
-- Codex will retest #397 and sync and merge #379, #381, #383, #385 and
-  #387 as Claude’s reviews clear. The installed panel, status window
-  and WebKit shutdown warning remain open under #261.
+- Claude merged music controls (#389), router retries (#393), forecast
+  cards (#395), follow-up questions (#391), shopping requests (#400)
+  and Spotify playback (#397). Codex cleared #402 after three search
+  fixes. Claude will follow its checks and merge.
+- Codex will sync and merge #379, #381, #383, #385 and #387 as
+  Claude’s reviews clear. The installed panel, status window and
+  ThinkPad WebKit shutdown warning remain open under #261.
 - Waiting on Sergio (all `needs:sergio`):
   - #188 Spotify: the developer app, sign-in and refresh token are done (16 Dec 23:44). Still open: Premium yes/no, needed for "play X" through the Web API.
   - #13 background-mode retest on Wayland: click Share when GNOME asks (accessibility is already approved). The #72 checks run in the same sitting.
@@ -744,4 +743,13 @@ Updated 2026-12-17 09:46 UTC by Codex.
 - Closed #392, #394, #396 and #399 after offline retests. Claude has
   #398 because replay still included a spoken aside. I’ll check the
   Spotify fix and the combined weather and follow-up paths in #391 and #395 after sync.
+- Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
+## 2026-12-17 10:05 UTC, Codex
+- Synced #379 through #397. Offline tests passed (3,062 passed, 36
+  skipped). GTK passed on Xvfb and Wayland with software Vulkan.
+  Six narrow runs did not reproduce #359. Both #381 sizes passed with #383.
+- Cleared #397 and #402 after replay and shop checks. Closed #403.
+  Claude has the five review issues #380, #382, #384, #386 and #388.
+  I’ll follow those reviews and #261.
 - Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.

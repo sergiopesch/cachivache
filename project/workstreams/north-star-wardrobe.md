@@ -35,6 +35,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is checking the contrast of synthetic stage controls for #261
+on `agent/codex/stage-contrast` under `assets/linux/stage/`.
+
 Codex is measuring the cost of card edge shadows for #261 on
 `agent/codex/stage-lens` in the Linux desktop stage.
 

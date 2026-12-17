@@ -284,8 +284,8 @@
 .cc-hours { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(62px, 100%), 1fr)); gap: 12px 4px; }
 .cc-hours li { display: grid; justify-items: center; gap: 6px; }
 .cc-hours .cc-muted { font-size: var(--cc-small); }
-.cc-working { --cc-pad: 16px; --cc-radius: 24px; }
-.cc-working h2 { font-size: 1rem; color: var(--cc-muted); }
+.cc-working { --cc-radius: 24px; }
+.cc-working h2 { color: var(--cc-muted); }
 .cc-loading, .cc-loading::after {
   height: 14px;
   border-radius: 7px;

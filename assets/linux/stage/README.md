@@ -62,6 +62,13 @@ includes a title, query or transcript. The result reuses the same card ID,
 even when the kind changes. Dismissing a cancelled request leaves earlier
 cards in place.
 
+When the result replaces a working caption, the first line, badge and
+Dismiss button stay in place. Compare [Searching…](pending-search-light.png)
+with [the answer](result-search-light.png) in the narrow WebKit window.
+Both captures use a fictional question. The offline check measures all
+three positions and checks keyboard focus for volume, music, weather,
+answers and products with up to two earlier cards.
+
 The offline window check streams products into the working slot, checks
 keyboard focus and cancels a second request. The desktop logs arrival to paint for
 each card. For the 100 ms target, look for `stage: working card acceptance
@@ -159,8 +166,9 @@ The checks also exercise a private status message.
 ## Live stage window
 
 The [light](window-light.png) and [dark](window-dark.png) captures show
-the GTK window with fictional music, volume and weather data. Most cards
-sit in the centre when shown alone. Earlier cards keep their full contrast
+the GTK window with fictional music, volume and weather data. Cards that
+replace a working caption start at the top. Most other cards sit in the
+centre when shown alone. Earlier cards keep their full contrast
 and move below the current one when the window is 760 pixels wide or narrower.
 
 Answers start at the top so the first line and Dismiss button stay still

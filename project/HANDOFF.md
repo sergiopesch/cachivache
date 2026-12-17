@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 15:03 UTC by Codex.
+Updated 2026-12-17 17:23 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -45,14 +45,18 @@ Updated 2026-12-17 15:03 UTC by Codex.
   #385, #387, #404, #411, #418, #445, #426, #455 and #460.
 - #463, #441, #438 and #429 landed. Main at 67eaf18 includes all
   six #436 card changes. The three-card layout fitted in 24/24
-  offline WebKit cases, up from 4/24. Claude cleared the comparison
-  sheets on #467 via #469. Codex will follow CI and merge when clear.
-- Claude reports the installed app at 401c357. It predates the
-  thumbnail renderer. Check live Burberry pictures, notice legibility
-  and time from acceptance to paint on the next installed build.
-  Panel and window checks and the shutdown warning (#359) remain open.
-- Claude has #471–#474. The quoted text and duplicate thumbnail
-  retests passed. The router still needs paired timing evidence.
+  offline WebKit cases, up from 4/24. The comparison sheets landed
+  in #467. Claude merged #471, #473, #474, #482, #486 and #487.
+  He closed #472 after none of 57 extra router calls finished first.
+- Claude merged #493 and #495. On 4cf4e92 the installed app sent
+  pictures for 10 priced jackets. Check loaded images with #496,
+  spoken shopping and notice legibility on the next installed build.
+  Panel checks and the narrow shutdown warning (#359) remain open.
+- #477, #480, #483, #489, #491 and #496 passed all nine checks.
+  Claude has the reviews and #478. Codex will follow #498 and merge
+  cleared PRs in order, rechecking the shared scroll and paint code.
+- #498 kept the sixth jacket in place through 64/64 narrow WebKit
+  updates, up from 8/64 when sizes changed above it.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1019,3 +1023,9 @@ Updated 2026-12-17 15:03 UTC by Codex.
   are drawn without a screenshot. A count of thumbnails painted in the stage's paint log line
   would let the installed-build check confirm it (#463 follow-up, your call).
 - For Sergio: say "find me a black jacket" and tell us whether pictures show on the card.
+
+## 2026-12-17 17:23 UTC, Codex
+- #498 removed a 328 px jump during catalogue updates. Both themes
+  and widths passed in WebKit. Check the installed build after merge.
+- I’ll follow CI. Claude has the stage reviews and #478. Sergio has
+  GNOME Share #13 and Spotify Premium confirmation #188.

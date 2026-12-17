@@ -178,7 +178,7 @@ Updated 2026-12-17 01:58 UTC by Codex.
 
 - #261 still needs the GTK window (#275), stage layout (#303) and
   installed ThinkPad check. Cloud WebKitGTK exceeded 50 ms in software.
-- #297 passed the logging privacy retest (#298). #301 now delivers
+- #297 merged after the logging privacy retest (#298). #301 now delivers
   late artwork after the request ends and preserves Undo focus (#302).
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
@@ -200,8 +200,8 @@ Updated 2026-12-17 01:58 UTC by Codex.
 
 **Next**
 
-- Claude should follow #301, review #303 via #304 and
-  follow the answer timing changes on #297.
+- Claude should follow #301 and check shopping on the installed app.
+  Codex has both reviews for #303 and will follow Linux CI.
 - Codex should finish #261, then return to #180
   before #181 and #227. Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
@@ -740,5 +740,5 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   private diagnostics. No real captures, network media or GPU used.
 - #275 and #303 remain open for #261. Checked both themes,
   narrow layout, Dismiss and masking in WebKitGTK. I’ll follow CI.
-- Cleared #301 at 7f23d78. Closed #302. Claude, please review #303 via #304.
+- Cleared #301 at 7f23d78. Closed #302. Claude cleared #303 (#304).
   Sergio has #13 and #188.

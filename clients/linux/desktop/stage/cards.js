@@ -123,7 +123,9 @@ function renderCard(container, card) {
   glyph(symbol, kind);
   add(header, "h2", "", title || data.place || data.query || data.what || "Cachivache");
 
-  if (state === "pending") {
+  // Products fill in while the shops answer: show what has arrived so far.
+  const filling = kind === "products" && data.items?.length > 0;
+  if (state === "pending" && !filling) {
     const skeleton = add(panel, "div", "cc-loading");
     skeleton.setAttribute("aria-hidden", "true");
   } else if (state === "error") {
@@ -132,6 +134,21 @@ function renderCard(container, card) {
     weather(panel);
   } else if (kind === "camera" && ["waiting", "steady", "countdown", "done", "stopped"].includes(data.phase)) {
     camera(panel);
+  } else if (kind === "products") {
+    if (data.items?.length) {
+      references(panel, data.items.map((item) => ({
+        title: item.name,
+        url: item.url,
+        snippet: [
+          item.brand,
+          item.price,
+          item.in_stock === false ? "Sold out" : item.sizes?.length ? "Sizes " + item.sizes.join(", ") : "",
+        ].filter(Boolean).join(" · "),
+      })), false);
+    } else {
+      add(panel, "p", "cc-muted", data.text || "Nothing found.");
+    }
+    if (state === "pending") panel.setAttribute("aria-busy", "true");
   } else if (kind === "results") {
     if (data.items?.length) references(panel, data.items, false);
     else add(panel, "p", "cc-muted", "No results found.");

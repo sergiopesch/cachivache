@@ -162,3 +162,47 @@ def test_a_stale_submission_never_warms_or_publishes(jobs):
         assert await task == "stale"
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("outcome", ["delivered", "failed", "stale", "cancelled"])
+def test_saved_progress_callback_detaches_when_build_ends(jobs, outcome):
+    async def run():
+        revision = "a"
+        phases = []
+        started = asyncio.Event()
+
+        class Retaining(jobs.SyntheticBackend):
+            async def build(self, capture, progress):
+                nonlocal revision
+                self.saved = progress
+                progress("body")
+                started.set()
+                if outcome == "cancelled":
+                    await asyncio.Future()
+                if outcome == "failed":
+                    raise RuntimeError("build failed")
+                if outcome == "stale":
+                    revision = "b"
+                return jobs.Result(capture.revision, b"result")
+
+        backend = Retaining()
+        item = sample(jobs)
+        ref = weakref.ref(item)
+        task = jobs.submit(backend, item, current=lambda: revision, progress=phases.append, deliver=lambda _: None)
+        del item
+        await asyncio.wait_for(started.wait(), 2)
+        if outcome == "cancelled":
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        else:
+            assert await task == outcome
+
+        # A provider may keep a listener or have one last callback queued.
+        backend.saved("appearance")
+        assert phases == ["warming", "body"]
+        await asyncio.sleep(0)
+        gc.collect()
+        assert ref() is None
+
+    asyncio.run(run())

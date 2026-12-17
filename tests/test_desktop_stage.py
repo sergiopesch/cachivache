@@ -353,6 +353,96 @@ def test_a_late_empty_cannot_hide_a_newer_card():
     assert window == [("hide",), ("present",)]  # ends visible
 
 
+@pytest.mark.parametrize("value", [True, False, -1, 13, 1.5, "2", None, [], {}])
+def test_thumbnail_count_is_a_bounded_integer(value):
+    report = dict(type="painted", card="c_1", state="ready", paint_seq=1, thumbnails=value)
+    assert stage_page.page_message(json.dumps(report)) is None
+
+
+@pytest.mark.parametrize("count", [0, 1, 12])
+def test_only_the_current_paint_can_report_loaded_thumbnails(count):
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    products = dict(_card("c_1"), kind="products")
+    st.from_brain(products)
+    st.from_brain(products)
+    report = dict(type="painted", card="c_1", state="ready", paint_seq=2, thumbnails=count)
+    for changes in (dict(paint_seq=1), dict(type="evicted"), dict(url="https://shop.example")):
+        assert st.from_page(json.dumps(report | changes)) == []
+    assert st.from_page(json.dumps(report)) == [("painted", "c_1", "ready", 0.0, count)]
+    assert st.from_page(json.dumps(report)) == []
+    st.from_brain(products)
+    st.from_brain(dict(type="dismiss", id="c_1"))
+    assert st.from_page(json.dumps(dict(report, paint_seq=3))) == []
+
+
+@pytest.mark.parametrize("count", [0, 12])
+def test_another_card_in_the_same_slot_cannot_report_thumbnails(count):
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    card = _card("c_1")
+    st.from_brain(dict(card, kind="products"))
+    st.from_brain(card)
+    report = dict(type="painted", card="c_1", state="ready", paint_seq=2)
+    # A malformed acknowledgement must leave the actual paint timer intact.
+    assert st.from_page(json.dumps(dict(report, thumbnails=count))) == []
+    assert st.from_page(json.dumps(report)) == [("painted", "c_1", "ready", 0.0)]
+
+
+def _working(**data):
+    return dict(_card("w_1"), kind="status", state="pending", data={"variant": "working", "accepted_ms": 3, **data})
+
+
+def test_working_latency_counts_delivery_and_paint_once():
+    clock = _Clock()
+    st = stage_page.PageState(clock)
+    st.from_page('{"type":"loaded"}')
+    clock.t = 10.080
+    card = _working(accepted_mono_us=10_000_000)
+    shown = st.from_brain(card)[0][1]
+    assert shown["data"] == _working()["data"]
+    assert card["data"]["accepted_mono_us"] == 10_000_000
+    clock.t = 10.105
+    paint = '{"type":"painted","card":"w_1","state":"pending","paint_seq":1}'
+    # A thumbnail count never belongs to Working, even if it is zero.
+    assert st.from_page(json.dumps(dict(json.loads(paint), thumbnails=0))) == []
+    assert st.from_page(paint) == [
+        ("painted", "w_1", "pending", pytest.approx(0.025)),
+        ("working_latency", pytest.approx(0.105)),
+    ]
+    assert st.from_page(paint) == []
+
+
+@pytest.mark.parametrize(
+    "card",
+    [
+        _working(),
+        _working(variant="other", accepted_mono_us=1),
+        dict(_working(accepted_mono_us=1), kind="info"),
+        dict(_working(accepted_mono_us=1), state="ready"),
+        *[_working(accepted_mono_us=value) for value in (-1, True, 1.5, "1", 1_000_001, 10**400)],
+    ],
+)
+def test_only_stamped_working_cards_report_latency(card):
+    clock = _Clock()
+    st = stage_page.PageState(clock)
+    st.from_page('{"type":"loaded"}')
+    clock.t = 1
+    st.from_brain(card)
+    paint = dict(type="painted", card="w_1", state=card["state"], paint_seq=1)
+    assert st.from_page(json.dumps(paint)) == [("painted", "w_1", card["state"], 0)]
+
+
+def test_replaced_or_evicted_working_card_gives_no_latency():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_working(accepted_mono_us=0))
+    st.from_brain(_working(accepted_mono_us=0))
+    assert st.from_page('{"type":"painted","card":"w_1","state":"pending","paint_seq":1}') == []
+    assert st.from_page('{"type":"evicted","card":"w_1","state":"pending","paint_seq":2}') == []
+    assert st.from_page('{"type":"painted","card":"w_1","state":"pending","paint_seq":2}') == []
+
+
 def test_painted_reports_card_to_paint_time_once():
     clock = _Clock()
     st = stage_page.PageState(clock)

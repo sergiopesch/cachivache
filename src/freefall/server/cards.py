@@ -45,11 +45,16 @@ def answer_card(request: str, outcome, cid: str | None = None) -> dict:
 WORKING_LABELS = ("working", "searching", "shopping", "weather")
 
 
-def working_card(label: str, accepted_ms: float, cid: str | None = None) -> dict:
+def working_card(label: str, accepted_ms: float, cid: str | None = None, accepted_mono: float | None = None) -> dict:
     """Shown the moment a request is accepted, until its result replaces it
     under the same id (#436, #439). Carries nothing the user said: only a
     label from a closed list and how long after acceptance the brain
-    published it (the stage adds its paint time for the 100 ms goal)."""
+    published it (the stage adds its paint time for the 100 ms goal).
+    accepted_mono: the acceptance point on this machine's monotonic clock
+    (#478), sent as whole microseconds so a stage on the same machine can
+    measure acceptance to paint with the socket and its own queue included.
+    The hub sends it with the live card only, never on replay."""
+    mark = {} if accepted_mono is None else {"accepted_mono_us": int(accepted_mono * 1_000_000)}
     return {
         "id": cid or "w_" + uuid.uuid4().hex[:24],
         "kind": "status",
@@ -59,6 +64,7 @@ def working_card(label: str, accepted_ms: float, cid: str | None = None) -> dict
             "variant": "working",
             "label": label if label in WORKING_LABELS else "working",
             "accepted_ms": max(0, round(accepted_ms)),
+            **mark,
         },
         "actions": [],
         "private": False,

@@ -260,6 +260,7 @@ fn xvfb_end_to_end() {
             cloud_speech: false,
             listen: None,
             speech: None,
+            peeked: None,
             mode: Mode::DryRun,
             private: Some("freefall-fixture".into()),
             fake: false,

@@ -248,10 +248,29 @@ impl<T: Transport> Client<T> {
     /// The end of an utterance: the brain transcribes what it was sent and
     /// starts the request.
     pub fn end_audio(&mut self) -> Result<(), String> {
+        self.end_audio_peeked(None)
+    }
+
+    /// [`Self::end_audio`], naming the byte length of an earlier peek of
+    /// this utterance that no speech followed: the brain may reuse its
+    /// transcript (protocol `InputAudioEnd`).
+    pub fn end_audio_peeked(&mut self, peeked: Option<usize>) -> Result<(), String> {
         if self.stopped {
             return Ok(());
         }
-        self.send(ev::INPUT_AUDIO_END, &json!({}))
+        match peeked.filter(|n| (2..=u32::MAX as usize).contains(n)) {
+            Some(n) => self.send(ev::INPUT_AUDIO_END, &json!({ "peeked": n })),
+            None => self.send(ev::INPUT_AUDIO_END, &json!({})),
+        }
+    }
+
+    /// Hands-free, in a session of its own: ask the brain to start
+    /// transcribing the audio sent so far. Nothing is planned or run from it.
+    pub fn peek_audio(&mut self) -> Result<(), String> {
+        if self.stopped {
+            return Ok(());
+        }
+        self.send(ev::INPUT_AUDIO_PEEK, &json!({}))
     }
 
     /// Capture and send one frame if the scope allows it, then the target's

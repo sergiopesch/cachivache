@@ -461,3 +461,66 @@ def test_a_garment_with_a_request_word_needs_no_shop(said, line):
 )
 def test_without_a_shop_anything_else_still_goes_to_the_router(said):
     assert answers.early_shop(said) is None
+
+
+def test_pictures_arrive_as_one_refresh_after_the_ready_card(monkeypatch):
+    from freefall.shop import thumbs
+
+    art = "data:image/jpeg;base64,AAAA"
+    asked = []
+
+    async def fake_answer(request, provider, k, **kw):
+        return answers.Outcome("shop", "", "black jacket on Zara", ms={"route": 1.0})
+
+    async def fake_stream(what, search, brands=(), **kw):
+        yield Product(brand="Zara", name="Jacket", url=ZARA, images=("https://cdn.trychannel3.com/a.jpg",))
+        yield Product(brand="Zara", name="Coat", url=ZARA + "?v=2")  # no picture to fetch
+        # A picture on a host that is not on the list is never a reason to fetch.
+        yield Product(brand="Zara", name="Parka", url=ZARA + "?v=3", images=("https://elsewhere.example/b.jpg",))
+
+    async def fake_thumbs(products, **kw):
+        asked.append([p.url for p in products])
+        await asyncio.sleep(0.05)  # after the ready card: it never waits
+        return {ZARA: art}
+
+    monkeypatch.setattr(shop, "stream", fake_stream)
+    monkeypatch.setattr(shop, "brave", lambda k: ("brave", k))
+    monkeypatch.setattr(thumbs, "fetch", fake_thumbs)
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "k")
+    _, shown, replay = _stage_session_answer(monkeypatch, True, fake_answer)
+    cards = [m for m in shown if m.get("type") == "card"]
+    ready = [c for c in cards if c["state"] == "ready"]
+    assert len(asked) == 1 and len(ready) == 2 and len({c["id"] for c in cards}) == 1
+    assert "thumb" not in ready[0]["data"]["items"][0]  # shown without waiting
+    assert [i.get("thumb") for i in ready[1]["data"]["items"]] == [art, None, None]
+    assert ready[1]["data"]["items"][0]["image"] == "https://cdn.trychannel3.com/a.jpg"  # still inert data
+    # A window that connects later gets the card with its picture.
+    assert [m["data"]["items"][0].get("thumb") for m in replay if m.get("type") == "card"] == [art]
+
+
+def test_pictures_already_kept_mean_no_second_ready_card(monkeypatch):
+    from freefall.shop import thumbs
+
+    kept = "https://cdn.trychannel3.com/kept.jpg"
+    asked = []
+
+    async def fake_answer(request, provider, k, **kw):
+        return answers.Outcome("shop", "", "black jacket on Zara", ms={"route": 1.0})
+
+    async def fake_stream(what, search, brands=(), **kw):
+        yield Product(brand="Zara", name="Jacket", url=ZARA, images=(kept,))
+        yield Product(brand="Burberry", name="Coat", url=ZARA + "?v=2", images=("https://elsewhere.example/b.jpg",))
+
+    async def fake_thumbs(products, **kw):
+        asked.append(1)
+        return {}
+
+    monkeypatch.setitem(thumbs._cache, kept, "data:image/jpeg;base64,AAAA")
+    monkeypatch.setattr(shop, "stream", fake_stream)
+    monkeypatch.setattr(shop, "brave", lambda k: ("brave", k))
+    monkeypatch.setattr(thumbs, "fetch", fake_thumbs)
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "k")
+    _, shown, _replay = _stage_session_answer(monkeypatch, True, fake_answer)
+    ready = [m for m in shown if m.get("type") == "card" and m["state"] == "ready"]
+    assert not asked and len(ready) == 1
+    assert [i.get("thumb") for i in ready[0]["data"]["items"]] == ["data:image/jpeg;base64,AAAA", None]

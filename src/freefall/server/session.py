@@ -1815,10 +1815,15 @@ class Session:
         t0 = time.monotonic()
         first_ms = None
 
+        from ..shop import thumbs
+
         async def show(state: str, replace: bool) -> bool:
             async with self._showing() as stage_ok:
                 return stage_ok and await self.show_card(
-                    products_card(what, found, state, cid), keep_undelivered=False, replace_only=replace
+                    # Pictures fetched before (a repeated request) come with the items.
+                    products_card(what, found, state, cid, thumbs.cached(found)),
+                    keep_undelivered=False,
+                    replace_only=replace,
                 )
 
         shown = await show("pending", False)
@@ -1876,9 +1881,41 @@ class Session:
             f"from_catalog={sum(p.source == 'channel3' for p in found)} priced={sum(p.price is not None for p in found)} "
             f"shops={len(brands)}"
         )
+        if final and not closed:
+            self._add_thumbs(what, list(found), cid)
         self.tasks.note(f"{what}: {summary}"[:800], t.id)
         self.remember(t, f"{what}: {summary}")
         await self._answer_finished(t)
+
+    def _add_thumbs(self, what, found, cid):
+        """Product pictures after the card is ready (it never waits for
+        them): one refresh of that same card while it is still the newest.
+        Like a cover, the fetch belongs to the stage, not this request."""
+        from ..shop import thumbs
+        from .cards import products_card
+
+        hub = self.stage
+        if hub is None or not thumbs.missing(found):
+            return  # nothing to fetch: the ready card already has them all
+
+        async def add():
+            t0 = time.monotonic()
+            got = await thumbs.fetch(found)
+            other = thumbs.skipped_hosts(found)
+            log(
+                f"shop thumbs: {len(got)} of {len(found)} in {(time.monotonic() - t0) * 1000:.0f}ms"
+                + (f" (hosts not on the list: {', '.join(other)})" if other else "")
+            )
+            if not got:
+                return
+            async with self._showing() as stage_ok:
+                if stage_ok:
+                    with suppress(ValueError):
+                        await hub.refresh(products_card(what, found, "ready", cid, got))
+
+        if hub.decorating is not None:
+            hub.decorating.cancel()
+        hub.decorating = asyncio.get_running_loop().create_task(add())
 
     async def _answer_finished(self, t):
         self.tasks.done(t.id)

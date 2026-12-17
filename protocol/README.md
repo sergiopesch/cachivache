@@ -154,6 +154,13 @@ upstream client reads it.
   dropped without confirming blocks every capture until a stage confirms a
   mask. Answers (card or notification) wait for captures to end, and a
   capture waits for an answer that is already going up.
+- A `products` card's `data.items[]` may each carry `thumb`: a
+  `data:image/jpeg;base64,…` URL the brain made (the shop's first picture,
+  fetched from a closed list of image hosts, re-encoded, at most 240 px a
+  side and 16 KiB; at most 12 on a card). It is the only picture an item may
+  show; `image` is the shop's URL as inert data and is never loaded by the
+  stage. Thumbnails arrive as one refresh of the ready card (or with the
+  items when fetched before), so an item without `thumb` needs a placeholder.
 - A `volume` line's `observed` result may carry `before` and `after`
   (`{"percent": 0-150, "muted": bool}`, read with `wpctl get-volume` around the
   change). The brain then shows a `system` card (from -> to) with Undo, which

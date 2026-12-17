@@ -31,8 +31,9 @@ CACHE_SIZE = 16
 _pool: dict[asyncio.AbstractEventLoop, httpx.AsyncClient] = {}
 
 
-def allowed(url: object) -> bool:
-    """An https URL on Spotify's image host, with no credentials or port."""
+def allowed(url: object, hosts: frozenset[str] = ART_HOSTS) -> bool:
+    """An https URL on Spotify's image host (or one of ``hosts``), with no
+    credentials or port."""
     if not isinstance(url, str) or len(url) > 512:
         return False
     try:
@@ -42,28 +43,28 @@ def allowed(url: object) -> bool:
         return False
     return (
         parts.scheme == "https"
-        and parts.hostname in ART_HOSTS
+        and parts.hostname in hosts
         and port is None
         and not parts.username
         and not parts.password
     )
 
 
-def encode(raw: bytes) -> str | None:
-    """A JPEG data URL of at most MAX_SIDE square and MAX_JPEG bytes, or None."""
+def encode(raw: bytes, side: int = MAX_SIDE, limit: int = MAX_JPEG) -> str | None:
+    """A JPEG data URL of at most ``side`` square and ``limit`` bytes, or None."""
     from PIL import Image
 
     try:
         with Image.open(BytesIO(raw)) as im:
             if im.width * im.height > MAX_PIXELS or im.format not in ("JPEG", "PNG", "WEBP"):
                 return None
-            im.draft("RGB", (MAX_SIDE, MAX_SIDE))  # JPEG: decode at a reduced scale
+            im.draft("RGB", (side, side))  # JPEG: decode at a reduced scale
             rgb = im.convert("RGB")
-        rgb.thumbnail((MAX_SIDE, MAX_SIDE))
-        for quality in (82, 70, 55):
+        rgb.thumbnail((side, side))
+        for quality in (82, 70, 55, 40):
             out = BytesIO()
             rgb.save(out, "JPEG", quality=quality, progressive=False)
-            if out.tell() <= MAX_JPEG:
+            if out.tell() <= limit:
                 return PREFIX + base64.b64encode(out.getvalue()).decode("ascii")
     except Exception:  # a broken or hostile file is simply no cover
         return None
@@ -92,9 +93,22 @@ def cached(url: object) -> str | None:
     return hit
 
 
-async def fetch(url: str, *, http: httpx.AsyncClient | None = None, timeout: float = TIMEOUT_S) -> str | None:
-    """The cover at ``url`` as a JPEG data URL, or None. Cached by URL."""
-    if not allowed(url):
+async def fetch(
+    url: str,
+    *,
+    http: httpx.AsyncClient | None = None,
+    timeout: float = TIMEOUT_S,
+    hosts: frozenset[str] = ART_HOSTS,
+    side: int = MAX_SIDE,
+    limit: int = MAX_JPEG,
+    cache: OrderedDict[str, str] | None = None,
+    cache_size: int = CACHE_SIZE,
+) -> str | None:
+    """The cover at ``url`` as a JPEG data URL, or None. Cached by URL.
+    ``hosts``, ``side``, ``limit`` and ``cache`` let another kind of picture
+    (product thumbnails) use the same guarded route with its own bounds."""
+    _cache = globals()["_cache"] if cache is None else cache
+    if not allowed(url, hosts):
         return None
     hit = _cache.get(url)
     if hit is not None:
@@ -111,11 +125,11 @@ async def fetch(url: str, *, http: httpx.AsyncClient | None = None, timeout: flo
                     body += chunk
                     if len(body) > MAX_FETCH:
                         return None
-            art = await asyncio.to_thread(encode, bytes(body))
+            art = await asyncio.to_thread(encode, bytes(body), side, limit)
     except (TimeoutError, httpx.HTTPError):
         return None
     if art is not None:
         _cache[url] = art
-        while len(_cache) > CACHE_SIZE:
+        while len(_cache) > cache_size:
             _cache.popitem(last=False)
     return art

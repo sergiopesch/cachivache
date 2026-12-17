@@ -30,7 +30,7 @@ at the stretch.
 | 4 | Now-playing card | Claude | built | – | 0.5 s | 0.2 s | #267 |
 | 5 | Hands-free three-pose capture | Claude (cards) | built (shutter logic) | – | 3 s for 3 shots, excluding the intentional 0.5 s hold and visible 3 s countdown per pose (kept: they are the user's safeguard) | 1.5 s | ADR 0004, #273, #281 |
 | 6 | Unaltered studio cut-out | Claude (cards) | passes CI | – | 2 s | 0.5 s | #246, #249 |
-| 7 | 3D avatar | Codex | built (spike) | – | 30 s | 8 s | #180, #195 |
+| 7 | 3D avatar | Codex | built (spike) | [Three-view CPU check](../gpu-worker/README.md#extracting-outlines-on-the-cpu) 45.67 ms median, 77.45 ms p95 (synthetic 303 × 543). GPU build pending | 30 s | 8 s | #180, #195 |
 | 8 | Shop search and product cards | Claude (cards) | not started | – | 3 s to first card | 1 s | ADR 0004 |
 | 9 | Image try-on | Codex | not started | – | 10 s per item | 3 s | ADR 0004 |
 | 10 | Cloth physics drape | Codex | built (synthetic) | – | 20 s per garment | 5 s | #181, #227, #198, #257 |

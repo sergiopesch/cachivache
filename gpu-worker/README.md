@@ -96,3 +96,36 @@ The median and p95 come from 20 runs per version, excluding mask creation.
 
 The two searches returned identical scores at each resolution. Both caught
 the 30 mm side error. The mean gap changes slightly with raster resolution.
+
+### Extracting outlines on the CPU
+
+The updated check finds foreground pixels with at least one background
+neighbour. A 3 × 3 filter subtracts the eight neighbours from eight times
+the centre. On a binary mask every positive result becomes 255. A black
+border keeps edges on the image boundary. Scanning the resulting bytes
+avoids creating a Python integer for every background pixel.
+
+For this comparison each projection moves 10 mm sideways, so all three
+views differ. The side also has the 30 mm depth error above. Each cell
+reports median / p95 over 30 runs in ms on a shared Linux CPU. The two
+versions ran in alternating order on the same masks, excluding creation.
+
+| Mask size | Previous outlines | New outlines | Previous full score | New full score |
+| --- | ---: | ---: | ---: | ---: |
+| 101 × 181 | 16.10 / 26.81 | 2.48 / 5.24 | 22.89 / 40.12 | 11.08 / 18.68 |
+| 303 × 543 | 87.26 / 117.83 | 10.74 / 19.34 | 119.43 / 169.90 | 45.67 / 77.45 |
+
+Repeat the full three-view measurement from the repository root with
+the same Python environment. The first command sequence runs the
+benchmark against the previous scorer in a temporary directory.
+
+```sh
+before=$(mktemp -d)
+git show 48007b3:gpu-worker/silhouettes.py > "$before/silhouettes.py"
+cp gpu-worker/bench_silhouettes.py "$before/"
+.venv/bin/python "$before/bench_silhouettes.py"
+.venv/bin/python gpu-worker/bench_silhouettes.py
+```
+
+All four scores matched on 1,500 additional synthetic pairs. This measures
+the geometry check alone. GPU reconstruction and likeness remain untested.

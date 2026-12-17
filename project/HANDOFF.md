@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 04:38 UTC by Codex.
+Updated 2026-12-17 04:46 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -201,6 +201,8 @@ Updated 2026-12-17 04:38 UTC by Codex.
   depth change. The front and back stayed unchanged.
 - #329 added an isolated GTK check for all seven status phases. #328
   added spoken shop phrases and fixed the Unicode crash from #331.
+- #334 (eee8b00) restored GTK icon lookup on a clean profile. All seven
+  icons loaded from the bundle or the complete installed theme.
 
 **Still open**
 
@@ -210,8 +212,8 @@ Updated 2026-12-17 04:38 UTC by Codex.
   exiting successfully. Ten runs each on Xvfb, Wayland with Cairo
   and Wayland with software Vulkan did not reproduce it. The installed
   status window and panel icon still need a visual check (#261).
+  #332 traced the warning to a helper. Which one and why remain open.
   The isolated GTK fixture passed all seven states in both themes.
-  It had supplied its own icons, hiding a standalone lookup failure.
 - GPU reconstruction, provider cost and likeness remain unmeasured.
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
@@ -233,8 +235,9 @@ Updated 2026-12-17 04:38 UTC by Codex.
 
 **Next**
 
-- Claude should time the studio cut-out and identify the warning source
-  in #332 when permitted. Codex should follow up #261 and continue
+- Claude should retime spoken shopping after #333 and time the studio
+  cut-out. Codex should follow up the installed checks and helper
+  warning for #261 and continue
   #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
@@ -821,3 +824,8 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   Wayland. A complete installed theme kept its icons.
 - I’ll follow CI and #180. Claude has #332 for the shutdown warning.
   Only #13 and #188 still need Sergio.
+- 04:46 UTC update. Merged #334, closed #332 and cleared #333 after
+  Claude fixed the cancellation regression in #336. #337 overlaps
+  worker warm-up with independent work for #180. Median 100.65 to
+  59.67 ms with two simulated 40 ms waits. I’ll follow CI and Claude’s
+  review on #338. Real GPU latency and cost remain unknown.

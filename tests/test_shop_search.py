@@ -4,6 +4,8 @@ import asyncio
 import time
 from decimal import Decimal
 
+import pytest
+
 from freefall.server.cards import products_card
 from freefall.shop import search as search_mod
 from freefall.shop.page import PageError
@@ -61,7 +63,7 @@ def fake_fetch(delay=0.01, slow=(), broken=()):
 async def collect(what="black jacket", **kw):
     out = []
     async for p in stream(what, **kw):
-        out.append(p)
+        search_mod.apply(out, p)
     return out
 
 
@@ -447,3 +449,338 @@ def test_a_search_with_too_few_products_also_tries_the_narrower_kinds():
     f, _ = fake_fetch()
     got = asyncio.run(collect(what="black coats", search=run, fetch=f, brands=("zara",)))
     assert len(queries) == 4 and len(got) == 4
+
+
+def _priced(brand, name):
+    return Product(
+        brand=brand,
+        name=name,
+        url="https://buy.trychannel3.com/" + name.replace(" ", "-"),
+        price=Decimal("49.99"),
+        currency="GBP",
+        source="channel3",
+    )
+
+
+def _unreadable():
+    async def fetch(url):
+        raise PageError("HTTP 403")
+
+    return fetch
+
+
+async def events(what="black jacket", **kw):
+    t0, out = time.monotonic(), []
+    async for e in stream(what, **kw):
+        out.append((time.monotonic() - t0, e))
+    return out
+
+
+def test_nothing_waits_for_the_catalog_and_its_prices_take_unpriced_places():
+    run, _ = fake_search()
+
+    async def catalog(what, brands):
+        assert (what, brands) == ("black jacket", ("zara",))
+        await asyncio.sleep(0.3)
+        return [_priced("Zara", "PUFFER JACKET"), _priced("Zara", "Wool jacket"), _priced("Burberry", "Not asked for")]
+
+    got = asyncio.run(events(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog))
+    first = [e for t, e in got if t < 0.25]
+    # Four search-result records at once, then two of them give way to priced ones.
+    assert len(first) == 4 and all(isinstance(e, Product) and e.price is None for e in first)
+    swaps = [e for _, e in got[4:]]
+    assert [type(e) for e in swaps] == [search_mod.Swap, search_mod.Swap]
+    found = []
+    for _, e in got:
+        search_mod.apply(found, e)
+    assert len(found) == 4 and sorted(p.source for p in found) == [
+        "channel3",
+        "channel3",
+        "search result",
+        "search result",
+    ]
+    assert {p.name for p in found if p.price} == {"Puffer jacket", "Wool jacket"}
+
+
+def test_a_fast_catalog_fills_the_shop_and_web_records_only_take_what_is_left():
+    async def run(query):
+        await asyncio.sleep(0.1)
+        return results("zara")
+
+    async def catalog(what, brands):
+        return [_priced("Zara", f"Jacket {i}") for i in range(3)]
+
+    out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog))
+    assert [p.source for p in out] == ["channel3"] * 3 + ["search result"]
+
+
+@pytest.mark.parametrize("how", ["error", "slow"])
+def test_a_failed_or_slow_catalog_changes_nothing(how):
+    run, _ = fake_search()
+
+    async def catalog(what, brands):
+        if how == "error":
+            raise RuntimeError("down")
+        await asyncio.sleep(5)
+
+    t0 = time.monotonic()
+    out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog, catalog_wait=0.2))
+    assert len(out) == 4 and all(p.source == "search result" for p in out)
+    assert time.monotonic() - t0 < 1.0
+
+
+@pytest.mark.parametrize("catalog_delay", [0.0, 0.2])
+def test_an_unpriced_twin_gives_its_place_to_the_priced_record(catalog_delay):
+    async def run(query):
+        await asyncio.sleep(0.05)
+        return [Result("PUFFER JACKET - Black", "https://www.zara.com/uk/en/puffer-jacket-p01234567.html", "")]
+
+    async def catalog(what, brands):
+        await asyncio.sleep(catalog_delay)
+        return [_priced("Zara", "PUFFER JACKET")]
+
+    out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog))
+    assert [(p.name, p.source) for p in out] == [("Puffer jacket", "channel3")]
+
+
+@pytest.mark.parametrize("catalog_delay", [0.0, 0.2])
+def test_a_priced_page_and_its_catalog_twin_show_once_in_either_order(catalog_delay):
+    url = "https://www.zara.com/uk/en/puffer-jacket-p01234567.html"
+    brown = "https://www.zara.com/uk/en/puffer-jacket-p07654321.html"
+
+    async def run(query):
+        return [Result("PUFFER JACKET - Black", url, ""), Result("PUFFER JACKET - Brown", brown, "")]
+
+    async def fetch(page):
+        await asyncio.sleep(0.03)
+        colour = "Black" if page == url else "Brown"
+        return Product(brand="Zara", name=f"PUFFER JACKET - {colour}", url=page, price=Decimal("49.99"), currency="GBP")
+
+    async def catalog(what, brands):
+        await asyncio.sleep(catalog_delay)
+        return [_priced("Zara", "PUFFER JACKET"), _priced("Zara", "Wool jacket")]
+
+    out = asyncio.run(collect(search=run, fetch=fetch, brands=("zara",), catalog=catalog))
+    names = sorted(p.name for p in out)
+    if catalog_delay:
+        # The pages won: both colours stay, the catalog's twin is not added.
+        assert names == ["Puffer jacket · Black", "Puffer jacket · Brown", "Wool jacket"]
+    else:
+        assert names == ["Puffer jacket", "Wool jacket"]
+
+
+@pytest.mark.parametrize("catalog_delay", [0.0, 0.2])
+def test_different_colours_from_the_two_sources_are_two_products(catalog_delay):
+    url = "https://www.zara.com/uk/en/puffer-jacket-p01234567.html"
+
+    async def run(query):
+        return [Result("PUFFER JACKET - Black", url, "")]
+
+    async def fetch(page):
+        await asyncio.sleep(0.03)
+        return Product(brand="Zara", name="PUFFER JACKET - Black", url=page, price=Decimal("49.99"), currency="GBP")
+
+    async def catalog(what, brands):
+        await asyncio.sleep(catalog_delay)
+        return [_priced("Zara", "PUFFER JACKET - Brown"), _priced("Zara", "PUFFER JACKET - Black")]
+
+    out = asyncio.run(collect(search=run, fetch=fetch, brands=("zara",), catalog=catalog))
+    assert sorted(p.name for p in out) == ["Puffer jacket · Black", "Puffer jacket · Brown"]
+
+
+def test_the_catalogs_own_repeat_shows_once():
+    async def run(query):
+        return []
+
+    async def catalog(what, brands):
+        return [_priced("Zara", "Leather jacket"), _priced("Zara", "Leather jacket")]
+
+    out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog))
+    assert len(out) == 1
+
+
+def test_each_shop_is_asked_on_its_own():
+    run, _ = fake_search()
+    asked = []
+
+    async def catalog(what, brands):
+        asked.append(brands)
+        await asyncio.sleep(0.05 if brands == ("zara",) else 0.3)
+        return [_priced(brands[0].capitalize(), f"Wool jacket {i}") for i in range(4)]
+
+    out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara", "uniqlo"), catalog=catalog))
+    assert sorted(asked) == [("uniqlo",), ("zara",)]
+    assert len(out) == 8 and all(p.price is not None for p in out)
+    assert sum(p.brand == "Zara" for p in out) == 4
+
+
+def test_a_shop_outside_the_catalog_is_not_asked():
+    run, _ = fake_search()
+    asked = []
+
+    async def catalog(what, brands):
+        asked.append(brands)
+        return []
+
+    out = asyncio.run(
+        collect(search=run, fetch=_unreadable(), brands=("burberry",), catalog=catalog, catalog_brands=("zara",))
+    )
+    assert len(out) == 4 and asked == []
+
+
+def test_one_coat_read_from_its_page_and_its_search_result_shows_once():
+    a = "https://uk.burberry.com/bideford-puffer-jacket-p80012341"
+    b = "https://uk.burberry.com/bideford-puffer-jacket-p80012342"
+
+    async def run(query):
+        return [
+            Result("Bideford Puffer Jacket in Black - Men, Nylon", a, ""),
+            Result("Bideford Puffer Jacket in Black - Men", b, ""),
+        ]
+
+    out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("burberry",)))
+    # Either reading may arrive first: one of the two, never both.
+    assert len(out) == 1 and out[0].name.startswith("Bideford Puffer Jacket in Black · Men")
+
+
+def test_a_listing_crumb_is_not_shown_as_the_colour():
+    p = search_mod.tidy(
+        Product(
+            brand="Zara",
+            name="BASIC SLIM JEANS - View All-JEANS-MAN",
+            url="https://www.zara.com/uk/en/x-p01234567.html",
+        )
+    )
+    assert p.name == "Basic slim jeans"
+
+
+def test_the_card_lists_the_shops_sizes_when_stock_per_size_is_unknown():
+    p = Product(brand="Zara", name="Jacket", url="https://buy.trychannel3.com/x", sizes=("S", "M"), in_stock=True)
+    assert products_card("jackets", [p])["data"]["items"][0]["sizes"] == ["S", "M"]
+    q = Product(
+        brand="Zara", name="Jacket", url="https://buy.trychannel3.com/y", sizes=("S", "M"), sizes_in_stock=("M",)
+    )
+    assert products_card("jackets", [q])["data"]["items"][0]["sizes"] == ["M"]
+
+
+@pytest.mark.parametrize("catalog_delay", [0.0, 0.2])
+def test_an_unpriced_catalog_offer_takes_nobodys_place(catalog_delay):
+    url = "https://www.zara.com/uk/en/puffer-jacket-p01234567.html"
+
+    async def run(query):
+        return [Result("PUFFER JACKET", url, "")]
+
+    async def fetch(page):
+        await asyncio.sleep(0.03)
+        return Product(brand="Zara", name="PUFFER JACKET", url=page, price=Decimal("49.99"), currency="GBP")
+
+    async def catalog(what, brands):
+        await asyncio.sleep(catalog_delay)
+        return [Product(brand="Zara", name="PUFFER JACKET", url=url, source="channel3")]
+
+    out = asyncio.run(collect(search=run, fetch=fetch, brands=("zara",), catalog=catalog))
+    assert [(p.name, p.price) for p in out] == [("Puffer jacket", Decimal("49.99"))]
+
+
+def test_the_web_deadline_holds_with_a_catalog_and_only_the_catalog_may_finish_later():
+    async def slow(query):
+        await asyncio.sleep(0.5)
+        return results("burberry" if "burberry" in query else "zara")
+
+    async def catalog(what, brands):
+        await asyncio.sleep(0.2)
+        return [_priced("Zara", "Wool jacket")]
+
+    # No catalog task for Burberry: over at the deadline, as without a catalog.
+    t0 = time.monotonic()
+    out = asyncio.run(
+        collect(
+            search=slow,
+            fetch=_unreadable(),
+            brands=("burberry",),
+            deadline=0.05,
+            catalog=catalog,
+            catalog_brands=("zara",),
+        )
+    )
+    assert out == [] and time.monotonic() - t0 < 0.2
+    # Zara: the slow web search is dropped at the deadline, the catalog still lands.
+    t0 = time.monotonic()
+    out = asyncio.run(collect(search=slow, fetch=_unreadable(), brands=("zara",), deadline=0.05, catalog=catalog))
+    assert [p.source for p in out] == ["channel3"] and time.monotonic() - t0 < 0.4
+
+
+def test_the_item_crumb_is_dropped_from_a_zara_name():
+    p = search_mod.tidy(
+        Product(
+            brand="Zara",
+            name="CROPPED BUTTONED JACKET - THE ITEM ZARA WOMAN - Black",
+            url="https://www.zara.com/uk/en/x-p01234567.html",
+        )
+    )
+    assert p.name == "Cropped buttoned jacket · Black"
+
+
+def test_priced_products_replace_the_womens_record_first_and_must_name_the_garment():
+    async def run(query):
+        return [
+            Result("WOOL JACKET - Grey", "https://www.zara.com/uk/en/wool-jacket-p01234561.html", ""),
+            Result(
+                "VELVET JACKET ZARA WOMAN - Black", "https://www.zara.com/uk/en/woman-velvet-jacket-p01234562.html", ""
+            ),
+            Result("DENIM JACKET - Blue", "https://www.zara.com/uk/en/denim-jacket-p01234563.html", ""),
+            Result("RAIN JACKET - Navy", "https://www.zara.com/uk/en/rain-jacket-p01234564.html", ""),
+        ]
+
+    async def catalog(what, brands):
+        await asyncio.sleep(0.2)
+        return [_priced("Zara", "Leather belt"), _priced("Zara", "Suede jacket")]
+
+    out = asyncio.run(
+        collect(what="jackets", search=run, fetch=_unreadable(), brands=("zara",), per_brand=4, catalog=catalog)
+    )
+    names = [p.name for p in out]
+    # The jacket takes the women's record's place; the belt is not a jacket and is dropped.
+    assert "Suede jacket" in names and not any("woman" in n.casefold() for n in names)
+    assert len(out) == 4 and sum(p.price is not None for p in out) == 1
+
+
+@pytest.mark.parametrize(
+    "what, name, ok",
+    [
+        ("leather shoes", "Italian Leather Slide Buckle Belt", False),
+        ("leather shoes", "Leather Derby Shoes", True),
+        ("leather shoes", "LEATHER SNEAKERS", True),
+        ("grey hoodie", "Men's Seamless Down Parka", False),
+        ("grey hoodie", "Sweat Pullover Hoodie", True),
+        ("slim jeans", "Men's Slim Chino Trousers", False),
+        ("slim jeans", "Basic Slim Jeans", True),
+        ("wool coat", "Men's 100% Merino Wool Sweater", False),
+        ("wool coat", "Long Wool Coat", True),
+        ("white t-shirts", "Basic Heavyweight T-shirt", True),
+        ("white t-shirt", "Supima® Cotton T-Shirts", True),
+        ("black jackets", "Regular Fit Rib Jacket", True),
+        # Codex review on #435: the garment is not always the last word,
+        ("chaqueta negra", "Black Denim Jacket", True),
+        ("vaqueros negros", "Basic Slim Jeans", True),
+        # a garment word inside another word is not that garment,
+        ("coat", "Sleeveless Waistcoat", False),
+        ("white shirt", "White Cotton Sweatshirt", False),
+        ("white shirt", "Basic Heavyweight T-shirt", False),
+        ("white shirt", "Oxford Shirt", True),
+        # and a material is not a garment.
+        ("black jumper", "Black Knit Scarf", False),
+        ("black jumper", "Knit Sweater", True),
+        # A garment this list does not know filters nothing.
+        ("silk scarf", "Printed Bandana", True),
+    ],
+)
+def test_a_catalog_product_must_name_the_garment(what, name, ok):
+    assert search_mod.names_garment(what, name) is ok
+
+
+def test_hidden_characters_are_dropped_from_names():
+    p = search_mod.tidy(
+        Product(brand="Burberry", name="Terrace Sneakers\u200b", url="https://uk.burberry.com/x-p80012345")
+    )
+    assert p.name == "Terrace Sneakers"

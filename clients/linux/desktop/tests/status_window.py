@@ -37,6 +37,49 @@ def check_bounds(window, widget):
     assert 0 <= rect.get_y() < rect.get_y() + rect.get_height() <= window.get_height()
 
 
+def tray_pixels(renderer, theme, name, size, ink):
+    """Paint a single symbolic icon on transparency, without reading the display."""
+    icon = theme.lookup_icon(name, None, size, 1, Gtk.TextDirection.NONE, Gtk.IconLookupFlags(0))
+    colour = Gdk.RGBA()
+    colour.parse("white" if ink else "black")
+    snapshot = Gtk.Snapshot()
+    icon.snapshot_symbolic(snapshot, size, size, [colour] * 4)
+    node = snapshot.to_node()
+    assert node is not None, f"{name} did not draw"
+    texture = renderer.render_texture(node, None)
+    assert (texture.get_width(), texture.get_height()) == (size, size), name
+    downloader = Gdk.TextureDownloader.new(texture)
+    downloader.set_format(Gdk.MemoryFormat.R8G8B8A8)
+    pixels, stride = downloader.download_bytes()
+    data = pixels.get_data()
+    shape = set()
+    for y in range(size):
+        for x in range(size):
+            start = y * stride + x * 4
+            r, g, b, alpha = data[start : start + 4]
+            if alpha >= 192:
+                assert max(abs(c - ink) for c in (r, g, b)) <= 3, f"{name} ignored the panel colour"
+                shape.add((x, y))
+    return shape
+
+
+def check_tray(renderer, theme):
+    names = sorted({icon_name(phase) for phase in Phase})
+    assert len(names) == 6  # Starting and Off share the power symbol.
+    for size in (16, 20, 24):
+        for ink in (0, 255):
+            shapes = {}
+            for name in names:
+                shape = tray_pixels(renderer, theme, name, size, ink)
+                # Ignore faint edges. Require substantial ink and separation
+                # between states even on a 16 px panel.
+                assert len(shape) >= size * size / 8, f"{name} faint at {size}px"
+                for other, previous in shapes.items():
+                    assert len(shape ^ previous) >= size * size / 10, f"{name} too close to {other} at {size}px"
+                shapes[name] = shape
+        print(f"{size}px passed {len(names)} tray icons in black and white")
+
+
 def main():
     if not Gtk.init_check() or Gdk.Display.get_default() is None:
         raise RuntimeError("Run the fixture on an isolated display")
@@ -46,8 +89,7 @@ def main():
     events = []
     window = StatusWindow(app, events.append)
     for name in {APP_ID, *(icon_name(phase) for phase in Phase)}:
-        icon = theme.lookup_icon(name, None, 24, 1, Gtk.TextDirection.NONE, Gtk.IconLookupFlags(0))
-        assert icon.get_icon_name() == name, f"{name} resolved to {icon.get_icon_name()}"
+        assert theme.has_icon(name), f"Missing icon {name}"
     status = Status(talk_keys="Super+T", services={"brain": "running"})
     status.turns.append(Turn(heard="Set the volume to 30%", ok=True))
     cases = [
@@ -90,6 +132,7 @@ def main():
                     assert events == [action]
                     events.clear()
             print(f"{scheme.value_nick} passed {len(cases)} states, high contrast={manager.get_high_contrast()}")
+        check_tray(window.get_renderer(), theme)
         window.close()
         assert not window.get_visible() and not events
     finally:

@@ -87,3 +87,36 @@ cross-section. They do not measure visible area, a real avatar's splat
 shapes, garment stretch or motion. No capture, renderer or GPU was used.
 Building and checking both meshes together took 50.17 ms median and
 65.56 ms p95 over 20 runs on the cloud CPU, excluding Blender start-up.
+
+## Does a fold look like stretch?
+
+Run the calibration with Blender 4.3.2 and its Python environment (NumPy
+2.2.4 here). It creates the shirts in memory and discards them.
+
+```sh
+blender -b --factory-startup --offline-mode -t 2 --python-exit-code 1 \
+  -P assets/blender/stretch.py
+```
+
+The script measures the chest ring of each shirt. It expands the top
+strip of the torso just enough to clear a 98 cm circumference, leaving
+any spare fabric alone. This imposed displacement tapers to zero at the
+hem. The calculation uses the original 3D triangles as the reference
+because the UV layout can distort lengths.
+
+For each of 2,016 torso triangles, the two singular values of the map
+from its original plane to its new edges give the largest and smallest
+length ratios. A ratio of one means unchanged length. A right-angle
+fold preserved both ratios. A shear that preserved area still registered
+extension in one direction and compression in the other.
+
+| Size | Extension around chest | Vertical extension at chest | Map median / p95 |
+| --- | ---: | ---: | ---: |
+| M | 2.083% | 0% | 7.07 / 7.82 ms |
+| L | 0% | 0% | 6.89 / 7.27 ms |
+
+All 96 chest triangles matched the expected ratios. Times cover 20 CPU
+runs per size, excluding mesh generation. No paid service was used.
+Zero stretch alone cannot distinguish a close fit from the 6 cm of
+spare fabric here. A fit map still needs the distance to the body and
+a simulated drape. This check cannot predict pressure or comfort.

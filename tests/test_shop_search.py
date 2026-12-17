@@ -63,7 +63,7 @@ def fake_fetch(delay=0.01, slow=(), broken=()):
 async def collect(what="black jacket", **kw):
     out = []
     async for p in stream(what, **kw):
-        out.append(p)
+        search_mod.apply(out, p)
     return out
 
 
@@ -469,40 +469,53 @@ def _unreadable():
     return fetch
 
 
-def test_unpriced_records_wait_for_the_catalog_and_only_fill_what_is_left():
+async def events(what="black jacket", **kw):
+    t0, out = time.monotonic(), []
+    async for e in stream(what, **kw):
+        out.append((time.monotonic() - t0, e))
+    return out
+
+
+def test_nothing_waits_for_the_catalog_and_its_prices_take_unpriced_places():
     run, _ = fake_search()
 
     async def catalog(what, brands):
         assert (what, brands) == ("black jacket", ("zara",))
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(0.3)
         return [_priced("Zara", "PUFFER JACKET"), _priced("Zara", "Wool jacket"), _priced("Burberry", "Not asked for")]
 
-    out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog))
-    # Priced first, in the catalog's order; unpriced search results fill the rest of the four places.
-    assert [p.source for p in out] == ["channel3", "channel3", "search result", "search result"]
-    assert [p.name for p in out[:2]] == ["Puffer jacket", "Wool jacket"]
+    got = asyncio.run(events(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog))
+    first = [e for t, e in got if t < 0.25]
+    # Four search-result records at once, then two of them give way to priced ones.
+    assert len(first) == 4 and all(isinstance(e, Product) and e.price is None for e in first)
+    swaps = [e for _, e in got[4:]]
+    assert [type(e) for e in swaps] == [search_mod.Swap, search_mod.Swap]
+    found = []
+    for _, e in got:
+        search_mod.apply(found, e)
+    assert len(found) == 4 and sorted(p.source for p in found) == [
+        "channel3",
+        "channel3",
+        "search result",
+        "search result",
+    ]
+    assert {p.name for p in found if p.price} == {"Puffer jacket", "Wool jacket"}
 
 
-def test_a_priced_page_does_not_wait_for_the_catalog():
-    run, _ = fake_search()
-    f, _ = fake_fetch()
-    seen = []
+def test_a_fast_catalog_fills_the_shop_and_web_records_only_take_what_is_left():
+    async def run(query):
+        await asyncio.sleep(0.1)
+        return results("zara")
 
     async def catalog(what, brands):
-        await asyncio.sleep(0.2)
-        seen.append("catalog answered")
-        return []
+        return [_priced("Zara", f"Jacket {i}") for i in range(3)]
 
-    async def first():
-        async for p in stream("black jacket", search=run, fetch=f, brands=("burberry",), catalog=catalog):
-            return p, list(seen)
-
-    p, before = asyncio.run(first())
-    assert p.price is not None and before == []
+    out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog))
+    assert [p.source for p in out] == ["channel3"] * 3 + ["search result"]
 
 
 @pytest.mark.parametrize("how", ["error", "slow"])
-def test_a_failed_or_slow_catalog_releases_the_held_records(how):
+def test_a_failed_or_slow_catalog_changes_nothing(how):
     run, _ = fake_search()
 
     async def catalog(what, brands):
@@ -511,23 +524,26 @@ def test_a_failed_or_slow_catalog_releases_the_held_records(how):
         await asyncio.sleep(5)
 
     t0 = time.monotonic()
-    out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog, catalog_wait=0.1))
+    out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog, catalog_wait=0.2))
     assert len(out) == 4 and all(p.source == "search result" for p in out)
     assert time.monotonic() - t0 < 1.0
 
 
-def test_a_search_result_twin_of_a_catalog_product_is_not_shown_twice():
+@pytest.mark.parametrize("catalog_delay", [0.0, 0.2])
+def test_an_unpriced_twin_gives_its_place_to_the_priced_record(catalog_delay):
     async def run(query):
+        await asyncio.sleep(0.05)
         return [Result("PUFFER JACKET - Black", "https://www.zara.com/uk/en/puffer-jacket-p01234567.html", "")]
 
     async def catalog(what, brands):
+        await asyncio.sleep(catalog_delay)
         return [_priced("Zara", "PUFFER JACKET")]
 
     out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog))
     assert [(p.name, p.source) for p in out] == [("Puffer jacket", "channel3")]
 
 
-@pytest.mark.parametrize("catalog_delay", [0.0, 0.1])
+@pytest.mark.parametrize("catalog_delay", [0.0, 0.2])
 def test_a_priced_page_and_its_catalog_twin_show_once_in_either_order(catalog_delay):
     url = "https://www.zara.com/uk/en/puffer-jacket-p01234567.html"
     brown = "https://www.zara.com/uk/en/puffer-jacket-p07654321.html"
@@ -553,7 +569,7 @@ def test_a_priced_page_and_its_catalog_twin_show_once_in_either_order(catalog_de
         assert names == ["Puffer jacket", "Wool jacket"]
 
 
-@pytest.mark.parametrize("catalog_delay", [0.0, 0.1])
+@pytest.mark.parametrize("catalog_delay", [0.0, 0.2])
 def test_different_colours_from_the_two_sources_are_two_products(catalog_delay):
     url = "https://www.zara.com/uk/en/puffer-jacket-p01234567.html"
 
@@ -572,52 +588,44 @@ def test_different_colours_from_the_two_sources_are_two_products(catalog_delay):
     assert sorted(p.name for p in out) == ["Puffer jacket · Black", "Puffer jacket · Brown"]
 
 
-def test_each_shop_is_asked_on_its_own_and_released_on_its_own():
-    run, _ = fake_search()
-    asked = []
-
-    async def catalog(what, brands):
-        asked.append(brands)
-        await asyncio.sleep(0.02 if brands == ("zara",) else 0.3)
-        return [_priced(brands[0].capitalize(), "Wool jacket")]
-
-    async def names():
-        out = []
-        async for p in stream(
-            "black jacket", search=run, fetch=_unreadable(), brands=("zara", "uniqlo"), catalog=catalog
-        ):
-            out.append((p.brand, p.source))
-        return out
-
-    out = asyncio.run(names())
-    assert sorted(asked) == [("uniqlo",), ("zara",)]
-    # Zara's priced item and its held records show before Uniqlo's slow answer.
-    assert out[0] == ("Zara", "channel3") and out.index(("Uniqlo", "channel3")) >= 4
-    assert sum(b == "Zara" for b, _ in out) == 4 and sum(b == "Uniqlo" for b, _ in out) == 4
-
-
-def test_a_shop_outside_the_catalog_is_not_asked_or_held():
-    run, _ = fake_search()
-    asked = []
-
-    async def catalog(what, brands):
-        asked.append(brands)
-        await asyncio.sleep(0.3)
+def test_the_catalogs_own_repeat_shows_once():
+    async def run(query):
         return []
 
-    async def first():
-        t0 = time.monotonic()
-        async for _p in stream(
-            "black jacket",
-            search=run,
-            fetch=_unreadable(),
-            brands=("burberry",),
-            catalog=catalog,
-            catalog_brands=("zara",),
-        ):
-            return time.monotonic() - t0
+    async def catalog(what, brands):
+        return [_priced("Zara", "Leather Sneakers"), _priced("Zara", "Leather Sneakers")]
 
-    assert asyncio.run(first()) < 0.2 and asked == []
+    out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog))
+    assert len(out) == 1
+
+
+def test_each_shop_is_asked_on_its_own():
+    run, _ = fake_search()
+    asked = []
+
+    async def catalog(what, brands):
+        asked.append(brands)
+        await asyncio.sleep(0.05 if brands == ("zara",) else 0.3)
+        return [_priced(brands[0].capitalize(), f"Wool jacket {i}") for i in range(4)]
+
+    out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara", "uniqlo"), catalog=catalog))
+    assert sorted(asked) == [("uniqlo",), ("zara",)]
+    assert len(out) == 8 and all(p.price is not None for p in out)
+    assert sum(p.brand == "Zara" for p in out) == 4
+
+
+def test_a_shop_outside_the_catalog_is_not_asked():
+    run, _ = fake_search()
+    asked = []
+
+    async def catalog(what, brands):
+        asked.append(brands)
+        return []
+
+    out = asyncio.run(
+        collect(search=run, fetch=_unreadable(), brands=("burberry",), catalog=catalog, catalog_brands=("zara",))
+    )
+    assert len(out) == 4 and asked == []
 
 
 def test_one_coat_read_from_its_page_and_its_search_result_shows_once():

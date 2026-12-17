@@ -38,7 +38,9 @@ class Channel3Error(Exception):
 
 # Sergio shops in the UK. Without this every price came back in US dollars
 # (ThinkPad, 17 Dec); market fields are only accepted inside ``config``.
-CONFIG = {"country": "GB", "currency": "GBP", "language": "en"}
+# offer_refresh_timeout_ms: how long Channel3 may refresh offers before it
+# answers; 2000 is the least it takes. Answers took 0.8 to 6 s without it.
+CONFIG = {"country": "GB", "currency": "GBP", "language": "en", "offer_refresh_timeout_ms": 2000}
 # Channel3 gives its own redirect link for every offer, never the shop's page;
 # the shop is named by the offer's ``domain`` (ThinkPad, 17 Dec, 12 of 12).
 BUY_HOST = "buy.trychannel3.com"
@@ -54,8 +56,8 @@ def request_body(what: str, brands: str | tuple[str, ...], limit: int = LIMIT) -
     filters: dict = {"website_ids": [BRANDS[k].domains[0] for k in _keys(brands)], "availability": ["InStock"]}
     if not NOT_MENS.search(what):
         filters["gender"] = "male"  # as shop.search: Sergio shops for himself unless he says otherwise
-        # gender=male alone still returned children's T-shirts and shoes
-        # ("6-7 years", "1C") on Zara (ThinkPad, 17 Dec).
+        # Asked for, though children's T-shirts still came back with it
+        # (ThinkPad, 17 Dec): read() drops them by their age and sizes.
         filters["age"] = ["adult"]
     return {"query": " ".join(what.split())[:200], "filters": filters, "limit": limit, "config": dict(CONFIG)}
 
@@ -131,6 +133,8 @@ def _sizes(variants) -> tuple[tuple[str, ...], tuple[str, ...]]:
                 label = _text(value.get("label") or value.get("value") or value.get("name"), 20)
             else:
                 label = _text(value, 20)
+            if _LETTER_SIZE.fullmatch(label):
+                label = label.upper()  # "Xs", "3xl" from Uniqlo
             if not label:
                 continue
             if label not in listed:
@@ -141,7 +145,19 @@ def _sizes(variants) -> tuple[tuple[str, ...], tuple[str, ...]]:
     return tuple(listed[:24]), tuple(stocked[:24])
 
 
-def read(body, brands: str | tuple[str, ...]) -> list[Product]:
+_CHILD_SIZE = re.compile(r"[\d½¼¾]\s*(?:years?|yrs?|months?|mths?)\b|^\d+(?:\.5|½)?C$", re.I)
+_LETTER_SIZE = re.compile(r"(?:\d?x{0,3}[sml]|\dxl)", re.I)
+
+
+def _childrens(item: dict, sizes: tuple[str, ...]) -> bool:
+    """Marked for children by the API, or sized in years, months or "5C"."""
+    ages = item.get("age")
+    ages = [ages] if isinstance(ages, str) else _list(ages)
+    marked = [a.lower() for a in ages if isinstance(a, str)]
+    return bool(marked and "adult" not in marked) or any(_CHILD_SIZE.search(s) for s in sizes)
+
+
+def read(body, brands: str | tuple[str, ...], adults_only: bool = True) -> list[Product]:
     """Product records from a search response, in the API's order. Anything
     that is not an offer of one of ``brands`` is dropped; the UK storefront
     and pounds come first when a product has several offers."""
@@ -177,6 +193,8 @@ def read(body, brands: str | tuple[str, ...]) -> list[Product]:
         sizes, stocked = _sizes(
             offer.get("variants") if isinstance(offer.get("variants"), dict) else item.get("variants")
         )
+        if adults_only and _childrens(item, sizes):
+            continue
         materials = item.get("materials")
         out.append(
             Product(
@@ -215,7 +233,7 @@ async def search(
     if resp.status_code != 200:
         raise Channel3Error(f"Channel3: HTTP {resp.status_code}")  # never the body: it can quote headers
     try:
-        return read(resp.json(), brand_key)
+        return read(resp.json(), brand_key, adults_only=not NOT_MENS.search(what))
     except ValueError:
         raise Channel3Error("Channel3: not JSON") from None
 

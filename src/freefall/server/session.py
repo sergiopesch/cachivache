@@ -1621,7 +1621,7 @@ class Session:
             async for product in shop.stream(
                 what, shop.brave(key), brands=brands, catalog=catalog, catalog_brands=catalog_brands
             ):
-                found.append(product)
+                shop.apply(found, product)  # a product, or a priced one taking an unpriced one's place
                 if first_ms is None:
                     first_ms = (time.monotonic() - t0) * 1000
                 if shown:

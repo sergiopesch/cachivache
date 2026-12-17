@@ -66,7 +66,7 @@ def test_request_names_the_shop_and_only_the_item_words():
         "filters": {"website_ids": ["zara.com"], "availability": ["InStock"], "gender": "male", "age": ["adult"]},
         "limit": channel3.LIMIT,
         # Inside `config`: at the top level the API answers 422 (ThinkPad, 17 Dec).
-        "config": {"country": "GB", "currency": "GBP", "language": "en"},
+        "config": {"country": "GB", "currency": "GBP", "language": "en", "offer_refresh_timeout_ms": 2000},
     }
     assert "gender" not in channel3.request_body("women's jackets", "zara")["filters"]
     kids = channel3.request_body("kids jackets", "zara")["filters"]
@@ -287,3 +287,29 @@ def test_one_request_covers_several_shops_and_keeps_the_apis_order():
         ("zara", "uniqlo", "burberry"),
     )
     assert [(p.brand, p.name) for p in found] == [("Uniqlo", "Slim jeans"), ("Zara", "Baggy jeans")]
+
+
+def _sized(labels, **over):
+    item = _buy("zara.com", **over)
+    item["variants"] = {"options": [{"name": "Size", "values": [{"label": x, "exists": True} for x in labels]}]}
+    return item
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        _sized(["6-7 years", "8-9 years"]),
+        _sized(["1½ years (86 cm)"]),
+        _sized(["1C", "6.5C"]),
+        _sized(["S", "M"], age="kids"),
+        _sized(["S"], age=["toddler", "kids"]),
+    ],
+)
+def test_childrens_items_are_dropped_unless_asked_for(item):
+    assert channel3.read({"products": [item]}, "zara") == []
+    assert len(channel3.read({"products": [item]}, "zara", adults_only=False)) == 1
+
+
+def test_adult_sizes_stay_and_letter_sizes_are_upper_case():
+    [p] = channel3.read({"products": [_sized(["Xs", "m", "3xl", "32", "UK 9", "28inch"], age="adult")]}, "zara")
+    assert p.sizes == ("XS", "M", "3XL", "32", "UK 9", "28inch")

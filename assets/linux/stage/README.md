@@ -54,8 +54,9 @@ together so that the two themes are easy to compare.
   receives a photograph. See the [light](camera-light.png) and
   [dark](camera-dark.png) previews.
 - Append `?products` to compare a partial search with a completed one.
-  Prices and sizes are fictional. The stage ignores retailer links and
-  remote images. See the [light](products-light.png) and [dark](products-dark.png) examples.
+  The [light](products-light.png) and [dark](products-dark.png) examples
+  use fictional prices, sizes and locally drawn jackets. The bag marks
+  a missing picture. The stage ignores retailer links and remote images.
 - Append `?test` to check actions, updates, keyboard focus, inert source text,
   private markers, pending and error states and viewport overflow.
 - Append `?measure` for timings in milliseconds. Keep the tab visible with the entire first card in view.
@@ -65,6 +66,15 @@ together so that the two themes are easy to compare.
   ThinkPad separately with the integrated WebKitGTK stage.
 - Capture the plain page at 1,110 CSS pixels wide, full height, once per
   colour scheme, with reduced motion enabled. The data is fictional.
+
+## Product pictures
+
+The stage reserves a space beside each item so the list stays still as
+pictures arrive. It accepts up to 12 inline JPEGs in `items[].thumb`,
+each at most 240 pixels on its longest side and 16 KiB. A missing or
+invalid picture leaves the bag in place. The live stage check uses
+local test images and checks the row positions, limits and replacement
+of a previous picture. The shop supplies the thumbnails separately.
 
 ## Now playing
 

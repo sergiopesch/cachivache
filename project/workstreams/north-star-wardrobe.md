@@ -41,6 +41,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is adding bounded product thumbnails for #436 and #439 in the
+desktop stage and its offline fixtures on `agent/codex/product-thumbs`.
+
 Codex is checking the transition from Playing to a full track on
 `agent/codex/playback-layout` in the desktop stage and offline checks for #436 and #261.
 

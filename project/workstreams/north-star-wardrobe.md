@@ -96,6 +96,9 @@ It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
 
+Codex is checking 3D alignment across synthetic poses for #180 on
+`agent/codex/rig-alignment` in `gpu-worker/` and `tests/`.
+
 Codex is checking front and back projection symmetry for #180 and #227
 on `agent/codex/mesh-mirror` in `gpu-worker/` and `tests/`.
 

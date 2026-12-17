@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from datetime import datetime
+import time
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 
@@ -158,23 +159,84 @@ def read(body: dict, place: str, when: str = "", spanish: bool = False, hours: i
     return Forecast(place, when, temp, icon, summary, strip)
 
 
+# The last reply per city. One reply holds now, the next hours and tomorrow,
+# so "and tomorrow?" after "weather in London" needs no second call; and when
+# the service fails (17 Dec: one HTTP 503 cost a 3 s web fallback) a recent
+# reply still answers. The service's own "current" values move every 15 min.
+FRESH_S = 600.0  # served without asking again
+STALE_S = 1800.0  # served only when asking again failed
+_bodies: dict[tuple[float, float], tuple] = {}
+_wall = time.time  # the wall clock; tests set their own
+
+
+def _usable(held, today, age: float, limit: float) -> bool:
+    """A kept reply may answer: young enough, and its first day is still
+    today in its city. Its "tomorrow" is the day after that first day, so a
+    reply kept across the city's midnight would show today as tomorrow."""
+    return held is not None and age < limit and today is not None and held[2] == today
+
+
+def _first_day(body: dict):
+    """The date the reply's daily rows start on; None when it does not say."""
+    try:
+        return date.fromisoformat(body["daily"]["time"][0])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
+def _city_day(body: dict):
+    """The city's date now: this machine's clock moved by the reply's own
+    UTC offset. Not the reply's `current.time`, which is the observation
+    slot and can be a quarter of an hour behind the wall clock. None when
+    the reply gives no usable offset."""
+    offset = body.get("utc_offset_seconds") if isinstance(body, dict) else None
+    if isinstance(offset, bool) or not isinstance(offset, (int, float)) or abs(offset) > 16 * 3600:
+        return None
+    return (datetime.fromtimestamp(_wall(), timezone.utc) + timedelta(seconds=offset)).date()
+
+
 async def forecast(place: str, when: str = "", spanish: bool = False) -> Forecast:
     """Open-Meteo forecast for a listed city, local time, within TIMEOUT_S per call."""
     loop = asyncio.get_running_loop()
     t0 = loop.time()
-    lat, lon = await coordinates(place)
-    body = await _get(
-        FORECAST_URL,
-        {
-            "latitude": f"{lat:.4f}",
-            "longitude": f"{lon:.4f}",
-            "current": "temperature_2m,weather_code,is_day",
-            "hourly": "temperature_2m,weather_code,is_day",
-            "daily": "temperature_2m_max,temperature_2m_min,weather_code",
-            "forecast_days": 2,
-            "timezone": "auto",
-        },
-    )
-    out = read(body, place, when, spanish)
+    spot = await coordinates(place)
+    held = _bodies.get(spot)  # (fetched, reply, the date its daily rows start on)
+    age = loop.time() - held[0] if held else 0.0
+    today = _city_day(held[1]) if held else None
+    out = None
+    if _usable(held, today, age, FRESH_S):
+        try:
+            out = read(held[1], place, when, spanish)
+        except WeatherError:
+            out = None  # the kept reply lacks what is asked now: ask again
+    if out is None:
+        try:
+            body = await _get(
+                FORECAST_URL,
+                {
+                    "latitude": f"{spot[0]:.4f}",
+                    "longitude": f"{spot[1]:.4f}",
+                    "current": "temperature_2m,weather_code,is_day",
+                    "hourly": "temperature_2m,weather_code,is_day",
+                    "daily": "temperature_2m_max,temperature_2m_min,weather_code",
+                    "forecast_days": 2,
+                    "timezone": "auto",
+                },
+            )
+            # Read inside the same guard: a reply that cannot give what was
+            # asked is a failure like any other, and is never kept.
+            out = read(body, place, when, spanish)
+            read(body, place, "tomorrow" if when not in ("tomorrow", "mañana") else "", spanish)
+        except WeatherError:
+            if out is not None:
+                pass  # gives what was asked, but not the other view: shown, not kept
+            elif _usable(held, today, age, STALE_S):
+                out = read(held[1], place, when, spanish)
+            else:
+                raise
+        else:
+            first = _first_day(body)
+            if first is not None and first == _city_day(body):
+                _bodies[spot] = (loop.time(), body, first)
     out.ms = (loop.time() - t0) * 1000
     return out

@@ -406,6 +406,21 @@ class Session:
             bluetooth_card(op, device), [undo_bluetooth_line(op, device)], "Undo Bluetooth", "bluetooth", exact=True
         )
 
+    async def _show_now_playing(self, track) -> bool:
+        """The track the music app reports, as a card; with no stage window,
+        one say line instead so the answer still arrives."""
+        from .cards import now_playing_card
+
+        card = now_playing_card(track)
+        if self.stage is not None and await self.show_card(card):
+            return True
+        if track:
+            who = ", ".join(track.get("artists") or [])
+            await self.emit("say", text=f"{track['title']}" + (f" by {who}" if who else ""))
+        else:
+            await self.emit("say", text="Nothing is playing.")
+        return False
+
     async def _show_output_card(self, frm, to) -> bool:
         """A switch of the sound output with Undo (switch back by full name)."""
         from .cards import output_card, undo_output_line
@@ -1001,6 +1016,7 @@ class Session:
                 supports_brave_snap="open.brave_snap" in self.capabilities,
                 supports_desktop_id="open.desktop_id" in self.capabilities,
                 supports_media="media.mpris" in self.capabilities,
+                supports_now_playing="media.now" in self.capabilities,
             )
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user, stt_ms=stt_ms)
@@ -1367,6 +1383,8 @@ class Session:
                     await self._show_output_card(*b.executor.output_change)
                 elif b.executor.bluetooth_change:
                     await self._show_bluetooth_card(*b.executor.bluetooth_change)
+                elif b.executor.now_playing is not None:
+                    await self._show_now_playing(b.executor.now_playing)
             if failed or len(b.timings) < len(lines):
                 self.stopped.add(t.id)
                 why = (

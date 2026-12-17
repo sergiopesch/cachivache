@@ -493,3 +493,83 @@ def test_a_broken_standby_socket_never_keeps_stop_from_the_request():
                 await asyncio.gather(undo, return_exceptions=True)  # it broke with its socket
 
     asyncio.run(run())
+
+
+TRACK = {
+    "status": "Playing",
+    "title": "God Gave Me Feet For Dancing (feat. Yazmin Lacey)",
+    "artists": ["Ezra Collective"],
+    "album": "Dance, No One's Watching",
+    "art_url": "https://i.scdn.co/image/ab67616d0000b273e8e913bf1a4776a5fe27ce28",
+    "url": "https://open.spotify.com/track/2mxQ3VWWk47YCo9RB2fkOk",
+}
+
+
+def test_now_playing_reads_only_well_formed_tracks():
+    from freefall.server.dispatch import now_playing
+
+    assert now_playing({"via": "mpris", "now": TRACK}) == TRACK
+    assert now_playing({"via": "mpris", "now": None}) == {}
+    assert now_playing({"via": "mpris", "now": {**TRACK, "title": "  "}}) == {}
+    assert now_playing({"via": "mpris"}) is None
+    assert now_playing("odd") is None
+    odd = now_playing(
+        {"now": {**TRACK, "url": "javascript:alert(1)", "art_url": 5, "artists": ["A", 3, " "], "status": "x"}}
+    )
+    assert (odd["url"], odd["art_url"], odd["artists"], odd["status"]) == ("", "", ["A"], "")
+
+
+def test_whats_playing_shows_a_now_playing_card_and_changes_nothing():
+    async def run():
+        caps = [*EXACT, "media.mpris", "media.now"]
+        async with _stage_hub() as (hub, reader), _client(hub, capabilities=caps) as (ws, s):
+            await send(ws, "input.text.append", text="who's this artist?")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == "media now"
+            await send(
+                ws,
+                "computer.command.results",
+                results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True, observed={"via": "mpris", "now": TRACK})],
+            )
+            card = await _next(reader)
+            assert (card["kind"], card["title"], card["actions"]) == ("info", TRACK["title"], [])
+            data = card["data"]
+            assert data["variant"] == "now_playing" and data["artists"] == ["Ezra Collective"]
+            assert data["text"] == "Ezra Collective · Dance, No One's Watching"
+            assert data["url"] == TRACK["url"] and data["source"] == "Spotify"
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+
+
+def test_nothing_playing_says_so_and_without_a_window_one_say_line():
+    async def run():
+        caps = [*EXACT, "media.mpris", "media.now"]
+        async with client("background", platform="linux", capabilities=caps) as (ws, s):
+            await send(ws, "input.text.append", text="what's playing")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            await send(
+                ws,
+                "computer.command.results",
+                results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=True, observed={"via": "mpris", "now": None})],
+            )
+            said = await until(ws, "say")
+            assert said["text"] == "Nothing is playing."
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+
+
+def test_media_now_needs_the_capability():
+    from freefall.commands import parse_line
+    from freefall.server.dispatch import WireSink
+    from freefall.server.session import Session
+
+    s = Session(Config())
+    try:
+        s.mode = "background"
+        s.capabilities = ["open.app_only", "media.mpris"]
+        res = asyncio.run(WireSink(s).execute(parse_line("media now"), None))
+        assert res.error and "cannot say what is playing" in res.error
+    finally:
+        s.tasks.close()

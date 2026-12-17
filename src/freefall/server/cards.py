@@ -105,3 +105,41 @@ def undo_bluetooth_line(op: str, device: str) -> str:
     from ..commands import quote
 
     return f"bluetooth {'disconnect' if op == 'connect' else 'connect'} {quote(device)}"
+
+
+def now_playing_card(track: dict, cid: str | None = None) -> dict:
+    """What is playing, from the music app (`media now`): an info card with
+    variant now_playing. data.text is the plain fallback for renderers that
+    do not know the variant. {} means nothing is playing."""
+    if not track:
+        return {
+            "id": cid or card_id(),
+            "kind": "info",
+            "state": "ready",
+            "title": "Nothing playing",
+            "data": {"variant": "now_playing", "text": "Spotify is not playing anything right now."},
+            "actions": [],
+            "private": False,
+        }
+    artists = ", ".join(track.get("artists") or [])
+    line = " · ".join(x for x in (artists, track.get("album") or "") if x)
+    data = {
+        "variant": "now_playing",
+        "track": _cut(track["title"], TITLE_MAX),
+        "artists": list(track.get("artists") or []),
+        "album": _cut(track.get("album") or "", TITLE_MAX),
+        "status": track.get("status") or "",
+        "art_url": track.get("art_url") or "",
+        "url": track.get("url") or "",
+        "source": "Spotify",
+        "text": _cut(line or track["title"], TEXT_MAX),
+    }
+    return {
+        "id": cid or card_id(),
+        "kind": "info",
+        "state": "ready",
+        "title": _cut(track["title"], TITLE_MAX),
+        "data": data,
+        "actions": [],
+        "private": False,
+    }

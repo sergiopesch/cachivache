@@ -28,6 +28,61 @@ pub trait Player: Send + Sync + 'static {
     fn status(&self) -> Option<String> {
         None
     }
+    /// The current track from `Metadata`, as [`Track`].
+    fn track(&self) -> Result<Track, String> {
+        Err("media_failed: this player cannot say what is playing".into())
+    }
+}
+
+/// What `media now` reports (observed `now`). Text is capped and URLs are
+/// https only, so the brain can put them on a card as they are.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Track {
+    pub title: String,
+    pub artists: Vec<String>,
+    pub album: String,
+    pub art_url: String,
+    pub url: String,
+}
+
+impl Track {
+    pub fn clean(self) -> Track {
+        fn cut(s: &str, n: usize) -> String {
+            let s: String = s.chars().filter(|c| !c.is_control()).collect();
+            s.trim().chars().take(n).collect()
+        }
+        fn https(u: &str) -> String {
+            if u.starts_with("https://") && u.len() <= 2000 && !u.chars().any(char::is_whitespace) {
+                u.to_string()
+            } else {
+                String::new()
+            }
+        }
+        Track {
+            title: cut(&self.title, 200),
+            artists: self
+                .artists
+                .iter()
+                .map(|a| cut(a, 100))
+                .filter(|a| !a.is_empty())
+                .take(8)
+                .collect(),
+            album: cut(&self.album, 200),
+            art_url: https(&self.art_url),
+            url: https(&self.url),
+        }
+    }
+
+    pub fn to_json(&self, status: Option<&str>) -> serde_json::Value {
+        serde_json::json!({
+            "status": status.unwrap_or("Unknown"),
+            "title": self.title,
+            "artists": self.artists,
+            "album": self.album,
+            "art_url": self.art_url,
+            "url": self.url,
+        })
+    }
 }
 
 /// A Spotify that was just started can own its bus name before it has
@@ -44,6 +99,7 @@ fn method(op: &Media) -> &'static str {
         Media::Next => "Next",
         Media::Previous => "Previous",
         Media::Open(_) => "OpenUri",
+        Media::Now => "Metadata",
     }
 }
 
@@ -57,7 +113,8 @@ pub fn starts_app(op: &Media) -> bool {
 /// just launched it), then makes the call. A Stop before the call means it
 /// never happens; a Stop after a play pauses again.
 pub struct MediaRun {
-    rx: mpsc::Receiver<Result<&'static str, String>>,
+    rx: mpsc::Receiver<(Result<&'static str, String>, Option<serde_json::Value>)>,
+    observed: Option<serde_json::Value>,
     cancelled: Arc<AtomicBool>,
     /// Held while the call is made, so Stop either comes first or sees `acted`
     /// (set once the call is attempted, even if its reply fails).
@@ -80,10 +137,16 @@ impl MediaRun {
         let undo_pause = matches!(op, Media::Play | Media::Toggle | Media::Open(_));
         let (p, c, a) = (player.clone(), cancelled.clone(), acted.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(run(&*p, &op, launched, wait, &c, &a));
+            let out = if op == Media::Now {
+                now(&*p)
+            } else {
+                (run(&*p, &op, launched, wait, &c, &a), None)
+            };
+            let _ = tx.send(out);
         });
         MediaRun {
             rx,
+            observed: None,
             cancelled,
             acted,
             player,
@@ -147,6 +210,29 @@ fn run(
     Ok("mpris")
 }
 
+/// `media now`: read only. A closed player is not an error: it reports
+/// nothing playing (`now` null), so the card can say so.
+fn now(p: &dyn Player) -> (Result<&'static str, String>, Option<serde_json::Value>) {
+    match p.running() {
+        Ok(false) => return (Ok("mpris"), Some(serde_json::json!({"now": null}))),
+        Ok(true) => {}
+        Err(e) => return (Err(e), None),
+    }
+    let status = p.status();
+    match p.track() {
+        Ok(t) => {
+            let t = t.clean();
+            let now = if t.title.is_empty() {
+                serde_json::Value::Null
+            } else {
+                t.to_json(status.as_deref())
+            };
+            (Ok("mpris"), Some(serde_json::json!({ "now": now })))
+        }
+        Err(e) => (Err(e), None),
+    }
+}
+
 /// After a play on a freshly started player: repeat Play until it reports
 /// Playing. A player that never reports a status is taken at its word.
 fn settle(p: &dyn Player, cancelled: &AtomicBool, acted: &Mutex<bool>, within: Duration) -> Result<(), String> {
@@ -176,10 +262,17 @@ fn settle(p: &dyn Player, cancelled: &AtomicBool, acted: &Mutex<bool>, within: D
 impl Pending for MediaRun {
     fn poll(&mut self) -> Option<Result<&'static str, String>> {
         match self.rx.try_recv() {
-            Ok(r) => Some(r),
+            Ok((r, observed)) => {
+                self.observed = observed;
+                Some(r)
+            }
             Err(mpsc::TryRecvError::Empty) => None,
             Err(mpsc::TryRecvError::Disconnected) => Some(Err("media_failed: the music call ended".into())),
         }
+    }
+
+    fn observed(&self) -> Option<serde_json::Value> {
+        self.observed.clone()
     }
 
     fn cancel(&mut self) -> Option<String> {
@@ -254,6 +347,53 @@ impl Player for Mpris {
         })
     }
 
+    fn track(&self) -> Result<Track, String> {
+        use std::collections::HashMap;
+        use zbus::zvariant::{OwnedValue, Value};
+        let reply = self
+            .conn
+            .call_method(
+                Some(self.name),
+                "/org/mpris/MediaPlayer2",
+                Some("org.freedesktop.DBus.Properties"),
+                "Get",
+                &("org.mpris.MediaPlayer2.Player", "Metadata"),
+            )
+            .map_err(|e| format!("media_failed: Spotify did not say what is playing: {e}"))?;
+        let v: OwnedValue = reply.body().deserialize().map_err(|e| format!("media_failed: {e}"))?;
+        let map: HashMap<String, OwnedValue> =
+            HashMap::try_from(v).map_err(|e| format!("media_failed: odd Metadata: {e}"))?;
+        let text = |k: &str| -> String {
+            map.get(k)
+                .and_then(|v| match &**v {
+                    Value::Str(s) => Some(s.to_string()),
+                    _ => None,
+                })
+                .unwrap_or_default()
+        };
+        let artists = map
+            .get("xesam:artist")
+            .and_then(|v| match &**v {
+                Value::Array(a) => Some(
+                    a.iter()
+                        .filter_map(|x| match x {
+                            Value::Str(s) => Some(s.to_string()),
+                            _ => None,
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .unwrap_or_default();
+        Ok(Track {
+            title: text("xesam:title"),
+            artists,
+            album: text("xesam:album"),
+            art_url: text("mpris:artUrl"),
+            url: text("xesam:url"),
+        })
+    }
+
     fn status(&self) -> Option<String> {
         let reply = self
             .conn
@@ -283,9 +423,17 @@ mod tests {
         calls: Mutex<Vec<(String, Option<String>)>>,
         /// Statuses reported in turn (the last repeats); empty: none.
         statuses: Mutex<Vec<&'static str>>,
+        track: Mutex<Option<Track>>,
     }
 
     impl Player for Fake {
+        fn track(&self) -> Result<Track, String> {
+            self.track
+                .lock()
+                .unwrap()
+                .clone()
+                .ok_or_else(|| "media_failed: no reply".to_string())
+        }
         fn status(&self) -> Option<String> {
             let mut s = self.statuses.lock().unwrap();
             match s.len() {
@@ -446,5 +594,49 @@ mod tests {
         let methods: Vec<String> = calls(&f).into_iter().map(|c| c.0).collect();
         assert_eq!(methods.last().map(String::as_str), Some("Pause"));
         assert_eq!(methods.iter().filter(|m| *m == "Play").count(), 1);
+    }
+
+    #[test]
+    fn now_reports_the_track_and_changes_nothing() {
+        let f = Arc::new(Fake::default());
+        *f.statuses.lock().unwrap() = vec!["Playing"];
+        *f.track.lock().unwrap() = Some(Track {
+            title: "God Gave Me Feet For Dancing\n".into(),
+            artists: vec!["Ezra Collective".into(), "".into()],
+            album: "Dance, No One's Watching".into(),
+            art_url: "https://i.scdn.co/image/ab67".into(),
+            url: "javascript:alert(1)".into(),
+        });
+        let mut r = MediaRun::start(f.clone(), Media::Now, false, Duration::ZERO);
+        assert_eq!(wait(&mut r), Ok("mpris"));
+        assert!(calls(&f).is_empty(), "reading what plays presses nothing");
+        assert_eq!(
+            r.observed(),
+            Some(serde_json::json!({"now": {
+                "status": "Playing",
+                "title": "God Gave Me Feet For Dancing",
+                "artists": ["Ezra Collective"],
+                "album": "Dance, No One's Watching",
+                "art_url": "https://i.scdn.co/image/ab67",
+                "url": "",
+            }}))
+        );
+        assert_eq!(r.cancel(), None);
+        assert!(calls(&f).is_empty(), "nothing to undo");
+    }
+
+    #[test]
+    fn now_with_spotify_closed_or_no_track_is_nothing_playing() {
+        let f = Arc::new(Fake::default());
+        f.up_after.store(usize::MAX, Ordering::SeqCst);
+        let mut r = MediaRun::start(f.clone(), Media::Now, false, Duration::ZERO);
+        assert_eq!(wait(&mut r), Ok("mpris"));
+        assert_eq!(r.observed(), Some(serde_json::json!({"now": null})));
+
+        let f = Arc::new(Fake::default());
+        *f.track.lock().unwrap() = Some(Track::default());
+        let mut r = MediaRun::start(f.clone(), Media::Now, false, Duration::ZERO);
+        assert_eq!(wait(&mut r), Ok("mpris"));
+        assert_eq!(r.observed(), Some(serde_json::json!({"now": null})));
     }
 }

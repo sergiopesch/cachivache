@@ -22,6 +22,9 @@ class ExecResult:
     events: list[OSEvent] = field(default_factory=list)
     posted_t: float | None = None  # session time the last OS event was posted
     injected: bool = False
+    # A client confirmed it carried the line out (WireSink only). The local
+    # executor never sets it: system lines are no-ops there.
+    acked: bool = False
     error: str | None = None
 
 

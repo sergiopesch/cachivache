@@ -9,7 +9,7 @@ from freefall.tools import answer as answers
 from freefall.tools import spotify, weather, web
 from freefall.tools.ahead import AHEAD, MAX_ENTRIES, Ahead
 
-from test_server import ack, client, until
+from test_server import ack, client, send, until
 
 
 @pytest.fixture(autouse=True)
@@ -261,6 +261,26 @@ def test_the_spotify_search_starts_on_a_peek_and_the_request_reuses_it(monkeypat
                 await s.start(heard, user=True, stt_ms=4)
                 await until(ws, "computer.commands")
                 assert music.words == searched  # one search, not two
+
+    asyncio.run(run())
+
+
+def test_typed_text_never_takes_a_lookup_started_on_speech(monkeypatch):
+    """Codex on #519: a search left by words taken back was reused by the
+    same request typed within its 20 s."""
+    music = _Music()
+    monkeypatch.setattr(spotify, "_shared", [music])
+
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed", "lookups.ahead"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            s.cfg.answers = ""
+            assert s.look_ahead("Play some house music.") == ["spotify"]
+            await asyncio.sleep(0.03)
+            AHEAD.heard()  # the utterance ended without taking it
+            await send(ws, "input.text.append", text="Play some house music.")
+            await until(ws, "computer.commands")
+            assert music.words == ["house music", "house music"] and len(AHEAD) == 0
 
     asyncio.run(run())
 

@@ -1108,6 +1108,13 @@ class Session:
                 replay = d.get("replay", False)
                 if not isinstance(replay, bool):
                     raise ValueError("invalid replay flag")
+                if not self.turn_busy():
+                    # Lookups ahead are for the spoken utterance they were
+                    # started on: typed text takes none of them, not even
+                    # one left by words taken back (tools/ahead.py).
+                    from ..tools.ahead import AHEAD
+
+                    AHEAD.clear()
                 # Typed by the user, unless it is a History replay: a replayed
                 # title may be model text, so it never becomes a user task.
                 await self.start(d["text"], user=not replay)

@@ -135,8 +135,12 @@ class StageWindow:
             elif what == "action":
                 self.on_action(effect[1], effect[2])
             elif what == "painted":
-                # Card ids only, never content: for the speed log.
-                print(f"stage: card {effect[1]} {effect[2]} painted in {effect[3] * 1000:.0f} ms", file=sys.stderr)
+                # No product names, image data or URLs in the local log.
+                suffix = f" thumbnails={effect[4]}" if len(effect) == 5 else ""
+                elapsed = effect[3] * 1000
+                print(f"stage: card {effect[1]} {effect[2]} painted in {elapsed:.0f} ms{suffix}", file=sys.stderr)
+            elif what == "working_latency":
+                print(f"stage: working card acceptance to paint {effect[1] * 1000:.1f} ms", file=sys.stderr)
 
     # -- from the brain -----------------------------------------------------
     def show(self, msg: dict) -> None:

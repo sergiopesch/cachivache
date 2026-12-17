@@ -4,7 +4,9 @@ import argparse
 import json
 import statistics
 import time
-from itertools import permutations
+from contextlib import redirect_stderr
+from io import StringIO
+from itertools import chain, permutations
 from threading import Event
 
 from cachivache_desktop.stage_page import receive_script
@@ -95,6 +97,38 @@ def check_contrast(view, evaluate):
         assert count >= 8, f"{name} missing or faint"
 
 
+def check_answer(show, evaluate):
+    """Partial text and sources grow downwards without moving the reader's first line."""
+    answer = card("answer", "How do I care for wool?", text="")
+    show(answer | {"state": "pending"})
+    wait_for(lambda: evaluate("!document.getAnimations().length"))
+    evaluate("document.querySelector('#focus .cc-close').focus(); true")
+
+    def positions():
+        script = """JSON.stringify(['h2', '.cc-close', '.cc-loading, .cc-message'].map(s => {
+            const rect = document.querySelector('#focus article').querySelector(s).getBoundingClientRect();
+            return [rect.x, rect.y];
+        }))"""
+        return json.loads(evaluate(script, text=True))
+
+    start = positions()
+    sources = [{"title": "Wool care", "url": "https://example.org/wool"}]
+    for n in (1, 4, 15, 48):
+        text = "Leave it flat to dry. " * n
+        show(answer | {"data": {"text": text, "sources": sources if n >= 15 else []}})
+        assert evaluate("document.activeElement.matches('#focus .cc-close')")
+        assert evaluate("document.querySelectorAll('article').length === 1 && !document.querySelector('.cc-enter')")
+        current = positions()
+        assert current == start, (start, current)
+    assert evaluate("!!document.querySelector('#focus .cc-sources')")
+    evaluate("window.scrollTo(0, document.documentElement.scrollHeight); true")
+    wait_for(lambda: evaluate("window.scrollY > 0"))
+    offset = evaluate("window.scrollY", text=True)
+    show(answer | {"data": {"text": "Leave it flat to dry. " * 52, "sources": sources}})
+    assert evaluate("window.scrollY", text=True) == offset
+    assert evaluate("document.activeElement.matches('#focus .cc-close')")
+
+
 def check_playback(show, evaluate, track):
     """A private Playing card fills in without moving its controls or replaying entry."""
     playlist = "Quiet evenings by the north coast"
@@ -127,8 +161,9 @@ def check_playback(show, evaluate, track):
             wait_for(lambda: evaluate("!!document.querySelector('#focus .cc-cover img')"))
         assert evaluate("document.querySelectorAll('article').length === 1 && !document.querySelector('.cc-enter')")
         assert evaluate("document.activeElement.matches('#focus .cc-close')")
-        assert evaluate("document.querySelector('#focus h2').textContent === 'Tide'")
-        assert evaluate("document.querySelector('#focus .cc-artist').textContent === 'Ada Lake'")
+        assert evaluate("document.querySelector('#focus h2').textContent", text=True) == track["title"]
+        artists = evaluate("document.querySelector('#focus .cc-artist').textContent", text=True)
+        assert artists == ", ".join(track["data"]["artists"])
         current = bounds()
         assert current == initial, (initial, current)
     evaluate("document.activeElement.blur(); true")
@@ -151,25 +186,56 @@ def check_thumbnails(show, evaluate):
             text=True,
         )
 
+    def check_log(items, count, cid="products"):
+        # Replay after load so the stage reuses the images. The first
+        # paint is allowed to precede a slow JPEG decoder.
+        log = StringIO()
+        with redirect_stderr(log):
+            show(card("products", "Jackets", items=items) | {"id": cid})
+        assert log.getvalue().strip().endswith(f" ms thumbnails={count}"), log.getvalue()
+
     remote = "https://shop.example/coat.jpg"
     item = dict(name="Cotton jacket", price="£69.99", sizes=["S", "M"], image=remote, url=remote)
     good = jpeg(240)
     thumbs = [good, remote, jpeg(241), good + "A" * 22000, "data:image/jpeg;base64,AAAA"]
-    show(card("products", "Jackets", items=[item] * len(thumbs)))
+    check_log([item] * len(thumbs), 0)
     assert evaluate("document.querySelectorAll('.cc-thumb svg').length === 5 && !document.querySelector('img,a')")
     wait_for(lambda: evaluate("!document.getAnimations().length"))
     empty = bounds()
-    show(card("products", "Jackets", items=[dict(item, thumb=t) for t in thumbs]))
+    mixed = [dict(item, thumb=t) for t in thumbs]
+    # Check a fresh load against the first frame even when decoding
+    # finishes between that frame and the paint acknowledgement.
+    evaluate("""(() => {
+      const focus = document.querySelector("#focus");
+      const observer = new MutationObserver(() => {
+        observer.disconnect();
+        requestAnimationFrame(() => {
+          window.firstCount = focus.querySelectorAll(".cc-thumb img").length;
+        });
+      });
+      observer.observe(focus, {childList: true, subtree: true});
+    })()""")
+    log = StringIO()
+    with redirect_stderr(log):
+        show(card("products", "Jackets", items=mixed))
+    first = evaluate("window.firstCount", text=True)
+    assert first in ("0", "1") and log.getvalue().strip().endswith(f" ms thumbnails={first}"), log.getvalue()
+    evaluate("delete window.firstCount")
     wait_for(lambda: evaluate("document.querySelector('.cc-thumb img')?.naturalWidth === 240"))
     assert evaluate("document.querySelectorAll('.cc-thumb svg').length === 4 && !document.querySelector('a')")
     assert evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert bounds() == empty, "Product layout moved as pictures arrived"
+    check_log(mixed, 1)
     evaluate("window.firstThumb = document.querySelector('.cc-thumb img'); true")
     show(card("products", "Jackets", items=[dict(item, thumb=good)] * 13))
     wait_for(lambda: evaluate("document.querySelectorAll('.cc-thumb img').length === 12"))
+    check_log([dict(item, thumb=good)] * 13, 12)
     assert evaluate("!!document.querySelector('.cc-product:last-child .cc-thumb svg')")
     assert evaluate("window.firstThumb === document.querySelector('.cc-thumb img')")
-    show(card("products", "Jackets", items=[item]))
+    # A new search must not count the first list's pictures in the rail.
+    check_log([item], 0, cid="second")
+    assert evaluate("document.querySelectorAll('#rail .cc-thumb img').length === 12")
+    check_log([item], 0)
     assert evaluate("!window.firstThumb.isConnected && !document.querySelector('.cc-thumb img')")
     evaluate("delete window.firstThumb")
 
@@ -335,9 +401,27 @@ def main():
                 "document.querySelector('#focus').clientWidth / 2 - innerWidth / 2) < 2"
             )
             stage.clear()
+            check_answer(show, evaluate)
+            stage.clear()
             check_playback(show, evaluate, track)
+            stage.clear()
+            title = "Under the Northern Lights"
+            credits = dict(
+                track=title, artists=["Ada Lake", "The Harbour Players"], album="Quiet Evenings by the North Coast"
+            )
+            duet = track | {"title": title, "data": track["data"] | credits}
+            check_playback(show, evaluate, duet)
             # A three-part request should fit whichever result finishes last.
-            for sequence in permutations((track, volume, forecast)):
+            # The brain keeps the percentage when muted. In the rail
+            # the longer label and the original level need two rows.
+            muted = volume | {"title": "Volume", "data": {"what": "Volume", "from": "100%", "to": "Muted (100%)"}}
+            unmuted = volume | {"title": "Volume", "data": {"what": "Volume", "from": "Muted (100%)", "to": "100%"}}
+            cases = [(song, change) for song in (track, duet) for change in (volume, muted, unmuted)]
+            if args.narrow:
+                # Both levels can wrap onto separate rows while the output stays muted.
+                levels = {"what": "Volume", "from": "Muted (40%)", "to": "Muted (30%)"}
+                cases.append((duet, volume | {"title": "Volume", "data": levels}))
+            for sequence in chain.from_iterable(permutations((song, change, forecast)) for song, change in cases):
                 stage.clear()
                 for message in sequence:
                     show(message)
@@ -351,12 +435,25 @@ def main():
                     text=True,
                 )
                 width, height, *boxes = json.loads(bounds)
+                if duet in sequence:
+                    labels = evaluate(
+                        """JSON.stringify(['.cc-artist', '.cc-track-copy > .cc-muted'].map(selector =>
+                            document.querySelector(selector).innerText))""",
+                        text=True,
+                    )
+                    assert json.loads(labels) == [", ".join(credits["artists"]), credits["album"]]
                 assert [box[0] for box in boxes] == [message["id"] for message in reversed(sequence)]
                 assert evaluate(
                     """Array.from(document.querySelectorAll(".cc-hours li")).every(
                       hour => hour.offsetTop === hour.parentNode.firstElementChild.offsetTop
                         && hour.scrollWidth <= hour.clientWidth)
-                    && document.querySelector("#rail").scrollHeight <= document.querySelector("#rail").clientHeight"""
+                    && Array.from(document.querySelectorAll(".cc-track-copy > *")).every(
+                      item => item.clientHeight > 0 && item.scrollWidth <= item.clientWidth
+                        && item.scrollHeight <= item.clientHeight)
+                    && document.documentElement.scrollHeight <= innerHeight
+                    && document.querySelector("#rail").scrollHeight <= document.querySelector("#rail").clientHeight
+                    && document.querySelector(".cc-change").scrollWidth
+                      <= document.querySelector(".cc-change").clientWidth"""
                 ), bounds
                 for _, left, top, right, bottom in boxes:
                     assert 0 <= left < right <= width and 0 <= top < bottom <= height, bounds
@@ -427,6 +524,22 @@ def main():
             dismiss_focused("system", "#focus article[data-card-id=forecast]")
             dismiss_focused("forecast", "body")
             wait_for(lambda: not stage.window.get_visible())
+            # A notice in the same turn hides the rail before its first frame.
+            # The working card's clock must run until the rail becomes visible.
+            covered = card("status", "Working", variant="working", accepted_mono_us=time.monotonic_ns() // 1000)
+            covered.update(id="covered", state="pending")
+            warning = card("status", "Please repeat", variant="notice", text="Please say that again.")
+            scripts = []
+            for message in (covered, warning | {"state": "error"}):
+                (effect,) = stage.state.from_brain(message)
+                scripts.append(receive_script(effect[1]))
+            assert evaluate("".join(scripts) + "!document.querySelector('#rail').getClientRects().length")
+            wait_for(lambda: "status" not in stage.state.arrived)
+            assert "covered" in stage.state.arrived, "Hidden working card counted as painted"
+            stage.show({"type": "dismiss", "v": 1, "id": "status"})
+            wait_for(lambda: "covered" not in stage.state.arrived)
+            assert evaluate("document.querySelector('#focus .cc-working').offsetWidth > 0")
+            stage.clear()
             # A speech notice temporarily replaces the view, keeping
             # earlier cards available for both expiry and manual dismissal.
             notice = card("status", "I didn’t get that", variant="notice", text="Please say that again.")
@@ -455,17 +568,134 @@ def main():
             stage.show({"type": "dismiss", "v": 1, "id": "status"})
             assert evaluate("document.querySelector('#focus [data-card-id=forecast]').offsetWidth > 0")
             stage.clear()
+            # Dismiss the newer result before the old notice expires.
+            # A hidden notice must never be promoted back into view.
+            show(volume)
+            show(notice)
+            show(forecast)
+            dismiss_focused("forecast", "#focus article[data-card-id=system]")
+            stage.show({"type": "dismiss", "v": 1, "id": "status"})
+            assert evaluate("document.activeElement.matches('#focus article[data-card-id=system]')")
+            stage.clear()
+            show(notice)
+            evaluate("document.querySelector('#focus .cc-close').focus(); true")
+            show(forecast)
+            assert evaluate("document.activeElement.matches('#focus article[data-card-id=forecast]')")
+            dismiss_focused("forecast", "body")
+            wait_for(lambda: not stage.window.get_visible())
+            stage.show({"type": "dismiss", "v": 1, "id": "status"})
+            assert evaluate("!document.querySelector('article')")
+            # A result can beat expiry while WebKit has hidden the focused
+            # button. Restore only that exact control, never a replacement.
+            show(volume)
+            evaluate("window.savedUndo = document.querySelector('#focus [data-action=undo]'); savedUndo.focus(); true")
+            show(notice)
+            show(forecast)
+            assert evaluate("document.activeElement === savedUndo && savedUndo.matches('#rail button')")
+            stage.show({"type": "dismiss", "v": 1, "id": "status"})
+            assert evaluate("document.activeElement === savedUndo")
+            show(notice)
+            show(volume)
+            assert evaluate("!savedUndo.isConnected && document.activeElement.matches('#focus article')")
+            assert not actions
+            evaluate("delete window.savedUndo")
+            stage.clear()
+            # A refused request reuses its working ID. The rail disappears
+            # in place, without moving the notice between slots.
+            for supersede in (False, True):
+                show(volume)
+                working = card("status", "Working", variant="working", label="weather")
+                show(working | {"state": "pending"})
+                assert evaluate(
+                    "window.savedUndo = document.querySelector('#rail [data-action=undo]'); "
+                    "savedUndo.focus(); document.activeElement === savedUndo"
+                )
+                show(notice)
+                assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
+                if supersede:
+                    show(forecast)
+                else:
+                    stage.show({"type": "dismiss", "v": 1, "id": "status"})
+                assert evaluate("document.activeElement === savedUndo"), "In-place refusal lost the rail control"
+                assert not actions
+                evaluate("delete window.savedUndo")
+                stage.clear()
+            # Consecutive notices keep the original control for expiry.
+            show(volume)
+            evaluate("document.querySelector('#focus [data-action=undo]').focus(); true")
+            show(notice)
+            show(notice | {"id": "next"})
+            stage.show({"type": "dismiss", "v": 1, "id": "next"})
+            assert evaluate("document.activeElement.matches('#focus [data-action=undo]')")
+            stage.clear()
+            # A replacement in the same turn cancels the notice paint.
+            scripts = []
+            for message in (notice, forecast):
+                (effect,) = stage.state.from_brain(message)
+                scripts.append(receive_script(effect[1]))
+            assert evaluate("".join(scripts) + "!document.querySelector('.cc-notice')")
+            wait_for(lambda: "forecast" not in stage.state.arrived)
+            assert not stage.state.arrived and not actions
+            stage.clear()
             # A shopper can scroll while the other shops are still answering.
-            items = [dict(brand="Example", name=f"Jacket {i}", price="£50") for i in range(10)]
+            items = [dict(brand="Example", name=f"Jacket {i}", price="Price unavailable") for i in range(12)]
+            # Each shop can add a single result. Keep Dismiss and the first
+            # item still as the list grows from shorter to taller than the window.
+            show(card("products", "Jackets", items=[]) | {"state": "pending"})
+            wait_for(lambda: evaluate("!document.getAnimations().length"))
+            evaluate("document.querySelector('#focus .cc-close').focus(); true")
+            close_top = "document.querySelector('#focus .cc-close').getBoundingClientRect().top"
+            initial = float(evaluate(close_top, text=True))
+            name_top = "document.querySelector('#focus .cc-product-name').getBoundingClientRect().top"
+            first = None
+            for count in (1, 2, 5):
+                show(card("products", "Jackets", items=items[:count]) | {"state": "pending"})
+                assert abs(float(evaluate(close_top, text=True)) - initial) <= 1, "New result moved Dismiss"
+                assert evaluate("document.activeElement.matches('#focus .cc-close')")
+                if first is None:
+                    first = float(evaluate(name_top, text=True))
+                else:
+                    assert abs(float(evaluate(name_top, text=True)) - first) <= 1, "New result moved the first jacket"
             products = card("products", "Jackets", items=items[:8])
             show(products | {"state": "pending"})
             evaluate("document.querySelector('.cc-close').focus(); window.scrollTo(0, 120); true")
             wait_for(lambda: evaluate("window.scrollY === 120"))
-            for count, state in ((9, "pending"), (10, "ready")):
+            for count, state in ((9, "pending"), (12, "ready")):
                 products["data"]["items"] = items[:count]
                 show(products | {"state": state})
                 assert evaluate("window.scrollY === 120"), "Product update lost the reading position"
                 assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            # A catalogue reply can replace earlier rows with taller ones.
+            # Read the sixth jacket with its top clipped, then with the tail
+            # of the fifth showing above it. In both cases its name is visible.
+            row = "document.querySelectorAll('#focus .cc-product')[5]"
+            top = f"{row}.getBoundingClientRect().top"
+            priced = dict(
+                brand="Example",
+                name="Lightweight water-repellent utility jacket · Dark green",
+                price="£79.90",
+                sizes=["XXS", "XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL"],
+            )
+            for offset, counts in ((-18, (1, 4, 0)), (24, (5, 4, 0))):
+                evaluate(f"{row}.scrollIntoView(); window.scrollBy(0, {-offset}); true")
+                wait_for(lambda top=top, offset=offset: abs(float(evaluate(top, text=True)) - offset) <= 1)
+                for count in counts:
+                    changed = [priced] * count + items[count:]
+                    show(card("products", "Jackets", items=changed))
+                    assert abs(float(evaluate(top, text=True)) - offset) <= 1, "Price update moved the sixth jacket"
+                    assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            # The fifth row can also grow while a second list is in front.
+            # The sixth jacket was left 24 px below the top of the window.
+            show(products | {"id": "coats"})
+            assert evaluate("window.scrollY === 0")
+            show(card("products", "Jackets", items=items[:4] + [priced] + items[5:]))
+            assert abs(float(evaluate(top, text=True)) - 24) <= 1, "Returning from the rail moved the sixth jacket"
+            assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            stage.show({"type": "dismiss", "v": 1, "id": "coats"})
+            wait_for(lambda: evaluate("!document.querySelector('[data-card-id=coats]')"))
+            show(products)
+            evaluate("window.scrollTo(0, 120); true")
+            wait_for(lambda: evaluate("window.scrollY === 120"))
             # A later request in the same utterance can cover the list.
             # Its own results start at the top, even above a focused rail card.
             show(products | {"id": "second"})

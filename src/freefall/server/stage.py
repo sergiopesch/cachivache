@@ -246,6 +246,7 @@ class StageHub:
         undo=None,
         keep_undelivered=True,
         replace_only=False,
+        only_if_newest=False,
     ) -> int:
         """Show or update a card. A card id belongs to the owner that first published it.
         Returns how many connected stages received it now (0: nobody saw it yet,
@@ -253,7 +254,10 @@ class StageHub:
         stage that connects later, unless keep_undelivered is False: then it is
         dropped under the same lock, so a caller that fell back to a notification
         never sees it again as a late duplicate card. replace_only: update the
-        card only if it is still up (not dismissed or replaced); otherwise 0."""
+        card only if it is still up (not dismissed or replaced); otherwise 0.
+        only_if_newest: update it only while it is still the newest card, so a
+        late decorative update (a cover) never moves it back in front of a
+        newer card or takes that card's focus; otherwise 0."""
         msg = card_message(card)
         offered = frozenset(a["id"] for a in msg["actions"]) | {"dismiss"}
         if undo is not None and "undo" not in offered:
@@ -263,6 +267,8 @@ class StageHub:
             if old is not None and old.owner is not owner:
                 raise ValueError("card id owned by another publisher")
             if replace_only and old is None:
+                return 0
+            if only_if_newest and (old is None or next(reversed(self.cards)) != msg["id"]):
                 return 0
             self.cards.pop(msg["id"], None)
             key = _single_key(msg)

@@ -301,7 +301,9 @@ class Session:
                 )
             )
 
-    async def show_card(self, card, *, on_action=None, undo=None, keep_undelivered=True, replace_only=False) -> bool:
+    async def show_card(
+        self, card, *, on_action=None, undo=None, keep_undelivered=True, replace_only=False, only_if_newest=False
+    ) -> bool:
         """Publish a card to the stage window. True only when at least one
         connected stage received it; False when this session may not publish
         (not from the desktop launch) or no stage is connected right now, so
@@ -316,6 +318,7 @@ class Session:
             undo=undo,
             keep_undelivered=keep_undelivered,
             replace_only=replace_only,
+            only_if_newest=only_if_newest,
         )
         return delivered > 0
 
@@ -448,7 +451,10 @@ class Session:
                 if stage_ok:
                     with suppress(ValueError):
                         await self.show_card(
-                            now_playing_card(track, cid, art), keep_undelivered=False, replace_only=True
+                            now_playing_card(track, cid, art),
+                            keep_undelivered=False,
+                            replace_only=True,
+                            only_if_newest=True,  # never in front of a newer card or its focus
                         )
 
         if self.cover_task is not None:

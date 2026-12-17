@@ -110,7 +110,8 @@ def undo_bluetooth_line(op: str, device: str) -> str:
 def now_playing_card(track: dict, cid: str | None = None, artwork: str | None = None) -> dict:
     """What is playing, from the music app (`media now`): an info card with
     variant now_playing. data.text is the plain fallback for renderers that
-    do not know the variant. {} means nothing is playing."""
+    do not know the variant. {} means nothing is playing. The track's URLs
+    stay in the brain (#261): the stage gets only the re-encoded artwork."""
     if not track:
         return {
             "id": cid or card_id(),
@@ -129,8 +130,6 @@ def now_playing_card(track: dict, cid: str | None = None, artwork: str | None = 
         "artists": list(track.get("artists") or []),
         "album": _cut(track.get("album") or "", TITLE_MAX),
         "status": track.get("status") or "",
-        "art_url": track.get("art_url") or "",
-        "url": track.get("url") or "",
         "source": "Spotify",
         "text": _cut(line or track["title"], TEXT_MAX),
     }

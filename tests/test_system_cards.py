@@ -538,7 +538,7 @@ def test_whats_playing_shows_a_now_playing_card_and_changes_nothing():
             data = card["data"]
             assert data["variant"] == "now_playing" and data["artists"] == ["Ezra Collective"]
             assert data["text"] == "Ezra Collective · Dance, No One's Watching"
-            assert data["url"] == TRACK["url"] and data["source"] == "Spotify"
+            assert data["source"] == "Spotify" and "url" not in data and "art_url" not in data
             await until(ws, "task.updated", state="done")
 
     asyncio.run(run())
@@ -723,5 +723,35 @@ def test_a_closed_card_gets_no_cover_and_other_hosts_are_never_asked(monkeypatch
             await asyncio.sleep(0.05)
             assert card["id"] not in hub.cards
             assert asked == [TRACK["art_url"]]
+
+    asyncio.run(run())
+
+
+def test_a_late_cover_never_moves_the_card_in_front_of_a_newer_one(monkeypatch):
+    from freefall.tools import cover
+
+    gate = asyncio.Event()
+
+    async def fetch(url, **kw):
+        await gate.wait()
+        return ART
+
+    monkeypatch.setattr(cover, "fetch", fetch)
+
+    async def run():
+        caps = [*EXACT, "media.mpris", "media.now"]
+        async with _stage_hub() as (hub, reader), _client(hub, capabilities=caps) as (ws, s):
+            await _ask_whats_playing(ws)
+            album = await _next(reader)
+            await until(ws, "task.updated", state="done")
+            newer = volume_card({"percent": 45, "muted": False}, {"percent": 35, "muted": False}, undo=False)
+            assert await s.show_card(newer)
+            assert (await _next(reader))["id"] == newer["id"]
+            gate.set()
+            await asyncio.sleep(0.05)
+            assert list(hub.cards) == [album["id"], newer["id"]]  # order kept, no update sent
+            assert "artwork" not in hub.cards[album["id"]].msg["data"]
+            with pytest.raises(asyncio.TimeoutError):
+                await _next(reader, timeout=0.2)
 
     asyncio.run(run())

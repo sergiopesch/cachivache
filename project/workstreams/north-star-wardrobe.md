@@ -38,6 +38,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is checking keyboard focus after a card is dismissed for #261 on
+`agent/codex/dismiss-focus` in the Linux stage and offline WebKit fixture.
+
 Codex is checking stage visibility across disconnects and replay for #261
 on `agent/codex/stage-disconnect` in the GTK host and isolated stage test.
 

@@ -125,6 +125,19 @@ def main():
         wait_for(lambda: message["id"] not in stage.state.arrived)
         return (time.monotonic() - start) * 1000
 
+    def dismiss_focused(cid, expected):
+        # Exercise the local button and simulate the brain accepting the action.
+        assert evaluate(
+            f"document.querySelector('[data-card-id={cid}] .cc-close').focus(); "
+            "document.activeElement.matches('.cc-close')"
+        )
+        evaluate("document.activeElement.click(); true")
+        wait_for(lambda: bool(actions))
+        assert actions.pop() == (cid, "dismiss")
+        stage.show({"type": "dismiss", "v": 1, "id": cid})
+        assert evaluate(f"document.activeElement.matches('{expected}')"), f"Lost focus after dismissing {cid}"
+        assert not actions
+
     track = card(
         "info",
         "Tide",
@@ -222,6 +235,21 @@ def main():
             show(volume | {"data": volume["data"] | {"undoable": False}})
             assert evaluate("document.activeElement.matches('#focus .cc-close')")
             assert not actions
+            # Leave a non-actionable starting point for Tab. Updating
+            # the promoted card must not put a button under a held key.
+            dismiss_focused("system", "#focus article[data-card-id=forecast]")
+            show(forecast)
+            assert evaluate(
+                "document.activeElement.matches('#focus article') && document.activeElement.tabIndex === -1"
+            )
+            show(volume)
+            # The next rail card, the previous one, then the main card.
+            dismiss_focused("forecast", "#rail article[data-card-id=info]")
+            show(forecast)
+            dismiss_focused("info", "#rail article[data-card-id=system]")
+            dismiss_focused("system", "#focus article[data-card-id=forecast]")
+            dismiss_focused("forecast", "body")
+            wait_for(lambda: not stage.window.get_visible())
             # Deliver a burst in one JS turn so the oldest card leaves the
             # eight-slot rail before the page gets an animation frame.
             scripts = []

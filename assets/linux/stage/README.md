@@ -97,6 +97,13 @@ stays on Undo when the volume card moves between the main area and the
 earlier cards. If Undo becomes unavailable, focus moves to Dismiss on
 that card. Moving the card never activates either button.
 
+When you dismiss the card that has keyboard focus, the outline moves to
+the next card in the rail, then the previous one if there is no next card.
+If you dismiss the main card or the only card in the rail, focus moves to
+the main card that remains. A refresh keeps focus on the card itself.
+Holding Enter cannot dismiss another card. Press Tab to reach its first
+button. Dismissing the last card hides the window.
+
 To simulate a lost connection, the fixture queues a music card and clears
 the stage before WebKit responds. A late message must leave the window
 hidden, the page empty and the paint timers clear. Replaying the same card

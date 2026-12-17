@@ -252,7 +252,8 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     const buttons = Array.from(panel.querySelectorAll("button"));
     const match = buttons.find(button => button.dataset.action === focus.dataset.action);
     panel.tabIndex = -1;
-    const target = match ?? panel.querySelector(".cc-close") ?? panel;
+    // A card focused after its neighbour was dismissed stays non-actionable.
+    const target = previous === focus ? panel : match ?? panel.querySelector(".cc-close") ?? panel;
     // A move between parents would immediately undo focus set here.
     if (deferFocus) return target;
     target.focus({ preventScroll: true });

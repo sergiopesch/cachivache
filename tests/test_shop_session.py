@@ -334,12 +334,14 @@ def test_accented_spanish_still_names_the_shop():
 @pytest.mark.parametrize(
     "said, line",
     [
-        ("Sim Jeans on Zara.", "Jeans on Zara"),  # "slim" misheard on the ThinkPad mic path
-        ("find me a blak jacket on Uniqlo", "jacket on Uniqlo"),
-        ("Crinch coat on Burberry", "coat on Burberry"),
+        # Mishearings seen on the ThinkPad (17 Dec), corrected in a clothing phrase.
+        ("Sim Jeans on Zara.", "slim Jeans on Zara"),
+        ("Crinchcoat on Burberry.", "trench coat on Burberry"),
+        ("Crinch coat on Burberry", "trench coat on Burberry"),
+        ("Find me a Navy wallcoat on Burberry.", "Navy wool coat on Burberry"),
     ],
 )
-def test_one_unknown_leading_word_is_dropped_never_searched(said, line):
+def test_observed_mishearings_are_corrected_in_a_clothing_phrase(said, line):
     assert answers.early_shop(said) == line
     assert answers.spoken_clause(said) == said
 
@@ -349,14 +351,21 @@ def test_one_unknown_leading_word_is_dropped_never_searched(said, line):
     [
         "my sister on Zara",
         "Alice password on Zara",
-        "Alice jacket on Zara",
+        "Alice jeans on Zara",
+        "find me Alice jeans on Zara",
         "two unknown jeans on Zara",
-        "Crinchcoat on Burberry",
+        "find me a blak jacket on Uniqlo",  # not an observed mishearing
         "not jeans on Zara",
+        "no jeans on Zara",
+        "cancel jeans on Zara",
+        "avoid coats on Burberry",
+        "find me no jeans on Zara",
         "no vaqueros en Zara",
         "sin vaqueros en Zara",
+        "búscame sin vaqueros en Zara",
         "never jeans on Zara",
+        "sim card on Zara",
     ],
 )
-def test_more_than_one_unknown_word_or_no_garment_stays_out(said):
+def test_unknown_words_negations_and_cancellations_never_skip_the_router(said):
     assert answers.early_shop(said) is None

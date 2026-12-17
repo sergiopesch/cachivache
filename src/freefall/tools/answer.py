@@ -413,28 +413,18 @@ def _garment(item: str) -> bool:
     )
 
 
-# Never treated as a misheard word: dropping one would flip the request.
-_NEGATIONS = frozenset("not no non without never nor sin nunca ni nada none".split())
-
-
-def _distance(a: str, b: str) -> int:
-    row = list(range(len(b) + 1))
-    for i, ca in enumerate(a, 1):
-        prev, row[0] = row[0], i
-        for j, cb in enumerate(b, 1):
-            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (ca != cb))
-    return row[-1]
-
-
-def _misheard(word: str) -> bool:
-    """A near miss of a known garment or modifier ("sim" for "slim", "blak"
-    for "black", "crinch" for "trench"): at least three letters, within one
-    edit per three letters, and never a negation (Codex bot on #333)."""
-    w = word.casefold()
-    if len(w) < 3 or not w.isalpha() or w in _NEGATIONS:
-        return False
-    limit = max(1, len(w) // 3)
-    return any(_distance(w, k) <= limit for k in _GARMENTS | _MODIFIERS)
+# Mishearings seen on the ThinkPad's Whisper (17 Dec), corrected only inside
+# a clothing phrase that then reads as clothing. A closed list: any other
+# unknown word (a name, "no", "cancel", "sin") still keeps the request out
+# (Codex review on #333).
+_HEARD = {
+    "sim": "slim",
+    "crinch": "trench",
+    "trinch": "trench",
+    "crinchcoat": "trench coat",
+    "trinchcoat": "trench coat",
+    "wallcoat": "wool coat",
+}
 
 
 def early_shop(clause: str) -> str | None:
@@ -452,12 +442,10 @@ def early_shop(clause: str) -> str | None:
         if m:
             item = " ".join(m.group("item").split())
             if not _garment(item):
-                # One misheard word in front ("Sim jeans" for "slim jeans",
-                # ThinkPad Whisper, 17 Dec) is dropped, never searched.
-                first, _, rest = item.partition(" ")
-                if not rest or not _garment(rest) or not _misheard(first):
+                fixed = " ".join(_HEARD.get(w.casefold(), w) for w in item.split())
+                if not _garment(fixed):
                     return None  # not clearly clothing: the router decides
-                item = rest
+                item = fixed
             shops = re.findall(_SHOP, m.group("shops"), re.I)
             keys = [SHOP_ALIASES.get(s.lower()) for s in shops]
             if not keys or None in keys:

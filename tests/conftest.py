@@ -96,3 +96,20 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         reason = WINDOWS_KNOWN_FAILURES.get(item.nodeid.split("[", 1)[0].replace("\\", "/"))
         if reason:
             item.add_marker(pytest.mark.skip(reason=f"Windows: {reason} ({ISSUE})"))
+
+
+@pytest.fixture(autouse=True)
+def _no_cover_downloads(request, monkeypatch):
+    """Tests stay offline: the now-playing card never fetches a real cover.
+    tests/test_cover.py exercises the fetcher itself with a fake transport."""
+    if request.node.fspath.basename == "test_cover.py":
+        yield
+        return
+    from freefall.tools import cover
+
+    async def none(*a, **k):
+        return None
+
+    monkeypatch.setattr(cover, "fetch", none)
+    cover._cache.clear()
+    yield

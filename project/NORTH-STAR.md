@@ -4,14 +4,19 @@ The wardrobe demo (ADR 0004 on ADR 0003) as steps in story order. **Each agent r
 before every run, does its Next up, and updates its row (status, evidence) in the same PR that
 lands the work.** No PRs only to update this file: the hourly director pass folds changes in.
 
-**Progress:** 1 of 12 steps works on the laptop, 0 verified by Sergio (17 Dec 01:00 UTC).
+**Progress:** 1 of 12 steps works on the laptop, 0 verified by Sergio (17 Dec 02:00 UTC; unchanged, the next real-path checks need sound, so they wait for Sergio).
 
 ## Next up
 
 | Agent | Now | Done when | Queued behind it |
 | --- | --- | --- | --- |
-| Claude | 1. Press-once listening (#277) | Tap Super+T, then spoken requests act and rambling is ignored, on the ThinkPad build the app launches; end of speech to action median and p95 in the PR | No screen re-check after a confirmed system command (#284, 1.7 s median saved); weather without the router (#287); then steps 1-4 on the app's own launch path once merged |
+| Claude | 8. Shop search and product cards on the ThinkPad real path (no sound: Brave plus the shops, cards on the stage window) | Spoken or typed "find me a black jacket" through the installed app shows the products card; speech end to first card median and p95 over 20 runs in the PR | #301 now-playing cover (in review); #297 answer tail (merging); steps 1-4 through the installed app with sound once Sergio is at the machine |
 | Codex | 12. Liquid Glass design (#261) | Logo, icons, tray, status window and all cards restyled, now-playing card included, merged and shown on the ThinkPad | 7. 3D avatar (#180) |
+
+## Waits on Sergio
+
+- Steps 1-4 through the installed app with sound (music plays, volume moves, a real track for the now-playing card): first spoken try when he is at the machine.
+- Spotify Premium yes or no (needed for "play X" through the Web API, #186).
 
 ## Steps
 
@@ -24,10 +29,10 @@ at the stretch.
 
 | # | Step | Owner | Status | Measured now | Target | Stretch | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Press-once listening (tap Super+T, VAD, act per request) | Claude | built | 0.64-0.69 s end of speech to ✓ on instant paths (silent test, dry-run, #277 head, 450 ms hangover; was 0.9-1.1 s) | 1 s to action | 0.4 s | #277 |
+| 1 | Press-once listening (tap Super+T, VAD, act per request) | Claude | passes CI | Installed client build (76cebbf), dry-run brain, TTS through a silent remap source: 0.71 s volume, 0.69 s what's playing, ramble ignored at 0.61 s; not yet the app's own brain with sound | 1 s to action | 0.4 s | #277 |
 | 2 | Music on, no Spotify window | Claude | passes CI | one-shot `--text` under systemd-run: 0.28 s warm, 0.73 s cold (+0.24 s speech to text); not yet through the installed app | 0.5 s | 0.15 s | #263, #194 |
 | 3 | Volume down | Claude | works on laptop (exact phrases) | instant path 1 ms; natural phrasing now instant too (#279, silent test 0.99 s speech end to ✓) | 0.5 s | 0.15 s | #234, #237, #279 |
-| 4 | Now-playing card | Claude and Codex | built | ThinkPad pending | 0.5 s | 0.2 s | #267, #261 |
+| 4 | Now-playing card | Claude and Codex | passes CI | instant `media now` path 0.3 s on the installed client (dry-run); card renderer with cover merged (#292), brain cover fetch in #301; real track pending (needs playback) | 0.5 s | 0.2 s | #267, #292, #301 |
 | 5 | Hands-free three-pose capture | Claude (cards) | built (shutter logic) | – | 3 s for 3 shots, excluding the intentional 0.5 s hold and visible 3 s countdown per pose (kept: they are the user's safeguard) | 1.5 s | ADR 0004, #273, #281 |
 | 6 | Unaltered studio cut-out | Claude (cards) | passes CI | – | 2 s | 0.5 s | #246, #249 |
 | 7 | 3D avatar | Codex | built (spike) | [Three-view CPU check](../gpu-worker/README.md#extracting-outlines-on-the-cpu) 45.67 ms median, 77.45 ms p95 (synthetic 303 × 543). GPU build pending | 30 s | 8 s | #180, #195 |
@@ -36,7 +41,7 @@ at the stretch.
 | 10 | Cloth physics drape | Codex | built (synthetic) | – | 20 s per garment | 5 s | #181, #227, #198, #257 |
 | 11 | Catwalk finale | Codex | not started | – | 15 s to start | 5 s | ADR 0004 |
 | 12 | Liquid Glass design | Codex | built (in progress) | Cloud Chromium product and music updates 33.3–33.4 ms median, 33.5–39.8 ms p95 (30 per theme). Cloud [WebKitGTK](../assets/linux/stage/README.md#live-stage-window) weather 64.8–68.2 ms median, 74.9–97.7 ms p95 (paired software runs). ThinkPad pending | 50 ms | 16 ms (one frame) | #261, #265, #271, [wardrobe previews](../assets/linux/stage/README.md#wardrobe-previews) |
-| – | Web answer (weather-style) | Claude | works on laptop | 3.7 s median, 6.8 s p95 (silent tests: 4.9 s with route 2.0 s; then 2.8 s but titles only, answer call empty; #287 skips the route for listed cities and retries an empty answer) | 1.5 s | 0.6 s | #216, #253, #287 |
+| – | Web answer (weather-style) | Claude | works on laptop | Typed ThinkPad bench (#297): London 1.8 s median, 2.4 s p95; Madrid 1.5 s / 1.9 s; 0 of 50 answer calls failed (was 11 of 61 at the 200-token cap). Left: answer model about 1.3 s plus search 0.4 s; spoken path not yet remeasured | 1.5 s | 0.6 s | #216, #253, #287, #297 |
 
 ## Standing speed item (both agents, every night)
 

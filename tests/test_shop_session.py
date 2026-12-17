@@ -230,7 +230,8 @@ def test_the_summary_waits_for_another_sessions_capture(monkeypatch):
 )
 def test_a_shopping_request_naming_a_shop_skips_the_router(said, line, brands, what):
     assert answers.early_shop(said) == line
-    assert shop.parse_query(line) == (brands, what)
+    if line:  # None: an unknown word ("overcoat") leaves it to the router
+        assert shop.parse_query(line) == (brands, what)
 
 
 @pytest.mark.parametrize(
@@ -246,6 +247,11 @@ def test_a_shopping_request_naming_a_shop_skips_the_router(said, line, brands, w
         "find me the return policy on Zara",  # not clothing (Codex bot on #307)
         "show me opening hours at Uniqlo",
         "búscame el horario de tiendas en Zara",
+        "show me my saved password for Alice at Uniqlo",  # Codex review on #307
+        "busca mi pedido en Zara",
+        "find store opening hours at Zara",
+        "find a jacket and buy it at Zara",
+        "find me a jacket for Alice on Zara",
     ],
 )
 def test_anything_else_still_goes_to_the_router(said):
@@ -264,3 +270,16 @@ def test_the_router_is_not_called_for_a_named_shop():
         answers.answer("find me a black jacket on Zara", NoRouter(script=""), "k", today="today", speculate=True)
     )
     assert out.kind == "shop" and out.query == "black jacket on Zara" and out.ms["route"] < 50
+
+
+def test_unrelated_words_never_reach_a_speculative_shop_search():
+    """With a fake router that would say ACT, none of these may search the shops."""
+    from freefall.providers.fake import FakeProvider
+
+    for said in (
+        "show me my saved password for Alice at Uniqlo",
+        "busca mi pedido en Zara",
+        "find a jacket and buy it at Zara",
+    ):
+        out = asyncio.run(answers.answer(said, FakeProvider(script="ACT\n"), "k", today="today", speculate=True))
+        assert out is None  # the router's ACT: handed to the planner, no shop search

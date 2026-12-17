@@ -374,11 +374,37 @@ _GARMENTS = frozenset(
 )
 
 
-def _garment(item: str) -> bool:
-    for word in item.casefold().replace("'", " ").split():
-        if word in _GARMENTS or word.rstrip("s") in _GARMENTS or word.removesuffix("es") in _GARMENTS:
+# Every other word of the item must be a known modifier (colour, material,
+# fit, style), so nothing personal or unrelated ever becomes a shop search.
+_MODIFIERS = frozenset(
+    """black white navy blue red green grey gray beige brown cream ecru khaki olive pink yellow orange
+    purple sage camel ivory charcoal tan burgundy dark light pale wool woollen cotton linen leather
+    suede denim cashmere silk knitted corduroy fleece nylon slim straight wide relaxed oversized
+    cropped regular skinny fitted tailored long short warm waterproof rain winter summer spring
+    autumn casual formal smart running basic plain striped check checked quilted padded bomber biker
+    chelsea high low crew v-neck zip hooded trench double-breasted men's mens women's womens
+    negro negra blanco blanca azul marino rojo roja verde gris marrón crema rosa amarillo amarilla
+    naranja morado morada beis caqui oscuro oscura claro clara lana algodón lino cuero piel ante
+    seda pana ajustado ajustada ancho ancha recto recta largo larga corto corta ligero ligera
+    acolchado acolchada impermeable invierno verano básico básica liso lisa rayas cuadros punto
+    hombre mujer de con""".split()
+)
+
+
+def _known(word: str, words: frozenset) -> bool:
+    for form in (word, word.removesuffix("s"), word.removesuffix("es")):
+        if form in words:
             return True
     return False
+
+
+def _garment(item: str) -> bool:
+    """A recognised clothing or accessory request: at least one garment word
+    and nothing but garment words and known modifiers."""
+    words = item.casefold().split()
+    return any(_known(w, _GARMENTS) for w in words) and all(
+        _known(w, _GARMENTS) or _known(w, _MODIFIERS) for w in words
+    )
 
 
 def early_shop(clause: str) -> str | None:

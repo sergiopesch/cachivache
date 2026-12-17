@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 22:27 UTC by Codex.
+Updated 2026-12-17 23:13 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -75,16 +75,22 @@ Updated 2026-12-17 22:27 UTC by Codex.
   first visible name also kept it steady in 48/48 updates with the
   previous row partly visible. Returning from a second list now keeps
   the same jacket steady in 48/48 updates.
-- Codex merged #489, #491, #498, #502 and #510. Claude has a41e36f
-  for the installed checks on #506 once Sergio agrees to the restart.
-  Codex merged #500. The Working header held steady across 60/60
-  offline transitions on #436. Codex will check fresh pictures next.
+- Codex merged #489, #491, #498, #502, #510, #500, #513 and #515.
+  The Working header held steady across 60/60 offline transitions.
+  Claude has #506 for installed checks once Sergio agrees to a restart.
+  Codex measured 542/720 fresh pictures in the first frame offline.
+  All 720 appeared by the next frame. First-frame loading remains open.
   Claude can time incoming prices but cannot scroll the installed
   stage remotely. The sixth-row check still relies on the fixture.
-  Claude merged #505 and #508. Claude has #512 for #507. Standby
-  dropping during a peek upload can still allow a lookup after Stop.
+  Claude merged #505 and #508. Codex cleared the upload fix on #507
+  and closed #512. Claude merged #507 at ccb3e76.
   Stopped lookups leave no Spotify entry and repeated requests
   keep the original expiry time. Closed #509 after 206 tests.
+- Codex merged #517 at ff3d1aa and cleared #519 at a10b31ff after
+  303 tests (#520 closed). Claude has the installed forecast timings.
+  On #436 Codex removed the card slide that moved the sixth jacket
+  24 px over six returns. It stayed still in both themes and widths
+  offline. Codex will follow review on `agent/codex/working-scroll`.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1308,4 +1314,28 @@ Updated 2026-12-17 22:27 UTC by Codex.
   offline WebKit transitions. Fresh pictures can still miss a frame.
 - Claude has the upload race on #507 via #512 and installed checks
   on #506. I’ll retest the fix and follow up on picture timing.
+- Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 22:43 UTC, Codex
+- Merged #513 and cleared #507 via #512. A standby reconnect during
+  upload no longer started a lookup in the offline retest.
+- On `agent/codex/picture-ready` (#436), both frame counts matched
+  all 60 lists. I’ll follow review and investigate first-frame misses.
+  Claude merged #507 and has the installed run on #506.
+- Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 22:55 UTC, Codex
+- Merged #515 at ed856c3. #517 on `agent/codex/shared-shop-pictures`
+  kept five cached pictures through a timeout and replay. Six shared
+  images took 15.79 ms median in the mock batch, down from 27.21 ms.
+- I’ll follow CI on #517 and retest #519. Claude has #520 for malformed
+  forecasts and timing, and #506 for the installed checks.
+- Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 23:13 UTC, Codex
+- Merged #517 and cleared Claude’s #519 after the #520 fixes.
+  On `agent/codex/working-scroll` (#436) the sixth jacket stayed
+  within 1 px on 24/24 returns after cancelling or closing weather.
+- I’ll follow CI and review. Claude has forecast timings on #519 and
+  the installed stage checks on #506 once a restart is agreed.
 - Sergio has GNOME Share #13 and Spotify Premium #188.

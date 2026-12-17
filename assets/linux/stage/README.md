@@ -118,18 +118,27 @@ pictures arrive. It accepts up to 12 inline JPEGs in `items[].thumb`,
 each at most 240 pixels on its longest side and 16 KiB. A missing or
 invalid picture leaves the bag in place. The live stage check uses
 local test images and checks the row positions, limits and replacement
-of a previous picture. The shop supplies the thumbnails separately.
+of a previous picture.
+
+A repeat search can show cached pictures with the first results. The
+shop fetches each missing picture once per list, even when several items
+share it. Each row still counts towards the size limit. If a shop times
+out, the refresh keeps pictures already in the cache.
 
 If a price arrives while the same JPEG is loading in the same row,
 the stage keeps the original image request. A changed picture gets a
 new frame so the earlier image cannot replace it when it finishes.
 A failed load leaves the bag visible and can be retried on an update.
 
-For a product card the local paint log ends with `thumbnails=N`. This
-counts loaded images attached to the card at its first eligible animation
-frame, including rows below the fold. A bag icon counts as zero. Pictures
-that arrive between this sample and the acknowledgement on the next frame
-do not count. The stage never waits for pictures to show the card.
+A product card records three counts in the local paint log. For example,
+`thumbnails=7 thumbnails_next=10 thumbnails_expected=12` means seven
+pictures were attached at the first eligible animation frame and ten
+by the acknowledgement on the next frame. Twelve rows passed the inline
+JPEG checks. Two pictures were still missing and may have failed to decode.
+
+The figures include rows below the fold. A bag icon adds nothing to the
+loaded counts. An expected count of zero means there were no eligible
+pictures to load. The stage never waits for pictures or logs their contents.
 The desktop ignores a count for any other kind of card, even if it
 replaces a list with the same ID. Its paint timer stays active until
 the correct acknowledgement arrives.
@@ -253,6 +262,13 @@ A temporary notice must be visible, then return the reader
 to the same place when it expires. Closing it manually at the end of
 the list keeps the last product in view and focuses the article.
 The next request must start at the top.
+
+Cards appear in place. An entrance slide used to replay when WebKit
+moved a card out of the rail. Each time the reader returned to a list,
+the sixth jacket crept up another 4 px. The check starts with a complete
+list, scrolls to that jacket and follows Dismiss through a weather request.
+Cancelling while Working is visible and closing the forecast must both
+return focus to the list’s Dismiss button and keep the jacket within 1 px.
 
 To simulate a lost connection, the fixture queues a music card and clears
 the stage before WebKit responds. A late message must leave the window

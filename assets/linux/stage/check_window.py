@@ -117,7 +117,9 @@ def check_answer(show, evaluate):
         text = "Leave it flat to dry. " * n
         show(answer | {"data": {"text": text, "sources": sources if n >= 15 else []}})
         assert evaluate("document.activeElement.matches('#focus .cc-close')")
-        assert evaluate("document.querySelectorAll('article').length === 1 && !document.querySelector('.cc-enter')")
+        assert evaluate(
+            "document.querySelectorAll('article').length === 1 && !document.querySelector('article').getAnimations().length"
+        )
         current = positions()
         assert current == start, (start, current)
     assert evaluate("!!document.querySelector('#focus .cc-sources')")
@@ -159,7 +161,9 @@ def check_playback(show, evaluate, track):
         show(update)
         if "artwork" in update["data"]:
             wait_for(lambda: evaluate("!!document.querySelector('#focus .cc-cover img')"))
-        assert evaluate("document.querySelectorAll('article').length === 1 && !document.querySelector('.cc-enter')")
+        assert evaluate(
+            "document.querySelectorAll('article').length === 1 && !document.querySelector('article').getAnimations().length"
+        )
         assert evaluate("document.activeElement.matches('#focus .cc-close')")
         assert evaluate("document.querySelector('#focus h2').textContent", text=True) == track["title"]
         artists = evaluate("document.querySelector('#focus .cc-artist').textContent", text=True)
@@ -192,7 +196,8 @@ def check_thumbnails(show, evaluate):
         log = StringIO()
         with redirect_stderr(log):
             show(card("products", "Jackets", items=items) | {"id": cid})
-        assert log.getvalue().strip().endswith(f" ms thumbnails={count}"), log.getvalue()
+        suffix = f" ms thumbnails={count} thumbnails_next={count} thumbnails_expected={count}"
+        assert log.getvalue().strip().endswith(suffix), log.getvalue()
 
     remote = "https://shop.example/coat.jpg"
     item = dict(name="Cotton jacket", price="£69.99", sizes=["S", "M"], image=remote, url=remote)
@@ -240,6 +245,9 @@ def check_thumbnails(show, evaluate):
         observer.disconnect();
         requestAnimationFrame(() => {
           window.firstCount = focus.querySelectorAll(".cc-thumb img").length;
+          requestAnimationFrame(() => {
+            window.nextCount = focus.querySelectorAll(".cc-thumb img").length;
+          });
         });
       });
       observer.observe(focus, {childList: true, subtree: true});
@@ -248,8 +256,11 @@ def check_thumbnails(show, evaluate):
     with redirect_stderr(log):
         show(card("products", "Jackets", items=mixed))
     first = evaluate("window.firstCount", text=True)
-    assert first in ("0", "1") and log.getvalue().strip().endswith(f" ms thumbnails={first}"), log.getvalue()
-    evaluate("delete window.firstCount")
+    following = evaluate("window.nextCount", text=True)
+    assert first in ("0", "1") and following in ("0", "1")
+    suffix = f" ms thumbnails={first} thumbnails_next={following} thumbnails_expected=1"
+    assert log.getvalue().strip().endswith(suffix), log.getvalue()
+    evaluate("delete window.firstCount; delete window.nextCount")
     wait_for(lambda: evaluate("document.querySelector('.cc-thumb img')?.naturalWidth === 240"))
     assert evaluate("document.querySelectorAll('.cc-thumb svg').length === 4 && !document.querySelector('a')")
     assert evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -302,6 +313,29 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
             assert evaluate("document.activeElement.matches('#focus .cc-close')")
             end = positions()
             assert max(abs(a - b) for a, b in zip(start, end, strict=True)) <= 1, (result["title"], start, end)
+    stage.clear()
+
+
+def check_return_to_list(stage, show, evaluate, forecast):
+    """A fresh shopping list keeps its place through later requests and cancellations."""
+    items = [dict(name=f"Jacket {i}") for i in range(12)]
+    show(card("products", "Jackets", items=items))
+    wait_for(lambda: evaluate("!document.getAnimations().length"))
+    name = "document.querySelectorAll('#focus .cc-product-name')[5]"
+    evaluate(f"document.querySelector('#focus .cc-close').focus(); {name}.scrollIntoView(); true")
+    top = f"{name}.getBoundingClientRect().top"
+    wait_for(lambda: evaluate(f"Math.abs({top}) <= 1"))
+    pending = card("status", "", variant="working", label="weather")
+    for ready in (False, True):
+        show(pending | {"state": "pending", "private": False})
+        assert evaluate("window.scrollY === 0 && document.activeElement.matches('#rail .cc-close')")
+        if ready:
+            show(forecast | {"id": pending["id"]})
+        stage.show({"type": "dismiss", "v": 1, "id": pending["id"]})
+        wait_for(lambda: evaluate("!!document.querySelector('#focus .cc-shop')"))
+        wait_for(lambda: evaluate("!document.getAnimations().length"))
+        assert abs(float(evaluate(top, text=True))) <= 1, "Returning to the list moved the sixth jacket"
+        assert evaluate("document.activeElement.matches('#focus .cc-close')")
     stage.clear()
 
 
@@ -408,6 +442,7 @@ def main():
             assert evaluate("document.querySelectorAll('.cc-product-detail')[1].textContent === 'Blue · <em>Navy</em>'")
             stage.clear()
             check_working_position(stage, show, evaluate, track, volume, forecast)
+            check_return_to_list(stage, show, evaluate, forecast)
             check_thumbnails(show, evaluate)
             stage.clear()
             # Lose the link after queuing a card, before WebKit can tell
@@ -432,7 +467,8 @@ def main():
                 show(pending)
                 assert evaluate("document.querySelector('#focus h2').textContent", text=True) == expected
                 assert evaluate(
-                    """!document.querySelector('#focus .cc-loading, #focus .cc-enter')
+                    """!document.querySelector('#focus .cc-loading')
+                    && !document.querySelector('#focus article').getAnimations().length
                     && !document.body.textContent.includes('private request')
                     && document.querySelector('#focus article').ariaBusy === 'true'
                     && document.documentElement.scrollWidth <= innerWidth"""
@@ -445,7 +481,8 @@ def main():
                 show(dict(result, state=state))
                 assert evaluate(
                     """document.querySelector('#focus > div') === pendingSlot
-                    && !pendingSlot.querySelector('.cc-enter, .cc-working')
+                    && !pendingSlot.querySelector('.cc-working')
+                    && !pendingSlot.querySelector('article').getAnimations().length
                     && pendingSlot.querySelector('.cc-product-name').textContent === 'Coat'
                     && document.activeElement === pendingSlot.querySelector('.cc-close')
                     && document.querySelectorAll('#rail article').length === 1"""

@@ -359,6 +359,32 @@ def test_thumbnail_count_is_a_bounded_integer(value):
     assert stage_page.page_message(json.dumps(report)) is None
 
 
+@pytest.mark.parametrize(
+    "counts",
+    [
+        dict(thumbnails_next=1, thumbnails_expected=2),
+        dict(thumbnails=0, thumbnails_next=1),
+        dict(thumbnails=0, thumbnails_expected=1),
+        dict(thumbnails=0, thumbnails_next=True, thumbnails_expected=2),
+        dict(thumbnails=0, thumbnails_next=1, thumbnails_expected=True),
+        dict(thumbnails=0, thumbnails_next=1.0, thumbnails_expected=2),
+        dict(thumbnails=1, thumbnails_next=0, thumbnails_expected=2),
+        dict(thumbnails=0, thumbnails_next=2, thumbnails_expected=1),
+        dict(thumbnails=0, thumbnails_next=1, thumbnails_expected=13),
+    ],
+)
+def test_bad_thumbnail_samples_do_not_consume_the_paint_timer(counts):
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(dict(_card("c_1"), kind="products"))
+    report = dict(type="painted", card="c_1", state="ready", paint_seq=1)
+    assert st.from_page(json.dumps(report | counts)) == []
+    sample = dict(report, thumbnails=2, thumbnails_next=10, thumbnails_expected=12)
+    for changes in (dict(type="evicted"), dict(paint_seq=2), dict(url="https://shop.example")):
+        assert st.from_page(json.dumps(sample | changes)) == []
+    assert st.from_page(json.dumps(sample)) == [("painted", "c_1", "ready", 0.0, 2, 10, 12)]
+
+
 @pytest.mark.parametrize("count", [0, 1, 12])
 def test_only_the_current_paint_can_report_loaded_thumbnails(count):
     st = stage_page.PageState(_Clock())

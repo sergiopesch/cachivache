@@ -104,6 +104,8 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     const image = new Image();
     image.alt = "";
     image.decoding = "async";
+    // Count accepted JPEGs even if decoding fails and the glyph stays.
+    frame.setAttribute("data-inline-jpeg", "");
     frame.pendingImage = image;
     image.onerror = () => { delete frame.pendingImage; };
     image.onload = () => {
@@ -275,7 +277,6 @@ function renderCard(container, card, { deferFocus = false } = {}) {
   const previous = container.firstElementChild;
   const update = previous?.dataset.cardId === id;
   panel.dataset.cardId = id;
-  if (!update && !working) panel.classList.add("cc-enter");
   // The live region must survive progressive updates outside aria-busy.
   // Keep private content out of the status, including the card title.
   let status = container.querySelector(":scope > .cc-status");

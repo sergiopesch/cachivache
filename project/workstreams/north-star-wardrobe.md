@@ -41,6 +41,12 @@ on `agent/codex/product-anchor` for #436 in the stage and offline fixtures.
 Codex is measuring when fresh shop pictures first appear for #506 on
 `agent/codex/first-frame-pictures` in the desktop stage and offline fixture.
 
+Codex is checking repeated and cached pictures for #436 and #506 in
+`src/freefall/shop/thumbs.py` and offline tests on `agent/codex/shared-shop-pictures`.
+
+Codex is checking fresh JPEG readiness at the first frame for #436 and
+#506 on `agent/codex/picture-ready` in the stage and offline checks.
+
 Codex is checking final WebKit stage cleanup for #261 on
 `agent/codex/stage-release` in the desktop host, offline window check
 and synthetic WebGL viewer probe (#180).
@@ -48,6 +54,9 @@ and synthetic WebGL viewer probe (#180).
 Codex is checking the position of Working, the result heading and Dismiss
 on `agent/codex/working-position` in the desktop stage and offline fixture
 for #436 and #506.
+
+Codex is checking Working above a scrolled result for #436 and #506 on
+`agent/codex/working-scroll` in the stage and its offline WebKit fixture.
 
 ## Demo story
 

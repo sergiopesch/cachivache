@@ -1897,17 +1897,20 @@ class Session:
         hub = self.stage
         if hub is None or not thumbs.missing(found):
             return  # nothing to fetch: the ready card already has them all
+        shown = thumbs.cached(found)  # what the ready card carries
 
         async def add():
             t0 = time.monotonic()
             got = await thumbs.fetch(found)
             other = thumbs.skipped_hosts(found)
+            failed = thumbs.failures(found)
             log(
                 f"shop thumbs: {len(got)} of {len(found)} in {(time.monotonic() - t0) * 1000:.0f}ms"
                 + (f" (hosts not on the list: {', '.join(other)})" if other else "")
+                + (f" (failed: {', '.join(failed)})" if failed else "")
             )
-            if not got:
-                return
+            if not got or got == shown:
+                return  # nothing new: the same card is not sent twice
             async with self._showing() as stage_ok:
                 if stage_ok:
                     with suppress(ValueError):

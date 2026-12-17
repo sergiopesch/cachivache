@@ -41,9 +41,11 @@ def _product(n=1, image=IMG):
 @pytest.fixture(autouse=True)
 def _empty_cache():
     thumbs._cache.clear()
+    thumbs._failed.clear()
     cover._cache.clear()
     yield
     thumbs._cache.clear()
+    thumbs._failed.clear()
 
 
 def test_a_thumbnail_is_a_small_jpeg_within_the_bounds():
@@ -176,3 +178,49 @@ def test_the_card_carries_thumb_only_where_one_was_made_and_a_repeat_has_it_at_o
     assert "thumb" not in products_card("jackets", [_product(1)])["data"]["items"][0]
     # Fetched before: there with the items, no second fetch needed.
     assert thumbs.cached([_product(1), _product(2, None)]) == got
+
+
+def test_a_picture_that_failed_is_not_asked_for_again_and_the_log_says_why(monkeypatch):
+    asked = []
+
+    def handler(request):
+        asked.append(request.url.path)
+        return httpx.Response(403)
+
+    async def run():
+        async with _http(handler) as http:
+            items = [_product(1), _product(2, "https://cdn.trychannel3.com/p/2.jpg")]
+            assert thumbs.missing(items)
+            first = await thumbs.fetch(items, http=http)
+            again = await thumbs.fetch(items, http=http)
+            return items, first, again
+
+    items, first, again = asyncio.run(run())
+    assert first == {} and again == {} and len(asked) == 2  # one try each, no second round
+    assert not thumbs.missing(items)  # so a repeat sends no second card
+    assert thumbs.failures(items) == ["status 403 x2"]
+    # Later it is worth another try.
+    clock = thumbs.time.monotonic()
+    monkeypatch.setattr(thumbs.time, "monotonic", lambda: clock + thumbs.FAILED_S + 1)
+    assert thumbs.missing(items) and thumbs.failures(items) == []
+
+
+def test_a_very_large_jpeg_original_still_gets_a_thumbnail_but_a_large_png_does_not():
+    big = Image.new("RGB", (4200, 4725), (120, 90, 60))
+    jpeg, png = BytesIO(), BytesIO()
+    big.save(jpeg, "JPEG", quality=60)
+    big.save(png, "PNG", compress_level=1)
+
+    def handler(request):
+        return httpx.Response(200, content=png.getvalue() if request.url.path.endswith("2.jpg") else jpeg.getvalue())
+
+    async def run():
+        async with _http(handler) as http:
+            items = [_product(1), _product(2, "https://cdn.trychannel3.com/p/2.jpg")]
+            return items, await thumbs.fetch(items, http=http, timeout=10, all_s=20)
+
+    items, got = asyncio.run(run())
+    assert list(got) == [items[0].url]
+    im = Image.open(BytesIO(base64.b64decode(got[items[0].url].split(",", 1)[1])))
+    assert max(im.size) == 240 and im.format == "JPEG"
+    assert cover.encode(jpeg.getvalue()) is None  # album art keeps its own cap

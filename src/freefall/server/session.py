@@ -980,6 +980,14 @@ class Session:
                 await self.stop()
                 return
             if not self.guard_tripped():
+                if not self.turn_busy():
+                    # Lookups an earlier utterance started and never took are
+                    # not for this one (tools/ahead.py). While a request or
+                    # its chain still runs, what was started for it stays:
+                    # speech heard meanwhile is refused as busy.
+                    from ..tools.ahead import AHEAD
+
+                    AHEAD.heard()
                 await self.start(text, user=True, stt_ms=stt_ms)  # spoken by the user
         except MissingSTTKey as exc:
             self.last_error = str(exc)
@@ -1100,6 +1108,13 @@ class Session:
                 replay = d.get("replay", False)
                 if not isinstance(replay, bool):
                     raise ValueError("invalid replay flag")
+                if not self.turn_busy():
+                    # Lookups ahead are for the spoken utterance they were
+                    # started on: typed text takes none of them, not even
+                    # one left by words taken back (tools/ahead.py).
+                    from ..tools.ahead import AHEAD
+
+                    AHEAD.clear()
                 # Typed by the user, unless it is a History replay: a replayed
                 # title may be model text, so it never becomes a user task.
                 await self.start(d["text"], user=not replay)
@@ -1793,6 +1808,18 @@ class Session:
         from ..tools import weather
         from .cards import weather_card
 
+        from ..tools.ahead import AHEAD
+
+        async def none():
+            return None
+
+        # A forecast may have been fetched at a pause (tools/ahead.py): it
+        # kept nothing then, and is kept now that the request is accepted.
+        # The wait for one still on its way is part of the forecast's time.
+        t0 = time.monotonic()
+        early = await AHEAD.get(("forecast", out.query), none)
+        waited = (time.monotonic() - t0) * 1000
+        weather.keep(early)
         try:
             fc = await weather.forecast(out.query, out.text, out.spanish)
         except weather.WeatherError as exc:
@@ -1803,7 +1830,10 @@ class Session:
             shown = stage_ok and await self.show_card(card, keep_undelivered=False)
         if not shown:
             await self.emit("say", text=card["data"]["text"])
-        log(f"task {t.id} weather: route={out.ms.get('route', 0):.0f}ms forecast={fc.ms:.0f}ms")
+        log(
+            f"task {t.id} weather: route={out.ms.get('route', 0):.0f}ms forecast={waited + fc.ms:.0f}ms"
+            f" ahead={'none' if early is None else f'{waited:.0f}ms'}"
+        )
         self.tasks.note(card["data"]["text"][:800], t.id)
         self.remember(t, card["data"]["text"])
         return True

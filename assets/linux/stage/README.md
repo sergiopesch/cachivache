@@ -263,6 +263,13 @@ to the same place when it expires. Closing it manually at the end of
 the list keeps the last product in view and focuses the article.
 The next request must start at the top.
 
+Cards appear in place. An entrance slide used to replay when WebKit
+moved a card out of the rail. Each time the reader returned to a list,
+the sixth jacket crept up another 4 px. The check starts with a complete
+list, scrolls to that jacket and follows Dismiss through a weather request.
+Cancelling while Working is visible and closing the forecast must both
+return focus to the list’s Dismiss button and keep the jacket within 1 px.
+
 To simulate a lost connection, the fixture queues a music card and clears
 the stage before WebKit responds. A late message must leave the window
 hidden, the page empty and the paint timers clear. Replaying the same card

@@ -25,6 +25,7 @@ from time import perf_counter
 from ..providers.base import ProviderError
 from ..shop.brands import SPOKEN
 from ..types import Message
+from . import weather as weather_api
 from . import web
 from .ahead import AHEAD
 
@@ -936,14 +937,22 @@ def look_ahead(
     in the question's own words. answer() takes them by the same keys.
     Nothing is answered, shown or planned here. Returns the kinds started.
 
-    Not started: a forecast for a listed city (no hosted call to save), a
-    shop search (the shop cache is its own), and a follow-up, which needs the
-    previous question and is rare as a first clause."""
+    A weather question about a listed city starts its forecast instead
+    (tools/weather.py `fetch`), unless a fresh one is already kept.
+
+    Not started: a shop search (the shop cache is its own), and a follow-up,
+    which needs the previous question and is rare as a first clause."""
     if follow_up(request) is not None:
         return []
-    if weather and weather_place(request):
-        return []
     started: list[str] = []
+    place = weather_place(request) if weather else None
+    if place:
+        # Only the listed city's name leaves, never the words. Nothing is
+        # kept from it unless the request is accepted (weather.keep).
+        city = place[0]
+        if not weather_api.fresh(city) and AHEAD.start(("forecast", city), lambda: weather_api.fetch(city)):
+            started.append("forecast")
+        return started
     guess = early_query(request) if brave_key else None
     if guess:
         if AHEAD.start(("search", guess), lambda: search(guess, brave_key)):

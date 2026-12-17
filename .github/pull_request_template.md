@@ -15,7 +15,7 @@
 
 ## Checklist
 
-- [ ] `make ci` passes on my machine (CI runs the same checks; see CONTRIBUTING.md).
+- [ ] `scripts/check.sh` passes, and I ran the change itself (`.claude/skills/verify/SKILL.md`). CI runs the rest of `make ci`.
 - [ ] Tests cover the change, offline: fake provider, synthetic frames, no network, no real input.
 - [ ] No new dependency, or it is pinned to an exact version and the reason is in the PR.
 - [ ] No new network endpoint, telemetry or hosted service; anything local listens on loopback only.

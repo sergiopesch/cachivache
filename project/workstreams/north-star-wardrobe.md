@@ -38,6 +38,9 @@ Codex is checking loaded product thumbnails at paint for #436 on
 Codex is keeping the current product in view when prices and sizes arrive
 on `agent/codex/product-anchor` for #436 in the stage and offline fixtures.
 
+Codex is measuring when fresh shop pictures first appear for #506 on
+`agent/codex/first-frame-pictures` in the desktop stage and offline fixture.
+
 ## Demo story
 
 Basic actions first (music on through Spotify's API, volume down), then "take my picture" builds

@@ -1199,17 +1199,45 @@ class Session:
                 )
 
         shown = await show("pending", False)
-        async for product in shop.stream(what, shop.brave(key), brands=brands):
-            found.append(product)
-            if first_ms is None:
-                first_ms = (time.monotonic() - t0) * 1000
+        published = shown
+        final = False
+
+        async def take_down():
+            if published and not final and self.stage is not None:
+                with suppress(Exception):
+                    await self.stage.dismiss(cid)
+
+        try:
+            async for product in shop.stream(what, shop.brave(key), brands=brands):
+                found.append(product)
+                if first_ms is None:
+                    first_ms = (time.monotonic() - t0) * 1000
+                if shown:
+                    shown = await show("pending", True)
             if shown:
-                shown = await show("pending", True)
-        if shown:
-            shown = await show("ready", True)
+                shown = final = await show("ready", True)
+        except Exception as exc:
+            # Failed mid-search: no card is left loading on the stage or
+            # replayed later, and the failure is reported (never the planner).
+            await take_down()
+            message = f"Shop search failed: {redact(type(exc).__name__)}"
+            log(f"task {t.id} {message}")
+            self.stopped.add(t.id)
+            self.tasks.note(message, t.id)
+            await self.emit("error", code="search", message=message)
+            return await self._answer_finished(t)
+        except BaseException:
+            await take_down()  # stopped: same clean-up, then let the Stop through
+            raise
+        # Closed by the user while it filled (as opposed to never delivered).
+        closed = published and self.stage is not None and self.stage.was_closed(cid)
+        await take_down()
         total_ms = (time.monotonic() - t0) * 1000
         summary = products_card(what, found)["data"]["text"]
-        if not shown:
+        if closed:
+            # It stays closed, with no notification either.
+            log(f"task {t.id} products card closed by the user before it finished")
+        elif not shown:
             await self.emit("say", text=f"{what}: {summary}")
         # Item words are the user's: log only counts and times.
         route_ms = out.ms.get("route", 0)

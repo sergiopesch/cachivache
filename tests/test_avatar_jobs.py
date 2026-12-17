@@ -208,6 +208,39 @@ def test_saved_progress_callback_detaches_when_build_ends(jobs, outcome):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("outcome", ["ready", "failed", "cancelled"])
+def test_closed_prewarm_handle_releases_provider_and_task(jobs, outcome):
+    async def run():
+        started = asyncio.Event()
+
+        class Worker(jobs.SyntheticBackend):
+            async def warm(self):
+                self.task_ref = weakref.ref(asyncio.current_task())
+                started.set()
+                if outcome == "failed":
+                    raise RuntimeError("unavailable")
+                if outcome == "cancelled":
+                    await asyncio.Future()
+
+        worker = Worker()
+        async with jobs.prewarm(worker) as prepared:
+            await asyncio.wait_for(started.wait(), 2)
+            if outcome == "ready":
+                await prepared.warm()
+            elif outcome == "failed":
+                with pytest.raises(RuntimeError, match="unavailable"):
+                    await prepared.warm()
+        with pytest.raises(RuntimeError, match="closed"):
+            await prepared.build(sample(jobs), lambda _: None)
+        return prepared, weakref.ref(worker), worker.task_ref
+
+    handle, provider, task = asyncio.run(run())
+    gc.collect()
+    assert handle is not None
+    assert provider() is None
+    assert task() is None
+
+
 def test_prewarm_is_scoped_and_releases_unused_work(jobs):
     async def run():
         started, stopped = asyncio.Event(), asyncio.Event()

@@ -38,9 +38,16 @@ Codex is checking loaded product thumbnails at paint for #436 on
 Codex is keeping the current product in view when prices and sizes arrive
 on `agent/codex/product-anchor` for #436 in the stage and offline fixtures.
 
+Codex is measuring when fresh shop pictures first appear for #506 on
+`agent/codex/first-frame-pictures` in the desktop stage and offline fixture.
+
 Codex is checking final WebKit stage cleanup for #261 on
 `agent/codex/stage-release` in the desktop host, offline window check
 and synthetic WebGL viewer probe (#180).
+
+Codex is checking the position of Working, the result heading and Dismiss
+on `agent/codex/working-position` in the desktop stage and offline fixture
+for #436 and #506.
 
 ## Demo story
 
@@ -184,6 +191,9 @@ Codex tested the step C products card for #261 on `agent/codex/shop-cards`.
 It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
+
+Codex is checking provider lifetime after warm-up for #180 on
+`agent/codex/avatar-warm-release` in `gpu-worker/` and its offline tests.
 
 Codex is checking cancellation cleanup for #180 on
 `agent/codex/avatar-cancel` in `gpu-worker/` and its offline tests.

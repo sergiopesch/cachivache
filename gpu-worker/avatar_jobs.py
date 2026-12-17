@@ -51,27 +51,33 @@ async def prewarm(backend: Backend) -> AsyncIterator[Backend]:
             return False
         return True
 
-    pending = asyncio.create_task(start())
-    closed = False
+    pending: asyncio.Task[bool] | None = asyncio.create_task(start())
+    worker: Backend | None = backend
+
+    async def ready_worker() -> Backend:
+        if pending is None:
+            raise RuntimeError("warm-up scope closed")
+        ready = await asyncio.shield(pending)
+        if worker is None or not ready:
+            raise RuntimeError("worker unavailable")
+        return worker
 
     class Prepared:
         async def warm(self) -> None:
-            if closed:
-                raise RuntimeError("warm-up scope closed")
-            ready = await asyncio.shield(pending)
-            if closed or not ready:
-                raise RuntimeError("worker unavailable")
+            await ready_worker()
 
         async def build(self, capture: Capture, progress: Callable[[Phase], None]) -> Result:
-            await self.warm()
-            return await backend.build(capture, progress)
+            provider = await ready_worker()
+            return await provider.build(capture, progress)
 
     try:
         yield Prepared()
     finally:
-        closed = True
-        pending.cancel()
-        await asyncio.gather(pending, return_exceptions=True)
+        # Detach saved handles from both the provider and the task's request context.
+        worker = None
+        draining, pending = pending, None
+        draining.cancel()
+        await asyncio.gather(draining, return_exceptions=True)
 
 
 def submit(

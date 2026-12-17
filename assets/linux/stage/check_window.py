@@ -198,6 +198,35 @@ def check_thumbnails(show, evaluate):
     item = dict(name="Cotton jacket", price="£69.99", sizes=["S", "M"], image=remote, url=remote)
     good = jpeg(240)
     thumbs = [good, remote, jpeg(241), good + "A" * 22000, "data:image/jpeg;base64,AAAA"]
+    # Two updates in the same turn race the JPEG load event. A price
+    # must preserve the pending picture. A different JPEG must replace it.
+    assert evaluate("""(() => {
+      const host = window.thumbHost = document.createElement("div");
+      const canvas = document.createElement("canvas");
+      const item = {name: "Jacket"};
+      const second = {name: "Coat"};
+      const data = {items: [item, second]};
+      const draw = () => renderCard(host, {id: "shop", kind: "products", state: "pending", data});
+      const frame = () => host.querySelector(".cc-thumb");
+      canvas.width = 236;
+      item.thumb = second.thumb = canvas.toDataURL("image/jpeg");
+      draw();
+      const original = frame();
+      item.price = "£25";
+      draw();
+      if (frame() !== original || !frame().querySelector("svg") || !host.querySelector(".cc-price")) return false;
+      canvas.width = 237;
+      item.thumb = canvas.toDataURL("image/jpeg");
+      draw();
+      return frame() !== original && !!frame().querySelector("svg");
+    })()"""), "Price update restarted a picture or a replacement reused the old one"
+    wait_for(
+        lambda: evaluate("""(() => {
+      const pictures = window.thumbHost.querySelectorAll(".cc-thumb img");
+      return pictures.length === 2 && pictures[0].naturalWidth === 237 && pictures[1].naturalWidth === 236;
+    })()""")
+    )
+    evaluate("delete window.thumbHost")
     check_log([item] * len(thumbs), 0)
     assert evaluate("document.querySelectorAll('.cc-thumb svg').length === 5 && !document.querySelector('img,a')")
     wait_for(lambda: evaluate("!document.getAnimations().length"))
@@ -238,6 +267,42 @@ def check_thumbnails(show, evaluate):
     check_log([item], 0)
     assert evaluate("!window.firstThumb.isConnected && !document.querySelector('.cc-thumb img')")
     evaluate("delete window.firstThumb")
+
+
+def check_working_position(stage, show, evaluate, track, volume, forecast):
+    """Keep the first line, badge and focused Dismiss at the same coordinates."""
+
+    def positions():
+        script = """(() => {
+            const header = document.querySelector("#focus .cc-header");
+            const line = document.createRange();
+            line.selectNodeContents(header.querySelector("h2"));
+            return JSON.stringify([line.getClientRects()[0], header.querySelector(".cc-badge").getBoundingClientRect(),
+                header.querySelector(".cc-close").getBoundingClientRect()].flatMap(r => [r.x, r.y]));
+        })()"""
+        return json.loads(evaluate(script, text=True))
+
+    cases = (
+        ("working", volume),
+        ("working", track),
+        ("weather", forecast),
+        ("searching", card("answer", "How do I care for a wool coat?", text="Brush it gently.")),
+        ("shopping", card("products", "Jackets", items=[dict(name="Coat", price="£49")])),
+    )
+    for count in range(3):
+        for label, result in cases:
+            stage.clear()
+            for i in range(count):
+                show(volume | {"id": f"prior_{i}"})
+            pending = card("status", "", variant="working", label=label)
+            show(pending | {"state": "pending", "private": False})
+            evaluate("document.querySelector('#focus .cc-close').focus(); true")
+            start = positions()
+            show(result | {"id": pending["id"]})
+            assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            end = positions()
+            assert max(abs(a - b) for a, b in zip(start, end, strict=True)) <= 1, (result["title"], start, end)
+    stage.clear()
 
 
 def main():
@@ -342,6 +407,7 @@ def main():
             assert evaluate("document.querySelector('.cc-product-detail').textContent", text=True) == detail
             assert evaluate("document.querySelectorAll('.cc-product-detail')[1].textContent === 'Blue · <em>Navy</em>'")
             stage.clear()
+            check_working_position(stage, show, evaluate, track, volume, forecast)
             check_thumbnails(show, evaluate)
             stage.clear()
             # Lose the link after queuing a card, before WebKit can tell

@@ -304,7 +304,7 @@ _HEARD_UNPLAY = re.compile(r"^(\s*)un[\s-]?(play)\b", re.I)
 
 # A quotation mark, or a single one that opens a word ("Type 'Hello.'");
 # the apostrophe inside "I'm" is not one.
-_QUOTE = re.compile(r"[\"“”«»]|(?<!\w)['‘](?=\S)")
+_QUOTE = re.compile(r"[\"“”«»]|(?<!\w)['‘]")
 
 
 def heard_play(text: str, *, music: bool = True) -> str:

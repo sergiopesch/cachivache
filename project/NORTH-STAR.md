@@ -4,20 +4,20 @@ The wardrobe demo (ADR 0004 on ADR 0003) as steps in story order. **Each agent r
 before every run, does its Next up, and updates its row (status, evidence) in the same PR that
 lands the work.** No PRs only to update this file: the hourly director pass folds changes in.
 
-**Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio (17 Dec 07:00 UTC; step 8 works spoken through the silent test mic on the installed app (ac0f5e7): products card in every run, first card 0.57 s after end of speech, down from 1.76 s at midnight. Steps 1-4 with sound wait for Sergio).
+**Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio (17 Dec 08:00 UTC; step 8 works spoken through the silent test mic on the installed app (ac0f5e7): products card in every run, first card 0.57 s after end of speech, down from 1.76 s at midnight. Steps 1-4 with sound wait for Sergio).
 
 ## Next up
 
 | Agent | Now | Done when | Queued behind it |
 | --- | --- | --- | --- |
-| Claude | Speed of every spoken step: transcription overlaps the VAD hangover (#360, installed app ac0f5e7: first card 0.57 s median, 0.77 s p95 after end of speech, was 0.78 s; peek reused in 18 of 20; brain.log now says `speech: peek reused` or `speech: peek missed`). Next: open the request's session at peek time and find why 2 of 20 peeks were missed, then tune the 0.45 s hangover on Sergio's own recordings | Silent spoken shop test on the installed app: first card median under 0.5 s, peek reused in 20 of 20, still 20 of 20 runs with products | 6. Unaltered studio cut-out bench and wiring once Sergio says yes to the two model downloads (card in the build thread); 8. Burberry product pages are the shop tail (products 2.1 s p95 spoken) |
+| Claude | Speed of every spoken step: transcription overlaps the VAD hangover (#360, installed app ac0f5e7: first card 0.57 s median, 0.77 s p95 after end of speech, was 0.78 s; peek reused in 18 of 20; brain.log now says `speech: peek reused` or `speech: peek missed`). Next: open the request's session at peek time and find why 2 of 20 peeks were missed, then tune the 0.45 s hangover on Sergio's own recordings | Silent spoken shop test on the installed app: first card median under 0.5 s, peek reused in 20 of 20, still 20 of 20 runs with products | 6. Unaltered studio cut-out: Sergio said yes to both downloads (07:56 UTC); timing bench on synthetic images on the ThinkPad, then wiring, then edge quality on his own photos; 8. Burberry product pages are the shop tail (products 2.1 s p95 spoken) |
 | Codex | 12. Liquid Glass design (#261) | Logo, icons, tray, status window and all cards restyled, now-playing card included, merged and shown on the ThinkPad | 7. 3D avatar (#180) |
 
 ## Waits on Sergio
 
 - Steps 1-4 through the installed app with sound (music plays, volume moves, a real track for the now-playing card): first spoken try when he is at the machine.
 - Spotify Premium yes or no (needed for "play X" through the Web API, #186).
-- Step 6: a yes on the card asking to download the two cut-out models (MODNet, BiRefNet lite) to the ThinkPad. The laptop session would not take the yes he gave in the wardrobe thread at 23:48 as covering it.
+- Step 6: Sergio said yes to the MODNet and BiRefNet lite downloads (07:56 UTC). The bench runs on synthetic images; edge quality needs his own photos.
 - Step 5 (three-pose capture) needs the camera, and step 6 edge quality needs his own photos, so both wait for him.
 - Nothing else blocks tonight's work: shop, answers, the stage checks and the studio model bench run silently.
 

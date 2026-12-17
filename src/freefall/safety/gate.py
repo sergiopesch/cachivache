@@ -387,6 +387,24 @@ def _asks_for_wifi(cmd: Command, context: str) -> bool:
     return instant.plan(intent, 1, 1) == [cmd.raw]
 
 
+def _asks_to_open(cmd: Command, context: str) -> bool:
+    """Whether the user's task asks to open exactly this app or folder, by
+    the instant grammar ("open the calculator", "open Firefox"): the same
+    test as `_asks_for_wifi`. Opening is harmless and undone by closing the
+    window (ADR 0003 rule 5); a decider call here only added 0.4 to 2 s on
+    the ThinkPad (#175). Anything the grammar does not read as exactly this
+    open (a model's own open, a URL, another name) is still risk-checked."""
+    from .. import instant
+
+    task = context.rsplit("\nRecent:", 1)[0].removeprefix("Task:").strip()
+    if "\n" in task or "\r" in task:
+        return False
+    intent = instant.match(task, platform="linux")
+    if intent is None or intent.kind != "open":
+        return False
+    return instant.plan(intent, 1, 1) == [cmd.raw]
+
+
 class SafetyGate:
     def __init__(
         self,
@@ -647,6 +665,14 @@ class SafetyGate:
             return Verdict("confirm", WIFI_UNASKED)
         if v is None and self.needs_risk_check(cmd, held):
             why = self.fast_allow(cmd, held)
+            if (
+                why is None
+                and cmd.verb == "open"
+                and not (self.held_keys(held) or self.mouse_held(held))
+                and self.user_request()
+                and _asks_to_open(cmd, context)
+            ):
+                why = "the user asked to open exactly this"
             if why is not None:
                 return Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True)
             score, ms, backend = await self.risk(cmd, frame, context, under, targets)

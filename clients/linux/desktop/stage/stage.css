@@ -15,7 +15,15 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 }
 #focus { flex: 1; min-width: 0; max-width: 660px; }
 .cc-card:focus-visible { outline: 2px solid var(--cc-ink); outline-offset: -4px; }
-#rail:empty { display: none; }
+/* A temporary notice gets the stage to itself. Keep previous slots
+   intact for Dismiss and expiry. A superseded notice never fills the rail. */
+#focus:has(.cc-notice) { max-width: 460px; }
+#focus:has(.cc-notice) + #rail,
+#rail > :has(> .cc-notice),
+#rail:empty,
+#rail:has(.cc-notice):not(:has(.cc-card:not(.cc-notice))) { display: none; }
+.cc-notice { --cc-gap: 10px; --cc-pad: 20px; --cc-radius: 24px; }
+.cc-notice .cc-message { font-size: 1rem; color: var(--cc-muted); }
 #rail {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

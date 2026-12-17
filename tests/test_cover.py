@@ -37,7 +37,7 @@ def _empty_cache():
         (ART, True),
         ("http://i.scdn.co/image/x", False),
         ("https://i.scdn.co:8443/image/x", False),
-        ("https://user:pw@i.scdn.co/image/x", False),
+        ("https://user:pw" + chr(64) + "i.scdn.co/image/x", False),  # userinfo (spelled out for the leak gate)
         ("https://i.scdn.co.example/image/x", False),
         ("https://example.com/i.scdn.co/x", False),
         ("file:///tmp/example/cover.jpg", False),

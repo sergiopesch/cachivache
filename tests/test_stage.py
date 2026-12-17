@@ -763,7 +763,8 @@ def test_a_new_request_starts_on_an_empty_stage():
             return "done"
 
         fake = SimpleNamespace(stage=hub)
-        assert await Session._fresh_stage(fake, True, work()) == "done"
+        fake._clear_stage = lambda user=True: Session._clear_stage(fake, user)
+        assert await Session._fresh_stage(fake, True, work) == "done"
         assert ran == [{}] and hub.cards == {}
         assert hub.was_closed("c_weather") and hub.was_closed("c_vol")
         assert await hub.publish(card("c_weather"), owner=owner, replace_only=True) == 0
@@ -771,7 +772,7 @@ def test_a_new_request_starts_on_an_empty_stage():
 
         # A task the user did not start (MCP, Live delegation) leaves the stage alone.
         await hub.publish(card("c_keep"), owner=owner)
-        assert await Session._fresh_stage(fake, False, work()) == "done"
+        assert await Session._fresh_stage(fake, False, work) == "done"
         assert "c_keep" in hub.cards
 
     asyncio.run(run())

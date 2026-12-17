@@ -1106,26 +1106,27 @@ class Session:
         # search send the request (session.created answers/web_search).
         answers = self.cfg.answers and key is None and provider is None and "answers.disclosed" in self.capabilities
         self.job = asyncio.create_task(
-            self._fresh_stage(
-                user, self.answer_or_plan(b, t, spoken=stt_ms is not None) if answers else self.plan(b, t)
-            )
+            self.answer_or_plan(b, t, spoken=stt_ms is not None, fresh=user)
+            if answers
+            else self._fresh_stage(user, lambda: self.plan(b, t))
         )
         return self.describe(t)
 
-    async def _fresh_stage(self, user, work):
+    async def _clear_stage(self, user=True):
         """A request of the user's starts on an empty stage: earlier cards
         (answers, products, system cards and their Undo) come down first, so
         the stage only ever shows what was just asked for and nothing from an
         earlier request can be repainted by a later one."""
         if user and self.stage is not None:
-            try:
-                await self.stage.clear()
-            except BaseException:
-                work.close()
-                raise
-        return await work
+            await self.stage.clear()
 
-    async def answer_or_plan(self, b, t, spoken=False):
+    async def _fresh_stage(self, user, work):
+        """Clear the stage, then run `work()` (built only then, so a Stop
+        before the first step leaves no coroutine that was never awaited)."""
+        await self._clear_stage(user)
+        return await work()
+
+    async def answer_or_plan(self, b, t, spoken=False, fresh=False):
         """Questions are answered by a text model and Brave Search, shown as
         a say line; ACT or an unrecognised route goes to the planner. A
         router call that fails stops the task without planning (#214)."""
@@ -1150,6 +1151,9 @@ class Session:
             self.tasks.note(message, t.id)
             await self.emit("error", code="unclear", message=message)
             return await self._answer_finished(t)
+        # Only now: speech that was not a request (ignored above) leaves the
+        # last card and its Undo where they are.
+        await self._clear_stage(fresh)
         if request != t.title:
             # The task list, follow-up history and the planner's prompt all
             # read the title: keep only the request there too.
@@ -1545,7 +1549,9 @@ class Session:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant=intent.kind)
         self.stopped.discard(t.id)
         self.current = t.id
-        self.job = asyncio.create_task(self._fresh_stage(user, self.run_instant(t, intent, decider, stt_ms=stt_ms)))
+        self.job = asyncio.create_task(
+            self._fresh_stage(user, lambda: self.run_instant(t, intent, decider, stt_ms=stt_ms))
+        )
         return self.describe(t)
 
     def pointer_px(self, frame):

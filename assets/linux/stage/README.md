@@ -62,3 +62,29 @@ transparency, reload with `?test` and check that the card stays solid.
 The checks also exercise a private status message.
 
 [Light preview](light.png) · [Dark preview](dark.png)
+
+## Live stage window
+
+The [light](window-light.png) and [dark](window-dark.png) captures show
+the GTK window with fictional music, volume and weather data. A lone card
+sits in the centre. Earlier cards keep their full contrast and move below
+the current one when the window is 760 pixels wide or narrower.
+
+With the desktop dependencies, WebKitGTK 6, Xvfb and D-Bus installed,
+run these offline checks from the repository root. Both use an isolated
+display, an in-memory settings backend and synthetic cards.
+
+```sh
+for width in '' '--narrow'; do
+  GDK_BACKEND=x11 GSETTINGS_BACKEND=memory GSK_RENDERER=cairo \
+    PYTHONPATH=clients/linux/desktop xvfb-run -a dbus-run-session -- \
+    /usr/bin/python3 assets/linux/stage/check_window.py $width
+done
+```
+
+The check exercises both themes, Dismiss, promotion of the previous card
+and clearing the stage before a capture. It measures 30 warm weather
+updates per theme after five warm-ups, from submission to the WebKit
+paint callback. Use `--timings-only` with the previous layout to skip the
+new positioning checks. Software rendering on Xvfb cannot establish the
+installed app’s performance on Wayland.

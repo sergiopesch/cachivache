@@ -314,3 +314,18 @@ def test_bare_phrases_that_are_not_clothing_stay_unclear(said):
 def test_misheard_shop_names_pick_the_right_shop():
     assert shop.parse_query("black jacket on Zara or Unico") == (("zara", "uniqlo"), "black jacket")
     assert shop.parse_query("coat from Burbery") == (("burberry",), "coat")
+
+
+@pytest.mark.parametrize("said", ["jacket on UNİQLO", "coat on Unıqlo", "find me a jacket on ZARA or UNİQLO"])
+def test_non_ascii_lookalikes_of_a_shop_name_are_a_miss_not_an_error(said):
+    # re.I alone lets "İ" and "ı" match "i" (Codex review on #328).
+    assert answers.early_shop(said) is None
+    # A bare phrase is unclear; with a request word the router decides.
+    assert answers.spoken_clause(said) == (said if said.startswith("find") else None)
+    # Not read as Uniqlo: no shop named means all three, as for any query.
+    assert shop.parse_query(said)[0] == (("zara",) if "ZARA" in said else ("zara", "uniqlo", "burberry"))
+
+
+def test_accented_spanish_still_names_the_shop():
+    assert answers.early_shop("búscame una chaqueta en Zara") == "chaqueta on Zara"
+    assert answers.early_shop("cinturón de cuero en ZARA") == "cinturón de cuero on Zara"

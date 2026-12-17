@@ -351,7 +351,9 @@ def early_query(clause: str) -> str | None:
 
 # Shop names as spoken, misheard spellings included (shop/brands.py).
 SHOP_ALIASES = SPOKEN
-_SHOP = r"(?:" + "|".join(sorted(SHOP_ALIASES, key=len, reverse=True)) + r")"
+# ASCII-only case folding for the shop token: under re.I, Unicode "İ" and
+# "ı" match "i", and no lookup key exists for them (Codex review on #328).
+_SHOP = r"(?a:" + "|".join(sorted(SHOP_ALIASES, key=len, reverse=True)) + r")"
 _SHOPS = rf"{_SHOP}(?:(?:\s*,\s*|\s+(?:or|and|o|y)\s+){_SHOP})*"
 _ITEM = r"(?P<item>[^\W\d_]+(?:[\s'-][^\W\d_]+){0,5})"
 _SHOP_EN = re.compile(
@@ -428,7 +430,10 @@ def early_shop(clause: str) -> str | None:
             if not _garment(item):
                 return None  # not clearly clothing: the router decides
             shops = re.findall(_SHOP, m.group("shops"), re.I)
-            names = " or ".join(dict.fromkeys(SHOP_ALIASES[s.casefold()].capitalize() for s in shops))
+            keys = [SHOP_ALIASES.get(s.lower()) for s in shops]
+            if not keys or None in keys:
+                return None
+            names = " or ".join(dict.fromkeys(k.capitalize() for k in keys))
             return f"{item} on {names}"
     return None
 

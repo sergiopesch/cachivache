@@ -28,8 +28,9 @@ Search = Callable[[str], Awaitable[list[web.Result]]]
 Fetch = Callable[[str], Awaitable[Product | None]]
 
 
+# ASCII-only case folding for the shop token (see tools/answer.py _SHOP).
 _BRAND_WORD = re.compile(
-    r"\b(?:(?:on|at|from|in|en|de)\s+)?(" + "|".join(sorted(SPOKEN, key=len, reverse=True)) + r")('s)?\b", re.I
+    r"\b(?:(?:on|at|from|in|en|de)\s+)?((?a:" + "|".join(sorted(SPOKEN, key=len, reverse=True)) + r"))('s)?\b", re.I
 )
 _JOIN = re.compile(r"\s*(?:,|\band\b|\bor\b|\by\b|\bo\b)\s*(?=$)|^\s*(?:,|\band\b|\bor\b)\s*", re.I)
 
@@ -37,7 +38,7 @@ _JOIN = re.compile(r"\s*(?:,|\band\b|\bor\b|\by\b|\bo\b)\s*(?=$)|^\s*(?:,|\band\
 def parse_query(text: str) -> tuple[tuple[str, ...], str]:
     """(shops named, item words): "black jacket on Zara or Uniqlo" ->
     (("zara", "uniqlo"), "black jacket"). No shop named: all three."""
-    named = tuple(dict.fromkeys(SPOKEN[w] for w in (m.group(1).lower() for m in _BRAND_WORD.finditer(text))))
+    named = tuple(dict.fromkeys(k for k in (SPOKEN.get(m.group(1).lower()) for m in _BRAND_WORD.finditer(text)) if k))
     what = _BRAND_WORD.sub(" ", text)
     what = " ".join(what.split())
     for _ in range(3):

@@ -1159,7 +1159,11 @@ class Session:
             return await self._shop(t, out)
         timing = " ".join(f"{k}={v:.0f}ms" for k, v in out.ms.items())
         # The query is the user's words: log only its size.
-        log(f"task {t.id} {out.kind}: {timing}" + (f" query_chars={len(out.query)}" if out.query else ""))
+        log(
+            f"task {t.id} {out.kind}: {timing}"
+            + (f" query_chars={len(out.query)}" if out.query else "")
+            + (f" answer_failed={','.join(out.failed)}" if out.failed else "")
+        )
         if self.telemetry:
             self.telemetry.event(
                 "answer", task_id=t.id, kind=out.kind, **{f"{k}_ms": round(v) for k, v in out.ms.items()}

@@ -373,7 +373,7 @@ def test_a_spoken_aside_never_reaches_the_answer_model_or_brave(monkeypatch, spo
     aside before it carries only the last clause (Codex review of #171)."""
     import freefall.server.session as session_mod
 
-    provider = FakeProvider(script=["SEARCH London weather\n", "Sunny, 12°C.\n"])
+    provider = FakeProvider(script=["Sunny, 12°C.\n"])
     queries = []
 
     async def search(query, key):
@@ -399,11 +399,11 @@ def test_a_spoken_aside_never_reaches_the_answer_model_or_brave(monkeypatch, spo
 
     seen = asyncio.run(go())
     assert any(e["type"] == "say" for e in seen)
-    assert len(provider.calls) == 2
+    assert len(provider.calls) == 1  # a listed weather question skips the router
     for call in provider.calls:
         for m in call["messages"]:
             assert "PRIVATE_ASIDE" not in m.content
-    # The question is searched as said while the router decides (#216): still
+    # The search query is rebuilt from the listed place (#216, #228): still
     # only the request clause, never the aside.
     assert queries == ["weather London"]
 
@@ -460,49 +460,45 @@ def _timed_search(results, delay=0.05, fail=None):
     return calls, search
 
 
-def test_a_question_is_searched_while_the_router_decides():
+def test_a_listed_weather_question_skips_the_router_and_searches_at_once():
     calls, search = _timed_search(WEATHER, delay=0.2)
-    router = FakeProvider(script=["SEARCH London weather today\n", "12°C and cloudy.\n"], first_token_s=0.2)
+    provider = FakeProvider(script=["12°C and cloudy.\n"], first_token_s=0.2)
 
     async def go():
         t = asyncio.get_running_loop().time()
         out = await answers.answer(
-            "What's the weather in London?", router, "k", today=TODAY, search=search, speculate=True
+            "What's the weather in London?", provider, "k", today=TODAY, search=search, speculate=True
         )
         return out, asyncio.get_running_loop().time() - t
 
     out, took = run(go())
     assert calls == ["weather London"]  # one search, rebuilt from the place
     assert out.kind == "search" and out.text == "12°C and cloudy." and out.query == calls[0]
-    # Route 0.2 s + answer 0.2 s; the 0.2 s search ran under the route (0.6 s in a row).
-    assert took < 0.55
-    assert out.ms["search"] < 100
+    # Search 0.2 s + answer 0.2 s; no router call before them.
+    assert took < 0.5
+    assert len(provider.calls) == 1
+    assert provider.calls[0]["messages"][0].content.startswith("Answer the user's request")
+    assert out.ms["route"] < 5
 
 
 @pytest.mark.parametrize("reply", ["ACT\n", "ANSWER 30.48 cm.\n", "something odd\n"])
-def test_an_early_search_is_dropped_when_the_router_does_not_choose_search(reply):
+def test_anything_outside_the_grammar_is_routed_and_never_searched_early(reply):
     calls, search = _timed_search(WEATHER, delay=0.5)
-
-    async def go():
-        out = await answers.answer(
-            "what is the weather like in Leeds",
+    out = run(
+        answers.answer(
+            "what is the weather like in the office",
             FakeProvider(script=reply, first_token_s=0.05),
             "k",
             today=TODAY,
             search=search,
             speculate=True,
         )
-        pending = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
-        await asyncio.sleep(0)
-        return out, pending
-
-    out, pending = run(go())
-    assert calls == ["weather Leeds"]
-    assert all(t.cancelled() or t.done() for t in pending)
+    )
+    assert calls == []
     assert (out is None) == (not reply.startswith("ANSWER"))
 
 
-def test_a_router_failure_drops_the_early_search():
+def test_a_router_failure_searches_nothing():
     calls, search = _timed_search(WEATHER, delay=0.5)
 
     class Broken:
@@ -511,7 +507,8 @@ def test_a_router_failure_drops_the_early_search():
             yield ""
 
     with pytest.raises(answers.RouteError):
-        run(answers.answer("What's the weather in Leeds?", Broken(), "k", today=TODAY, search=search, speculate=True))
+        run(answers.answer("What's on in Leeds?", Broken(), "k", today=TODAY, search=search, speculate=True))
+    assert calls == []
 
 
 def test_no_early_search_without_speculate_a_key_or_an_information_question():
@@ -532,18 +529,21 @@ def test_no_early_search_without_speculate_a_key_or_an_information_question():
         assert calls == []
 
 
-def test_empty_early_results_retry_once_with_the_router_query_and_errors_stand():
+def test_empty_or_failed_early_searches_stand_without_a_second_try():
     calls, search = _timed_search([])
-    router = FakeProvider(script=["SEARCH London weather\n", "Cloudy.\n"])
-    out = run(answers.answer("What's the weather in London?", router, "k", today=TODAY, search=search, speculate=True))
-    assert calls == ["weather London", "London weather"] and out.query == "London weather"
+    provider = FakeProvider(script=["Cloudy.\n"])
+    out = run(
+        answers.answer("What's the weather in London?", provider, "k", today=TODAY, search=search, speculate=True)
+    )
+    assert calls == ["weather London"] and out.kind == "search" and "No web results" in out.text
+    assert provider.calls == []  # no model call for nothing
 
     calls, search = _timed_search(WEATHER, fail=web.SearchError("Brave Search: HTTP 429"))
     with pytest.raises(web.SearchError, match="429"):
         run(
             answers.answer(
                 "What's the weather in Leeds?",
-                FakeProvider(script="SEARCH weather\n"),
+                FakeProvider(script="x\n"),
                 "k",
                 today=TODAY,
                 search=search,
@@ -557,7 +557,7 @@ def test_empty_early_results_retry_once_with_the_router_query_and_errors_stand()
         run(
             answers.answer(
                 "What's the weather in Leeds?",
-                FakeProvider(script="SEARCH weather\n"),
+                FakeProvider(script="x\n"),
                 "k",
                 today=TODAY,
                 search=search,
@@ -566,56 +566,6 @@ def test_empty_early_results_retry_once_with_the_router_query_and_errors_stand()
             )
         )
     assert len(calls) == 1
-
-
-def test_both_search_attempts_share_one_deadline_and_a_repeat_query_is_skipped(monkeypatch):
-    calls = []
-    router = FakeProvider(script=["SEARCH London weather today\n"])
-
-    async def go():
-        loop = asyncio.get_running_loop()
-        now = loop.time()
-        monkeypatch.setattr(loop, "time", lambda: now)
-
-        def advance():
-            nonlocal now
-            now += 0.08
-
-        async def search(query, key):
-            calls.append(query)
-            # Let the real asyncio timers run on a controlled clock. Two
-            # 80 ms attempts fit separate 100 ms budgets but not a shared one.
-            loop.call_soon(advance)
-            await asyncio.sleep(0.08)
-            return []
-
-        with pytest.raises(web.SearchError, match="in time"):
-            await answers.answer(
-                "What's the weather in London?",
-                router,
-                "k",
-                today=TODAY,
-                search=search,
-                speculate=True,
-                answer_timeout_s=0.1,
-            )
-
-    run(go())
-    assert calls == ["weather London", "London weather today"]
-
-    # The router asked for exactly the early query: no second identical request.
-    calls, search = _timed_search([], delay=0)
-    out = run(
-        answers.answer(
-            "What's the weather in London?",
-            FakeProvider(script="SEARCH Weather London\n"),
-            "k",
-            today=TODAY,
-            search=search,
-            speculate=True,
-        )
-    )
-    assert calls == ["weather London"] and out.kind == "search" and "No web results" in out.text
 
 
 def test_a_spoken_aside_stays_out_of_the_planner_fallback_and_unclear_speech_sends_nothing(monkeypatch):
@@ -1175,3 +1125,69 @@ def test_a_card_no_window_took_is_not_a_dismissal_so_the_answer_still_arrives():
 
     stream = asyncio.run(go())
     assert stream.shown and not stream.dismissed()  # the session falls back to a say line
+
+
+def test_an_empty_or_failed_answer_gets_one_retry_before_the_titles():
+    calls, search = _timed_search(WEATHER, delay=0)
+
+    class Flaky:
+        def __init__(self, replies):
+            self.replies = list(replies)
+
+        async def stream(self, *a, **k):
+            r = self.replies.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            yield r
+
+    out = run(
+        answers.answer(
+            "What's the weather in London?", Flaky(["", "12°C."]), "k", today=TODAY, search=search, speculate=True
+        )
+    )
+    assert out.text == "12°C." and out.failed == ["empty"]
+
+    out = run(
+        answers.answer(
+            "What's the weather in London?",
+            Flaky([RuntimeError("HTTP 500"), RuntimeError("HTTP 500")]),
+            "k",
+            today=TODAY,
+            search=search,
+            speculate=True,
+        )
+    )
+    assert out.text.startswith("Top results") and out.failed == ["RuntimeError(HTTP 500)"] * 2
+
+
+def test_a_provider_error_names_its_status_in_the_log_line():
+    from freefall.providers.base import ProviderError
+
+    calls, search = _timed_search(WEATHER, delay=0)
+
+    class Failing:
+        async def stream(self, *a, **k):
+            raise ProviderError("OpenAI Responses: HTTP 503")
+            yield ""
+
+    out = run(
+        answers.answer("What's the weather in London?", Failing(), "k", today=TODAY, search=search, speculate=True)
+    )
+    assert out.failed == ["ProviderError(HTTP 503)"] * 2
+
+
+def test_a_provider_message_never_reaches_the_log():
+    from freefall.providers.base import ProviderError
+
+    calls, search = _timed_search(WEATHER, delay=0)
+
+    class Echoing:
+        async def stream(self, *a, **k):
+            raise ProviderError("Service rejected sample-private-query")
+            yield ""
+
+    out = run(
+        answers.answer("What's the weather in London?", Echoing(), "k", today=TODAY, search=search, speculate=True)
+    )
+    assert out.failed == ["ProviderError", "ProviderError"]
+    assert not any("sample-private-query" in f for f in out.failed)

@@ -13,9 +13,18 @@ use std::time::{Duration, Instant};
 
 use freefall_client_core::voice;
 
-/// `pw-record` (pipewire-bin) writing raw samples to stdout.
+/// `pw-record` (pipewire-bin) writing raw samples to stdout, from the
+/// default source, or the PipeWire node named in `CACHIVACHE_MIC_TARGET`
+/// (a test source, or a microphone other than the default).
 pub fn pw_record() -> Command {
+    pw_record_from(std::env::var("CACHIVACHE_MIC_TARGET").ok().as_deref())
+}
+
+pub fn pw_record_from(target: Option<&str>) -> Command {
     let mut c = Command::new("pw-record");
+    if let Some(t) = target.map(str::trim).filter(|t| !t.is_empty()) {
+        c.arg("--target").arg(t);
+    }
     c.args(["--raw", "--rate", "24000", "--channels", "1", "--format", "s16", "-"]);
     c
 }
@@ -107,6 +116,65 @@ pub fn record_until(mut source: Command, length: Duration, done: &AtomicBool) ->
     Ok(pcm)
 }
 
+/// Hands-free listening: the microphone stays open and each spoken
+/// utterance (cut by [`crate::vad`]) arrives on a channel as PCM16 bytes.
+/// Audio stays in memory; dropping the listener closes the microphone.
+pub struct Listener {
+    child: std::process::Child,
+    reader: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Listener {
+    /// Utterances come on the returned channel. The channel closes when the
+    /// recorder ends (the microphone went away): the caller stops listening.
+    pub fn start(mut source: Command, p: crate::vad::Params) -> Result<(Listener, mpsc::Receiver<Vec<u8>>), String> {
+        let mut child = source
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("microphone: could not start {:?}: {e}", source.get_program()))?;
+        let mut out = child.stdout.take().ok_or("microphone: no output")?;
+        let (tx, rx) = mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let mut vad = crate::vad::Vad::new(p);
+            let mut buf = [0u8; crate::vad::FRAME_BYTES];
+            loop {
+                match out.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        for u in vad.feed(&buf[..n]) {
+                            if tx.send(u).is_err() {
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        Ok((
+            Listener {
+                child,
+                reader: Some(reader),
+            },
+            rx,
+        ))
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        terminate(&self.child);
+        if wait_bounded(&mut self.child, GRACE).is_none() {
+            let _ = self.child.kill(); // closes the microphone
+        }
+        let _ = self.child.wait();
+        if let Some(r) = self.reader.take() {
+            let _ = r.join();
+        }
+    }
+}
+
 /// How long a recorder may take to exit once asked.
 const GRACE: Duration = Duration::from_millis(500);
 
@@ -161,7 +229,12 @@ mod tests {
 
     #[test]
     fn the_command_asks_for_what_the_brain_takes() {
-        let c = pw_record();
+        let c = pw_record_from(Some("cv_test.monitor"));
+        let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(&args[..2], ["--target", "cv_test.monitor"]);
+        let c = pw_record_from(Some(" "));
+        assert_eq!(c.get_args().count(), 8);
+        let c = pw_record_from(None);
         let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(c.get_program(), "pw-record");
         assert_eq!(
@@ -241,5 +314,27 @@ mod tests {
         let cap = voice::RATE as usize * 2 * voice::MAX_SECONDS as usize;
         let pcm = record(sh("exec cat /dev/zero"), Duration::from_secs(3)).unwrap();
         assert!(pcm.len() <= cap);
+    }
+
+    #[test]
+    fn a_listener_hands_over_each_utterance_and_closes_the_mic_when_dropped() {
+        let rate = voice::RATE as usize;
+        let mut samples = vec![0i16; rate / 2];
+        samples.extend((0..rate).map(|i| ((i as f32 * 0.05).sin() * 8000.0) as i16));
+        samples.extend(vec![0i16; rate]);
+        let path = std::env::temp_dir().join(format!("listen-{}.pcm", std::process::id()));
+        std::fs::write(&path, voice::to_bytes(&samples)).unwrap();
+        let (l, rx) = Listener::start(
+            sh(&format!("cat '{}'; exec sleep 30", path.display())),
+            crate::vad::Params::default(),
+        )
+        .unwrap();
+        let u = rx.recv_timeout(Duration::from_secs(5)).expect("one utterance");
+        assert!(u.len() / 2 >= rate, "the whole second of speech");
+        let start = Instant::now();
+        drop(l);
+        assert!(start.elapsed() < Duration::from_secs(3), "the recorder was stopped");
+        assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
+        let _ = std::fs::remove_file(path);
     }
 }

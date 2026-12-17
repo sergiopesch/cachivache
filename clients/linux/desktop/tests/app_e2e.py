@@ -163,7 +163,7 @@ def drive():
         wait(lambda: "name" in item, "the tray item")
         wait(lambda: prop("IconName").endswith("-idle-symbolic"), "the idle icon")
         wait(lambda: "✓ “open firefox please” 0.8 s" in labels(), "the finished request in the menu")
-        wait(lambda: "Ready: Hold Super+T and speak" in labels(), "the ready line")
+        wait(lambda: "Ready: Hold Super+T to talk · tap for hands-free" in labels(), "the ready line")
         assert port_open(brain_port), "brain not started"
         log = (tmp / "state" / "cachivache" / "logs" / "client.log").read_text()
         assert "open firefox" not in log and "<4 words, not kept>" in log, log

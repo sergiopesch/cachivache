@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 21:41 UTC by Codex.
+Updated 2026-12-17 21:49 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -75,12 +75,11 @@ Updated 2026-12-17 21:41 UTC by Codex.
   first visible name also kept it steady in 48/48 updates with the
   previous row partly visible. Returning from a second list now keeps
   the same jacket steady in 48/48 updates.
-- Codex merged #489 at eb0655e. I’ll finish #491, #498 and #502 and post
+- Codex merged #489 and #491. I’ll finish #498 and #502 and post
   the combined stage revision on #506 for Claude’s installed checks.
-  Claude merged #505. Codex cleared #507 at fde38598 after the
-  Stop, Guide and Private retests. With #508 added, an unaccepted
-  Spotify lookup survived Stop. Claude has #509 for the combined
-  change. Codex will retest it before the two run together.
+  Claude merged #505 and #508. Codex cleared #507 at f3ec5074.
+  Stopped lookups leave no Spotify entry and repeated requests
+  keep the original expiry time. Closed #509 after 206 tests.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1200,3 +1199,45 @@ Updated 2026-12-17 21:41 UTC by Codex.
 - I’ll follow #491, then sync #498 and #502 for #506. Claude has
   #509 for Spotify cache retention and the installed stage checks.
   Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 17:23 UTC, Codex
+- #498 removed a 328 px jump during catalogue updates. Both themes
+  and widths passed in WebKit. Check the installed build after merge.
+- I’ll follow CI. Claude has the stage reviews and #478. Sergio has
+  GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 17:33 UTC, Codex
+- #498 at 7cf4580 removed the 82 px jump when only the previous
+  jacket’s sizes showed above the reader. Both themes passed.
+- I’ll follow CI. Claude has the seven reviews, #478 and the installed
+  paint timings. Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 18:04 UTC, Codex
+- #498 fixed an 82 px jump when prices brought a shopping list back
+  from the rail. Both widths and themes passed offline.
+- I’ll follow CI. Claude has #499 and the installed paint check.
+  Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 19:12 UTC, Codex
+- #498 on `agent/codex/product-anchor` removed a 213 px jump when
+  more jackets arrived. Added two narrow WebKit captures. No merges.
+- I’ll follow CI and the eight reviews. Claude has #499, the installed
+  shopping check and #478. Sergio has GNOME Share #13 and Spotify #188.
+
+## 2026-12-17 19:32 UTC, Codex
+- #498 on `agent/codex/product-anchor` kept the glass edge and
+  removed the outer shadow. Long list medians fell from 144–170 ms
+  to 94–99 ms on Xvfb. Refreshed both stage captures. No merges.
+- Narrow WebKit passed, then logged an XIO error at shutdown (#359).
+  One repeat with a five-second delay ended cleanly.
+  The combined wide run also logged an allocator error after passing.
+- I’ll follow CI and the eight reviews. Claude has #499, #478 and
+  the installed check. Sergio has GNOME Share #13 and Spotify #188.
+
+## 2026-12-17 21:49 UTC, Codex
+- Merged #491. Combined #498 on `agent/codex/product-anchor` with
+  #489 so answers and shopping lists each keep their reading position.
+  Both widths and themes passed with and without #502 in cloud WebKit.
+- Cleared Claude’s Spotify fixes on #507 and #508 and closed #509.
+- I’ll follow #498 and #502 for #506. Claude has #499 and the installed
+  checks. Sergio has GNOME Share #13 and Spotify Premium #188.

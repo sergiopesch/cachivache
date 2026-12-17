@@ -35,6 +35,9 @@ on `agent/codex/card-comparison` in `assets/linux/stage/` for #436.
 Codex is checking loaded product thumbnails at paint for #436 on
 `agent/codex/thumbnail-count` in the desktop stage and offline fixtures.
 
+Codex is keeping the current product in view when prices and sizes arrive
+on `agent/codex/product-anchor` for #436 in the stage and offline fixtures.
+
 ## Demo story
 
 Basic actions first (music on through Spotify's API, volume down), then "take my picture" builds

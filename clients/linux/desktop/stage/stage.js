@@ -74,11 +74,28 @@
     }
   }
 
+  // The shop swaps priced results into existing rows. Sizes can wrap
+  // above the reader, so a pixel offset alone can lose the current item.
+  function productAnchor(slot) {
+    // A sliver of the previous row can still show its sizes. Follow
+    // the first visible product name so that sliver is free to resize.
+    const names = slot.querySelectorAll(".cc-product-name");
+    for (let index = 0; index < names.length; index++) {
+      const { top, bottom } = names[index].getBoundingClientRect();
+      if (bottom > 0) return index > 0 && top < innerHeight ? { index, top } : null;
+    }
+    return null;
+  }
+
   // WebKit can scroll a just-focused article back to its heading. Restore
   // the reading position after the last focus change, including manual dismissal.
   function restoreReadingPosition(slot) {
     if (slot?.readingTop != null) {
-      window.scrollTo(0, slot.readingTop);
+      const anchor = slot.productAnchor;
+      delete slot.productAnchor;
+      const name = anchor && slot.querySelectorAll(".cc-product-name")[anchor.index];
+      const top = name ? window.scrollY + name.getBoundingClientRect().top - anchor.top : slot.readingTop;
+      window.scrollTo(0, Math.round(top));
       delete slot.readingTop;
     }
   }
@@ -95,6 +112,9 @@
     // on its own slot so clearing the stage also forgets it.
     const current = focus.firstElementChild;
     if (current?.querySelector(".cc-product, .cc-answer")) current.readingTop = window.scrollY;
+    // A price update can bring a list back from the rail. Measure it
+    // before another card changes its width or hides it behind a notice.
+    if (current?.readingTop > 0 && current.querySelector(".cc-product")) current.productAnchor = productAnchor(current);
     // Restoring focus to a rail control can scroll a new card out of view.
     if (msg.kind === "products" || msg.kind === "answer") slot.readingTop ??= 0;
     // A refusal can replace Working in place. Rendering the notice

@@ -468,13 +468,21 @@ SHOP_ALIASES = SPOKEN
 _SHOP = r"(?a:" + "|".join(sorted(SHOP_ALIASES, key=len, reverse=True)) + r")"
 _SHOPS = rf"{_SHOP}(?:(?:\s*,\s*|\s+(?:or|and|o|y)\s+){_SHOP})*"
 _ITEM = r"(?P<item>[^\W\d_]+(?:[\s'-][^\W\d_]+){0,5})"
+# "Let's buy some jackets in Zara" (Sergio, 17 Dec) is a request to see the
+# items: SHOP only ever searches and shows cards, it never buys.
+_WANT_EN = r"(?:let'?s|let us|i want to|i wanna|i'd like to|i would like to|i need to|help me) "
+_WANT_ES = r"(?:vamos a|quiero|quisiera|necesito|me gustaría|ayúdame a) "
 _SHOP_EN = re.compile(
-    rf"(?:can you |could you )?(?:(?:(?:find|show|get)(?: me)?|(?:search|look) for) )?(?:(?:a pair of|an|a|some) )?{_ITEM}"
+    rf"(?:can you |could you )?(?:{_WANT_EN})?"
+    rf"(?:(?:(?:find|show|get|buy)(?: me)?|(?:search|look|shop|go shopping) for|look at|see|browse) )?"
+    rf"(?:(?:a pair of|an|a|some|new) )?{_ITEM}"
     rf" (?:on|at|from|in) (?P<shops>{_SHOPS})",
     re.I,
 )
 _SHOP_ES = re.compile(
-    rf"(?:(?:búscame|buscame|busca|enséñame|enseñame|muéstrame|muestrame) )?(?:(?:un|una|unos|unas) )?{_ITEM}"
+    rf"(?:{_WANT_ES})?"
+    rf"(?:(?:búscame|buscame|busca|buscar|enséñame|enseñame|muéstrame|muestrame|comprar|compra|cómprame|ver|mirar) )?"
+    rf"(?:(?:un|una|unos|unas) )?{_ITEM}"
     rf" (?:en|de) (?P<shops>{_SHOPS})",
     re.I,
 )
@@ -545,7 +553,8 @@ def early_shop(clause: str) -> str | None:
     Uniqlo", or just "slim jeans on Zara"), or None. The item must be
     clothing words only (see _garment), so a bare phrase cannot be anything
     else. Such a request can only be SHOP, so the router is
-    skipped; nothing here buys anything (buy is not in the grammar)."""
+    skipped. "Buy" and "let's buy" are in the grammar because he says them
+    to see the items; SHOP only searches and shows cards, it never buys."""
     text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
     text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
     text = re.sub(r"[,\s]+(?:please|por favor)$", "", text, flags=re.I)

@@ -237,7 +237,6 @@ def test_a_shopping_request_naming_a_shop_skips_the_router(said, line, brands, w
 @pytest.mark.parametrize(
     "said",
     [
-        "buy me a black jacket on Zara",  # buying is never this path
         "find me a black jacket",  # no shop named: the router decides
         "find me a black jacket on Zara and then email it to Ana",
         "find me the cheapest black jacket on Zara under 50 pounds",
@@ -369,3 +368,52 @@ def test_observed_mishearings_are_corrected_in_a_clothing_phrase(said, line):
 )
 def test_unknown_words_negations_and_cancellations_never_skip_the_router(said):
     assert answers.early_shop(said) is None
+
+
+@pytest.mark.parametrize(
+    "said,line,what",
+    [
+        ("let's buy some jackets in Zara", "jackets on Zara", "jackets"),  # Sergio's words, 17 Dec
+        ("Let's buy some jackets in Zara.", "jackets on Zara", "jackets"),
+        ("buy me a black jacket on Zara", "black jacket on Zara", "black jacket"),
+        ("I want to buy a black wool coat from Burberry", "black wool coat on Burberry", "black wool coat"),
+        ("vamos a comprar unas zapatillas blancas en Zara", "zapatillas blancas on Zara", "zapatillas blancas"),
+        ("quiero ver chaquetas en Uniqlo", "chaquetas on Uniqlo", "chaquetas"),
+    ],
+)
+def test_buy_wording_shows_the_items_and_never_buys(said, line, what):
+    """He says "let's buy some jackets in Zara" to see the jackets. The SHOP
+    path only searches and shows cards; the search words carry no "buy"."""
+    assert answers.spoken_clause(said) is not None
+    assert answers.early_shop(said) == line
+    assert shop.parse_query(line)[1] == what
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["buy me a pizza on Zara", "let's buy the return policy on Zara", "buy a house in London", "buy it on Zara"],
+)
+def test_buy_wording_about_anything_else_still_goes_to_the_router(said):
+    assert answers.early_shop(said) is None
+
+
+@pytest.mark.parametrize(
+    "line,what",
+    [
+        ("buy some jackets on Zara", "jackets"),
+        ("let's buy some jackets Zara", "jackets"),
+        ("a pair of white sneakers at Uniqlo", "white sneakers"),
+        ("comprar unas zapatillas blancas en Zara", "zapatillas blancas"),
+        ("jackets", "jackets"),
+        # "new" can be the product's own name: it stays.
+        ("New Balance trainers", "New Balance trainers"),
+        ("find me New Balance trainers on Zara", "New Balance trainers"),
+        ("New York Yankees cap on Zara", "New York Yankees cap"),
+    ],
+)
+def test_ask_words_the_router_echoes_never_reach_the_shop_search(line, what):
+    assert shop.parse_query(line)[1] == what
+
+
+def test_new_before_a_garment_is_still_dropped_by_the_closed_grammar():
+    assert answers.early_shop("let's buy new jackets in Zara") == "jackets on Zara"

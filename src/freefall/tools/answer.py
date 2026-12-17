@@ -428,7 +428,12 @@ def early_shop(clause: str) -> str | None:
         if m:
             item = " ".join(m.group("item").split())
             if not _garment(item):
-                return None  # not clearly clothing: the router decides
+                # One misheard word in front ("Sim jeans" for "slim jeans",
+                # ThinkPad Whisper, 17 Dec) is dropped, never searched.
+                first, _, rest = item.partition(" ")
+                if not rest or not _garment(rest):
+                    return None  # not clearly clothing: the router decides
+                item = rest
             shops = re.findall(_SHOP, m.group("shops"), re.I)
             keys = [SHOP_ALIASES.get(s.lower()) for s in shops]
             if not keys or None in keys:

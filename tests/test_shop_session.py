@@ -304,7 +304,7 @@ def test_spoken_shop_requests_and_misheard_shop_names(said, line):
 
 @pytest.mark.parametrize(
     "said",
-    ["Crinch coat on Burberry", "my sister on Zara", "Sara on Zara", "the jacket I bought on Zara", "Unico"],
+    ["my sister on Zara", "Sara on Zara", "the jacket I bought on Zara", "Unico"],
 )
 def test_bare_phrases_that_are_not_clothing_stay_unclear(said):
     assert answers.early_shop(said) is None
@@ -329,3 +329,24 @@ def test_non_ascii_lookalikes_of_a_shop_name_are_a_miss_not_an_error(said):
 def test_accented_spanish_still_names_the_shop():
     assert answers.early_shop("búscame una chaqueta en Zara") == "chaqueta on Zara"
     assert answers.early_shop("cinturón de cuero en ZARA") == "cinturón de cuero on Zara"
+
+
+@pytest.mark.parametrize(
+    "said, line",
+    [
+        ("Sim Jeans on Zara.", "Jeans on Zara"),  # "slim" misheard on the ThinkPad mic path
+        ("find me a blak jacket on Uniqlo", "jacket on Uniqlo"),
+        ("Crinch coat on Burberry", "coat on Burberry"),
+    ],
+)
+def test_one_unknown_leading_word_is_dropped_never_searched(said, line):
+    assert answers.early_shop(said) == line
+    assert answers.spoken_clause(said) == said
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["my sister on Zara", "Alice password on Zara", "two unknown jeans on Zara", "Crinchcoat on Burberry"],
+)
+def test_more_than_one_unknown_word_or_no_garment_stays_out(said):
+    assert answers.early_shop(said) is None

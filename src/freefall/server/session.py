@@ -964,11 +964,6 @@ class Session:
             # Speech-to-text writes noise as tags ("[BLANK_AUDIO]", "(coughing)"):
             # those are not a request, so nothing is planned for them.
             text = clean_transcript(text)
-            # Lookups an earlier utterance started and never took are not
-            # for this one (tools/ahead.py).
-            from ..tools.ahead import AHEAD
-
-            AHEAD.heard()
             if not text:
                 await self.emit("error", code="audio", message="No speech heard")
                 return
@@ -985,6 +980,14 @@ class Session:
                 await self.stop()
                 return
             if not self.guard_tripped():
+                if not self.turn_busy():
+                    # Lookups an earlier utterance started and never took are
+                    # not for this one (tools/ahead.py). While a request or
+                    # its chain still runs, what was started for it stays:
+                    # speech heard meanwhile is refused as busy.
+                    from ..tools.ahead import AHEAD
+
+                    AHEAD.heard()
                 await self.start(text, user=True, stt_ms=stt_ms)  # spoken by the user
         except MissingSTTKey as exc:
             self.last_error = str(exc)

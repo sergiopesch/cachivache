@@ -304,8 +304,15 @@ _HEARD_UM = re.compile(
 _HEARD_UNPLAY = re.compile(r"^(\s*)un[\s-]?(play|turn)\b", re.I)
 # Whisper also drops the comma after the misheard opener ("I'm so I was
 # thinking play some house music"): the request needs it back to be found.
+# Not where the verb is the subject of a remark ("…thinking play is good
+# for children", "…thinking play was a good idea"): that stays unheard.
 _HEARD_THINKING = re.compile(
-    r"^(\s*Um, so i was (?:just )?thinking)\s+(?=(?:play|turn|pause|show|find|search|skip|raise)\b)", re.I
+    r"^(\s*Um, so i was (?:just )?thinking)\s+(?=(?:play|turn|pause|show|find|search|skip|raise)\b"
+    r"(?!\s*$|[.!?,;:]|\s+(?:is|isn['’]?t|was|wasn['’]?t|are|aren['’]?t|were|be|been|being|has|hasn['’]?t|have|had|"
+    r"can|can['’]?t|could|would|should|will|won['’]?t|might|may|must|does|doesn['’]?t|did|didn['’]?t|do|don['’]?t|"
+    r"seems?|feels?|sounds?|looks?|gets?|got|helps?|makes?|made|and|or|but|of|in|at|with|than|that|which|"
+    r"time|dates?|button|buttons?|results?|engines?)\b))",
+    re.I,
 )
 
 

@@ -21,6 +21,7 @@ from websockets.asyncio.server import serve as listen
 from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgrade
 
 from .dispatch import DryRunOnly
+from ..tools.ahead import AHEAD
 from .session import Session
 from .stage import LAUNCH_HEADER, TOKEN_ENV, CaptureRefused, StageHub, log, read_token, stage_path
 
@@ -134,6 +135,9 @@ class Hub:
                     result = {"value": await next(iter(self.sessions)).call(**req)}
             finally:
                 if stop:
+                    # With no app connected too: a peek whose short socket
+                    # has closed must start no lookup after this Stop.
+                    AHEAD.stop()
                     # After the request's own Stop, and whatever happened to
                     # it: end an Undo running on a standby session too.
                     await self._stop_standby()

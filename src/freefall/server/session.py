@@ -1,6 +1,7 @@
 """One app, one task store and at most one acting turn at a time."""
 
 import asyncio
+from functools import partial
 import contextlib
 import json
 import math
@@ -1083,7 +1084,11 @@ class Session:
                         return  # the request itself reports a missing key
                     heard = SPECULATIVE.start(self.cfg.stt, pcm, lambda b: stt.transcribe(b, 24000))
                     if heard is not None:
-                        heard.add_done_callback(self._heard_so_far)
+                        from ..tools.ahead import AHEAD
+
+                        # Only the count is kept, never this session: a
+                        # Stop anywhere in the brain moves it on.
+                        heard.add_done_callback(partial(self._heard_so_far, stops=AHEAD.generation))
             case "input.text.append":
                 self.request_pointer = _point(d.get("pointer"))
                 replay = d.get("replay", False)
@@ -2094,13 +2099,17 @@ class Session:
             and spotify.shared() is not None
         )
 
-    def _heard_so_far(self, task):
+    def _heard_so_far(self, task, *, stops):
         """The words of a peek are in: start the lookups its request will
         need (tools/ahead.py; Sergio's choice of 17 Dec 20:54 UTC). Nothing
         is acted on, shown or planned from here, and nothing in Guide, in a
         Private capture or for speech that holds no request."""
+        from ..tools.ahead import AHEAD
+
         if task.cancelled() or task.exception() is not None:
             return
+        if stops != AHEAD.generation:
+            return  # a Stop since this was heard: nothing new leaves
         try:
             started = self.look_ahead(task.result())
         except Exception as exc:  # never let a look ahead break the peek
@@ -2508,6 +2517,12 @@ class Session:
         self.stopping = True
         if self.stage is not None and not ending:
             self.stage.stop_filling()  # no read or card update after a Stop
+        if not ending:
+            from ..tools.ahead import AHEAD
+
+            # A peek's short session ends normally (ending) long before its
+            # words are in, so that must not count; a Stop does.
+            AHEAD.stop()
         # A separate control channel can stop push-to-talk mid-upload.
         # Only the end marker separates the remaining frames from a new request.
         if self.audio or self.audio_overflow:

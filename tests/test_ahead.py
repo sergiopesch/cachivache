@@ -288,3 +288,95 @@ def test_a_music_request_never_goes_to_the_answer_model_ahead(monkeypatch):
             assert provider.calls == 0
 
     asyncio.run(run())
+
+
+class _SlowSTT:
+    """Speech to text that answers only when the test lets it."""
+
+    def __init__(self, text):
+        self.text, self.go = text, asyncio.Event()
+
+    async def transcribe(self, pcm, rate):
+        await self.go.wait()
+        return self.text
+
+
+def _peek_rig(monkeypatch):
+    from freefall.audio import speculative
+
+    monkeypatch.setattr(speculative, "SPECULATIVE", speculative.Speculative())
+    monkeypatch.setattr("freefall.server.session.SPECULATIVE", speculative.SPECULATIVE)
+    stt = _SlowSTT("Play some house music.")
+    monkeypatch.setattr("freefall.server.session.make_stt", lambda *a, **k: stt)
+    music = _Music()
+    monkeypatch.setattr(spotify, "_shared", [music])
+    return stt, music
+
+
+_SPEECH = b"\x00\x10\x00\xf0" * 12000
+_CAPS = ["media.mpris", "answers.disclosed"]
+
+
+@pytest.mark.parametrize("stop", ["none", "session", "after close", "control, no app"])
+def test_a_stop_before_the_words_are_in_starts_no_lookup(monkeypatch, stop):
+    """Codex on #507: the transcript of a peek can come in after a Stop. The
+    peek's own short session ending is not a Stop and must still look ahead."""
+    from freefall.config import Config
+    from freefall.server import Hub
+
+    from test_server import HEADER, send
+
+    stt, music = _peek_rig(monkeypatch)
+
+    async def run():
+        async with client(platform="linux", capabilities=_CAPS) as (ws, s):
+            s.cfg.answers = ""
+            await ws.send(HEADER.pack(2, 0, 1) + _SPEECH)
+            await send(ws, "input.audio.peek")
+            await asyncio.sleep(0.05)
+            assert music.words == []
+            if stop == "session":
+                await s.stop(notify=False)
+        # The short socket has closed (ending=True): never a Stop by itself.
+        if stop == "after close":
+            async with client(platform="linux", capabilities=_CAPS) as (ws2, other):
+                await other.stop(notify=False)  # the Stop reaches another session
+        if stop == "control, no app":
+            reader = asyncio.StreamReader()
+            reader.feed_data(b'{"op": "stop"}\n')
+            reader.feed_eof()
+
+            class Writer:
+                def write(self, data): ...
+                async def drain(self): ...
+                def close(self): ...
+
+            await Hub(Config(provider="fake", decider="fake")).control(reader, Writer())
+        stt.go.set()
+        await asyncio.sleep(0.05)
+        assert music.words == ([] if stop != "none" else ["house music"])
+
+    asyncio.run(run())
+
+
+def test_a_stop_cancels_lookups_nobody_took_and_spares_a_taken_one():
+    async def run():
+        ahead, ran = Ahead(), []
+
+        async def lookup(name):
+            await asyncio.sleep(0.02)
+            ran.append(name)
+            return name
+
+        ahead.start(("search", "a"), lambda: lookup("a"))
+        ahead.start(("search", "b"), lambda: lookup("b"))
+        taken = asyncio.create_task(ahead.get(("search", "a"), lambda: lookup("again")))
+        await asyncio.sleep(0)
+        before = ahead.generation
+        ahead.stop()
+        assert ahead.generation == before + 1 and len(ahead) == 0
+        assert await taken == "a"  # the request's own Stop ends this one, not ours
+        await asyncio.sleep(0.03)
+        assert ran == ["a"]
+
+    asyncio.run(run())

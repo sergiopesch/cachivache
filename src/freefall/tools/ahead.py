@@ -8,6 +8,8 @@ the trade he chose. What does not change: nothing is acted on or shown
 from here. The request itself, once complete and accepted, asks for the
 same lookup by the same key and takes the one already running; a lookup
 nobody asks for is cancelled when its time is up and its result dropped.
+A Stop cancels the lookups not yet taken, and a transcript that comes in
+after it starts none (`stop`, `generation`).
 
 Entries live in memory only, at most `MAX_ENTRIES`, each for `TTL_S`
 seconds from its start. Keys hold the words (they are the lookup); nothing
@@ -38,6 +40,9 @@ class Ahead:
     def __init__(self, ttl: float = TTL_S):
         self._ttl = ttl
         self._items: dict[Hashable, tuple[asyncio.Task, asyncio.TimerHandle]] = {}
+        # Counts Stops. A peek remembers the count when its audio came in
+        # and starts nothing once it has moved on (Session._heard_so_far).
+        self.generation = 0
 
     def __len__(self) -> int:
         return len(self._items)
@@ -89,6 +94,13 @@ class Ahead:
             return await lookup()
         log(f"ahead: {kind} reused")
         return result
+
+    def stop(self) -> None:
+        """A Stop: no lookup is started afterwards for speech heard before
+        it, and the ones nobody has taken yet are cancelled. A lookup a
+        request already took is that request's and ends with it."""
+        self.generation += 1
+        self.clear()
 
     def clear(self) -> None:
         for key, (task, _) in list(self._items.items()):

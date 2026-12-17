@@ -347,6 +347,86 @@ def early_query(clause: str) -> str | None:
     return None
 
 
+_SHOP = r"(?:zara|uniqlo|burberry)"
+_SHOPS = rf"{_SHOP}(?:(?:\s*,\s*|\s+(?:or|and|o|y)\s+){_SHOP})*"
+_ITEM = r"(?P<item>[^\W\d_]+(?:[\s'-][^\W\d_]+){0,5})"
+_SHOP_EN = re.compile(
+    rf"(?:can you |could you )?(?:(?:find|show|get)(?: me)?|(?:search|look) for) (?:(?:a pair of|an|a|some) )?{_ITEM}"
+    rf" (?:on|at|from|in) (?P<shops>{_SHOPS})",
+    re.I,
+)
+_SHOP_ES = re.compile(
+    rf"(?:búscame|buscame|busca|enséñame|enseñame|muéstrame|muestrame) (?:(?:un|una|unos|unas) )?{_ITEM}"
+    rf" (?:en|de) (?P<shops>{_SHOPS})",
+    re.I,
+)
+
+
+# Only a request for one of these (a closed list, English and Spanish)
+# skips the router; "find me the return policy on Zara" still goes to it.
+_GARMENTS = frozenset(
+    """jacket coat trench blazer overshirt shirt t-shirt tee top polo sweater jumper knit cardigan
+    hoodie sweatshirt gilet vest parka puffer jeans trousers pants chinos joggers shorts skirt dress
+    suit sneakers trainers shoes boots loafers sandals heels bag backpack belt scarf hat cap beanie
+    socks gloves sunglasses chaqueta cazadora abrigo gabardina americana sobrecamisa camisa camiseta
+    jersey sudadera chaleco vaqueros pantalón pantalones falda vestido traje zapatillas zapatos botas
+    mocasines sandalias bolso mochila cinturón bufanda gorro gorra sombrero calcetines guantes gafas""".split()
+)
+
+
+# Every other word of the item must be a known modifier (colour, material,
+# fit, style), so nothing personal or unrelated ever becomes a shop search.
+_MODIFIERS = frozenset(
+    """black white navy blue red green grey gray beige brown cream ecru khaki olive pink yellow orange
+    purple sage camel ivory charcoal tan burgundy dark light pale wool woollen cotton linen leather
+    suede denim cashmere silk knitted corduroy fleece nylon slim straight wide relaxed oversized
+    cropped regular skinny fitted tailored long short warm waterproof rain winter summer spring
+    autumn casual formal smart running basic plain striped check checked quilted padded bomber biker
+    chelsea high low crew v-neck zip hooded trench double-breasted men's mens women's womens
+    negro negra blanco blanca azul marino rojo roja verde gris marrón crema rosa amarillo amarilla
+    naranja morado morada beis caqui oscuro oscura claro clara lana algodón lino cuero piel ante
+    seda pana ajustado ajustada ancho ancha recto recta largo larga corto corta ligero ligera
+    acolchado acolchada impermeable invierno verano básico básica liso lisa rayas cuadros punto
+    hombre mujer de con""".split()
+)
+
+
+def _known(word: str, words: frozenset) -> bool:
+    for form in (word, word.removesuffix("s"), word.removesuffix("es")):
+        if form in words:
+            return True
+    return False
+
+
+def _garment(item: str) -> bool:
+    """A recognised clothing or accessory request: at least one garment word
+    and nothing but garment words and known modifiers."""
+    words = item.casefold().split()
+    return any(_known(w, _GARMENTS) for w in words) and all(
+        _known(w, _GARMENTS) or _known(w, _MODIFIERS) for w in words
+    )
+
+
+def early_shop(clause: str) -> str | None:
+    """The SHOP line for a shopping request in a fixed grammar that names at
+    least one of the three shops ("find me a black jacket on Zara or
+    Uniqlo"), or None. Such a request can only be SHOP, so the router is
+    skipped; nothing here buys anything (buy is not in the grammar)."""
+    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
+    text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
+    text = re.sub(r"[,\s]+(?:please|por favor)$", "", text, flags=re.I)
+    for grammar in (_SHOP_EN, _SHOP_ES):
+        m = grammar.fullmatch(text)
+        if m:
+            item = " ".join(m.group("item").split())
+            if not _garment(item):
+                return None  # not clearly clothing: the router decides
+            shops = re.findall(_SHOP, m.group("shops"), re.I)
+            names = " or ".join(dict.fromkeys(s.capitalize() for s in shops))
+            return f"{item} on {names}"
+    return None
+
+
 async def answer(
     request: str,
     provider,
@@ -377,7 +457,12 @@ async def answer(
     t0 = perf_counter()
     early = None
     guess = early_query(request) if speculate and brave_key else None
-    if guess:
+    shop = early_shop(request) if speculate and not guess else None
+    if shop:
+        # Names a shop in the fixed shopping grammar: it can only be SHOP.
+        # Saves the router call (552 ms median, 1.4 s p95 on the ThinkPad).
+        reply = f"SHOP {shop}"
+    elif guess:
         # The narrow weather grammar about a listed city can only be a web
         # question: the router could only say SEARCH, so it is skipped and
         # the search starts at once with the rebuilt query. Saves the whole

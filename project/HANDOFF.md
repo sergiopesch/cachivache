@@ -29,7 +29,10 @@ Updated 2026-12-17 08:08 UTC by Claude.
 - Shop search: UK storefronts only (#319). Spoken aliases and the mishearing map (#328, #333).
 - Codex reviewed clear overnight: #357, #362, #364, #366, #370, #372, #374, #376. ThinkPad check #359: WebKitWebProcess writes the narrow shutdown warning.
 - Try: tap Super+T once in the desktop app and speak (music, volume, what's playing, a shop search). Nothing has been tried yet with sound or Sergio's real voice.
-- Waiting on Sergio: Spotify Premium yes/no; the first spoken try of steps 1-4; camera and own photos for steps 5-6. He said yes at 07:56 to the MODNet and BiRefNet lite downloads, and the bench is running on synthetic images.
+- Waiting on Sergio (all `needs:sergio`):
+  - #188 Spotify: the developer app, sign-in and refresh token are done (16 Dec 23:44). Still open: Premium yes/no, needed for "play X" through the Web API.
+  - #13 background-mode retest on Wayland: click Share when GNOME asks (accessibility is already approved). The #72 checks run in the same sitting.
+  - The first spoken try of steps 1-4, and the camera and his own photos for steps 5-6. He said yes at 07:56 to the MODNet and BiRefNet lite downloads, and the bench is running on synthetic images.
 
 ---
 

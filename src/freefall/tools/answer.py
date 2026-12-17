@@ -848,28 +848,66 @@ def _failure(exc: BaseException) -> str:
     return why
 
 
+# A router reply takes about 0.7 to 1.2 s at the median on the ThinkPad, but
+# one call in ten takes 2.5 s or more and some never answer (17 Dec, the
+# installed app: 5 of 31 requests ended at the 4 s limit in one slow minute).
+# A call that has not answered by now is raced against a second, identical
+# one; the first reply wins. The same clause goes to the same model, so
+# nothing new leaves the machine.
+ROUTE_HEDGE_S = 1.5
+
+
 async def _route(provider, system: str, request: str, timeout_s: float, t0: float) -> str:
-    """The router's reply. A model error gets one more try inside the same
-    deadline (17 Dec: two of sixteen spoken requests lost to a router error);
-    a timeout or a second failure raises RouteError."""
+    """The router's reply. At most two calls inside the one deadline: the
+    second starts at once when the first fails (17 Dec: two of sixteen
+    spoken requests lost to a router error), or beside it when the first is
+    slow (ROUTE_HEDGE_S). The first reply wins and the other call is
+    cancelled. A second failure, or no reply by the deadline, raises
+    RouteError."""
     failed: list[str] = []
+    calls: set[asyncio.Task] = set()
+    started = 0
+
+    def call() -> None:
+        nonlocal started
+        started += 1
+        calls.add(asyncio.create_task(_complete(provider, system, request, ROUTE_MAX_TOKENS)))
+
+    def ms() -> str:
+        return f"{(perf_counter() - t0) * 1000:.0f}ms"
+
     try:
         async with asyncio.timeout(timeout_s):
-            for attempt in range(2):
-                try:
-                    return await _complete(provider, system, request, ROUTE_MAX_TOKENS)
-                except TimeoutError:
-                    raise  # a slow model is not retried: named once below
-                except Exception as exc:
-                    failed.append(f"{_failure(exc)}@{(perf_counter() - t0) * 1000:.0f}ms")
-                    if attempt:
-                        raise
-    except Exception as exc:
-        if isinstance(exc, TimeoutError):
-            failed.append(f"TimeoutError@{(perf_counter() - t0) * 1000:.0f}ms")
-        # No decision: report it, never plan.
-        raise RouteError("router " + ",".join(failed)) from None
-    raise RouteError("router gave no reply")  # pragma: no cover - the loop returns or raises
+            call()
+            hedge_at = perf_counter() + ROUTE_HEDGE_S
+            while calls:
+                wait_s = max(0.0, hedge_at - perf_counter()) if started < 2 else None
+                done, _ = await asyncio.wait(calls, timeout=wait_s, return_when=asyncio.FIRST_COMPLETED)
+                if not done:
+                    call()  # slow, not failed: a second call beside it
+                    continue
+                for task in done:
+                    calls.discard(task)
+                    if task.cancelled():
+                        continue
+                    if task.exception() is None:
+                        return task.result()
+                    failed.append(f"{_failure(task.exception())}@{ms()}")
+                    if isinstance(task.exception(), TimeoutError):
+                        # The provider's own limit has passed: not retried, and
+                        # a call already racing it is not waited for either.
+                        raise RouteError("router " + ",".join(failed))
+                    if started < 2:
+                        call()
+    except TimeoutError:
+        failed.append(f"TimeoutError@{ms()}")
+    finally:
+        for task in calls:
+            task.cancel()
+        if calls:
+            await asyncio.gather(*calls, return_exceptions=True)
+    # No decision: report it, never plan.
+    raise RouteError("router " + ",".join(failed or ["gave no reply"]))
 
 
 async def _discard(task) -> None:

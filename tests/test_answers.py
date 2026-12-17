@@ -2,6 +2,7 @@
 the screen planner. Offline: fake provider, stubbed search, no network."""
 
 import asyncio
+from time import perf_counter
 import json
 import os
 from pathlib import Path
@@ -2105,3 +2106,75 @@ def test_router_and_answer_ask_for_the_lowest_reasoning_effort_the_model_has():
         assert route["max_tokens"] == answers.ROUTE_MAX_TOKENS
         assert {k: v for k, v in route.items() if k == "effort"} == expected
         assert {k: v for k, v in summary.items() if k == "effort"} == expected
+
+
+# A slow router call is raced against a second one (17 Dec, installed app:
+# 5 of 31 requests ended at the 4 s router limit in one slow minute).
+
+
+class _Router:
+    """Router replies after the given waits, one per call; None never answers."""
+
+    def __init__(self, waits, reply="ANSWER 391.\n"):
+        self.waits, self.reply, self.calls, self.cancelled = list(waits), reply, 0, 0
+
+    async def stream(self, *a, **k):
+        wait = self.waits[min(self.calls, len(self.waits) - 1)]
+        self.calls += 1
+        try:
+            await asyncio.sleep(3600 if wait is None else wait)
+        except asyncio.CancelledError:
+            self.cancelled += 1
+            raise
+        yield self.reply
+
+
+def test_a_fast_router_reply_makes_one_call(monkeypatch):
+    monkeypatch.setattr(answers, "ROUTE_HEDGE_S", 0.2)
+    router = _Router([0.01])
+    assert run(answers._route(router, "s", "What is 17 times 23?", 1.0, perf_counter())) == "ANSWER 391."
+    assert (router.calls, router.cancelled) == (1, 0)
+
+
+@pytest.mark.parametrize("first", [None, 0.6])
+def test_a_slow_router_call_is_raced_and_the_first_reply_wins(monkeypatch, first):
+    """The first call hangs (or is just slow); the second, started at the
+    hedge time, answers. The reply arrives well inside the deadline and the
+    call still out is cancelled."""
+    monkeypatch.setattr(answers, "ROUTE_HEDGE_S", 0.05)
+    router = _Router([first, 0.02])
+    t0 = perf_counter()
+    assert run(answers._route(router, "s", "What is 17 times 23?", 2.0, t0)) == "ANSWER 391."
+    assert perf_counter() - t0 < 0.4
+    assert (router.calls, router.cancelled) == (2, 1)
+
+
+def test_the_slow_first_call_still_wins_when_it_answers_first(monkeypatch):
+    monkeypatch.setattr(answers, "ROUTE_HEDGE_S", 0.05)
+    router = _Router([0.1, None])
+    assert run(answers._route(router, "s", "q", 2.0, perf_counter())) == "ANSWER 391."
+    assert (router.calls, router.cancelled) == (2, 1)
+
+
+def test_two_slow_router_calls_end_at_the_deadline_and_no_third_is_made(monkeypatch):
+    monkeypatch.setattr(answers, "ROUTE_HEDGE_S", 0.05)
+    router = _Router([None])
+    with pytest.raises(answers.RouteError) as err:
+        run(answers._route(router, "s", "q", 0.3, perf_counter()))
+    assert (router.calls, router.cancelled) == (2, 2) and "TimeoutError" in str(err.value)
+
+
+def test_a_failed_router_call_is_retried_at_once_and_then_not_hedged(monkeypatch):
+    monkeypatch.setattr(answers, "ROUTE_HEDGE_S", 0.05)
+
+    class Flaky(_Router):
+        async def stream(self, *a, **k):
+            if self.calls == 0:
+                self.calls += 1
+                raise RuntimeError("HTTP 500")
+            async for part in super().stream(*a, **k):
+                yield part
+
+    router = Flaky([0.0, 0.15])
+    assert run(answers._route(router, "s", "q", 2.0, perf_counter())) == "ANSWER 391."
+    assert router.calls == 2  # the retry is the second call: no third beside it

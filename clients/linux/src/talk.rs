@@ -187,6 +187,38 @@ pub fn push_to_talk(a: Args) -> Result<(), String> {
     }
 }
 
+/// Start Spotify minimised while the client gets ready (Sergio, 17 Dec:
+/// yes to keeping it open and hidden), on its own thread so "Ready" never
+/// waits for it. A failure is one log line; the first play then starts the
+/// app as before.
+#[cfg(target_os = "linux")]
+fn warm_music(mode: freefall_client_core::protocol::Mode) {
+    use freefall_client_core::backend::Launcher;
+    use freefall_client_core::protocol::Mode;
+
+    let setting = std::env::var("CACHIVACHE_WARM_MUSIC").ok();
+    if !crate::media::warms(matches!(mode, Mode::Background | Mode::Drive), setting.as_deref()) {
+        return;
+    }
+    std::thread::spawn(|| {
+        let started = crate::media::Mpris::session().and_then(|player| {
+            crate::media::warm(
+                &player,
+                || crate::hide::spawn("spotify"),
+                || {
+                    crate::apps::GioLauncher::default()
+                        .open("Spotify", freefall_client_core::backend::OpenScope::AppOnly)
+                        .map(|_| ())
+                },
+            )
+        });
+        // Quiet on success: the desktop app reads this stream for status.
+        if let Err(e) = started {
+            eprintln!("! {e}");
+        }
+    });
+}
+
 #[cfg(target_os = "linux")]
 fn run(a: Args) -> Result<(), String> {
     use std::sync::{Arc, Mutex};
@@ -227,6 +259,7 @@ fn run(a: Args) -> Result<(), String> {
         stops.clone(),
         quit,
     );
+    warm_music(a.mode);
     // Said before any request: with a saved restore token GNOME may share
     // the screen again with no picker.
     eprintln!("{}", crate::disclosure(&a));

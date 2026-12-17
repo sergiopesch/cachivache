@@ -457,6 +457,23 @@ def main():
             stage.clear()
             # A shopper can scroll while the other shops are still answering.
             items = [dict(brand="Example", name=f"Jacket {i}", price="Price unavailable") for i in range(12)]
+            # Each shop can add a single result. Keep Dismiss and the first
+            # item still as the list grows from shorter to taller than the window.
+            show(card("products", "Jackets", items=[]) | {"state": "pending"})
+            wait_for(lambda: evaluate("!document.getAnimations().length"))
+            evaluate("document.querySelector('#focus .cc-close').focus(); true")
+            close_top = "document.querySelector('#focus .cc-close').getBoundingClientRect().top"
+            initial = float(evaluate(close_top, text=True))
+            name_top = "document.querySelector('#focus .cc-product-name').getBoundingClientRect().top"
+            first = None
+            for count in (1, 2, 5):
+                show(card("products", "Jackets", items=items[:count]) | {"state": "pending"})
+                assert abs(float(evaluate(close_top, text=True)) - initial) <= 1, "New result moved Dismiss"
+                assert evaluate("document.activeElement.matches('#focus .cc-close')")
+                if first is None:
+                    first = float(evaluate(name_top, text=True))
+                else:
+                    assert abs(float(evaluate(name_top, text=True)) - first) <= 1, "New result moved the first jacket"
             products = card("products", "Jackets", items=items[:8])
             show(products | {"state": "pending"})
             evaluate("document.querySelector('.cc-close').focus(); window.scrollTo(0, 120); true")

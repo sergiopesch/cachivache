@@ -193,6 +193,7 @@ function renderCard(container, card, { deferFocus = false } = {}) {
 
   const panel = document.createElement("article");
   panel.className = "cc-card";
+  if (kind === "products") panel.classList.add("cc-shop");
   if (kind === "status" && state === "error" && data.variant === "notice") panel.classList.add("cc-notice");
   panel.dataset.private = String(card.private === true);
   panel.setAttribute("aria-busy", String(state === "pending"));

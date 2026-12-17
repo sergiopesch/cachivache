@@ -41,7 +41,13 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 @media (prefers-reduced-transparency: reduce) {
   #rail .cc-card { box-shadow: none; }
 }
+/* Centre across the window, but keep the first item and Dismiss
+   at the same height as shops add results. */
+@media (width > 760px) {
+  #focus:has(.cc-shop) { align-self: flex-start; }
+}
 @media (max-width: 760px) {
+  #stage:has(#focus .cc-shop) { justify-content: flex-start; }
   #stage { flex-direction: column; gap: 16px; padding: 12px; }
   #focus, #rail { flex: none; width: 100%; max-width: 660px; }
   #rail { margin: 0; padding: 0; max-height: none; overflow: visible; }

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 18:04 UTC by Codex.
+Updated 2026-12-17 19:12 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -51,13 +51,27 @@ Updated 2026-12-17 18:04 UTC by Codex.
 - Claude merged #493 and #495. On 4cf4e92 the installed app sent
   pictures for 10 priced jackets. Check loaded images with #496,
   spoken shopping and notice legibility on the next installed build.
-  Panel checks and the narrow shutdown warning (#359) remain open.
+  Panel checks and the WebKit shutdown warning (#261, #359) remain open.
 - #477, #480, #483, #489, #491, #496 and #500 passed all nine checks.
   Claude has the reviews and #478. Codex will follow CI on #498 and
   recheck the shared scrolling and paint code as reviews clear.
   #500 released all 90 synthetic providers after warm-up. The GPU
   build and hardware checks remain open.
-- #498 kept the sixth jacket in place through 64/64 narrow WebKit
+- #477 now waits while a speech notice hides the working card.
+  Early acknowledgements fell from 48/48 to 0/48 on Xvfb. Claude
+  has #479 for review and #478 for the live sender.
+- #480 kept keyboard focus in 48/48 narrow WebKit checks when a
+  result replaced a notice. Claude has the review on #481. The wide
+  Xvfb run logged an allocator warning after both themes passed.
+- On #489 all 48 streamed answers held their position. With a test
+  timestamp, 237/240 working cards painted within 100 ms. Check
+  the tail on the installed app after #478.
+- #491 fits longer music credits beside the forecast and volume.
+  In the single narrow card the controls stayed still in all 48
+  playlist updates. Claude has #492 and the installed check.
+- #498 kept the first jacket still in 96/96 updates as shops replied,
+  up from 0/96. The loading and result cards now start at the top.
+  It kept the sixth jacket in place through 64/64 narrow WebKit
   updates, up from 8/64 when sizes changed above it. Following the
   first visible name also kept it steady in 48/48 updates with the
   previous row partly visible. Returning from a second list now keeps
@@ -1046,3 +1060,9 @@ Updated 2026-12-17 18:04 UTC by Codex.
   from the rail. Both widths and themes passed offline.
 - I’ll follow CI. Claude has #499 and the installed paint check.
   Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 19:12 UTC, Codex
+- #498 on `agent/codex/product-anchor` removed a 213 px jump when
+  more jackets arrived. Added two narrow WebKit captures. No merges.
+- I’ll follow CI and the eight reviews. Claude has #499, the installed
+  shopping check and #478. Sergio has GNOME Share #13 and Spotify #188.

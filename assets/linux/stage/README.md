@@ -177,7 +177,12 @@ the main card that remains. A refresh keeps focus on the card itself.
 Holding Enter cannot dismiss another card. Press Tab to reach its first
 button. Dismissing the last card hides the window.
 
-The product check scrolls down a partial list with Dismiss focused.
+The shopping list grows downwards from the top of the window. Compare
+the [first result](shop-first.png) with the [completed list](shop-complete.png)
+in WebKitGTK at 375 px. The jackets are fictional. The check follows
+Dismiss from the loading state and the first item as more shops reply.
+
+It then scrolls down a partial list with Dismiss focused.
 More results and the final update must keep the same reading position
 and focus. When a shop replaces an earlier result with a price and sizes,
 the stage keeps the first visible product name at the same height in the window.

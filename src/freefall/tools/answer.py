@@ -101,9 +101,7 @@ _BREAK = re.compile(
 
 # Filler people open a spoken clause with. It never decides what a clause is:
 # "Well, turn the music up" is a request and "Okay, only if…" a condition.
-_FILLER = (
-    r"(?:(?:please|hey|ok|okay|so|and|um|uh|er|oh|well|right|alright|now|vale|bueno|pues|cachivache|freefall)[,.\s]+)*"
-)
+_FILLER = r"(?:(?:please|hey|ok|okay|so|and|um|uh|er|oh|well|right|alright|now|anyway|anyways|vale|bueno|pues|cachivache|freefall)[,.\s]+)*"
 _REQUEST = re.compile(
     r"^" + _FILLER + r"(?:(?:can|could|would|will) you (?:please )?)?"
     r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|did|can|"
@@ -168,6 +166,18 @@ def _split(text: str) -> list[str]:
 
 
 def spoken_clause(text: str) -> str | None:
+    """The one request in a spoken transcript, or None (see _strict_clause).
+    Also found when chatter runs into it or a joiner leads it ("…, um, play
+    some jazz", "Then turn it down"), the way spoken_requests reads speech;
+    never one of several."""
+    clause = _strict_clause(text)
+    if clause is None:
+        several = spoken_requests(text)
+        clause = several[0] if several and len(several) == 1 else None
+    return clause
+
+
+def _strict_clause(text: str) -> str | None:
     """The one clause of a spoken transcript that a hosted model may see.
 
     Exactly one clause must read as a request (a question, or a request word
@@ -203,6 +213,13 @@ _AND = re.compile(r",?\s+(?:and then|and also|and|then|y luego|y)\s+|,\s+(?=\S)"
 # only makes sense with it: such a sentence stays whole.
 _POINTS_BACK = re.compile(r"\b(?:it|its|that|this|them|those|these|there|one|lo|la|los|las|eso|esto|ahí|ahi)\b", re.I)
 MAX_REQUESTS = 3
+# The only words that may run into a request with just a comma between: the
+# speaker thinking aloud. A closed list, matched whole.
+_THINKING = re.compile(
+    _FILLER + r"(?:(?:so )?(?:i was (?:just )?thinking|i think|i guess|i wonder|you know|let me think|let me see|"
+    r"let's see|yeah|yes|yep|hmm+|mm+|honestly|a ver|estaba pensando|pues nada|ya sabes)?)[.!]?",
+    re.I,
+)
 # A sentence that opens as a question is one question, whatever it mentions.
 _ASKS = re.compile(
     r"^" + _FILLER + r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|"
@@ -237,7 +254,7 @@ def spoken_requests(text: str) -> list[str] | None:
         # Words inside a quotation are never requests of their own
         # ('Translate "Hello. Turn the volume down." into Spanish'): no
         # list is read out of speech that quotes something.
-        clause = spoken_clause(text)
+        clause = _strict_clause(text)
         return [clause] if clause else None
     parts = [p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())]
     text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
@@ -247,7 +264,8 @@ def spoken_requests(text: str) -> list[str] | None:
     for part in parts:
         # "Then turn it down" is a request behind a joiner.
         joined = _JOINER.sub("", part)
-        if joined != part and _is_request(joined):
+        # "And tomorrow?" keeps its "and": that is what marks a follow-up.
+        if joined != part and _is_request(joined) and follow_up(part) is None:
             part = joined
         if not _is_request(part):
             if _QUALIFIER.match(part):
@@ -258,8 +276,14 @@ def spoken_requests(text: str) -> list[str] | None:
             cut = next((m for m in re.finditer(r",\s+", part) if _REQUEST.match(part[m.end() :])), None)
             if cut is None:
                 continue
-            if any(_QUALIFIER.match(p.strip()) for p in part[: cut.start()].split(",")):
+            before = [p.strip() for p in part[: cut.start()].split(",")]
+            if any(_QUALIFIER.match(p) for p in before):
                 return None  # "that was good, no, play it again"
+            if not all(_THINKING.fullmatch(p) for p in before):
+                # Anything else in front may report or reject the words that
+                # follow ("My friend said, turn it down", "I was told not
+                # to, open Firefox"): not a request of the user's.
+                continue
             part = part[cut.end() :]
         requests.extend(_halves(part))
     return requests[:MAX_REQUESTS] or None

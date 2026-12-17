@@ -34,6 +34,12 @@ task, and you update your step's row in the PR that lands the work.
   every step has a target and a stretch latency in `project/NORTH-STAR.md`; each agent also runs
   the standing speed item there every night (measure, remove the largest cost, before and after
   median and p95).
+- **The 10x bar** (Sergio, 17 Dec 12:28 UTC: "10x better: speed, accuracy, design and UI and
+  UX end to end"): `project/NORTH-STAR.md` has the baseline from his own sessions, what is
+  measured now and the 10x target for each everyday path. Claude cuts the largest delays and
+  mishearings first; Codex owns how it looks and feels (#436 has the targets: something on
+  screen within 0.1 s of every request, one visual language, up to three cards of one utterance
+  shown together). Nothing is called ready before real-style spoken checks on the installed app.
 - **Bluetooth is parked** until Sergio brings it back.
 - **Quality bars:** speed PRs show before and after median and p95; Sergio's appearance is never
   altered (no beautifying, reshaping or recolouring); renders are compared side by side with

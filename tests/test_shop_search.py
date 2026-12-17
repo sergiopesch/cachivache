@@ -987,3 +987,24 @@ def test_each_narrower_kind_keeps_its_two_places_whichever_of_its_pages_fail(bom
 
     got = asyncio.run(collect("jackets", search=_kinds(bomber, leather), fetch=fetch, brands=("zara",)))
     assert sorted(p.name for p in got) == shown and len(fetched) <= 8
+
+
+def test_an_earlier_page_read_ahead_goes_before_a_later_one_that_answered_sooner():
+    base = "https://uk.burberry.com/"
+    pages = [f"{base}trench-coat-p8000000{i}" for i in range(6)]
+    who = ["Men"] * 5 + ["Women"]
+    wait = [0.008, 0.016, 0.024, 0.032, 0.040, 0.001]
+
+    async def search(q):
+        return [Result(f"{who[i]}\u2019s Trench Coat {i} | Burberry® Official", pages[i], "") for i in range(6)]
+
+    async def fetch(url):
+        i = pages.index(url)
+        await asyncio.sleep(wait[i])
+        if i == 0:
+            raise PageGone("HTTP 404")
+        return Product(brand="Burberry", name=f"{who[i]} {i} trench coat", url=url, price=Decimal("1"), currency="GBP")
+
+    for _ in range(10):
+        got = asyncio.run(collect("trench coats", search=search, fetch=fetch, brands=("burberry",)))
+        assert sorted(p.name[:-12] for p in got) == ["Men 1", "Men 2", "Men 3", "Men 4"]

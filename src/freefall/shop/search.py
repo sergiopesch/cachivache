@@ -309,8 +309,10 @@ async def stream(
     # Pages read ahead (``PAGES_AHEAD``) rank below the shop's first pages:
     # their products wait here and take only a place a first page gave back,
     # so two fast women's pages never push out two men's coats still loading.
-    reserve: set[str] = set()
-    held: dict[str, list[Product]] = {}
+    # Kept per shop in search rank, as [url, product or None, answered?]: an
+    # earlier rank goes first even when a later one answered sooner.
+    ahead_of: dict[str, list[list]] = {}
+    reserve: set[str] = set()  # their urls, while unanswered
     # Further product pages of one search, for a place one of ITS pages gave
     # back: a narrower kind's spare never takes another kind's place, so the
     # card keeps its variety.
@@ -323,7 +325,7 @@ async def stream(
         for). A shop reads ``2 * per_brand`` pages at the very most."""
         key = shop_of[failed]
         mine = spare.get(asked_by.get(failed, (key, "")), [])
-        coming = flying.get(key, 0) + len(held.get(key, ())) + sum(1 for u in reserve if shop_of[u] == key)
+        coming = flying.get(key, 0) + len(ahead_of.get(key, ()))
         while mine and reads.get(key, 0) < 2 * per_brand and len(card[key]) + coming < per_brand:
             url = mine.pop(0)
             if url not in seen:
@@ -475,6 +477,7 @@ async def stream(
                             reads[key] = reads.get(key, 0) + 1
                             if taken.get(key, 0) >= per_brand:
                                 reserve.add(url)
+                                ahead_of.setdefault(key, []).append([url, None, False])
                             else:
                                 flying[key] = flying.get(key, 0) + 1
                             taken[key] = taken.get(key, 0) + 1
@@ -488,16 +491,18 @@ async def stream(
                     good = product is not None and names_garment(what, product.name)
                     if url in reserve:
                         reserve.discard(url)
-                        if good:
-                            held.setdefault(key, []).append(product)
+                        for entry in ahead_of.get(key, ()):
+                            if entry[0] == url:
+                                entry[1:] = [product if good else None, True]
                     else:
                         flying[key] = max(0, flying.get(key, 0) - 1)
                         if good and fresh(key, product):
                             yield tidy(product)
                     # A place no first page can still take goes to a product read ahead.
-                    while held.get(key) and len(card[key]) + flying.get(key, 0) < per_brand:
-                        ahead_product = held[key].pop(0)
-                        if fresh(key, ahead_product):
+                    line = ahead_of.get(key, [])
+                    while line and line[0][2] and len(card[key]) + flying.get(key, 0) < per_brand:
+                        ahead_product = line.pop(0)[1]  # None: that page had nothing to show
+                        if ahead_product is not None and fresh(key, ahead_product):
                             yield tidy(ahead_product)
                     if len(card[key]) >= per_brand:
                         # The shop's places are taken: pages read ahead are
@@ -509,6 +514,7 @@ async def stream(
                         pending -= rest
                         flying[key] = 0
                         reserve -= {u for u in reserve if shop_of[u] == key}
+                        ahead_of.pop(key, None)
                     elif not good and (more := next_page(url)) is not None:
                         pending.add(more)
     finally:

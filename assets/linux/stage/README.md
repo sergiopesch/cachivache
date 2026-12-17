@@ -4,6 +4,31 @@ Codex owns the first four card templates on `agent/codex/stage-cards` (#182).
 Claude owns the stage window, schema and action bridge (#183). The examples
 use synthetic data and the same renderer as the stage.
 
+## Before and after
+
+Each pair shows the same fictional request in two versions of Cachivache.
+Open a sheet to compare the cards at full size.
+
+| Cards | Light | Dark |
+| --- | --- | --- |
+| Weather, answer and search results | [Light](comparison/questions-light.jpg) | [Dark](comparison/questions-dark.jpg) |
+| Now playing, volume and products | [Light](comparison/music-light.jpg) | [Dark](comparison/music-dark.jpg) |
+| Working, notice and camera countdown | [Light](comparison/guidance-light.jpg) | [Dark](comparison/guidance-dark.jpg) |
+
+**Before** uses the stage renderer at `277a038`, just before the glass
+redesign. **Proposed** uses `85c8418` with the card changes from
+#438 (`1cd64021`), #441 (`252151f7`), #445 (`686258dc`),
+#460 (`2a86dd98`) and #463 (`f69e08ec`). All five changes were on `main`
+by `67eaf18`. The sheets show individual cards. The spacing between
+cards in the stage rail (#455) is separate.
+
+For these captures, Chromium ran offline with reduced motion. Each
+renderer received a copy of the same card data in a 510 px column.
+The cover and jackets were drawn locally. The Burberry example has
+no picture, so the card shows a shopping bag. The camera countdown
+used sample data. Check notice text from a distance on the ThinkPad
+as part of the installed window test.
+
 ## Wardrobe previews
 
 Append `?wardrobe` to the preview URL for the [light](wardrobe-light.png)

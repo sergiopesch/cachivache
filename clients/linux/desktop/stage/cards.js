@@ -104,7 +104,10 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     const image = new Image();
     image.alt = "";
     image.decoding = "async";
+    frame.pendingImage = image;
+    image.onerror = () => { delete frame.pendingImage; };
     image.onload = () => {
+      delete frame.pendingImage;
       if (image.naturalWidth <= side && image.naturalHeight <= side) frame.replaceChildren(image);
     };
     image.src = src;
@@ -154,15 +157,19 @@ function renderCard(container, card, { deferFocus = false } = {}) {
       let remaining = 12;
       for (const [index, item] of items.entries()) {
         const row = add(list, "li", "cc-product");
-        const frame = add(row, "div", "cc-thumb");
-        frame.setAttribute("aria-hidden", "true");
-        glyph(frame, "products");
-        if (item.thumb && remaining > 0) {
-          remaining--;
-          // A later shop reply should not flash the bag over an unchanged picture.
-          const loaded = previousFrames[index]?.querySelector("img");
-          if (loaded && loaded.getAttribute("src") === item.thumb) frame.replaceChildren(loaded);
-          else inlineImage(frame, item.thumb, 240, 16 * 1024);
+        const thumb = remaining > 0 ? item.thumb : null;
+        if (thumb) remaining--;
+        // Keep the same frame while a price arrives, even before load.
+        // A different picture gets a new frame so a late load cannot overwrite it.
+        const prior = previousFrames[index];
+        const picture = prior?.pendingImage ?? prior?.querySelector("img");
+        if (thumb && picture?.getAttribute("src") === thumb) {
+          row.append(prior);
+        } else {
+          const frame = add(row, "div", "cc-thumb");
+          frame.setAttribute("aria-hidden", "true");
+          glyph(frame, "products");
+          if (thumb) inlineImage(frame, thumb, 240, 16 * 1024);
         }
         const details = add(row, "div", "cc-details");
         if (item.brand) add(details, "span", "cc-brand", item.brand);

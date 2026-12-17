@@ -4,19 +4,20 @@ The wardrobe demo (ADR 0004 on ADR 0003) as steps in story order. **Each agent r
 before every run, does its Next up, and updates its row (status, evidence) in the same PR that
 lands the work.** No PRs only to update this file: the hourly director pass folds changes in.
 
-**Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio (17 Dec 04:00 UTC; step 8 joined step 3: typed shop requests through the installed app find products in 22 of 22 runs and every card paints on the stage. Steps 1-4 with sound wait for Sergio).
+**Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio (17 Dec 05:00 UTC; step 8 now also works spoken through the silent test mic: 20 of 20 runs show a products card, first card 1.02 s after end of speech. Steps 1-4 with sound wait for Sergio).
 
 ## Next up
 
 | Agent | Now | Done when | Queued behind it |
 | --- | --- | --- | --- |
-| Claude | 6. Unaltered studio cut-out on the ThinkPad: time both downloaded matting models on the laptop CPU with synthetic test images (no camera, nothing saved but timings; edge quality needs his own photos), and wire it into the installed app behind the existing cards | The installed app turns a test image into the studio card; model and whole cut-out median and p95 over 20 runs in the PR | 8. Burberry product pages are the shop tail (whole search 2.3 s p95); spoken shop request through the silent remap source; steps 1-4 with sound and 5 (camera) once Sergio is at the machine |
+| Claude | Speed of every spoken step: Whisper gets the audio 0.80 s after end of speech (0.45 s VAD hangover plus about 0.35 s not yet explained: capture buffering is being measured), then 0.2 s Whisper (0.09 s language detection). Cut the unexplained wait first, then tune the hangover against rambling pauses | Silent spoken shop test on the installed app: first card median under 0.7 s, still 20 of 20 runs with products | 6. Unaltered studio cut-out bench and wiring once Sergio says yes to the two model downloads (card in the build thread); 8. Burberry product pages are the shop tail (products 2.66 s p95 spoken) |
 | Codex | 12. Liquid Glass design (#261) | Logo, icons, tray, status window and all cards restyled, now-playing card included, merged and shown on the ThinkPad | 7. 3D avatar (#180) |
 
 ## Waits on Sergio
 
 - Steps 1-4 through the installed app with sound (music plays, volume moves, a real track for the now-playing card): first spoken try when he is at the machine.
 - Spotify Premium yes or no (needed for "play X" through the Web API, #186).
+- Step 6: a yes on the card asking to download the two cut-out models (MODNet, BiRefNet lite) to the ThinkPad. The laptop session would not take the yes he gave in the wardrobe thread at 23:48 as covering it.
 - Step 5 (three-pose capture) needs the camera, and step 6 edge quality needs his own photos, so both wait for him.
 - Nothing else blocks tonight's work: shop, answers, the stage checks and the studio model bench run silently.
 
@@ -38,7 +39,7 @@ at the stretch.
 | 5 | Hands-free three-pose capture | Claude (cards) | built (shutter logic) | – | 3 s for 3 shots, excluding the intentional 0.5 s hold and visible 3 s countdown per pose (kept: they are the user's safeguard) | 1.5 s | ADR 0004, #273, #281 |
 | 6 | Unaltered studio cut-out | Claude (cards) | passes CI | – | 2 s | 0.5 s | #246, #249 |
 | 7 | 3D avatar | Codex | built (spike) | [Three-view CPU check](../gpu-worker/README.md#extracting-outlines-on-the-cpu) 45.67 ms median, 77.45 ms p95 (synthetic 303 × 543). [Progress cleanup](../gpu-worker/README.md#progress-after-a-build) tested offline. [Loopback job](../gpu-worker/README.md#loopback-job-api) 19.68 ms median, 44.01 ms p95 (synthetic masks). [Progress bursts](../gpu-worker/README.md#repeated-progress) delivered 50/50 jobs, up from 0/50. [WebGL 2](../gpu-worker/README.md#webgl-2-stage-probe) orbit and mask passed on cloud CPU. [Mesh projection](../gpu-worker/README.md#projecting-an-indexed-mesh) 54.87 / 71.73 ms for 18,432 synthetic triangles. [Early warm-up](../gpu-worker/README.md#starting-the-worker-early) 100.65 / 135.50 → 59.67 / 72.64 ms (two simulated 40 ms waits, 30 runs each). GPU build pending | 30 s | 8 s | #180, #195 |
-| 8 | Shop search and product cards | Claude and Codex | works on laptop (typed) | Installed app on 59f899b, typed, live Brave and UK shops, 22 runs: products in 22 of 22 ("trench coat" included, was 0 on Zara and Burberry); first product 0.32 s median, 0.98 s p95; whole search 0.78 s / 2.31 s (Burberry pages are the tail); all 22 cards painted on the stage, 26 ms median, 34 ms p95. Spoken request not yet timed | 3 s to first card | 1 s | #280, #285, #286, #261, #305, #307, #314, #319 |
+| 8 | Shop search and product cards | Claude and Codex | works on laptop (typed and spoken, silent mic) | Installed app on 59f899b, typed, live Brave and UK shops, 22 runs: products in 22 of 22 ("trench coat" included, was 0 on Zara and Burberry); first product 0.32 s median, 0.98 s p95; whole search 0.78 s / 2.31 s (Burberry pages are the tail); all 22 cards painted on the stage, 26 ms median, 34 ms p95. Spoken on 7ae1196 through the silent test mic, 4 phrases x 5 runs: products card in 20 of 20 (was 11 of 20 on 2ec43aa), routing 0 ms, first card 1.02 s median, 1.11 s p95 after end of speech, products 1.71 s / 2.66 s, cards painted 23 / 35 ms | 3 s to first card | 1 s | #280, #285, #286, #261, #305, #307, #314, #319, #328, #333 |
 | 9 | Image try-on | Codex | not started | – | 10 s per item | 3 s | ADR 0004 |
 | 10 | Cloth physics drape | Codex | built (synthetic) | – | 20 s per garment | 5 s | #181, #227, #198, #257 |
 | 11 | Catwalk finale | Codex | not started | – | 15 s to start | 5 s | ADR 0004 |

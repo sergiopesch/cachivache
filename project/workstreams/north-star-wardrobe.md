@@ -83,6 +83,9 @@ It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
 
+Codex is checking that retained progress callbacks release the capture after
+a job on `agent/codex/avatar-progress` for #180 (synthetic inputs only).
+
 Codex is timing the three-view edge extraction for #180 and #227
 on `agent/codex/mask-edges` with synthetic masks in `gpu-worker/` and `tests/`.
 

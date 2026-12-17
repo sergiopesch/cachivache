@@ -40,6 +40,49 @@ his own recordings once he allows keeping them) run on every install; 10x means 
 refused request in 50, and no request silently dropped. Design and UX bar: see the Codex issue
 linked from AGENTS.md "Current direction".
 
+## The 100x bar (Sergio, 17 Dec 20:46 UTC)
+
+"Make this 100x faster and 100x better UI and UX end to end." This sits above the 10x bar. The
+honest position, measured from the end of his speech on the installed code (4cf4e92, silent
+checks with a test voice; he has not spoken to the app since 10:27 UTC, so none of it is verified
+by him):
+
+| Everyday path | His baseline | Now | Gain | 100x of baseline | What is left, largest first |
+| --- | --- | --- | --- | --- | --- |
+| Volume wording | 6.6 s | 0.19 s | 35x | 0.07 s | speech to text 0.18 to 0.45 s; match 2 ms; command to ack 12 ms |
+| "Play some music" | 13.1 s | 0.36 s to the command | 36x | 0.13 s | speech to text; then Spotify's own start to sound (unmeasured) |
+| "Play house music" | failed | 0.51 to 0.57 s | – | 0.15 s | speech to text, then Spotify search 0.4 to 0.7 s |
+| Weather, listed city | 3.7 s | 0.23 s | 16x | 0.04 s | speech to text; a forecast not fetched in the last 10 minutes adds 0.3 s |
+| Any other question | 3.7 s | 2.0 to 2.5 s | 1.5x to 2x | 0.04 s | router 0.7 to 1.2 s, answer model's first text 0.3 to 2.3 s, search 0.2 to 1 s; about 8 % of router calls end at the 4 s limit in a slow minute |
+| Black jacket, his three shops | 0 products | first item 1.0 s, repeat 3 ms | – | – | first lookup of a garment at the shops and Channel3 |
+| Something on screen | nothing | working card 11 to 101 ms, 20 ms typical | – | one frame, 16 ms | socket and GTK queue (measured end to end by #477 and #504) |
+| Hands-free end of speech | – | fixed 450 ms wait before anything starts | – | 0 added | `hangover_ms` in `clients/linux/src/vad.rs` |
+
+Three things follow from the table.
+
+1. **Speech to text is now the largest cost on every instant path.** Whisper base on the laptop's
+   GPU takes 0.18 to 0.45 s and only starts when he stops. The lever: transcribe while he is still
+   speaking and again at each pause, so the words are ready when the key is released or the pause
+   is long enough. Target: instant commands within 50 ms of the end of speech. Nothing leaves the
+   laptop, so this needs no decision. Claude's next item.
+2. **Everything that needs a hosted service can only get near 100x by starting before he has
+   finished**: the Spotify search, the web search, the router call and the shop lookup, started on
+   the words so far and thrown away if the sentence changes. That sends words he may go on to
+   withdraw to a hosted service, which today's rule forbids (only the one accepted request clause
+   leaves the laptop, #173). It is Sergio's call; until he says yes, only the local part is built.
+3. **A hosted answer has a floor around 0.3 s** for the model's first text. 100x on free
+   questions is not reachable; the target is first text within 0.5 s of the end of speech (7x)
+   and a slow or failed model call that never costs more than 1.5 s before a fallback answer from
+   the search result itself. Racing a second identical call was measured and does not help (#472).
+
+Without a decision: forecasts for his listed cities fetched in the background every 10 minutes so
+a weather card never waits on the network; recent Spotify searches kept for the session; an
+utterance that is already a complete instant command acted on after a shorter pause in hands-free.
+
+Design and UX (Codex, #436 and its follow-up): every card on screen within one frame of its
+data, nothing moves after it appears, three results readable at once, pictures present when the
+card appears, and the same check on the installed window, not only in cloud WebKit.
+
 ## Next up
 
 | Agent | Now | Done when | Queued behind it |

@@ -64,6 +64,7 @@ MAX_MEMORY_CHARS = 2000
 
 UNCLEAR_TITLE = "(unclear speech, nothing sent)"
 # The answer router failed before deciding (#214): nothing was planned.
+FOLLOW_UP_NO_MODEL = "The answer model is not available, so I could not follow that up. Please ask it in full."
 ROUTE_FAILED = "I couldn't tell what to do with that, so I did nothing. Please say it again."
 
 
@@ -1151,6 +1152,13 @@ class Session:
             provider = get_provider(self.cfg.answers, self.cfg)
         except Exception as exc:
             log(f"task {t.id} answer tier skipped: {redact(type(exc).__name__)}")
+            if answers.follow_up(request) is not None:
+                # A follow-up means nothing to the screen planner (Codex
+                # review on #391): say the model is missing, plan nothing.
+                self.stopped.add(t.id)
+                self.tasks.note(FOLLOW_UP_NO_MODEL, t.id)
+                await self.emit("error", code="unclear", message=FOLLOW_UP_NO_MODEL)
+                return await self._answer_finished(t)
             return await self.plan(b, t, request=request)
         today = time.strftime("%A %d %B %Y, %H:%M %Z")
         started = time.monotonic()

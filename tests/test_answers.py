@@ -1290,7 +1290,11 @@ def test_a_code_on_any_other_exception_is_never_logged():
         ("How about tomorrow?", "tomorrow"),
         ("¿Y en Madrid?", "Madrid"),
         ("¿Qué tal en Barcelona?", "Barcelona"),
+        ("and tomorrow?", "tomorrow"),
+        ("¿Y mañana?", "mañana"),
+        ("okay, and this weekend", "this weekend"),
         ("and open Firefox", None),
+        ("and Firefox", None),
         ("what's the weather in Madrid", None),
         ("what about the news in Spain today and also the football results", None),
     ],
@@ -1305,7 +1309,10 @@ def test_short_follow_ups_are_recognised(clause, subject):
         ("weather London today", "Madrid", "weather Madrid today"),
         ("What's the weather in London tomorrow?", "madrid", "weather Madrid tomorrow"),
         ("weather London", "Madrid tomorrow", "weather Madrid tomorrow"),
-        ("tiempo Londres hoy", "Madrid", "tiempo Madrid hoy"),
+        ("tiempo Sevilla hoy", "Madrid", "tiempo Madrid hoy"),
+        ("weather London next week", "Madrid", None),  # a day we cannot keep: the router carries it
+        ("weather London December 25 2026", "Madrid", None),
+        ("weather in London tomorrow", "Madrid", None),  # not the rebuilt form
         ("weather London", "tomorrow", None),  # a new day: the router rewrites it
         ("weather London", "Gotham", None),  # not a listed city
         ("news London", "Madrid", None),  # not a weather question
@@ -1428,3 +1435,50 @@ def test_a_follow_up_the_router_calls_an_action_never_starts_the_planner(monkeyp
     (err,) = [e["data"] for e in seen if e["type"] == "error"]
     assert err["code"] == "unclear" and "in full" in err["message"]
     assert seen[-1]["data"]["state"] == "stopped"
+
+
+@pytest.mark.parametrize("previous", [None, "weather London today"])
+def test_a_follow_up_never_reaches_the_planner_when_the_answer_model_cannot_start(monkeypatch, previous):
+    import freefall.server.session as session_mod
+
+    real = session_mod.get_provider
+
+    def broken(spec, cfg):
+        if spec == "fake:router":
+            raise ValueError("no such model")
+        return real(spec, cfg)
+
+    monkeypatch.setattr(session_mod, "get_provider", broken)
+    planned = []
+
+    async def go():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            if previous:
+                s.keep_question(previous)
+
+            async def plan(*a, **kw):
+                planned.append(a)
+
+            s.plan = plan
+            await s.start("Okay, what about in Madrid?", user=True, stt_ms=5)
+            return await _events(ws)
+
+    seen = run(go())
+    assert planned == [] and not any(e["type"] == "computer.commands" for e in seen)
+    (err,) = [e["data"] for e in seen if e["type"] == "error"]
+    assert err == {"code": "unclear", "message": session_mod.FOLLOW_UP_NO_MODEL}
+
+
+def test_a_bare_day_follow_up_reaches_the_router_with_the_previous_question():
+    calls, search = _timed_search(WEATHER, delay=0.01)
+    provider = FakeProvider(script=["SEARCH weather London tomorrow\n", "Rain.\n"], first_token_s=0.01)
+    out = run(
+        answers.answer(
+            "and tomorrow?", provider, "k", today=TODAY, search=search, speculate=True, previous="weather London today"
+        )
+    )
+    assert (
+        provider.calls[0]["messages"][1].content == "Previous question: weather London today\nFollow-up: and tomorrow?"
+    )
+    assert calls == ["weather London tomorrow"] and out.query == calls[0]

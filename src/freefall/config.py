@@ -38,6 +38,8 @@ DEFAULT_KEY_ENVS: dict[str, list[str]] = {
     "brave": ["BRAVE_SEARCH_API_KEY", "BRAVE_API_KEY"],
     # Product data with prices and sizes for shop cards (ADR 0004 step C).
     "channel3": ["CHANNEL3_API_KEY"],
+    # Still-image try-on of a shop item on Sergio's photo (ADR 0004 step D).
+    "fashn": ["FASHN_API_KEY"],
     # Bearer key of a dexter-server started with DEXTER_SERVER_KEY (optional).
     "dexter": ["FREEFALL_DEXTER_KEY"],
 }

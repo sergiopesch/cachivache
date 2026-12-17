@@ -418,6 +418,15 @@ def test_a_quotation_is_never_cut_into_clauses(monkeypatch):
         "Playhouse tickets for Friday.",
         "Playhouse.",
         "Playhouse music festival tickets",
+        # "I'm" and "un" as really said stay as heard.
+        "I'm open to ideas",
+        "I'm set for today",
+        "I'm turning the volume down now",
+        "I'm playing some jazz later",
+        "I'm so tired",
+        "I think I'm play acting",
+        "Unplayable, that song.",
+        "undo that",
     ],
 )
 def test_only_a_leading_playhouse_is_read_as_play_house(text):
@@ -445,3 +454,21 @@ def test_other_spoken_playhouse_requests_never_reach_spotify(monkeypatch, said):
 
     asyncio.run(run())
     assert sp.words == []
+
+
+@pytest.mark.parametrize(
+    "heard,said",
+    [
+        ("I'm turn the music down.", "Um, turn the music down."),
+        ("Im play some jazz", "Um, play some jazz"),
+        ("I'm so I was thinking, turn the volume down", "Um, so I was thinking, turn the volume down"),
+        ("Unplay some jazz.", "Um, play some jazz."),
+        ("That was nice. Un play some jazz.", "That was nice. Um, play some jazz."),
+        ("Playhouse music, turn the volume down a bit.", "Play house music, turn the volume down a bit."),
+        ("Playhouse music and turn it up", "Play house music and turn it up"),
+    ],
+)
+def test_a_leading_um_and_play_house_are_read_as_said(heard, said):
+    """17 Dec, installed-app check with the test voice: these four were
+    refused as unclear. Whisper base writes "um" as "I'm" or "Un"."""
+    assert instant.heard_play(heard) == said

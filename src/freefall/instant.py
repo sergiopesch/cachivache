@@ -285,20 +285,37 @@ _NOT_MUSIC = re.compile(
 # music." was heard as "Playhouse music." 20 times of 20 and refused).
 _PLAYHOUSE = re.compile(
     r"^(\s*(?:(?:hey|so|ok|okay|right|um|uh|well)[,.]?\s+)*)(p)layhouse"
-    r"(?=\s+music(?:\s+(?:please|now|for\s+me|on\s+spotify))*[\s.!?]*$)",
+    # Alone, or followed by another request ("Playhouse music, turn the volume down").
+    r"(?=\s+music(?:\s+(?:please|now|for\s+me|on\s+spotify))*(?:[\s.!?]*$|\s*,\s|\s+(?:and|then)\s))",
     re.I,
 )
+# Whisper hears a leading "um" as "I'm" or as "Un" glued to the next word
+# (17 Dec, ThinkPad, test voice: "Um, turn the music down." -> "I'm turn the
+# music down.", "um, play some jazz" -> "Unplay some jazz", both refused).
+# Only where the words cannot be meant as heard: "I'm" before a bare verb
+# that is never an adjective ("I'm open", "I'm set" stay), or before the
+# thinking-aloud opener, and "unplay", which is not a word.
+_HEARD_UM = re.compile(
+    r"^(\s*)i['’]?m,?\s+(?=(?:so\s+)?(?:play|turn|pause|show|find|search|skip|raise)\b|so\s+i\s+was\s+(?:just\s+)?thinking\b)",
+    re.I,
+)
+_HEARD_UNPLAY = re.compile(r"^(\s*)un[\s-]?(play)\b", re.I)
 
 
 def heard_play(text: str) -> str:
-    """A spoken "Playhouse music" as "Play house music", and only that
-    phrase: "Playhouse tickets" or a bare "Playhouse" stay as heard."""
+    """What was said, where Whisper is known to write something else: a
+    spoken "Playhouse music" as "Play house music" (only that phrase:
+    "Playhouse tickets" or a bare "Playhouse" stay as heard), and a leading
+    "um" heard as "I'm" or "Un" (see _HEARD_UM)."""
+
     # Sentence by sentence, so it is also heard after an aside ("That was
     # nice. Playhouse music.").
-    return " ".join(
-        _PLAYHOUSE.sub(lambda m: f"{m.group(1)}{m.group(2)}lay house", part)
-        for part in re.split(r"(?<=[.!?;])\s+", text)
-    )
+    def fix(part: str) -> str:
+        part = _HEARD_UM.sub(lambda m: f"{m.group(1)}Um, ", part)
+        part = _HEARD_UNPLAY.sub(lambda m: f"{m.group(1)}Um, {m.group(2)}", part)
+        return _PLAYHOUSE.sub(lambda m: f"{m.group(1)}{m.group(2)}lay house", part)
+
+    return " ".join(fix(part) for part in re.split(r"(?<=[.!?;])\s+", text))
 
 
 def music_query(low: str) -> str | None:

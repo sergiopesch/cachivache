@@ -163,3 +163,6 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.cc-track { display: grid; gap: 4px; }
+.cc-artist { font-size: 1.15em; }

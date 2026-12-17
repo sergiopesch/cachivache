@@ -248,6 +248,46 @@ def volume_change(observed: dict):
     return (before, after) if before and after else None
 
 
+def now_playing(observed) -> dict | None:
+    """The track from a `media now` result: {"status", "title", "artists",
+    "album", "art_url", "url"}, {} when nothing is playing, or None when the
+    client sent nothing usable (then no card)."""
+    if not isinstance(observed, dict) or "now" not in observed:
+        return None
+    now = observed["now"]
+    if now is None:
+        return {}
+    if not isinstance(now, dict):
+        return None
+
+    def text(k, n):
+        v = now.get(k)
+        return " ".join(v.split())[:n] if isinstance(v, str) else ""
+
+    def https(k):
+        v = now.get(k)
+        return v if isinstance(v, str) and v.startswith("https://") and len(v) <= 2000 and v.isprintable() else ""
+
+    artists = now.get("artists")
+    artists = (
+        [" ".join(a.split())[:100] for a in artists if isinstance(a, str) and a.strip()][:8]
+        if isinstance(artists, list)
+        else []
+    )
+    title = text("title", 200)
+    if not title:
+        return {}
+    status = text("status", 20)
+    return {
+        "status": status if status in ("Playing", "Paused", "Stopped") else "",
+        "title": title,
+        "artists": artists,
+        "album": text("album", 200),
+        "art_url": https("art_url"),
+        "url": https("url"),
+    }
+
+
 def _name(v) -> str | None:
     """A device name an Undo line can carry back (the line parser's limits)."""
     return v if isinstance(v, str) and v.strip() and len(v) <= MAX_DEVICE_CHARS and v.isprintable() else None
@@ -274,6 +314,7 @@ class WireSink(Executor):
     turn_timing = None
 
     volume_change = None  # (before, after) levels of the last volume line, when the client knew them
+    now_playing = None  # what `media now` read: a track dict, or {} for nothing playing
     bluetooth_change = None  # (op, device alias) of the last bluetooth line that changed a device
     output_change = None  # (from, to) output names of the last `volume output` switch
     exact = False  # a card's Undo: devices and outputs are named exactly (system.exact)
@@ -296,6 +337,8 @@ class WireSink(Executor):
         if cmd.verb == "media" and "media.mpris" not in s.capabilities:
             # Only full-screen Linux clients that say they drive music get it.
             return ExecResult(cmd, error="bad_command: this client cannot control music")
+        if cmd.verb == "media" and cmd.args.get("op") == "now" and "media.now" not in s.capabilities:
+            return ExecResult(cmd, error="bad_command: this client cannot say what is playing")
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:
             # The brain refuses these first; this holds even if a caller skips it.
             return ExecResult(cmd, error="guide_mode: Guide never acts")
@@ -343,7 +386,7 @@ class WireSink(Executor):
         timing = self.turn_timing
         if timing is not None:
             started = time.monotonic()
-        if cmd.verb in ("wifi", "bluetooth", "volume", "media"):
+        if cmd.verb in ("wifi", "bluetooth", "volume", "media") and cmd.args.get("op") != "now":
             s.track_undo(s.cmd_id)
         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
         if timing is not None and reply is not None:
@@ -378,6 +421,8 @@ class WireSink(Executor):
             else:
                 # The level around the change, for the stage card's Undo.
                 self.volume_change = volume_change(observed)
+        if cmd.verb == "media" and cmd.args.get("op") == "now":
+            self.now_playing = now_playing(reply.get("observed"))
         if cmd.verb == "bluetooth":
             # Only a call that changed the device, named by the client as the
             # exact device it changed (never the user's "headphones", which

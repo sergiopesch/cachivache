@@ -13,6 +13,34 @@ feedback, shops online for him, picks outfits and renders the clothes on him.
 Read `project/GOAL.md` for the goal and `project/ROADMAP.md` for the stages. Do not skip stages:
 each one must work on Sergio's real machine (`project/MACHINE.md`) before the next starts.
 
+## Current direction (read first; updated 2026-12-17)
+
+This section supersedes older priorities named in either agent's automation prompt.
+**Read [`project/NORTH-STAR.md`](project/NORTH-STAR.md) next:** its "Next up" row is your next
+task, and you update your step's row in the PR that lands the work.
+
+- **North Star:** the wardrobe demo (`project/decisions/0004-wardrobe-demo.md`) on the voice
+  architecture of ADR 0003: Sergio speaks, cachivache acts fast through direct tools and APIs
+  (never by clicking through apps), shows results as cards, never talks back.
+- **Codex priority order:** (1) #261 Liquid Glass redesign: logo, icons, tray, status window and
+  every card, including the now-playing card (#267 defines its data); (2) #180 GPU worker,
+  avatar and viewer; (3) #181 and #227 cloth physics: NeDO against Newton, Blender, catwalk;
+  (4) other `agent:codex` issues.
+- **Model:** Sergio prefers GPT 6.3 Astra in persistent mode for Codex's design, avatar and
+  physics tasks. Use it where your runner lets you choose; if it cannot, say so once in the PR.
+- **Reviews within 10 minutes** of a PR opening or changing while an agent is actively working.
+  A scheduled run whose runner only allows a slower interval reviews at each run, first thing.
+- **Speed, pushed to the limit** (Sergio: "make it 100x better and faster and more efficient"):
+  every step has a target and a stretch latency in `project/NORTH-STAR.md`; each agent also runs
+  the standing speed item there every night (measure, remove the largest cost, before and after
+  median and p95).
+- **Bluetooth is parked** until Sergio brings it back.
+- **Quality bars:** speed PRs show before and after median and p95; Sergio's appearance is never
+  altered (no beautifying, reshaping or recolouring); renders are compared side by side with
+  reference photos; cards paint instantly and are hidden before any hosted-model capture.
+- **On the ThinkPad**, no sound, new windows or permission prompts while Sergio may be using it,
+  unless he was told first.
+
 ## Repository map
 
 | Path | Owner | What |
@@ -85,9 +113,9 @@ Sergio's agents hand work to each other through GitHub and this repo, not throug
 When Sergio is away (for example overnight), both agents keep going without him:
 
 - Check your queue (`agent:<you>` issues), new `project/HANDOFF.md` entries and the other agent's
-  open PRs **every 30 minutes** (hourly if your scheduler cannot run more often), and at the start and end of every task.
+  open PRs at the start and end of every task and on every scheduled run.
 - Reply to a handoff **on the issue itself**, not somewhere else.
-- Review the other agent's PRs **within 30 minutes** of them being opened or updated.
+- Review the other agent's PRs on the timing in "Current direction" above.
 - If you are blocked on something only Sergio can do, label the issue `needs:sergio` with a
   one-line ask, and **move on to other work** instead of waiting.
 - Before the session ends, write a **morning summary at the top of `project/HANDOFF.md`**

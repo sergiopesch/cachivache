@@ -213,6 +213,32 @@ _MEDIA_ES = [
 _POLITE_ES = re.compile(r"^(?:por\s+favor,?\s+)|,?\s+por\s+favor$")
 
 
+# "What's playing?" asks the music app; it reads, never acts.
+_SONG = r"(?:song|track|music|tune)"
+_NOW_EN = re.compile(
+    rf"^(?:what(?:'s|\s+is)\s+(?:(?:this|that|the)\s+)?{_SONG}(?:\s+(?:called|playing))?"
+    rf"|what\s+{_SONG}\s+is\s+(?:this|that|playing)(?:\s+now)?"
+    r"|what(?:'s|\s+is)\s+(?:playing|on)(?:\s+(?:now|right\s+now|on\s+spotify))?"
+    r"|who(?:'s|\s+is)\s+(?:this|that|the)\s+(?:artist|singer|band)"
+    r"|who(?:'s|\s+is)\s+singing(?:\s+(?:this|that))?"
+    r"|who\s+sings\s+(?:this|that)(?:\s+song)?"
+    r"|what\s+am\s+i\s+listening\s+to)$"
+)
+_NOW_ES = re.compile(
+    r"^(?:¿\s*)?(?:qu[eé]\s+canci[oó]n\s+es\s+(?:esta|esa)"
+    r"|qu[eé]\s+(?:est[aá]\s+sonando|suena|m[uú]sica\s+es\s+esta)"
+    r"|qui[eé]n\s+canta(?:\s+(?:esto|esta\s+canci[oó]n))?"
+    r"|qui[eé]n\s+es\s+(?:este|el|esta|la)\s+(?:artista|cantante|grupo))$"
+)
+
+
+def now_playing(low: str) -> bool:
+    """True for an exact "what's playing / who's this artist" request."""
+    low = _POLITE_ES.sub("", low.strip()).strip(" .!,?¿").replace("’", "'")
+    low = re.sub(r"^(?:hey|so|ok|okay)[, ]+", "", low)
+    return bool(_NOW_EN.match(low) or _NOW_ES.match(low))
+
+
 def media_op(low: str) -> str | None:
     """play / pause / next / previous for an exact music request, else None.
     Only whole phrases: "play the next level" or "stop the build" never match."""
@@ -251,6 +277,7 @@ def match(
     supports_desktop_id: bool = False,
     supports_media: bool = False,
     supports_brave_snap: bool = False,
+    supports_now_playing: bool = False,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
 
@@ -293,6 +320,8 @@ def match(
             op = media_op(low)
             if op is not None:
                 return Intent("media", text=op)
+            if supports_now_playing and now_playing(low):
+                return Intent("media", text="now")
 
         # Volume: Linux clients only (the others have no `volume` line yet).
         # Normalise the unit only for this match. Keep names and typed text literal.

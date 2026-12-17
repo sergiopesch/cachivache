@@ -222,6 +222,7 @@ class Session:
         self._chain_later = False
         self._working: str | None = None  # this request's "working" card, until a result takes its id
         self._working_up: str | None = None  # the same id, kept until the request ends, for the clean-up
+        self._closing = None  # the Stop started by closing a working card
         # live_act is in progress. idle() watches this as well as `job`:
         # Live does not use `job`, and a second turn would share one cmd_id.
         self.acting = False
@@ -321,7 +322,9 @@ class Session:
                 )
             )
 
-    async def show_card(self, card, *, on_action=None, undo=None, keep_undelivered=True, replace_only=False) -> bool:
+    async def show_card(
+        self, card, *, on_action=None, undo=None, keep_undelivered=True, replace_only=False, on_dismiss=None
+    ) -> bool:
         """Publish a card to the stage window. True only when at least one
         connected stage received it; False when this session may not publish
         (not from the desktop launch) or no stage is connected right now, so
@@ -336,6 +339,7 @@ class Session:
             undo=undo,
             keep_undelivered=keep_undelivered,
             replace_only=replace_only,
+            on_dismiss=on_dismiss,
         )
         return delivered > 0
 
@@ -395,11 +399,25 @@ class Session:
         if self.stage is None or self.live_masks or self.stage.masked_now:
             return
         card = working_card(label, (time.monotonic() - accepted) * 1000)
+        # Before the publish: a Stop that lands while the card is being
+        # written to the stage still finds the id to take down.
+        self._working_up = card["id"]
         try:
-            if await self.show_card(card, keep_undelivered=False):
-                self._working = self._working_up = card["id"]
+            if await self.show_card(card, keep_undelivered=False, on_dismiss=self._working_closed):
+                self._working = card["id"]
+            else:
+                self._working_up = None  # no window took it: nothing is kept
         except ValueError as exc:  # a card the hub refused: log no content
+            self._working_up = None
             log(f"working card refused: {exc}")
+
+    def _working_closed(self) -> None:
+        """The user closed the working card: that request is not wanted any
+        more. It stops like any Stop (nothing shown, no notification), so no
+        result brings back the card they just closed."""
+        stop = asyncio.ensure_future(self.stop())
+        self._closing = stop  # held until it ends
+        stop.add_done_callback(lambda _: setattr(self, "_closing", None))
 
     async def _drop_working(self) -> None:
         """The request ended or went to the planner: a working card that no

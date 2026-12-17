@@ -1802,3 +1802,47 @@ def test_the_planner_never_runs_under_a_working_card(monkeypatch):
     assert {"type": "dismiss", "id": working["id"]} in EVERYTHING_SHOWN
     assert up == [{}], "the working card was still up when the planner began"
     assert not [m for m in replay if m.get("type") == "card" and _is_working(m)]
+
+
+def test_closing_the_working_card_stops_the_request_and_nothing_comes_back(monkeypatch):
+    """The user closes "working" while the request is still running: it is
+    a Stop. No result re-opens the card, and no notification replaces it."""
+
+    async def fake_answer(request, provider, key, partial=None, **kw):
+        session = partial.__self__.session
+        (working,) = session.stage.cards
+        assert await session.stage.action(working, "dismiss") is None  # as a Dismiss click does
+        await asyncio.sleep(5)  # still routing when the Stop lands
+        return answers.Outcome("search", SUMMARY, "weather London", WEATHER, {"route": 1.0})
+
+    seen, shown, replay = _stage_session_answer(monkeypatch, True, fake_answer)
+    working, gone = EVERYTHING_SHOWN
+    assert _is_working(working) and gone == {"type": "dismiss", "id": working["id"]}
+    assert [e for e in seen if e["type"] in ("say", "error")] == []
+    assert seen[-1]["data"]["state"] == "stopped"
+    assert replay == [{"type": "ready", "v": 1}]
+
+
+def test_a_stop_while_the_working_card_is_being_written_still_takes_it_down(monkeypatch):
+    """Stop can land while the card is on its way to the stage window: the
+    hub already holds it, so the clean-up must know its id by then."""
+    from freefall.server.stage import StageHub
+
+    real = StageHub._broadcast
+    held = []
+
+    async def slow(self, msg):
+        if msg.get("type") == "card" and _is_working(msg) and not held:
+            held.append(msg["id"])
+            asyncio.get_running_loop().create_task(self.cards[msg["id"]].owner.stop())
+            await asyncio.sleep(0.2)  # the socket write the Stop interrupts
+        return await real(self, msg)
+
+    monkeypatch.setattr(StageHub, "_broadcast", slow)
+    hubs = []
+    init = StageHub.__init__
+    monkeypatch.setattr(StageHub, "__init__", lambda self, *a, **k: (init(self, *a, **k), hubs.append(self))[0])
+    seen, shown, replay = _stage_session_answer(monkeypatch, True)
+    assert held and hubs[0].cards == {}
+    assert not [m for m in replay if m.get("type") == "card"]
+    assert seen[-1]["data"]["state"] == "stopped"

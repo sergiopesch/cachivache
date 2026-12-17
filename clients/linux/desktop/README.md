@@ -66,3 +66,25 @@ These captures use sample requests and the Cachivache icons from [#271](https://
 - `clients/linux/desktop/tests/tray_dbus.py` and `app_e2e.py` (system Python
   with PyGObject, private session bus): a fake top bar takes the icon, reads the
   menu and clicks Pause, Resume, Start at login and Quit. Run in the Linux e2e job.
+
+### Status window check
+
+Use an isolated display with GTK 4, libadwaita and PyGObject. From the
+repository root on Linux with Xvfb and D-Bus installed, run
+
+```sh
+GDK_BACKEND=x11 GSETTINGS_BACKEND=memory GSK_RENDERER=cairo \
+  xvfb-run -a dbus-run-session -- /usr/bin/python3 clients/linux/desktop/tests/status_window.py
+```
+
+On a private Wayland display, use `GDK_BACKEND=wayland` and omit
+`xvfb-run -a`. Add `ADW_DEBUG_HIGH_CONTRAST=1` to test high contrast.
+The fixture opens its own status window with a fictional request and
+records actions in memory. It never registers a tray item, launches the
+assistant, captures a screen or opens the microphone.
+
+In light and dark mode it cycles through all seven states, checks the
+shortcut hint and icon lookup, checks that the headline, icon and action
+fit inside the window, and verifies the primary action and close behaviour.
+This exercises the GTK layout. Panel icon legibility and the installed
+app still need checking on the target desktop.

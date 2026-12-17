@@ -85,7 +85,11 @@ def brand_of(url: str) -> Brand | None:
         parts = urlsplit(url)
     except ValueError:
         return None
-    if parts.scheme != "https" or parts.username or parts.password or parts.port not in (None, 443):
+    try:
+        port = parts.port
+    except ValueError:  # "https://www.zara.com:x/"
+        return None
+    if parts.scheme != "https" or parts.username or parts.password or port not in (None, 443):
         return None
     host = (parts.hostname or "").lower().rstrip(".")
     for brand in BRANDS.values():

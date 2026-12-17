@@ -36,6 +36,8 @@ DEFAULT_KEY_ENVS: dict[str, list[str]] = {
     # Web and image search (ADR 0003). On Linux scripts/linux/with-keys.sh
     # loads it from the desktop keyring.
     "brave": ["BRAVE_SEARCH_API_KEY", "BRAVE_API_KEY"],
+    # Product data with prices and sizes for shop cards (ADR 0004 step C).
+    "channel3": ["CHANNEL3_API_KEY"],
     # Bearer key of a dexter-server started with DEXTER_SERVER_KEY (optional).
     "dexter": ["FREEFALL_DEXTER_KEY"],
 }

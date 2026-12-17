@@ -93,7 +93,7 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
 /// `answers.disclosed`: the client tells the user where an answer model and
 /// web search send the request (runner prints session.created's `answers`).
-pub const CAPABILITIES: [&str; 11] = [
+pub const CAPABILITIES: [&str; 12] = [
     "ax.query",
     "ax.elements",
     "open.app_only",
@@ -109,6 +109,9 @@ pub const CAPABILITIES: [&str; 11] = [
     // The request comes from always-on listening: speech that was not a
     // request is ignored quietly, so the brain shows no card for it.
     "speech.hands_free",
+    // Several spoken requests run in order: the runner waits until no task
+    // is queued or active (runner::wait_for), not for the first "done".
+    "requests.queue",
 ];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -431,6 +434,9 @@ pub struct TaskUpdated {
     pub task_id: Value,
     pub state: String,
     pub title: String,
+    /// "user" or "model"; absent from older brains.
+    #[serde(default)]
+    pub origin: Option<String>,
 }
 
 /// A decoded brain event. Events this skeleton does not act on stay `Other`.

@@ -93,7 +93,7 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
 /// `answers.disclosed`: the client tells the user where an answer model and
 /// web search send the request (runner prints session.created's `answers`).
-pub const CAPABILITIES: [&str; 12] = [
+pub const CAPABILITIES: [&str; 13] = [
     "ax.query",
     "ax.elements",
     "open.app_only",
@@ -112,6 +112,10 @@ pub const CAPABILITIES: [&str; 12] = [
     // Several spoken requests run in order: the runner waits until no task
     // is queued or active (runner::wait_for), not for the first "done".
     "requests.queue",
+    // Sent only on a hands-free peek whose listener is full screen and not
+    // in Guide: the brain may start that request's lookups on these words.
+    // Without it a peek is transcribed and nothing else.
+    "lookups.ahead",
 ];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]

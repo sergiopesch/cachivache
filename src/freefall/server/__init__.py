@@ -21,6 +21,7 @@ from websockets.asyncio.server import serve as listen
 from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgrade
 
 from .dispatch import DryRunOnly
+from ..tools.ahead import AHEAD
 from .session import Session
 from .stage import LAUNCH_HEADER, TOKEN_ENV, CaptureRefused, StageHub, log, read_token, stage_path
 
@@ -74,6 +75,8 @@ class Hub:
                 raise ValueError
             await s.create(first["data"])
             (self.standby if s.standby else self.sessions).add(s)
+            if s.standby:
+                AHEAD.carrier(True)
             if s.stage is not None:
                 self.stage.attach(s)  # a card's Undo may run on this client
             async for msg in ws:
@@ -103,6 +106,11 @@ class Hub:
             pass
         finally:
             self.sessions.discard(s)
+            if s in self.standby:
+                # A standby session is what carries a Stop pressed while
+                # nothing runs. With it gone that Stop cannot arrive, so
+                # speech heard before now starts no lookup (tools/ahead.py).
+                AHEAD.carrier(False)
             self.standby.discard(s)
             self.stage.owner_ended(s)
             await s.close()
@@ -134,6 +142,9 @@ class Hub:
                     result = {"value": await next(iter(self.sessions)).call(**req)}
             finally:
                 if stop:
+                    # With no app connected too: a peek whose short socket
+                    # has closed must start no lookup after this Stop.
+                    AHEAD.stop()
                     # After the request's own Stop, and whatever happened to
                     # it: end an Undo running on a standby session too.
                     await self._stop_standby()

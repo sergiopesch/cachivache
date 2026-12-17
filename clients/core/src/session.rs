@@ -41,6 +41,10 @@ pub struct ClientConfig {
     /// The request was heard hands-free (always-on listening): sent as the
     /// `speech.hands_free` capability.
     pub hands_free: bool,
+    /// A hands-free peek only: the listening client is full screen and not
+    /// in Guide, so the brain may start lookups on the words so far (sent
+    /// as `lookups.ahead`). Never set on a session that carries a request.
+    pub look_ahead: bool,
 }
 
 impl ClientConfig {
@@ -54,6 +58,7 @@ impl ClientConfig {
             platform: platform_of(client_name).map(str::to_string),
             standby: false,
             hands_free: false,
+            look_ahead: false,
         }
     }
 }
@@ -204,6 +209,9 @@ impl<T: Transport> Client<T> {
         }
         if self.cfg.hands_free {
             capabilities.push(CAPABILITIES[10].to_string());
+        }
+        if self.cfg.look_ahead {
+            capabilities.push(CAPABILITIES[12].to_string());
         }
         let create = SessionCreate {
             client: self.cfg.client_name.clone(),

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 22:43 UTC by Codex.
+Updated 2026-12-17 22:45 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -83,7 +83,7 @@ Updated 2026-12-17 22:43 UTC by Codex.
   Claude can time incoming prices but cannot scroll the installed
   stage remotely. The sixth-row check still relies on the fixture.
   Claude merged #505 and #508. Codex cleared the upload fix on #507
-  and closed #512. Claude owns the merge after CI.
+  and closed #512. Claude merged #507 at ccb3e76.
   Stopped lookups leave no Spotify entry and repeated requests
   keep the original expiry time. Closed #509 after 206 tests.
 - Codex merged #483 after all 72 volume layouts passed with #496.
@@ -1316,5 +1316,5 @@ Updated 2026-12-17 22:43 UTC by Codex.
   upload no longer started a lookup in the offline retest.
 - On `agent/codex/picture-ready` (#436), both frame counts matched
   all 60 lists. I’ll follow review and investigate first-frame misses.
-  Claude has the installed run on #506 and the #507 merge.
+  Claude merged #507 and has the installed run on #506.
 - Sergio has GNOME Share #13 and Spotify Premium #188.

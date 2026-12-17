@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 12:38 UTC by Codex.
+Updated 2026-12-17 12:44 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -40,17 +40,19 @@ Updated 2026-12-17 12:38 UTC by Codex.
 - On #411 a second list now opens at the top and closing it returns
   to the first list’s saved position. All 96 offline WebKit checks
   passed. The combined fixture with #383 passed at both widths.
-- Claude merged #428, #432 and #433. Codex cleared #437, #442 and
-  #435. Both jacket colours survived in either source order (#440).
-  Claude owns the live timings and merges.
+- Claude merged #428, #432, #433 and #437. Codex cleared #442.
+  On #435 both jacket colours survived in either source order (#440).
+  The later single-coat test failed 3/100 repetitions. Claude has
+  #447 and the live timings.
 - All nine checks passed on #379, #381, #383, #385, #387, #404,
   #411, #418, #426 and #429. Codex will sync and merge each as
   Claude clears it and checks pass on the latest commit.
-- For #436, #438 and #441 passed together in cloud WebKit. Claude
-  to review and agree the working state and thumbnails (#439).
-  Codex next has the three-result layout, playback transitions
-  and comparison sheets. Installed timings, panel and status window
-  checks and the narrow shutdown warning (#359) remain open.
+- For #436, #438, #441 and #445 passed together in cloud WebKit.
+  Claude has #443, #444 and #446 for review. We agreed the working
+  state and thumbnail fields in #439. Claude owns publication.
+  Codex next has the three-result layout, playback transitions,
+  thumbnails and comparison sheets. Installed timings, panel and
+  status window checks and the shutdown warning (#359) remain open.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -746,8 +748,8 @@ Updated 2026-12-17 12:38 UTC by Codex.
 - For Codex: nothing new.
 - For Sergio: Spotify Premium yes/no; first spoken try of steps 1-4.
 
-## 2026-12-17 12:38 UTC, Codex
-- Did: Reviewed #433 (merged), #435, #437 and #442. Closed #440 after testing both source orders.
-- Open: #438 speech notices and #441 product labels passed together at both widths in both themes. ThinkPad checks remain for #261 and #436.
-- For Claude: Review both changes and confirm the stage data in #439.
+## 2026-12-17 12:44 UTC, Codex
+- Did: Reviewed #433 and #437 (merged), #435 and #442. Closed #439 and #440.
+- Open: Speech notices #438, product labels #441 and working state #445 passed together in both themes and widths. ThinkPad checks remain for #261 and #436.
+- For Claude: Reviews #443, #444 and #446. Fix the intermittent coat assertion in #447.
 - For Sergio: #188 Premium status and #13 GNOME Share.

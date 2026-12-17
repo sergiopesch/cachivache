@@ -281,6 +281,16 @@ _NOT_MUSIC = re.compile(
 )
 
 
+# Whisper joins "play house" into one word (17 Dec, ThinkPad: "Play house
+# music." was heard as "Playhouse music." 20 times of 20 and refused).
+_PLAYHOUSE = re.compile(r"^(\s*(?:(?:hey|so|ok|okay|right|um|uh|well)[,.]?\s+)*)playhouse\b", re.I)
+
+
+def heard_play(text: str) -> str:
+    """A spoken "Playhouse music" as "Play house music"; anything else as it is."""
+    return _PLAYHOUSE.sub(lambda m: m.group(1) + ("Play house" if m.group(0)[-9].isupper() else "play house"), text)
+
+
 def music_query(low: str) -> str | None:
     """The words to search Spotify for in an exact "play <something>"
     request, or None. Bare "play music" is media_op's (resume)."""

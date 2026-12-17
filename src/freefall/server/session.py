@@ -1093,6 +1093,8 @@ class Session:
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
         if key is None and provider is None:
+            if stt_ms is not None and self.music_search_ok():
+                text = instant.heard_play(text)  # spoken "Playhouse music"
             intent = instant.match(
                 text,
                 last_scroll=self.last_scroll,

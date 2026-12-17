@@ -293,7 +293,12 @@ _PLAYHOUSE = re.compile(
 def heard_play(text: str) -> str:
     """A spoken "Playhouse music" as "Play house music", and only that
     phrase: "Playhouse tickets" or a bare "Playhouse" stay as heard."""
-    return _PLAYHOUSE.sub(lambda m: f"{m.group(1)}{m.group(2)}lay house", text)
+    # Sentence by sentence, so it is also heard after an aside ("That was
+    # nice. Playhouse music.").
+    return " ".join(
+        _PLAYHOUSE.sub(lambda m: f"{m.group(1)}{m.group(2)}lay house", part)
+        for part in re.split(r"(?<=[.!?;])\s+", text)
+    )
 
 
 def music_query(low: str) -> str | None:
@@ -311,6 +316,21 @@ def music_query(low: str) -> str | None:
             return None
         return q
     return None
+
+
+_SPOKEN_LEAD = re.compile(
+    r"^(?:(?:hey|so|ok|okay|right|alright|um|uh|er|well|and|now|cachivache)[,.]?\s+"
+    r"|(?:can|could|would|will)\s+you\s+(?:please\s+)?|please[,]?\s+)+",
+    re.I,
+)
+_SPOKEN_TRAIL = re.compile(r"(?:,?\s+(?:please|for\s+me|now|right\s+now|thanks|thank\s+you))+[.!?]*$", re.I)
+
+
+def spoken_form(clause: str) -> str:
+    """A spoken request without the filler around it ("Okay so, um, turn the
+    music down a bit please." -> "turn the music down a bit"), so the fixed
+    instant phrases match the way people say them."""
+    return _SPOKEN_TRAIL.sub("", _SPOKEN_LEAD.sub("", clause.strip())).strip(" .!?,")
 
 
 def media_op(low: str) -> str | None:

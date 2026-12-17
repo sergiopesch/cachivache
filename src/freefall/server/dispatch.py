@@ -430,7 +430,7 @@ class WireSink(Executor):
             self.bluetooth_change = bluetooth_change(cmd.args["op"], reply.get("observed"))
         if cmd.verb == "scroll":  # "again" / "a little more" repeat it (instant.py)
             s.last_scroll = (s.clock.now(), cmd.args["dx"], cmd.args["dy"])
-        return ExecResult(cmd, posted_t=s.clock.now())
+        return ExecResult(cmd, posted_t=s.clock.now(), acked=True)
 
 
 # Client refusals the planner can work around. Nothing was posted for any of

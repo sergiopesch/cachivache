@@ -566,3 +566,79 @@ def test_scrolling_that_changes_nothing_is_stuck():
     brain, provider, backend, _ = _live("scroll 640 400 0 500\n")
     result = asyncio.run(brain.run("find the pricing table"))
     assert result.status == "stuck" and result.turns == 3
+
+
+class Acking(Executor):
+    """A client that confirms every system line, as WireSink does."""
+
+    async def execute(self, cmd, frame):
+        res = await super().execute(cmd, frame)
+        res.acked = res.error is None and cmd.verb in ("volume", "media", "bluetooth", "wifi")
+        return res
+
+
+def acking(brain, backend):
+    brain.executor = Acking(backend, brain.clock, brain.killswitch)
+
+
+def test_done_after_confirmed_system_actions_only_skips_the_screen_check():
+    # 17 Dec: "turn the music lower" ran volume -10 twice after step_done
+    # scored the unchanged screen p=0.01. Nothing on screen shows a volume or
+    # music change, so a confirmed one ends the task without a screenshot check.
+    decider = FakeDecider({"risk": 0, "step_done": 0.01})
+    brain, provider, backend, _ = make(['volume -10\nmedia play\ndone "quieter"\n'], decider=decider)
+    acking(brain, backend)
+    brain.cfg.dry_run = False
+    result = asyncio.run(brain.run("turn the music lower"))
+    assert result.status == "done" and result.summary == "quieter"
+    assert result.verified_p is None
+    assert len(provider.calls) == 1
+    assert not any("step_done" in c["questions"] for c in decider.calls)
+
+
+def test_a_failed_system_action_is_still_checked():
+    class Failing(Acking):
+        async def execute(self, cmd, frame):
+            res = await super().execute(cmd, frame)
+            if cmd.verb == "volume":
+                res.error = "no acknowledgement"
+            return res
+
+    decider = FakeDecider({"risk": 0, "step_done": 0.9})
+    brain, provider, backend, _ = make(['volume -10\ndone "quieter"\n'], decider=decider)
+    brain.executor = Failing(backend, brain.clock, brain.killswitch)
+    brain.cfg.dry_run = False
+    result = asyncio.run(brain.run("turn the music lower"))
+    assert result.status != "done" and not brain._off_screen_ok
+
+
+def test_a_screen_action_beside_a_system_action_is_still_checked():
+    decider = FakeDecider({"risk": 0, "step_done": 0.9})
+    brain, provider, backend, _ = make(['click 10 10\nvolume -10\ndone "ok"\n'], decider=decider)
+    acking(brain, backend)
+    brain.cfg.dry_run = False
+    result = asyncio.run(brain.run("t"))
+    assert result.status == "done" and result.verified_p == 0.9
+    assert any("step_done" in c["questions"] for c in decider.calls)
+
+
+def test_the_trust_does_not_carry_into_the_next_task():
+    decider = FakeDecider({"risk": 0, "step_done": 0.9})
+    brain, provider, backend, _ = make(['volume -10\ndone "a"\n', 'done "b"\n'], decider=decider)
+    acking(brain, backend)
+    brain.cfg.dry_run = False
+    asyncio.run(brain.run("first"))
+    assert not any("step_done" in c["questions"] for c in decider.calls)
+    result = asyncio.run(brain.run("second"))
+    assert result.verified_p == 0.9
+
+
+def test_a_system_line_no_client_confirmed_is_still_checked():
+    # The terminal runner's local executor treats system lines as no-ops:
+    # nothing changed, so nothing may be trusted.
+    decider = FakeDecider({"risk": 0, "step_done": 0.9})
+    brain, provider, _, _ = make(['volume -10\ndone "quieter"\n'], decider=decider)
+    brain.cfg.dry_run = False
+    result = asyncio.run(brain.run("turn the music lower"))
+    assert result.verified_p == 0.9
+    assert any("step_done" in c["questions"] for c in decider.calls)

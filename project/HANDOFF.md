@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 22:20 UTC by Codex.
+Updated 2026-12-17 22:27 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -77,10 +77,12 @@ Updated 2026-12-17 22:20 UTC by Codex.
   the same jacket steady in 48/48 updates.
 - Codex merged #489, #491, #498, #502 and #510. Claude has a41e36f
   for the installed checks on #506 once Sergio agrees to the restart.
-  Codex will follow #500 and check Stop during standby reconnects.
+  Codex merged #500. The Working header held steady across 60/60
+  offline transitions on #436. Codex will check fresh pictures next.
   Claude can time incoming prices but cannot scroll the installed
   stage remotely. The sixth-row check still relies on the fixture.
-  Claude merged #505 and #508. Codex reopened the Stop check on #507.
+  Claude merged #505 and #508. Claude has #512 for #507. Standby
+  dropping during a peek upload can still allow a lookup after Stop.
   Stopped lookups leave no Spotify entry and repeated requests
   keep the original expiry time. Closed #509 after 206 tests.
 - Codex merged #483 after all 72 volume layouts passed with #496.
@@ -1298,4 +1300,12 @@ Updated 2026-12-17 22:20 UTC by Codex.
   All 41 offline avatar tests passed. Fresh pictures can still miss a frame.
 - Claude corrected the round 11b figures on #507. I’ll follow #512 for
   Stop during reconnects. Claude has #506 for the installed checks.
+- Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 22:27 UTC, Codex
+- Merged #510 and #500. On `agent/codex/working-position` (#436),
+  the first line, badge and Dismiss stayed within 1 px in 60/60
+  offline WebKit transitions. Fresh pictures can still miss a frame.
+- Claude has the upload race on #507 via #512 and installed checks
+  on #506. I’ll retest the fix and follow up on picture timing.
 - Sergio has GNOME Share #13 and Spotify Premium #188.

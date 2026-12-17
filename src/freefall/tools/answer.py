@@ -53,6 +53,10 @@ change applied, never ACT for the follow-up alone.
 Today is {today}."""
 
 ANSWER_MAX_TOKENS = 1024
+# The route is one line, but the cap also covers reasoning tokens on models
+# that cannot turn them off: at 120 the router stopped with
+# response.incomplete.max_output_tokens (17 Dec, same cause as #297).
+ROUTE_MAX_TOKENS = 512
 
 ANSWER_PROMPT = """Answer the user's request from these web search results only. The answer is shown
 on screen, so lead with the fact asked for (a number, a name, a time), in at most two short
@@ -83,10 +87,20 @@ class Outcome:
     spanish: bool = False  # weather: answer in Spanish
 
 
+def _quick(provider) -> dict:
+    """Stream arguments that ask for the model's lowest reasoning effort,
+    for providers that name one (OpenAIResponses.quick_effort). A one-line
+    route and a two-sentence summary of search results need no deliberation;
+    at the default effort the router took 1.0 to 2.8 s and 3 of 10 calls
+    failed on reasoning tokens or the deadline (ThinkPad, 17 Dec)."""
+    effort = getattr(provider, "quick_effort", None)
+    return {"effort": effort} if isinstance(effort, str) and effort else {}
+
+
 async def _complete(provider, system: str, user: str, max_tokens: int) -> str:
     parts = []
     async for delta in provider.stream(
-        [Message("system", system), Message("user", user)], images=(), max_tokens=max_tokens
+        [Message("system", system), Message("user", user)], images=(), max_tokens=max_tokens, **_quick(provider)
     ):
         parts.append(delta)
     return "".join(parts).strip()
@@ -151,18 +165,54 @@ _SPAN = re.compile(
     "|(?<!\\w)['\u2018\u2019](?=\\w)(?:.*['\u2019](?!\\w)|.*$)",
     re.S,
 )
+# What may follow a weather question as a request of its own: an action
+# that needs nothing from the question ("…and play some music"). Not "…and
+# stop?", "…and turn to snow?", "…and make the roads slippery?".
+_ACTION = re.compile(
+    r"(?:please )?(?:play|put on|open|launch|mute|unmute|pause the music|stop the music|"
+    r"turn (?:the )?(?:volume|music|sound)|turn (?:up|down) the (?:volume|music|sound)|"
+    r"(?:lower|raise) the (?:volume|music|sound)|pon|ponme|abre|sube el volumen|baja el volumen)\s+\S",
+    re.I,
+)
 _QUOTED = re.compile("[\"\u201c\u201d\u00ab\u00bb\u2018]|(?<!\\w)['\u2019](?=\\w)")
 # Spaces too: the word breaks ("anyway", "okay so") need one before them.
 _HIDE = str.maketrans(".!?;, \n\t", "\ue000\ue001\ue002\ue003\ue004\ue005\ue006\ue007")
 _SHOW = str.maketrans("\ue000\ue001\ue002\ue003\ue004\ue005\ue006\ue007", ".!?;, \n\t")
 
 
+# …when a new sentence (a capital) follows; "…" into Spanish' goes on.
+_QUOTE_END = re.compile("(?<=[\ue000\ue001\ue002][\"\u201d\u00bb'\u2019])\\s+(?=[A-Z\u00c0-\u00dd\u00bf\u00a1])")
+
+
+def _nested(text: str) -> bool:
+    depth = 0
+    for ch in text:
+        if ch in "\u201c\u00ab":
+            depth += 1
+            if depth > 1:
+                return True
+        elif ch in "\u201d\u00bb":
+            depth -= 1
+            if depth < 0:
+                return True
+    return depth != 0 or text.count('"') % 2 == 1
+
+
 def _split(text: str) -> list[str]:
     """The clauses of a transcript. Words inside a quotation are what is
     quoted, never clauses of their own: 'Translate "Hello. Turn the volume
     down." into Spanish' is one clause."""
+    if _nested(text):
+        # Quotation marks that nest or do not pair up: where the quotation
+        # ends cannot be told, so the transcript has no clause at all.
+        # Nothing of it is a request and nothing of it is sent anywhere
+        # (#173): the user is asked to say it again.
+        return []
     hidden = _SPAN.sub(lambda m: m.group().translate(_HIDE), text)
-    return [p.strip(" ,").translate(_SHOW) for p in _BREAK.split(hidden) if p and p.strip(" ,")]
+    # A quotation that ends its sentence ('…thinking, "…house music." Then…')
+    # ends the clause too.
+    pieces = [q for p in _BREAK.split(hidden) if p for q in _QUOTE_END.split(p)]
+    return [p.strip(" ,").translate(_SHOW) for p in pieces if p and p.strip(" ,")]
 
 
 def spoken_clause(text: str) -> str | None:
@@ -232,8 +282,16 @@ def _halves(part: str) -> list[str]:
     """A sentence as its requests: split at "and" / "then" / a comma only
     where every piece reads as a request by itself and none points back at
     an earlier one ("rock and roll", "find it and open it" stay whole)."""
+    if _QUOTED.search(part):
+        return [part]  # words inside a quotation are never requests of their own
     if _ASKS.match(part):
-        return [part]  # a question about "mute and play music" is one question
+        # A question about "mute and play music" is one question. Only a
+        # weather question in the fixed grammar is known to end where a
+        # request follows it ("…in London tomorrow and play some music?").
+        left, _, right = part.rpartition(" and ")
+        if left and weather_place(left) and _ACTION.match(right) and not _POINTS_BACK.search(right):
+            return [left, right]
+        return [part]
     pieces = [p.strip(" ,") for p in _AND.split(part) if p and p.strip(" ,")]
     if len(pieces) < 2 or not _is_request(pieces[0]) or not all(_REQUEST.match(p) for p in pieces[1:]):
         return [part]  # "…in London and Madrid?" is one question
@@ -250,12 +308,6 @@ def spoken_requests(text: str) -> list[str] | None:
     no hosted model sees more than one clause at a time (#173). None under
     the same rules as spoken_clause: nothing that reads as a request, a
     clause that qualifies or corrects another, or a cancellation."""
-    if _QUOTED.search(text):
-        # Words inside a quotation are never requests of their own
-        # ('Translate "Hello. Turn the volume down." into Spanish'): no
-        # list is read out of speech that quotes something.
-        clause = _strict_clause(text)
-        return [clause] if clause else None
     parts = [p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())]
     text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
     if any(m.start() > 0 for m in _CANCEL.finditer(text)) or (len(parts) > 1 and any(_CANCEL.search(p) for p in parts)):
@@ -274,12 +326,14 @@ def spoken_requests(text: str) -> list[str] | None:
             # ("I was thinking, um, play some house music"): the request is
             # what follows the comma.
             cut = next((m for m in re.finditer(r",\s+", part) if _REQUEST.match(part[m.end() :])), None)
-            if cut is None:
-                continue
+            if cut is None or _QUOTED.search(part):
+                continue  # chatter; a clause that quotes something is never cut
             before = [p.strip() for p in part[: cut.start()].split(",")]
             if any(_QUALIFIER.match(p) for p in before):
                 return None  # "that was good, no, play it again"
-            if not all(_THINKING.fullmatch(p) for p in before):
+            # A piece that is only a filler word ("Um") has lost the comma
+            # the filler pattern ends on: give it its separator back.
+            if not all(_THINKING.fullmatch(p) or _THINKING.fullmatch(p + " ") for p in before):
                 # Anything else in front may report or reject the words that
                 # follow ("My friend said, turn it down", "I was told not
                 # to, open Firefox"): not a request of the user's.
@@ -484,6 +538,54 @@ def weather_place(clause: str) -> tuple[str, str, bool] | None:
     return None
 
 
+# Words that tie a question to the screen or to the person asking. Such a
+# question waits for the router before anything goes to the search service.
+_PERSONAL = re.compile(
+    r"\b(?:i|i'm|i've|i'd|me|my|mine|we|our|ours|us|here|screen|window|page|tab|file|email|message|"
+    r"yo|mi|mis|me|nos|nuestro|nuestra|aquí|aqui|pantalla|ventana|página|pagina|correo|mensaje)\b",
+    re.I,
+)
+# Nothing that looks like a secret or an identifier is searched early: a
+# run of digits, or words for codes, sign-ins, money accounts and addresses.
+_SENSITIVE = re.compile(
+    r"\d{4,}|\b(?:code|codes|password|passcode|pin|otp|token|key|secret|login|log in|sign in|account|"
+    r"clipboard|link|url|address|phone|number|card|bank|iban|ssn|passport|invoice|salary|"
+    r"código|codigo|contraseña|clave|cuenta|portapapeles|enlace|dirección|direccion|teléfono|telefono|"
+    r"número|numero|tarjeta|banco|pasaporte|factura|sueldo)\b",
+    re.I,
+)
+_HOW_MUCH_ES = re.compile(r"cu[aá]nt[oa]s?\b", re.I)
+EARLY_SEARCH_MAX = 160
+
+
+# A request to translate carries the text itself ("translate Acme deal postponed
+# into Spanish"): it opens like a question for the router, but it is a command,
+# and its words must not reach the search service before the router has decided.
+_TRANSLATION = re.compile(
+    r"\b(?:translat\w*|traduc\w*|tradúc\w*|how (?:do|would|can) (?:you|i|we) say|c[oó]mo se dice)\b", re.I
+)
+
+
+def early_search(clause: str) -> str | None:
+    """The words to search for while the router is still deciding, or None.
+
+    Only a question in the user's own words (it opens with a question word),
+    short, with nothing that points at the screen, at an earlier request or
+    at the person asking. For those the router nearly always says SEARCH or
+    ANSWER, and the search (0.2 to 0.7 s on the ThinkPad) is the wait the
+    answer model starts after. The clause is the one accepted request, which
+    the web search service is already named for (session.created
+    web_search); a request to do something never qualifies."""
+    text = " ".join(clause.split()).lstrip("¿¡ ")
+    if not text or len(text) > EARLY_SEARCH_MAX or not (_ASKS.match(text) or _HOW_MUCH_ES.match(text)):
+        return None
+    if _TRANSLATION.search(text):
+        return None  # the words to translate are the user's own text, not a thing to look up
+    if _POINTS_BACK.search(text) or _PERSONAL.search(text) or _QUOTED.search(text) or _SENSITIVE.search(text):
+        return None
+    return text.rstrip("?.! ").strip() or None
+
+
 def early_query(clause: str) -> str | None:
     """The Brave query to run while the router decides, or None. Only a
     weather question in a fixed grammar about a listed city qualifies, and
@@ -573,7 +675,10 @@ def follow_up_query(previous: str, subject: str) -> str | None:
     rest = subject.casefold()
     for phrase in sorted(_WHEN, key=len, reverse=True):
         if rest == phrase:
-            return None  # "and tomorrow?": a new day, the same place; the router rewrites it
+            # "and tomorrow?": a new day for the same listed city.
+            _, _, tail = " ".join((early_query(previous) or previous).split()).partition(" ")
+            place = _PLACES.get(_split_when(tail.casefold())[0])
+            return " ".join((word, place, _WHEN[phrase])) if place else None
         if rest.endswith(" " + phrase):
             rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
             break
@@ -609,6 +714,24 @@ _SHOP_ES = re.compile(
     rf"(?:(?:búscame|buscame|busca|buscar|enséñame|enseñame|muéstrame|muestrame|comprar|compra|cómprame|ver|mirar) )?"
     rf"(?:(?:un|una|unos|unas) )?{_ITEM}"
     rf" (?:en|de) (?P<shops>{_SHOPS})",
+    re.I,
+)
+
+# Garment first, no shop named (Sergio, 17 Dec: "garment specific, not store
+# specific"): "find me a black jacket" searches his three shops. With no shop
+# to anchor it, a request word is required, so a bare "jeans" in a ramble
+# still goes to the router.
+_ANY_EN = re.compile(
+    rf"(?:can you |could you )?(?:"
+    rf"(?:{_WANT_EN})?(?:(?:find|show|get|buy)(?: me)?|(?:search|look|shop|go shopping) for|look at|see|browse)"
+    rf"|i want|i need|i'd like|i would like|i'm looking for|i am looking for) "
+    rf"(?:(?:a pair of|an|a|some|new) )?{_ITEM}",
+    re.I,
+)
+_ANY_ES = re.compile(
+    rf"(?:(?:{_WANT_ES})?(?:búscame|buscame|busca|buscar|enséñame|enseñame|muéstrame|muestrame|comprar|compra|cómprame|ver|mirar)"
+    rf"|quiero|quisiera|necesito|busco) "
+    rf"(?:(?:un|una|unos|unas) )?{_ITEM}",
     re.I,
 )
 
@@ -673,13 +796,16 @@ _HEARD = {
 
 
 def early_shop(clause: str) -> str | None:
-    """The SHOP line for a shopping request in a fixed grammar that names at
-    least one of the three shops ("find me a black jacket on Zara or
-    Uniqlo", or just "slim jeans on Zara"), or None. The item must be
-    clothing words only (see _garment), so a bare phrase cannot be anything
-    else. Such a request can only be SHOP, so the router is
-    skipped. "Buy" and "let's buy" are in the grammar because he says them
-    to see the items; SHOP only searches and shows cards, it never buys."""
+    """The SHOP line for a shopping request in a fixed grammar, or None.
+    Either it names at least one of the three shops ("find me a black jacket
+    on Zara or Uniqlo", or just "slim jeans on Zara"), or it names none and
+    starts with a request word ("find me a black jacket", "I want a white
+    t-shirt"): then the line is the item alone and all three shops are
+    searched. The item must be clothing words only (see _garment), so the
+    phrase cannot be anything else. Such a request can only be SHOP, so the
+    router is skipped. "Buy" and "let's buy" are in the grammar because he
+    says them to see the items; SHOP only searches and shows cards, it never
+    buys."""
     text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
     text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
     text = re.sub(r"[,\s]+(?:please|por favor)$", "", text, flags=re.I)
@@ -698,6 +824,14 @@ def early_shop(clause: str) -> str | None:
                 return None
             names = " or ".join(dict.fromkeys(k.capitalize() for k in keys))
             return f"{item} on {names}"
+    for grammar in (_ANY_EN, _ANY_ES):
+        m = grammar.fullmatch(text)
+        if m:
+            item = " ".join(m.group("item").split())
+            if not _garment(item):
+                item = " ".join(_HEARD.get(w.casefold(), w) for w in item.split())
+            # No shop named: the search runs over all three (parse_query).
+            return item if _garment(item) else None
     return None
 
 
@@ -723,7 +857,7 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
         async with asyncio.timeout(timeout_s):
             for attempt in range(2):
                 try:
-                    return await _complete(provider, system, request, 120)
+                    return await _complete(provider, system, request, ROUTE_MAX_TOKENS)
                 except TimeoutError:
                     raise  # a slow model is not retried: named once below
                 except Exception as exc:
@@ -736,6 +870,31 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
         # No decision: report it, never plan.
         raise RouteError("router " + ",".join(failed)) from None
     raise RouteError("router gave no reply")  # pragma: no cover - the loop returns or raises
+
+
+async def _discard(task) -> None:
+    """A search started ahead of the router that the route did not need."""
+    if task is not None:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def _early_or(task, search_now):
+    """The results of the search started ahead of the router; when it failed
+    or found nothing, the router's own query is searched as before. A Stop or
+    the deadline while waiting ends the wait and the search: nothing more is
+    searched."""
+    if task is not None:
+        try:
+            # wait() leaves the search alone when this caller is cancelled,
+            # so a Stop is told apart from a search that was cancelled.
+            await asyncio.wait({task})
+        finally:
+            if not task.done():
+                await _discard(task)
+        if not task.cancelled() and task.exception() is None and task.result():
+            return task.result()
+    return await search_now()
 
 
 async def answer(
@@ -752,6 +911,7 @@ async def answer(
     partial: Callable[[str, list[web.Result]], None] | None = None,
     previous: str | None = None,
     weather: bool = False,
+    early_questions: bool = False,
 ) -> Outcome | None:
     """None: not a question, hand it to the planner (ACT or an unrecognised
     reply). A failed router call raises RouteError. Once the router chose SEARCH the request never goes to the
@@ -770,10 +930,15 @@ async def answer(
     previous: the user's previous question (or its search query), when the
     request is a short follow-up to it (see follow_up). A weather follow-up
     about a listed city is searched at once; any other follow-up goes to the
-    router and the answer model together with the previous question."""
+    router and the answer model together with the previous question.
+
+    early_questions: a plain question (see early_search) is searched in its
+    own words while the router decides. SEARCH then uses those results (the
+    router's query only when they are empty or failed); any other route
+    drops them unread."""
     ms: dict[str, float] = {}
     t0 = perf_counter()
-    early = None
+    early = maybe = None
     subject = follow_up(request) if previous else None
     guess = None
     if subject is not None:
@@ -798,7 +963,8 @@ async def answer(
         guess = early_query(request) if speculate and brave_key else None
     shop = early_shop(request) if speculate and not guess and subject is None else None
     if shop:
-        # Names a shop in the fixed shopping grammar: it can only be SHOP.
+        # The fixed shopping grammar (a shop named, or a request word and
+        # clothing words only): it can only be SHOP.
         # Saves the router call (552 ms median, 1.4 s p95 on the ThinkPad).
         reply = f"SHOP {shop}"
     elif guess:
@@ -809,9 +975,19 @@ async def answer(
         early = asyncio.create_task(search(guess, brave_key))
         reply = f"SEARCH {guess}"
     else:
-        reply = await _route(provider, ROUTE_PROMPT.format(today=today), request, route_timeout_s, t0)
+        # A plain question is searched in its own words while the router
+        # decides: the two waits overlap instead of adding up.
+        words = early_search(request) if early_questions and brave_key and subject is None else None
+        maybe = asyncio.create_task(search(words, brave_key)) if words else None
+        try:
+            reply = await _route(provider, ROUTE_PROMPT.format(today=today), request, route_timeout_s, t0)
+        except BaseException:
+            await _discard(maybe)
+            raise
     ms["route"] = (perf_counter() - t0) * 1000
     kind, text = route(reply)
+    if kind != "search":
+        await _discard(maybe)
     if kind == "answer":
         return Outcome("answer", text, ms=ms)
     if kind == "shop":
@@ -829,7 +1005,7 @@ async def answer(
     try:
         async with asyncio.timeout_at(deadline):
             # The early search already has the query (the router was skipped).
-            results = await (early if early else search(text, brave_key))
+            results = await early if early else await _early_or(maybe, lambda: search(text, brave_key))
     except TimeoutError:
         raise web.SearchError("Brave Search did not answer in time") from None
     ms["search"] = (perf_counter() - t1) * 1000  # only the wait after routing
@@ -859,6 +1035,7 @@ async def answer(
                     # 11 of 61 ThinkPad answer calls stopped with
                     # response.incomplete.max_output_tokens (#297).
                     max_tokens=ANSWER_MAX_TOKENS,
+                    **_quick(provider),
                 ):
                     parts.append(delta)
                     if partial and delta.strip():

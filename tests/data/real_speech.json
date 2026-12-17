@@ -1,0 +1,27 @@
+{
+  "about": "Real-style things Sergio says, as text. Each has the requests that must be found, in order, and how each must be handled without a model: instant (which kind), forecast, shop, follow-up, or router (the answer model decides). An empty list means nothing may run or leave the machine. The same lines are spoken through the silent test microphone on the laptop after every install (10x accuracy bar: at most 1 wrong or refused in 50).",
+  "cases": [
+    {"said": "Okay, can you play some music?", "want": [["Okay, can you play some music?", "instant:media"]]},
+    {"said": "Um, so I was thinking, turn the volume down a bit, please.", "want": [["turn the volume down a bit, please.", "instant:volume"]]},
+    {"said": "Um, turn the music down.", "want": [["Um, turn the music down.", "instant:volume"]]},
+    {"said": "Play some music and turn the volume down.", "want": [["Play some music", "instant:media"], ["turn the volume down.", "instant:volume"]]},
+    {"said": "Playhouse music.", "want": [["Play house music.", "instant:music"]]},
+    {"said": "um, play some jazz", "want": [["um, play some jazz", "instant:music"]]},
+    {"said": "What's the weather in London? And tomorrow?", "want": [["What's the weather in London?", "forecast"], ["And tomorrow?", "follow-up"]]},
+    {"said": "Okay so yesterday I went to the shops and it was raining and anyway, what's the weather in Madrid tomorrow?", "want": [["what's the weather in Madrid tomorrow?", "forecast"]]},
+    {"said": "What's the weather in London tomorrow and play some music?", "want": [["What's the weather in London tomorrow", "forecast"], ["play some music?", "instant:media"]]},
+    {"said": "pause the music then what's the weather in Paris", "want": [["pause the music", "instant:media"], ["what's the weather in Paris", "forecast"]]},
+    {"said": "Play house music, turn the volume down a bit, and show me jackets from Zara.", "want": [["Play house music", "instant:music"], ["turn the volume down a bit", "instant:volume"], ["show me jackets from Zara.", "shop"]]},
+    {"said": "let's buy some jackets in Zara", "want": [["let's buy some jackets in Zara", "shop"]]},
+    {"said": "Pon música y baja el volumen.", "want": [["Pon música", "instant:media"], ["baja el volumen.", "instant:volume"]]},
+    {"said": "¿Qué tiempo hace en Madrid?", "want": [["¿Qué tiempo hace en Madrid?", "forecast"]]},
+    {"said": "Who won the last Formula 1 race?", "want": [["Who won the last Formula 1 race?", "router"]]},
+    {"said": "open the calculator", "want": [["open the calculator", "instant:open"]]},
+    {"said": "Turn the music down", "want": [["Turn the music down", "instant:volume"]]},
+    {"said": "Turn it up and then turn it down.", "want": [["Turn it up and then turn it down.", "router"]]},
+    {"said": "My friend said, turn the volume down.", "want": []},
+    {"said": "I'm playing some house music.", "want": []},
+    {"said": "I don't know, maybe later.", "want": []},
+    {"said": "Yeah it was a long day, the meeting ran over again.", "want": []}
+  ]
+}

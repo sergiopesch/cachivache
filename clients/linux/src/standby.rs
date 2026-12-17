@@ -53,6 +53,14 @@ impl Stops {
         self.count.load(Ordering::SeqCst)
     }
 
+    /// Whether the user has pressed Stop (or the stop shortcut was lost)
+    /// since this call: for background work started outside a session.
+    pub fn since(&self) -> impl Fn() -> bool + Clone + Send + Sync + 'static {
+        let stops = self.clone();
+        let seen = stops.count();
+        move || stops.lost() || stops.count() != seen
+    }
+
     /// A user monitor for one session: Esc twice for each stop pressed
     /// after it was made (earlier stops belong to earlier sessions).
     pub fn monitor(&self, started: Instant) -> UserMonitor {
@@ -475,5 +483,19 @@ mod tests {
         let end = serve(&mut c, &AtomicBool::new(false), &stops);
         assert_eq!(end, Ok(End::Stopped));
         assert!(h.volume.borrow().is_empty(), "the Undo must not run after Stop");
+    }
+
+    #[test]
+    fn since_sees_only_stops_pressed_after_it_and_a_lost_shortcut() {
+        let stops = Stops::default();
+        stops.press();
+        let stopped = stops.since();
+        assert!(!stopped(), "an earlier stop belongs to an earlier request");
+        stops.press();
+        assert!(stopped());
+        let lost = Stops::default();
+        let stopped = lost.since();
+        lost.lose();
+        assert!(stopped());
     }
 }

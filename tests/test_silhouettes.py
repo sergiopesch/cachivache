@@ -53,6 +53,10 @@ def test_invalid_masks(geometry):
             geometry.score(a, bad, 1)
 
 
+def _outline(geometry, mask):
+    return geometry._edge(geometry._pack(mask), geometry._stride(mask.width))
+
+
 def test_nearest_edges_match_exhaustive_search_with_holes_and_detached_pixels(geometry):
     from PIL import ImageDraw
 
@@ -65,9 +69,24 @@ def test_nearest_edges_match_exhaustive_search_with_holes_and_detached_pixels(ge
     ImageDraw.Draw(b).polygon([(1, 0), (20, 10), (15, 23)], fill=255)
     b.putpixel((23, 30), 255)
     for left, right in ((a, b), (b, a)):
-        source, target = geometry._edge(left), geometry._edge(right)
+        first, second = _outline(geometry, left), _outline(geometry, right)
+        source, target = geometry._points(first, a.size), geometry._points(second, a.size)
         expected = [min((x - u) ** 2 + (y - v) ** 2 for u, v in target) for x, y in source]
         assert list(geometry._squared_gaps(source, target)) == expected
+        assert sorted(geometry._gaps(first, second, a.size)) == sorted(expected)
+
+
+@pytest.mark.parametrize("width", [8, 9, 10, 11])
+def test_short_and_long_matches_share_targets_without_wrapping_rows(geometry, width):
+    a = Image.new("L", (width, 3))
+    for point in [(3, 0), (3, 1), (width - 1, 1)]:
+        a.putpixel(point, 255)
+    b = Image.new("L", a.size)
+    b.putpixel((0, 0), 255)
+    b.putpixel((0, 2), 255)
+    # One match at radius three, one tie just outside and one at the far border.
+    gaps = geometry._gaps(_outline(geometry, a), _outline(geometry, b), a.size)
+    assert sorted(gaps) == [9, 10, (width - 1) ** 2 + 1]
 
 
 @pytest.mark.parametrize("size", [(1, 1), (1, 9), (9, 1), (3, 3), (23, 31)])
@@ -85,7 +104,7 @@ def test_outline_matches_binary_erosion_at_edges_holes_and_diagonals(geometry, s
             for x in range(mask.width)
             if mask.getpixel((x, y)) and not inner.getpixel((x + 1, y + 1))
         ]
-        assert geometry._edge(mask) == expected
+        assert geometry._points(_outline(geometry, mask), size) == expected
 
 
 def test_indexed_mesh_matches_independent_box_masks(geometry):

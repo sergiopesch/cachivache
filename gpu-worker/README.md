@@ -257,11 +257,11 @@ the 30 mm side error. The mean gap changes slightly with raster resolution.
 
 ### Extracting outlines on the CPU
 
-The updated check finds foreground pixels with at least one background
-neighbour. A 3 × 3 filter subtracts the eight neighbours from eight times
-the centre. On a binary mask every positive result becomes 255. A black
-border keeps edges on the image boundary. Scanning the resulting bytes
-avoids creating a Python integer for every background pixel.
+The previous check found foreground pixels with at least one background
+neighbour. A 3 × 3 filter subtracted the eight neighbours from eight times
+the centre. On a binary mask every positive result became 255. A black
+border kept edges on the image boundary. Scanning the resulting bytes
+avoided creating a Python integer for every background pixel.
 
 For this comparison each projection moves 10 mm sideways, so all three
 views differ. The side also has the 30 mm depth error above. Each cell
@@ -282,11 +282,44 @@ before=$(mktemp -d)
 git show 48007b3:gpu-worker/silhouettes.py > "$before/silhouettes.py"
 cp gpu-worker/bench_silhouettes.py "$before/"
 .venv/bin/python "$before/bench_silhouettes.py"
-.venv/bin/python gpu-worker/bench_silhouettes.py
+git show 0921940:gpu-worker/silhouettes.py > "$before/silhouettes.py"
+.venv/bin/python "$before/bench_silhouettes.py"
 ```
 
 All four scores matched on 1,500 additional synthetic pairs. This measures
 the geometry check alone. GPU reconstruction and likeness remain untested.
+
+### Comparing nearby outlines in bulk
+
+The current scorer packs each binary mask into one bit per pixel. It
+counts the overlap and union, then removes pixels surrounded by eight
+foreground neighbours. A black border keeps adjacent rows separate
+when the outline moves by up to three pixels.
+
+To find short gaps, shift the target outline in order of increasing
+distance. Each source pixel counts once, at its first match. For gaps
+over three pixels, search the full target by row as above. When a query
+lies beyond either end of a row, the nearest endpoint gives the answer
+for that row. The three-pixel radius limits the shortcut, never the
+reported error.
+
+Each time in ms covers front, side and back on a shared Linux CPU.
+We alternated the previous scorer (`0921940`) and this one for 30 runs
+each after two warm-ups, excluding mask creation. The 130 mm case
+adds 120 mm of blank space on opposite sides of each pair to test
+larger errors without clipping. Both cases retain the side depth error.
+
+| Shift | Mask size | Before median / p95 | After median / p95 |
+| ---: | ---: | ---: | ---: |
+| 10 mm | 101 × 181 | 5.39 / 7.90 | 1.65 / 2.05 |
+| 10 mm | 303 × 543 | 39.75 / 53.72 | 12.53 / 13.89 |
+| 130 mm | 113 × 181 | 15.54 / 20.80 | 10.73 / 11.82 |
+| 130 mm | 339 × 543 | 149.72 / 175.76 | 98.34 / 122.56 |
+
+All four metrics agreed exactly on both benchmarks and 2,500 additional
+synthetic pairs. Run `.venv/bin/python gpu-worker/bench_silhouettes.py`
+for the 10 mm case. [PR #357](https://github.com/sergiopesch/cachivache/pull/357)
+includes the paired timing script. These results cover CPU scoring only.
 
 ## Checking alignment across poses
 

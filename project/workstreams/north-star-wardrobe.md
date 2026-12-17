@@ -102,6 +102,9 @@ It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
 
+Codex is measuring short-range silhouette gaps in bulk for #180 and #227
+on `agent/codex/silhouette-bits` in `gpu-worker/` and `tests/`.
+
 Codex is checking 3D alignment across synthetic poses for #180 on
 `agent/codex/rig-alignment` in `gpu-worker/` and `tests/`.
 

@@ -1782,6 +1782,14 @@ class Session:
         from ..tools import weather
         from .cards import weather_card
 
+        from ..tools.ahead import AHEAD
+
+        async def none():
+            return None
+
+        # A forecast may have been fetched at a pause (tools/ahead.py): it
+        # kept nothing then, and is kept now that the request is accepted.
+        weather.keep(await AHEAD.get(("forecast", out.query), none))
         try:
             fc = await weather.forecast(out.query, out.text, out.spanish)
         except weather.WeatherError as exc:

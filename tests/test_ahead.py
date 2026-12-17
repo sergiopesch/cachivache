@@ -6,7 +6,7 @@ import contextlib
 import pytest
 
 from freefall.tools import answer as answers
-from freefall.tools import spotify, web
+from freefall.tools import spotify, weather, web
 from freefall.tools.ahead import AHEAD, MAX_ENTRIES, Ahead
 
 from test_server import ack, client, until
@@ -161,7 +161,8 @@ async def _answer_text(p, system, user, max_tokens):
 @pytest.mark.parametrize(
     "request_,kinds",
     [
-        ("What's the weather in London?", []),  # a forecast card: no hosted call to save
+        ("What's the weather in London?", ["forecast"]),  # the city's forecast, not the router
+        ("What's the weather in London this weekend?", ["search"]),  # no forecast card: the web search
         ("Show me black jackets from Zara", []),  # the shop cache is its own
         ("And tomorrow?", []),  # a follow-up needs the previous question
         ("Open the calculator and type hello", ["route"]),  # not a plain question: router only
@@ -173,6 +174,11 @@ def test_what_is_and_is_not_started_ahead(monkeypatch, request_, kinds):
 
     async def search(q, key):
         return []
+
+    async def fetch(place):
+        return None
+
+    monkeypatch.setattr(weather, "fetch", fetch)
 
     async def run():
         assert answers.look_ahead(request_, provider, "k", today="t", search=search, early_questions=True) == kinds

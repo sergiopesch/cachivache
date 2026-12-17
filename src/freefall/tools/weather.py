@@ -103,7 +103,9 @@ async def _get(url: str, params: dict) -> dict:
     return body
 
 
-async def coordinates(place: str) -> tuple[float, float]:
+async def coordinates(place: str, *, keep: bool = True) -> tuple[float, float]:
+    """`keep=False`: for a lookup made before the request is accepted, a
+    place already known is read but a new one is not remembered."""
     key = place.casefold()
     if key in _coords:
         return _coords[key]
@@ -114,8 +116,10 @@ async def coordinates(place: str) -> tuple[float, float]:
     lat, lon = hits[0].get("latitude"), hits[0].get("longitude")
     if not all(isinstance(v, (int, float)) for v in (lat, lon)):
         raise WeatherError("place not found")
-    _coords[key] = (float(lat), float(lon))
-    return _coords[key]
+    spot = (float(lat), float(lon))
+    if keep:
+        _coords[key] = spot
+    return spot
 
 
 def _hour(stamp: str) -> datetime:
@@ -195,6 +199,75 @@ def _city_day(body: dict):
     return (datetime.fromtimestamp(_wall(), timezone.utc) + timedelta(seconds=offset)).date()
 
 
+_PARAMS = {
+    "current": "temperature_2m,weather_code,is_day",
+    "hourly": "temperature_2m,weather_code,is_day",
+    "daily": "temperature_2m_max,temperature_2m_min,weather_code",
+    "forecast_days": 2,
+    "timezone": "auto",
+}
+
+
+async def _ask(spot: tuple[float, float]) -> dict:
+    return await _get(FORECAST_URL, {"latitude": f"{spot[0]:.4f}", "longitude": f"{spot[1]:.4f}", **_PARAMS})
+
+
+def fresh(place: str) -> bool:
+    """A reply for `place` is kept and would be served without asking
+    again. Nothing is sent. For the lookup ahead: no call when this holds."""
+    spot = _coords.get(place.casefold())
+    held = _bodies.get(spot) if spot is not None else None
+    if held is None:
+        return False
+    try:
+        age = asyncio.get_running_loop().time() - held[0]
+    except RuntimeError:
+        return False
+    return _usable(held, _city_day(held[1]), age, FRESH_S)
+
+
+@dataclass(frozen=True)
+class Early:
+    """A reply fetched before the request was accepted (tools/ahead.py).
+    Nothing of it is kept until `keep` is called for the accepted request."""
+
+    place: str
+    spot: tuple[float, float]
+    fetched: float
+    body: dict = field(compare=False)
+
+
+async def fetch(place: str) -> Early:
+    """Ask for `place` now and remember nothing: not the place's
+    coordinates, not the reply. Only the listed city's name and its
+    coordinates leave the machine, as for any forecast."""
+    spot = await coordinates(place, keep=False)
+    body = await _ask(spot)
+    return Early(place, spot, asyncio.get_running_loop().time(), body)
+
+
+def keep(early: Early | None) -> None:
+    """The accepted request took an early reply: keep it as if `forecast`
+    had fetched it then, under the time it was really fetched. A reply
+    that cannot give both views, or is older than a kept one, is dropped,
+    and `forecast` asks as usual."""
+    if early is None:
+        return
+    try:
+        read(early.body, early.place, "")
+        read(early.body, early.place, "tomorrow")
+    except WeatherError:
+        return
+    first = _first_day(early.body)
+    if first is None or first != _city_day(early.body):
+        return
+    held = _bodies.get(early.spot)
+    if held is not None and held[0] >= early.fetched:
+        return
+    _coords[early.place.casefold()] = early.spot
+    _bodies[early.spot] = (early.fetched, early.body, first)
+
+
 async def forecast(place: str, when: str = "", spanish: bool = False) -> Forecast:
     """Open-Meteo forecast for a listed city, local time, within TIMEOUT_S per call."""
     loop = asyncio.get_running_loop()
@@ -211,18 +284,7 @@ async def forecast(place: str, when: str = "", spanish: bool = False) -> Forecas
             out = None  # the kept reply lacks what is asked now: ask again
     if out is None:
         try:
-            body = await _get(
-                FORECAST_URL,
-                {
-                    "latitude": f"{spot[0]:.4f}",
-                    "longitude": f"{spot[1]:.4f}",
-                    "current": "temperature_2m,weather_code,is_day",
-                    "hourly": "temperature_2m,weather_code,is_day",
-                    "daily": "temperature_2m_max,temperature_2m_min,weather_code",
-                    "forecast_days": 2,
-                    "timezone": "auto",
-                },
-            )
+            body = await _ask(spot)
             # Read inside the same guard: a reply that cannot give what was
             # asked is a failure like any other, and is never kept.
             out = read(body, place, when, spanish)

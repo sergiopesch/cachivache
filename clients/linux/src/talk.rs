@@ -496,7 +496,11 @@ fn hands_free(
         // hangover. A failed peek only costs the usual transcription.
         let a = peek_args.clone();
         std::thread::spawn(move || {
-            let _ = freefall_client_core::runner::peek(crate::CLIENT_NAME, &a, &pcm, &cancel);
+            // Music is a whole-computer action that Guide never takes: the
+            // peek says so, since its own session is always dry-run.
+            let guide = a.mode == freefall_client_core::protocol::Mode::Guide;
+            let media = cfg!(target_os = "linux") && a.private.is_none() && !guide;
+            let _ = freefall_client_core::runner::peek(crate::CLIENT_NAME, &a, &pcm, media, &cancel);
         });
     };
     let end = listen(rx, &heard, gate, listening, peek, |pcm, peeked| {
@@ -661,7 +665,7 @@ mod tests {
                 let release = release_rx.lock().unwrap().take().unwrap();
                 *peek_thread.lock().unwrap() = Some(std::thread::spawn(move || {
                     release.recv().unwrap(); // the handshake is held back
-                    let _ = freefall_client_core::runner::peek_over("test", transport, false, &pcm, || {
+                    let _ = freefall_client_core::runner::peek_over("test", transport, false, &pcm, false, || {
                         cancel.load(Ordering::SeqCst)
                     });
                 }));

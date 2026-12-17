@@ -229,3 +229,62 @@ def test_nothing_is_looked_up_ahead_in_guide_mode(monkeypatch):
             assert music.words == []
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "caps,spotify_calls,router_calls",
+    [
+        (["media.mpris", "answers.disclosed"], 1, 1),
+        # Each check stands alone, as for the request itself (Codex on #507).
+        (["answers.disclosed"], 0, 1),  # this client plays no Spotify items
+        (["media.mpris"], 1, 0),  # this client does not say where answers are sent
+        ([], 0, 0),
+    ],
+)
+def test_a_peek_starts_only_what_its_client_declared(monkeypatch, caps, spotify_calls, router_calls):
+    from freefall.server import session as session_mod
+
+    music = _Music()
+    monkeypatch.setattr(spotify, "_shared", [music])
+    provider = _Provider("SEARCH tallest building in the world")
+    _fake_route(monkeypatch, provider)
+    monkeypatch.setattr(session_mod, "get_provider", lambda spec, cfg: provider)
+    entered = []
+    real = answers.look_ahead
+    # Brave is started inside answers.look_ahead: not entered, not searched.
+    monkeypatch.setattr(answers, "look_ahead", lambda *a, **k: entered.append(1) or real(*a, **k))
+
+    async def run():
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            s.cfg.answers = "fake:router"
+            s.cfg.answers_early_search = True
+            assert s.music_search_ok() == ("media.mpris" in caps)
+            s.look_ahead("Play some house music.")
+            s.look_ahead("What is the tallest building in the world?")
+            await asyncio.sleep(0.05)
+            assert len(music.words) == spotify_calls
+            assert provider.calls == router_calls
+            assert len(entered) == router_calls
+
+    asyncio.run(run())
+
+
+def test_a_music_request_never_goes_to_the_answer_model_ahead(monkeypatch):
+    """Without media on the peek's session the request is still an instant
+    line on the listening client: the words must not reach the router."""
+    from freefall.server import session as session_mod
+
+    monkeypatch.setattr(spotify, "_shared", [_Music()])
+    provider = _Provider("ACT")
+    _fake_route(monkeypatch, provider)
+    monkeypatch.setattr(session_mod, "get_provider", lambda spec, cfg: provider)
+
+    async def run():
+        async with client(platform="linux", capabilities=["answers.disclosed"]) as (ws, s):
+            s.cfg.answers = "fake:router"
+            for heard in ("Play some house music.", "Pause the music.", "Turn the volume down.", "What's playing?"):
+                assert s.look_ahead(heard) == []
+            await asyncio.sleep(0.03)
+            assert provider.calls == 0
+
+    asyncio.run(run())

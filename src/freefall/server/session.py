@@ -2120,8 +2120,16 @@ class Session:
         text = clean_transcript(text or "")
         if not text or is_stop(text) or instant.bare_pause(text):
             return []
-        music = spotify.shared()
-        text = instant.heard_play(text, music=music is not None)
+        # The same checks as the request itself (start, music_search_ok):
+        # the answer model and web search only for a client that tells the
+        # user where they send the request, Spotify only for a client that
+        # plays its items. A peek that says neither starts nothing.
+        music_ok = self.music_search_ok()
+        music = spotify.shared() if music_ok else None
+        answers_ok = bool(self.cfg.answers) and "answers.disclosed" in self.capabilities
+        if not music_ok and not answers_ok:
+            return []
+        text = instant.heard_play(text, music=music_ok)
         started: list[str] = []
         provider = None
         for clause in answers.spoken_requests(text) or []:
@@ -2129,8 +2137,15 @@ class Session:
                 continue
 
             def matched(words):
+                # Every instant line the listening client could run counts,
+                # whatever this short session supports: such a line never
+                # needs the answer model.
                 return instant.match(
-                    words, platform="linux", supports_media=True, supports_music_search=music is not None
+                    words,
+                    platform=self.platform or "linux",
+                    supports_media=True,
+                    supports_now_playing=True,
+                    supports_music_search=spotify.shared() is not None,
                 )
 
             intent = matched(clause) or matched(instant.spoken_form(clause))
@@ -2140,7 +2155,7 @@ class Session:
                     if AHEAD.start(("spotify", words), lambda words=words: music.find(words)):
                         started.append("spotify")
                 continue  # any other instant line needs no lookup
-            if not self.cfg.answers:
+            if not answers_ok:
                 continue
             if provider is None:
                 provider = get_provider(self.cfg.answers, self.cfg)

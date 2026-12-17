@@ -41,7 +41,7 @@ BRANDS = {
             ("jacket", ("bomber jacket", "leather jacket", "puffer jacket")),
             ("coat", ("wool coat", "trench coat", "puffer coat")),
             ("jeans", ("slim fit jeans", "straight fit jeans", "baggy jeans")),
-            ("shoe", ("leather shoe", "trainer", "boot")),
+            ("shoe", ("leather shoe", "trainer", "loafer")),  # "boot" found none
             ("t-shirt", ("basic t-shirt", "heavyweight t-shirt", "printed t-shirt")),
         ),
     ),
@@ -103,30 +103,46 @@ def product_url(url: str) -> Brand | None:
     return brand if brand.product_path.search(path) else None
 
 
-# Plural in name only: the singular is another word or no word.
+# Garment plurals whose singular is not "drop the s". A closed list: any
+# other word only ever loses a final "s", or is left as it is.
+_SINGULAR = {
+    "scarves": "scarf",
+    "dresses": "dress",
+    "watches": "watch",
+    "sandals": "sandal",
+    "boxes": "box",
+    "brushes": "brush",
+    "bodies": "body",
+}
+# Plural in name only, or not safely cut: searched as said.
 _KEEP = frozenset(
     "jeans trousers shorts chinos leggings joggers pants tights dungarees glasses sunglasses "
-    "dress boss class cross less pantalones vaqueros gafas leggins".split()
+    "pyjamas pajamas braces accessories clothes boxers briefs trunks overalls culottes "
+    "pantalones vaqueros gafas leggins".split()
 )
 
 
 def singular(what: str) -> str:
     """``what`` with its last word in the singular ("black jackets" ->
     "black jacket"): shops title product pages in the singular, so it finds
-    product pages where the plural finds listing pages."""
+    product pages where the plural finds listing pages. Conservative: a word
+    it is not sure of stays as said."""
     head, _, last = what.rpartition(" ")
     low = last.lower()
-    # "-as"/"-os" is left alone: a Spanish plural may be an adjective.
-    if low in _KEEP or len(low) < 4 or not low.endswith("s") or low.endswith(("ss", "as", "os")):
+    if low in _SINGULAR:
+        last = _SINGULAR[low]
+    elif (
+        low in _KEEP
+        or len(low) < 4
+        or not low.isascii()
+        or not low.endswith("s")
+        # "-ss"/"-us"/"-is" are singular; "-as"/"-os" may be a Spanish
+        # adjective; "-es" after a sibilant needs the list above.
+        or low.endswith(("ss", "us", "is", "as", "os", "shes", "ches", "xes", "ses", "zes"))
+    ):
         return what
-    if low.endswith(("shes", "ches", "xes", "sses")):
-        last = last[:-2]
-    elif low.endswith("ies"):
-        last = last[:-3] + "y"
-    elif low.endswith("ves"):
-        last = last[:-3] + "f"
     else:
-        last = last[:-1]
+        last = last[:-1]  # jackets, gloves, ties, hoodies, shoes
     return f"{head} {last}" if head else last
 
 

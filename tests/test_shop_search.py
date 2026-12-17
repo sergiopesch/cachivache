@@ -272,32 +272,90 @@ def test_listing_pages_only_then_the_narrower_kinds_are_searched_at_once():
     f, _ = fake_fetch()
     got = asyncio.run(collect(what="black jackets", search=run, fetch=f, brands=("zara",)))
     assert queries[0] == "black jacket site:zara.com/uk/en"
+    assert live["max"] == 3  # the plain search first, then the kinds at once
     assert sorted(queries[1:]) == [
         "black bomber jacket site:zara.com/uk/en",
         "black leather jacket site:zara.com/uk/en",
         "black puffer jacket site:zara.com/uk/en",
     ]
-    assert live["max"] == 3
     assert sorted(p.url[-14:] for p in got) == ["p00000001.html", "p00000002.html"]
 
 
 def test_a_search_that_finds_products_asks_nothing_more():
     s, queries = fake_search()
     f, _ = fake_fetch()
-    asyncio.run(collect(what="jackets", search=s, fetch=f, brands=("zara",)))
-    assert queries == ["jacket site:zara.com/uk/en"]
+    asyncio.run(collect(what="black jackets", search=s, fetch=f, brands=("zara",)))
+    assert queries == ["black jacket site:zara.com/uk/en"]
 
 
-def test_singular_keeps_words_that_only_look_plural():
+def test_singular_is_conservative():
     from freefall.shop.brands import narrower, singular
 
-    assert [singular(w) for w in ("black jackets", "white t-shirts", "shoes", "dresses", "scarves")] == [
-        "black jacket",
-        "white t-shirt",
-        "shoe",
-        "dress",
-        "scarf",
-    ]
-    for same in ("jeans", "slim chinos", "dress", "zapatillas blancas", "vaqueros negros", "bus"):
+    pairs = {
+        "black jackets": "black jacket",
+        "white t-shirts": "white t-shirt",
+        "shoes": "shoe",
+        "dresses": "dress",
+        "scarves": "scarf",
+        "black gloves": "black glove",
+        "ties": "tie",
+        "hoodies": "hoodie",
+        "New Balance trainers": "New Balance trainer",
+    }
+    assert {w: singular(w) for w in pairs} == pairs
+    for same in ("jeans", "slim chinos", "dress", "zapatillas blancas", "vaqueros negros", "bus", "blouses", "pyjamas"):
         assert singular(same) == same
     assert narrower("uniqlo", "jackets") == ()
+
+
+def test_a_slow_narrower_search_does_not_hold_back_the_others():
+    listing = Result("Jackets", "https://www.zara.com/uk/en/man-jackets-l640.html", "")
+
+    async def run(q):
+        if "puffer" in q:
+            await asyncio.sleep(2)
+        if "bomber" in q:
+            return [Result("Bomber | ZARA", "https://www.zara.com/uk/en/bomber-p00000001.html", "")]
+        return [listing]
+
+    f, _ = fake_fetch(delay=0)
+    t0 = time.perf_counter()
+    got = asyncio.run(collect(what="jackets", search=run, fetch=f, brands=("zara",), deadline=0.25))
+    assert [p.url[-14:] for p in got] == ["p00000001.html"]
+    assert time.perf_counter() - t0 < 0.5
+
+
+def test_narrower_searches_share_the_shops_cap():
+    async def run(q):
+        kind = q.split()[0]
+        if kind == "jacket":
+            return []
+        return [
+            Result(f"{kind} {i} | ZARA", f"https://www.zara.com/uk/en/{kind}-p0000000{i}.html", "") for i in range(4)
+        ]
+
+    f, _ = fake_fetch()
+    got = asyncio.run(collect(what="jackets", search=run, fetch=f, brands=("zara",), per_brand=4))
+    assert len(got) == 4
+
+
+def test_a_bare_garment_word_sends_its_kinds_with_the_first_search():
+    live = {"now": 0, "max": 0}
+
+    async def run(q):
+        live["now"] += 1
+        live["max"] = max(live["max"], live["now"])
+        await asyncio.sleep(0.01)
+        live["now"] -= 1
+        kind = q.split()[0]
+        if kind == "jacket":
+            return []
+        return [
+            Result(f"{kind} {i} | ZARA", f"https://www.zara.com/uk/en/{kind}-p0000000{i}.html", "") for i in range(4)
+        ]
+
+    f, _ = fake_fetch()
+    got = asyncio.run(collect(what="jackets", search=run, fetch=f, brands=("zara",)))
+    assert live["max"] == 4
+    kinds = sorted(p.url.rsplit("/", 1)[1].split("-")[0] for p in got)
+    assert len(kinds) == 4 and len(set(kinds)) >= 2  # never four of one kind

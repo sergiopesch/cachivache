@@ -13,6 +13,7 @@
 //! `--listen` records one from the microphone (clients that can record set
 //! [`Args::speech`] before running).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::backend::{Backends, Launcher, NoLauncher};
@@ -379,17 +380,44 @@ fn send_speech_peeked<T: Transport>(
 /// or run from a peek, no screen is captured, and speech is only sent to a
 /// brain whose speech-to-text stays on this computer (or with
 /// `--cloud-speech`), as for the request itself.
-pub fn peek(client_name: &str, a: &Args, pcm: &[u8]) -> Result<(), String> {
-    let mut cfg = ClientConfig::new(client_name);
-    cfg.mode = Mode::DryRun;
-    let launch = crate::transport::launch_token_from_env();
-    let t = WsTransport::connect_with(&a.brain, Duration::from_secs(2), launch.as_deref())?;
-    let mut c = Client::new(cfg, t, crate::fakes::backends(None).0);
-    let created = c.start(Duration::from_secs(2))?;
-    if created.voice_local != Some(true) && !a.cloud_speech {
+///
+/// `cancel` is the listening session's own: once it is set (Stop, the talk
+/// keys again, the shortcuts lost or an error), nothing more is sent, so a
+/// slow handshake never uploads speech after the user stopped listening.
+pub fn peek(client_name: &str, a: &Args, pcm: &[u8], cancel: &AtomicBool) -> Result<(), String> {
+    if cancel.load(Ordering::SeqCst) {
         return Ok(());
     }
-    c.send_audio(pcm)?;
+    let launch = crate::transport::launch_token_from_env();
+    let t = WsTransport::connect_with(&a.brain, Duration::from_secs(2), launch.as_deref())?;
+    peek_over(client_name, t, a.cloud_speech, pcm, || cancel.load(Ordering::SeqCst))
+}
+
+/// [`peek`] over any transport. `cancelled` is checked after the handshake,
+/// before each chunk and before the marker.
+fn peek_over<T: Transport>(
+    client_name: &str,
+    t: T,
+    cloud_speech: bool,
+    pcm: &[u8],
+    cancelled: impl Fn() -> bool,
+) -> Result<(), String> {
+    let mut cfg = ClientConfig::new(client_name);
+    cfg.mode = Mode::DryRun;
+    let mut c = Client::new(cfg, t, crate::fakes::backends(None).0);
+    let created = c.start(Duration::from_secs(2))?;
+    if created.voice_local != Some(true) && !cloud_speech {
+        return Ok(());
+    }
+    for chunk in pcm.chunks(crate::voice::CHUNK_BYTES) {
+        if cancelled() {
+            return Ok(());
+        }
+        c.send_audio(chunk)?;
+    }
+    if cancelled() {
+        return Ok(());
+    }
     c.peek_audio()
 }
 
@@ -797,6 +825,52 @@ mod tests {
             }
         }
         assert_eq!(frames, 1);
+    }
+
+    /// What a fake brain received from a peek: (audio frames, peek marker).
+    fn peek_with(voice_local: bool, cancelled: impl Fn() -> bool) -> (usize, bool) {
+        use crate::protocol::{encode, ev};
+        use crate::transport::{Incoming, mem_pair};
+        use serde_json::json;
+
+        let (transport, mut brain) = mem_pair();
+        // The handshake is held back until the user has (maybe) stopped.
+        let created = json!({"session": "s_1", "brain": "test", "voice_local": voice_local});
+        brain
+            .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+            .unwrap();
+        let pcm = vec![0u8; crate::voice::CHUNK_BYTES * 3];
+        peek_over("test", transport, false, &pcm, cancelled).unwrap();
+        let (mut frames, mut marker) = (0, false);
+        while let Some(m) = brain.recv(Duration::from_millis(50)).unwrap() {
+            match m {
+                Incoming::Binary(_) => frames += 1,
+                Incoming::Text(t) if t.contains(ev::INPUT_AUDIO_PEEK) => marker = true,
+                Incoming::Closed => break,
+                _ => {}
+            }
+        }
+        (frames, marker)
+    }
+
+    #[test]
+    fn a_stop_during_a_slow_peek_handshake_sends_no_audio_and_no_marker() {
+        assert_eq!(peek_with(true, || false), (3, true));
+        assert_eq!(peek_with(true, || true), (0, false));
+        assert_eq!(peek_with(false, || false), (0, false)); // cloud speech not chosen
+        let flag = AtomicBool::new(false);
+        let n = std::cell::Cell::new(0);
+        let stop_after_one = || {
+            n.set(n.get() + 1);
+            if n.get() > 1 {
+                flag.store(true, Ordering::SeqCst);
+            }
+            flag.load(Ordering::SeqCst)
+        };
+        assert_eq!(peek_with(true, stop_after_one), (1, false));
+        // The public entry point checks before it even connects.
+        let a = parse_args(&s(&["--brain", "ws://127.0.0.1:9/v1/session", "--text", "x"])).unwrap();
+        assert!(peek("test", &a, &[0; 4], &AtomicBool::new(true)).is_ok());
     }
 
     #[test]

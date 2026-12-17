@@ -10,15 +10,17 @@ the transcript if the first n bytes of the request hash to the same key. So
 the speech-to-text time overlaps the hangover instead of following it.
 
 Nothing is planned, shown or run from a peek. Entries live in memory only,
-at most `MAX_ENTRIES` at a time and `TTL_S` seconds each; a request takes its
-entry out. Audio itself is never kept.
+at most `MAX_ENTRIES` at a time. Each one expires on its own timer `TTL_S`
+seconds after it starts, with no later request needed: an unused task is
+cancelled and its result or failure dropped. A failed peek is dropped as
+soon as it fails, so its traceback (which may hold the audio) is not kept.
+A request takes its entry out. Audio itself is never kept.
 """
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
-import time
 from collections.abc import Awaitable, Callable
 
 TTL_S = 10.0
@@ -29,51 +31,73 @@ def _key(stt: str, pcm: bytes) -> bytes:
     return hashlib.sha256(stt.encode() + b"\0" + pcm).digest()
 
 
-def _forget(task: asyncio.Task) -> None:
-    task.cancel()
+def _retrieve(task: asyncio.Task) -> None:
     # Retrieve a failure so an unused peek never logs "exception never retrieved".
-    task.add_done_callback(lambda t: t.cancelled() or t.exception())
+    if not task.cancelled():
+        task.exception()
+
+
+class _Entry:
+    __slots__ = ("task", "timer")
+
+    def __init__(self, task: asyncio.Task, timer: asyncio.TimerHandle):
+        self.task = task
+        self.timer = timer
 
 
 class Speculative:
-    def __init__(self, clock: Callable[[], float] = time.monotonic):
-        self._clock = clock
-        self._items: dict[bytes, tuple[asyncio.Task, float]] = {}
+    def __init__(self, ttl: float = TTL_S):
+        self._ttl = ttl
+        self._items: dict[bytes, _Entry] = {}
 
     def __len__(self) -> int:
         return len(self._items)
 
-    def _prune(self) -> None:
-        now = self._clock()
-        for key, (task, born) in list(self._items.items()):
-            if now - born > TTL_S:
-                del self._items[key]
-                _forget(task)
+    def _drop(self, key: bytes, task: asyncio.Task) -> None:
+        """Forget `key` only if it still holds `task` (never a replacement or
+        a task a request already took): stop its timer, cancel it if it is
+        still running and let go of its result or failure."""
+        entry = self._items.get(key)
+        if entry is None or entry.task is not task:
+            return
+        del self._items[key]
+        entry.timer.cancel()
+        task.cancel()
+        task.add_done_callback(_retrieve)
 
     def start(self, stt: str, pcm: bytes, transcribe: Callable[[bytes], Awaitable[str]]) -> None:
         """Start transcribing `pcm` unless the same bytes are already pending."""
-        self._prune()
         key = _key(stt, pcm)
         if key in self._items:
             return
         while len(self._items) >= MAX_ENTRIES:
             oldest = next(iter(self._items))
-            _forget(self._items.pop(oldest)[0])
-        self._items[key] = (asyncio.ensure_future(transcribe(pcm)), self._clock())
+            self._drop(oldest, self._items[oldest].task)
+        loop = asyncio.get_running_loop()
+        task = loop.create_task(transcribe(pcm))
+        timer = loop.call_later(self._ttl, self._drop, key, task)
+        self._items[key] = _Entry(task, timer)
+
+        def failed(t: asyncio.Task) -> None:
+            if not t.cancelled() and t.exception() is not None:
+                self._drop(key, t)
+
+        task.add_done_callback(failed)
 
     async def take(self, stt: str, pcm: bytes, peeked: int | None) -> str | None:
         """The transcript of `pcm[:peeked]` if one was started, else None
         (then the caller transcribes the whole request as usual)."""
-        self._prune()
         if peeked is None or not 0 < peeked <= len(pcm):
             return None
-        item = self._items.pop(_key(stt, pcm[:peeked]), None)
-        if item is None:
+        entry = self._items.pop(_key(stt, pcm[:peeked]), None)
+        if entry is None:
             return None
+        entry.timer.cancel()
         try:
-            return await item[0]
+            return await entry.task
         except asyncio.CancelledError:
-            if asyncio.current_task() is not None and asyncio.current_task().cancelling():
+            current = asyncio.current_task()
+            if current is not None and current.cancelling():
                 raise
             return None
         except Exception:

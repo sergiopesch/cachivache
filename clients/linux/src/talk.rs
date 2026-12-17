@@ -423,13 +423,18 @@ fn hands_free(
         }
     };
     let listening = || eprintln!("Listening… hands-free, just speak. Press {talk_keys} again to stop listening.");
+    // Set however listening ends (Stop, the talk keys again, the shortcuts
+    // lost, an error): a peek still connecting then sends nothing.
+    let cancel = CancelOnDrop(std::sync::Arc::new(AtomicBool::new(false)));
     let peek_args = a.clone();
+    let peek_cancel = cancel.0.clone();
     let peek = move |pcm: Vec<u8>| {
         // In the background: the brain starts transcribing during the
         // hangover. A failed peek only costs the usual transcription.
         let a = peek_args.clone();
+        let cancel = peek_cancel.clone();
         std::thread::spawn(move || {
-            let _ = freefall_client_core::runner::peek(crate::CLIENT_NAME, &a, &pcm);
+            let _ = freefall_client_core::runner::peek(crate::CLIENT_NAME, &a, &pcm, &cancel);
         });
     };
     let end = listen(rx, &heard, gate, listening, peek, |pcm, peeked| {
@@ -437,11 +442,25 @@ fn hands_free(
             crate::notify::close(id);
         }
         request(a, pcm, peeked, rx, shown, true)
-    })?;
+    });
+    drop(cancel);
+    let end = end?;
     drop(heard);
     drop(listener);
     eprintln!("{end}");
     Ok(())
+}
+
+/// Sets its flag when dropped, so every way out of a listening session
+/// (including `?` and panics) cancels the peeks it started.
+#[cfg(target_os = "linux")]
+struct CancelOnDrop(std::sync::Arc<AtomicBool>);
+
+#[cfg(target_os = "linux")]
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
 }
 
 /// How often the hands-free loop looks for a finished utterance.
@@ -513,6 +532,17 @@ pub fn listen(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ending_listening_any_way_cancels_its_peeks() {
+        let flag = std::sync::Arc::new(AtomicBool::new(false));
+        let r = std::panic::catch_unwind(|| {
+            let _c = CancelOnDrop(flag.clone());
+            panic!("an error path");
+        });
+        assert!(r.is_err() && flag.load(Ordering::SeqCst));
+    }
 
     #[test]
     fn only_the_talk_key_starts_a_request_and_losing_the_shortcuts_quits() {

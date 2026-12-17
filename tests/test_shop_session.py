@@ -246,7 +246,6 @@ def test_a_shopping_request_naming_a_shop_skips_the_router(said, line, brands, w
 @pytest.mark.parametrize(
     "said",
     [
-        "find me a black jacket",  # no shop named: the router decides
         "find me a black jacket on Zara and then email it to Ana",
         "find me the cheapest black jacket on Zara under 50 pounds",
         "find me 2 jackets on Zara",
@@ -426,3 +425,39 @@ def test_ask_words_the_router_echoes_never_reach_the_shop_search(line, what):
 
 def test_new_before_a_garment_is_still_dropped_by_the_closed_grammar():
     assert answers.early_shop("let's buy new jackets in Zara") == "jackets on Zara"
+
+
+@pytest.mark.parametrize(
+    "said, line",
+    [
+        ("Find me a black jacket.", "black jacket"),
+        ("show me slim jeans", "slim jeans"),
+        ("Let's buy some jackets", "jackets"),
+        ("I want a white t-shirt", "white t-shirt"),
+        ("I need new leather shoes, please", "leather shoes"),
+        ("I'm looking for a trench coat", "trench coat"),
+        ("búscame una chaqueta negra", "chaqueta negra"),
+        ("quiero unos vaqueros", "vaqueros"),
+    ],
+)
+def test_a_garment_with_a_request_word_needs_no_shop(said, line):
+    assert answers.early_shop(said) == line
+    assert shop.parse_query(line) == (("zara", "uniqlo", "burberry"), line)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "jeans",  # bare word, no shop: the router decides
+        "black jacket",
+        "find me a jacket for Alice",
+        "I want to wash my jeans",
+        "I need a lawyer",
+        "show me the weather",
+        "find my jacket",
+        "I want a jacket and a refund",
+        "get me a taxi",
+    ],
+)
+def test_without_a_shop_anything_else_still_goes_to_the_router(said):
+    assert answers.early_shop(said) is None

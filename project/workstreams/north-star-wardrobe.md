@@ -44,6 +44,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 Codex is checking the transition from Playing to a full track on
 `agent/codex/playback-layout` in the desktop stage and offline checks for #436 and #261.
 
+Codex is checking WebKit scroll position as products arrive for #261
+on `agent/codex/product-scroll` in the stage renderer and live fixture.
+
 Codex is adding GTK status window checks for #261 to the existing Linux
 CI job on `agent/codex/gtk-ci` in `.github/workflows/ci.yml`.
 

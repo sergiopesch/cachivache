@@ -76,12 +76,18 @@ async def _job(ws, backend: Backend) -> None:
     # phase names, never the socket, the capture or the result.
     phases = asyncio.Queue(maxsize=2)
     listener = phases
+    last_phase: Phase | None = None
 
     def report(phase: Phase) -> None:
+        nonlocal last_phase
         if listener is not None:
             if phase not in ("body", "appearance"):
                 raise ValueError("invalid phase")
-            listener.put_nowait(phase)
+            # A provider may report each phase many times before the
+            # sender runs. Only queue forward steps, at most two per job.
+            if phase != last_phase and last_phase != "appearance":
+                listener.put_nowait(phase)
+                last_phase = phase
 
     async def send_progress():
         while (phase := await phases.get()) is not None:

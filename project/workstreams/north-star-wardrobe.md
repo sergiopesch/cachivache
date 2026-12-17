@@ -82,6 +82,7 @@ Codex tested the step C products card for #261 on `agent/codex/shop-cards`.
 It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
+
 Codex is testing repeated worker progress events for #180 on
 `agent/codex/avatar-phase-bursts` using only synthetic inputs.
 

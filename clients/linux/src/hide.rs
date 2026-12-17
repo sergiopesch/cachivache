@@ -5,6 +5,9 @@
 //!
 //! The decision logic is apart from X11 (`Windows`) so it is tested with a fake.
 
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// How long to watch a launch: Spotify maps its window within a few seconds
@@ -22,12 +25,15 @@ pub trait Windows {
     fn minimise(&mut self, id: u32) -> Result<(), String>;
 }
 
-/// Watch for `watch` and minimise every shown window of `class`, including
-/// one that re-shows itself while the app starts. Returns how many requests
-/// were sent. `keep_going` lets the caller cut the watch short.
+/// Watch for `watch` and minimise every shown window of `class` that is not
+/// in `existing` (windows that were open before the launch are the user's),
+/// including one that re-shows itself while the app starts. Returns how many
+/// requests were sent. `keep_going` is checked before every request, so a
+/// cancelled or failed launch never minimises anything after that.
 pub fn minimise_new(
     w: &mut dyn Windows,
     class: &str,
+    existing: &HashSet<u32>,
     watch: Duration,
     poll: Duration,
     keep_going: &dyn Fn() -> bool,
@@ -35,30 +41,67 @@ pub fn minimise_new(
     let end = Instant::now() + watch;
     let mut sent = 0;
     loop {
+        if !keep_going() {
+            return Ok(sent);
+        }
         for (id, shown) in w.matching(class)? {
-            if shown {
+            if shown && !existing.contains(&id) {
+                if !keep_going() {
+                    return Ok(sent);
+                }
                 w.minimise(id)?;
                 sent += 1;
             }
         }
-        if Instant::now() >= end || !keep_going() {
+        if Instant::now() >= end {
             return Ok(sent);
         }
         std::thread::sleep(poll);
     }
 }
 
-/// Start watching in the background for `class` windows on the X display
-/// and minimise them. Errors (no X display, say) are logged and dropped:
-/// the music still plays, only the window may show.
+/// A running watch. `stop` ends it before its next request; the launch
+/// failed, or the user pressed Stop.
+#[derive(Clone, Default)]
+pub struct Watch(Arc<AtomicBool>);
+
+impl Watch {
+    pub fn stop(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+    pub fn stopped(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// Snapshot the `class` windows already open, then watch in the background
+/// for new ones and minimise them. Call before launching the app. Errors (no
+/// X display, say) are logged and dropped: the music still plays, only the
+/// window may show.
 #[cfg(target_os = "linux")]
-pub fn spawn(class: &'static str) {
+pub fn spawn(class: &'static str) -> Watch {
+    let watch = Watch::default();
+    let mut x = match X11Windows::connect() {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("! could not keep {class} minimised: {e}");
+            return watch;
+        }
+    };
+    let existing: HashSet<u32> = match x.matching(class) {
+        Ok(v) => v.into_iter().map(|(id, _)| id).collect(),
+        Err(e) => {
+            eprintln!("! could not keep {class} minimised: {e}");
+            return watch;
+        }
+    };
+    let w = watch.clone();
     std::thread::spawn(move || {
-        let r = X11Windows::connect().and_then(|mut x| minimise_new(&mut x, class, WATCH, POLL, &|| true));
-        if let Err(e) = r {
+        if let Err(e) = minimise_new(&mut x, class, &existing, WATCH, POLL, &|| !w.stopped()) {
             eprintln!("! could not keep {class} minimised: {e}");
         }
     });
+    watch
 }
 
 #[cfg(target_os = "linux")]
@@ -212,7 +255,15 @@ mod tests {
             at: 0,
             sent: vec![],
         };
-        let n = minimise_new(&mut f, "spotify", Duration::from_millis(200), Duration::ZERO, &|| true).unwrap();
+        let n = minimise_new(
+            &mut f,
+            "spotify",
+            &HashSet::new(),
+            Duration::from_millis(200),
+            Duration::ZERO,
+            &|| true,
+        )
+        .unwrap();
         assert_eq!(n, 2);
         assert_eq!(f.sent, [7, 7]);
     }
@@ -224,8 +275,66 @@ mod tests {
             at: 0,
             sent: vec![],
         };
-        let n = minimise_new(&mut f, "spotify", Duration::from_secs(60), Duration::ZERO, &|| false).unwrap();
+        let n = minimise_new(
+            &mut f,
+            "spotify",
+            &HashSet::new(),
+            Duration::from_secs(60),
+            Duration::ZERO,
+            &|| false,
+        )
+        .unwrap();
         assert_eq!(n, 0);
-        assert_eq!(f.at, 1);
+        assert_eq!(f.at, 0, "a stopped watch does not even look");
+    }
+
+    #[test]
+    fn windows_open_before_the_launch_are_left_alone() {
+        let mut f = Fake {
+            frames: vec![vec![(1, true)], vec![(1, true), (2, true)], vec![(1, true), (2, false)]],
+            at: 0,
+            sent: vec![],
+        };
+        let existing: HashSet<u32> = [1].into();
+        let n = minimise_new(
+            &mut f,
+            "spotify",
+            &existing,
+            Duration::from_millis(50),
+            Duration::ZERO,
+            &|| true,
+        )
+        .unwrap();
+        assert!(n >= 1);
+        assert!(f.sent.iter().all(|&id| id == 2), "only the new window: {:?}", f.sent);
+    }
+
+    #[test]
+    fn a_stop_between_polls_sends_nothing_more() {
+        let w = Watch::default();
+        let mut f = Fake {
+            frames: vec![vec![], vec![(9, true)]],
+            at: 0,
+            sent: vec![],
+        };
+        let calls = std::cell::Cell::new(0);
+        let keep = || {
+            calls.set(calls.get() + 1);
+            if calls.get() == 2 {
+                w.stop(); // the launch failed, or Stop, before the window mapped
+            }
+            !w.stopped()
+        };
+        let n = minimise_new(
+            &mut f,
+            "spotify",
+            &HashSet::new(),
+            Duration::from_secs(5),
+            Duration::ZERO,
+            &keep,
+        )
+        .unwrap();
+        assert_eq!(n, 0);
+        assert!(f.sent.is_empty());
     }
 }

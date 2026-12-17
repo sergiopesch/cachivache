@@ -64,6 +64,9 @@ pub struct MediaRun {
     acted: Arc<Mutex<bool>>,
     player: Arc<dyn Player>,
     undo_pause: bool,
+    /// The window watch for an app this request launched: ended on Stop or
+    /// when the request fails.
+    watch: Option<crate::hide::Watch>,
 }
 
 impl MediaRun {
@@ -85,6 +88,18 @@ impl MediaRun {
             acted,
             player,
             undo_pause,
+            watch: None,
+        }
+    }
+
+    pub fn with_watch(mut self, watch: Option<crate::hide::Watch>) -> MediaRun {
+        self.watch = watch;
+        self
+    }
+
+    fn end_watch(&self) {
+        if let Some(w) = &self.watch {
+            w.stop();
         }
     }
 }
@@ -169,6 +184,7 @@ impl Pending for MediaRun {
 
     fn cancel(&mut self) -> Option<String> {
         self.cancelled.store(true, Ordering::SeqCst);
+        self.end_watch();
         let acted = *self.acted.lock().unwrap_or_else(|e| e.into_inner());
         if !acted {
             return None;

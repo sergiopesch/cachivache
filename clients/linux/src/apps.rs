@@ -507,14 +507,19 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
             let player = std::sync::Arc::new(Mpris::session()?);
             // Start Spotify only for a play, and only when it is not running.
             let launched = starts_app(op) && !player.running()?;
-            if launched {
-                // Music plays in the background: the window we start is
-                // minimised as soon as it maps (Sergio, 16 Dec).
-                crate::hide::spawn("spotify");
-                self.open("Spotify", OpenScope::AppOnly)
-                    .map_err(|e| format!("media_failed: could not start Spotify: {e}"))?;
+            // Music plays in the background: the window we start is
+            // minimised as soon as it maps (Sergio, 16 Dec). Windows already
+            // open are left alone, and the watch ends with the request.
+            let watch = launched.then(|| crate::hide::spawn("spotify"));
+            if launched && let Err(e) = self.open("Spotify", OpenScope::AppOnly) {
+                if let Some(w) = &watch {
+                    w.stop();
+                }
+                return Err(format!("media_failed: could not start Spotify: {e}"));
             }
-            Ok(Box::new(MediaRun::start(player, op.clone(), launched, START_WAIT)))
+            Ok(Box::new(
+                MediaRun::start(player, op.clone(), launched, START_WAIT).with_watch(watch),
+            ))
         }
         #[cfg(not(target_os = "linux"))]
         {

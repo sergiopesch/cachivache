@@ -128,6 +128,21 @@ def _size(obj: dict) -> str | None:
     return _text(s, 20)
 
 
+def _variant_of(obj: dict, main: dict) -> bool:
+    """True when ``obj`` names ``main`` as its group by @id or productGroupID."""
+    ref = obj.get("isVariantOf")
+    keys = {str(k) for k in (main.get("@id"), main.get("productGroupID")) if isinstance(k, (str, int))}
+    if not keys:
+        return False
+    refs = ref if isinstance(ref, list) else [ref]
+    for r in refs:
+        if isinstance(r, dict):
+            r = r.get("@id") or r.get("productGroupID")
+        if isinstance(r, (str, int)) and str(r) in keys:
+            return True
+    return False
+
+
 def product(page: str, url: str) -> Product | None:
     """The page's product as a record, or None if it carries no usable Product.
 
@@ -150,7 +165,10 @@ def product(page: str, url: str) -> Product | None:
         has = [has]
     variants = [v for v in has[:VARIANTS_MAX] if isinstance(v, dict)] if isinstance(has, list) else []
     if not variants:
-        variants = [o for o in objs if _types(o) & {"product"} and o is not main][:VARIANTS_MAX]
+        # Separate Product blocks count only when they say they belong to this group.
+        variants = [o for o in objs if o is not main and _types(o) & {"product"} and _variant_of(o, main)][
+            :VARIANTS_MAX
+        ]
     offers = _offers(main)
     price, currency = _price(offers[0]) if offers else (None, None)
     sizes: list[str] = []

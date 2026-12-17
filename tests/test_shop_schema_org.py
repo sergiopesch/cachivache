@@ -174,3 +174,20 @@ def test_a_single_size_product_in_stock_lists_its_size_as_available():
         ZARA,
     )
     assert gone.sizes == ("M",) and gone.sizes_in_stock == ()
+
+
+def test_an_unrelated_product_on_the_page_is_not_a_variant():
+    coat = {"@type": "Product", "name": "Coat", "offers": offer(price="250", avail="https://schema.org/OutOfStock")}
+    hat = {"@type": "Product", "name": "Hat", "size": "M", "offers": offer(price="99")}
+    p = product(page([coat, hat]), ZARA)
+    assert p.name == "Coat" and p.price == Decimal("250") and p.in_stock is False
+    assert p.sizes == () and p.sizes_in_stock == ()
+
+
+def test_separate_variant_blocks_that_name_their_group_are_read():
+    group = {"@type": "ProductGroup", "@id": "#g", "name": "Jeans", "productGroupID": "J1"}
+    v1 = {"@type": "Product", "isVariantOf": {"@id": "#g"}, "size": "30", "offers": offer()}
+    v2 = {"@type": "Product", "isVariantOf": "J1", "size": "32", "offers": offer(avail="https://schema.org/OutOfStock")}
+    stray = {"@type": "Product", "isVariantOf": "OTHER", "size": "34", "offers": offer()}
+    p = product(page({"@graph": [group, v1, v2, stray]}), UNIQLO)
+    assert p.sizes == ("30", "32") and p.sizes_in_stock == ("30",)

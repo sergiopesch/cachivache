@@ -80,42 +80,39 @@ impl Watch {
 /// window may show.
 #[cfg(target_os = "linux")]
 pub fn spawn(class: &'static str) -> Watch {
-    try_spawn(class).unwrap_or_else(|e| {
+    try_spawn(class, || false).unwrap_or_else(|e| {
         eprintln!("! could not keep {class} minimised: {e}");
         Watch::default()
     })
 }
 
 /// `spawn` for a launch nobody asked for: the error comes back, so the
-/// caller can leave the app closed instead of showing its window.
+/// caller can leave the app closed instead of showing its window, and
+/// `stopped` (the user's Stop) is checked before every request beside the
+/// watch's own flag, from the first poll, even while the launcher is still
+/// starting the app.
 #[cfg(target_os = "linux")]
-pub fn try_spawn(class: &'static str) -> Result<Watch, String> {
+pub fn try_spawn(class: &'static str, stopped: impl Fn() -> bool + Send + 'static) -> Result<Watch, String> {
     let watch = Watch::default();
     let mut x = X11Windows::connect()?;
     let existing: HashSet<u32> = x.matching(class)?.into_iter().map(|(id, _)| id).collect();
     let w = watch.clone();
     std::thread::spawn(move || {
-        if let Err(e) = minimise_new(&mut x, class, &existing, WATCH, POLL, &|| !w.stopped()) {
+        if let Err(e) = minimise_new(&mut x, class, &existing, WATCH, POLL, &keep_going(&w, &stopped)) {
             eprintln!("! could not keep {class} minimised: {e}");
         }
     });
     Ok(watch)
 }
 
-/// End `watch` the moment `stopped` says so, for as long as the watch runs
-/// (`span`). Returns whether it was ended. After a Stop nothing of ours may
-/// keep touching windows.
-pub fn end_on_stop(watch: &Watch, stopped: &dyn Fn() -> bool, span: Duration, poll: Duration) -> bool {
-    let end = Instant::now() + span;
-    loop {
+/// The check a watch makes before every request: not ended, and no Stop.
+/// A Stop also ends the watch for good.
+pub fn keep_going<'a>(watch: &'a Watch, stopped: &'a dyn Fn() -> bool) -> impl Fn() -> bool + 'a {
+    move || {
         if stopped() {
             watch.stop();
-            return true;
         }
-        if watch.stopped() || Instant::now() >= end {
-            return false;
-        }
-        std::thread::sleep(poll);
+        !watch.stopped()
     }
 }
 
@@ -354,27 +351,32 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_ends_the_watch_and_no_window_is_minimised_after_it() {
-        // Codex on #457: the watch of a launch made at startup kept
-        // minimising for ten seconds after Stop.
+    fn a_stop_while_the_app_is_still_launching_minimises_nothing() {
+        // Codex on #457: the watch starts before the launcher returns, and a
+        // Stop pressed while the launcher was blocked still let one minimise
+        // request through. The watch itself checks Stop before every request.
         let watch = Watch::default();
         let stop = AtomicBool::new(false);
-        assert!(!end_on_stop(
-            &watch,
-            &|| false,
-            Duration::from_millis(20),
-            Duration::from_millis(1)
-        ));
-        assert!(!watch.stopped(), "no Stop: the watch runs its course");
-        stop.store(true, Ordering::SeqCst);
-        assert!(end_on_stop(
-            &watch,
-            &|| stop.load(Ordering::SeqCst),
-            WATCH,
-            Duration::from_millis(1)
-        ));
+        let stopped = || stop.load(Ordering::SeqCst);
         let mut f = Fake {
-            frames: vec![vec![(7, true)]],
+            frames: vec![vec![], vec![(7, true)]],
+            at: 0,
+            sent: vec![],
+        };
+        // No Stop: the window that maps is minimised.
+        let sent = minimise_new(
+            &mut f,
+            "spotify",
+            &HashSet::new(),
+            Duration::from_millis(30),
+            Duration::from_millis(1),
+            &keep_going(&watch, &stopped),
+        );
+        assert!(sent.unwrap() >= 1 && !watch.stopped());
+        // Stop, then a window maps: nothing is sent, and the watch is over.
+        stop.store(true, Ordering::SeqCst);
+        let mut f = Fake {
+            frames: vec![vec![(8, true)]],
             at: 0,
             sent: vec![],
         };
@@ -384,8 +386,9 @@ mod tests {
             &HashSet::new(),
             WATCH,
             Duration::from_millis(1),
-            &|| !watch.stopped(),
+            &keep_going(&watch, &stopped),
         );
         assert_eq!((sent, f.sent.len()), (Ok(0), 0));
+        assert!(watch.stopped());
     }
 }

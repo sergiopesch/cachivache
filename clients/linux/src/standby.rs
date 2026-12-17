@@ -55,7 +55,7 @@ impl Stops {
 
     /// Whether the user has pressed Stop (or the stop shortcut was lost)
     /// since this call: for background work started outside a session.
-    pub fn since(&self) -> impl Fn() -> bool + Send + 'static {
+    pub fn since(&self) -> impl Fn() -> bool + Clone + Send + Sync + 'static {
         let stops = self.clone();
         let seen = stops.count();
         move || stops.lost() || stops.count() != seen

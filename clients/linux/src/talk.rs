@@ -207,7 +207,7 @@ fn warm_music(mode: freefall_client_core::protocol::Mode, stops: &crate::standby
             crate::media::warm(
                 &player,
                 &stopped,
-                || crate::hide::try_spawn("spotify"),
+                || crate::hide::try_spawn("spotify", stopped.clone()),
                 || {
                     crate::apps::GioLauncher::default()
                         .open("Spotify", freefall_client_core::backend::OpenScope::AppOnly)
@@ -216,12 +216,8 @@ fn warm_music(mode: freefall_client_core::protocol::Mode, stops: &crate::standby
             )
         });
         // Quiet on success: the desktop app reads this stream for status.
-        match started {
-            Ok(Some(watch)) => {
-                crate::hide::end_on_stop(&watch, &stopped, crate::hide::WATCH, Duration::from_millis(30));
-            }
-            Ok(None) => {}
-            Err(e) => eprintln!("! {e}"),
+        if let Err(e) = started {
+            eprintln!("! {e}");
         }
     });
 }

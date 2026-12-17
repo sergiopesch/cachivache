@@ -1322,3 +1322,70 @@ def test_stop_before_the_first_step_leaves_no_unawaited_coroutine(text, recwarn)
     asyncio.run(go())
     gc.collect()
     assert not [w for w in recwarn if "never awaited" in str(w.message)]
+
+
+def test_a_router_error_gets_one_more_try_before_failing():
+    from freefall.providers.base import ProviderError
+
+    class FlakyOnce:
+        def __init__(self):
+            self.calls = 0
+
+        async def stream(self, *a, **k):
+            self.calls += 1
+            if self.calls == 1:
+                raise ProviderError("the request text echoed back")
+            yield "ANSWER 30.48 cm."
+
+    p = FlakyOnce()
+    out = run(answers.answer("12 inches in cm", p, "k", today=TODAY, speculate=True))
+    assert p.calls == 2 and out.kind == "answer" and out.text == "30.48 cm."
+
+
+def test_two_router_errors_fail_and_name_only_the_error_types():
+    from freefall.providers.base import ProviderError
+
+    class Broken:
+        calls = 0
+
+        async def stream(self, *a, **k):
+            Broken.calls += 1
+            raise ProviderError("the request text echoed back (HTTP 503)")
+            yield ""
+
+    with pytest.raises(answers.RouteError) as err:
+        run(answers.answer("12 inches in cm", Broken(), "k", today=TODAY, speculate=True))
+    assert Broken.calls == 2
+    assert "echoed" not in str(err.value) and "12 inches" not in str(err.value)
+    assert str(err.value).count("ProviderError(HTTP 503)") == 2
+
+
+def test_a_router_timeout_is_not_retried_past_the_deadline():
+    class Slow:
+        calls = 0
+
+        async def stream(self, *a, **k):
+            Slow.calls += 1
+            await asyncio.sleep(5)
+            yield "ACT"
+
+    t = asyncio.run
+    with pytest.raises(answers.RouteError) as err:
+        t(answers.answer("12 inches in cm", Slow(), "k", today=TODAY, speculate=True, route_timeout_s=0.1))
+    assert Slow.calls == 1 and "TimeoutError" in str(err.value)
+
+
+def test_a_provider_raised_timeout_is_not_retried_and_never_plans():
+    class TimesOut:
+        calls = 0
+
+        async def stream(self, *a, **k):
+            TimesOut.calls += 1
+            if TimesOut.calls == 1:
+                raise TimeoutError
+            yield "ACT"
+
+    with pytest.raises(answers.RouteError) as err:
+        run(answers.answer("12 inches in cm", TimesOut(), "k", today=TODAY, speculate=True))
+    assert TimesOut.calls == 1
+    assert str(err.value).count("TimeoutError") == 1

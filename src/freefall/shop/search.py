@@ -24,8 +24,13 @@ DEADLINE_S = 4.5  # whole search, end to end
 # One product page. A slower page shows its search-result record instead of
 # holding the card open (ThinkPad: a rare page took 3.9 s of a 0.6 s search).
 PAGE_WAIT_S = 1.5
+# The product-data API answered in 1.2 s median, 1.5 s p95, 3.0 s worst
+# (ThinkPad, 17 Dec, n=20): past this the card stops waiting for prices.
+CATALOG_WAIT_S = 2.0
 
 Search = Callable[[str], Awaitable[list[web.Result]]]
+# (item words, shop keys) -> product records, ranked by the item across shops.
+Catalog = Callable[[str, tuple[str, ...]], Awaitable[list[Product]]]
 Fetch = Callable[[str], Awaitable[Product | None]]
 
 
@@ -146,27 +151,59 @@ async def stream(
     per_brand: int = PER_BRAND,
     deadline: float = DEADLINE_S,
     page_wait: float = PAGE_WAIT_S,
+    catalog: Catalog | None = None,
+    catalog_wait: float = CATALOG_WAIT_S,
 ) -> AsyncIterator[Product]:
     """Products for ``what`` as soon as each page is read, until ``deadline``.
 
     ``search`` takes a query and returns web results (``web.search`` with the
-    key bound); a shop whose search fails is skipped, not fatal."""
+    key bound); a shop whose search fails is skipped, not fatal.
+
+    ``catalog`` (a product-data API: one request for all the shops, ranked by
+    the garment) runs next to the web searches. While it is out, a record
+    with no price (Zara's and Uniqlo's pages give none) is held back, so the
+    card fills with priced items and is not full of unpriced ones by the time
+    the prices arrive; priced pages (Burberry) still show at once. When the
+    catalog answers, fails or passes ``catalog_wait``, held records fill
+    whatever places each shop has left."""
     end = time.monotonic() + deadline
     gate = asyncio.Semaphore(PAGES_AT_ONCE)
     seen: set[str] = set()
 
     fallback: dict[str, Product] = {}  # url -> record from its search result
 
-    async def one_page(url: str) -> Product | None:
+    async def one_page(url: str) -> tuple[str, Product | None]:
         async with gate:
             try:
                 found = await asyncio.wait_for(fetch(url), page_wait)
             except (PageError, TimeoutError):
                 found = None
         # A page that gives no product data still names a real product page.
-        return found if found is not None else fallback.get(url)
+        return url, found if found is not None else fallback.get(url)
 
     taken: dict[str, int] = {}  # shop -> product pages started, capped at per_brand
+    shop_of: dict[str, str] = {}  # page url -> shop key
+    shown: dict[str, int] = {}  # shop -> products yielded, capped at per_brand
+    held: list[tuple[str, Product]] = []  # unpriced records waiting for the catalog
+    by_name = {BRANDS[k].name: k for k in brands}
+    priced: set[tuple[str, str]] = set()  # (shop, name) the catalog gave: its web twin is not shown again
+
+    def head(key: str, product: Product) -> tuple[str, str]:
+        return key, tidy(product).name.split(" · ")[0].casefold()
+
+    def fresh(key: str, product: Product, web: bool = True) -> bool:
+        if shown.get(key, 0) >= per_brand or (web and head(key, product) in priced):
+            return False
+        if not web:
+            priced.add(head(key, product))
+        shown[key] = shown.get(key, 0) + 1
+        return True
+
+    async def one_catalog() -> list[Product]:
+        try:
+            return await asyncio.wait_for(catalog(what, tuple(brands)), catalog_wait)
+        except Exception:  # down, slow or malformed: the web results stand alone
+            return []
 
     async def one_search(key: str, query: str, first: bool) -> tuple[str, list[str], bool]:
         try:
@@ -194,6 +231,9 @@ async def stream(
     early = {k for k in brands if " " not in " ".join(what.split()) and narrower(k, what)}
     for k in early:
         pending |= {searching(k, q, False) for q in narrower(k, what)}
+    waiting = catalog is not None  # the catalog has not answered yet
+    if catalog is not None:
+        pending.add(asyncio.create_task(one_catalog(), name="catalog"))
     try:
         while pending:
             left = end - time.monotonic()
@@ -204,7 +244,17 @@ async def stream(
                 if task.cancelled() or task.exception() is not None:
                     continue
                 result = task.result()
-                if task.get_name() == "search":
+                if task.get_name() == "catalog":
+                    waiting = False
+                    for product in result:
+                        key = by_name.get(product.brand)
+                        if key is not None and fresh(key, product, web=False):
+                            yield tidy(product)
+                    for key, product in held:
+                        if fresh(key, product):
+                            yield tidy(product)
+                    held.clear()
+                elif task.get_name() == "search":
                     key, urls, first = result
                     if first and len(urls) < per_brand and key not in early:
                         # Listing pages mostly (Zara "coat": 2 product pages
@@ -215,9 +265,14 @@ async def stream(
                         if url not in seen and taken.get(key, 0) < per_brand:
                             seen.add(url)
                             taken[key] = taken.get(key, 0) + 1
+                            shop_of[url] = key
                             pending.add(asyncio.create_task(one_page(url), name="page"))
-                elif result is not None:
-                    yield tidy(result)
+                elif result[1] is not None:
+                    key, product = shop_of[result[0]], result[1]
+                    if waiting and product.price is None:
+                        held.append((key, product))
+                    elif fresh(key, product):
+                        yield tidy(product)
     finally:
         for task in pending:
             task.cancel()

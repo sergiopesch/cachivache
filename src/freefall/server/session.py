@@ -1572,7 +1572,8 @@ class Session:
     async def _shop(self, t, out):
         """Product cards for a shopping request (ADR 0004 step C): the three
         shops searched at once, the card filled as each product page is read.
-        Only the item words reach Brave and the shops; nothing is bought."""
+        Only the item words reach Brave, the shops and (with its key saved) the
+        product-data API; nothing is bought."""
         from ..shop import search as shop
         from ..tools.web import SearchError
         from .cards import card_id, products_card
@@ -1587,6 +1588,14 @@ class Session:
             await self._refuse("search", message)
             return await self._answer_finished(t)
         brands, what = shop.parse_query(out.query)
+        # Prices and sizes for shops whose pages give none. Saving the key in
+        # the keys window is the opt-in; only the item words and shops go out.
+        c3 = self.cfg.api_key("channel3")
+        catalog = None
+        if c3:
+            from ..shop import channel3
+
+            catalog = channel3.catalog(c3)
         cid = card_id()
         found: list = []
         t0 = time.monotonic()
@@ -1608,7 +1617,7 @@ class Session:
                     await self.stage.dismiss(cid)
 
         try:
-            async for product in shop.stream(what, shop.brave(key), brands=brands):
+            async for product in shop.stream(what, shop.brave(key), brands=brands, catalog=catalog):
                 found.append(product)
                 if first_ms is None:
                     first_ms = (time.monotonic() - t0) * 1000
@@ -1647,7 +1656,9 @@ class Session:
         log(
             f"task {t.id} shop: route={route_ms:.0f}ms first_product="
             f"{first_ms or 0:.0f}ms all={total_ms:.0f}ms products={len(found)} "
-            f"from_search={sum(p.source == 'search result' for p in found)} shops={len(brands)}"
+            f"from_search={sum(p.source == 'search result' for p in found)} "
+            f"from_catalog={sum(p.source == 'channel3' for p in found)} priced={sum(p.price is not None for p in found)} "
+            f"shops={len(brands)}"
         )
         self.tasks.note(f"{what}: {summary}"[:800], t.id)
         self.remember(t, f"{what}: {summary}")

@@ -4,6 +4,8 @@ import asyncio
 import time
 from decimal import Decimal
 
+import pytest
+
 from freefall.server.cards import products_card
 from freefall.shop import search as search_mod
 from freefall.shop.page import PageError
@@ -447,3 +449,79 @@ def test_a_search_with_too_few_products_also_tries_the_narrower_kinds():
     f, _ = fake_fetch()
     got = asyncio.run(collect(what="black coats", search=run, fetch=f, brands=("zara",)))
     assert len(queries) == 4 and len(got) == 4
+
+
+def _priced(brand, name):
+    return Product(
+        brand=brand,
+        name=name,
+        url="https://buy.trychannel3.com/" + name.replace(" ", "-"),
+        price=Decimal("49.99"),
+        currency="GBP",
+        source="channel3",
+    )
+
+
+def _unreadable():
+    async def fetch(url):
+        raise PageError("HTTP 403")
+
+    return fetch
+
+
+def test_unpriced_records_wait_for_the_catalog_and_only_fill_what_is_left():
+    run, _ = fake_search()
+
+    async def catalog(what, brands):
+        assert (what, brands) == ("black jacket", ("zara",))
+        await asyncio.sleep(0.05)
+        return [_priced("Zara", "PUFFER JACKET"), _priced("Zara", "Wool jacket"), _priced("Burberry", "Not asked for")]
+
+    out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog))
+    # Priced first, in the catalog's order; unpriced search results fill the rest of the four places.
+    assert [p.source for p in out] == ["channel3", "channel3", "search result", "search result"]
+    assert [p.name for p in out[:2]] == ["Puffer jacket", "Wool jacket"]
+
+
+def test_a_priced_page_does_not_wait_for_the_catalog():
+    run, _ = fake_search()
+    f, _ = fake_fetch()
+    seen = []
+
+    async def catalog(what, brands):
+        await asyncio.sleep(0.2)
+        seen.append("catalog answered")
+        return []
+
+    async def first():
+        async for p in stream("black jacket", search=run, fetch=f, brands=("burberry",), catalog=catalog):
+            return p, list(seen)
+
+    p, before = asyncio.run(first())
+    assert p.price is not None and before == []
+
+
+@pytest.mark.parametrize("how", ["error", "slow"])
+def test_a_failed_or_slow_catalog_releases_the_held_records(how):
+    run, _ = fake_search()
+
+    async def catalog(what, brands):
+        if how == "error":
+            raise RuntimeError("down")
+        await asyncio.sleep(5)
+
+    t0 = time.monotonic()
+    out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog, catalog_wait=0.1))
+    assert len(out) == 4 and all(p.source == "search result" for p in out)
+    assert time.monotonic() - t0 < 1.0
+
+
+def test_a_search_result_twin_of_a_catalog_product_is_not_shown_twice():
+    async def run(query):
+        return [Result("PUFFER JACKET - Black", "https://www.zara.com/uk/en/puffer-jacket-p01234567.html", "")]
+
+    async def catalog(what, brands):
+        return [_priced("Zara", "PUFFER JACKET")]
+
+    out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog))
+    assert [(p.name, p.source) for p in out] == [("Puffer jacket", "channel3")]

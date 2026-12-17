@@ -65,6 +65,8 @@ def test_request_names_the_shop_and_only_the_item_words():
         "query": "black jackets",
         "filters": {"website_ids": ["zara.com"], "availability": ["InStock"], "gender": "male"},
         "limit": channel3.LIMIT,
+        # Inside `config`: at the top level the API answers 422 (ThinkPad, 17 Dec).
+        "config": {"country": "GB", "currency": "GBP", "language": "en"},
     }
     assert "gender" not in channel3.request_body("women's jackets", "zara")["filters"]
 
@@ -166,7 +168,10 @@ def test_the_measuring_command_needs_a_key_and_prints_none(monkeypatch, capsys):
     _with_transport(monkeypatch, lambda request: httpx.Response(200, json={"products": [product()]}))
     assert channel3.main(["black jacket", "--shop", "zara", "-n", "2"]) == 0
     out = capsys.readouterr().out
-    assert "1 products, 1 on the UK shop, 1 priced, 1 with sizes" in out and "k3-secret" not in out
+    assert (
+        "1 products {'Zara': 1}, 1 priced, 1 in GBP, 1 with sizes, 1 with sizes in stock" in out
+        and "k3-secret" not in out
+    )
 
 
 @pytest.mark.parametrize(
@@ -230,3 +235,53 @@ def test_the_gender_filter_agrees_with_the_shop_ranking(what, mens):
 
     assert ("gender" in channel3.request_body(what, "zara")["filters"]) is mens
     assert (shop_search.NOT_MENS.search(what) is None) is mens
+
+
+BUY = "https://buy.trychannel3.com/abc123"
+
+
+def _buy(domain, price=59.99, currency="GBP", url=BUY, **over):
+    return product(
+        offers=[
+            {"url": url, "domain": domain, "availability": "InStock", "price": {"price": price, "currency": currency}}
+        ],
+        **over,
+    )
+
+
+def test_channel3s_own_link_counts_when_the_offer_domain_is_the_shops():
+    # What the live API returns (ThinkPad, 17 Dec): every url is a redirect
+    # link, the shop is in `domain`.
+    [p] = channel3.read({"products": [_buy("zara.com")]}, "zara")
+    assert (p.brand, p.url, p.price, p.currency) == ("Zara", BUY, Decimal("59.99"), "GBP")
+    assert p.notes == ("link goes through Channel3, not straight to the shop's page",)
+    [p] = channel3.read({"products": [_buy("www.Zara.com", currency="USD")]}, "zara")
+    assert "price is not in pounds" in p.notes
+
+
+@pytest.mark.parametrize(
+    "offer",
+    [
+        {"domain": "reseller.example"},
+        {"domain": "zara.com.evil.example"},
+        {"domain": None},
+        {"domain": "zara.com", "url": "http://buy.trychannel3.com/abc"},
+        {"domain": "zara.com", "url": "https://buy.trychannel3.com.evil.example/abc"},
+        {"domain": "zara.com", "url": "https://user@buy.trychannel3.com/abc"},
+        {"domain": "zara.com", "url": "https://buy.trychannel3.com:x/abc"},
+        {"domain": "uniqlo.com"},  # a real shop, but not one that was asked for
+    ],
+)
+def test_a_redirect_link_for_anything_but_the_shop_asked_for_is_dropped(offer):
+    item = _buy(offer.get("domain"), url=offer.get("url", BUY))
+    assert channel3.read({"products": [item]}, "zara") == []
+
+
+def test_one_request_covers_several_shops_and_keeps_the_apis_order():
+    body = channel3.request_body("jeans", ("zara", "uniqlo", "burberry"))
+    assert body["filters"]["website_ids"] == ["zara.com", "uniqlo.com", "burberry.com"]
+    found = channel3.read(
+        {"products": [_buy("uniqlo.com", title="Slim jeans"), _buy("zara.com", title="Baggy jeans"), _buy("asos.com")]},
+        ("zara", "uniqlo", "burberry"),
+    )
+    assert [(p.brand, p.name) for p in found] == [("Uniqlo", "Slim jeans"), ("Zara", "Baggy jeans")]

@@ -4,8 +4,9 @@ step C, the "product-data API" source).
 Zara's and Uniqlo's own pages give a plain request no product data, so their
 cards had no price (ThinkPad, 17 Dec). Channel3 returns structured offers.
 Only the item words, the shop's domain and "men's or not" are sent, never the
-transcript; only offers on the shop's own https site are kept, and a price is
-shown in the currency Channel3 reports for it, never converted.
+transcript; only the shops' own offers are kept (by the offer's domain), the
+UK market and pounds are asked for, and a price is shown in the currency
+Channel3 reports for it, never converted.
 
 Measure coverage and speed before wiring it in:
 ``python -m freefall.shop.channel3 "black jacket" --shop zara`` (key from
@@ -15,6 +16,8 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal, InvalidOperation
+
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -33,12 +36,51 @@ class Channel3Error(Exception):
     """The API did not answer usably. Never carries the key or a response body."""
 
 
-def request_body(what: str, brand_key: str, limit: int = LIMIT) -> dict:
-    """The search for ``what`` on one shop's own site, in stock."""
-    filters: dict = {"website_ids": [BRANDS[brand_key].domains[0]], "availability": ["InStock"]}
+# Sergio shops in the UK. Without this every price came back in US dollars
+# (ThinkPad, 17 Dec); market fields are only accepted inside ``config``.
+CONFIG = {"country": "GB", "currency": "GBP", "language": "en"}
+# Channel3 gives its own redirect link for every offer, never the shop's page;
+# the shop is named by the offer's ``domain`` (ThinkPad, 17 Dec, 12 of 12).
+BUY_HOST = "buy.trychannel3.com"
+
+
+def _keys(brands: str | tuple[str, ...]) -> tuple[str, ...]:
+    return (brands,) if isinstance(brands, str) else tuple(brands)
+
+
+def request_body(what: str, brands: str | tuple[str, ...], limit: int = LIMIT) -> dict:
+    """The search for ``what`` on the shops' own sites, in stock, UK market.
+    Several shops go in one request, ranked together by the garment."""
+    filters: dict = {"website_ids": [BRANDS[k].domains[0] for k in _keys(brands)], "availability": ["InStock"]}
     if not NOT_MENS.search(what):
         filters["gender"] = "male"  # as shop.search: Sergio shops for himself unless he says otherwise
-    return {"query": " ".join(what.split())[:200], "filters": filters, "limit": limit}
+    return {"query": " ".join(what.split())[:200], "filters": filters, "limit": limit, "config": dict(CONFIG)}
+
+
+def _offer_brand(offer: dict, keys: tuple[str, ...]):
+    """The shop (one of ``keys``) an offer is from, or None: its link is on
+    the shop's own https site, or it is Channel3's https redirect link and
+    the offer's ``domain`` is the shop's."""
+    url = offer.get("url")
+    if not isinstance(url, str):
+        return None
+    url = url.split("#", 1)[0]
+    brand = brand_of(url)
+    if brand is None:
+        try:
+            parts = urlsplit(url)
+            port = parts.port
+        except ValueError:
+            return None
+        host = (parts.hostname or "").lower().rstrip(".")
+        if parts.scheme != "https" or parts.username or parts.password or port not in (None, 443) or host != BUY_HOST:
+            return None
+        domain = offer.get("domain")
+        if not isinstance(domain, str):
+            return None
+        domain = domain.lower().strip().rstrip(".").removeprefix("www.")
+        brand = next((b for b in BRANDS.values() if domain in b.domains), None)
+    return brand if brand is not None and any(BRANDS[k] is brand for k in keys) else None
 
 
 def _list(value) -> list:
@@ -96,26 +138,26 @@ def _sizes(variants) -> tuple[tuple[str, ...], tuple[str, ...]]:
     return tuple(listed[:24]), tuple(stocked[:24])
 
 
-def read(body, brand_key: str) -> list[Product]:
-    """Product records from a search response, best first. Anything that is
-    not an offer on the shop's own https site is dropped; the UK storefront
+def read(body, brands: str | tuple[str, ...]) -> list[Product]:
+    """Product records from a search response, in the API's order. Anything
+    that is not an offer of one of ``brands`` is dropped; the UK storefront
     and pounds come first when a product has several offers."""
-    brand = BRANDS[brand_key]
+    keys = _keys(brands)
     products = body.get("products") if isinstance(body, dict) else None
     out: list[Product] = []
     for item in products if isinstance(products, list) else []:
         if not isinstance(item, dict):
             continue
         name = _text(item.get("title"), 200)
-        offers = [
-            o
-            for o in _list(item.get("offers"))
-            if isinstance(o, dict) and isinstance(o.get("url"), str) and brand_of(o["url"].split("#", 1)[0]) is brand
-        ]
+        offers = [(o, b) for o in _list(item.get("offers")) if isinstance(o, dict) and (b := _offer_brand(o, keys))]
         if not name or not offers:
             continue
-        offers.sort(key=lambda o: (not brand.uk.match(o["url"]), _price(o)[1] != "GBP"))
-        offer = offers[0]
+
+        def own_page(o) -> bool:
+            return brand_of(o["url"].split("#", 1)[0]) is not None
+
+        offers.sort(key=lambda ob: (not (own_page(ob[0]) and ob[1].uk.match(ob[0]["url"])), _price(ob[0])[1] != "GBP"))
+        offer, brand = offers[0]
         price, currency = _price(offer)
         stock = offer.get("availability")
         images = tuple(
@@ -123,7 +165,12 @@ def read(body, brand_key: str) -> list[Product]:
             for i in _list(item.get("images"))
             if isinstance(i, dict) and isinstance(i.get("url"), str) and i["url"].startswith("https://")
         )
-        notes = () if brand.uk.match(offer["url"]) else ("not the UK shop's page",)
+        if not own_page(offer):
+            notes = ("link goes through Channel3, not straight to the shop's page",)
+            if currency != "GBP":
+                notes += ("price is not in pounds",)
+        else:
+            notes = () if brand.uk.match(offer["url"]) else ("not the UK shop's page",)
         sizes, stocked = _sizes(
             offer.get("variants") if isinstance(offer.get("variants"), dict) else item.get("variants")
         )
@@ -151,7 +198,7 @@ def read(body, brand_key: str) -> list[Product]:
 
 
 async def search(
-    what: str, brand_key: str, key: str, *, limit: int = LIMIT, timeout: float = TIMEOUT_S
+    what: str, brand_key: str | tuple[str, ...], key: str, *, limit: int = LIMIT, timeout: float = TIMEOUT_S
 ) -> list[Product]:
     try:
         resp = await client(URL).post(
@@ -170,6 +217,16 @@ async def search(
         raise Channel3Error("Channel3: not JSON") from None
 
 
+def catalog(key: str, *, limit: int = LIMIT, timeout: float = TIMEOUT_S):
+    """A ``shop.search.Catalog`` backed by Channel3 with ``key``: one request
+    (one credit) for all the shops asked for."""
+
+    async def run(what: str, brands: tuple[str, ...]) -> list[Product]:
+        return await search(what, brands, key, limit=limit, timeout=timeout)
+
+    return run
+
+
 def main(argv: list[str] | None = None) -> int:
     """Coverage and latency of one search, n times: no key, body or image is
     printed, only counts, names, prices and milliseconds."""
@@ -181,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
 
     ap = argparse.ArgumentParser(prog="python -m freefall.shop.channel3")
     ap.add_argument("what")
-    ap.add_argument("--shop", choices=sorted(BRANDS), default="zara")
+    ap.add_argument("--shop", choices=[*sorted(BRANDS), "all"], default="zara")
     ap.add_argument("-n", type=int, default=1)
     a = ap.parse_args(argv)
     key = os.environ.get("CHANNEL3_API_KEY", "")
@@ -194,20 +251,26 @@ def main(argv: list[str] | None = None) -> int:
         for _ in range(max(1, a.n)):
             t0 = time.perf_counter()
             try:
-                found = await search(a.what, a.shop, key)
+                found = await search(a.what, tuple(BRANDS) if a.shop == "all" else a.shop, key)
             except Channel3Error as exc:
                 print(exc)
                 return 1
             times.append((time.perf_counter() - t0) * 1000)
-        uk = sum(1 for p in found if not p.notes)
+        pounds = sum(1 for p in found if p.currency == "GBP")
         priced = sum(1 for p in found if p.price is not None)
         sized = sum(1 for p in found if p.sizes)
-        print(f"{a.shop} {a.what!r}: {len(found)} products, {uk} on the UK shop, {priced} priced, {sized} with sizes")
-        print(f"ms: median {statistics.median(times):.0f}, max {max(times):.0f} (n={len(times)})")
-        for p in found[:6]:
-            print(
-                f"- {p.name} | {p.price} {p.currency} | sizes {len(p.sizes)} | {'UK' if not p.notes else 'other region'}"
-            )
+        stocked = sum(1 for p in found if p.sizes_in_stock)
+        pictured = sum(1 for p in found if p.images)
+        shops = {b: sum(1 for p in found if p.brand == b) for b in sorted({p.brand for p in found})}
+        print(
+            f"{a.shop} {a.what!r}: {len(found)} products {shops}, {priced} priced, {pounds} in GBP, "
+            f"{sized} with sizes, {stocked} with sizes in stock, {pictured} with a picture"
+        )
+        times.sort()
+        p95 = times[min(len(times) - 1, int(len(times) * 0.95))]
+        print(f"ms: median {statistics.median(times):.0f}, p95 {p95:.0f}, max {times[-1]:.0f} (n={len(times)})")
+        for p in found[:8]:
+            print(f"- {p.brand} | {p.name} | {p.price} {p.currency} | sizes {','.join(p.sizes[:8]) or '-'}")
         return 0
 
     return asyncio.run(run())

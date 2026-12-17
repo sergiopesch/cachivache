@@ -71,8 +71,11 @@ waiting for GTK, which adding `accepted_ms` to the paint time would miss.
 This second duration needs a live working card with `data.accepted_mono_us`
 in microseconds from the same Linux monotonic clock. The desktop removes
 the timestamp before sending the card to WebKit. Older cards still show
-the arrival measurement. A card replaced or dismissed before its paint
-callback contributes no sample, so count these separately in a live run.
+the arrival measurement. If a speech notice hides the rail before the
+first frame, the clock keeps running until the card can appear. The stage
+waits for the notice to go without polling for frames. A card replaced
+or dismissed before its paint callback contributes no sample, so count
+these separately in a live run.
 
 ## Offline preview
 

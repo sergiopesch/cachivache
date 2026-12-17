@@ -19,6 +19,15 @@
     return { ...card, actions: [...actions, { id: "dismiss", label: "Dismiss" }] };
   }
 
+  // Keep Tab near the removed card. Never put another action under
+  // a held Enter key, even when the next card also offers Dismiss.
+  function focusArticle(slot) {
+    if (document.activeElement !== document.body) return;
+    const article = slot.querySelector("article");
+    article.tabIndex = -1;
+    article.focus();
+  }
+
   function toFocus(slot) {
     const current = focus.firstElementChild;
     if (current === slot) return;
@@ -32,7 +41,9 @@
       // No dismiss comes from the brain when only the rail drops a card.
       if (old.pendingPaint) post({ type: "evicted", ...old.pendingPaint });
       slots.delete(old.dataset.slotFor);
+      const restore = old.contains(active);
       old.remove();
+      if (restore) focusArticle(rail.lastElementChild);
     }
     if (active?.isConnected && active !== document.body && document.activeElement === document.body) {
       active.focus();
@@ -75,13 +86,7 @@
     slot.remove();
     if (wasFocus && rail.firstElementChild) toFocus(rail.firstElementChild);
     if (!slots.size) post({ type: "empty" });
-    else if (restore && document.activeElement === document.body) {
-      // Keep Tab near the removed card. Never put another action under
-      // a held Enter key, even when the next card also offers Dismiss.
-      const article = (neighbour ?? focus).querySelector("article");
-      article.tabIndex = -1;
-      article.focus();
-    }
+    else if (restore) focusArticle(neighbour ?? focus);
   }
 
   document.addEventListener("card_action", event => {

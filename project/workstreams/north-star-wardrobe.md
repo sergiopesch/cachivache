@@ -38,6 +38,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is testing keyboard focus when the rail fills for #261 on
+`agent/codex/rail-focus` in the desktop stage and its offline fixture.
+
 Codex is testing repeat visits to the synthetic Front and Back views
 for #180 on `agent/codex/orbit-presets` in `gpu-worker/`.
 

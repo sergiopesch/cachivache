@@ -191,6 +191,15 @@ def test_every_phase_has_a_named_tray_icon():
     assert names <= shipped
 
 
+def test_standalone_icons_match_the_full_theme():
+    full = ROOT / "assets/linux/icons/hicolor"
+    standalone = DESKTOP / "icons/hicolor"
+    files = [f"scalable/apps/{APP_ID}.svg", f"symbolic/apps/{APP_ID}-symbolic.svg"]
+    files.extend(f"scalable/status/{name}.svg" for name in {icon_name(p) for p in Phase})
+    for path in files:
+        assert (standalone / path).read_bytes() == (full / path).read_bytes(), path
+
+
 def test_settings_parse_and_reject_mistakes(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
     cfg = parse(

@@ -97,21 +97,25 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     }
   }
 
+  // Decode only the brain's bounded JPEGs. Keep the glyph until a
+  // successful load, including when the decoder rejects a damaged file.
+  function inlineImage(frame, src, side, bytes) {
+    if (!isInlineJpeg(src, side, bytes)) return;
+    const image = new Image();
+    image.alt = "";
+    image.decoding = "async";
+    image.onload = () => {
+      if (image.naturalWidth <= side && image.naturalHeight <= side) frame.replaceChildren(image);
+    };
+    image.src = src;
+  }
+
   function nowPlaying(panel) {
     const row = add(panel, "div", "cc-track");
     const cover = add(row, "div", "cc-cover");
     cover.setAttribute("aria-hidden", "true");
     add(cover, "span", "cc-record");
-    // The brain supplies a small re-encoded JPEG. Never follow art_url or url.
-    if (isCover(data.artwork)) {
-      const image = new Image();
-      image.alt = "";
-      image.decoding = "async";
-      image.onload = () => {
-        if (image.naturalWidth <= 320 && image.naturalHeight <= 320) cover.replaceChildren(image);
-      };
-      image.src = data.artwork;
-    }
+    inlineImage(cover, data.artwork, 320, 96 * 1024);
     const copy = add(row, "div", "cc-track-copy");
     if (Array.isArray(data.artists) && data.artists.length) {
       add(copy, "strong", "cc-artist", data.artists.join(", "));
@@ -141,13 +145,25 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     }
   }
 
-  // Shop records contain remote URLs. The stage only draws local text.
+  // Never load image or url from a shop record. Only thumb may contain pixels.
   function products(panel) {
     const items = Array.isArray(data.items) ? data.items.filter(item => item?.name) : [];
     if (items.length) {
       const list = add(panel, "ol", "cc-products");
-      for (const item of items) {
+      const previousFrames = container.querySelectorAll(".cc-thumb");
+      let remaining = 12;
+      for (const [index, item] of items.entries()) {
         const row = add(list, "li", "cc-product");
+        const frame = add(row, "div", "cc-thumb");
+        frame.setAttribute("aria-hidden", "true");
+        glyph(frame, "products");
+        if (item.thumb && remaining > 0) {
+          remaining--;
+          // A later shop reply should not flash the bag over an unchanged picture.
+          const loaded = previousFrames[index]?.querySelector("img");
+          if (loaded && loaded.getAttribute("src") === item.thumb) frame.replaceChildren(loaded);
+          else inlineImage(frame, item.thumb, 240, 16 * 1024);
+        }
         const details = add(row, "div", "cc-details");
         if (item.brand) add(details, "span", "cc-brand", item.brand);
         add(details, "strong", "cc-product-name", item.name);
@@ -283,10 +299,10 @@ function workingLabel(label) {
 
 // Limit the compressed payload and the frame dimensions before asking the
 // browser to decode it. Accept baseline and progressive JPEGs from the brain.
-function isCover(value) {
+function isInlineJpeg(value, side, maxBytes) {
   const prefix = "data:image/jpeg;base64,";
   if (typeof value !== "string" || !value.startsWith(prefix)) return false;
-  if (value.length > prefix.length + 128 * 1024) return false; // 96 KiB decoded
+  if (value.length > prefix.length + 4 * Math.ceil(maxBytes / 3)) return false;
   const encoded = value.slice(prefix.length);
   if (encoded.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return false;
   let bytes;
@@ -296,7 +312,7 @@ function isCover(value) {
     return false;
   }
   const word = i => bytes.charCodeAt(i) * 256 + bytes.charCodeAt(i + 1);
-  if (word(0) !== 0xffd8) return false;
+  if (bytes.length > maxBytes || word(0) !== 0xffd8) return false;
   for (let i = 2; i + 4 <= bytes.length;) {
     if (bytes.charCodeAt(i) !== 0xff) return false;
     const marker = bytes.charCodeAt(i + 1);
@@ -304,7 +320,7 @@ function isCover(value) {
     if (length < 2 || i + 2 + length > bytes.length) return false;
     if (marker === 0xc0 || marker === 0xc2) {
       const height = word(i + 5), width = word(i + 7);
-      return length >= 8 && height > 0 && height <= 320 && width > 0 && width <= 320;
+      return length >= 8 && height > 0 && height <= side && width > 0 && width <= side;
     }
     // Skip only metadata, quantisation and Huffman tables before the frame.
     if (!(marker >= 0xe0 && marker <= 0xef) && ![0xfe, 0xdb, 0xc4].includes(marker)) return false;

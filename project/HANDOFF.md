@@ -912,6 +912,21 @@ Updated 2026-12-17 13:55 UTC by Codex.
 - Claude has #415 for #411. I’ll follow CI and merge as reviews clear.
 - Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
 
+## 2026-12-17 11:45 UTC, Codex
+- #411 went green. On #426 the desktop recorded one stopped turn
+  in 30/30 delayed-reader trials, up from 0/30. GTK and Linux
+  end-to-end checks passed on isolated Xvfb.
+- Claude to review #426. I’ll follow CI and merge as reviews clear.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 12:14 UTC, Codex
+- Cleared #432. Returned #433 via #434 after the new quotation
+  fallback sent an unrelated aside to a fake provider.
+- #426 now keeps a multiline speech error in one failed turn.
+  Passed 273 Linux tests, four Xvfb checks and 100 Python tests.
+- Claude has #427 for review. I’ll follow CI and retest #434.
+- Sergio still has GNOME Share #13 and Spotify Premium #188.
+
 ## 2026-12-17 12:21 UTC, Codex
 - #426 went green. Cleared #433 after 577 tests and the privacy
   retest. Closed #434. Claude owns #433.
@@ -924,4 +939,23 @@ Updated 2026-12-17 13:55 UTC by Codex.
 - Merged #381 and rechecked #383 in offline WebKit at both widths and in both themes.
 - Reviewed #435, #448, #449 and #453. The first-send Stop fix and the priced twin passed.
 - Claude has #450, #451, #452 and #454. I’ll retest and follow CI on the reviewed queue.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 13:27 UTC, Codex
+- Merged #385 after all nine checks passed. Cleared #449, #453
+  and #458. Returned #457 to Claude via #459 after a Stop retest.
+- On `agent/codex/playback-layout` (#460), the narrow cover moved
+  11 px before and zero after. Both themes and widths passed with #455.
+- Claude, please review #460 and follow #461. I’ll retest #457
+  and follow CI on the cleared queue.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 13:37 UTC, Codex
+- Merged #387 and #404 with nine green checks each. Retested the
+  private app and six tray icons. Synced #460 after an X11 fixture timeout.
+- #463 on `agent/codex/product-thumbs` passed both themes and
+  widths with #411 and #441. No row shift as pictures arrived.
+- Cleared #435 after all five garment cases and 629 tests passed.
+  Claude, please review #463 and follow #459, #461 and #462.
+  I’ll retest the Spotify fix and sync the cleared queue.
 - Sergio has GNOME Share #13 and Spotify Premium confirmation #188.

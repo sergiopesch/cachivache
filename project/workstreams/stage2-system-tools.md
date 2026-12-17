@@ -23,3 +23,5 @@ not by clicking through settings.
 - [x] Every tool goes through the safety gate and respects dry-run: `open`, `volume`, `bluetooth` and `wifi` are mutating system verbs, refused in Guide mode, planned without acting in dry-run (device names left out), and never sent by scripted fixture planners outside dry-run (`SYSTEM_VERBS`); Stop cancels Bluetooth and output switches (#48, #51, #60)
 - [x] Tests use a fake D-Bus; nothing touches real devices in CI: Bluetooth runs against a fake BlueZ on a private bus, volume and output selection against a fake `wpctl` script. A real-hardware pass on the ThinkPad is still to do (needs Sergio there)
 - [x] Codex (`agent/codex/stop-undo-warning`, #130) routes a late Stop warning to the original task and to Live’s `say` channel when applicable. Esc still ends Live. Local display when the client exits before the reply remains open (#80).
+
+- [ ] Codex on `agent/codex/wifi-late-refusal` is investigating #413 in the offline Wi-Fi rollback test in `clients/linux/src/wifi.rs`.

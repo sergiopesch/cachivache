@@ -464,6 +464,26 @@ class Session:
                 await self.emit("say", text="Nothing is playing.")
         return False
 
+    async def _show_playing(self, found) -> bool:
+        """What "play <something>" found on Spotify, as a now-playing card the
+        moment the command is acknowledged. Card only: with no stage window
+        nothing is shown (the music itself is the answer). Private, like any
+        now-playing card."""
+        from .cards import now_playing_card
+
+        if self.stage is None:
+            return False
+        kind = {"playlist": "Playlist", "artist": "Artist", "track": "Song", "album": "Album"}.get(found.kind, "")
+        track = {"title": found.name or "Spotify", "artists": [], "album": kind, "status": "Playing"}
+        async with self._showing() as stage_ok:
+            if not stage_ok:
+                return False
+            try:
+                return await self.show_card(now_playing_card(track), keep_undelivered=False)
+            except ValueError as exc:  # a card the hub refused: log no content
+                log(f"playing card refused: {exc}")
+                return False
+
     def _add_cover(self, track, cid, url):
         """Fetch the cover after the card is up (the card never waits for it)
         and put it on that same card while it is still the newest one. The
@@ -1115,33 +1135,43 @@ class Session:
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
         if key is None and provider is None:
+
+            def matched(words):
+                return instant.match(
+                    words,
+                    last_scroll=self.last_scroll,
+                    now=self.clock.now(),
+                    platform=self.platform,
+                    guide=(mode or self.mode) == "guide",
+                    private_target=self.target_app if self.private_capture else None,
+                    supports_app_only="open.app_only" in self.capabilities,
+                    supports_brave_snap="open.brave_snap" in self.capabilities,
+                    supports_desktop_id="open.desktop_id" in self.capabilities,
+                    supports_media="media.mpris" in self.capabilities,
+                    supports_now_playing="media.now" in self.capabilities,
+                    supports_music_search=self.music_search_ok(),
+                )
+
             if stt_ms is not None and self.music_search_ok():
                 text = instant.heard_play(text)  # spoken "Playhouse music"
-            intent = instant.match(
-                text,
-                last_scroll=self.last_scroll,
-                now=self.clock.now(),
-                platform=self.platform,
-                guide=(mode or self.mode) == "guide",
-                private_target=self.target_app if self.private_capture else None,
-                supports_app_only="open.app_only" in self.capabilities,
-                supports_brave_snap="open.brave_snap" in self.capabilities,
-                supports_desktop_id="open.desktop_id" in self.capabilities,
-                supports_media="media.mpris" in self.capabilities,
-                supports_now_playing="media.now" in self.capabilities,
-                supports_music_search=self.music_search_ok(),
-            )
-            if stt_ms is not None and (intent is None or intent.kind == "music") and self.music_search_ok():
-                # Spoken: only the one request clause may reach Spotify, like
-                # any hosted service (#173). An aside is dropped ("Play jazz.
-                # Meet me downstairs." searches "jazz"); a withdrawal or more
-                # than one request searches nothing and takes the usual
-                # path, which asks for a repeat (Codex review on #397).
+            intent = matched(text)
+            if stt_ms is not None and (intent is None or intent.kind == "music"):
+                # Spoken: people wrap the request in filler and asides ("That
+                # is too loud. Okay, turn the music down a bit please."; 17
+                # Dec: "turn the music down" took 6.6 s through the planner).
+                # The one request clause, without its filler, gets the instant
+                # phrases too. It is also all that may reach Spotify, like any
+                # hosted service (#173): an aside is dropped; a withdrawal or
+                # more than one request matches nothing here and takes the
+                # usual path, which asks for a repeat (Codex review on #397).
                 from ..tools import answer as answers
 
                 clause = answers.spoken_clause(text)
-                query = instant.music_query(clause.lower()) if clause else None
-                intent = instant.Intent("music", text=query) if query else None
+                intent = None
+                # A clause cut inside a quotation ('Type "Hello. World."') is
+                # not the whole request: no instant line from a fragment.
+                if clause and not (clause.count('"') % 2 or clause.count("\u201c") != clause.count("\u201d")):
+                    intent = matched(clause) or matched(instant.spoken_form(clause))
                 if intent is not None:
                     # Only the accepted clause is the task: its title is what a
                     # later task.activate hands to the planner.
@@ -1773,6 +1803,11 @@ class Session:
                     await self._show_bluetooth_card(*b.executor.bluetooth_change)
                 elif b.executor.now_playing is not None:
                     await self._show_now_playing(b.executor.now_playing)
+                elif found is not None and not b.cfg.dry_run:
+                    # Spotify takes a few seconds to start the item (17 Dec:
+                    # ~3 s of nothing on screen): say what is coming at once.
+                    # A dry run played nothing, so it shows nothing.
+                    await self._show_playing(found)
             if failed or len(b.timings) < len(lines):
                 self.stopped.add(t.id)
                 why = (

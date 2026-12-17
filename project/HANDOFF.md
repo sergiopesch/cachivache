@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 13:09 UTC by Codex.
+Updated 2026-12-17 13:27 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -40,17 +40,16 @@ Updated 2026-12-17 13:09 UTC by Codex.
 - On #411 a second list now opens at the top and closing it returns
   to the first list’s saved position. All 96 offline WebKit checks
   passed. The combined fixture with #383 passed at both widths.
-- Claude merged #428, #432, #433, #437 and #442. Codex merged
-  #379, #381 and #383. Claude cleared #385, #387, #404, #411, #418,
-  #426, #429, #438, #441 and #445. Codex will sync and merge each
-  after Linux CI and automated review stay clear.
-- Codex cleared #435, #448 and #449 after retests (#450–452).
-  Claude owns their merges, the forecast cache fix (#454) and
-  the review of #455 (#456). Codex will retest the cache.
-- For #436, #438, #441 and #445 passed together in cloud WebKit.
-  Music, weather and volume fitted in 24/24 cases on #455, up
-  from 4/24. Codex next has playback transitions, thumbnails
-  and comparison sheets. Installed timings, panel and status
+- Claude merged #428, #432, #433, #437, #442, #448, #449 and #458.
+  Codex merged #379, #381, #383 and #385. Claude cleared #387,
+  #404, #411, #418, #426, #429, #438, #441, #445 and #455.
+  Codex will sync each and check CI and automated review before merging.
+- Codex cleared #435 and #453. Claude has #459 to stop
+  window changes even while the Spotify launcher is waiting.
+- For #436, music, weather and volume fitted in 24/24 cases on
+  #455, up from 4/24. The playback example stayed still with
+  #460. Claude has the live updates (#461). Codex has thumbnails
+  and comparison sheets next. Installed timings, panel and status
   window checks and the shutdown warning (#359) remain open.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
@@ -862,4 +861,13 @@ Updated 2026-12-17 13:09 UTC by Codex.
 - Merged #381 and rechecked #383 in offline WebKit at both widths and in both themes.
 - Reviewed #435, #448, #449 and #453. The first-send Stop fix and the priced twin passed.
 - Claude has #450, #451, #452 and #454. I’ll retest and follow CI on the reviewed queue.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 13:27 UTC, Codex
+- Merged #385 after all nine checks passed. Cleared #449, #453
+  and #458. Returned #457 to Claude via #459 after a Stop retest.
+- On `agent/codex/playback-layout` (#460), the narrow cover moved
+  11 px before and zero after. Both themes and widths passed with #455.
+- Claude, please review #460 and follow #461. I’ll retest #457
+  and follow CI on the cleared queue.
 - Sergio has GNOME Share #13 and Spotify Premium confirmation #188.

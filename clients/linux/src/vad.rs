@@ -26,6 +26,10 @@ pub struct Params {
     pub hangover_ms: u32,
     /// Kept from before the start.
     pub preroll_ms: u32,
+    /// Quiet audio in a row after which the utterance so far is offered as
+    /// a [`Heard::Peek`], so the brain can start transcribing it while the
+    /// hangover runs. 0, or not shorter than the hangover: no peeks.
+    pub peek_ms: u32,
     /// Utterances with less voiced audio than this are dropped (a cough, a click).
     pub min_voiced_ms: u32,
     /// Longest utterance; a longer one is cut here and sent.
@@ -40,6 +44,7 @@ impl Default for Params {
             start_ms: 100,
             hangover_ms: 450,
             preroll_ms: 300,
+            peek_ms: 150,
             min_voiced_ms: 300,
             max_ms: 20_000,
         }
@@ -60,8 +65,20 @@ pub fn rms_dbfs(frame: &[i16]) -> f32 {
     (20.0 * (acc.sqrt() / 32768.0).log10()) as f32
 }
 
+/// What the detector reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Heard {
+    /// The utterance so far, after [`Params::peek_ms`] of quiet: it may still go on.
+    Peek(Vec<u8>),
+    /// A finished utterance, and the byte length of its last peek when no
+    /// voiced audio came after that peek (the peek's bytes are its start).
+    Utterance(Vec<u8>, Option<usize>),
+}
+
 pub struct Vad {
     p: Params,
+    /// Byte length of the last peek of the open utterance, while only quiet followed it.
+    peeked: Option<usize>,
     noise_db: f32,
     active: bool,
     run_voiced: u32,
@@ -92,6 +109,7 @@ impl Vad {
     pub fn new(p: Params) -> Vad {
         Vad {
             p,
+            peeked: None,
             noise_db: -60.0,
             active: false,
             run_voiced: 0,
@@ -112,6 +130,17 @@ impl Vad {
     /// Feed any amount of PCM16 (little-endian bytes); returns each finished
     /// utterance as PCM16 bytes, ready for the brain.
     pub fn feed(&mut self, pcm: &[u8]) -> Vec<Vec<u8>> {
+        self.feed_heard(pcm)
+            .into_iter()
+            .filter_map(|h| match h {
+                Heard::Utterance(u, _) => Some(u),
+                Heard::Peek(_) => None,
+            })
+            .collect()
+    }
+
+    /// [`Self::feed`] with the peeks as well, in order.
+    pub fn feed_heard(&mut self, pcm: &[u8]) -> Vec<Heard> {
         let mut out = Vec::new();
         // A read can end mid-sample: keep the odd byte for the next one.
         let mut bytes = std::mem::take(&mut self.odd);
@@ -132,7 +161,7 @@ impl Vad {
         out
     }
 
-    fn frame(&mut self, frame: Vec<i16>) -> Option<Vec<u8>> {
+    fn frame(&mut self, frame: Vec<i16>) -> Option<Heard> {
         let db = rms_dbfs(&frame);
         if self.seen < CALIBRATE_FRAMES {
             self.seen += 1;
@@ -164,6 +193,7 @@ impl Vad {
         if voiced {
             self.run_quiet = 0;
             self.voiced_total += 1;
+            self.peeked = None; // it went on: an earlier peek is only a part
         } else {
             self.run_quiet += 1;
         }
@@ -171,23 +201,40 @@ impl Vad {
         if self.run_quiet >= frames(self.p.hangover_ms) || too_long {
             return self.close();
         }
+        let peek = frames(self.p.peek_ms);
+        if peek > 0
+            && peek < frames(self.p.hangover_ms)
+            && self.run_quiet == peek
+            && self.voiced_total >= frames(self.p.min_voiced_ms)
+        {
+            let bytes = voice::to_bytes(&self.buf);
+            self.peeked = Some(bytes.len());
+            return Some(Heard::Peek(bytes));
+        }
         None
     }
 
     /// End now (listening was turned off): the utterance so far, if it is one.
     pub fn flush(&mut self) -> Option<Vec<u8>> {
-        if self.active { self.close() } else { None }
+        match self.close() {
+            Some(Heard::Utterance(u, _)) if !u.is_empty() => Some(u),
+            _ => None,
+        }
     }
 
-    fn close(&mut self) -> Option<Vec<u8>> {
+    fn close(&mut self) -> Option<Heard> {
+        if !self.active {
+            return None;
+        }
         self.active = false;
         self.run_voiced = 0;
         let buf = std::mem::take(&mut self.buf);
         let voiced = std::mem::take(&mut self.voiced_total);
+        let peeked = self.peeked.take();
         if voiced < frames(self.p.min_voiced_ms) {
             return None;
         }
-        Some(voice::to_bytes(&buf))
+        Some(Heard::Utterance(voice::to_bytes(&buf), peeked))
     }
 }
 
@@ -225,6 +272,56 @@ mod tests {
         // 1.5 + 0.4 + 0.5 s of it, the hangover, and up to 0.3 s before it.
         assert!((2.4..3.6).contains(&secs), "{secs}");
         assert!(!v.active());
+    }
+
+    #[test]
+    fn a_peek_during_the_hangover_is_the_start_of_the_utterance() {
+        let mut v = Vad::new(Params::default());
+        assert!(v.feed_heard(&hiss(1000)).is_empty());
+        assert!(v.feed_heard(&tone(1200, 8000.0)).is_empty());
+        let out = v.feed_heard(&hiss(1000));
+        let [Heard::Peek(peek), Heard::Utterance(whole, Some(n))] = &out[..] else {
+            panic!("{out:?}");
+        };
+        assert_eq!(*n, peek.len());
+        assert_eq!(&whole[..*n], &peek[..]);
+        // The rest is only the hangover's quiet.
+        let rest = (whole.len() - n) as f32 / 2.0 / voice::RATE as f32;
+        assert!((0.25..0.35).contains(&rest), "{rest}");
+    }
+
+    #[test]
+    fn speech_after_a_peek_makes_it_only_a_part() {
+        let mut v = Vad::new(Params::default());
+        v.feed_heard(&hiss(1000));
+        v.feed_heard(&tone(1200, 8000.0));
+        // A 0.3 s pause: peeked, then the speaker goes on.
+        let out = v.feed_heard(&hiss(300));
+        assert!(matches!(&out[..], [Heard::Peek(_)]), "{out:?}");
+        assert!(v.feed_heard(&tone(600, 8000.0)).is_empty());
+        let out = v.feed_heard(&hiss(1000));
+        let [Heard::Peek(second), Heard::Utterance(whole, Some(n))] = &out[..] else {
+            panic!("{out:?}");
+        };
+        // Only the last peek counts, and it covers both parts.
+        assert_eq!((*n, &whole[..*n]), (second.len(), &second[..]));
+        // No peeks: never a peeked length.
+        let mut v = Vad::new(Params {
+            peek_ms: 0,
+            ..Params::default()
+        });
+        v.feed_heard(&hiss(1000));
+        v.feed_heard(&tone(1200, 8000.0));
+        assert!(matches!(&v.feed_heard(&hiss(1000))[..], [Heard::Utterance(_, None)]));
+    }
+
+    #[test]
+    fn a_click_is_never_peeked() {
+        let mut v = Vad::new(Params::default());
+        v.feed_heard(&hiss(1000));
+        let mut audio = tone(120, 8000.0);
+        audio.extend(hiss(1000));
+        assert!(v.feed_heard(&audio).is_empty());
     }
 
     #[test]

@@ -307,7 +307,7 @@ fn run(a: Args) -> Result<(), String> {
             eprintln!("(too short, hold the key while you speak)");
             continue;
         }
-        request(&a, pcm, &rx, &mut shown, false)?;
+        request(&a, pcm, None, &rx, &mut shown, false)?;
         eprintln!("Ready. Hold {talk_keys} to talk again.");
     }
 }
@@ -321,6 +321,7 @@ const LOST: &str = "the stop or talk shortcut went away (GNOME closed the shortc
 fn request(
     a: &Args,
     pcm: Vec<u8>,
+    peeked: Option<usize>,
     rx: &std::sync::Arc<std::sync::Mutex<Receiver<Signal>>>,
     shown: &mut Option<u32>,
     hands_free: bool,
@@ -333,6 +334,7 @@ fn request(
 
     let mut req = a.clone();
     req.speech = Some(pcm);
+    req.peeked = peeked;
     let real = match crate::real_backends_with(req.mode, req.private.as_deref(), false) {
         Ok(r) => r,
         Err(e) => {
@@ -421,11 +423,20 @@ fn hands_free(
         }
     };
     let listening = || eprintln!("Listening… hands-free, just speak. Press {talk_keys} again to stop listening.");
-    let end = listen(rx, &heard, gate, listening, |pcm| {
+    let peek_args = a.clone();
+    let peek = move |pcm: Vec<u8>| {
+        // In the background: the brain starts transcribing during the
+        // hangover. A failed peek only costs the usual transcription.
+        let a = peek_args.clone();
+        std::thread::spawn(move || {
+            let _ = freefall_client_core::runner::peek(crate::CLIENT_NAME, &a, &pcm);
+        });
+    };
+    let end = listen(rx, &heard, gate, listening, peek, |pcm, peeked| {
         if let Some(id) = shown.take() {
             crate::notify::close(id);
         }
-        request(a, pcm, rx, shown, true)
+        request(a, pcm, peeked, rx, shown, true)
     })?;
     drop(heard);
     drop(listener);
@@ -440,13 +451,17 @@ const POLL: Duration = Duration::from_millis(10);
 /// the talk keys are pressed again, Stop, or the microphone goes away. A
 /// Stop or off tap seen while a request runs ends listening right after it,
 /// and utterances queued meanwhile are never run. Returns the closing line.
+/// Peeks (the utterance so far, during the hangover) go to `peek`, unless
+/// something newer is already queued behind them.
 pub fn listen(
     rx: &std::sync::Mutex<Receiver<Signal>>,
-    heard: &Receiver<Vec<u8>>,
+    heard: &Receiver<crate::vad::Heard>,
     gate: &mut Gate,
     listening: impl Fn(),
-    mut run: impl FnMut(Vec<u8>) -> Result<std::sync::Arc<Latch>, String>,
+    mut peek: impl FnMut(Vec<u8>),
+    mut run: impl FnMut(Vec<u8>, Option<usize>) -> Result<std::sync::Arc<Latch>, String>,
 ) -> Result<&'static str, String> {
+    use crate::vad::Heard;
     use std::sync::mpsc::TryRecvError;
     const STOPPED: &str = "Stopped listening.";
     listening();
@@ -466,9 +481,18 @@ pub fn listen(
             Ok(Signal::Lost) | Err(RecvTimeoutError::Disconnected) => return Err(LOST.into()),
             Ok(Signal::User(_)) | Err(RecvTimeoutError::Timeout) => {}
         }
-        match heard.try_recv() {
-            Ok(pcm) => {
-                let latch = run(pcm)?;
+        let mut next = heard.try_recv();
+        // A peek queued while a request ran is stale once more came after it.
+        while matches!(next, Ok(Heard::Peek(_))) {
+            match heard.try_recv() {
+                Ok(newer) => next = Ok(newer),
+                Err(_) => break,
+            }
+        }
+        match next {
+            Ok(Heard::Peek(pcm)) => peek(pcm),
+            Ok(Heard::Utterance(pcm, peeked)) => {
+                let latch = run(pcm, peeked)?;
                 if latch.lost.load(Ordering::SeqCst) {
                     return Err(LOST.into());
                 }
@@ -630,8 +654,9 @@ mod tests {
         use std::sync::{Arc, Mutex};
         let (tx, rx) = std::sync::mpsc::channel();
         let (htx, heard) = std::sync::mpsc::channel();
-        htx.send(vec![1u8]).unwrap();
-        htx.send(vec![2u8]).unwrap();
+        htx.send(crate::vad::Heard::Peek(vec![1u8])).unwrap(); // stale: more came after it
+        htx.send(crate::vad::Heard::Utterance(vec![1u8], Some(1))).unwrap();
+        htx.send(crate::vad::Heard::Utterance(vec![2u8], None)).unwrap();
         let rx = Mutex::new(rx);
         let t0 = Instant::now();
         let mut gate = Gate::new(t0);
@@ -643,7 +668,8 @@ mod tests {
             &heard,
             &mut gate,
             || {},
-            |_pcm| {
+            |_pcm| panic!("a stale peek was sent"),
+            |_pcm, _peeked| {
                 ran += 1;
                 let latch = Latch::default();
                 if ran == 1

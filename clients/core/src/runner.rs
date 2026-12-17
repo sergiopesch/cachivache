@@ -36,6 +36,9 @@ pub struct Args {
     /// The recorded request (PCM16 mono 24 kHz), set by a client that
     /// recorded it for `--listen`; never parsed from the command line.
     pub speech: Option<Vec<u8>>,
+    /// Hands-free: the byte length of an earlier peek of `speech` that no
+    /// speech followed ([`peek`]); the brain may reuse its transcript.
+    pub peeked: Option<usize>,
     pub mode: Mode,
     pub private: Option<String>,
     pub fake: bool,
@@ -50,6 +53,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         cloud_speech: false,
         listen: None,
         speech: None,
+        peeked: None,
         mode: Mode::DryRun,
         private: None,
         fake: false,
@@ -282,7 +286,7 @@ pub fn run_with_launcher(
             let start = Instant::now();
             // A budget too large for an Instant has no deadline at all.
             let deadline = start.checked_add(Duration::from_secs(a.seconds));
-            if !send_speech(&mut c, pcm, deadline)? {
+            if !send_speech_peeked(&mut c, pcm, deadline, a.peeked)? {
                 Ok(()) // the user's own stop, reported below
             } else {
                 first_frame(&mut c)?;
@@ -334,7 +338,17 @@ pub fn run_with_launcher(
 /// the end, so it never transcribes or starts anything. False when stopped.
 /// Past `deadline` (a slow brain) nothing more is sent: no further frame
 /// and no end.
+#[cfg(test)]
 fn send_speech<T: Transport>(c: &mut Client<T>, pcm: &[u8], deadline: Option<Instant>) -> Result<bool, String> {
+    send_speech_peeked(c, pcm, deadline, None)
+}
+
+fn send_speech_peeked<T: Transport>(
+    c: &mut Client<T>,
+    pcm: &[u8],
+    deadline: Option<Instant>,
+    peeked: Option<usize>,
+) -> Result<bool, String> {
     let go = |c: &mut Client<T>| -> Result<bool, String> {
         c.poll_user()?;
         if c.stopped() {
@@ -354,8 +368,29 @@ fn send_speech<T: Transport>(c: &mut Client<T>, pcm: &[u8], deadline: Option<Ins
     if !go(c)? {
         return Ok(false);
     }
-    c.end_audio()?;
+    c.end_audio_peeked(peeked.filter(|&n| n <= pcm.len()))?;
     Ok(true)
+}
+
+/// Hands-free, while the detector's hangover runs: send the utterance so
+/// far in a short session of its own and ask the brain to start
+/// transcribing it ([`ev::INPUT_AUDIO_PEEK`](crate::protocol::ev)). The
+/// request that follows names it with [`Args::peeked`]. Nothing is planned
+/// or run from a peek, no screen is captured, and speech is only sent to a
+/// brain whose speech-to-text stays on this computer (or with
+/// `--cloud-speech`), as for the request itself.
+pub fn peek(client_name: &str, a: &Args, pcm: &[u8]) -> Result<(), String> {
+    let mut cfg = ClientConfig::new(client_name);
+    cfg.mode = Mode::DryRun;
+    let launch = crate::transport::launch_token_from_env();
+    let t = WsTransport::connect_with(&a.brain, Duration::from_secs(2), launch.as_deref())?;
+    let mut c = Client::new(cfg, t, crate::fakes::backends(None).0);
+    let created = c.start(Duration::from_secs(2))?;
+    if created.voice_local != Some(true) && !a.cloud_speech {
+        return Ok(());
+    }
+    c.send_audio(pcm)?;
+    c.peek_audio()
 }
 
 /// The first screen frame, unless a Stop came in while the request was

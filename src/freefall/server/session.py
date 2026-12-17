@@ -19,6 +19,7 @@ from PIL import Image
 from .. import draw, instant
 from ..app_notes import AppNotes
 from ..audio.local_speech import LocalSpeechError
+from ..audio.speculative import SPECULATIVE
 from ..audio.stt import AudioTooLong, MissingSTTKey, make_stt, voice_stays_local
 from ..audio.utterance import clean_transcript, heard_speech, is_stop
 from ..brain import BrainConfig
@@ -680,14 +681,19 @@ class Session:
     def guard_tripped(self):
         return self.frame_guard is not None and bool(self.frame_guard.tripped)
 
-    async def listen(self, pcm):
+    async def listen(self, pcm, peeked=None):
         try:
             # Silence is never transcribed (nor sent to a cloud speech service).
             text = ""
             stt_ms = None
             if heard_speech(pcm, 24000):
                 started = time.monotonic()
-                text = await make_stt(self.cfg.stt, self.cfg).transcribe(pcm, 24000)
+                # Hands-free: a transcript of this same utterance started during
+                # the client's hangover (input.audio.peek), when the client heard
+                # nothing after it; else the whole request, as before.
+                text = await SPECULATIVE.take(self.cfg.stt, pcm, peeked)
+                if text is None:
+                    text = await make_stt(self.cfg.stt, self.cfg).transcribe(pcm, 24000)
                 stt_ms = ms(time.monotonic() - started)
             # Speech-to-text writes noise as tags ("[BLANK_AUDIO]", "(coughing)"):
             # those are not a request, so nothing is planned for them.
@@ -787,11 +793,29 @@ class Session:
                 if not self.audio:
                     await self.emit("error", code="audio_empty", message="No audio: hold the talk keys")
                     return
+                peeked = d.get("peeked")
+                if peeked is not None and (type(peeked) is not int or not 2 <= peeked <= 0xFFFFFFFF):
+                    self.audio.clear()
+                    raise ValueError("invalid peeked length")
                 # Where a spoken "click" lands: the pointer when the talk keys
                 # were released (instant commands).
                 self.request_pointer = _point(d.get("pointer"))
-                self.transcription = asyncio.create_task(self.listen(bytes(self.audio)))
+                self.transcription = asyncio.create_task(self.listen(bytes(self.audio), peeked))
                 self.audio.clear()
+            case "input.audio.peek":
+                # Hands-free, during the hangover: start transcribing the
+                # utterance so far, in this short session of its own. Nothing
+                # is planned or run from it; see audio/speculative.py.
+                pcm = bytes(self.audio)
+                self.audio.clear()
+                if self.audio_cancelled or self._draining_live or self.audio_overflow or self.live is not None:
+                    return
+                if pcm and heard_speech(pcm, 24000):
+                    try:
+                        stt = make_stt(self.cfg.stt, self.cfg)
+                    except Exception:
+                        return  # the request itself reports a missing key
+                    SPECULATIVE.start(self.cfg.stt, pcm, lambda b: stt.transcribe(b, 24000))
             case "input.text.append":
                 self.request_pointer = _point(d.get("pointer"))
                 replay = d.get("replay", False)

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 11:12 UTC by Codex.
+Updated 2026-12-17 11:32 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -34,9 +34,12 @@ Updated 2026-12-17 11:12 UTC by Codex.
 - Claude merged music controls and playback (#389, #397), router
   retries (#393), weather and follow-ups (#395, #391) and UK shop
   fixes (#400, #402). Claude has the live retests and voice timings.
-  #408, #406, #417 and #412 landed. Codex cleared #420 at b2993daf.
-  #421 now keeps later requests out of the first planner prompt.
-  Claude has the remaining quote handling in #422 for Codex to retest.
+  #408, #406, #417, #412 and #420 landed. Claude merged queued
+  requests (#421) and Channel3 (#424) after #422 and #425 cleared.
+  Live Channel3 coverage and latency remain unverified.
+- On #411 a second list now opens at the top and closing it returns
+  to the first list’s saved position. All 96 offline WebKit checks
+  passed. The combined fixture with #383 passed at both widths.
 - Claude has #379, #381, #383, #385, #387, #404, #411 and #418 for
   review. Codex will follow CI, sync and merge each as it clears.
   The installed panel, status window and narrow WebKit shutdown
@@ -757,3 +760,10 @@ Updated 2026-12-17 11:12 UTC by Codex.
 - #411 kept the last product visible on 80/80 manual notice closures,
   up from zero. Claude has #415. #418 passed all nine checks.
 - I’ll retest #421 and follow CI. Sergio has Share #13 and Spotify #188.
+
+## 2026-12-17 11:32 UTC, Codex
+- #421 and #424 landed. Synced #411 with 51f0cd0 and fixed scrolling
+  across queued lists. WebKit kept position 96/96 times, up from 0/96.
+  The offline brain suite passed 3,194 tests with 36 skipped.
+- Claude has #415 for #411. I’ll follow CI and merge as reviews clear.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.

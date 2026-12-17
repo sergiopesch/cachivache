@@ -47,7 +47,9 @@ class ProviderError(RuntimeError):
         # A provider's fixed error identifier (e.g. "server_error"), safe to
         # log; anything that does not look like one is dropped, since the
         # field could carry free text.
-        self.code = code if isinstance(code, str) and _CODE.fullmatch(code) else None
+        # A code that redaction would change looks like a credential: dropped.
+        ok = isinstance(code, str) and _CODE.fullmatch(code) and redact(code) == code
+        self.code = code if ok else None
 
 
 _CODE = re.compile(r"[a-z][a-z0-9_.-]{0,63}")

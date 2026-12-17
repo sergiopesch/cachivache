@@ -1237,3 +1237,11 @@ def test_responses_stop_reasons_are_identifiers_only():
     assert why("response.failed", failed) == "response.failed.server_error"
     assert why("error", {"type": "error", "code": "rate_limit_exceeded", "message": "x"}) == "error.rate_limit_exceeded"
     assert why("error", {"type": "error", "message": "x"}) == "error"
+
+
+def test_a_code_that_looks_like_a_credential_is_dropped():
+    from freefall.providers.base import ProviderError
+
+    key = "sk-" + "abcdefgh12345678" * 2
+    assert ProviderError(key, code=key).code is None
+    assert ProviderError("x", code="server_error").code == "server_error"

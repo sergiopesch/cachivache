@@ -1185,6 +1185,13 @@ class Session:
                     )
                     if not clash:
                         return await self.start_chain(several, mode, decider, stt_ms=stt_ms)
+                    # Also when they came in one sentence ("turn it down and
+                    # turn it up"), which would otherwise read as one request.
+                    t = self._new_task(text)
+                    self.user_tasks.add(t.id)
+                    self.current = t.id
+                    self.job = asyncio.create_task(self._unclear(t))
+                    return self.describe(t)
             if stt_ms is not None and (intent is None or intent.kind == "music"):
                 # Spoken: people wrap the request in filler and asides ("That
                 # is too loud. Okay, turn the music down a bit please."; 17
@@ -1314,6 +1321,21 @@ class Session:
         await self._clear_stage(user)
         return await work()
 
+    async def _unclear(self, t):
+        """Speech with no single request in it, or with requests that undo
+        each other: ask for a repeat, send nothing anywhere."""
+        message = "I heard more than one thing (or nothing that sounded like a request). Please say just the request."
+        log(f"task {t.id}: spoken request unclear, nothing sent")
+        # The rejected transcript never stays where a re-activation
+        # could send it on (task.activate replays the title).
+        self.tasks.retitle(t.id, UNCLEAR_TITLE)
+        t.title = UNCLEAR_TITLE
+        self.unclear_tasks.add(t.id)
+        self.stopped.add(t.id)
+        self.tasks.note(message, t.id)
+        await self._refuse("unclear", message, heard=True)
+        return await self._answer_finished(t)
+
     async def answer_or_plan(self, b, t, spoken=False, fresh=False):
         """Questions are answered by a text model and Brave Search, shown as
         a say line; ACT or an unrecognised route goes to the planner. A
@@ -1326,19 +1348,7 @@ class Session:
         # repeat and sends nothing (#173).
         request = answers.spoken_clause(t.title) if spoken else t.title
         if request is None:
-            message = (
-                "I heard more than one thing (or nothing that sounded like a request). Please say just the request."
-            )
-            log(f"task {t.id}: spoken request unclear, nothing sent")
-            # The rejected transcript never stays where a re-activation
-            # could send it on (task.activate replays the title).
-            self.tasks.retitle(t.id, UNCLEAR_TITLE)
-            t.title = UNCLEAR_TITLE
-            self.unclear_tasks.add(t.id)
-            self.stopped.add(t.id)
-            self.tasks.note(message, t.id)
-            await self._refuse("unclear", message, heard=True)
-            return await self._answer_finished(t)
+            return await self._unclear(t)
         # Only now: speech that was not a request (ignored above) leaves the
         # last card and its Undo where they are.
         await self._clear_stage(fresh)

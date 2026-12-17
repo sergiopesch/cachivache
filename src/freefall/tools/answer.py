@@ -122,7 +122,7 @@ _REQUEST = re.compile(
 # change of mind) is never an aside to drop: speech with one asks for a repeat.
 _QUALIFIER = re.compile(
     r"^" + _FILLER + r"(?:if|only|unless|but|except|after|before|once|until|as long as|"
-    r"provided|actually|no|not|nope|wait|instead|rather|then|also|sorry|i mean|scratch that|never mind|"
+    r"provided|actually|no|not|nope|wait|instead|rather|then|also|sorry|i mean|i meant|scratch that|never mind|"
     r"si|solo si|sólo si|a menos que|pero|excepto|salvo|después|antes|cuando|hasta|bueno no|perdón|"
     r"mejor|en realidad|espera|olvídalo|olvidalo|luego|también|tambien)\b",
     re.I,
@@ -131,7 +131,7 @@ _QUALIFIER = re.compile(
 
 # Cancellations and reversals (see spoken_clause for where they count).
 _CANCEL = re.compile(
-    r"\b(?:cancel|cancel that|forget it|forget that|forget about it|never ?mind|nevermind|(?:don't|do not)(?! (?:really )?(?:know|think|mind|care|remember)\b)|"
+    r"\b(?:cancel|cancel that|forget it|forget that|forget about it|never ?mind|nevermind|(?:don't|do not)(?! (?:really )?(?:know|mind|care|remember)\b)|"
     r"undo|scratch that|disregard|ignore that|stop that|"
     r"cancela|cancélalo|cancelalo|olvídalo|olvidalo|olvida eso|déjalo|dejalo|no lo hagas|da igual|"
     r"no importa)\b",
@@ -180,12 +180,21 @@ _AND = re.compile(r",?\s+(?:and then|and also|and|then|y luego|y)\s+|,\s+(?=\S)"
 # only makes sense with it: such a sentence stays whole.
 _POINTS_BACK = re.compile(r"\b(?:it|its|that|this|them|those|these|there|one|lo|la|los|las|eso|esto|ahí|ahi)\b", re.I)
 MAX_REQUESTS = 3
+# A sentence that opens as a question is one question, whatever it mentions.
+_ASKS = re.compile(
+    r"^" + _FILLER + r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|"
+    r"did|should|translate|qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cómo|como|por qué|traduce)\b",
+    re.I,
+)
+_QUOTED = re.compile('["\u201c\u201d\u00ab\u00bb]')
 
 
 def _halves(part: str) -> list[str]:
     """A sentence as its requests: split at "and" / "then" / a comma only
     where every piece reads as a request by itself and none points back at
     an earlier one ("rock and roll", "find it and open it" stay whole)."""
+    if _ASKS.match(part):
+        return [part]  # a question about "mute and play music" is one question
     pieces = [p.strip(" ,") for p in _AND.split(part) if p and p.strip(" ,")]
     if len(pieces) < 2 or not _is_request(pieces[0]) or not all(_REQUEST.match(p) for p in pieces[1:]):
         return [part]  # "…in London and Madrid?" is one question
@@ -202,6 +211,12 @@ def spoken_requests(text: str) -> list[str] | None:
     no hosted model sees more than one clause at a time (#173). None under
     the same rules as spoken_clause: nothing that reads as a request, a
     clause that qualifies or corrects another, or a cancellation."""
+    if _QUOTED.search(text):
+        # Words inside a quotation are never requests of their own
+        # ('Translate "Hello. Turn the volume down." into Spanish'): no
+        # list is read out of speech that quotes something.
+        clause = spoken_clause(text)
+        return [clause] if clause else None
     text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
     parts = [p.strip(" ,") for p in _BREAK.split(text) if p and p.strip(" ,")]
     if any(m.start() > 0 for m in _CANCEL.finditer(text)) or (len(parts) > 1 and any(_CANCEL.search(p) for p in parts)):

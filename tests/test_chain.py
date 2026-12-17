@@ -35,6 +35,13 @@ CAPS = ["open.app_only", "media.mpris", "answers.disclosed", "requests.queue"]
         ("That was good, no, play it again.", None),
         ("Play some music. Don't do that.", None),
         ("Nice day. I like it.", None),
+        ("Turn the volume down. I don't think so.", None),
+        ("Play some music. I don't think you should.", None),
+        ("Turn the volume down. I meant, play some music.", None),
+        (
+            "What does mute and play some music and unmute mean?",
+            ["What does mute and play some music and unmute mean?"],
+        ),
     ],
 )
 def test_the_requests_in_what_was_said(said, requests):
@@ -110,7 +117,14 @@ def test_a_client_that_does_not_wait_for_queued_tasks_keeps_the_single_request_r
 
 @pytest.mark.parametrize(
     "said",
-    ["Turn the volume down. Well, turn the music up.", "Play some music. Then pause.", "Turn it up. Then cancel that."],
+    [
+        "Turn the volume down. Well, turn the music up.",
+        "Turn the volume down and turn the volume up.",
+        "Play some music. Then pause.",
+        "Turn it up. Then cancel that.",
+        "Turn the volume down. I don\u2019t think so.",
+        "Turn the volume down. I meant, play some music.",
+    ],
 )
 def test_requests_that_undo_each_other_are_not_a_list(said):
     async def run():
@@ -151,3 +165,26 @@ def test_a_failed_request_stops_the_ones_after_it():
             assert "media play" not in lines and len(s.stopped) == 2 and not s.turn_busy()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        'Translate "Hello. Turn the volume down. Thank you." into Spanish.',
+        "What does \u201cmute and play some music and unmute\u201d mean?",
+        "What does mute and play some music and unmute mean?",
+    ],
+)
+def test_words_inside_a_quotation_or_a_question_are_never_run(said):
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            assert s.chain is None and len(s.tasks.list()) == 1
+
+    asyncio.run(run())
+
+
+def test_harmless_filler_between_requests_still_runs_both():
+    said = "Turn the volume down. I don't know. And play some music."
+    assert answers.spoken_requests(said) == ["Turn the volume down.", "play some music."]

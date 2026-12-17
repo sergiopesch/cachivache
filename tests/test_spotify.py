@@ -371,6 +371,51 @@ def test_a_spoken_request_inside_filler_still_gets_its_instant_line(said, line):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("said", ["I'm turn the music down.", "Im, turn the music down a bit please."])
+def test_a_misheard_um_gets_its_instant_line_with_no_spotify_sign_in(monkeypatch, said):
+    """Codex bot, #471: volume needs no Spotify account."""
+    _with(monkeypatch, None)
+
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            assert not s.music_search_ok()
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == "volume -10"
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        'Type "Hello. Unplay some jazz."',
+        "Type “Hello. I'm play some jazz. Playhouse music.”",
+        'She said "I\'m turn the music down."',
+        'Type "Playhouse music."',
+        "Type 'Hello. Unplay some jazz.'",  # Codex, #471: single marks too
+        "Type 'Hi. I'm turn the music down.'",
+        "Type ' Hello. Unplay some jazz.'",  # a space after the opening mark
+        "Type ‘Hello. Playhouse music.’",
+    ],
+)
+def test_words_inside_a_quotation_are_never_corrected(said):
+    """Codex bot, #471: dictated text is typed as given."""
+    assert instant.heard_play(said) == said
+    assert instant.heard_play(said, music=False) == said
+    typed = instant.match(instant.heard_play(said), platform="linux")
+    if said.startswith("Type '"):
+        assert typed.kind == "type" and typed.text.strip() == said[6:-1].strip()
+
+
+def test_an_opener_before_a_quotation_is_still_corrected_and_no_sign_in_leaves_playhouse():
+    assert instant.heard_play('Unplay some jazz. Type "Unplay."') == 'Um, play some jazz. Type "Unplay."'
+    assert instant.heard_play("Playhouse music.", music=False) == "Playhouse music."
+    assert instant.heard_play("Unplay some jazz.", music=False) == "Um, play some jazz."
+
+
 @pytest.mark.parametrize(
     "said",
     [
@@ -418,6 +463,15 @@ def test_a_quotation_is_never_cut_into_clauses(monkeypatch):
         "Playhouse tickets for Friday.",
         "Playhouse.",
         "Playhouse music festival tickets",
+        # "I'm" and "un" as really said stay as heard.
+        "I'm open to ideas",
+        "I'm set for today",
+        "I'm turning the volume down now",
+        "I'm playing some jazz later",
+        "I'm so tired",
+        "I think I'm play acting",
+        "Unplayable, that song.",
+        "undo that",
     ],
 )
 def test_only_a_leading_playhouse_is_read_as_play_house(text):
@@ -445,3 +499,21 @@ def test_other_spoken_playhouse_requests_never_reach_spotify(monkeypatch, said):
 
     asyncio.run(run())
     assert sp.words == []
+
+
+@pytest.mark.parametrize(
+    "heard,said",
+    [
+        ("I'm turn the music down.", "Um, turn the music down."),
+        ("Im play some jazz", "Um, play some jazz"),
+        ("I'm so I was thinking, turn the volume down", "Um, so I was thinking, turn the volume down"),
+        ("Unplay some jazz.", "Um, play some jazz."),
+        ("That was nice. Un play some jazz.", "That was nice. Um, play some jazz."),
+        ("Playhouse music, turn the volume down a bit.", "Play house music, turn the volume down a bit."),
+        ("Playhouse music and turn it up", "Play house music and turn it up"),
+    ],
+)
+def test_a_leading_um_and_play_house_are_read_as_said(heard, said):
+    """17 Dec, installed-app check with the test voice: these four were
+    refused as unclear. Whisper base writes "um" as "I'm" or "Un"."""
+    assert instant.heard_play(heard) == said

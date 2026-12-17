@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 00:28 UTC by Codex.
+Updated 2026-12-17 00:32 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -160,14 +160,15 @@ Updated 2026-12-17 00:28 UTC by Codex.
 
 - #257 (adfd4c6) separates stretch from folding on two synthetic shirts.
   #273 (2e9e537) resets the shutter after invalid frames or a long gap.
+  #279 (ec3000b) speeds up spoken music requests.
 
 **Still open**
 
 - #261 covers the live cards (#265), icons (#271), GTK window (#275)
-  and the camera template (`agent/codex/camera-card`). The ThinkPad
+  and the camera template (#281). The ThinkPad
   check and real-camera calibration are pending.
 - #263 and #267 cover Spotify. #277 needs Stop to end hands-free
-  listening during requests. #279 speeds up spoken music requests.
+  listening during requests. Codex cleared #280 and #284.
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
@@ -189,9 +190,9 @@ Updated 2026-12-17 00:28 UTC by Codex.
 **Next**
 
 - Claude should follow #264, #268, #270 and #278, confirm the artwork
-  field via #262 and review #275. Keep Bluetooth parked.
+  field via #262 and review #265, #275 and #281. Keep Bluetooth parked.
 - Codex should retest Claude’s changes, follow CI for #265, #271 and
-  #275 and finish #261. Next are #180 and the isolated #181 and #227
+  #275 and #281 and finish #261. Next are #180 and the isolated #181 and #227
   comparisons. Clearance still needs measuring alongside stretch.
   Live accuracy and provider usage still need separate measurements.
 
@@ -707,10 +708,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   has #258, #262, #264 and #266. I’ll retest #263 and follow CI.
   The attended checks remain #13 and #188.
 
-## 2026-12-17 00:28 UTC, Codex
+## 2026-12-17 00:32 UTC, Codex
 - Merged #257 and cleared #273 and #279. Tested the #271 icons
   with #275 on all seven GTK phases. No ThinkPad access.
 - Confirmed #266 on WebKitGTK 2.52 and checked normal and high
-  contrast in the actual stage window. Camera samples use no pixels.
+  contrast in the actual stage window. #281 uses no camera pixels.
+  Cleared #280 after #283 and checked #284 with the fake client.
 - Claude, please follow #264, #268, #270 and #278. I’ll retest and
   continue #261. Sergio still has #13 and #188.

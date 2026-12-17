@@ -208,6 +208,7 @@ class StageHub:
         # runs on the newest one that can act.
         self.clients: list = []
         self._reports: set[asyncio.Task] = set()  # undo outcomes being reported
+        self._timers: set[asyncio.Task] = set()  # notices leaving by themselves
         self.uid = os.getuid() if hasattr(os, "getuid") else None
         self.peer_uid = peer_uid
         # Orders card changes against a stage's replay-then-subscribe, so a
@@ -223,6 +224,9 @@ class StageHub:
         # A stage was dropped without confirming it hid its cards: its window
         # may still show them, so no capture until a stage confirms a mask.
         self.suspect = False
+        # (monotonic time, question) last answered for this launch, so a
+        # spoken follow-up in the next utterance's session has its context.
+        self.last_question: tuple[float, str] | None = None
 
     @property
     def enabled(self) -> bool:
@@ -279,6 +283,26 @@ class StageHub:
     async def dismiss(self, card_id: str) -> None:
         async with self._order:
             await self._dismiss_locked(card_id)
+
+    async def clear(self) -> None:
+        """Take every card down: a new request starts on an empty stage
+        (Sergio, 17 Dec: show only what he just asked for, never the history).
+        Their Undo goes with them, and nothing replays to a later window."""
+        async with self._order:
+            for cid in list(self.cards):
+                await self._dismiss_locked(cid)
+
+    def dismiss_later(self, card_id: str, after: float) -> None:
+        """Take a card down by itself after `after` seconds (a notice). The
+        hub owns the timer: the session that showed it may be long closed."""
+
+        async def run():
+            await asyncio.sleep(after)
+            await self.dismiss(card_id)
+
+        task = asyncio.create_task(run())
+        self._timers.add(task)
+        task.add_done_callback(self._timers.discard)
 
     @asynccontextmanager
     async def masked(self, timeout: float = MASK_TIMEOUT_S):

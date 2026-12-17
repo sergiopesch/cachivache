@@ -46,6 +46,10 @@ ACT
   The request asks to do something on the computer (open, close, click, type, write, play,
   change a setting, send, buy, delete), mentions what is on the screen, or you are unsure.
 
+The request may start with the user's previous question, then a short follow-up to it ("what
+about in Madrid?", "and tomorrow?"). Then route the previous question with the follow-up's
+change applied, never ACT for the follow-up alone.
+
 Today is {today}."""
 
 ANSWER_MAX_TOKENS = 1024
@@ -76,6 +80,7 @@ class Outcome:
     # Why the answer model gave nothing (exception type, or "empty"), per
     # attempt; for the log only, never the request or the model's text.
     failed: list[str] = field(default_factory=list)
+    spanish: bool = False  # weather: answer in Spanish
 
 
 async def _complete(provider, system: str, user: str, max_tokens: int) -> str:
@@ -94,12 +99,15 @@ _BREAK = re.compile(
 )
 
 
+# Filler people open a spoken clause with. It never decides what a clause is:
+# "Well, turn the music up" is a request and "Okay, only if…" a condition.
+_FILLER = r"(?:(?:please|hey|ok|okay|so|and|um|uh|er|oh|well|right|alright|now|anyway|anyways|vale|bueno|pues|cachivache|freefall)[,.\s]+)*"
 _REQUEST = re.compile(
-    r"^(?:(?:please|hey|ok|okay|so|and|um|uh|cachivache|freefall)[,\s]+)*"
+    r"^" + _FILLER + r"(?:(?:can|could|would|will) you (?:please )?)?"
     r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|did|can|"
     r"could|would|should|tell|show|find|search|look|open|close|play|pause|resume|skip|next|mute|unmute|"
     r"set|turn|give|convert|check|launch|start|stop|connect|disconnect|put|go|take|make|translate|"
-    r"calculate|i want|i'd like|id like|i need|let's|lets|summarize|summarise|write|reply|draft|"
+    r"calculate|lower|raise|louder|quieter|softer|volume|increase|decrease|reduce|i want|i'd like|id like|i need|let's|lets|summarize|summarise|write|reply|draft|"
     r"read|copy|paste|save|click|type|scroll|select|fill|create|add|remove|delete|send|cancel|"
     # Spanish (Sergio speaks both): question words and common imperatives.
     r"qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cuánto|cuanto|cuánta|cuanta|cómo|como|"
@@ -111,8 +119,8 @@ _REQUEST = re.compile(
 # A clause that qualifies or corrects another (a condition, an exception, a
 # change of mind) is never an aside to drop: speech with one asks for a repeat.
 _QUALIFIER = re.compile(
-    r"^(?:(?:um|uh|and|oh)[,\s]+)*(?:if|only|unless|but|except|after|before|once|until|as long as|"
-    r"provided|actually|no|not|nope|wait|instead|rather|then|also|sorry|i mean|scratch that|never mind|"
+    r"^" + _FILLER + r"(?:if|only|unless|but|except|after|before|once|until|as long as|"
+    r"provided|actually|no|not|nope|wait|instead|rather|then|also|sorry|i mean|i meant|scratch that|never mind|"
     r"si|solo si|sólo si|a menos que|pero|excepto|salvo|después|antes|cuando|hasta|bueno no|perdón|"
     r"mejor|en realidad|espera|olvídalo|olvidalo|luego|también|tambien)\b",
     re.I,
@@ -121,7 +129,7 @@ _QUALIFIER = re.compile(
 
 # Cancellations and reversals (see spoken_clause for where they count).
 _CANCEL = re.compile(
-    r"\b(?:cancel|cancel that|forget it|forget that|forget about it|never ?mind|nevermind|don't|do not|"
+    r"\b(?:cancel|cancel that|forget it|forget that|forget about it|never ?mind|nevermind|(?:don't|do not)(?! (?:really )?(?:know|mind|care|remember|worry)\s*(?:[.,!?]|$))|"
     r"undo|scratch that|disregard|ignore that|stop that|"
     r"cancela|cancélalo|cancelalo|olvídalo|olvidalo|olvida eso|déjalo|dejalo|no lo hagas|da igual|"
     r"no importa)\b",
@@ -134,7 +142,42 @@ def _is_request(clause: str) -> bool:
     return clause.rstrip().endswith("?") or bool(_REQUEST.match(clause.strip())) or early_shop(clause) is not None
 
 
+# A quotation: double quotes of any kind, or single quotes that open at a
+# word boundary (an apostrophe inside a word is not one) and run to the last
+# closing quote, so "'It's late. Turn the volume down.'" is one span. One
+# that never closes runs to the end.
+_SPAN = re.compile(
+    '"[^"]*(?:"|$)|\u201c[^\u201d]*(?:\u201d|$)|\u00ab[^\u00bb]*(?:\u00bb|$)'
+    "|(?<!\\w)['\u2018\u2019](?=\\w)(?:.*['\u2019](?!\\w)|.*$)",
+    re.S,
+)
+_QUOTED = re.compile("[\"\u201c\u201d\u00ab\u00bb\u2018]|(?<!\\w)['\u2019](?=\\w)")
+# Spaces too: the word breaks ("anyway", "okay so") need one before them.
+_HIDE = str.maketrans(".!?;, \n\t", "\ue000\ue001\ue002\ue003\ue004\ue005\ue006\ue007")
+_SHOW = str.maketrans("\ue000\ue001\ue002\ue003\ue004\ue005\ue006\ue007", ".!?;, \n\t")
+
+
+def _split(text: str) -> list[str]:
+    """The clauses of a transcript. Words inside a quotation are what is
+    quoted, never clauses of their own: 'Translate "Hello. Turn the volume
+    down." into Spanish' is one clause."""
+    hidden = _SPAN.sub(lambda m: m.group().translate(_HIDE), text)
+    return [p.strip(" ,").translate(_SHOW) for p in _BREAK.split(hidden) if p and p.strip(" ,")]
+
+
 def spoken_clause(text: str) -> str | None:
+    """The one request in a spoken transcript, or None (see _strict_clause).
+    Also found when chatter runs into it or a joiner leads it ("…, um, play
+    some jazz", "Then turn it down"), the way spoken_requests reads speech;
+    never one of several."""
+    clause = _strict_clause(text)
+    if clause is None:
+        several = spoken_requests(text)
+        clause = several[0] if several and len(several) == 1 else None
+    return clause
+
+
+def _strict_clause(text: str) -> str | None:
     """The one clause of a spoken transcript that a hosted model may see.
 
     Exactly one clause must read as a request (a question, or a request word
@@ -144,8 +187,8 @@ def spoken_clause(text: str) -> str | None:
     a request, when another clause qualifies or corrects it ("only if",
     "unless", "actually"), or when any clause cancels ("cancel that",
     "forget it"), since dropping that would change the request."""
+    parts = [p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())]
     text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
-    parts = [p.strip(" ,") for p in _BREAK.split(text) if p and p.strip(" ,")]
     # A reversal anywhere after the start ("…, cancel that") or in any of
     # several clauses sends nothing. Only a request that opens with one
     # ("Cancel my 3 pm reminder") stands as a whole.
@@ -157,6 +200,93 @@ def spoken_clause(text: str) -> str | None:
     if any(_QUALIFIER.match(p) for p in parts if p is not requests[0]):
         return None
     return requests[0]
+
+
+# Words that only join one request to the next ("…and then turn it down").
+_JOINER = re.compile(
+    r"^(?:(?:and|then|also|next|after that|and then|and also|y|luego|después|despues|también|tambien|y luego)[,\s]+)+",
+    re.I,
+)
+# "play some music and turn the volume down": two requests in one sentence.
+_AND = re.compile(r",?\s+(?:and then|and also|and|then|y luego|y)\s+|,\s+(?=\S)", re.I)
+# A second half that points back at the first ("find the file and open it")
+# only makes sense with it: such a sentence stays whole.
+_POINTS_BACK = re.compile(r"\b(?:it|its|that|this|them|those|these|there|one|lo|la|los|las|eso|esto|ahí|ahi)\b", re.I)
+MAX_REQUESTS = 3
+# The only words that may run into a request with just a comma between: the
+# speaker thinking aloud. A closed list, matched whole.
+_THINKING = re.compile(
+    _FILLER + r"(?:(?:so )?(?:i was (?:just )?thinking|i think|i guess|i wonder|you know|let me think|let me see|"
+    r"let's see|yeah|yes|yep|hmm+|mm+|honestly|a ver|estaba pensando|pues nada|ya sabes)?)[.!]?",
+    re.I,
+)
+# A sentence that opens as a question is one question, whatever it mentions.
+_ASKS = re.compile(
+    r"^" + _FILLER + r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|"
+    r"did|should|translate|qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cómo|como|por qué|traduce)\b",
+    re.I,
+)
+
+
+def _halves(part: str) -> list[str]:
+    """A sentence as its requests: split at "and" / "then" / a comma only
+    where every piece reads as a request by itself and none points back at
+    an earlier one ("rock and roll", "find it and open it" stay whole)."""
+    if _ASKS.match(part):
+        return [part]  # a question about "mute and play music" is one question
+    pieces = [p.strip(" ,") for p in _AND.split(part) if p and p.strip(" ,")]
+    if len(pieces) < 2 or not _is_request(pieces[0]) or not all(_REQUEST.match(p) for p in pieces[1:]):
+        return [part]  # "…in London and Madrid?" is one question
+    if any(_POINTS_BACK.search(p) for p in pieces[1:]):
+        return [part]
+    return pieces
+
+
+def spoken_requests(text: str) -> list[str] | None:
+    """Every request in a spoken transcript, in the order said, for a client
+    that runs them one after another (Sergio, 17 Dec: "run each request in
+    order"). At most MAX_REQUESTS; later ones are dropped. The chatter
+    around them stays on the laptop, and each request is handled alone, so
+    no hosted model sees more than one clause at a time (#173). None under
+    the same rules as spoken_clause: nothing that reads as a request, a
+    clause that qualifies or corrects another, or a cancellation."""
+    if _QUOTED.search(text):
+        # Words inside a quotation are never requests of their own
+        # ('Translate "Hello. Turn the volume down." into Spanish'): no
+        # list is read out of speech that quotes something.
+        clause = _strict_clause(text)
+        return [clause] if clause else None
+    parts = [p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())]
+    text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
+    if any(m.start() > 0 for m in _CANCEL.finditer(text)) or (len(parts) > 1 and any(_CANCEL.search(p) for p in parts)):
+        return None
+    requests = []
+    for part in parts:
+        # "Then turn it down" is a request behind a joiner.
+        joined = _JOINER.sub("", part)
+        # "And tomorrow?" keeps its "and": that is what marks a follow-up.
+        if joined != part and _is_request(joined) and follow_up(part) is None:
+            part = joined
+        if not _is_request(part):
+            if _QUALIFIER.match(part):
+                return None
+            # Chatter that runs into the request with only a comma between
+            # ("I was thinking, um, play some house music"): the request is
+            # what follows the comma.
+            cut = next((m for m in re.finditer(r",\s+", part) if _REQUEST.match(part[m.end() :])), None)
+            if cut is None:
+                continue
+            before = [p.strip() for p in part[: cut.start()].split(",")]
+            if any(_QUALIFIER.match(p) for p in before):
+                return None  # "that was good, no, play it again"
+            if not all(_THINKING.fullmatch(p) for p in before):
+                # Anything else in front may report or reject the words that
+                # follow ("My friend said, turn it down", "I was told not
+                # to, open Firefox"): not a request of the user's.
+                continue
+            part = part[cut.end() :]
+        requests.extend(_halves(part))
+    return requests[:MAX_REQUESTS] or None
 
 
 def route(reply: str) -> tuple[str, str]:
@@ -327,6 +457,33 @@ _WEATHER_EN = re.compile(
 _WEATHER_ES = re.compile(r"(?:qué tiempo (?:hace|hará|va a hacer)|(?:va a llover|lloverá)) en (?P<rest>.+)", re.I)
 
 
+_FORECAST_WHEN = frozenset({"", "today", "hoy", "tomorrow", "mañana"})
+
+
+def weather_place(clause: str) -> tuple[str, str, bool] | None:
+    """(listed city, day word or "", Spanish?) for a weather question in the
+    narrow grammar about a listed city, else None. Same grammar as early_query."""
+    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
+    text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
+    for grammar, spanish in ((_WEATHER_EN, False), (_WEATHER_ES, True)):
+        m = grammar.fullmatch(text)
+        if not m:
+            continue
+        rest = " ".join((m.groupdict().get("rest") or m.groupdict().get("rest2") or "").split()).casefold()
+        when = ""
+        for phrase in sorted(_WHEN, key=len, reverse=True):
+            if rest.endswith(" " + phrase):
+                rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
+                break
+        place = _PLACES.get(rest)
+        # The forecast covers now and tomorrow; "tonight" or "this weekend"
+        # stay on the web path rather than show the wrong hours.
+        if not place or when not in _FORECAST_WHEN:
+            return None
+        return place, when, spanish
+    return None
+
+
 def early_query(clause: str) -> str | None:
     """The Brave query to run while the router decides, or None. Only a
     weather question in a fixed grammar about a listed city qualifies, and
@@ -349,6 +506,86 @@ def early_query(clause: str) -> str | None:
     return None
 
 
+# A short follow-up to the previous question: "what about in Madrid?",
+# "and tomorrow?", "¿y en Madrid?". Only the subject after the lead words is
+# taken; the previous question gives it its meaning (17 Dec: "what about in
+# Madrid?" after a London weather card went to the screen planner, 14 s).
+_FOLLOW_LEAD = r"(?:(?:ok|okay|so|um|uh|right|hmm|vale|bueno)[,\s]+)*"
+_FOLLOW_UP = re.compile(
+    _FOLLOW_LEAD
+    + r"(?:(?:(?:and )?(?:what|how) about|y qué tal|y que tal|qué tal|que tal)\s+(?:(?:in|for|at|en|para)\s+)?"
+    r"|(?:and|y)\s+(?:in|for|at|en|para)\s+)"
+    r"(?P<subject>[^\W\d_][\w' -]{0,59})",
+    re.I,
+)
+FOLLOW_UP_TTL_S = 5 * 60  # an earlier question is the context of a follow-up for five minutes
+
+
+def follow_up(clause: str) -> str | None:
+    """The subject of a short follow-up ("Madrid" in "what about in
+    Madrid?", "tomorrow" in "and tomorrow?"), or None when the clause is
+    not one. After a bare "and"/"y" only a place preposition or a
+    recognised day counts: "and open Firefox" is a request of its own."""
+    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
+    m = _FOLLOW_UP.fullmatch(text)
+    if not m:
+        bare = re.fullmatch(_FOLLOW_LEAD + r"(?:and|y)\s+(?P<when>.+)", text, re.I)
+        when = " ".join(bare.group("when").split()).casefold() if bare else ""
+        return when if when in _WHEN else None
+    subject = " ".join(m.group("subject").split())
+    return subject if len(subject.split()) <= 4 else None
+
+
+def _weather_parts(query: str) -> tuple[str, str] | None:
+    """(word, day) of a weather query made only of the word, a listed city
+    and an optional recognised day ("weather London today"), else None: a
+    query with anything more ("next week", a date) keeps the router, which
+    can carry that over."""
+    word, _, rest = " ".join(query.split()).casefold().partition(" ")
+    if word not in ("weather", "tiempo") or not rest:
+        return None
+    when = ""
+    for phrase in sorted(set(_WHEN.values()), key=len, reverse=True):
+        if rest.endswith(" " + phrase):
+            rest, when = rest[: -len(phrase) - 1], phrase
+            break
+    return (word, when) if rest in _PLACES else None
+
+
+def _split_when(rest: str) -> tuple[str, str]:
+    """("Madrid", "today") from the "Madrid today" of a rebuilt weather query."""
+    for phrase in sorted(set(_WHEN.values()), key=len, reverse=True):
+        if rest.endswith(" " + phrase):
+            return rest[: -len(phrase) - 1], phrase
+    return rest, ""
+
+
+def follow_up_query(previous: str, subject: str) -> str | None:
+    """A weather search rebuilt for a follow-up about a listed city, or None.
+    The previous question must be a weather question in the fixed grammar
+    (or the query built from one): only its word and day are kept, the place
+    comes from the closed city list, so nothing else said ever reaches Brave
+    on this path and no date the user gave is dropped."""
+    parts = _weather_parts(early_query(previous) or previous)
+    if parts is None:
+        return None
+    word, when = parts
+    rest = subject.casefold()
+    for phrase in sorted(_WHEN, key=len, reverse=True):
+        if rest == phrase:
+            return None  # "and tomorrow?": a new day, the same place; the router rewrites it
+        if rest.endswith(" " + phrase):
+            rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
+            break
+    place = _PLACES.get(rest)
+    return " ".join(p for p in (word, place, when) if p) if place else None
+
+
+def with_previous(previous: str, request: str) -> str:
+    """What the router and the answer model see for a follow-up."""
+    return f"Previous question: {previous}\nFollow-up: {request}"
+
+
 # Shop names as spoken, misheard spellings included (shop/brands.py).
 SHOP_ALIASES = SPOKEN
 # ASCII-only case folding for the shop token: under re.I, Unicode "İ" and
@@ -356,13 +593,21 @@ SHOP_ALIASES = SPOKEN
 _SHOP = r"(?a:" + "|".join(sorted(SHOP_ALIASES, key=len, reverse=True)) + r")"
 _SHOPS = rf"{_SHOP}(?:(?:\s*,\s*|\s+(?:or|and|o|y)\s+){_SHOP})*"
 _ITEM = r"(?P<item>[^\W\d_]+(?:[\s'-][^\W\d_]+){0,5})"
+# "Let's buy some jackets in Zara" (Sergio, 17 Dec) is a request to see the
+# items: SHOP only ever searches and shows cards, it never buys.
+_WANT_EN = r"(?:let'?s|let us|i want to|i wanna|i'd like to|i would like to|i need to|help me) "
+_WANT_ES = r"(?:vamos a|quiero|quisiera|necesito|me gustaría|ayúdame a) "
 _SHOP_EN = re.compile(
-    rf"(?:can you |could you )?(?:(?:(?:find|show|get)(?: me)?|(?:search|look) for) )?(?:(?:a pair of|an|a|some) )?{_ITEM}"
+    rf"(?:can you |could you )?(?:{_WANT_EN})?"
+    rf"(?:(?:(?:find|show|get|buy)(?: me)?|(?:search|look|shop|go shopping) for|look at|see|browse) )?"
+    rf"(?:(?:a pair of|an|a|some|new) )?{_ITEM}"
     rf" (?:on|at|from|in) (?P<shops>{_SHOPS})",
     re.I,
 )
 _SHOP_ES = re.compile(
-    rf"(?:(?:búscame|buscame|busca|enséñame|enseñame|muéstrame|muestrame) )?(?:(?:un|una|unos|unas) )?{_ITEM}"
+    rf"(?:{_WANT_ES})?"
+    rf"(?:(?:búscame|buscame|busca|buscar|enséñame|enseñame|muéstrame|muestrame|comprar|compra|cómprame|ver|mirar) )?"
+    rf"(?:(?:un|una|unos|unas) )?{_ITEM}"
     rf" (?:en|de) (?P<shops>{_SHOPS})",
     re.I,
 )
@@ -433,7 +678,8 @@ def early_shop(clause: str) -> str | None:
     Uniqlo", or just "slim jeans on Zara"), or None. The item must be
     clothing words only (see _garment), so a bare phrase cannot be anything
     else. Such a request can only be SHOP, so the router is
-    skipped; nothing here buys anything (buy is not in the grammar)."""
+    skipped. "Buy" and "let's buy" are in the grammar because he says them
+    to see the items; SHOP only searches and shows cards, it never buys."""
     text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
     text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
     text = re.sub(r"[,\s]+(?:please|por favor)$", "", text, flags=re.I)
@@ -455,6 +701,43 @@ def early_shop(clause: str) -> str | None:
     return None
 
 
+def _failure(exc: BaseException) -> str:
+    """A log-safe name for a failed model call: the exception type, an HTTP
+    status and a known provider code only, never the provider's message (it
+    can echo the request back)."""
+    why = type(exc).__name__
+    status = re.search(r"\bHTTP (\d{3})\b", str(exc))
+    if status:
+        why += f"(HTTP {status.group(1)})"
+    if isinstance(exc, ProviderError) and exc.code:  # known identifiers only
+        why += f"[{exc.code}]"
+    return why
+
+
+async def _route(provider, system: str, request: str, timeout_s: float, t0: float) -> str:
+    """The router's reply. A model error gets one more try inside the same
+    deadline (17 Dec: two of sixteen spoken requests lost to a router error);
+    a timeout or a second failure raises RouteError."""
+    failed: list[str] = []
+    try:
+        async with asyncio.timeout(timeout_s):
+            for attempt in range(2):
+                try:
+                    return await _complete(provider, system, request, 120)
+                except TimeoutError:
+                    raise  # a slow model is not retried: named once below
+                except Exception as exc:
+                    failed.append(f"{_failure(exc)}@{(perf_counter() - t0) * 1000:.0f}ms")
+                    if attempt:
+                        raise
+    except Exception as exc:
+        if isinstance(exc, TimeoutError):
+            failed.append(f"TimeoutError@{(perf_counter() - t0) * 1000:.0f}ms")
+        # No decision: report it, never plan.
+        raise RouteError("router " + ",".join(failed)) from None
+    raise RouteError("router gave no reply")  # pragma: no cover - the loop returns or raises
+
+
 async def answer(
     request: str,
     provider,
@@ -467,6 +750,8 @@ async def answer(
     why: list[str] | None = None,
     speculate: bool = False,
     partial: Callable[[str, list[web.Result]], None] | None = None,
+    previous: str | None = None,
+    weather: bool = False,
 ) -> Outcome | None:
     """None: not a question, hand it to the planner (ACT or an unrecognised
     reply). A failed router call raises RouteError. Once the router chose SEARCH the request never goes to the
@@ -480,12 +765,38 @@ async def answer(
 
     partial: called (never awaited) once the search results are in, with no
     text yet, then with the answer so far as the answer model writes it (cut
-    like the final text), so a card can show it before the model finishes."""
+    like the final text), so a card can show it before the model finishes.
+
+    previous: the user's previous question (or its search query), when the
+    request is a short follow-up to it (see follow_up). A weather follow-up
+    about a listed city is searched at once; any other follow-up goes to the
+    router and the answer model together with the previous question."""
     ms: dict[str, float] = {}
     t0 = perf_counter()
     early = None
-    guess = early_query(request) if speculate and brave_key else None
-    shop = early_shop(request) if speculate and not guess else None
+    subject = follow_up(request) if previous else None
+    guess = None
+    if subject is not None:
+        if speculate and (brave_key or weather):
+            guess = follow_up_query(previous, subject)
+        parts = guess.split(" ", 1) if guess else []
+        place, when = _split_when(parts[1]) if parts else ("", "")
+        if weather and place and when in _FORECAST_WHEN:
+            # A weather follow-up about a listed city: the same forecast card.
+            ms["route"] = (perf_counter() - t0) * 1000
+            return Outcome("weather", when, place, ms=ms, spanish=parts[0] == "tiempo")
+        if not brave_key:
+            guess = None
+        request = with_previous(previous, request)
+    else:
+        # weather: a listed-city weather question becomes a forecast card from a
+        # weather API (tools/weather.py), not web snippets (Sergio, 17 Dec).
+        spot = weather_place(request) if speculate and weather else None
+        if spot:
+            ms["route"] = (perf_counter() - t0) * 1000
+            return Outcome("weather", spot[1], spot[0], ms=ms, spanish=spot[2])
+        guess = early_query(request) if speculate and brave_key else None
+    shop = early_shop(request) if speculate and not guess and subject is None else None
     if shop:
         # Names a shop in the fixed shopping grammar: it can only be SHOP.
         # Saves the router call (552 ms median, 1.4 s p95 on the ThinkPad).
@@ -498,12 +809,7 @@ async def answer(
         early = asyncio.create_task(search(guess, brave_key))
         reply = f"SEARCH {guess}"
     else:
-        try:
-            async with asyncio.timeout(route_timeout_s):
-                reply = await _complete(provider, ROUTE_PROMPT.format(today=today), request, 120)
-        except Exception as exc:
-            # Timeout or model error before any decision: report it, never plan.
-            raise RouteError(f"router {type(exc).__name__} after {(perf_counter() - t0) * 1000:.0f}ms") from None
+        reply = await _route(provider, ROUTE_PROMPT.format(today=today), request, route_timeout_s, t0)
     ms["route"] = (perf_counter() - t0) * 1000
     kind, text = route(reply)
     if kind == "answer":
@@ -569,12 +875,7 @@ async def answer(
         except Exception as exc:
             # Only a fixed category and a numeric HTTP status reach the log:
             # a provider's message can echo the request back.
-            why_failed = type(exc).__name__
-            status = re.search(r"\bHTTP (\d{3})\b", str(exc))
-            if status:
-                why_failed += f"(HTTP {status.group(1)})"
-            if isinstance(exc, ProviderError) and exc.code:  # known identifiers only
-                why_failed += f"[{exc.code}]"
+            why_failed = _failure(exc)
             # When it failed and whether text had started tell a slow model
             # from a reply cut short.
             why_failed += f"@{(perf_counter() - t2) * 1000:.0f}ms" + ("+text" if parts else "")

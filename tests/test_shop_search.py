@@ -31,7 +31,8 @@ def fake_search(delays=None, fail=()):
 
     async def run(q):
         queries.append(q)
-        brand = q.rsplit("site:", 1)[1].split(".")[0]
+        site = q.rsplit("site:", 1)[1]
+        brand = next(k for k in ("zara", "uniqlo", "burberry") if k in site)
         await asyncio.sleep((delays or {}).get(brand, 0))
         if brand in fail:
             raise SearchError("down")
@@ -57,9 +58,9 @@ def fake_fetch(delay=0.01, slow=(), broken=()):
     return run, live
 
 
-async def collect(**kw):
+async def collect(what="black jacket", **kw):
     out = []
-    async for p in stream("black jacket", **kw):
+    async for p in stream(what, **kw):
         out.append(p)
     return out
 
@@ -75,7 +76,7 @@ def test_all_three_shops_are_searched_at_once_and_pages_read_in_parallel():
     t0 = time.perf_counter()
     got = asyncio.run(collect(search=s, fetch=f))
     took = time.perf_counter() - t0
-    assert sorted(q.split(" site:")[1] for q in queries) == ["burberry.com", "uniqlo.com", "zara.com"]
+    assert sorted(q.split(" site:")[1] for q in queries) == ["uk.burberry.com", "uniqlo.com/uk/en", "zara.com/uk/en"]
     assert len(got) == 12  # 4 per shop
     assert 2 <= live["max"] <= search_mod.PAGES_AT_ONCE
     assert took < 0.6  # 0.2 search + two waves of 0.1 pages, not 3 x 0.2 + 12 x 0.1
@@ -249,3 +250,200 @@ def test_a_slow_page_shows_its_search_result_instead_of_holding_the_card():
     assert len(got) == 12 and live["now"] == 0
     late = [p for p in got if p.url in slow]
     assert len(late) == 2 and all(p.source == "search result" and p.price is None for p in late)
+
+
+def test_listing_pages_only_then_the_narrower_kinds_are_searched_at_once():
+    """Brave indexes Zara's listing pages for "jackets" (ThinkPad, 17 Dec):
+    the plain search finds no product page, so the kinds are tried."""
+    queries, live = [], {"now": 0, "max": 0}
+    listing = Result("Jackets", "https://www.zara.com/uk/en/man-jackets-l640.html", "")
+
+    async def run(q):
+        queries.append(q)
+        live["now"] += 1
+        live["max"] = max(live["max"], live["now"])
+        await asyncio.sleep(0.01)
+        live["now"] -= 1
+        if "bomber" in q or "leather" in q:
+            n = 1 if "bomber" in q else 2
+            return [listing, Result(f"Jacket {n} | ZARA", f"https://www.zara.com/uk/en/jacket-p0000000{n}.html", "")]
+        return [listing]
+
+    f, _ = fake_fetch()
+    got = asyncio.run(collect(what="black jackets", search=run, fetch=f, brands=("zara",)))
+    assert queries[0] == "black jacket site:zara.com/uk/en"
+    assert live["max"] == 3  # the plain search first, then the kinds at once
+    assert sorted(queries[1:]) == [
+        "black bomber jacket site:zara.com/uk/en",
+        "black leather jacket site:zara.com/uk/en",
+        "black puffer jacket site:zara.com/uk/en",
+    ]
+    assert sorted(p.url[-14:] for p in got) == ["p00000001.html", "p00000002.html"]
+
+
+def test_a_search_that_finds_products_asks_nothing_more():
+    s, queries = fake_search()
+    f, _ = fake_fetch()
+    asyncio.run(collect(what="black jackets", search=s, fetch=f, brands=("zara",)))
+    assert queries == ["black jacket site:zara.com/uk/en"]
+
+
+def test_singular_is_conservative():
+    from freefall.shop.brands import narrower, singular
+
+    pairs = {
+        "black jackets": "black jacket",
+        "white t-shirts": "white t-shirt",
+        "shoes": "shoe",
+        "dresses": "dress",
+        "scarves": "scarf",
+        "black gloves": "black glove",
+        "ties": "tie",
+        "hoodies": "hoodie",
+        "New Balance trainers": "New Balance trainer",
+    }
+    assert {w: singular(w) for w in pairs} == pairs
+    for same in ("jeans", "slim chinos", "dress", "zapatillas blancas", "vaqueros negros", "bus", "blouses", "pyjamas"):
+        assert singular(same) == same
+    assert narrower("uniqlo", "jackets") == ()
+
+
+def test_a_slow_narrower_search_does_not_hold_back_the_others():
+    listing = Result("Jackets", "https://www.zara.com/uk/en/man-jackets-l640.html", "")
+
+    async def run(q):
+        if "puffer" in q:
+            await asyncio.sleep(2)
+        if "bomber" in q:
+            return [Result("Bomber | ZARA", "https://www.zara.com/uk/en/bomber-p00000001.html", "")]
+        return [listing]
+
+    f, _ = fake_fetch(delay=0)
+    t0 = time.perf_counter()
+    got = asyncio.run(collect(what="jackets", search=run, fetch=f, brands=("zara",), deadline=0.25))
+    assert [p.url[-14:] for p in got] == ["p00000001.html"]
+    assert time.perf_counter() - t0 < 0.5
+
+
+def test_narrower_searches_share_the_shops_cap():
+    async def run(q):
+        kind = q.split()[0]
+        if kind == "jacket":
+            return []
+        return [
+            Result(f"{kind} {i} | ZARA", f"https://www.zara.com/uk/en/{kind}-p0000000{i}.html", "") for i in range(4)
+        ]
+
+    f, _ = fake_fetch()
+    got = asyncio.run(collect(what="jackets", search=run, fetch=f, brands=("zara",), per_brand=4))
+    assert len(got) == 4
+
+
+def test_a_bare_garment_word_sends_its_kinds_with_the_first_search():
+    live = {"now": 0, "max": 0}
+
+    async def run(q):
+        live["now"] += 1
+        live["max"] = max(live["max"], live["now"])
+        await asyncio.sleep(0.01)
+        live["now"] -= 1
+        kind = q.split()[0]
+        if kind == "jacket":
+            return []
+        return [
+            Result(f"{kind} {i} | ZARA", f"https://www.zara.com/uk/en/{kind}-p0000000{i}.html", "") for i in range(4)
+        ]
+
+    f, _ = fake_fetch()
+    got = asyncio.run(collect(what="jackets", search=run, fetch=f, brands=("zara",)))
+    assert live["max"] == 4
+    kinds = sorted(p.url.rsplit("/", 1)[1].split("-")[0] for p in got)
+    assert len(kinds) == 4 and len(set(kinds)) >= 2  # never four of one kind
+
+
+def test_a_refused_search_sends_no_narrower_searches():
+    calls = []
+
+    async def run(q):
+        calls.append(q)
+        raise SearchError("HTTP 429")
+
+    f, _ = fake_fetch()
+    assert asyncio.run(collect(what="black jackets", search=run, fetch=f, brands=("zara",))) == []
+    assert calls == ["black jacket site:zara.com/uk/en"]
+
+
+def test_names_are_tidied_for_the_card_without_inventing_words():
+    def named(name, colour=None):
+        p = search_mod.tidy(
+            Product(brand="Zara", name=name, url="https://www.zara.com/uk/en/x-p01234567.html", colour=colour)
+        )
+        return p.name, p.colour
+
+    assert named("PRINTED BOMBER JACKET - Multicoloured") == ("Printed bomber jacket · Multicoloured", None)
+    assert named("80% DOWN - 20% FEATHER WATER-REPELLENT JACKET - Black") == (
+        "80% down - 20% feather water-repellent jacket · Black",
+        None,
+    )
+    assert named("CHECK BOMBER JACKET - Black / Ecru", "Ecru") == ("Check bomber jacket · Black / Ecru", "Ecru")
+    # The tail may be a size or a price: shown, never stored as a colour.
+    assert named("DENIM JACKET - Size 10") == ("Denim jacket · Size 10", None)
+    assert named("WOMEN'S JACKET - £49.99") == ("Women's jacket · £49.99", None)
+    assert named("Hooded Puffer Jacket in Navy blue - Men, Nylon | Burberry® Official") == (
+        "Hooded Puffer Jacket in Navy blue · Men, Nylon",
+        None,
+    )
+    assert named("Long Kensington Heritage Trench Coat in Honey beige - Women, Cotton Gabardine")[0] == (
+        "Long Kensington Heritage Trench Coat in Honey beige · Women, Cotton Gabardine"
+    )
+    assert named("Check Scarf - Men")[0] == "Check Scarf · Men"
+    assert named("Jacket - Mens Fit Guide")[0] == "Jacket - Mens Fit Guide"
+    assert named("SOFT BOMBER JACKET") == ("Soft bomber jacket", None)
+    # Already fine: the same record comes back.
+    same = Product(brand="Uniqlo", name="Ultra Light Down Jacket", url="https://www.uniqlo.com/uk/en/products/E1")
+    assert search_mod.tidy(same) is same
+    assert named("New Balance 550 - White") == ("New Balance 550 - White", None)
+
+
+def test_mens_and_unmarked_pages_come_before_womens_unless_asked():
+    base = "https://uk.burberry.com/"
+    found = [
+        Result(
+            "Long Trench Coat in Sepia brown - Women, Cotton | Burberry® Official",
+            base + "long-trench-coat-p81112221",
+            "",
+        ),
+        Result(
+            "Kensington Trench Coat - Men, Cotton | Burberry® Official", base + "kensington-trench-coat-p81112222", ""
+        ),
+        Result("Castleford Trench Coat | Burberry® Official", base + "castleford-trench-coat-p81112223", ""),
+        Result("Trench Coat | Burberry® Official", base + "womens-short-trench-coat-p81112224", ""),
+    ]
+    order = [u[-1] for u in candidates(found, "burberry", 4, "trench coats")]
+    assert order == ["2", "3", "1", "4"]
+    assert [u[-1] for u in candidates(found, "burberry", 2, "trench coats")] == ["2", "3"]
+    assert [u[-1] for u in candidates(found, "burberry", 4, "women's trench coats")] == ["1", "2", "3", "4"]
+    kids = [
+        Result("Children\u2019s Check Coat | Burberry® Official", base + "check-coat-p81112225", ""),
+        Result("Men\u2019s Wool Coat | Burberry® Official", base + "wool-coat-p81112226", ""),
+        Result("Toddler Puffer Coat | Burberry® Official", base + "puffer-coat-p81112227", ""),
+    ]
+    assert [u[-1] for u in candidates(kids, "burberry", 1, "coats")] == ["6"]
+    assert [u[-1] for u in candidates(kids, "burberry", 3, "coats")] == ["6", "5", "7"]
+    assert [u[-1] for u in candidates(kids, "burberry", 1, "children's coats")] == ["5"]
+
+
+def test_a_search_with_too_few_products_also_tries_the_narrower_kinds():
+    queries = []
+
+    async def run(q):
+        queries.append(q)
+        kind = q.split()[1]  # coat, wool, trench, puffer
+        n = 2 if q.startswith("black coat ") else 4
+        return [
+            Result(f"{kind} {i} | ZARA", f"https://www.zara.com/uk/en/{kind}-p0000000{i}.html", "") for i in range(n)
+        ]
+
+    f, _ = fake_fetch()
+    got = asyncio.run(collect(what="black coats", search=run, fetch=f, brands=("zara",)))
+    assert len(queries) == 4 and len(got) == 4

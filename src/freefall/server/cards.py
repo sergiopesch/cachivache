@@ -42,6 +42,23 @@ def answer_card(request: str, outcome, cid: str | None = None) -> dict:
     }
 
 
+_NOTICE_TITLE = {"unclear": "I didn't get that", "search": "That didn't work"}
+
+
+def notice_card(code: str, message: str, cid: str | None = None) -> dict:
+    """A refusal or failure as a small card in the error state: the message
+    the notification would have carried, nothing else."""
+    return {
+        "id": cid or card_id(),
+        "kind": "status",
+        "state": "error",
+        "title": _NOTICE_TITLE.get(code, "Cachivache"),
+        "data": {"variant": "notice", "text": _cut(message, 300)},
+        "actions": [],
+        "private": False,
+    }
+
+
 def _level(v: dict) -> str:
     return f"Muted ({v['percent']}%)" if v["muted"] else f"{v['percent']}%"
 
@@ -220,6 +237,35 @@ def products_card(query: str, products, state: str = "ready", cid: str | None = 
         "state": state,
         "title": _cut(query, TITLE_MAX),
         "data": {"items": items, "text": text},
+        "actions": [],
+        "private": False,
+    }
+
+
+_WHEN_TITLE = {"": "", "today": "today", "tonight": "tonight", "tomorrow": "tomorrow", "this weekend": "this weekend"}
+
+
+def weather_card(fc, cid: str | None = None) -> dict:
+    """A forecast (tools.weather.Forecast) as the info card's weather variant:
+    only the asked place and day, the temperature, a few words, the next hours."""
+    when = fc.when
+    title = f"{fc.place} {when}".strip() if when else fc.place
+    if when in ("tomorrow", "mañana"):
+        text = f"{fc.place} {when}: {fc.summary}, high {fc.temp_c}°C"
+    else:
+        text = f"{fc.place}: {fc.temp_c}°C, {fc.summary.lower()}"
+    return {
+        "id": cid or card_id(),
+        "kind": "info",
+        "state": "ready",
+        "title": _cut(title, TITLE_MAX),
+        "data": {
+            "variant": "weather",
+            "place": _cut(fc.place, 80),
+            "now": {"temp_c": fc.temp_c, "summary": _cut(fc.summary, 80), "icon": fc.icon},
+            "hours": [dict(h) for h in fc.hours[:6]],
+            "text": _cut(text, 200),
+        },
         "actions": [],
         "private": False,
     }

@@ -44,6 +44,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 Codex is adding bounded product thumbnails for #436 and #439 in the
 desktop stage and its offline fixtures on `agent/codex/product-thumbs`.
 
+Codex is checking three simultaneous results at both stage widths for
+#436 on `agent/codex/three-results` with offline WebKit fixtures.
+
 Codex is checking recent request ordering for #261 on
 `agent/codex/turn-order` in the Linux voice client and desktop reader.
 

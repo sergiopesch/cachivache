@@ -390,9 +390,14 @@ def test_names_are_tidied_for_the_card_without_inventing_words():
     assert named("DENIM JACKET - Size 10") == ("Denim jacket · Size 10", None)
     assert named("WOMEN'S JACKET - £49.99") == ("Women's jacket · £49.99", None)
     assert named("Hooded Puffer Jacket in Navy blue - Men, Nylon | Burberry® Official") == (
-        "Hooded Puffer Jacket in Navy blue - Men, Nylon",
+        "Hooded Puffer Jacket in Navy blue · Men, Nylon",
         None,
     )
+    assert named("Long Kensington Heritage Trench Coat in Honey beige - Women, Cotton Gabardine")[0] == (
+        "Long Kensington Heritage Trench Coat in Honey beige · Women, Cotton Gabardine"
+    )
+    assert named("Check Scarf - Men")[0] == "Check Scarf · Men"
+    assert named("Jacket - Mens Fit Guide")[0] == "Jacket - Mens Fit Guide"
     assert named("SOFT BOMBER JACKET") == ("Soft bomber jacket", None)
     # Already fine: the same record comes back.
     same = Product(brand="Uniqlo", name="Ultra Light Down Jacket", url="https://www.uniqlo.com/uk/en/products/E1")

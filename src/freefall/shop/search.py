@@ -87,6 +87,10 @@ def from_result(result: web.Result, brand_key: str) -> Product | None:
 _SHOP_TAIL = re.compile(r"\s+[|·]\s+[^|·]*\b(?:zara|uniqlo|burberry)\b[^|·]*$", re.I)
 
 
+# A shop's own tail naming who the garment is for: "Men, Nylon".
+_WHO_TAIL = re.compile(r"(?:men|women|boys?|girls?|children|kids|baby|unisex)\b(?:,|$)", re.I)
+
+
 def tidy(product: Product) -> Product:
     """The same product with a name fit for a card: no shop tail, and a shop's
     ALL-CAPS name ("PRINTED BOMBER JACKET - Multicoloured") in sentence case
@@ -100,6 +104,10 @@ def tidy(product: Product) -> Product:
         name = f"{head[0]}{head[1:].lower()} · {tail}"
     elif not sep and len(name) > 3 and name.isupper():
         name = name[0] + name[1:].lower()
+    elif sep and _WHO_TAIL.match(tail):
+        # "… in Honey beige - Women, Cotton Gabardine": who it is for and
+        # the fabric read as a second line, like a Zara colour.
+        name = f"{head} · {tail}"
     if not name or name == product.name:
         return product
     return replace(product, name=name[:200])
@@ -108,7 +116,7 @@ def tidy(product: Product) -> Product:
 # Sergio shops for himself. Until the profile card says who the clothes are
 # for, pages a shop marks as women's or children's go after the rest (they
 # are kept: a short list beats an empty card), unless the request names them.
-_NOT_MENS = re.compile(
+NOT_MENS = re.compile(
     r"\b(?:wom[ae]ns?|ladies|girls?|boys?|child(?:rens?)?|kids?|toddlers?|infants?|newborns?|bab(?:y|ies)|juniors?|teens?"
     r"|mujer(?:es)?|niñ[ao]s?|beb[eé]s?)\b",
     re.I,
@@ -117,15 +125,15 @@ _NOT_MENS = re.compile(
 
 def candidates(results: list[web.Result], brand_key: str, limit: int = PER_BRAND, what: str = "") -> list[str]:
     """UK product page URLs of one shop from its search results, in rank
-    order, men's and unmarked pages first (see ``_NOT_MENS``)."""
+    order, men's and unmarked pages first (see ``NOT_MENS``)."""
     brand = BRANDS[brand_key]
     first: list[str] = []
     after: list[str] = []
-    asked = bool(_NOT_MENS.search(what))
+    asked = bool(NOT_MENS.search(what))
     for r in results:
         url = r.url.split("#", 1)[0]
         if product_url(url) is brand and brand.uk.match(url) and url not in first and url not in after:
-            other = not asked and bool(_NOT_MENS.search(f"{r.title} {url.replace('-', ' ').replace('/', ' ')}"))
+            other = not asked and bool(NOT_MENS.search(f"{r.title} {url.replace('-', ' ').replace('/', ' ')}"))
             (after if other else first).append(url)
     return (first + after)[:limit]
 

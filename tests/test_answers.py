@@ -1432,7 +1432,8 @@ def test_short_follow_ups_are_recognised(clause, subject):
         ("weather London next week", "Madrid", None),  # a day we cannot keep: the router carries it
         ("weather London December 25 2026", "Madrid", None),
         ("weather in London tomorrow", "Madrid", None),  # not the rebuilt form
-        ("weather London", "tomorrow", None),  # a new day: the router rewrites it
+        ("weather London", "tomorrow", "weather London tomorrow"),  # a new day, the same listed city
+        ("weather London next week", "tomorrow", None),  # the previous day is not one we keep
         ("weather London", "Gotham", None),  # not a listed city
         ("news London", "Madrid", None),  # not a weather question
     ],
@@ -1723,3 +1724,33 @@ def test_a_failed_search_is_a_card_hands_free_too(monkeypatch):
     seen, cards = asyncio.run(go())
     assert not [e for e in seen if e["type"] == "error"]
     assert cards[-1]["data"]["text"].startswith("Web search failed") and cards[-1]["title"] == "That didn't work"
+
+
+def test_router_and_answer_ask_for_the_lowest_reasoning_effort_the_model_has():
+    """GPT-6 Luna reasons at medium effort unless told otherwise: seconds
+    before a one-line route. Providers that name a quick effort get it on both
+    calls; providers that name none get no extra argument."""
+
+    class Quick:
+        quick_effort = "none"
+
+        def __init__(self):
+            self.calls = []
+
+        async def stream(self, messages, **k):
+            self.calls.append(k)
+            yield "SEARCH who won" if len(self.calls) == 1 else "They won."
+
+    class Plain(Quick):
+        quick_effort = None
+
+    async def search(query, key):
+        return [answers.web.Result("T", "https://example.com", "They won.")]
+
+    for provider, expected in ((Quick(), {"effort": "none"}), (Plain(), {})):
+        out = run(answers.answer("who won the match", provider, "k", today=TODAY, search=search))
+        assert out.text == "They won."
+        route, summary = provider.calls
+        assert route["max_tokens"] == answers.ROUTE_MAX_TOKENS
+        assert {k: v for k, v in route.items() if k == "effort"} == expected
+        assert {k: v for k, v in summary.items() if k == "effort"} == expected

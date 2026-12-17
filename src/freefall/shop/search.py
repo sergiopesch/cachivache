@@ -8,6 +8,7 @@ the search words leave the machine, never the transcript."""
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 
@@ -22,6 +23,21 @@ DEADLINE_S = 4.5  # whole search, end to end
 
 Search = Callable[[str], Awaitable[list[web.Result]]]
 Fetch = Callable[[str], Awaitable[Product | None]]
+
+
+_BRAND_WORD = re.compile(r"\b(?:(?:on|at|from|in|en|de)\s+)?(zara|uniqlo|burberry)('s)?\b", re.I)
+_JOIN = re.compile(r"\s*(?:,|\band\b|\bor\b|\by\b|\bo\b)\s*(?=$)|^\s*(?:,|\band\b|\bor\b)\s*", re.I)
+
+
+def parse_query(text: str) -> tuple[tuple[str, ...], str]:
+    """(shops named, item words): "black jacket on Zara or Uniqlo" ->
+    (("zara", "uniqlo"), "black jacket"). No shop named: all three."""
+    named = tuple(dict.fromkeys(m.group(1).lower() for m in _BRAND_WORD.finditer(text)))
+    what = _BRAND_WORD.sub(" ", text)
+    what = " ".join(what.split())
+    for _ in range(3):
+        what = _JOIN.sub("", what).strip()
+    return (named or tuple(BRANDS)), (what or text.strip())[:200]
 
 
 def candidates(results: list[web.Result], brand_key: str, limit: int = PER_BRAND) -> list[str]:

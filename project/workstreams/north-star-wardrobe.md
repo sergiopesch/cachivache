@@ -105,6 +105,9 @@ It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
 
+Codex is testing depth ordering for translucent points in the offline
+WebGL stage probe for #180 on `agent/codex/orbit-depth` in `gpu-worker/`.
+
 Codex is measuring short-range silhouette gaps in bulk for #180 and #227
 on `agent/codex/silhouette-bits` in `gpu-worker/` and `tests/`.
 

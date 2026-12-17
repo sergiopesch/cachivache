@@ -40,7 +40,7 @@ at the stretch.
 | 9 | Image try-on | Codex | not started | – | 10 s per item | 3 s | ADR 0004 |
 | 10 | Cloth physics drape | Codex | built (synthetic) | – | 20 s per garment | 5 s | #181, #227, #198, #257 |
 | 11 | Catwalk finale | Codex | not started | – | 15 s to start | 5 s | ADR 0004 |
-| 12 | Liquid Glass design | Codex | built (in progress) | Cloud Chromium product and music updates 33.3–33.4 ms median, 33.5–39.8 ms p95 (30 per theme). Cloud [WebKitGTK](../assets/linux/stage/README.md#live-stage-window) weather 64.8–68.2 ms median, 74.9–97.7 ms p95 (paired software runs). ThinkPad pending | 50 ms | 16 ms (one frame) | #261, #265, #271, [wardrobe previews](../assets/linux/stage/README.md#wardrobe-previews) |
+| 12 | Liquid Glass design | Codex | built (in progress) | Cloud Chromium product and music updates 33.3–33.4 ms median, 33.5–39.8 ms p95 (30 per theme). Cloud [WebKitGTK](../assets/linux/stage/README.md#live-stage-window) weather 25.5–30.5 ms median, 39.1–237.3 ms p95 (software, two runs per theme). ThinkPad pending | 50 ms | 16 ms (one frame) | #261, #265, #271, [wardrobe previews](../assets/linux/stage/README.md#wardrobe-previews) |
 | – | Web answer (weather-style) | Claude | works on laptop | Typed ThinkPad bench (#297): London 1.8 s median, 2.4 s p95; Madrid 1.5 s / 1.9 s; 0 of 50 answer calls failed (was 11 of 61 at the 200-token cap). Left: answer model about 1.3 s plus search 0.4 s; spoken path not yet remeasured | 1.5 s | 0.6 s | #216, #253, #287, #297 |
 
 ## Standing speed item (both agents, every night)

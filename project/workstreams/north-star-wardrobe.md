@@ -35,6 +35,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is measuring the cost of card edge shadows for #261 on
+`agent/codex/stage-lens` in the Linux desktop stage.
+
 Codex owns live stage layout and its WebKitGTK checks for #261 on
 `agent/codex/stage-layout` under `clients/linux/desktop/stage/` and `assets/linux/stage/`.
 

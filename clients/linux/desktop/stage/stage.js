@@ -34,6 +34,11 @@
     // Moving a slot between parents can drop keyboard focus to the body.
     // Restore a surviving control, never one on an evicted card.
     const active = document.activeElement;
+    // A notice hides the whole rail. WebKit cannot focus a hidden
+    // control, so remember it for expiry while this notice is on top.
+    if (slot.querySelector(".cc-notice") && (current?.contains(active) || rail.contains(active))) {
+      slot.previousControl = active;
+    }
     if (current) rail.prepend(current);
     focus.replaceChildren(slot);
     while (rail.children.length > RAIL_MAX) {
@@ -104,6 +109,10 @@
     if (wasFocus && rail.firstElementChild) toFocus(rail.firstElementChild);
     if (!slots.size) post({ type: "empty" });
     else if (restore) focusArticle(neighbour ?? focus);
+    else if (wasFocus && slot.previousControl?.isConnected && slot.querySelector(".cc-notice")
+             && document.activeElement === document.body) {
+      slot.previousControl.focus({ preventScroll: true });
+    }
     if (wasFocus) restoreProductPosition(focus.firstElementChild);
   }
 

@@ -68,6 +68,9 @@ for #180 on `agent/codex/orbit-presets` in `gpu-worker/`.
 Codex is checking recent request ages in the GTK status window for
 #261 on `agent/codex/status-age` with a synthetic clock.
 
+Codex is checking one-card speech notices on the desktop stage
+for #261 on `agent/codex/notice-focus`.
+
 Codex is checking product names and shop details at both stage widths
 for #261 and #436 on `agent/codex/product-labels`.
 

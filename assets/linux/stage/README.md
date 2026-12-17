@@ -112,6 +112,12 @@ the GTK window with fictional music, volume and weather data. A lone card
 sits in the centre. Earlier cards keep their full contrast and move below
 the current one when the window is 760 pixels wide or narrower.
 
+A temporary speech notice sits alone in the centre. Dismiss it or wait
+for the brain to clear it and the previous card returns. When the notice
+expires, the previous control regains focus if it still exists. Manual
+dismissal moves focus to the card. If a new result arrives first, the
+notice stays out of the rail and its expiry leaves the new result in focus.
+
 The newest card has an accent outline. With three results, the forecast
 uses a single row of hours and the narrow window reduces the gaps between
 cards. The same 375 × 700 GTK stage shows the difference below. All data

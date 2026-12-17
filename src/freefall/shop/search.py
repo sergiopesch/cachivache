@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from dataclasses import replace
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 from ..tools import web
@@ -80,6 +81,32 @@ def from_result(result: web.Result, brand_key: str) -> Product | None:
         source="search result",
         notes=("product page not readable: price, stock and sizes unknown",),
     )
+
+
+# Shop and marketing words after a separator: "| Burberry® Official".
+_SHOP_TAIL = re.compile(r"\s+[|·]\s+[^|·]*\b(?:zara|uniqlo|burberry)\b[^|·]*$", re.I)
+
+
+def tidy(product: Product) -> Product:
+    """The same product with a name fit for a card: no shop tail, and a shop's
+    ALL-CAPS name ("PRINTED BOMBER JACKET - Multicoloured") in sentence case
+    with its colour after a dot. Words are never added or dropped otherwise."""
+    name = " ".join(_SHOP_TAIL.sub("", product.name).split())
+    colour = product.colour
+    head, sep, tail = name.rpartition(" - ")
+    letters = [c for c in head if c.isalpha()]
+    if sep and len(letters) >= 3 and all(c.isupper() for c in letters):
+        head = head[0] + head[1:].lower()
+        if 0 < len(tail) <= 40 and not tail.isupper():
+            colour = colour or tail
+            name = f"{head} · {tail}"
+        else:
+            name = f"{head} - {tail}"
+    elif not sep and len(name) > 3 and name.isupper():
+        name = name[0] + name[1:].lower()
+    if not name or (name == product.name and colour == product.colour):
+        return product
+    return replace(product, name=name[:200], colour=colour)
 
 
 def candidates(results: list[web.Result], brand_key: str, limit: int = PER_BRAND) -> list[str]:
@@ -173,7 +200,7 @@ async def stream(
                             taken[key] = taken.get(key, 0) + 1
                             pending.add(asyncio.create_task(one_page(url), name="page"))
                 elif result is not None:
-                    yield result
+                    yield tidy(result)
     finally:
         for task in pending:
             task.cancel()

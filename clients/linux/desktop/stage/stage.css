@@ -1,7 +1,39 @@
-:root { color-scheme: light dark; background: transparent; }
+:root {
+  color-scheme: light dark;
+  background: light-dark(#e7ebfa, #10152a);
+}
 body { margin: 0; font-family: system-ui, sans-serif; }
-#stage { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 18px; padding: 18px; }
-#focus:empty::after { content: ""; }
-#rail { display: grid; gap: 12px; align-content: start; max-height: calc(100vh - 36px); overflow: auto; }
-#rail > div { transform: scale(0.92); transform-origin: top left; opacity: 0.85; }
-@media (max-width: 760px) { #stage { grid-template-columns: 100%; } #rail { max-height: none; } }
+
+#stage {
+  box-sizing: border-box;
+  min-height: 100vh;
+  display: flex;
+  gap: 20px;
+  padding: 20px;
+  justify-content: center;
+  align-items: center;
+}
+#focus { flex: 1; min-width: 0; max-width: 660px; }
+#rail:empty { display: none; }
+#rail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 0 0 300px;
+  gap: 16px;
+  padding: 8px;
+  margin: -8px;
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+}
+#rail .cc-card { --cc-pad: 18px; --cc-gap: 12px; --cc-radius: 24px; box-shadow: none; }
+@media (prefers-contrast: no-preference) {
+  :where(html:not(.cc-high-contrast)) #rail .cc-card { box-shadow: var(--cc-lens); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  #rail .cc-card { box-shadow: none; }
+}
+@media (max-width: 760px) {
+  #stage { flex-direction: column; gap: 16px; padding: 12px; }
+  #focus, #rail { flex: none; width: 100%; max-width: 660px; }
+  #rail { margin: 0; padding: 0; max-height: none; overflow: visible; }
+}

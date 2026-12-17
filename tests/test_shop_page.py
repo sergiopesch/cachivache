@@ -97,3 +97,19 @@ def test_a_shop_cookie_is_never_sent_back():
 
 def test_the_shop_client_is_its_own_not_the_model_pool():
     assert page_mod.client is not _http.client
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(404, html="<html>not found</html>"),
+        httpx.Response(410),
+        httpx.Response(301, headers={"location": "/uk/en/man-jackets-l640.html"}),  # its listing page
+    ],
+)
+def test_a_product_that_is_gone_is_told_apart_from_a_page_that_cannot_be_read(answer):
+    with pytest.raises(page_mod.PageGone):
+        run(lambda r: answer)
+    with pytest.raises(PageError) as other:
+        run(lambda r: httpx.Response(403))
+    assert not isinstance(other.value, page_mod.PageGone)

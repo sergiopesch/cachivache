@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 
 from ..tools import web
 from .brands import BRANDS, SPOKEN, narrower, product_url, site_query
-from .page import PageError, fetch_product
+from .page import PageError, PageGone, fetch_product
 from .record import Product
 
 PER_BRAND = 4  # product pages read per shop
@@ -24,6 +24,11 @@ DEADLINE_S = 4.5  # whole search, end to end
 # One product page. A slower page shows its search-result record instead of
 # holding the card open (ThinkPad: a rare page took 3.9 s of a 0.6 s search).
 PAGE_WAIT_S = 1.5
+# A shop that tells us when a product is gone (Burberry: 9 of 30 pages) has
+# this many more pages read from the start, so a gone one costs no second
+# round trip: reading the spare only afterwards took the card's end from 0.7
+# to 1.0 s median and 1.2 to 1.85 s p95 (ThinkPad, 17 Dec, n=18).
+PAGES_AHEAD = 2
 # The product-data API answered a repeated search in about 1.2 s and a new
 # one in 5 to 10 s (ThinkPad, 17 Dec). Nothing is held for it: the card is
 # complete without it and stays open this long for its prices to swap in.
@@ -289,12 +294,49 @@ async def stream(
         async with gate:
             try:
                 found = await asyncio.wait_for(fetch(url), page_wait)
+            except PageGone:
+                # A shop whose pages we can read says the product is gone:
+                # the search result is stale, not a product to show.
+                return url, None if BRANDS[shop_of[url]].readable else fallback.get(url)
             except (PageError, TimeoutError):
                 found = None
         # A page that gives no product data still names a real product page.
         return url, found if found is not None else fallback.get(url)
 
-    taken: dict[str, int] = {}  # shop -> product pages started, capped at per_brand
+    taken: dict[str, int] = {}  # shop -> pages started for its places (first pages and pages ahead)
+    reads: dict[str, int] = {}  # shop -> every page started, spares too: 2 * per_brand at most
+    flying: dict[str, int] = {}  # shop -> product pages being read now, pages read ahead not counted
+    # Pages read ahead (``PAGES_AHEAD``) rank below the shop's first pages:
+    # their products wait here and take only a place a first page gave back,
+    # so two fast women's pages never push out two men's coats still loading.
+    # Kept per shop in search rank, as [url, product or None, answered?]: an
+    # earlier rank goes first even when a later one answered sooner.
+    ahead_of: dict[str, list[list]] = {}
+    reserve: set[str] = set()  # their urls, while unanswered
+    # Further product pages of one search, for a place one of ITS pages gave
+    # back: a narrower kind's spare never takes another kind's place, so the
+    # card keeps its variety.
+    spare: dict[tuple[str, str], list[str]] = {}
+    asked_by: dict[str, tuple[str, str]] = {}  # page url -> (shop, query) that found it
+
+    def next_page(failed: str) -> asyncio.Task | None:
+        """The next unread product page of the search that found ``failed``,
+        a page that gave nothing to show (gone, or not the garment asked
+        for). A shop reads ``2 * per_brand`` pages at the very most."""
+        key = shop_of[failed]
+        mine = spare.get(asked_by.get(failed, (key, "")), [])
+        coming = flying.get(key, 0) + len(ahead_of.get(key, ()))
+        while mine and reads.get(key, 0) < 2 * per_brand and len(card[key]) + coming < per_brand:
+            url = mine.pop(0)
+            if url not in seen:
+                seen.add(url)
+                shop_of[url] = key
+                asked_by[url] = asked_by[failed]
+                reads[key] = reads.get(key, 0) + 1
+                flying[key] = flying.get(key, 0) + 1
+                return asyncio.create_task(one_page(url), name=f"page {key}")
+        return None
+
     shop_of: dict[str, str] = {}  # page url -> shop key
     by_name = {BRANDS[k].name: k for k in brands}
     # What is on the card, per shop: [name, tail, url, from the web?, priced?, not men's?].
@@ -356,21 +398,25 @@ async def stream(
         except Exception:  # down, slow or malformed: the web results stand alone
             return key, []
 
-    async def one_search(key: str, query: str, first: bool) -> tuple[str, list[str], bool]:
+    async def one_search(key: str, query: str, first: bool) -> tuple[str, list[str], bool, str]:
         try:
             results = await search(site_query(key, query, mens=not _FOR_WHOM.search(what)))
         except web.SearchError:
-            return key, [], False  # a refused search is not "only listing pages": no more are sent
+            return key, [], False, query  # a refused search is not "only listing pages": no more are sent
         # A narrower kind takes half the shop's places at most, so the card
         # is not four bomber jackets because that search answered first.
-        urls = candidates(results, key, per_brand if first else max(1, per_brand // 2), what)
+        limit = per_brand if first else max(1, per_brand // 2)
+        if first and BRANDS[key].readable:
+            limit += PAGES_AHEAD
+        urls = candidates(results, key, limit + per_brand, what)
+        spare[(key, query)] = urls[limit:]
         for r in results:
             url = r.url.split("#", 1)[0]
             if url in urls and url not in fallback:
                 record = from_result(r, key)
                 if record is not None:
                     fallback[url] = record
-        return key, urls, first
+        return key, urls[:limit], first, query
 
     def searching(key: str, query: str, first: bool) -> asyncio.Task:
         return asyncio.create_task(one_search(key, query, first), name="search")
@@ -412,22 +458,65 @@ async def stream(
                         if event is not None:
                             yield event
                 elif task.get_name() == "search":
-                    key, urls, first = result
+                    key, urls, first, query = result
                     if first and len(urls) < per_brand and key not in early:
                         # Listing pages mostly (Zara "coat": 2 product pages
                         # on 17 Dec): the narrower kinds, all at once, each
                         # feeding the card as it answers.
                         pending |= {searching(key, q, False) for q in narrower(key, what)}
                     for url in urls:
-                        if url not in seen and taken.get(key, 0) < per_brand:
+                        ahead = PAGES_AHEAD if BRANDS[key].readable else 0
+                        if (
+                            url not in seen
+                            and taken.get(key, 0) < per_brand + ahead
+                            and reads.get(key, 0) < 2 * per_brand
+                        ):
                             seen.add(url)
-                            taken[key] = taken.get(key, 0) + 1
                             shop_of[url] = key
-                            pending.add(asyncio.create_task(one_page(url), name="page"))
-                elif result[1] is not None:
-                    key, product = shop_of[result[0]], result[1]
-                    if fresh(key, product):
-                        yield tidy(product)
+                            asked_by[url] = (key, query)  # the search that started it, for its spares
+                            reads[key] = reads.get(key, 0) + 1
+                            if taken.get(key, 0) >= per_brand:
+                                reserve.add(url)
+                                ahead_of.setdefault(key, []).append([url, None, False])
+                            else:
+                                flying[key] = flying.get(key, 0) + 1
+                            taken[key] = taken.get(key, 0) + 1
+                            pending.add(asyncio.create_task(one_page(url), name=f"page {key}"))
+                else:
+                    url, product = result
+                    key = shop_of[url]
+                    # A web item must name the garment too: "Nylon Hooded
+                    # Jacket" sat on a hoodie card. Over 87 web items on the
+                    # ThinkPad (17 Dec) this dropped 2, both wrong.
+                    good = product is not None and names_garment(what, product.name)
+                    if url in reserve:
+                        reserve.discard(url)
+                        for entry in ahead_of.get(key, ()):
+                            if entry[0] == url:
+                                entry[1:] = [product if good else None, True]
+                    else:
+                        flying[key] = max(0, flying.get(key, 0) - 1)
+                        if good and fresh(key, product):
+                            yield tidy(product)
+                    # A place no first page can still take goes to a product read ahead.
+                    line = ahead_of.get(key, [])
+                    while line and line[0][2] and len(card[key]) + flying.get(key, 0) < per_brand:
+                        ahead_product = line.pop(0)[1]  # None: that page had nothing to show
+                        if ahead_product is not None and fresh(key, ahead_product):
+                            yield tidy(ahead_product)
+                    if len(card[key]) >= per_brand:
+                        # The shop's places are taken: pages read ahead are
+                        # not waited for.
+                        rest = {t for t in pending if t.get_name() == f"page {key}"}
+                        for t in rest:
+                            t.cancel()
+                        await asyncio.gather(*rest, return_exceptions=True)
+                        pending -= rest
+                        flying[key] = 0
+                        reserve -= {u for u in reserve if shop_of[u] == key}
+                        ahead_of.pop(key, None)
+                    elif not good and (more := next_page(url)) is not None:
+                        pending.add(more)
     finally:
         for task in pending:
             task.cancel()

@@ -136,8 +136,11 @@ def test_a_search_that_fails_midway_takes_its_card_down(monkeypatch):
     seen, shown, replay = _stage_session_answer(monkeypatch, True, fake_answer)
     types = [(m.get("type"), m.get("id"), m.get("state")) for m in shown]
     # The half-filled card comes down, then the failure shows as a notice
-    # card (#410; this test gives every card the id c_shop).
-    assert types[-2:] == [("dismiss", "c_shop", None), ("card", "c_shop", "error")]
+    # card (#410). The products card took the working card's id; this test
+    # gives every other new card the id c_shop.
+    filling = next(m["id"] for m in shown if m.get("kind") == "products")
+    assert filling.startswith("w_")
+    assert types[-2:] == [("dismiss", filling, None), ("card", "c_shop", "error")]
     assert shown[-1]["kind"] == "status" and shown[-1]["data"]["text"] == "Shop search failed: RuntimeError"
     assert [m.get("kind") for m in replay if m.get("type") == "card"] == ["status"]  # no products card replays
     assert not [e for e in seen if e["type"] == "error"]
@@ -153,7 +156,8 @@ def test_a_card_the_user_closed_while_it_filled_gets_no_notification(monkeypatch
     async def closes(what, search, brands=(), **kw):
         yield Product(brand="Zara", name="Jacket", url=ZARA)
         await asyncio.sleep(0.05)
-        await hubs[0].dismiss("c_shop")  # as a Dismiss click does
+        (filling,) = hubs[0].cards  # the products card, under the working card's id
+        await hubs[0].dismiss(filling)  # as a Dismiss click does
         yield Product(brand="Uniqlo", name="Tee", url=UNIQLO)
 
     monkeypatch.setattr(shop, "stream", closes)

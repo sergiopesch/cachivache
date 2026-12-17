@@ -20,7 +20,9 @@ pub struct Params {
     pub min_db: f32,
     /// Voiced audio in a row that opens an utterance.
     pub start_ms: u32,
-    /// Quiet audio in a row that closes it.
+    /// Quiet audio in a row that closes it. Every millisecond here is
+    /// added to each request (the brain's VAD uses 700 ms; a pause inside a
+    /// sentence is rarely longer than 400 ms).
     pub hangover_ms: u32,
     /// Kept from before the start.
     pub preroll_ms: u32,
@@ -36,7 +38,7 @@ impl Default for Params {
             margin_db: 12.0,
             min_db: -45.0,
             start_ms: 100,
-            hangover_ms: 700,
+            hangover_ms: 450,
             preroll_ms: 300,
             min_voiced_ms: 300,
             max_ms: 20_000,
@@ -48,7 +50,10 @@ pub fn rms_dbfs(frame: &[i16]) -> f32 {
     if frame.is_empty() {
         return -120.0;
     }
-    let acc: f64 = frame.iter().map(|&s| f64::from(s) * f64::from(s)).sum::<f64>() / frame.len() as f64;
+    // Around the frame's mean: a microphone with a DC offset (the ThinkPad's
+    // digital mic reads a steady ~9,900) must not look loud when quiet.
+    let mean = frame.iter().map(|&s| f64::from(s)).sum::<f64>() / frame.len() as f64;
+    let acc: f64 = frame.iter().map(|&s| (f64::from(s) - mean).powi(2)).sum::<f64>() / frame.len() as f64;
     if acc <= 0.0 {
         return -120.0;
     }
@@ -73,6 +78,11 @@ pub struct Vad {
 /// The first 300 ms only learn the room's level: a fan or a hum already
 /// running when listening starts never opens an utterance.
 const CALIBRATE_FRAMES: u32 = 15;
+
+/// The noise floor never rises above this: speech that starts as soon as
+/// listening does (or a long stretch of talk) must not be learned as the
+/// room, or later speech at the same level would never count.
+const MAX_FLOOR_DB: f32 = -40.0;
 
 fn frames(ms: u32) -> u32 {
     ms.div_ceil(20)
@@ -126,19 +136,16 @@ impl Vad {
         let db = rms_dbfs(&frame);
         if self.seen < CALIBRATE_FRAMES {
             self.seen += 1;
-            // Mean level of the first frames (in dB), the floor to start from.
-            self.noise_db = if self.seen == 1 {
-                db
-            } else {
-                self.noise_db + (db - self.noise_db) / self.seen as f32
-            };
+            // The quietest of the first frames is the floor to start from:
+            // speech already under way has pauses between syllables.
+            self.noise_db = if self.seen == 1 { db } else { self.noise_db.min(db) }.min(MAX_FLOOR_DB);
             self.pre.push_back(frame);
             return None;
         }
         let voiced = db > self.p.min_db.max(self.noise_db + self.p.margin_db);
         if !self.active {
             if !voiced {
-                self.noise_db = 0.95 * self.noise_db + 0.05 * db;
+                self.noise_db = (0.95 * self.noise_db + 0.05 * db).min(MAX_FLOOR_DB);
             }
             self.pre.push_back(frame);
             while self.pre.len() as u32 > frames(self.p.preroll_ms).max(frames(self.p.start_ms)) {
@@ -269,5 +276,32 @@ mod tests {
         // Speech well above it does, and the fan alone closes it again.
         assert!(v.feed(&tone(800, 10000.0)).is_empty());
         assert_eq!(v.feed(&tone(1500, 330.0)).len(), 1);
+    }
+
+    #[test]
+    fn speech_that_starts_with_listening_is_not_learned_as_the_room() {
+        let mut v = Vad::new(Params::default());
+        // No quiet first: the request is already being said.
+        let mut audio = tone(1500, 6000.0);
+        audio.extend(hiss(1000));
+        audio.extend(tone(800, 6000.0)); // and the next one, at the same level
+        audio.extend(hiss(1000));
+        assert_eq!(v.feed(&audio).len(), 2);
+    }
+
+    #[test]
+    fn a_microphone_dc_offset_is_not_loudness() {
+        let offset = |pcm: Vec<u8>| -> Vec<u8> {
+            let s: Vec<i16> = pcm
+                .chunks_exact(2)
+                .map(|b| i16::from_le_bytes([b[0], b[1]]).saturating_add(9900))
+                .collect();
+            voice::to_bytes(&s)
+        };
+        let mut v = Vad::new(Params::default());
+        assert!(v.feed(&offset(hiss(1000))).is_empty());
+        assert!(!v.active());
+        assert!(v.feed(&offset(tone(800, 6000.0))).is_empty());
+        assert_eq!(v.feed(&offset(hiss(1000))).len(), 1);
     }
 }

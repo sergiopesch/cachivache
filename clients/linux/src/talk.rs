@@ -128,17 +128,47 @@ pub fn hold(rx: &Receiver<Signal>, done: &AtomicBool, cap: Duration) -> Hold {
     end
 }
 
+/// What the shortcuts said while a request ran, kept after it ends.
+#[derive(Default)]
+pub struct Latch {
+    /// The shortcut session went away: no new request may start.
+    pub lost: AtomicBool,
+    /// Stop was pressed: the task stops now and hands-free ends too.
+    pub stopped: AtomicBool,
+    /// Hands-free only: the talk keys were pressed again (the off tap). The
+    /// request finishes; listening ends after it.
+    pub off: AtomicBool,
+}
+
+impl Latch {
+    /// Hands-free must end: Stop, the off tap or a lost session.
+    pub fn ends_listening(&self) -> bool {
+        self.lost.load(Ordering::SeqCst) || self.stopped.load(Ordering::SeqCst) || self.off.load(Ordering::SeqCst)
+    }
+}
+
 /// The running task's user events: Stop and a lost shortcut session both
-/// stop it now; a lost one is also latched in `lost` so no new request starts.
-pub fn task_events(rx: &Receiver<Signal>, lost: &AtomicBool, t: f64) -> Vec<freefall_client_core::safety::UserEvent> {
+/// stop it now, and each is latched in `latch` so the caller sees it after
+/// the task (a lost one means no new request starts). With `hands_free`, a
+/// press of the talk keys is latched as the off tap.
+pub fn task_events(
+    rx: &Receiver<Signal>,
+    latch: &Latch,
+    hands_free: bool,
+    t: f64,
+) -> Vec<freefall_client_core::safety::UserEvent> {
     use std::sync::mpsc::TryRecvError;
     loop {
         match rx.try_recv() {
             Ok(Signal::Lost) | Err(TryRecvError::Disconnected) => {
-                lost.store(true, Ordering::SeqCst);
+                latch.lost.store(true, Ordering::SeqCst);
                 return crate::monitor::stop_events(t).to_vec();
             }
-            Ok(Signal::Stop) => return crate::monitor::stop_events(t).to_vec(),
+            Ok(Signal::Stop) => {
+                latch.stopped.store(true, Ordering::SeqCst);
+                return crate::monitor::stop_events(t).to_vec();
+            }
+            Ok(Signal::TalkDown) if hands_free => latch.off.store(true, Ordering::SeqCst),
             Ok(_) => {}
             Err(TryRecvError::Empty) => return Vec::new(),
         }
@@ -282,19 +312,19 @@ fn run(a: Args) -> Result<(), String> {
     }
 }
 
-#[cfg(target_os = "linux")]
 const LOST: &str = "the stop or talk shortcut went away (GNOME closed the shortcut session or a binding was removed); start again to rebind";
 
-/// One spoken request, run like `--listen`, with Stop live. `quiet`:
-/// hands-free, where speech that was not a request shows nothing.
+/// One spoken request, run like `--listen`, with Stop live. `hands_free`:
+/// speech that was not a request shows nothing, and a press of the talk
+/// keys is latched as the off tap. Returns what the shortcuts said meanwhile.
 #[cfg(target_os = "linux")]
 fn request(
     a: &Args,
     pcm: Vec<u8>,
     rx: &std::sync::Arc<std::sync::Mutex<Receiver<Signal>>>,
     shown: &mut Option<u32>,
-    quiet: bool,
-) -> Result<(), String> {
+    hands_free: bool,
+) -> Result<std::sync::Arc<Latch>, String> {
     use std::sync::Arc;
 
     use freefall_client_core::runner::{self, FAKE_TARGET, RunHooks};
@@ -307,13 +337,13 @@ fn request(
         Ok(r) => r,
         Err(e) => {
             eprintln!("✗ {e}");
-            return Ok(());
+            return Ok(Arc::default());
         }
     };
     let monitor_rx = rx.clone();
     // A Lost seen while the task runs must also end the ready loop.
-    let lost = Arc::new(AtomicBool::new(false));
-    let lost_in_task = lost.clone();
+    let latch = Arc::new(Latch::default());
+    let in_task = latch.clone();
     let t0 = Instant::now();
     let hooks = RunHooks {
         target: real.target.unwrap_or(FAKE_TARGET),
@@ -321,7 +351,7 @@ fn request(
             let Ok(rx) = monitor_rx.lock() else {
                 return monitor::stop_events(t0.elapsed().as_secs_f64()).to_vec();
             };
-            task_events(&rx, &lost_in_task, t0.elapsed().as_secs_f64())
+            task_events(&rx, &in_task, hands_free, t0.elapsed().as_secs_f64())
         }),
     };
     let mut printed = Vec::new();
@@ -342,11 +372,15 @@ fn request(
     match &result {
         Ok(()) => eprintln!("✓ done ({:.1} s)", t0.elapsed().as_secs_f64()),
         Err(e) => {
-            eprintln!("✗ {e}");
             let unclear = e.starts_with("I heard more than one thing") || e.starts_with("I couldn't tell what to do");
-            // Hands-free hears everything said in the room: speech that
-            // was not a request is ignored quietly, never a popup.
-            if e.starts_with("Web search failed") || (unclear && !quiet) {
+            if unclear && hands_free {
+                // Hands-free hears everything said in the room: speech that
+                // was not a request is ignored quietly, never an error.
+                eprintln!("{IGNORED}");
+            } else {
+                eprintln!("✗ {e}");
+            }
+            if e.starts_with("Web search failed") || (unclear && !hands_free) {
                 popup = Some(("Cachivache".into(), e.clone()));
             }
         }
@@ -357,11 +391,16 @@ fn request(
             Err(e) => eprintln!("(could not show the answer as a notification: {e})"),
         }
     }
-    if lost.load(Ordering::SeqCst) {
+    if latch.lost.load(Ordering::SeqCst) {
         return Err(LOST.into());
     }
-    Ok(())
+    Ok(latch)
 }
+
+/// Printed for hands-free speech that was not a request (the desktop app
+/// drops that turn).
+#[cfg(target_os = "linux")]
+const IGNORED: &str = "(ignored: not a request)";
 
 /// Hands-free: after a tap of the talk keys the microphone stays open and
 /// every utterance is sent as a request, until the talk keys are pressed
@@ -382,8 +421,33 @@ fn hands_free(
         }
     };
     let listening = || eprintln!("Listening… hands-free, just speak. Press {talk_keys} again to stop listening.");
+    let end = listen(rx, &heard, gate, listening, |pcm| {
+        if let Some(id) = shown.take() {
+            crate::notify::close(id);
+        }
+        request(a, pcm, rx, shown, true)
+    })?;
+    drop(heard);
+    drop(listener);
+    eprintln!("{end}");
+    Ok(())
+}
+
+/// The hands-free loop: each utterance in `heard` runs through `run` until
+/// the talk keys are pressed again, Stop, or the microphone goes away. A
+/// Stop or off tap seen while a request runs ends listening right after it,
+/// and utterances queued meanwhile are never run. Returns the closing line.
+pub fn listen(
+    rx: &std::sync::Mutex<Receiver<Signal>>,
+    heard: &Receiver<Vec<u8>>,
+    gate: &mut Gate,
+    listening: impl Fn(),
+    mut run: impl FnMut(Vec<u8>) -> Result<std::sync::Arc<Latch>, String>,
+) -> Result<&'static str, String> {
+    use std::sync::mpsc::TryRecvError;
+    const STOPPED: &str = "Stopped listening.";
     listening();
-    let end = loop {
+    loop {
         let signal = rx
             .lock()
             .map_err(|_| "shortcut channel")?
@@ -393,28 +457,31 @@ fn hands_free(
                 if gate.step(&s, Instant::now()) == Idle::Talk {
                     // The press that turned it off may repeat: wait for its release.
                     gate.after(&Hold::PressedAgain, Instant::now());
-                    break "Stopped listening.";
+                    return Ok(STOPPED);
                 }
             }
-            Ok(Signal::Stop) => break "Stopped listening.",
+            Ok(Signal::Stop) => return Ok(STOPPED),
             Ok(Signal::Lost) | Err(RecvTimeoutError::Disconnected) => return Err(LOST.into()),
             Ok(Signal::User(_)) | Err(RecvTimeoutError::Timeout) => {}
         }
         match heard.try_recv() {
             Ok(pcm) => {
-                if let Some(id) = shown.take() {
-                    crate::notify::close(id);
+                let latch = run(pcm)?;
+                if latch.lost.load(Ordering::SeqCst) {
+                    return Err(LOST.into());
                 }
-                request(a, pcm, rx, shown, true)?;
+                if latch.off.load(Ordering::SeqCst) {
+                    gate.after(&Hold::PressedAgain, Instant::now());
+                }
+                if latch.ends_listening() {
+                    return Ok(STOPPED);
+                }
                 listening();
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => {}
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => break "✗ the microphone stopped; stopped listening",
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => return Ok("✗ the microphone stopped; stopped listening"),
         }
-    };
-    drop(listener);
-    eprintln!("{end}");
-    Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -469,15 +536,20 @@ mod tests {
     #[test]
     fn losing_the_shortcuts_mid_task_stops_it_and_is_remembered() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let lost = AtomicBool::new(false);
-        assert!(task_events(&rx, &lost, 1.0).is_empty());
+        let latch = Latch::default();
+        assert!(task_events(&rx, &latch, false, 1.0).is_empty());
         tx.send(Signal::Stop).unwrap();
-        assert_eq!(task_events(&rx, &lost, 1.0).len(), 2);
-        assert!(!lost.load(Ordering::SeqCst), "a Stop only stops the task");
+        assert_eq!(task_events(&rx, &latch, false, 1.0).len(), 2);
+        assert!(!latch.lost.load(Ordering::SeqCst), "a Stop only stops the task");
+        assert!(latch.stopped.load(Ordering::SeqCst), "and is remembered");
         tx.send(Signal::TalkDown).unwrap();
         tx.send(Signal::Lost).unwrap();
-        assert_eq!(task_events(&rx, &lost, 1.0).len(), 2);
-        assert!(lost.load(Ordering::SeqCst), "a Lost ends the ready loop too");
+        assert_eq!(task_events(&rx, &latch, false, 1.0).len(), 2);
+        assert!(latch.lost.load(Ordering::SeqCst), "a Lost ends the ready loop too");
+        assert!(
+            !latch.off.load(Ordering::SeqCst),
+            "a press is no off tap outside hands-free"
+        );
     }
 
     #[test]
@@ -548,5 +620,90 @@ mod tests {
         }
         assert_eq!(g.step(&Signal::TalkUp, ms(5800)), Idle::Ignore);
         assert_eq!(g.step(&Signal::TalkDown, ms(9000)), Idle::Talk);
+    }
+
+    /// The hands-free loop with fake shortcuts and a fake microphone: two
+    /// utterances queued, and `during` sent while the first request runs.
+    fn hands_free_with(during: Option<Signal>) -> (Result<&'static str, String>, usize, Gate, Instant) {
+        use std::sync::{Arc, Mutex};
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (htx, heard) = std::sync::mpsc::channel();
+        htx.send(vec![1u8]).unwrap();
+        htx.send(vec![2u8]).unwrap();
+        let rx = Mutex::new(rx);
+        let t0 = Instant::now();
+        let mut gate = Gate::new(t0);
+        assert_eq!(gate.step(&Signal::TalkDown, t0), Idle::Talk);
+        gate.after(&Hold::Released, t0); // the tap that started listening
+        let mut ran = 0;
+        let end = listen(
+            &rx,
+            &heard,
+            &mut gate,
+            || {},
+            |_pcm| {
+                ran += 1;
+                let latch = Latch::default();
+                if ran == 1
+                    && let Some(s) = &during
+                {
+                    tx.send(s.clone()).unwrap();
+                    // What request() would see through its monitor hook.
+                    let mut events = task_events(&rx.lock().unwrap(), &latch, true, 1.0);
+                    for _ in 0..3 {
+                        tx.send(Signal::TalkDown).unwrap(); // key repeat of the same press
+                    }
+                    events.extend(task_events(&rx.lock().unwrap(), &latch, true, 1.5));
+                    let _ = events;
+                }
+                if ran == 2 && during.is_none() {
+                    tx.send(Signal::Stop).unwrap();
+                }
+                Ok(Arc::new(latch))
+            },
+        );
+        drop(htx);
+        (end, ran, gate, t0)
+    }
+
+    #[test]
+    fn stop_during_a_hands_free_request_ends_listening_and_drops_queued_speech() {
+        let (end, ran, _, _) = hands_free_with(Some(Signal::Stop));
+        assert_eq!(end, Ok("Stopped listening."));
+        assert_eq!(ran, 1, "the second utterance, queued meanwhile, never ran");
+    }
+
+    #[test]
+    fn the_off_tap_during_a_hands_free_request_ends_listening_once() {
+        let (end, ran, mut gate, t0) = hands_free_with(Some(Signal::TalkDown));
+        assert_eq!(end, Ok("Stopped listening."));
+        assert_eq!(ran, 1, "the second utterance, queued meanwhile, never ran");
+        // The off press may keep repeating: it never starts a new request
+        // until the key comes up.
+        let later = Instant::now();
+        assert!(later >= t0);
+        assert_eq!(
+            gate.step(&Signal::TalkDown, later + Duration::from_millis(30)),
+            Idle::Ignore
+        );
+        assert_eq!(
+            gate.step(&Signal::TalkUp, later + Duration::from_millis(60)),
+            Idle::Ignore
+        );
+        assert_eq!(gate.step(&Signal::TalkDown, later + Duration::from_secs(3)), Idle::Talk);
+    }
+
+    #[test]
+    fn without_a_stop_every_queued_utterance_runs() {
+        let (end, ran, _, _) = hands_free_with(None);
+        assert_eq!(end, Ok("Stopped listening."));
+        assert_eq!(ran, 2);
+    }
+
+    #[test]
+    fn a_lost_session_during_a_hands_free_request_ends_with_an_error() {
+        let (end, ran, _, _) = hands_free_with(Some(Signal::Lost));
+        assert!(end.unwrap_err().contains("shortcut"));
+        assert_eq!(ran, 1);
     }
 }

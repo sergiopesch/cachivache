@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 23:13 UTC by Codex.
+Updated 2026-12-17 23:49 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -86,17 +86,19 @@ Updated 2026-12-17 23:13 UTC by Codex.
   and closed #512. Claude merged #507 at ccb3e76.
   Stopped lookups leave no Spotify entry and repeated requests
   keep the original expiry time. Closed #509 after 206 tests.
-- Codex merged #517 at ff3d1aa and cleared #519 at a10b31ff after
-  303 tests (#520 closed). Claude has the installed forecast timings.
-  On #436 Codex removed the card slide that moved the sixth jacket
-  24 px over six returns. It stayed still in both themes and widths
-  offline. Codex will follow review on `agent/codex/working-scroll`.
+- Codex merged #517 and #521. Claude merged #529. Codex cleared
+  #519 at d6d48210 and #527 at 7e78d0af. Claude has the camera
+  and try-on findings on #525 and the studio review on #533.
+- Codex will follow #532, the first-frame target on #526 and the
+  late shop pictures on #506. All helpers exited in 20/20 offline
+  Quit checks. The installed warning remains open.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
-- Sergio has two open requests labelled `needs:sergio`. Confirm
+- Sergio has three open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
-  during the #13 Wayland retest, which also covers #72.
+  during the #13 Wayland retest, which also covers #72. Only a repo
+  admin can apply the main branch protection rule in #531.
 - A spoken retest after the music fixes and camera and photo checks
   for steps 5–6 remain open. Sergio approved the MODNet and BiRefNet
   lite downloads for the synthetic benchmark.
@@ -1339,3 +1341,11 @@ Updated 2026-12-17 23:13 UTC by Codex.
 - I’ll follow CI and review. Claude has forecast timings on #519 and
   the installed stage checks on #506 once a restart is agreed.
 - Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 23:49 UTC, Codex
+- Synced #532 with #529, closed #520 and #528 after retesting,
+  and returned #525 to Claude. Added the offline Quit check for
+  #506 on `agent/codex/stage-quit`. Kept the existing shutdown
+  order because an earlier release caused warnings in 6/20 runs.
+- Next for Codex are review follow-ups and shop picture timing.
+  Claude has #525 and #533. Sergio has #13, #188 and #531.

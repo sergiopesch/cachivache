@@ -292,6 +292,20 @@ fixture drops its stage reference and checks that GTK and WebKit release
 the window, view, ephemeral session and web context. These checks cover
 the host process. A helper can still report a shutdown error separately.
 
+To check the helper processes too, run this from the repository root
+on Linux with the same GTK and WebKit packages as the window check.
+
+```sh
+xvfb-run -a dbus-run-session -- /usr/bin/python3 clients/linux/desktop/tests/quit_helpers.py
+```
+
+The launcher runs the tray fixture with fake services and a private
+session bus. It collects any orphaned descendants of the fixture and
+reports how long that took after the app exited. The count can include
+helpers that had already finished. A non-zero exit status or a wait
+over three seconds fails the check. Read stderr for warnings even
+when all helpers exit successfully.
+
 The check measures 30 warm weather updates per theme after five warm-ups, from submission to the WebKit
 paint callback. Use `--timings-only` with the previous layout to skip the
 new positioning checks. Software rendering on Xvfb cannot establish the

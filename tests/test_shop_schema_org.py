@@ -1,0 +1,144 @@
+"""Step C: product-page JSON-LD into one Product record. Synthetic pages only."""
+
+import json
+from decimal import Decimal
+
+import pytest
+
+from freefall.shop.brands import brand_of, product_url, site_query
+from freefall.shop.schema_org import BLOCKS_MAX, blocks, product
+
+ZARA = "https://www.zara.com/uk/en/textured-overshirt-p01234567.html"
+UNIQLO = "https://www.uniqlo.com/uk/en/products/E465185-000"
+BURBERRY = "https://uk.burberry.com/heritage-trench-coat-p80123456"
+
+
+def page(*objs, raw=None):
+    scripts = "".join(f'<script type="application/ld+json">{json.dumps(o)}</script>' for o in objs)
+    return f"<html><head><title>x</title>{raw or ''}{scripts}</head><body>hi</body></html>"
+
+
+def offer(price="49.99", cur="GBP", avail="https://schema.org/InStock"):
+    return {"@type": "Offer", "price": price, "priceCurrency": cur, "availability": avail}
+
+
+def test_a_plain_product_with_one_offer():
+    p = product(
+        page(
+            {
+                "@context": "https://schema.org",
+                "@type": "Product",
+                "name": "Textured overshirt",
+                "brand": {"@type": "Brand", "name": "ZARA"},
+                "image": ["https://static.zara.net/a.jpg", "http://insecure/b.jpg", "//static.zara.net/c.jpg"],
+                "color": "Khaki",
+                "sku": "01234567",
+                "offers": offer(),
+            }
+        ),
+        ZARA,
+    )
+    assert p.brand == "Zara" and p.name == "Textured overshirt"
+    assert p.price == Decimal("49.99") and p.currency == "GBP" and p.in_stock is True
+    assert p.images == ("https://static.zara.net/a.jpg", "https://static.zara.net/c.jpg")
+    assert p.colour == "Khaki" and p.url == ZARA and p.source == "schema.org"
+
+
+def test_a_product_group_lists_sizes_and_which_are_in_stock():
+    variants = [
+        {"@type": "Product", "size": s, "offers": offer(avail=f"https://schema.org/{a}")}
+        for s, a in [("S", "OutOfStock"), ("M", "InStock"), ("L", "LimitedAvailability"), ("XL", "OutOfStock")]
+    ]
+    p = product(
+        page({"@graph": [{"@type": "WebPage"}, {"@type": "ProductGroup", "name": "Jeans", "hasVariant": variants}]}),
+        UNIQLO,
+    )
+    assert p.sizes == ("S", "M", "L", "XL") and p.sizes_in_stock == ("M", "L")
+    assert p.in_stock is True and p.price == Decimal("49.99")
+
+
+def test_aggregate_offer_and_sold_out():
+    p = product(
+        page(
+            {
+                "@type": ["Product"],
+                "name": "Heritage trench coat",
+                "offers": {
+                    "@type": "AggregateOffer",
+                    "lowPrice": 1890,
+                    "priceCurrency": "gbp",
+                    "availability": "https://schema.org/OutOfStock",
+                },
+            }
+        ),
+        BURBERRY,
+    )
+    assert p.price == Decimal("1890") and p.currency == "GBP" and p.in_stock is False
+
+
+def test_the_page_cannot_change_brand_or_url():
+    p = product(
+        page({"@type": "Product", "name": "x", "brand": "Other", "url": "https://evil.example/", "offers": offer()}),
+        ZARA,
+    )
+    assert p.brand == "Zara" and p.url == ZARA
+
+
+@pytest.mark.parametrize("price", ["-1", "NaN", "Infinity", "abc", None])
+def test_bad_prices_are_dropped_and_noted(price):
+    p = product(page({"@type": "Product", "name": "x", "offers": offer(price=price)}), ZARA)
+    assert p.price is None and "no price" in p.notes
+
+
+def test_no_product_or_broken_json_gives_none():
+    assert product(page({"@type": "Organization", "name": "Zara"}), ZARA) is None
+    assert product(page(raw='<script type="application/ld+json">{not json</script>'), ZARA) is None
+    assert product(page({"@type": "Product"}), ZARA) is None  # no name
+
+
+def test_only_the_three_shops_over_https():
+    assert product(page({"@type": "Product", "name": "x"}), "https://evil.example/p01234567.html") is None
+    assert brand_of("http://www.zara.com/x") is None
+    assert brand_of("https://zara.com.evil.example/x") is None
+    assert brand_of("https://user@www.zara.com/x") is None
+    assert brand_of("https://www.zara.com:8443/x") is None
+    assert brand_of("https://www.zara.com/x").name == "Zara"
+
+
+def test_product_pages_are_told_from_other_pages():
+    assert product_url(ZARA).name == "Zara"
+    assert product_url(UNIQLO).name == "Uniqlo"
+    assert product_url(BURBERRY).name == "Burberry"
+    assert product_url("https://www.zara.com/uk/en/man-jackets-l640.html") is None
+    assert product_url("https://www.uniqlo.com/uk/en/search?q=jeans") is None
+
+
+def test_site_query():
+    assert site_query("uniqlo", "  slim   fit\njeans ") == "slim fit jeans site:uniqlo.com"
+
+
+def test_block_and_page_limits_hold():
+    many = page(*[{"@type": "Thing", "n": i} for i in range(BLOCKS_MAX + 30)])
+    assert len(blocks(many)) == BLOCKS_MAX
+    deep = page({"@graph": [{"@graph": [{"@type": "Product", "name": "Nested"}]}]})
+    assert [b.get("name") for b in blocks(deep)] == ["Nested"]
+
+
+def test_a_large_real_sized_page_parses_in_milliseconds():
+    import statistics
+    import time
+
+    variants = [{"@type": "Product", "size": f"EU {36 + i}", "offers": offer()} for i in range(80)]
+    filler = "<div class='x'>" + "lorem ipsum " * 80_000 + "</div>"  # ~1 MB of markup
+    html = page({"@type": "ProductGroup", "name": "Jeans", "hasVariant": variants}, raw=filler)
+    times = []
+    for _ in range(25):
+        t0 = time.perf_counter()
+        product(html, UNIQLO)
+        times.append(time.perf_counter() - t0)
+    times = sorted(times[5:])
+    print(
+        f"schema.org parse, {len(html) // 1000} kB page: median {statistics.median(times) * 1e3:.2f} ms, "
+        f"p95 {times[18] * 1e3:.2f} ms (n=20)"
+    )
+    assert statistics.median(times) < 0.05

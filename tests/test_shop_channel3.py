@@ -73,7 +73,7 @@ def test_the_uk_offer_on_the_shops_own_site_becomes_the_record():
     (p,) = channel3.read({"products": [product()]}, "zara")
     assert (p.brand, p.name, p.url) == ("Zara", "Check Bomber Jacket", ZARA_UK)
     assert (p.price, p.currency, p.in_stock) == (Decimal("69.99"), "GBP", True)
-    assert p.sizes == ("S", "M", "L", "XL") and p.sizes_in_stock == ("S",)
+    assert p.sizes == ("S", "M", "L", "XL") and p.sizes_in_stock == ("S", "M")  # the second M says in stock
     assert p.images == ("https://static.zara.net/a.jpg",)
     assert (p.source, p.material, p.notes) == ("channel3", "Polyester", ())
 

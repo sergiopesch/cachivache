@@ -86,10 +86,12 @@ def _sizes(variants) -> tuple[tuple[str, ...], tuple[str, ...]]:
                 label = _text(value.get("label") or value.get("value") or value.get("name"), 20)
             else:
                 label = _text(value, 20)
-            if not label or label in listed:
+            if not label:
                 continue
-            listed.append(label)
-            if isinstance(value, dict) and value.get("available") is True:
+            if label not in listed:
+                listed.append(label)
+            # Separately: a repeat of a size may be the one that says it is in stock.
+            if isinstance(value, dict) and value.get("available") is True and label not in stocked:
                 stocked.append(label)
     return tuple(listed[:24]), tuple(stocked[:24])
 

@@ -1125,3 +1125,36 @@ def test_a_card_no_window_took_is_not_a_dismissal_so_the_answer_still_arrives():
 
     stream = asyncio.run(go())
     assert stream.shown and not stream.dismissed()  # the session falls back to a say line
+
+
+def test_an_empty_or_failed_answer_gets_one_retry_before_the_titles():
+    calls, search = _timed_search(WEATHER, delay=0)
+
+    class Flaky:
+        def __init__(self, replies):
+            self.replies = list(replies)
+
+        async def stream(self, *a, **k):
+            r = self.replies.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            yield r
+
+    out = run(
+        answers.answer(
+            "What's the weather in London?", Flaky(["", "12°C."]), "k", today=TODAY, search=search, speculate=True
+        )
+    )
+    assert out.text == "12°C." and out.failed == ["empty"]
+
+    out = run(
+        answers.answer(
+            "What's the weather in London?",
+            Flaky([RuntimeError("HTTP 500"), RuntimeError("HTTP 500")]),
+            "k",
+            today=TODAY,
+            search=search,
+            speculate=True,
+        )
+    )
+    assert out.text.startswith("Top results") and out.failed == ["RuntimeError", "RuntimeError"]

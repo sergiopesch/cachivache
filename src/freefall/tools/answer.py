@@ -65,6 +65,9 @@ class Outcome:
     query: str = ""
     sources: list[web.Result] = field(default_factory=list)
     ms: dict[str, float] = field(default_factory=dict)
+    # Why the answer model gave nothing (exception type, or "empty"), per
+    # attempt; for the log only, never the request or the model's text.
+    failed: list[str] = field(default_factory=list)
 
 
 async def _complete(provider, system: str, user: str, max_tokens: int) -> str:
@@ -405,24 +408,36 @@ async def answer(
     if partial:
         partial("", results)
     said = ""
-    parts: list[str] = []
-    try:
-        async with asyncio.timeout(answer_timeout_s):
-            async for delta in provider.stream(
-                [
-                    Message("system", ANSWER_PROMPT.format(today=today, results=results_text(results))),
-                    Message("user", request),
-                ],
-                images=(),
-                max_tokens=200,
-            ):
-                parts.append(delta)
-                if partial and delta.strip():
-                    if "first_text" not in ms:
-                        ms["first_text"] = (perf_counter() - t2) * 1000
-                    partial("".join(parts).strip()[:600], results)
-        said = "".join(parts).strip()
-    except Exception:
-        said = ""
+    failed: list[str] = []
+    end = asyncio.get_running_loop().time() + answer_timeout_s
+    # One retry inside the same deadline: a fast failure or an empty reply
+    # (17 Dec: a weather answer came back as result titles) gets a second
+    # chance before the titles are shown.
+    for _ in range(2):
+        parts: list[str] = []
+        try:
+            async with asyncio.timeout_at(end):
+                async for delta in provider.stream(
+                    [
+                        Message("system", ANSWER_PROMPT.format(today=today, results=results_text(results))),
+                        Message("user", request),
+                    ],
+                    images=(),
+                    max_tokens=200,
+                ):
+                    parts.append(delta)
+                    if partial and delta.strip():
+                        if "first_text" not in ms:
+                            ms["first_text"] = (perf_counter() - t2) * 1000
+                        partial("".join(parts).strip()[:600], results)
+            said = "".join(parts).strip()
+            if said:
+                break
+            failed.append("empty")
+        except TimeoutError:
+            failed.append("TimeoutError")
+            break
+        except Exception as exc:
+            failed.append(type(exc).__name__)
     ms["answer"] = (perf_counter() - t2) * 1000
-    return Outcome("search", said[:600] or results_answer(text, results), text, results, ms)
+    return Outcome("search", said[:600] or results_answer(text, results), text, results, ms, failed)

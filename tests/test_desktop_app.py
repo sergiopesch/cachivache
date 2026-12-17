@@ -6,6 +6,7 @@ its services. The D-Bus tray and the whole app run in the Linux e2e job
 
 from __future__ import annotations
 
+import io
 import socket
 import sys
 import threading
@@ -58,6 +59,8 @@ def test_the_client_still_prints_the_lines_the_app_reads():
     ):
         assert text in talk, text
     assert 'format!("heard: {h}")' in runner
+    assert 'var("CACHIVACHE_ORDERED_OUTPUT")' in talk
+    assert "@cachivache-output {}" in talk
 
 
 def test_a_spoken_request_goes_ready_hearing_working_ready():
@@ -448,3 +451,54 @@ def test_hands_free_ends_cleanly_when_the_microphone_or_shortcuts_go():
         )
         assert not status.hands_free and status.phase == Phase.IDLE
         assert all(t.ok is not None for t in status.turns)
+
+
+def test_desktop_stop_stays_before_done_even_when_stdout_lags(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    cfg = _cfg(tmp_path, _free_port()).services[-1]
+    cfg.command = [*FAKE, "client-stop"]
+    ready, drained = threading.Event(), threading.Event()
+    status = Status()
+
+    def receive(_, stream, line):
+        apply_client_line(status, stream, line)
+        if line.startswith("Ready."):
+            ready.set()
+        if line == "end":
+            drained.set()
+
+    service = Service(cfg, tmp_path, False, receive, lambda *_: None)
+    pump = service._pump
+
+    def delayed(stream, pipe):
+        if stream == "stdout":
+            ready.wait(5)
+        pump(stream, pipe)
+
+    monkeypatch.setattr(service, "_pump", delayed)
+    try:
+        assert service.start() and ready.wait(5) and drained.wait(5)
+        assert status.phase == Phase.IDLE
+        (turn,) = status.turns
+        assert turn.heard == "PRIVATE_FIXTURE" and turn.stopped and turn.ok is False
+        assert turn.seconds == 0.5
+        log = service.log_path.read_text()
+        assert "PRIVATE_FIXTURE" not in log and "✓ done (0.5 s)" in log
+        assert service.last_error.startswith("Ready.")
+    finally:
+        service.stop()
+
+
+def test_ordered_client_output_cannot_become_a_log_status_or_last_error(tmp_path):
+    lines = []
+    client = Service(
+        _cfg(tmp_path, _free_port()).services[-1], tmp_path, False, lambda *line: lines.append(line), lambda *_: None
+    )
+    client._open_log()
+    try:
+        client._pump("stderr", io.BytesIO(b"@cachivache-output Ready. Hold Super+T to talk again.\n"))
+    finally:
+        client._close_log()
+    assert lines == [("client", "stdout", "Ready. Hold Super+T to talk again.")]
+    assert not client.last_error
+    assert "Ready." not in client.log_path.read_text()

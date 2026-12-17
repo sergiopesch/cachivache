@@ -63,6 +63,8 @@ MAX_MEMORY_CHARS = 2000
 
 
 UNCLEAR_TITLE = "(unclear speech, nothing sent)"
+# A refusal or failure card stays this long, then leaves by itself.
+NOTICE_S = 6.0
 # The answer router failed before deciding (#214): nothing was planned.
 FOLLOW_UP_NO_MODEL = "The answer model is not available, so I could not follow that up. Please ask it in full."
 # Shown, hands-free too: the model failed, not the speech (17 Dec: two router
@@ -326,6 +328,26 @@ class Session:
             replace_only=replace_only,
         )
         return delivered > 0
+
+    async def _refuse(self, code: str, message: str, *, heard: bool = False) -> None:
+        """Tell the user a request was refused or failed: a small card that
+        leaves by itself when a stage takes it, else the `error` event (the
+        client's notification). `heard`: speech that held no single request;
+        a client listening hands-free ignores that quietly, so no card."""
+        if self.stage is not None and not (heard and "speech.hands_free" in self.capabilities):
+            from .cards import notice_card
+
+            card = notice_card(code, message)
+            try:
+                async with self._showing() as stage_ok:
+                    shown = stage_ok and await self.show_card(card, keep_undelivered=False)
+            except ValueError as exc:
+                log(f"notice card refused: {exc}")
+                shown = False
+            if shown:
+                self.stage.dismiss_later(card["id"], NOTICE_S)
+                return
+        await self.emit("error", code=code, message=message)
 
     async def _show_answer_card(self, request, out, cid=None) -> bool:
         if self.stage is None:
@@ -1190,7 +1212,7 @@ class Session:
             self.unclear_tasks.add(t.id)
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self.emit("error", code="unclear", message=message)
+            await self._refuse("unclear", message, heard=True)
             return await self._answer_finished(t)
         # Only now: speech that was not a request (ignored above) leaves the
         # last card and its Undo where they are.
@@ -1211,7 +1233,7 @@ class Session:
                 # review on #391): say the model is missing, plan nothing.
                 self.stopped.add(t.id)
                 self.tasks.note(FOLLOW_UP_NO_MODEL, t.id)
-                await self.emit("error", code="unclear", message=FOLLOW_UP_NO_MODEL)
+                await self._refuse("unclear", FOLLOW_UP_NO_MODEL)
                 return await self._answer_finished(t)
             return await self.plan(b, t, request=request)
         today = time.strftime("%A %d %B %Y, %H:%M %Z")
@@ -1278,7 +1300,7 @@ class Session:
             log(f"task {t.id} not planned: {exc}")
             self.stopped.add(t.id)
             self.tasks.note(ROUTE_FAILED, t.id)
-            await self.emit("error", code="unclear", message=ROUTE_FAILED)
+            await self._refuse("unclear", ROUTE_FAILED)
             return await self._answer_finished(t)
         except Exception as exc:
             reason = (
@@ -1292,7 +1314,7 @@ class Session:
             log(f"task {t.id} answer: {message}")
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self.emit("error", code="search", message=message)
+            await self._refuse("search", message)
             return await self._answer_finished(t)
         if out is None and subject is not None:
             # "What about in Madrid?" is never a reason to work the screen
@@ -1305,7 +1327,7 @@ class Session:
             log(f"task {t.id} follow-up not planned: {'; '.join(why) or 'no route'} previous={previous is not None}")
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self.emit("error", code="unclear", message=message)
+            await self._refuse("unclear", message)
             return await self._answer_finished(t)
         if out is None:
             log(f"task {t.id} to the planner: {'; '.join(why) or 'no route'}")
@@ -1320,7 +1342,7 @@ class Session:
                 log(f"task {t.id} answer: {message}")
                 self.stopped.add(t.id)
                 self.tasks.note(message, t.id)
-                await self.emit("error", code="search", message=message)
+                await self._refuse("search", message)
                 return await self._answer_finished(t)
             if shown:
                 # A later "what about in Madrid?" follows this forecast.
@@ -1422,7 +1444,7 @@ class Session:
             )
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self.emit("error", code="search", message=message)
+            await self._refuse("search", message)
             return await self._answer_finished(t)
         brands, what = shop.parse_query(out.query)
         cid = card_id()
@@ -1462,7 +1484,7 @@ class Session:
             log(f"task {t.id} {message}")
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self.emit("error", code="search", message=message)
+            await self._refuse("search", message)
             return await self._answer_finished(t)
         except BaseException:
             await take_down()  # stopped: same clean-up, then let the Stop through

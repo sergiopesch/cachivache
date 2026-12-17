@@ -335,6 +335,7 @@ fn request(
     let mut req = a.clone();
     req.speech = Some(pcm);
     req.peeked = peeked;
+    req.hands_free = hands_free;
     let real = match crate::real_backends_with(req.mode, req.private.as_deref(), false) {
         Ok(r) => r,
         Err(e) => {

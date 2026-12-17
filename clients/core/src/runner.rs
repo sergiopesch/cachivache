@@ -40,6 +40,8 @@ pub struct Args {
     /// Hands-free: the byte length of an earlier peek of `speech` that no
     /// speech followed ([`peek`]); the brain may reuse its transcript.
     pub peeked: Option<usize>,
+    /// The request was heard hands-free; never parsed from the command line.
+    pub hands_free: bool,
     pub mode: Mode,
     pub private: Option<String>,
     pub fake: bool,
@@ -55,6 +57,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         listen: None,
         speech: None,
         peeked: None,
+        hands_free: false,
         mode: Mode::DryRun,
         private: None,
         fake: false,
@@ -228,6 +231,7 @@ pub fn run_with_launcher(
     }
     let mut cfg = ClientConfig::new(client_name);
     cfg.mode = a.mode;
+    cfg.hands_free = a.hands_free;
     if let Some(name) = &a.private {
         cfg.scope = CaptureScope::Private {
             display: 1,

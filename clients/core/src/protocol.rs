@@ -93,7 +93,7 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
 /// `answers.disclosed`: the client tells the user where an answer model and
 /// web search send the request (runner prints session.created's `answers`).
-pub const CAPABILITIES: [&str; 10] = [
+pub const CAPABILITIES: [&str; 11] = [
     "ax.query",
     "ax.elements",
     "open.app_only",
@@ -106,6 +106,9 @@ pub const CAPABILITIES: [&str; 10] = [
     "system.exact",
     // `media now`: what is playing, in the result's observed `now`.
     "media.now",
+    // The request comes from always-on listening: speech that was not a
+    // request is ignored quietly, so the brain shows no card for it.
+    "speech.hands_free",
 ];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]

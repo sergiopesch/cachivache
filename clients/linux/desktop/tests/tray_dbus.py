@@ -75,7 +75,7 @@ def check():
     assert icon == f"{APP_ID}-idle-symbolic", icon
     assert get("/StatusNotifierItem", "org.kde.StatusNotifierItem", "Menu", name) == "/MenuBar"
     tip = get("/StatusNotifierItem", "org.kde.StatusNotifierItem", "ToolTip", name)
-    assert tip[2] == "Cachivache" and tip[3] == "Hold Super+T and speak", tip
+    assert tip[2] == "Cachivache" and tip[3] == "Hold Super+T to talk · tap for hands-free", tip
     rev, (root, props, children) = client.call_sync(
         name,
         "/MenuBar",
@@ -88,7 +88,7 @@ def check():
         None,
     ).unpack()
     labels = [c[1].get("label") for c in children]
-    assert labels[0] == "Ready: Hold Super+T and speak", labels
+    assert labels[0] == "Ready: Hold Super+T to talk · tap for hands-free", labels
     assert "Pause listening" in labels and "Quit Cachivache" in labels, labels
     pause = next(c[0] for c in children if c[1].get("label") == "Pause listening")
     client.call_sync(

@@ -79,6 +79,8 @@ together so that the two themes are easy to compare.
   The [light](products-light.png) and [dark](products-dark.png) examples
   use fictional prices, sizes and locally drawn jackets. The bag marks
   a missing picture. The stage ignores retailer links and remote images.
+  Product names take up to two lines. Hover for the full name. Details
+  after the first spaced middle dot sit on a separate muted line.
 - Append `?test` to check actions, updates, keyboard focus, inert source text,
   private markers, pending and error states and viewport overflow.
 - Append `?measure` for timings in milliseconds. Keep the tab visible with the entire first card in view.

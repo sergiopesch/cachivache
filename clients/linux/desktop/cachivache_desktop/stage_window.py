@@ -17,7 +17,8 @@ from collections.abc import Callable
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gio, GLib, Gtk  # noqa: E402
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 from .stage_page import SCHEME, START_URI, PageState, allowed_navigation, asset, receive_script  # noqa: E402
 
@@ -33,6 +34,13 @@ OnPage = Callable[[bool], None]  # True: page loaded and renderer present; False
 
 def available() -> bool:
     return WebKit is not None
+
+
+def _sync_contrast(view, *_):
+    # Only a boolean crosses the bridge. Reapply it after a page reload.
+    enabled = "true" if Adw.StyleManager.get_default().get_high_contrast() else "false"
+    script = f'document.documentElement.classList.toggle("cc-high-contrast", {enabled})'
+    view.evaluate_javascript(script, -1, None, None, None, None, None)
 
 
 class StageWindow:
@@ -64,6 +72,7 @@ class StageWindow:
         self.window.set_default_size(960, 600)
         self.window.set_hide_on_close(True)  # stays prewarmed
         self.window.set_child(self.view)
+        Adw.StyleManager.get_default().connect_object("notify::high-contrast", _sync_contrast, self.view)
         self.view.load_uri(START_URI)
 
     # -- page plumbing ------------------------------------------------------
@@ -85,6 +94,8 @@ class StageWindow:
         return False
 
     def _load_changed(self, _view, event) -> None:
+        if event == WebKit.LoadEvent.FINISHED:
+            _sync_contrast(self.view)
         if event == WebKit.LoadEvent.STARTED and self.state.loaded:
             self._apply(self.state.gone())
 

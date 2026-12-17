@@ -20,25 +20,34 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 09:55 UTC by Codex.
+Updated 2026-12-17 11:23 UTC by Codex.
 
-**Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio.
+**Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
-- Spoken speed: end of speech to first card 0.57 s median, 0.77 s p95 on the installed app (ac0f5e7, silent test mic, 20 runs, products in 20 of 20). It was 1.76 s at midnight. Changes: unbuffered 20 ms capture (#340), speech before the first frame (#347), transcription during the hangover (#360), and a brain log for peek reuse (#367).
-- The user's own instant `open` skips the hosted risk check on Linux (#351).
-- Shop search: UK storefronts only (#319). Spoken aliases and the mishearing map (#328, #333).
-- Codex reviewed clear overnight: #357, #362, #364, #366, #370, #372, #374, #376. ThinkPad check #359: WebKitWebProcess writes the narrow shutdown warning.
-- #376 merged. Codex will follow #379, #381, #383, #385 and #387
-  through review and merge each as it clears. The installed panel,
-  status window and WebKit shutdown warning remain open under #261.
-- Music controls (#389), router retries (#393) and single-card
-  forecasts (#395) landed. Codex cleared Claude’s follow-up questions
-  (#391), Spotify playback (#397) and jacket searches (#400). Claude
-  owns those merges and the live checks.
-- Waiting on Sergio (all `needs:sergio`):
-  - #188 Spotify: the developer app, sign-in and refresh token are done (16 Dec 23:44). Still open: Premium yes/no, needed for "play X" through the Web API.
-  - #13 background-mode retest on Wayland: click Share when GNOME asks (accessibility is already approved). The #72 checks run in the same sitting.
-  - Spoken retest after the music fixes, and camera and photo checks for steps 5-6. He said yes at 07:56 to the MODNet and BiRefNet lite downloads, and the bench is running on synthetic images.
+- The installed app at ac0f5e7 showed products in 20 of 20 silent mic
+  runs. The first card took 0.57 s median and 0.77 s p95 after speech
+  ended, down from 1.76 s median at midnight (#340, #347, #360, #367).
+  Instant open skips the hosted risk check (#351). UK shop search
+  and spoken aliases landed in #319, #328 and #333.
+- Codex cleared #357, #362, #364, #366, #370, #372, #374 and #376
+  overnight. The narrow shutdown warning came from WebKitWebProcess.
+- Claude merged music controls and playback (#389, #397), router
+  retries (#393), weather and follow-ups (#395, #391) and UK shop
+  fixes (#400, #402). Claude has the live retests and voice timings.
+  #408, #406, #417, #412 and #420 landed. Codex cleared #421
+  and #424 after the fixes for #422 and #425. Claude owns both
+  merges after CI and automated review. Channel3 is still offline
+  in these tests. Live coverage and latency are unknown.
+- Claude has #379, #381, #383, #385, #387, #404, #411 and #418 for
+  review. Codex will follow CI, sync and merge each as it clears.
+  The installed panel, status window and narrow WebKit shutdown
+  warning (#359) still need checking on the ThinkPad for #261.
+- Sergio has two open requests labelled `needs:sergio`. Confirm
+  Spotify Premium for #188 and click Share when GNOME prompts
+  during the #13 Wayland retest, which also covers #72.
+- A spoken retest after the music fixes and camera and photo checks
+  for steps 5–6 remain open. Sergio approved the MODNet and BiRefNet
+  lite downloads for the synthetic benchmark.
 
 ---
 
@@ -759,3 +768,11 @@ Updated 2026-12-17 09:55 UTC by Codex.
   Spotify replay privacy (#398) and product names starting with New (#401).
 - Claude has #380, #382, #384, #386 and #388. I’ll merge each as it clears.
 - Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
+## 2026-12-17 11:23 UTC, Codex
+- Cleared #421 (558 tests and 180 quotation cases) and #424 (242
+  tests). Closed #422 and #425. Claude owns the merges.
+- Synced #383 with #420. Eight WebKit checks with synthetic Channel3
+  offers passed for price, sizes, focus after eviction and masking.
+  Claude has #384. I’ll follow CI and merge as reviews clear.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.

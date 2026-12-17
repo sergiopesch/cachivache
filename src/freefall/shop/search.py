@@ -90,23 +90,19 @@ _SHOP_TAIL = re.compile(r"\s+[|·]\s+[^|·]*\b(?:zara|uniqlo|burberry)\b[^|·]*$
 def tidy(product: Product) -> Product:
     """The same product with a name fit for a card: no shop tail, and a shop's
     ALL-CAPS name ("PRINTED BOMBER JACKET - Multicoloured") in sentence case
-    with its colour after a dot. Words are never added or dropped otherwise."""
+    with what follows it after a dot. Display only: no word is added or
+    dropped, and no field is guessed from the name (the tail may be a colour,
+    a size or a price)."""
     name = " ".join(_SHOP_TAIL.sub("", product.name).split())
-    colour = product.colour
     head, sep, tail = name.rpartition(" - ")
     letters = [c for c in head if c.isalpha()]
     if sep and len(letters) >= 3 and all(c.isupper() for c in letters):
-        head = head[0] + head[1:].lower()
-        if 0 < len(tail) <= 40 and not tail.isupper():
-            colour = colour or tail
-            name = f"{head} · {tail}"
-        else:
-            name = f"{head} - {tail}"
+        name = f"{head[0]}{head[1:].lower()} · {tail}"
     elif not sep and len(name) > 3 and name.isupper():
         name = name[0] + name[1:].lower()
-    if not name or (name == product.name and colour == product.colour):
+    if not name or name == product.name:
         return product
-    return replace(product, name=name[:200], colour=colour)
+    return replace(product, name=name[:200])
 
 
 def candidates(results: list[web.Result], brand_key: str, limit: int = PER_BRAND) -> list[str]:

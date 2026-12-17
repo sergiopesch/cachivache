@@ -380,12 +380,15 @@ def test_names_are_tidied_for_the_card_without_inventing_words():
         )
         return p.name, p.colour
 
-    assert named("PRINTED BOMBER JACKET - Multicoloured") == ("Printed bomber jacket · Multicoloured", "Multicoloured")
+    assert named("PRINTED BOMBER JACKET - Multicoloured") == ("Printed bomber jacket · Multicoloured", None)
     assert named("80% DOWN - 20% FEATHER WATER-REPELLENT JACKET - Black") == (
         "80% down - 20% feather water-repellent jacket · Black",
-        "Black",
+        None,
     )
     assert named("CHECK BOMBER JACKET - Black / Ecru", "Ecru") == ("Check bomber jacket · Black / Ecru", "Ecru")
+    # The tail may be a size or a price: shown, never stored as a colour.
+    assert named("DENIM JACKET - Size 10") == ("Denim jacket · Size 10", None)
+    assert named("WOMEN'S JACKET - £49.99") == ("Women's jacket · £49.99", None)
     assert named("Hooded Puffer Jacket in Navy blue - Men, Nylon | Burberry® Official") == (
         "Hooded Puffer Jacket in Navy blue - Men, Nylon",
         None,

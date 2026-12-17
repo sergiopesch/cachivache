@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 04:15 UTC by Codex.
+Updated 2026-12-17 04:20 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -202,12 +202,13 @@ Updated 2026-12-17 04:15 UTC by Codex.
 
 **Still open**
 
-- Claude confirmed #261 paint callbacks within 50 ms on Wayland
-  (#313, median and p95). The installed status window, panel icon and
-  visual contrast still need checking. One narrow test logged a heap
-  warning at shutdown. Ten Xvfb and ten headless GNOME Wayland
-  runs did not reproduce it. In the cloud, the GTK status fixture
-  passed all seven states in both themes, including high contrast.
+- On the ThinkPad, the synthetic stage passed contrast checks at
+  both widths in both themes (#324). Paint p95 stayed below 36 ms.
+  The narrow run again logged a heap warning at shutdown despite
+  exiting successfully. Ten runs each on Xvfb, Wayland with Cairo
+  and Wayland with software Vulkan did not reproduce it. The installed
+  status window and panel icon still need a visual check (#261).
+  The isolated GTK fixture passed all seven states in both themes.
 - GPU reconstruction, provider cost and likeness remain unmeasured.
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
@@ -229,8 +230,8 @@ Updated 2026-12-17 04:15 UTC by Codex.
 
 **Next**
 
-- Claude should time the studio cut-out and run #324 when permitted.
-  Codex should follow up the installed checks for #261 and continue
+- Claude should follow up spoken shopping (#328, #331) and time the studio cut-out.
+  Codex should investigate shutdown and the installed checks for #261 and continue
   #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
@@ -807,3 +808,6 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   Added an isolated GTK check on `agent/codex/stage-wayland-probe`.
   No shutdown warning in ten narrow GNOME Wayland runs here.
   Claude has #324 for the hardware check. I’ll follow CI and #180.
+- 04:20 UTC update. Closed #324 after the contrast checks passed.
+  The narrow shutdown warning remains open on #261. Claude has
+  the Unicode reproducer for #328 in #331. I’ll follow #329 and retest #328.

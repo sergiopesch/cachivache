@@ -304,7 +304,7 @@ def test_spoken_shop_requests_and_misheard_shop_names(said, line):
 
 @pytest.mark.parametrize(
     "said",
-    ["Crinch coat on Burberry", "my sister on Zara", "Sara on Zara", "the jacket I bought on Zara", "Unico"],
+    ["my sister on Zara", "Sara on Zara", "the jacket I bought on Zara", "Unico"],
 )
 def test_bare_phrases_that_are_not_clothing_stay_unclear(said):
     assert answers.early_shop(said) is None
@@ -329,3 +329,43 @@ def test_non_ascii_lookalikes_of_a_shop_name_are_a_miss_not_an_error(said):
 def test_accented_spanish_still_names_the_shop():
     assert answers.early_shop("búscame una chaqueta en Zara") == "chaqueta on Zara"
     assert answers.early_shop("cinturón de cuero en ZARA") == "cinturón de cuero on Zara"
+
+
+@pytest.mark.parametrize(
+    "said, line",
+    [
+        # Mishearings seen on the ThinkPad (17 Dec), corrected in a clothing phrase.
+        ("Sim Jeans on Zara.", "slim Jeans on Zara"),
+        ("Crinchcoat on Burberry.", "trench coat on Burberry"),
+        ("Crinch coat on Burberry", "trench coat on Burberry"),
+        ("Find me a Navy wallcoat on Burberry.", "Navy wool coat on Burberry"),
+    ],
+)
+def test_observed_mishearings_are_corrected_in_a_clothing_phrase(said, line):
+    assert answers.early_shop(said) == line
+    assert answers.spoken_clause(said) == said
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "my sister on Zara",
+        "Alice password on Zara",
+        "Alice jeans on Zara",
+        "find me Alice jeans on Zara",
+        "two unknown jeans on Zara",
+        "find me a blak jacket on Uniqlo",  # not an observed mishearing
+        "not jeans on Zara",
+        "no jeans on Zara",
+        "cancel jeans on Zara",
+        "avoid coats on Burberry",
+        "find me no jeans on Zara",
+        "no vaqueros en Zara",
+        "sin vaqueros en Zara",
+        "búscame sin vaqueros en Zara",
+        "never jeans on Zara",
+        "sim card on Zara",
+    ],
+)
+def test_unknown_words_negations_and_cancellations_never_skip_the_router(said):
+    assert answers.early_shop(said) is None

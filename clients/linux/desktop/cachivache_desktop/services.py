@@ -130,6 +130,10 @@ class Service:
         self._set("starting")
         self._open_log()
         env = {**os.environ, **self.cfg.env, **self.extra_env, "PYTHONUNBUFFERED": "1"}
+        if self.cfg.name == "client":
+            # One pipe keeps the request and Stop ahead of the completion
+            # line. Older clients still use the ordinary stdout reader.
+            env["CACHIVACHE_ORDERED_OUTPUT"] = "1"
         try:
             self.proc = subprocess.Popen(
                 self.cfg.command,
@@ -189,10 +193,16 @@ class Service:
     def _pump(self, stream: str, pipe) -> None:
         for raw in iter(pipe.readline, b""):
             line = raw.decode("utf-8", "replace").rstrip("\r\n")
-            if stream == "stderr" and line.strip():
+            channel = stream
+            if self.cfg.name == "client" and stream == "stderr" and line.startswith("@cachivache-output "):
+                # Restore the private channel before logging or recording
+                # service errors, even for text that looks like a status.
+                channel = "stdout"
+                line = line.removeprefix("@cachivache-output ")
+            elif stream == "stderr" and line.strip():
                 self.last_error = line.strip()
-            self._write_log(stream, line)
-            self.on_line(self.cfg.name, stream, line)
+            self._write_log(channel, line)
+            self.on_line(self.cfg.name, channel, line)
         pipe.close()
 
     def _reap(self, proc: subprocess.Popen[bytes]) -> None:

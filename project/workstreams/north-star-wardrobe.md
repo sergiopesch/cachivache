@@ -41,6 +41,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is checking recent request ordering for #261 on
+`agent/codex/turn-order` in the Linux voice client and desktop reader.
+
 Codex is checking WebKit scroll position as products arrive for #261
 on `agent/codex/product-scroll` in the stage renderer and live fixture.
 
@@ -58,6 +61,9 @@ Codex is checking recent request ages in the GTK status window for
 
 Codex is checking product names and shop details at both stage widths
 for #261 and #436 on `agent/codex/product-labels`.
+
+Codex is testing working cards and same-ID transitions for #436 and
+#439 on `agent/codex/working-card`.
 
 Codex is measuring recent request rows in the GTK status window for
 #261 on `agent/codex/status-rows` with synthetic history.

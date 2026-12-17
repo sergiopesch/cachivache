@@ -181,14 +181,25 @@ function renderCard(container, card, { deferFocus = false } = {}) {
   panel.setAttribute("aria-busy", String(state === "pending"));
   const header = add(panel, "header", "cc-header");
   const symbol = add(header, "span", "cc-badge");
-  glyph(symbol, data.variant === "now_playing" ? "music" : kind);
-  add(header, "h2", "", title || data.place || data.query || data.what || "Cachivache");
+  const working = kind === "status" && state === "pending" && data.variant === "working";
+  if (working) {
+    // Never use a request title, query or arbitrary label for this public card.
+    const [icon, caption] = workingLabel(data.label);
+    panel.classList.add("cc-working");
+    glyph(symbol, icon);
+    add(header, "h2", "", caption);
+  } else {
+    glyph(symbol, data.variant === "now_playing" ? "music" : kind);
+    add(header, "h2", "", title || data.place || data.query || data.what || "Cachivache");
+  }
 
   // Products fill in while the shops answer: show what has arrived so far.
   const filling = kind === "products" && data.items?.length > 0;
   if (state === "pending" && !filling) {
-    const skeleton = add(panel, "div", "cc-loading");
-    skeleton.setAttribute("aria-hidden", "true");
+    if (!working) {
+      const skeleton = add(panel, "div", "cc-loading");
+      skeleton.setAttribute("aria-hidden", "true");
+    }
   } else if (state === "error") {
     add(panel, "p", "cc-message", data.text || "Couldn’t load this card. Please try again.");
   } else if (kind === "info" && data.variant === "weather" && data.now) {
@@ -238,7 +249,7 @@ function renderCard(container, card, { deferFocus = false } = {}) {
   const previous = container.firstElementChild;
   const update = previous?.dataset.cardId === id;
   panel.dataset.cardId = id;
-  if (!update) panel.classList.add("cc-enter");
+  if (!update && !working) panel.classList.add("cc-enter");
   // The live region must survive progressive updates outside aria-busy.
   // Keep private content out of the status, including the card title.
   let status = container.querySelector(":scope > .cc-status");
@@ -263,6 +274,15 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     // A move between parents would immediately undo focus set here.
     if (deferFocus) return target;
     target.focus({ preventScroll: true });
+  }
+}
+
+function workingLabel(label) {
+  switch (label) {
+    case "searching": return ["results", "Searching…"];
+    case "shopping": return ["products", "Finding items…"];
+    case "weather": return ["cloud", "Checking the weather…"];
+    default: return ["answer", "Working…"];
   }
 }
 

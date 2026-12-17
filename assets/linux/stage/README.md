@@ -181,10 +181,10 @@ The product check scrolls down a partial list with Dismiss focused.
 More results and the final update must keep the same reading position
 and focus. When a shop replaces an earlier result with a price and sizes,
 the stage keeps the first visible product name at the same height in the window.
-The check follows the sixth jacket as sizes wrap above it. If a second
-request in the same utterance brings up a list, it
-must start at the top. Closing it must restore the first list at
-the original offset, with keyboard focus on its article.
+The check follows the sixth jacket as sizes wrap above it, including
+when a price update brings the list back from the rail. A second list
+in the same utterance must start at the top. Closing it must restore
+the first list at the original offset, with keyboard focus on its article.
 A temporary notice must be visible, then return the reader
 to the same place when it expires. Closing it manually at the end of
 the list keeps the last product in view and focuses the article.

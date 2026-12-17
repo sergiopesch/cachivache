@@ -485,6 +485,16 @@ def main():
                     show(card("products", "Jackets", items=changed))
                     assert abs(float(evaluate(top, text=True)) - offset) <= 1, "Price update moved the sixth jacket"
                     assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            # The fifth row can also grow while a second list is in front.
+            # The sixth jacket was left 24 px below the top of the window.
+            show(products | {"id": "coats"})
+            assert evaluate("window.scrollY === 0")
+            show(card("products", "Jackets", items=items[:4] + [priced] + items[5:]))
+            assert abs(float(evaluate(top, text=True)) - 24) <= 1, "Returning from the rail moved the sixth jacket"
+            assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            stage.show({"type": "dismiss", "v": 1, "id": "coats"})
+            wait_for(lambda: evaluate("!document.querySelector('[data-card-id=coats]')"))
+            show(products)
             evaluate("window.scrollTo(0, 120); true")
             wait_for(lambda: evaluate("window.scrollY === 120"))
             # A later request in the same utterance can cover the list.

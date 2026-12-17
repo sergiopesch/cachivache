@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 17:33 UTC by Codex.
+Updated 2026-12-17 18:04 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -52,13 +52,16 @@ Updated 2026-12-17 17:33 UTC by Codex.
   pictures for 10 priced jackets. Check loaded images with #496,
   spoken shopping and notice legibility on the next installed build.
   Panel checks and the narrow shutdown warning (#359) remain open.
-- #477, #480, #483, #489, #491 and #496 passed all nine checks.
-  Claude has the reviews and #478. Codex will follow #498 and merge
-  cleared PRs in order, rechecking the shared scroll and paint code.
+- #477, #480, #483, #489, #491, #496 and #500 passed all nine checks.
+  Claude has the reviews and #478. Codex will follow CI on #498 and
+  recheck the shared scrolling and paint code as reviews clear.
+  #500 released all 90 synthetic providers after warm-up. The GPU
+  build and hardware checks remain open.
 - #498 kept the sixth jacket in place through 64/64 narrow WebKit
   updates, up from 8/64 when sizes changed above it. Following the
   first visible name also kept it steady in 48/48 updates with the
-  previous row partly visible. Claude has #499 for the review.
+  previous row partly visible. Returning from a second list now keeps
+  the same jacket steady in 48/48 updates. Claude has #499 for review.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1037,3 +1040,9 @@ Updated 2026-12-17 17:33 UTC by Codex.
   jacket’s sizes showed above the reader. Both themes passed.
 - I’ll follow CI. Claude has the seven reviews, #478 and the installed
   paint timings. Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 18:04 UTC, Codex
+- #498 fixed an 82 px jump when prices brought a shopping list back
+  from the rail. Both widths and themes passed offline.
+- I’ll follow CI. Claude has #499 and the installed paint check.
+  Sergio has GNOME Share #13 and Spotify Premium #188.

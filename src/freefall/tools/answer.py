@@ -717,6 +717,24 @@ _SHOP_ES = re.compile(
     re.I,
 )
 
+# Garment first, no shop named (Sergio, 17 Dec: "garment specific, not store
+# specific"): "find me a black jacket" searches his three shops. With no shop
+# to anchor it, a request word is required, so a bare "jeans" in a ramble
+# still goes to the router.
+_ANY_EN = re.compile(
+    rf"(?:can you |could you )?(?:"
+    rf"(?:{_WANT_EN})?(?:(?:find|show|get|buy)(?: me)?|(?:search|look|shop|go shopping) for|look at|see|browse)"
+    rf"|i want|i need|i'd like|i would like|i'm looking for|i am looking for) "
+    rf"(?:(?:a pair of|an|a|some|new) )?{_ITEM}",
+    re.I,
+)
+_ANY_ES = re.compile(
+    rf"(?:(?:{_WANT_ES})?(?:búscame|buscame|busca|buscar|enséñame|enseñame|muéstrame|muestrame|comprar|compra|cómprame|ver|mirar)"
+    rf"|quiero|quisiera|necesito|busco) "
+    rf"(?:(?:un|una|unos|unas) )?{_ITEM}",
+    re.I,
+)
+
 
 # Only a request for one of these (a closed list, English and Spanish)
 # skips the router; "find me the return policy on Zara" still goes to it.
@@ -778,13 +796,16 @@ _HEARD = {
 
 
 def early_shop(clause: str) -> str | None:
-    """The SHOP line for a shopping request in a fixed grammar that names at
-    least one of the three shops ("find me a black jacket on Zara or
-    Uniqlo", or just "slim jeans on Zara"), or None. The item must be
-    clothing words only (see _garment), so a bare phrase cannot be anything
-    else. Such a request can only be SHOP, so the router is
-    skipped. "Buy" and "let's buy" are in the grammar because he says them
-    to see the items; SHOP only searches and shows cards, it never buys."""
+    """The SHOP line for a shopping request in a fixed grammar, or None.
+    Either it names at least one of the three shops ("find me a black jacket
+    on Zara or Uniqlo", or just "slim jeans on Zara"), or it names none and
+    starts with a request word ("find me a black jacket", "I want a white
+    t-shirt"): then the line is the item alone and all three shops are
+    searched. The item must be clothing words only (see _garment), so the
+    phrase cannot be anything else. Such a request can only be SHOP, so the
+    router is skipped. "Buy" and "let's buy" are in the grammar because he
+    says them to see the items; SHOP only searches and shows cards, it never
+    buys."""
     text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
     text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
     text = re.sub(r"[,\s]+(?:please|por favor)$", "", text, flags=re.I)
@@ -803,6 +824,14 @@ def early_shop(clause: str) -> str | None:
                 return None
             names = " or ".join(dict.fromkeys(k.capitalize() for k in keys))
             return f"{item} on {names}"
+    for grammar in (_ANY_EN, _ANY_ES):
+        m = grammar.fullmatch(text)
+        if m:
+            item = " ".join(m.group("item").split())
+            if not _garment(item):
+                item = " ".join(_HEARD.get(w.casefold(), w) for w in item.split())
+            # No shop named: the search runs over all three (parse_query).
+            return item if _garment(item) else None
     return None
 
 
@@ -934,7 +963,8 @@ async def answer(
         guess = early_query(request) if speculate and brave_key else None
     shop = early_shop(request) if speculate and not guess and subject is None else None
     if shop:
-        # Names a shop in the fixed shopping grammar: it can only be SHOP.
+        # The fixed shopping grammar (a shop named, or a request word and
+        # clothing words only): it can only be SHOP.
         # Saves the router call (552 ms median, 1.4 s p95 on the ThinkPad).
         reply = f"SHOP {shop}"
     elif guess:

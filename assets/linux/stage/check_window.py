@@ -4,6 +4,7 @@ import argparse
 import json
 import statistics
 import time
+from itertools import permutations
 from threading import Event
 
 from cachivache_desktop.stage_page import receive_script
@@ -267,6 +268,33 @@ def main():
             )
             stage.clear()
             check_playback(show, evaluate, track)
+            # A three-part request should fit whichever result finishes last.
+            for sequence in permutations((track, volume, forecast)):
+                stage.clear()
+                for message in sequence:
+                    show(message)
+                wait_for(lambda: evaluate("!document.getAnimations().length"))
+                bounds = evaluate(
+                    """JSON.stringify([innerWidth, innerHeight, ...Array.from(document.querySelectorAll("article"),
+                      node => {
+                        const {x, y, right, bottom} = node.getBoundingClientRect();
+                        return [node.dataset.cardId, x, y, right, bottom];
+                      })])""",
+                    text=True,
+                )
+                width, height, *boxes = json.loads(bounds)
+                assert [box[0] for box in boxes] == [message["id"] for message in reversed(sequence)]
+                assert evaluate(
+                    """Array.from(document.querySelectorAll(".cc-hours li")).every(
+                      hour => hour.offsetTop === hour.parentNode.firstElementChild.offsetTop
+                        && hour.scrollWidth <= hour.clientWidth)
+                    && document.querySelector("#rail").scrollHeight <= document.querySelector("#rail").clientHeight"""
+                ), bounds
+                for _, left, top, right, bottom in boxes:
+                    assert 0 <= left < right <= width and 0 <= top < bottom <= height, bounds
+                assert boxes[1][4] <= boxes[2][2], bounds
+            stage.clear()
+            show(track)
         show(volume)
         show(forecast)
         if not args.timings_only:

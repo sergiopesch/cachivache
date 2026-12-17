@@ -100,6 +100,15 @@ the GTK window with fictional music, volume and weather data. A lone card
 sits in the centre. Earlier cards keep their full contrast and move below
 the current one when the window is 760 pixels wide or narrower.
 
+The newest card has an accent outline. With three results, the forecast
+uses a single row of hours and the narrow window reduces the gaps between
+cards. The same 375 × 700 GTK stage shows the difference below. All data
+is fictional.
+
+| Before | After |
+| --- | --- |
+| ![The music card runs below the window](three-before.png) | ![All three cards fit and the forecast is outlined](three-after.png) |
+
 With the desktop dependencies, WebKitGTK 6, Xvfb and D-Bus installed,
 run these offline checks from the repository root. Both use an isolated
 display, an in-memory settings backend and synthetic cards.

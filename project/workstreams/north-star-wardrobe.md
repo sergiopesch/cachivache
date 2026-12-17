@@ -38,6 +38,18 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is adding GTK status window checks for #261 to the existing Linux
+CI job on `agent/codex/gtk-ci` in `.github/workflows/ci.yml`.
+
+Codex is testing keyboard focus when the rail fills for #261 on
+`agent/codex/rail-focus` in the desktop stage and its offline fixture.
+
+Codex is testing repeat visits to the synthetic Front and Back views
+for #180 on `agent/codex/orbit-presets` in `gpu-worker/`.
+
+Codex is checking recent request ages in the GTK status window for
+#261 on `agent/codex/status-age` with a synthetic clock.
+
 Codex is measuring recent request rows in the GTK status window for
 #261 on `agent/codex/status-rows` with synthetic history.
 

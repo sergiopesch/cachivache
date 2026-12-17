@@ -97,8 +97,10 @@ def test_with_no_stage_the_result_is_one_say_line(monkeypatch):
 
 def test_no_brave_key_is_reported_not_planned(monkeypatch):
     seen, shown, _, calls = _shop_run(monkeypatch, connect_window=True, key=None)
-    assert calls == {} and not [m for m in shown if m.get("type") == "card"]
-    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["search"]
+    # With the stage up the failure is a notice card, not a notification (#410).
+    (notice,) = [m for m in shown if m.get("type") == "card"]
+    assert (notice["kind"], notice["state"]) == ("status", "error") and "Brave Search key" in notice["data"]["text"]
+    assert calls == {} and not [e for e in seen if e["type"] == "error"]
     assert not any(e["type"] == "computer.commands" for e in seen)
 
 
@@ -133,9 +135,15 @@ def test_a_search_that_fails_midway_takes_its_card_down(monkeypatch):
     monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "k")
     seen, shown, replay = _stage_session_answer(monkeypatch, True, fake_answer)
     types = [(m.get("type"), m.get("id"), m.get("state")) for m in shown]
-    assert types[-1] == ("dismiss", "c_shop", None)
-    assert replay == [{"type": "ready", "v": 1}]  # nothing left to replay
-    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["search"]
+    # The half-filled card comes down, then the failure shows as a notice
+    # card (#410). The products card took the working card's id; this test
+    # gives every other new card the id c_shop.
+    filling = next(m["id"] for m in shown if m.get("kind") == "products")
+    assert filling.startswith("w_")
+    assert types[-2:] == [("dismiss", filling, None), ("card", "c_shop", "error")]
+    assert shown[-1]["kind"] == "status" and shown[-1]["data"]["text"] == "Shop search failed: RuntimeError"
+    assert [m.get("kind") for m in replay if m.get("type") == "card"] == ["status"]  # no products card replays
+    assert not [e for e in seen if e["type"] == "error"]
     assert not any(e["type"] == "computer.commands" for e in seen)
 
 
@@ -148,7 +156,8 @@ def test_a_card_the_user_closed_while_it_filled_gets_no_notification(monkeypatch
     async def closes(what, search, brands=(), **kw):
         yield Product(brand="Zara", name="Jacket", url=ZARA)
         await asyncio.sleep(0.05)
-        await hubs[0].dismiss("c_shop")  # as a Dismiss click does
+        (filling,) = hubs[0].cards  # the products card, under the working card's id
+        await hubs[0].dismiss(filling)  # as a Dismiss click does
         yield Product(brand="Uniqlo", name="Tee", url=UNIQLO)
 
     monkeypatch.setattr(shop, "stream", closes)
@@ -237,7 +246,6 @@ def test_a_shopping_request_naming_a_shop_skips_the_router(said, line, brands, w
 @pytest.mark.parametrize(
     "said",
     [
-        "buy me a black jacket on Zara",  # buying is never this path
         "find me a black jacket",  # no shop named: the router decides
         "find me a black jacket on Zara and then email it to Ana",
         "find me the cheapest black jacket on Zara under 50 pounds",
@@ -369,3 +377,52 @@ def test_observed_mishearings_are_corrected_in_a_clothing_phrase(said, line):
 )
 def test_unknown_words_negations_and_cancellations_never_skip_the_router(said):
     assert answers.early_shop(said) is None
+
+
+@pytest.mark.parametrize(
+    "said,line,what",
+    [
+        ("let's buy some jackets in Zara", "jackets on Zara", "jackets"),  # Sergio's words, 17 Dec
+        ("Let's buy some jackets in Zara.", "jackets on Zara", "jackets"),
+        ("buy me a black jacket on Zara", "black jacket on Zara", "black jacket"),
+        ("I want to buy a black wool coat from Burberry", "black wool coat on Burberry", "black wool coat"),
+        ("vamos a comprar unas zapatillas blancas en Zara", "zapatillas blancas on Zara", "zapatillas blancas"),
+        ("quiero ver chaquetas en Uniqlo", "chaquetas on Uniqlo", "chaquetas"),
+    ],
+)
+def test_buy_wording_shows_the_items_and_never_buys(said, line, what):
+    """He says "let's buy some jackets in Zara" to see the jackets. The SHOP
+    path only searches and shows cards; the search words carry no "buy"."""
+    assert answers.spoken_clause(said) is not None
+    assert answers.early_shop(said) == line
+    assert shop.parse_query(line)[1] == what
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["buy me a pizza on Zara", "let's buy the return policy on Zara", "buy a house in London", "buy it on Zara"],
+)
+def test_buy_wording_about_anything_else_still_goes_to_the_router(said):
+    assert answers.early_shop(said) is None
+
+
+@pytest.mark.parametrize(
+    "line,what",
+    [
+        ("buy some jackets on Zara", "jackets"),
+        ("let's buy some jackets Zara", "jackets"),
+        ("a pair of white sneakers at Uniqlo", "white sneakers"),
+        ("comprar unas zapatillas blancas en Zara", "zapatillas blancas"),
+        ("jackets", "jackets"),
+        # "new" can be the product's own name: it stays.
+        ("New Balance trainers", "New Balance trainers"),
+        ("find me New Balance trainers on Zara", "New Balance trainers"),
+        ("New York Yankees cap on Zara", "New York Yankees cap"),
+    ],
+)
+def test_ask_words_the_router_echoes_never_reach_the_shop_search(line, what):
+    assert shop.parse_query(line)[1] == what
+
+
+def test_new_before_a_garment_is_still_dropped_by_the_closed_grammar():
+    assert answers.early_shop("let's buy new jackets in Zara") == "jackets on Zara"

@@ -189,6 +189,9 @@ class _Live:
     # Undo(session) starts the undo as that session's job and returns it.
     undo: Callable[[object], Awaitable[asyncio.Task]] | None
     card_undo: bool = False  # Undo is the card's own: once claimed it is gone
+    # Called (never awaited) after the user closed this card with Dismiss;
+    # not when the brain takes it down or replaces it.
+    on_dismiss: Callable[[], None] | None = None
 
 
 @dataclass(eq=False)
@@ -208,6 +211,7 @@ class StageHub:
         # runs on the newest one that can act.
         self.clients: list = []
         self._reports: set[asyncio.Task] = set()  # undo outcomes being reported
+        self._timers: set[asyncio.Task] = set()  # notices leaving by themselves
         self.uid = os.getuid() if hasattr(os, "getuid") else None
         self.peer_uid = peer_uid
         # Orders card changes against a stage's replay-then-subscribe, so a
@@ -223,6 +227,9 @@ class StageHub:
         # A stage was dropped without confirming it hid its cards: its window
         # may still show them, so no capture until a stage confirms a mask.
         self.suspect = False
+        # (monotonic time, question) last answered for this launch, so a
+        # spoken follow-up in the next utterance's session has its context.
+        self.last_question: tuple[float, str] | None = None
 
     @property
     def enabled(self) -> bool:
@@ -247,6 +254,7 @@ class StageHub:
         undo=None,
         keep_undelivered=True,
         replace_only=False,
+        on_dismiss=None,
     ) -> int:
         """Show or update a card. A card id belongs to the owner that first published it.
         Returns how many connected stages received it now (0: nobody saw it yet,
@@ -270,15 +278,48 @@ class StageHub:
             if key is not None:
                 for cid in [c for c, live in self.cards.items() if _single_key(live.msg) == key]:
                     await self._dismiss_locked(cid)
-            self.cards[msg["id"]] = _Live(msg, offered, owner, on_action, undo, card_undo=undo is not None)
+            self.cards[msg["id"]] = _Live(
+                msg, offered, owner, on_action, undo, card_undo=undo is not None, on_dismiss=on_dismiss
+            )
             delivered = await self._broadcast(msg)
             if not delivered and not keep_undelivered:
                 del self.cards[msg["id"]]
             return delivered
 
+    @property
+    def masked_now(self) -> bool:
+        """A screen capture holds the stage empty right now."""
+        return self._masks > 0
+
+    def is_working(self, card_id: str) -> bool:
+        """The card under this id is still a request's "working" card (no
+        result has replaced it)."""
+        live = self.cards.get(card_id)
+        return live is not None and live.msg.get("data", {}).get("variant") == "working"
+
     async def dismiss(self, card_id: str) -> None:
         async with self._order:
             await self._dismiss_locked(card_id)
+
+    async def clear(self) -> None:
+        """Take every card down: a new request starts on an empty stage
+        (Sergio, 17 Dec: show only what he just asked for, never the history).
+        Their Undo goes with them, and nothing replays to a later window."""
+        async with self._order:
+            for cid in list(self.cards):
+                await self._dismiss_locked(cid)
+
+    def dismiss_later(self, card_id: str, after: float) -> None:
+        """Take a card down by itself after `after` seconds (a notice). The
+        hub owns the timer: the session that showed it may be long closed."""
+
+        async def run():
+            await asyncio.sleep(after)
+            await self.dismiss(card_id)
+
+        task = asyncio.create_task(run())
+        self._timers.add(task)
+        task.add_done_callback(self._timers.discard)
 
     @asynccontextmanager
     async def masked(self, timeout: float = MASK_TIMEOUT_S):
@@ -420,7 +461,13 @@ class StageHub:
         if not _is_id(action_id) or action_id not in live.offered:
             return "not_offered"
         if action_id == "dismiss":
-            await self.dismiss(card_id)
+            async with self._order:
+                # Only while it is still this card: one replaced meanwhile
+                # under the same id has its own meaning for Dismiss.
+                mine = self.cards.get(card_id) is live
+                await self._dismiss_locked(card_id)
+            if mine and live.on_dismiss is not None:
+                live.on_dismiss()
             return None
         if action_id == "undo" and live.card_undo:
             # Claimed before it runs: a second click, even mid-undo, is refused

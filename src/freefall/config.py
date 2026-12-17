@@ -36,6 +36,8 @@ DEFAULT_KEY_ENVS: dict[str, list[str]] = {
     # Web and image search (ADR 0003). On Linux scripts/linux/with-keys.sh
     # loads it from the desktop keyring.
     "brave": ["BRAVE_SEARCH_API_KEY", "BRAVE_API_KEY"],
+    # Product data with prices and sizes for shop cards (ADR 0004 step C).
+    "channel3": ["CHANNEL3_API_KEY"],
     # Bearer key of a dexter-server started with DEXTER_SERVER_KEY (optional).
     "dexter": ["FREEFALL_DEXTER_KEY"],
 }
@@ -84,6 +86,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "risk_threshold",
         "risk_timeout_s",
         "risk_fast_path",
+        "answers_early_search",
         "confirmations",
         "pointer",
         "dexter_url",
@@ -201,6 +204,14 @@ class Config:
     # app or folder (#175).
     # False: every mutating command waits for the decider.
     risk_fast_path: bool = True
+    # True: a plain question (no screen, no "my", no codes or numbers,
+    # nothing to do) is sent to the web search service while the answer
+    # router is still deciding, so the two waits overlap (tools/answer.py
+    # early_search). The question then reaches the search service even when
+    # the router goes on to answer it itself or to act, so this is the
+    # user's choice. False (default): nothing is searched before the router
+    # says SEARCH.
+    answers_early_search: bool = False
     # Ask before irreversible, high-risk actions (send, delete, pay,
     # credentials). False: never ask; deny rules still apply. A client can
     # turn it off per session (session.create `confirmations: false`).

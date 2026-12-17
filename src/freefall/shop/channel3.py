@@ -115,6 +115,15 @@ def _price(offer: dict) -> tuple[Decimal | None, str | None]:
     return value, currency
 
 
+_ORDER = ("XXXS", "XXS", "XS", "S", "M", "L", "XL", "XXL", "2XL", "XXXL", "3XL", "4XL", "5XL")
+
+
+def _ordered(sizes: list[str]) -> list[str]:
+    """Letter sizes smallest first ("3XL,L,M,S" came from Uniqlo); any other
+    list stays as the shop gave it."""
+    return sorted(sizes, key=_ORDER.index) if sizes and all(s in _ORDER for s in sizes) else sizes
+
+
 def _sizes(variants) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """(sizes listed, sizes in stock). A value is an object with ``label``
     (and ``exists`` / ``available``) in Channel3's variant model; a plain
@@ -143,7 +152,7 @@ def _sizes(variants) -> tuple[tuple[str, ...], tuple[str, ...]]:
             # Separately: a repeat of a size may be the one that says it is in stock.
             if isinstance(value, dict) and value.get("available") is True and label not in stocked:
                 stocked.append(label)
-    return tuple(listed[:24]), tuple(stocked[:24])
+    return tuple(_ordered(listed)[:24]), tuple(_ordered(stocked)[:24])
 
 
 _CHILD_SIZE = re.compile(r"[\d½¼¾]\s*(?:years?|yrs?|months?|mths?)\b|^\d+(?:\.5|½)?C$", re.I)

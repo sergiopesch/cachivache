@@ -333,3 +333,10 @@ def test_a_repeated_garment_is_answered_from_memory_and_an_empty_answer_is_not_k
     assert asyncio.run(run("black jacket", ("uniqlo",))) == ["second"]  # another shop is another search
     clock[0] = channel3.CACHE_S + 1
     assert asyncio.run(run("black jacket", ("zara",))) == ["third"]  # too old: asked again
+
+
+def test_letter_sizes_are_put_in_order_and_other_lists_left_alone():
+    [p] = channel3.read({"products": [_sized(["3XL", "L", "M", "S", "XL", "XS", "XXL"])]}, "zara")
+    assert p.sizes == ("XS", "S", "M", "L", "XL", "XXL", "3XL")
+    [p] = channel3.read({"products": [_sized(["32", "30", "M"])]}, "zara")
+    assert p.sizes == ("32", "30", "M")

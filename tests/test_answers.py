@@ -498,6 +498,192 @@ def test_anything_outside_the_grammar_is_routed_and_never_searched_early(reply):
     assert (out is None) == (not reply.startswith("ANSWER"))
 
 
+@pytest.mark.parametrize(
+    "said, words",
+    [
+        ("Who won the last Formula 1 race?", "Who won the last Formula 1 race"),
+        ("¿Cuánto es un euro en libras hoy?", "Cuánto es un euro en libras hoy"),
+        (
+            "what time does the Zara on Oxford Street close today",
+            "what time does the Zara on Oxford Street close today",
+        ),
+        # Something to do, never a search before the router says so.
+        ("open the weather app", None),
+        ("search for flights to Madrid", None),
+        ("play some music", None),
+        # The screen, an earlier request or the person asking.
+        ("what does this say?", None),
+        ("what is on the screen?", None),
+        ("when is my next meeting?", None),
+        ("where did I save the report?", None),
+        ("¿qué pone en la pantalla?", None),
+        ('how do you say "good morning" in Spanish?', None),
+        ("what is " + "very " * 40 + "long?", None),
+        # Anything that could be a secret or an identifier.
+        ("What is the verification code 123456 for?", None),
+        ("What does the password reset link in the clipboard say?", None),
+        ("what is the phone number of the dentist", None),
+        ("which bank has sort code 40-47-84", None),
+        ("¿cuál es la contraseña del wifi?", None),
+    ],
+)
+def test_only_a_plain_question_is_searched_before_the_router_decides(said, words):
+    assert answers.early_search(said) == words
+
+
+def _routed(question, reply, search, **kw):
+    provider = FakeProvider(script=[reply, "It was him.\n"], first_token_s=0.2)
+    return provider, answers.answer(
+        question, provider, "k", today=TODAY, search=search, speculate=True, early_questions=True, **kw
+    )
+
+
+def test_a_plain_question_is_searched_while_the_router_decides():
+    """Router 0.2 s and search 0.2 s overlap: the answer model starts at
+    about 0.2 s, not 0.4 s. The results searched in the user's words are
+    used; the router's query is kept as the question for follow-ups."""
+    calls, search = _timed_search(WEATHER, delay=0.2)
+
+    async def go():
+        t0 = asyncio.get_running_loop().time()
+        _, coro = _routed("Who won the last Formula 1 race?", "SEARCH last Formula 1 race winner\n", search)
+        out = await coro
+        return out, asyncio.get_running_loop().time() - t0
+
+    out, took = run(go())
+    assert calls == ["Who won the last Formula 1 race"]  # one search, started before the route
+    assert out.kind == "search" and out.text == "It was him." and out.query == "last Formula 1 race winner"
+    assert out.ms["search"] < 100  # only the wait left after routing
+    assert took < 0.75  # 0.2 (both) + 0.2 + answer 0.2, never 0.2 + 0.2 + ...
+
+
+@pytest.mark.parametrize("reply", ["ANSWER 391.\n", "ACT\n", "SHOP black coat\n"])
+def test_an_early_search_the_route_did_not_need_is_dropped_unread(reply):
+    done = []
+
+    async def search(query, key):
+        try:
+            await asyncio.sleep(1)
+            done.append(query)
+        except asyncio.CancelledError:
+            done.append("cancelled")
+            raise
+        return WEATHER
+
+    _, coro = _routed("What is 17 times 23?", reply, search)
+    out = run(coro)
+    assert done == ["cancelled"]
+    assert (out.kind if out else None) == {"ANSWER": "answer", "ACT": None, "SHOP": "shop"}[reply.split()[0]]
+
+
+@pytest.mark.parametrize("fail", [None, web.SearchError("Brave Search: HTTP 503")])
+def test_an_early_search_that_fails_or_finds_nothing_falls_back_to_the_routers_query(fail):
+    calls = []
+
+    async def search(query, key):
+        calls.append(query)
+        if len(calls) == 1:
+            if fail:
+                raise fail
+            return []
+        return WEATHER
+
+    _, coro = _routed("Who won the last Formula 1 race?", "SEARCH last Formula 1 race winner\n", search)
+    out = run(coro)
+    assert calls == ["Who won the last Formula 1 race", "last Formula 1 race winner"]
+    assert out.text == "It was him."
+
+
+def test_a_router_failure_reads_no_early_search():
+    done = []
+
+    async def search(query, key):
+        try:
+            await asyncio.sleep(1)
+        except asyncio.CancelledError:
+            done.append("cancelled")
+            raise
+
+    class Broken:
+        async def stream(self, *a, **k):
+            await asyncio.sleep(0.05)
+            raise RuntimeError("HTTP 500")
+            yield ""
+
+    with pytest.raises(answers.RouteError):
+        run(
+            answers.answer(
+                "Who won the last Formula 1 race?", Broken(), "k", today=TODAY, search=search, early_questions=True
+            )
+        )
+    assert done == ["cancelled"]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "What is the verification code 123456 for?",
+        "What does the password reset link in the clipboard say?",
+        "Translate Acme acquisition postponed until Friday into Spanish",
+        "How do you say the merger is off in French?",
+        "Traduce la reunión se cancela al inglés",
+        "¿Cómo se dice despido en inglés?",
+    ],
+)
+@pytest.mark.parametrize("reply", ["ANSWER I can't tell.\n", "ACT\n", "SEARCH something\n"])
+def test_a_sensitive_question_is_never_searched_before_the_route(said, reply):
+    calls, search = _timed_search(WEATHER, delay=0.01)
+    _, coro = _routed(said, reply, search)
+    run(coro)
+    assert calls == (["something"] if reply.startswith("SEARCH") else [])
+
+
+@pytest.mark.parametrize("how", ["stop", "deadline"])
+def test_a_stop_or_the_deadline_during_the_early_search_searches_nothing_more(how):
+    """Router says SEARCH at 0.1 s while the early search is still out. A
+    Stop, or the answer deadline, in that wait ends the request: the caller
+    is told, and the router's own query is never searched as a fallback."""
+    calls = []
+
+    async def search(query, key):
+        calls.append(query)
+        await asyncio.sleep(5)
+        return WEATHER
+
+    async def go():
+        provider = FakeProvider(script=["SEARCH last Formula 1 race winner\n", "It was him.\n"], first_token_s=0.1)
+        job = asyncio.create_task(
+            answers.answer(
+                "Who won the last Formula 1 race?",
+                provider,
+                "k",
+                today=TODAY,
+                search=search,
+                early_questions=True,
+                answer_timeout_s=0.3 if how == "deadline" else 6.0,
+            )
+        )
+        if how == "stop":
+            await asyncio.sleep(0.3)
+            job.cancel()
+        with pytest.raises(asyncio.CancelledError if how == "stop" else web.SearchError):
+            await job
+
+    run(go())
+    assert calls == ["Who won the last Formula 1 race"]
+
+
+def test_the_setting_is_off_unless_the_user_turns_it_on():
+    assert Config().answers_early_search is False
+
+
+def test_with_the_setting_off_nothing_is_searched_before_the_route():
+    calls, search = _timed_search(WEATHER, delay=0.01)
+    provider = FakeProvider(script=["ANSWER 391.\n"], first_token_s=0.05)
+    out = run(answers.answer("What is 17 times 23?", provider, "k", today=TODAY, search=search, speculate=True))
+    assert calls == [] and out.kind == "answer"
+
+
 def test_a_router_failure_searches_nothing():
     calls, search = _timed_search(WEATHER, delay=0.5)
 
@@ -731,7 +917,19 @@ def _stage_session_answer(monkeypatch, connect_window, fake_answer=None):
                     w.close()
                 return seen, shown, replay
 
-    return asyncio.run(go())
+    seen, shown, replay = asyncio.run(go())
+    # Every request first shows its "working" card, which the result then
+    # replaces under the same id. The tests of the result read what follows
+    # it; the working card has its own tests (EVERYTHING_SHOWN).
+    EVERYTHING_SHOWN[:] = shown
+    return seen, [m for m in shown if not _is_working(m)], replay
+
+
+EVERYTHING_SHOWN: list = []
+
+
+def _is_working(m) -> bool:
+    return m.get("type") == "card" and m.get("data", {}).get("variant") == "working"
 
 
 def test_a_launch_tied_session_shows_the_answer_as_a_card_not_a_say_line(monkeypatch):
@@ -1724,3 +1922,186 @@ def test_a_failed_search_is_a_card_hands_free_too(monkeypatch):
     seen, cards = asyncio.run(go())
     assert not [e for e in seen if e["type"] == "error"]
     assert cards[-1]["data"]["text"].startswith("Web search failed") and cards[-1]["title"] == "That didn't work"
+
+
+def test_a_request_shows_a_working_card_at_once_and_the_answer_takes_its_place(monkeypatch):
+    """#436: something is on screen the moment a request is accepted. The
+    working card carries nothing the user said, and the result replaces it
+    under the same id, so the stage never holds both."""
+    from jsonschema import Draft202012Validator
+
+    seen, shown, replay = _stage_session_answer(monkeypatch, connect_window=True)
+    first, last = EVERYTHING_SHOWN[0], EVERYTHING_SHOWN[-1]
+    assert (first["kind"], first["state"], first["title"]) == ("status", "pending", "")
+    assert first["data"]["variant"] == "working" and first["data"]["label"] == "weather"
+    assert isinstance(first["data"]["accepted_ms"], int) and 0 <= first["data"]["accepted_ms"] < 1000
+    assert "London" not in json.dumps(first) and "weather in" not in json.dumps(first)
+    schema = json.loads((Path(__file__).resolve().parents[1] / "protocol" / "stage.v1.json").read_text())
+    Draft202012Validator(schema).validate(first)
+    assert last["kind"] == "answer" and last["id"] == first["id"]
+    assert not [m for m in EVERYTHING_SHOWN if m["type"] == "dismiss"]
+    assert [m["kind"] for m in replay if m.get("type") == "card"] == ["answer"]
+    assert shown == [last]
+
+
+def test_a_stopped_request_takes_its_working_card_down(monkeypatch):
+    async def fake_answer(request, provider, key, partial=None, **kw):
+        asyncio.get_running_loop().create_task(partial.__self__.session.stop())
+        await asyncio.sleep(5)
+
+    seen, shown, replay = _stage_session_answer(monkeypatch, True, fake_answer)
+    working, gone = EVERYTHING_SHOWN
+    assert working["data"]["variant"] == "working"
+    assert gone == {"type": "dismiss", "id": working["id"]}
+    assert replay == [{"type": "ready", "v": 1}]
+
+
+def test_an_answer_that_falls_back_to_a_notification_leaves_no_working_card(monkeypatch):
+    """With no stage window nothing is delivered: no working card is kept
+    for a window that connects later, and the answer is one say line."""
+    seen, shown, replay = _stage_session_answer(monkeypatch, connect_window=False)
+    assert [e["data"]["text"] for e in seen if e["type"] == "say"] == [SUMMARY]
+    assert replay == [{"type": "ready", "v": 1}]
+
+
+def test_the_planner_never_runs_under_a_working_card(monkeypatch):
+    from freefall.server.session import Session
+
+    async def to_planner(request, provider, key, **kw):
+        return None  # ACT: the screen planner takes it
+
+    from freefall.server.session import CaptureRefused
+
+    up = []
+
+    @asynccontextmanager
+    async def capture(self):
+        # Where the planner hides the stage before it captures the screen.
+        up.append(dict(self.stage.cards))
+        raise CaptureRefused("no capture in this test", "stage")
+        yield
+
+    monkeypatch.setattr(Session, "_stage_masked", capture)
+    seen, shown, replay = _stage_session_answer(monkeypatch, True, to_planner)
+    working = EVERYTHING_SHOWN[0]
+    assert working["data"]["variant"] == "working" and working["data"]["label"] == "weather"
+    assert {"type": "dismiss", "id": working["id"]} in EVERYTHING_SHOWN
+    assert up == [{}], "the working card was still up when the planner began"
+    assert not [m for m in replay if m.get("type") == "card" and _is_working(m)]
+
+
+@pytest.mark.parametrize("still_working_s", [0, 5])
+def test_closing_the_working_card_stops_the_request_and_nothing_comes_back(monkeypatch, still_working_s):
+    """The user closes "working" while the request is still running: it is
+    a Stop. No result re-opens the card, and no notification replaces it,
+    whether the result is ready in that same instant (0) or still seconds
+    away (5)."""
+
+    async def fake_answer(request, provider, key, partial=None, **kw):
+        session = partial.__self__.session
+        (working,) = session.stage.cards
+        assert await session.stage.action(working, "dismiss") is None  # as a Dismiss click does
+        if still_working_s:
+            await asyncio.sleep(still_working_s)
+        return answers.Outcome("search", SUMMARY, "weather London", WEATHER, {"route": 1.0})
+
+    seen, shown, replay = _stage_session_answer(monkeypatch, True, fake_answer)
+    working, gone = EVERYTHING_SHOWN
+    assert _is_working(working) and gone == {"type": "dismiss", "id": working["id"]}
+    assert [e for e in seen if e["type"] in ("say", "error")] == []
+    assert seen[-1]["data"]["state"] == "stopped"
+    assert replay == [{"type": "ready", "v": 1}]
+
+
+def test_a_working_card_closed_by_the_user_does_not_block_the_next_request(monkeypatch):
+    """The mark that keeps a closed request's result away belongs to that
+    request only: once its Stop has run, the next request shows as usual."""
+    from freefall.server.stage import StageHub
+
+    from test_stage import TOKEN
+
+    calls = []
+
+    async def fake_answer(request, provider, key, partial=None, **kw):
+        session = partial.__self__.session
+        calls.append(request)
+        if len(calls) == 1:
+            (working,) = session.stage.cards
+            await session.stage.action(working, "dismiss")
+        return answers.Outcome("search", SUMMARY, "weather London", WEATHER, {"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def go():
+        stage = StageHub(TOKEN)
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            s.stage = stage
+            stage._broadcast = lambda msg: asyncio.sleep(0, 1)  # one window, always delivered
+            await _send(ws, "input.text.append", text="what's the weather in London")
+            first = await _events(ws)
+            await _send(ws, "input.text.append", text="what's the weather in Madrid")
+            # The first request's Stop may still report "stopped" once more.
+            second = await _events(ws, until=("done",))
+            return (
+                first[-1]["data"]["state"],
+                second[-1]["data"]["state"],
+                [c.msg["kind"] for c in stage.cards.values()],
+            )
+
+    assert asyncio.run(go()) == ("stopped", "done", ["answer"])
+
+
+def test_a_stop_while_the_working_card_is_being_written_still_takes_it_down(monkeypatch):
+    """Stop can land while the card is on its way to the stage window: the
+    hub already holds it, so the clean-up must know its id by then."""
+    from freefall.server.stage import StageHub
+
+    real = StageHub._broadcast
+    held = []
+
+    async def slow(self, msg):
+        if msg.get("type") == "card" and _is_working(msg) and not held:
+            held.append(msg["id"])
+            asyncio.get_running_loop().create_task(self.cards[msg["id"]].owner.stop())
+            await asyncio.sleep(0.2)  # the socket write the Stop interrupts
+        return await real(self, msg)
+
+    monkeypatch.setattr(StageHub, "_broadcast", slow)
+    hubs = []
+    init = StageHub.__init__
+    monkeypatch.setattr(StageHub, "__init__", lambda self, *a, **k: (init(self, *a, **k), hubs.append(self))[0])
+    seen, shown, replay = _stage_session_answer(monkeypatch, True)
+    assert held and hubs[0].cards == {}
+    assert not [m for m in replay if m.get("type") == "card"]
+    assert seen[-1]["data"]["state"] == "stopped"
+
+
+def test_router_and_answer_ask_for_the_lowest_reasoning_effort_the_model_has():
+    """GPT-6 Luna reasons at medium effort unless told otherwise: seconds
+    before a one-line route. Providers that name a quick effort get it on both
+    calls; providers that name none get no extra argument."""
+
+    class Quick:
+        quick_effort = "none"
+
+        def __init__(self):
+            self.calls = []
+
+        async def stream(self, messages, **k):
+            self.calls.append(k)
+            yield "SEARCH who won" if len(self.calls) == 1 else "They won."
+
+    class Plain(Quick):
+        quick_effort = None
+
+    async def search(query, key):
+        return [answers.web.Result("T", "https://example.com", "They won.")]
+
+    for provider, expected in ((Quick(), {"effort": "none"}), (Plain(), {})):
+        out = run(answers.answer("who won the match", provider, "k", today=TODAY, search=search))
+        assert out.text == "They won."
+        route, summary = provider.calls
+        assert route["max_tokens"] == answers.ROUTE_MAX_TOKENS
+        assert {k: v for k, v in route.items() if k == "effort"} == expected
+        assert {k: v for k, v in summary.items() if k == "effort"} == expected

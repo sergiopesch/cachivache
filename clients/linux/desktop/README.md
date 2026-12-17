@@ -74,6 +74,9 @@ These captures use sample requests and the Cachivache icons from [#271](https://
 
 ### Status window check
 
+The Linux CI job runs this check in both normal and high contrast on
+Xvfb. The tray-only test runs first, before CI installs GTK 4.
+
 Use an isolated display with GTK 4.12 or newer, libadwaita and PyGObject. From the
 repository root on Linux with Xvfb and D-Bus installed, run
 
@@ -105,6 +108,11 @@ is read in memory. Check legibility in the installed GNOME panel separately.
 The status window reuses up to six rows, newest first. It refreshes the
 age, result and icon even when a request changes in place. Request text
 and details appear as plain text. Clearing the history removes the rows.
+
+While the window is open, one timer updates the labels at the next
+minute change for any request. After an hour a request shows its local
+time. Hiding the window, clearing the list or reaching an hour for every
+request stops the timer. Reopening the window brings the times up to date.
 
 The [status window check](#status-window-check) covers these transitions.
 For timings alone, append `--measure` to that command. It measures the

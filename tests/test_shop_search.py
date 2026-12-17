@@ -593,7 +593,7 @@ def test_the_catalogs_own_repeat_shows_once():
         return []
 
     async def catalog(what, brands):
-        return [_priced("Zara", "Leather Sneakers"), _priced("Zara", "Leather Sneakers")]
+        return [_priced("Zara", "Leather jacket"), _priced("Zara", "Leather jacket")]
 
     out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog))
     assert len(out) == 1
@@ -721,7 +721,7 @@ def test_the_item_crumb_is_dropped_from_a_zara_name():
     assert p.name == "Cropped buttoned jacket · Black"
 
 
-def test_priced_products_replace_the_womens_record_first_and_garment_matches_come_first():
+def test_priced_products_replace_the_womens_record_first_and_must_name_the_garment():
     async def run(query):
         return [
             Result("WOOL JACKET - Grey", "https://www.zara.com/uk/en/wool-jacket-p01234561.html", ""),
@@ -734,12 +734,38 @@ def test_priced_products_replace_the_womens_record_first_and_garment_matches_com
 
     async def catalog(what, brands):
         await asyncio.sleep(0.2)
-        return [_priced("Zara", "Slim chino trousers"), _priced("Zara", "Suede jacket")]
+        return [_priced("Zara", "Leather belt"), _priced("Zara", "Suede jacket")]
 
     out = asyncio.run(
         collect(what="jackets", search=run, fetch=_unreadable(), brands=("zara",), per_brand=4, catalog=catalog)
     )
     names = [p.name for p in out]
-    # The jacket is placed first and takes the women's record's place; the chinos take the last one left.
+    # The jacket takes the women's record's place; the belt is not a jacket and is dropped.
     assert "Suede jacket" in names and not any("woman" in n.casefold() for n in names)
-    assert len(out) == 4 and sum(p.price is not None for p in out) == 2
+    assert len(out) == 4 and sum(p.price is not None for p in out) == 1
+
+
+@pytest.mark.parametrize(
+    "what, name, ok",
+    [
+        ("leather shoes", "Italian Leather Slide Buckle Belt", False),
+        ("leather shoes", "Leather Derby Shoes", True),
+        ("leather shoes", "LEATHER SNEAKERS", True),
+        ("grey hoodie", "Men's Seamless Down Parka", False),
+        ("grey hoodie", "Sweat Pullover Hoodie", True),
+        ("slim jeans", "Men's Slim Chino Trousers", False),
+        ("slim jeans", "Basic Slim Jeans", True),
+        ("wool coat", "Men's 100% Merino Wool Sweater", False),
+        ("white t-shirts", "Basic Heavyweight T-shirt", True),
+        ("black jackets", "Regular Fit Rib Jacket", True),
+    ],
+)
+def test_a_catalog_product_must_name_the_garment(what, name, ok):
+    assert search_mod.names_garment(what, name) is ok
+
+
+def test_hidden_characters_are_dropped_from_names():
+    p = search_mod.tidy(
+        Product(brand="Burberry", name="Terrace Sneakers\u200b", url="https://uk.burberry.com/x-p80012345")
+    )
+    assert p.name == "Terrace Sneakers"

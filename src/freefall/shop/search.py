@@ -112,11 +112,38 @@ def from_result(result: web.Result, brand_key: str) -> Product | None:
     )
 
 
+# What a shop may call the garment asked for. The catalog answered "leather
+# shoes" with belts and "grey hoodie" with a parka and a T-shirt on Uniqlo
+# (ThinkPad, 17 Dec): its products must name the garment or one of these.
+_ALSO = {
+    "shoe": ("shoe", "sneaker", "trainer", "loafer", "derby", "boot", "moccasin"),
+    "trainer": ("trainer", "sneaker"),
+    "sneaker": ("sneaker", "trainer"),
+    "coat": ("coat", "parka", "trench"),
+    "trousers": ("trouser", "chino", "pants"),
+    "pants": ("pants", "trouser", "chino"),
+    "jumper": ("jumper", "sweater", "knit"),
+    "sweater": ("sweater", "jumper", "knit"),
+    "hoodie": ("hoodie", "hooded sweat", "sweat hoodie"),
+    "t-shirt": ("t-shirt", "tee"),
+    "jeans": ("jeans",),
+}
+
+
+def names_garment(what: str, name: str) -> bool:
+    """``name`` says it is the garment ``what`` asks for (its last word)."""
+    noun = (singular(what).casefold().split() or [""])[-1]
+    low = name.casefold()
+    return not noun or any(word in low for word in _ALSO.get(noun, (noun,)))
+
+
 def _longer(a: str, b: str) -> bool:
     """One tail is the other plus ", more" ("men" and "men, nylon")."""
     short, long = sorted((a, b), key=len)
     return bool(short) and long.startswith(short + ",")
 
+
+_HIDDEN = re.compile("[\u200b-\u200d\u2060\ufeff]")  # zero-width characters in a shop's title
 
 # A listing-page crumb read as the colour: "Basic slim jeans - View All-JEANS-MAN".
 _CRUMB = re.compile(r"\s+[-·]\s+view all\b.*$|\s+-\s+the item\b(?:(?!\s[-·]\s).)*", re.I)
@@ -136,7 +163,7 @@ def tidy(product: Product) -> Product:
     with what follows it after a dot. Display only: no word is added or
     dropped, and no field is guessed from the name (the tail may be a colour,
     a size or a price)."""
-    name = " ".join(_CRUMB.sub("", _SHOP_TAIL.sub("", product.name)).split())
+    name = " ".join(_CRUMB.sub("", _SHOP_TAIL.sub("", _HIDDEN.sub("", product.name))).split())
     head, sep, tail = name.rpartition(" - ")
     letters = [c for c in head if c.isalpha()]
     if sep and len(letters) >= 3 and all(c.isupper() for c in letters):
@@ -330,10 +357,7 @@ async def stream(
                 result = task.result()
                 if task.get_name() == "catalog":
                     shop, products = result
-                    # "Slim jeans" brought chinos too (ThinkPad, 17 Dec):
-                    # products that name the garment asked for go first.
-                    noun = singular(what).casefold().split()[-1:] or [""]
-                    products = sorted(products, key=lambda p: noun[0] not in p.name.casefold())
+                    products = [p for p in products if names_garment(what, p.name)]
                     for product in products:
                         event = priced(shop, product) if by_name.get(product.brand) == shop else None
                         if event is not None:

@@ -16,12 +16,10 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 #focus { flex: 1; min-width: 0; max-width: 660px; }
 .cc-card:focus-visible { outline: 2px solid var(--cc-ink); outline-offset: -4px; }
 /* A temporary notice gets the stage to itself. Keep previous slots
-   intact for Dismiss and expiry. A superseded notice never fills the rail. */
+   intact for Dismiss and expiry. */
 #focus:has(.cc-notice) { max-width: 460px; }
 #focus:has(.cc-notice) + #rail,
-#rail > :has(> .cc-notice),
-#rail:empty,
-#rail:has(.cc-notice):not(:has(.cc-card:not(.cc-notice))) { display: none; }
+#rail:empty { display: none; }
 .cc-notice { --cc-gap: 10px; --cc-pad: 20px; --cc-radius: 24px; }
 .cc-notice .cc-message { font-size: 1rem; color: var(--cc-muted); }
 #rail {
@@ -65,6 +63,16 @@ body { margin: 0; font-family: system-ui, sans-serif; }
   column-gap: 2px;
 }
 #rail:has(> :nth-child(2)) .cc-hours .cc-muted { font-size: .8125rem; }
+
+/* “Muted (100%)” can wrap onto a second row. Keep the single-line
+   height, but let a wrapped change use the space around the levels. */
+@media (width > 760px) {
+  #rail:has(> :nth-child(2)) .cc-change {
+    min-block-size: calc(1.5lh + 16px);
+    padding-block: 0;
+    row-gap: var(--cc-unit);
+  }
+}
 
 @media (max-width: 760px) {
   #stage:has(#rail > :nth-child(2)) {

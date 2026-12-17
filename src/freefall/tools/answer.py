@@ -213,6 +213,13 @@ _AND = re.compile(r",?\s+(?:and then|and also|and|then|y luego|y)\s+|,\s+(?=\S)"
 # only makes sense with it: such a sentence stays whole.
 _POINTS_BACK = re.compile(r"\b(?:it|its|that|this|them|those|these|there|one|lo|la|los|las|eso|esto|ahí|ahi)\b", re.I)
 MAX_REQUESTS = 3
+# The only words that may run into a request with just a comma between: the
+# speaker thinking aloud. A closed list, matched whole.
+_THINKING = re.compile(
+    _FILLER + r"(?:(?:so )?(?:i was (?:just )?thinking|i think|i guess|i wonder|you know|let me think|let me see|"
+    r"let's see|yeah|yes|yep|hmm+|mm+|honestly|a ver|estaba pensando|pues nada|ya sabes)?)[.!]?",
+    re.I,
+)
 # A sentence that opens as a question is one question, whatever it mentions.
 _ASKS = re.compile(
     r"^" + _FILLER + r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|"
@@ -269,8 +276,14 @@ def spoken_requests(text: str) -> list[str] | None:
             cut = next((m for m in re.finditer(r",\s+", part) if _REQUEST.match(part[m.end() :])), None)
             if cut is None:
                 continue
-            if any(_QUALIFIER.match(p.strip()) for p in part[: cut.start()].split(",")):
+            before = [p.strip() for p in part[: cut.start()].split(",")]
+            if any(_QUALIFIER.match(p) for p in before):
                 return None  # "that was good, no, play it again"
+            if not all(_THINKING.fullmatch(p) for p in before):
+                # Anything else in front may report or reject the words that
+                # follow ("My friend said, turn it down", "I was told not
+                # to, open Firefox"): not a request of the user's.
+                continue
             part = part[cut.end() :]
         requests.extend(_halves(part))
     return requests[:MAX_REQUESTS] or None

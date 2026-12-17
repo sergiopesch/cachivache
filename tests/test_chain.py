@@ -35,6 +35,12 @@ CAPS = ["open.app_only", "media.mpris", "answers.disclosed", "requests.queue"]
         ("That was good, no, play it again.", None),
         ("Play some music. Don't do that.", None),
         ("Nice day. I like it.", None),
+        # Words in front of a comma that report or reject what follows (Codex, #430).
+        ("My friend said, turn the volume down.", None),
+        ("I was told not to, open Firefox.", None),
+        ("The instructions say, turn the volume down.", None),
+        ("Play some music. My friend said, turn the volume down.", ["Play some music."]),
+        ("I was thinking, um, turn the volume down.", ["um, turn the volume down."]),
         ("Turn the volume down. I don't think so.", None),
         ("Play some music. I don't think you should.", None),
         ("Turn the volume down. I meant, play some music.", None),
@@ -246,3 +252,25 @@ def test_a_follow_up_after_a_question_keeps_the_word_that_marks_it():
     said = "What's the weather in London? And tomorrow?"
     assert answers.spoken_requests(said) == ["What's the weather in London?", "And tomorrow?"]
     assert answers.follow_up("And tomorrow?") is not None
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "My friend said, turn the volume down.",
+        "I was told not to, open Firefox.",
+        "The instructions say, turn the volume down.",
+        "My friend said, turn the volume down. The instructions say, open Firefox.",
+    ],
+)
+def test_reported_or_rejected_words_before_a_comma_never_run(said):
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            seen = await _events(
+                ws, lambda e: e["type"] == "task.updated" and e["data"]["state"] in ("done", "stopped")
+            )
+            assert not _lines(seen) and seen[-1]["data"]["state"] == "stopped" and s.chain is None
+
+    asyncio.run(run())

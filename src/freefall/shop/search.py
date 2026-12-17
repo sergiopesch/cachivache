@@ -105,17 +105,29 @@ def tidy(product: Product) -> Product:
     return replace(product, name=name[:200])
 
 
-def candidates(results: list[web.Result], brand_key: str, limit: int = PER_BRAND) -> list[str]:
-    """UK product page URLs of one shop from its search results, in rank order."""
+# Sergio shops for himself. Until the profile card says who the clothes are
+# for, pages a shop marks as women's or children's go after the rest (they
+# are kept: a short list beats an empty card), unless the request names them.
+_NOT_MENS = re.compile(
+    r"\b(?:wom[ae]ns?|ladies|girls?|boys?|child(?:rens?)?|kids?|toddlers?|infants?|newborns?|bab(?:y|ies)|juniors?|teens?"
+    r"|mujer(?:es)?|niñ[ao]s?|beb[eé]s?)\b",
+    re.I,
+)
+
+
+def candidates(results: list[web.Result], brand_key: str, limit: int = PER_BRAND, what: str = "") -> list[str]:
+    """UK product page URLs of one shop from its search results, in rank
+    order, men's and unmarked pages first (see ``_NOT_MENS``)."""
     brand = BRANDS[brand_key]
-    out: list[str] = []
+    first: list[str] = []
+    after: list[str] = []
+    asked = bool(_NOT_MENS.search(what))
     for r in results:
         url = r.url.split("#", 1)[0]
-        if product_url(url) is brand and brand.uk.match(url) and url not in out:
-            out.append(url)
-        if len(out) >= limit:
-            break
-    return out
+        if product_url(url) is brand and brand.uk.match(url) and url not in first and url not in after:
+            other = not asked and bool(_NOT_MENS.search(f"{r.title} {url.replace('-', ' ').replace('/', ' ')}"))
+            (after if other else first).append(url)
+    return (first + after)[:limit]
 
 
 async def stream(
@@ -155,7 +167,7 @@ async def stream(
             return key, [], False  # a refused search is not "only listing pages": no more are sent
         # A narrower kind takes half the shop's places at most, so the card
         # is not four bomber jackets because that search answered first.
-        urls = candidates(results, key, per_brand if first else max(1, per_brand // 2))
+        urls = candidates(results, key, per_brand if first else max(1, per_brand // 2), what)
         for r in results:
             url = r.url.split("#", 1)[0]
             if url in urls and url not in fallback:
@@ -186,9 +198,10 @@ async def stream(
                 result = task.result()
                 if task.get_name() == "search":
                     key, urls, first = result
-                    if first and not urls and key not in early:
-                        # Only listing pages came back: the narrower kinds, all
-                        # at once, each feeding the card as it answers.
+                    if first and len(urls) < per_brand and key not in early:
+                        # Listing pages mostly (Zara "coat": 2 product pages
+                        # on 17 Dec): the narrower kinds, all at once, each
+                        # feeding the card as it answers.
                         pending |= {searching(key, q, False) for q in narrower(key, what)}
                     for url in urls:
                         if url not in seen and taken.get(key, 0) < per_brand:

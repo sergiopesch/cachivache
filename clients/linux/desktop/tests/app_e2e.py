@@ -84,6 +84,7 @@ bus.register_object(
 Gio.bus_own_name_on_connection(bus, "org.kde.StatusNotifierWatcher", Gio.BusNameOwnerFlags.NONE, None, None)
 
 from cachivache_desktop.app import main  # noqa: E402
+from cachivache_desktop.state import Phase, icon_name  # noqa: E402
 
 errors = []
 client = Gio.DBusConnection.new_for_address_sync(
@@ -161,6 +162,13 @@ def client_pids():
 def drive():
     try:
         wait(lambda: "name" in item, "the tray item")
+        # AppIndicators searches a custom path directly, without the
+        # system hicolor index that describes the theme subdirectories.
+        icons = Path(prop("IconThemePath"))
+        assert icons.is_absolute()
+        for phase in Phase:
+            svg = icons / f"{icon_name(phase)}.svg"
+            assert svg.is_file(), f"Panel cannot find {svg.name} in {icons}"
         wait(lambda: prop("IconName").endswith("-idle-symbolic"), "the idle icon")
         wait(lambda: "✓ “open firefox please” 0.8 s" in labels(), "the finished request in the menu")
         wait(lambda: "Ready: Hold Super+T to talk · tap for hands-free" in labels(), "the ready line")

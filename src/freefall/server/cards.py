@@ -42,6 +42,29 @@ def answer_card(request: str, outcome, cid: str | None = None) -> dict:
     }
 
 
+WORKING_LABELS = ("working", "searching", "shopping", "weather")
+
+
+def working_card(label: str, accepted_ms: float, cid: str | None = None) -> dict:
+    """Shown the moment a request is accepted, until its result replaces it
+    under the same id (#436, #439). Carries nothing the user said: only a
+    label from a closed list and how long after acceptance the brain
+    published it (the stage adds its paint time for the 100 ms goal)."""
+    return {
+        "id": cid or "w_" + uuid.uuid4().hex[:24],
+        "kind": "status",
+        "state": "pending",
+        "title": "",
+        "data": {
+            "variant": "working",
+            "label": label if label in WORKING_LABELS else "working",
+            "accepted_ms": max(0, round(accepted_ms)),
+        },
+        "actions": [],
+        "private": False,
+    }
+
+
 _NOTICE_TITLE = {"unclear": "I didn't get that", "search": "That didn't work"}
 
 
@@ -225,7 +248,9 @@ def products_card(query: str, products, state: str = "ready", cid: str | None = 
             "url": p.url[:2000],
             "image": p.images[0] if p.images else None,
             "in_stock": p.in_stock,
-            "sizes": list(p.sizes_in_stock[:12]),
+            # In stock where the source says so; else the sizes the shop lists
+            # (the product-data API gives no stock per size).
+            "sizes": list((p.sizes_in_stock or p.sizes)[:12]),
         }
         for p in list(products)[:ITEMS_MAX]
     ]

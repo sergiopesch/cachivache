@@ -1075,6 +1075,9 @@ def test_whats_playing_is_an_instant_read_for_clients_that_can(text):
 def test_other_questions_are_not_now_playing(text):
     intent = instant.match(text, platform="linux", supports_media=True, supports_now_playing=True)
     assert intent is None or intent.text != "now"
+
+
+@pytest.mark.parametrize(
     "text,line",
     [
         # Sergio's own words on 17 Dec, which went to the planner (7-16 s).

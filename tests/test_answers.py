@@ -519,6 +519,12 @@ def test_anything_outside_the_grammar_is_routed_and_never_searched_early(reply):
         ("¿qué pone en la pantalla?", None),
         ('how do you say "good morning" in Spanish?', None),
         ("what is " + "very " * 40 + "long?", None),
+        # Anything that could be a secret or an identifier.
+        ("What is the verification code 123456 for?", None),
+        ("What does the password reset link in the clipboard say?", None),
+        ("what is the phone number of the dentist", None),
+        ("which bank has sort code 40-47-84", None),
+        ("¿cuál es la contraseña del wifi?", None),
     ],
 )
 def test_only_a_plain_question_is_searched_before_the_router_decides(said, words):
@@ -611,6 +617,56 @@ def test_a_router_failure_reads_no_early_search():
             )
         )
     assert done == ["cancelled"]
+
+
+@pytest.mark.parametrize(
+    "said", ["What is the verification code 123456 for?", "What does the password reset link in the clipboard say?"]
+)
+@pytest.mark.parametrize("reply", ["ANSWER I can't tell.\n", "ACT\n", "SEARCH something\n"])
+def test_a_sensitive_question_is_never_searched_before_the_route(said, reply):
+    calls, search = _timed_search(WEATHER, delay=0.01)
+    _, coro = _routed(said, reply, search)
+    run(coro)
+    assert calls == (["something"] if reply.startswith("SEARCH") else [])
+
+
+@pytest.mark.parametrize("how", ["stop", "deadline"])
+def test_a_stop_or_the_deadline_during_the_early_search_searches_nothing_more(how):
+    """Router says SEARCH at 0.1 s while the early search is still out. A
+    Stop, or the answer deadline, in that wait ends the request: the caller
+    is told, and the router's own query is never searched as a fallback."""
+    calls = []
+
+    async def search(query, key):
+        calls.append(query)
+        await asyncio.sleep(5)
+        return WEATHER
+
+    async def go():
+        provider = FakeProvider(script=["SEARCH last Formula 1 race winner\n", "It was him.\n"], first_token_s=0.1)
+        job = asyncio.create_task(
+            answers.answer(
+                "Who won the last Formula 1 race?",
+                provider,
+                "k",
+                today=TODAY,
+                search=search,
+                early_questions=True,
+                answer_timeout_s=0.3 if how == "deadline" else 6.0,
+            )
+        )
+        if how == "stop":
+            await asyncio.sleep(0.3)
+            job.cancel()
+        with pytest.raises(asyncio.CancelledError if how == "stop" else web.SearchError):
+            await job
+
+    run(go())
+    assert calls == ["Who won the last Formula 1 race"]
+
+
+def test_the_setting_is_off_unless_the_user_turns_it_on():
+    assert Config().answers_early_search is False
 
 
 def test_with_the_setting_off_nothing_is_searched_before_the_route():

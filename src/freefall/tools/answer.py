@@ -543,6 +543,15 @@ _PERSONAL = re.compile(
     r"yo|mi|mis|me|nos|nuestro|nuestra|aquí|aqui|pantalla|ventana|página|pagina|correo|mensaje)\b",
     re.I,
 )
+# Nothing that looks like a secret or an identifier is searched early: a
+# run of digits, or words for codes, sign-ins, money accounts and addresses.
+_SENSITIVE = re.compile(
+    r"\d{4,}|\b(?:code|codes|password|passcode|pin|otp|token|key|secret|login|log in|sign in|account|"
+    r"clipboard|link|url|address|phone|number|card|bank|iban|ssn|passport|invoice|salary|"
+    r"código|codigo|contraseña|clave|cuenta|portapapeles|enlace|dirección|direccion|teléfono|telefono|"
+    r"número|numero|tarjeta|banco|pasaporte|factura|sueldo)\b",
+    re.I,
+)
 _HOW_MUCH_ES = re.compile(r"cu[aá]nt[oa]s?\b", re.I)
 EARLY_SEARCH_MAX = 160
 
@@ -560,7 +569,7 @@ def early_search(clause: str) -> str | None:
     text = " ".join(clause.split()).lstrip("¿¡ ")
     if not text or len(text) > EARLY_SEARCH_MAX or not (_ASKS.match(text) or _HOW_MUCH_ES.match(text)):
         return None
-    if _POINTS_BACK.search(text) or _PERSONAL.search(text) or _QUOTED.search(text):
+    if _POINTS_BACK.search(text) or _PERSONAL.search(text) or _QUOTED.search(text) or _SENSITIVE.search(text):
         return None
     return text.rstrip("?.! ").strip() or None
 
@@ -831,21 +840,19 @@ async def _discard(task) -> None:
 
 async def _early_or(task, search_now):
     """The results of the search started ahead of the router; when it failed
-    or found nothing, the router's own query is searched as before."""
+    or found nothing, the router's own query is searched as before. A Stop or
+    the deadline while waiting ends the wait and the search: nothing more is
+    searched."""
     if task is not None:
         try:
-            results = await task
-        except asyncio.CancelledError:
-            if not task.cancelled():
-                raise  # we were cancelled, not the search
-            results = None
-        except Exception:
-            results = None
+            # wait() leaves the search alone when this caller is cancelled,
+            # so a Stop is told apart from a search that was cancelled.
+            await asyncio.wait({task})
         finally:
             if not task.done():
                 await _discard(task)
-        if results:
-            return results
+        if not task.cancelled() and task.exception() is None and task.result():
+            return task.result()
     return await search_now()
 
 

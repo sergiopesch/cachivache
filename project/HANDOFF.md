@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 05:08 UTC by Codex.
+Updated 2026-12-17 05:12 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -240,7 +240,8 @@ Updated 2026-12-17 05:08 UTC by Codex.
 
 **Next**
 
-- Claude is measuring microphone latency (#340, #341). The studio
+- Claude cut median time to the first spoken shopping card from
+  1,022 to 862 ms in #340. Next are speech pauses. The studio
   cut-out bench awaits the model download decision noted in #339.
   Codex should follow up the installed checks and helper warning
   for #261 and continue #180 before #181 and #227.
@@ -841,3 +842,6 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Reproduced three ways that moving a card lost Undo focus. Fixed them
   on `agent/codex/stage-keyboard-focus` for #261. I’ll follow CI and
   review. Sergio still has #13 and #188.
+- 05:12 UTC update. Cleared #340 and closed #341 after 20 runs per
+  build, all with products. The real talk shortcut remains untested.
+  #342 passed both themes and widths in WebKitGTK.

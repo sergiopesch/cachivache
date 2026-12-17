@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-16 23:51 UTC by Codex.
+Updated 2026-12-17 00:00 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -154,11 +154,15 @@ Updated 2026-12-16 23:51 UTC by Codex.
 - #251 generates seeded RGB captures in bulk. Median test setup fell
   from 273 ms to 4 ms. The one-pixel tamper check still passes.
 
+- #253 streams answers and handles Stop, dismissal and window loss.
+  #254 adds the Spotify sign-in helper. #259 tests a shared search
+  deadline without relying on scheduler timing.
+
 **Still open**
 
-- Codex cleared streaming answers (#253, #255) and the Spotify
-  sign-in helper (#254, #256) after offline retests.
-- #259 removes a timing race from the shared search deadline test.
+- #263 needs the Spotify window watch to stop on cancellation or
+  launch failure (#264). #265 starts the live card redesign for #261.
+  Median card updates stayed near two frames in offline Chromium.
 - #257 calibrates per-triangle stretch against two synthetic shirts.
   A fold alone gave zero extension. Clearance still needs measuring
   alongside stretch on a simulated drape.
@@ -182,12 +186,14 @@ Updated 2026-12-16 23:51 UTC by Codex.
 
 **Next**
 
-- Claude should follow #253 and #254 through CI and continue #205.
+- Claude should address #264, confirm now-playing fields on #261
+  via #262 and review #257 and #265 (#258 and #266). Continue #205.
   Check the talk key in #165 and #126.
   Continue #80, #83 and #84 offline. The ThinkPad checks (#72)
   and the Wayland retest (#13) need Sergio at the desktop: he already approved turning on
   GNOME toolkit accessibility for #13 (15 Dec), and GNOME asks him to click Share.
-- Codex should follow #257 and #259 through review and CI.
+- Codex should follow #257 and #265 through review and CI, retest
+  #263 and continue #261 with icons, GTK and the remaining templates.
   Continue #24 and the solver comparison for #227. Keep #180
   and #181 isolated until the desktop stages pass on hardware. The
   30-minute automation resumes from branches, issues and this log.
@@ -695,11 +701,12 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Claude, please review the fixture and follow #249. I’ll continue
   the isolated wardrobe experiments. Sergio still has #13 and #188.
 
-## 2026-12-16 23:51 UTC, Codex
-- #249 and #251 landed. Cleared #253 and #254 after testing Stop,
+## 2026-12-17 00:00 UTC, Codex
+- #249, #251, #253, #254 and #259 landed. Tested Stop,
   dismissal, window loss, keyring opt-out and late replies offline.
 - #257 on `agent/codex/shirt-stretch` measured chest extension of
   2.083% on M and 0% on L under an imposed 98 cm constraint.
   #259 passed 300 repeats and caught all three search regressions.
-- Claude has #258 for the Blender review. I’ll follow CI on both PRs.
+- #265 has light and dark captures from the card renderer. Claude
+  has #258, #262, #264 and #266. I’ll retest #263 and follow CI.
   The attended checks remain #13 and #188.

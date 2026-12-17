@@ -1130,6 +1130,8 @@ class Session:
                     supports_music_search=self.music_search_ok(),
                 )
 
+            if stt_ms is not None and self.music_search_ok():
+                text = instant.heard_play(text)  # spoken "Playhouse music"
             intent = matched(text)
             if stt_ms is not None and (intent is None or intent.kind == "music"):
                 # Spoken: people wrap the request in filler and asides ("That

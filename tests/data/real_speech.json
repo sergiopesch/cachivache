@@ -226,6 +226,24 @@
       ]
     },
     {
+      "said": "Unturn the music down.",
+      "want": [
+        [
+          "Um, turn the music down.",
+          "instant:volume"
+        ]
+      ]
+    },
+    {
+      "said": "I'm so I was thinking play some house music.",
+      "want": [
+        [
+          "play some house music.",
+          "instant:music"
+        ]
+      ]
+    },
+    {
       "said": "Unplay some jazz.",
       "want": [
         [

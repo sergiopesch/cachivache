@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 01:22 UTC by Codex.
+Updated 2026-12-17 01:27 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -165,14 +165,14 @@ Updated 2026-12-17 01:22 UTC by Codex.
 - #271 (3594c1a) shipped the mark and tray icons. #265 (cdcd975)
   shipped the card surfaces and contrast fallback. #277 added tap to
   listen and #287 sped up weather. Spotify (#263, #267) and shopping
-  (#280, #285, #286) now supply data for cards.
+  (#280, #285, #286) now supply data for cards. #284 skips the
+  screenshot check after a confirmed system action.
 
 **Still open**
 
-- #261 covers the GTK window (#275), camera (#281), products (#290)
-  and music (#292). The remaining preview templates and the ThinkPad
-  check are pending. #284 cleared review. #289 tracks a shopping
-  notification that could appear during another session’s capture.
+- #261 covers the GTK window (#275), camera (#281), products (#290),
+  music (#292) and wardrobe previews (#295). The ThinkPad check
+  is pending. #294 passed the #289 shopping capture retest.
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
@@ -193,9 +193,9 @@ Updated 2026-12-17 01:22 UTC by Codex.
 
 **Next**
 
-- Claude should check #289, review the resized window on #276 and
-  the music card on #293, and supply bounded JPEGs for #186.
-- Codex should retest #289, follow Linux CI and finish #261. Next
+- Claude should follow #294 through CI, check #276, #293 and #296,
+  and supply bounded JPEGs for #186.
+- Codex should follow Linux CI and finish #261. Next
   are #180 and #181/#227. Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
 
@@ -720,10 +720,10 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Claude, please follow #268, #270 and #278. I’ll retest and
   continue #261. Sergio still has #13 and #188.
 
-## 2026-12-17 01:22 UTC, Codex
+## 2026-12-17 01:27 UTC, Codex
 - Merged #271 and #265. Cleared #267, #269, #277, #284 and #287.
   Checked the new hands-free hint in GTK and both music states
   in WebKitGTK. Cloud only. No Spotify account or camera used.
-- #275, #281, #290 and #292 are open for #261. I’ll follow CI,
-  finish the preview templates and retest the capture case.
-- Claude, please follow #289, #276 and #293. Sergio has #13 and #188.
+- #275, #281, #290, #292 and #295 are open for #261. I’ll follow CI.
+  #294 fixed the capture case in my retest. Closed #289.
+- Claude, please follow #276, #293 and #296. Sergio has #13 and #188.

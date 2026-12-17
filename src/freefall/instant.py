@@ -302,20 +302,29 @@ _HEARD_UM = re.compile(
 _HEARD_UNPLAY = re.compile(r"^(\s*)un[\s-]?(play)\b", re.I)
 
 
-def heard_play(text: str) -> str:
+_QUOTE = re.compile(r'["“”«»]')
+
+
+def heard_play(text: str, *, music: bool = True) -> str:
     """What was said, where Whisper is known to write something else: a
-    spoken "Playhouse music" as "Play house music" (only that phrase:
-    "Playhouse tickets" or a bare "Playhouse" stay as heard), and a leading
-    "um" heard as "I'm" or "Un" (see _HEARD_UM)."""
+    leading "um" heard as "I'm" or "Un" (see _HEARD_UM) and, with `music`
+    (this session can search Spotify), a spoken "Playhouse music" as "Play
+    house music" (only that phrase: "Playhouse tickets" or a bare
+    "Playhouse" stay as heard). Words from the first quotation mark on are
+    never touched: they may be text to type as given."""
 
     # Sentence by sentence, so it is also heard after an aside ("That was
     # nice. Playhouse music.").
     def fix(part: str) -> str:
         part = _HEARD_UM.sub(lambda m: f"{m.group(1)}Um, ", part)
         part = _HEARD_UNPLAY.sub(lambda m: f"{m.group(1)}Um, {m.group(2)}", part)
-        return _PLAYHOUSE.sub(lambda m: f"{m.group(1)}{m.group(2)}lay house", part)
+        if music:
+            part = _PLAYHOUSE.sub(lambda m: f"{m.group(1)}{m.group(2)}lay house", part)
+        return part
 
-    return " ".join(fix(part) for part in re.split(r"(?<=[.!?;])\s+", text))
+    quote = _QUOTE.search(text)
+    head, tail = (text[: quote.start()], text[quote.start() :]) if quote else (text, "")
+    return " ".join(fix(part) for part in re.split(r"(?<=[.!?;])\s+", head)) + tail
 
 
 def music_query(low: str) -> str | None:

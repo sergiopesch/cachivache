@@ -1361,8 +1361,10 @@ class Session:
                     supports_music_search=self.music_search_ok(),
                 )
 
-            if stt_ms is not None and self.music_search_ok():
-                text = instant.heard_play(text)  # spoken "Playhouse music"
+            if stt_ms is not None:
+                # A misheard "um" for every spoken request; "Playhouse music"
+                # only where "play <something>" searches Spotify.
+                text = instant.heard_play(text, music=self.music_search_ok())
             intent = matched(text)
             if stt_ms is not None and user and self._adopt is None and "requests.queue" in self.capabilities:
                 # Several requests in one go run one after another, each as

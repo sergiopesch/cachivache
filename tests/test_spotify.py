@@ -371,6 +371,43 @@ def test_a_spoken_request_inside_filler_still_gets_its_instant_line(said, line):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("said", ["I'm turn the music down.", "Im, turn the music down a bit please."])
+def test_a_misheard_um_gets_its_instant_line_with_no_spotify_sign_in(monkeypatch, said):
+    """Codex bot, #471: volume needs no Spotify account."""
+    _with(monkeypatch, None)
+
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            assert not s.music_search_ok()
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == "volume -10"
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        'Type "Hello. Unplay some jazz."',
+        "Type “Hello. I'm play some jazz. Playhouse music.”",
+        'She said "I\'m turn the music down."',
+        'Type "Playhouse music."',
+    ],
+)
+def test_words_inside_a_quotation_are_never_corrected(said):
+    """Codex bot, #471: dictated text is typed as given."""
+    assert instant.heard_play(said) == said
+
+
+def test_an_opener_before_a_quotation_is_still_corrected_and_no_sign_in_leaves_playhouse():
+    assert instant.heard_play('Unplay some jazz. Type "Unplay."') == 'Um, play some jazz. Type "Unplay."'
+    assert instant.heard_play("Playhouse music.", music=False) == "Playhouse music."
+    assert instant.heard_play("Unplay some jazz.", music=False) == "Um, play some jazz."
+
+
 @pytest.mark.parametrize(
     "said",
     [

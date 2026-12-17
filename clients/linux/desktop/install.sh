@@ -94,7 +94,7 @@ mkdir -p "$app_dir.new"
 cp -r "$here/cachivache_desktop" "$here/cachivache_app.py" "$here/cachivache-app" "$app_dir.new/"
 # The stage page (ADR 0004): bridge plus Codex's card renderer, served locally.
 cp -r "$here/stage" "$app_dir.new/stage"
-# The designed icons (issue #166) win over the placeholders.
+# Prefer the full theme with raster sizes over the standalone SVG set.
 src_icons=$here/icons
 [ -d "$checkout/assets/linux/icons/hicolor" ] && src_icons=$checkout/assets/linux/icons
 cp -r "$src_icons" "$app_dir.new/icons"

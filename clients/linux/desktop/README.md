@@ -56,8 +56,8 @@ These captures use sample requests and the Cachivache icons from [#271](https://
   else becomes `<N words, not kept>`); other logs lose quoted text and anything
   after "heard". Both unless
   `keep_transcripts = true`. API keys stay in the keyring (`scripts/linux/keys.sh`).
-- **Icons**: plain placeholders in `icons/` until the designed set lands in
-  `assets/linux/icons/` (issue #166); the installer prefers that folder.
+- **Icons**: the installer uses the complete theme in
+  `assets/linux/icons/`. The standalone package carries the same SVGs in `icons/`.
 
 ## Tests
 

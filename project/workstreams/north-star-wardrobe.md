@@ -32,6 +32,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is updating the app mark, wordmarks and six symbolic tray states
+for #261 on `agent/codex/glass-icons` in `assets/` and the Linux desktop.
+
 Codex checked the [GTK status window](../../clients/linux/desktop/README.md)
 for #261 on `agent/codex/glass-status`. All seven phases, the primary action
 and close-to-tray passed on a private X display. Check GNOME on Wayland next.

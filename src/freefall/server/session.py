@@ -1431,6 +1431,7 @@ class Session:
                     today=today,
                     why=why,
                     speculate=True,
+                    early_questions=self.cfg.answers_early_search,
                     partial=stream.update if stream is not None else None,
                     previous=previous,
                     weather=weather,

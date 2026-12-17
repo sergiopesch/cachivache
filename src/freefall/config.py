@@ -86,6 +86,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "risk_threshold",
         "risk_timeout_s",
         "risk_fast_path",
+        "answers_early_search",
         "confirmations",
         "pointer",
         "dexter_url",
@@ -203,6 +204,11 @@ class Config:
     # app or folder (#175).
     # False: every mutating command waits for the decider.
     risk_fast_path: bool = True
+    # A plain question (no screen, no "my", nothing to do) is sent to the web
+    # search service while the answer router is still deciding, so the two
+    # waits overlap (tools/answer.py early_search). False: nothing is
+    # searched before the router says SEARCH.
+    answers_early_search: bool = True
     # Ask before irreversible, high-risk actions (send, delete, pay,
     # credentials). False: never ask; deny rules still apply. A client can
     # turn it off per session (session.create `confirmations: false`).

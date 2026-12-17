@@ -95,6 +95,38 @@ def check_contrast(view, evaluate):
         assert count >= 8, f"{name} missing or faint"
 
 
+def check_answer(show, evaluate):
+    """Partial text and sources grow downwards without moving the reader's first line."""
+    answer = card("answer", "How do I care for wool?", text="")
+    show(answer | {"state": "pending"})
+    wait_for(lambda: evaluate("!document.getAnimations().length"))
+    evaluate("document.querySelector('#focus .cc-close').focus(); true")
+
+    def positions():
+        script = """JSON.stringify(['h2', '.cc-close', '.cc-loading, .cc-message'].map(s => {
+            const rect = document.querySelector('#focus article').querySelector(s).getBoundingClientRect();
+            return [rect.x, rect.y];
+        }))"""
+        return json.loads(evaluate(script, text=True))
+
+    start = positions()
+    sources = [{"title": "Wool care", "url": "https://example.org/wool"}]
+    for n in (1, 4, 15, 48):
+        text = "Leave it flat to dry. " * n
+        show(answer | {"data": {"text": text, "sources": sources if n >= 15 else []}})
+        assert evaluate("document.activeElement.matches('#focus .cc-close')")
+        assert evaluate("document.querySelectorAll('article').length === 1 && !document.querySelector('.cc-enter')")
+        current = positions()
+        assert current == start, (start, current)
+    assert evaluate("!!document.querySelector('#focus .cc-sources')")
+    evaluate("window.scrollTo(0, document.documentElement.scrollHeight); true")
+    wait_for(lambda: evaluate("window.scrollY > 0"))
+    offset = evaluate("window.scrollY", text=True)
+    show(answer | {"data": {"text": "Leave it flat to dry. " * 52, "sources": sources}})
+    assert evaluate("window.scrollY", text=True) == offset
+    assert evaluate("document.activeElement.matches('#focus .cc-close')")
+
+
 def check_playback(show, evaluate, track):
     """A private Playing card fills in without moving its controls or replaying entry."""
     playlist = "Quiet evenings by the north coast"
@@ -334,6 +366,8 @@ def main():
                 "Math.abs(document.querySelector('#focus').getBoundingClientRect().x + "
                 "document.querySelector('#focus').clientWidth / 2 - innerWidth / 2) < 2"
             )
+            stage.clear()
+            check_answer(show, evaluate)
             stage.clear()
             check_playback(show, evaluate, track)
             # A three-part request should fit whichever result finishes last.

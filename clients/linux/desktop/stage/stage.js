@@ -51,16 +51,16 @@
       if (restore) focusArticle(rail.lastElementChild);
     }
     if (active?.isConnected && active !== document.body && document.activeElement === document.body) {
-      active.focus({ preventScroll: slot.productTop != null });
+      active.focus({ preventScroll: slot.readingTop != null });
     }
   }
 
   // WebKit can scroll a just-focused article back to its heading. Restore
-  // the list only after the last focus change, including manual dismissal.
-  function restoreProductPosition(slot) {
-    if (slot?.productTop != null) {
-      window.scrollTo(0, slot.productTop);
-      delete slot.productTop;
+  // the reading position after the last focus change, including manual dismissal.
+  function restoreReadingPosition(slot) {
+    if (slot?.readingTop != null) {
+      window.scrollTo(0, slot.readingTop);
+      delete slot.readingTop;
     }
   }
 
@@ -72,16 +72,16 @@
       slots.set(msg.id, slot);
     }
     // A refresh replaces the article. A notice or another request in
-    // the same utterance moves it to the rail. Keep each list's position
+    // the same utterance moves it to the rail. Keep each card's position
     // on its own slot so clearing the stage also forgets it.
     const current = focus.firstElementChild;
-    if (current?.querySelector(".cc-product")) current.productTop = window.scrollY;
-    // Restoring focus to a rail control can scroll a new list out of view.
-    if (msg.kind === "products") slot.productTop ??= 0;
+    if (current?.querySelector(".cc-product, .cc-answer")) current.readingTop = window.scrollY;
+    // Restoring focus to a rail control can scroll a new card out of view.
+    if (msg.kind === "products" || msg.kind === "answer") slot.readingTop ??= 0;
     const target = renderCard(slot, withDismiss(msg), { deferFocus: slot.parentNode === rail });
     toFocus(slot);
     target?.focus();
-    restoreProductPosition(slot);
+    restoreReadingPosition(slot);
     // Visibility: sent at once, in order with "empty", because a hidden view
     // may hold animation frames back. "painted" below is for timing only.
     post({ type: "shown" });
@@ -113,7 +113,7 @@
              && document.activeElement === document.body) {
       slot.previousControl.focus({ preventScroll: true });
     }
-    if (wasFocus) restoreProductPosition(focus.firstElementChild);
+    if (wasFocus) restoreReadingPosition(focus.firstElementChild);
   }
 
   document.addEventListener("card_action", event => {

@@ -133,9 +133,14 @@ The checks also exercise a private status message.
 ## Live stage window
 
 The [light](window-light.png) and [dark](window-dark.png) captures show
-the GTK window with fictional music, volume and weather data. A lone card
-sits in the centre. Earlier cards keep their full contrast and move below
-the current one when the window is 760 pixels wide or narrower.
+the GTK window with fictional music, volume and weather data. Most cards
+sit in the centre when shown alone. Earlier cards keep their full contrast
+and move below the current one when the window is 760 pixels wide or narrower.
+
+Answers start at the top so the first line and Dismiss button stay still
+while more text and sources arrive. This also applies when the first update
+already contains text. If you scroll down a long answer, the next update
+keeps your reading position.
 
 A temporary speech notice sits alone in the centre. Dismiss it or wait
 for the brain to clear it and the previous card returns. When the notice

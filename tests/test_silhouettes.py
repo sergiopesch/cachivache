@@ -86,3 +86,55 @@ def test_outline_matches_binary_erosion_at_edges_holes_and_diagonals(geometry, s
             if mask.getpixel((x, y)) and not inner.getpixel((x + 1, y + 1))
         ]
         assert geometry._edge(mask) == expected
+
+
+def test_indexed_mesh_matches_independent_box_masks(geometry):
+    vertices, faces = geometry.synthetic_mesh(depth_error_mm=30)
+    masks = geometry.project_mesh(vertices, faces, size=(101, 181), origin=(50, 175), mm_per_pixel=10)
+    assert set(masks) == {"front", "side", "back"}
+    for view, projected in masks.items():
+        assert projected == geometry.synthetic_view(view, depth_error=3)
+        result = geometry.score(geometry.synthetic_view(view), projected, 10)
+        assert result.max_mm == (30 if view == "side" else 0)
+
+
+def test_mesh_uses_shared_origin_scale_and_triangle_interior(geometry):
+    # This face slopes in all three axes. Its bounding box includes empty space.
+    vertices = [(-20, 0, -10), (40, 0, 30), (0, 60, 0)]
+    grid = dict(size=(16, 12), origin=(7, 8), mm_per_pixel=10)
+    masks = geometry.project_mesh(vertices, [(0, 1, 2)], **grid)
+    assert masks["front"].getbbox() == (5, 2, 12, 9)
+    assert masks["side"].getbbox() == (6, 2, 11, 9)
+    assert masks["back"].getbbox() == (3, 2, 10, 9)
+    assert masks["front"].getpixel((10, 2)) == 0
+    assert masks["front"].getpixel((7, 6)) == 255
+    # Winding and an overlapping face cannot cancel coverage.
+    assert masks == geometry.project_mesh(vertices, [(2, 1, 0), (0, 1, 2)], **grid)
+
+
+def test_mesh_rejects_broken_topology_empty_views_and_clipping(geometry):
+    vertices = [(0, 0, 0), (1, 0, 1), (0, 1, 0)]
+    grid = dict(size=(5, 5), origin=(2, 2), mm_per_pixel=1)
+    for faces in ([], [(-1, 0, 1)], [(0, 1, 3)], [(0, 1, 1)], [(0, 1, 1.5)]):
+        with pytest.raises(ValueError):
+            geometry.project_mesh(vertices, faces, **grid)
+    for last in ((0, 0, 1), (0, 3, 0), (3, 0, 0), (0, 1, -3), (float("nan"), 1, 0)):
+        with pytest.raises(ValueError):
+            geometry.project_mesh([*vertices[:2], last], [(0, 1, 2)], **grid)
+
+
+def test_sloping_edge_rasterisation_is_independent_of_face_order(geometry):
+    from itertools import permutations
+
+    # Pillow can round an edge differently when its endpoints are reversed.
+    points = [(-15, -12, -16), (9, -7, 18), (20, 18, -18)]
+    grid = dict(size=(45, 45), origin=(22, 22), mm_per_pixel=1)
+    expected = geometry.project_mesh(points, [(0, 1, 2)], **grid)
+    for order in permutations(points):
+        assert geometry.project_mesh(order, [(0, 1, 2)], **grid) == expected
+
+
+@pytest.mark.parametrize("scale", [0, -1, float("inf"), float("nan")])
+def test_mesh_rejects_invalid_grid_scale(geometry, scale):
+    with pytest.raises(ValueError, match="pixel scale"):
+        geometry.project_mesh(*geometry.synthetic_mesh(), size=(101, 181), origin=(50, 175), mm_per_pixel=scale)

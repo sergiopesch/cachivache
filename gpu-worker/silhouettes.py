@@ -4,6 +4,8 @@ import math
 import re
 from bisect import bisect_left
 from dataclasses import dataclass
+from itertools import product
+from operator import index
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
@@ -78,12 +80,72 @@ def score(reference: Image.Image, projected: Image.Image, mm_per_pixel: float) -
     return Score(both / either, math.fsum(gaps) / len(gaps), gaps[math.ceil(0.95 * len(gaps)) - 1], gaps[-1])
 
 
-def synthetic_view(view: str, *, depth_error: int = 0) -> Image.Image:
-    """Orthographic projection of a toy body made of boxes. Units are 10 mm."""
-    axes = {"front": (0, 1), "side": (2, 1), "back": (0, -1)}
-    axis, sign = axes[view]
+def project_mesh(vertices_mm, faces, *, size, origin, mm_per_pixel):
+    """Rasterise three orthographic views on the same calibrated pixel grid.
+
+    Vertices are (right, up, depth) in mm. The model origin lands on the
+    given pixel centre. Reject cropping instead of hiding a fitting error.
+    """
+    if not math.isfinite(mm_per_pixel) or mm_per_pixel <= 0:
+        raise ValueError("a positive finite pixel scale is required")
+    width, height = size
+    cx, cy = origin
+    points = {"front": [], "side": [], "back": []}
+    for vertex in vertices_mm:
+        x, y, z = map(float, vertex)
+        if not all(map(math.isfinite, (x, y, z))):
+            raise ValueError("non-finite vertex")
+        v = round(cy - y / mm_per_pixel)
+        for name, offset in (("front", x), ("side", z), ("back", -x)):
+            u = round(cx + offset / mm_per_pixel)
+            if not (0 <= u < width and 0 <= v < height):
+                raise ValueError(f"mesh outside {name} grid")
+            points[name].append((u, v))
+
+    triangles = []
+    count = len(points["front"])
+    for face in faces:
+        try:
+            i, j, k = map(index, face)
+        except TypeError as exc:
+            raise ValueError("expected integer vertex indices") from exc
+        if not (0 <= i < count and 0 <= j < count and 0 <= k < count) or len({i, j, k}) != 3:
+            raise ValueError("expected three distinct vertex indices")
+        triangles.append((i, j, k))
+
+    masks = {}
+    for name, xy in points.items():
+        mask = Image.new("L", size)
+        draw = ImageDraw.Draw(mask)
+        for i, j, k in triangles:
+            # Give Pillow a stable edge order even when a face is reversed.
+            a, b, c = sorted((xy[i], xy[j], xy[k]))
+            # Edge-on faces have no area. A silhouette needs the union of
+            # the remaining triangles regardless of depth or winding.
+            if (b[0] - a[0]) * (c[1] - a[1]) != (c[0] - a[0]) * (b[1] - a[1]):
+                draw.polygon((a, b, c), fill=255)
+        if not mask.getbbox():
+            raise ValueError(f"empty {name} projection")
+        masks[name] = mask
+    return masks
+
+
+def synthetic_mesh(*, depth_error_mm=0):
+    """The six boxes as indexed triangles in mm, with shared corners per box."""
+    vertices, faces = [], []
+    for lo, hi in _boxes(depth_error_mm / 10):
+        base = len(vertices)
+        for x, y, z in product(*zip(lo, hi, strict=True)):
+            vertices.append((10 * x, 10 * y, 10 * z))
+        for quad in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)):
+            a, b, c, d = (base + i for i in quad)
+            faces.extend(((a, b, c), (a, c, d)))
+    return vertices, faces
+
+
+def _boxes(depth_error):
     # Each pair gives opposite corners (x, height, depth). One arm is raised.
-    boxes = [
+    return [
         ((-9, 145, -10), (9, 170, 10)),
         ((-18, 78, -12), (18, 144, 12 + depth_error)),
         ((-26, 85, -4), (-19, 144, 4)),
@@ -91,9 +153,15 @@ def synthetic_view(view: str, *, depth_error: int = 0) -> Image.Image:
         ((-16, 0, -7), (-2, 77, 7)),
         ((2, 0, -7), (16, 77, 7)),
     ]
+
+
+def synthetic_view(view: str, *, depth_error: int = 0) -> Image.Image:
+    """Orthographic projection of a toy body made of boxes. Units are 10 mm."""
+    axes = {"front": (0, 1), "side": (2, 1), "back": (0, -1)}
+    axis, sign = axes[view]
     mask = Image.new("L", (101, 181))
     draw = ImageDraw.Draw(mask)
-    for lo, hi in boxes:
+    for lo, hi in _boxes(depth_error):
         left, right = sorted((50 + sign * lo[axis], 50 + sign * hi[axis]))
         top, bottom = 175 - hi[1], 175 - lo[1]
         draw.polygon([(left, top), (right, top), (right, bottom)], fill=255)
@@ -102,5 +170,6 @@ def synthetic_view(view: str, *, depth_error: int = 0) -> Image.Image:
 
 
 if __name__ == "__main__":
-    for name in ("front", "side", "back"):
-        print(name, score(synthetic_view(name), synthetic_view(name, depth_error=3), 10))
+    views = project_mesh(*synthetic_mesh(depth_error_mm=30), size=(101, 181), origin=(50, 175), mm_per_pixel=10)
+    for name, mask in views.items():
+        print(name, score(synthetic_view(name), mask, 10))

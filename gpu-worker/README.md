@@ -145,6 +145,36 @@ Use binary masks from the same calibrated view and crop. A perspective
 photo needs camera calibration before a pixel gap can be interpreted in
 millimetres. A real body fit and a separate visual review are still outstanding.
 
+### Projecting an indexed mesh
+
+The command above now compares the original box masks with a mesh of
+48 vertices and 72 triangles. The same mesh produces all three views.
+The 30 mm discrepancy remains visible only from the side.
+
+`project_mesh` takes vertices in millimetres (right, up, depth) and
+triangles as triples of zero-based vertex indices. Supply a shared
+image size, pixel origin and millimetres per pixel. The horizontal
+axis is right for front, depth for side and left for back. Up moves
+towards the top of each image.
+
+Each vertex rounds to the nearest pixel centre. A vertex outside any
+grid after rounding fails the check. So does an entirely empty view.
+The silhouette is the union of triangles with non-zero projected area.
+Features below pixel resolution can disappear. This fixture assumes
+orthographic cameras and a known pose. It cannot fit a camera, recover
+an occluded surface or measure likeness.
+
+With each face split into four triangles four times, all three
+303 × 543 masks still matched the original mesh pixel for pixel.
+The cloud CPU took these times to produce the three masks for 18,432
+triangles, alternating the two layouts for 30 runs each. Timings
+exclude mesh preparation and scoring.
+
+| Vertex layout | Vertices | Median | p95 |
+| --- | ---: | ---: | ---: |
+| Separate corners per triangle | 55,296 | 115.41 ms | 156.50 ms |
+| Shared vertices | 9,228 | 54.87 ms | 71.73 ms |
+
 ### CPU cost of the three-view check
 
 The search groups edge pixels by row. Within a row, only the closest pixel

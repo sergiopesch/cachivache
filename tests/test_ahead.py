@@ -537,3 +537,39 @@ def test_an_early_lookup_that_failed_is_kept_once_by_the_usual_search(monkeypatc
             sp._found["jazz"][2].cancel()
 
     asyncio.run(run())
+
+
+def test_a_standby_session_ending_counts_as_a_stop_for_speech_already_heard(monkeypatch):
+    """Codex on #507: the standby session carries an idle Stop. If it drops
+    after a peek was uploaded, that Stop can no longer arrive, so the peek's
+    words must start nothing when they come in."""
+    from freefall.config import Config
+    from freefall.server import Hub
+    from ws_test_server import socket_dir, ws_connection
+
+    from test_server import HEADER, send
+
+    stt, music = _peek_rig(monkeypatch)
+
+    async def run():
+        hub = Hub(Config(provider="fake", decider="fake", stt="fake:search"))
+        modes = ["dry-run", "background", "drive"]
+        with socket_dir() as tmp:
+            async with ws_connection(hub.websocket, tmp + "/standby") as ws2:
+                await send(ws2, "session.create", mode="background", modes=modes, platform="linux", standby=True)
+                await until(ws2, "session.created", brain="freefall/0.2")
+                async with ws_connection(hub.websocket, tmp + "/peek") as ws:
+                    await send(ws, "session.create", mode="dry-run", modes=modes, platform="linux", capabilities=_CAPS)
+                    await until(ws, "session.created", brain="freefall/0.2")
+                    await ws.send(HEADER.pack(2, 0, 1) + _SPEECH)
+                    await send(ws, "input.audio.peek")
+                    await asyncio.sleep(0.05)
+                await asyncio.sleep(0.05)  # the peek's own socket closing is no Stop
+                before = AHEAD.generation
+            await asyncio.sleep(0.05)  # the standby socket has closed
+            assert AHEAD.generation == before + 1
+            stt.go.set()
+            await asyncio.sleep(0.05)
+            assert music.words == []
+
+    asyncio.run(run())

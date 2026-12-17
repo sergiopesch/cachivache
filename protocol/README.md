@@ -65,7 +65,8 @@ on one side and not here fails the tests.
   dry-run and full screen, so the brain cannot see from it that the
   listening client is in Guide or in a Private capture: such a client must
   leave `lookups.ahead` (and `media.mpris`) out, as must a client whose
-  Stop would not reach the brain while nothing runs, and its peek is then
+  Stop would not reach the brain while nothing runs (no standby session
+  connected at that moment), and its peek is then
   transcribed and nothing else. A client that sends no `lookups.ahead`
   gets no early lookup at all. With it, the request's own checks apply on
   the peek's session: the answer model and web search only with
@@ -74,7 +75,8 @@ on one side and not here fails the tests.
   a shop search, or for the planner. A lookup's result is kept in memory
   for at most 20 s (at most 8 at a time), apart from the 10 s transcript,
   and is used only by a request with the same words. A Stop cancels the
-  lookups not yet used, and a peek heard before a Stop starts none.
+  lookups not yet used, and a peek heard before a Stop starts none. The end
+  of a standby session counts as a Stop for this.
 - Live uses continuous `audio_in` between Live start and stop. It needs
   no `input.audio.end`. When the brain ends Live (including double Esc)
   or startup fails,

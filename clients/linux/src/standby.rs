@@ -32,9 +32,24 @@ pub struct Stops {
     /// The shortcut session is gone for good: nothing can stop an action
     /// any more, so no standby session may run one.
     lost: Arc<AtomicBool>,
+    /// A standby session is connected and being served right now, so a
+    /// Stop pressed while nothing runs reaches the brain. False at start,
+    /// between sessions and while reconnecting.
+    live: Arc<AtomicBool>,
 }
 
 impl Stops {
+    /// Whether a Stop pressed now, with no request running, reaches the
+    /// brain. Lookups ahead of a request are asked for only then
+    /// (`runner::PeekFor`).
+    pub fn reaches_brain(&self) -> bool {
+        self.live.load(Ordering::SeqCst) && !self.lost()
+    }
+
+    fn set_live(&self, live: bool) {
+        self.live.store(live, Ordering::SeqCst);
+    }
+
     pub fn press(&self) {
         self.count.fetch_add(1, Ordering::SeqCst);
     }
@@ -90,6 +105,15 @@ pub enum End {
 /// Answer the brain until the client quits, the user stops, or the
 /// connection fails (an error).
 pub fn serve<T: Transport>(c: &mut Client<T>, quit: &AtomicBool, stops: &Stops) -> Result<End, String> {
+    // Live only while this loop reads the stop count on an open session.
+    struct Live<'a>(&'a Stops);
+    impl Drop for Live<'_> {
+        fn drop(&mut self) {
+            self.0.set_live(false);
+        }
+    }
+    stops.set_live(true);
+    let _live = Live(stops);
     loop {
         if quit.load(Ordering::SeqCst) || stops.lost() {
             // Lost: the monitor has already stopped whatever was running.
@@ -295,6 +319,82 @@ mod tests {
         c.set_user_monitor(stops.monitor(Instant::now()));
         c.start(Duration::from_secs(1)).unwrap();
         (c, brain, stops)
+    }
+
+    /// Codex on #507: lookups ahead may be asked for only while a Stop
+    /// pressed with nothing running reaches the brain. That is while a
+    /// standby session is being served: not before the first one, not
+    /// after it ended (reconnecting), and again once one is back.
+    #[test]
+    fn a_stop_reaches_the_brain_only_while_a_standby_session_is_served() {
+        use freefall_client_core::runner::{PeekFor, parse_args};
+
+        let args: Vec<String> = ["--fake", "--mode", "background", "--text", "x"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let a = parse_args(&args).unwrap();
+        let stops = Stops::default();
+        // Start-up, with a token and Background mode: no session yet.
+        assert!(!stops.reaches_brain());
+        assert_eq!(PeekFor::of(&a, true, stops.reaches_brain()), PeekFor::default());
+
+        let (mut c, mut brain, stops) = standby_with(&stops);
+        let quit = Arc::new(AtomicBool::new(false));
+        let (seen_tx, seen_rx) = std::sync::mpsc::channel();
+        let watcher = {
+            let (stops, quit) = (stops.clone(), quit.clone());
+            std::thread::spawn(move || {
+                // While serve runs the flag is up; then a Stop ends it.
+                let until = Instant::now() + Duration::from_secs(5);
+                while !stops.reaches_brain() && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                seen_tx.send(stops.reaches_brain()).unwrap();
+                stops.press();
+                let _ = quit;
+            })
+        };
+        let end = serve(&mut c, &quit, &stops);
+        watcher.join().unwrap();
+        assert!(seen_rx.recv().unwrap(), "live while served");
+        assert_eq!(end.unwrap(), End::Stopped);
+        // The Stop went to the brain on that session.
+        assert!(
+            sent(&mut brain).iter().any(|k| k == "computer.input.nack"),
+            "stop relayed"
+        );
+        // Between sessions (reconnect delay): down again, so a peek
+        // uploaded now asks for nothing and an idle Stop has nothing to cancel.
+        assert!(!stops.reaches_brain());
+        assert_eq!(PeekFor::of(&a, true, stops.reaches_brain()), PeekFor::default());
+
+        // A restored standby session enables lookups again.
+        let (mut c, _brain, stops) = standby_with(&stops);
+        let quit = Arc::new(AtomicBool::new(false));
+        let watcher = {
+            let (stops, quit) = (stops.clone(), quit.clone());
+            std::thread::spawn(move || {
+                let until = Instant::now() + Duration::from_secs(5);
+                while !stops.reaches_brain() && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                let listener = PeekFor::of(&a, true, stops.reaches_brain());
+                quit.store(true, Ordering::SeqCst);
+                listener
+            })
+        };
+        assert_eq!(serve(&mut c, &quit, &stops).unwrap(), End::Quit);
+        assert_eq!(
+            watcher.join().unwrap(),
+            PeekFor {
+                lookups: true,
+                media: true
+            }
+        );
+        // A lost stop shortcut: never again.
+        stops.lose();
+        assert!(!stops.reaches_brain());
     }
 
     fn sent(brain: &mut MemTransport) -> Vec<String> {

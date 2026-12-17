@@ -104,6 +104,11 @@ class Hub:
             pass
         finally:
             self.sessions.discard(s)
+            if s in self.standby:
+                # A standby session is what carries a Stop pressed while
+                # nothing runs. With it gone that Stop cannot arrive, so
+                # speech heard before now starts no lookup (tools/ahead.py).
+                AHEAD.stop()
             self.standby.discard(s)
             self.stage.owner_ended(s)
             await s.close()

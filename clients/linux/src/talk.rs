@@ -278,7 +278,7 @@ fn run(a: Args) -> Result<(), String> {
     let mut shown: Option<u32> = None;
     // CACHIVACHE_LISTEN_ON_START=1: start hands-free at once, as if tapped.
     if std::env::var("CACHIVACHE_LISTEN_ON_START").is_ok_and(|v| v == "1") {
-        hands_free(&a, &rx, &mut gate, &mut shown, &talk_keys)?;
+        hands_free(&a, &rx, &mut gate, &mut shown, &talk_keys, &stops)?;
         eprintln!("Ready. Hold {talk_keys} to talk again.");
     }
     loop {
@@ -333,7 +333,7 @@ fn run(a: Args) -> Result<(), String> {
             // A tap (too short to say anything): listen hands-free until
             // the next tap or Stop. What the tap recorded is dropped.
             drop(pcm);
-            hands_free(&a, &rx, &mut gate, &mut shown, &talk_keys)?;
+            hands_free(&a, &rx, &mut gate, &mut shown, &talk_keys, &stops)?;
             eprintln!("Ready. Hold {talk_keys} to talk again.");
             continue;
         }
@@ -481,6 +481,7 @@ fn hands_free(
     gate: &mut Gate,
     shown: &mut Option<u32>,
     talk_keys: &str,
+    stops: &crate::standby::Stops,
 ) -> Result<(), String> {
     let (listener, heard) = match crate::mic::Listener::start(crate::mic::pw_record(), crate::vad::Params::default()) {
         Ok(l) => l,
@@ -491,17 +492,19 @@ fn hands_free(
     };
     let listening = || eprintln!("Listening… hands-free, just speak. Press {talk_keys} again to stop listening.");
     let peek_args = a.clone();
+    let peek_stops = stops.clone();
     let peek = move |pcm: Vec<u8>, cancel: std::sync::Arc<AtomicBool>| {
         // In the background: the brain starts transcribing during the
         // hangover. A failed peek only costs the usual transcription.
         let a = peek_args.clone();
+        let stops = peek_stops.clone();
         std::thread::spawn(move || {
             // Guide and Private listeners are handled in runner::PeekFor.
-            // Lookups ahead also need the standby connection: it is what
-            // carries a Stop pressed while nothing runs to the brain.
-            let launch = freefall_client_core::transport::launch_token_from_env();
-            let standby = crate::standby::wanted(a.mode, a.private.is_some(), launch.as_deref());
-            let listener = freefall_client_core::runner::PeekFor::of(&a, cfg!(target_os = "linux"), standby);
+            // Lookups ahead also need a standby session connected at this
+            // moment: it is what carries a Stop pressed while nothing runs
+            // to the brain. Not at start-up or while it reconnects.
+            let listener =
+                freefall_client_core::runner::PeekFor::of(&a, cfg!(target_os = "linux"), stops.reaches_brain());
             let _ = freefall_client_core::runner::peek(crate::CLIENT_NAME, &a, &pcm, listener, &cancel);
         });
     };

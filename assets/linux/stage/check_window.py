@@ -276,6 +276,81 @@ def check_thumbnails(show, evaluate):
     evaluate("delete window.firstThumb")
 
 
+def check_studio(stage, show, evaluate):
+    """Use only synthetic colour panels. The last camera card becomes the private studio view."""
+    photos = []
+    for pose, width, height in (("front", 405, 720), ("side", 310, 620), ("back", 700, 410)):
+        image = evaluate(
+            f"""(() => {{
+                const c = document.createElement("canvas");
+                c.width = {width}; c.height = {height};
+                const pen = c.getContext("2d");
+                pen.fillStyle = "white"; pen.fillRect(0, 0, c.width, c.height);
+                pen.fillStyle = "#515aba"; pen.fillRect(24, 24, c.width - 48, c.height - 48);
+                return c.toDataURL("image/jpeg");
+            }})()""",
+            text=True,
+        )
+        photos.append(dict(pose=pose, image=image, width=width, height=height, unaltered=True))
+
+    def profile(items):
+        return card("profile", "Studio view", photos=items, saved=False) | {"id": "camera"}
+
+    show(card("camera", "Camera", phase="done"))
+    evaluate("document.querySelector('#focus .cc-close').focus(); true")
+    for count in (1, 2, 3):
+        evaluate("""(() => {
+          const focus = document.querySelector("#focus");
+          window.studioBounds = () => JSON.stringify([...focus.querySelectorAll(".cc-portrait, figcaption, .cc-close")]
+            .map(el => [el.offsetTop, el.offsetLeft, el.offsetWidth, el.offsetHeight]));
+          const observer = new MutationObserver(() => {
+            observer.disconnect();
+            window.beforeStudioLoad = studioBounds();
+            requestAnimationFrame(() => {
+              window.firstStudio = focus.querySelectorAll(".cc-portrait img").length;
+              requestAnimationFrame(() => {
+                window.nextStudio = focus.querySelectorAll(".cc-portrait img").length;
+              });
+            });
+          });
+          observer.observe(focus, {childList: true, subtree: true});
+        })()""")
+        log = StringIO()
+        with redirect_stderr(log):
+            show(profile(photos[:count]))
+        first = evaluate("window.firstStudio", text=True)
+        following = evaluate("window.nextStudio", text=True)
+        suffix = f" thumbnails={first} thumbnails_next={following} thumbnails_expected={count}"
+        assert log.getvalue().strip().endswith(suffix), log.getvalue()
+        wait_for(lambda n=count: evaluate(f"document.querySelectorAll('.cc-portrait img').length === {n}"))
+        assert evaluate("studioBounds() === beforeStudioLoad"), "The studio layout moved as the photos loaded"
+        assert evaluate("""document.querySelectorAll('article').length === 1
+            && document.activeElement.matches('#focus .cc-close')
+            && document.querySelector('#focus article').dataset.private === 'true'
+            && document.querySelector('#focus .cc-muted').textContent === 'Dry run · Nothing saved'
+            && document.documentElement.scrollWidth <= innerWidth
+            && document.querySelector('#focus article').getBoundingClientRect().bottom <= innerHeight
+            && [...document.querySelectorAll('.cc-portrait img')].every(img => getComputedStyle(img).objectFit === 'contain')
+        """)
+        labels = evaluate("[...document.querySelectorAll('figcaption')].map(el => el.textContent).join(' ')", text=True)
+        assert labels == " ".join(p["pose"].title() for p in photos[:count])
+
+    evaluate(
+        "delete window.studioBounds; delete window.beforeStudioLoad; delete window.firstStudio; delete window.nextStudio"
+    )
+    for msg in (
+        profile([]),
+        profile(photos) | {"state": "error"},
+        profile(photos) | {"private": False},
+        profile(photos + photos[:1]),
+        profile([photos[0] | {"unaltered": False}]),
+        profile([photos[0] | {"image": "https://example.invalid/photo.jpg"}]),
+    ):
+        show(msg)
+        assert evaluate("!!document.querySelector('#focus .cc-notice') && !document.querySelector('img')")
+    stage.clear()
+
+
 def check_working_position(stage, show, evaluate, track, volume, forecast):
     """Keep the first line, badge and focused Dismiss at the same coordinates."""
 
@@ -415,6 +490,7 @@ def main():
             assert evaluate("document.querySelectorAll('.cc-product-detail')[1].textContent === 'Blue · <em>Navy</em>'")
             stage.clear()
             check_working_position(stage, show, evaluate, track, volume, forecast)
+            check_studio(stage, show, evaluate)
             check_thumbnails(show, evaluate)
             stage.clear()
             # Lose the link after queuing a card, before WebKit can tell

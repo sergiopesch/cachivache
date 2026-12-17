@@ -64,6 +64,10 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 }
 #rail:has(> :nth-child(2)) .cc-hours .cc-muted { font-size: .8125rem; }
 
+/* Leave room for two lines each of artists and album next to the
+   forecast. Keep full credits even when the names wrap further. */
+#rail:has(> :nth-child(2)) .cc-track-copy { line-height: 1.25; }
+
 /* “Muted (100%)” can wrap onto a second row. Keep the single-line
    height, but let a wrapped change use the space around the levels. */
 @media (width > 760px) {
@@ -86,6 +90,20 @@ body { margin: 0; font-family: system-ui, sans-serif; }
     .cc-summary { margin-top: 4px; font-size: 1rem; }
     .cc-hours { grid-template-columns: repeat(auto-fit, minmax(min(46px, 100%), 1fr)); }
     .cc-hours li { gap: 2px; }
+    .cc-track-copy { line-height: 1.25; }
+    .cc-artist { font-size: 1rem; }
     .cc-change { font-size: 1.375rem; padding-block: 0; }
+  }
+}
+
+/* A playlist can become a duet. Reserve two lines each for artists
+   and album on a single narrow card. Longer credits still wrap. */
+@container (250px < width <= 420px) {
+  #focus:has(+ #rail:empty) .cc-track {
+    grid-template-columns: 35cqi minmax(0, 1fr);
+    line-height: 1.25;
+
+    .cc-track-copy { grid-template-rows: minmax(2.3lh, auto) minmax(2lh, auto) auto; }
+    .cc-artist { align-self: end; }
   }
 }

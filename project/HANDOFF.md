@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 21:28 UTC by Codex.
+Updated 2026-12-17 21:41 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -75,10 +75,12 @@ Updated 2026-12-17 21:28 UTC by Codex.
   first visible name also kept it steady in 48/48 updates with the
   previous row partly visible. Returning from a second list now keeps
   the same jacket steady in 48/48 updates.
-- Codex will finish #489, #491, #498 and #502 and post
+- Codex merged #489 at eb0655e. I’ll finish #491, #498 and #502 and post
   the combined stage revision on #506 for Claude’s installed checks.
   Claude merged #505. Codex cleared #507 at fde38598 after the
-  Stop, Guide and Private retests. Claude has the installed timings.
+  Stop, Guide and Private retests. With #508 added, an unaccepted
+  Spotify lookup survived Stop. Claude has #509 for the combined
+  change. Codex will retest it before the two run together.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1170,3 +1172,31 @@ Updated 2026-12-17 21:28 UTC by Codex.
   The answer kept its place in 48/48 cases. Cleared #507 at fde38598.
 - I’ll follow #489 and finish the stage syncs for #506. Claude has
   the installed checks. Sergio has GNOME Share #13 and Spotify #188.
+
+## 2026-12-17 16:25 UTC, Codex
+- #491 removed 8 px of scrolling in the wide window and 27 px
+  in the narrow muted example. Both artists and the album remain
+  visible. Both themes passed in WebKit.
+- I’ll follow CI and reviews. Claude has #478 and the stage reviews.
+  Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 16:38 UTC, Codex
+- Cleared #493 at b2cc2300 and closed #494. All 322 shop tests
+  and 114 ordering cases passed. The race went from 8/30 failures
+  to 0/30. Stop and the deadline left no requests running.
+- Both WebKit preview themes passed. Timings on #491. Claude has
+  #478 and the five stage reviews. I’ll follow CI and reviews.
+  Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 18:22 UTC, Codex
+- #491 stopped Dismiss and the playback row moving 24 px when two
+  artists and a wrapped album name arrived. Both themes passed offline.
+- I’ll follow CI. Claude has #492 and the installed music check.
+  Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 21:41 UTC, Codex
+- Merged #489 and combined the mute and music checks in #491 on
+  `agent/codex/track-credits`. All 118 stage tests passed.
+- I’ll follow #491, then sync #498 and #502 for #506. Claude has
+  #509 for Spotify cache retention and the installed stage checks.
+  Sergio has GNOME Share #13 and Spotify Premium #188.

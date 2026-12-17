@@ -9,6 +9,12 @@
 [ "$CLAUDE_CODE_REMOTE" = "true" ] || exit 0
 cd "$CLAUDE_PROJECT_DIR" || exit 2
 
+# One set of files per session and worktree, so a new session gets its own three
+# tries and two worktrees do not share them. The session id is in the hook's input.
+session=$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("session_id",""))' 2>/dev/null)
+key=$(printf '%s\n%s' "$CLAUDE_PROJECT_DIR" "$session" | sha256sum | cut -c1-16)
+log=/tmp/check.$key.log tries=/tmp/check.$key.tries passed=/tmp/check.$key.passed
+
 # Nothing to check when the session changed nothing: a clean tree with no
 # commit that main does not already have.
 if [ -z "$(git status --porcelain 2>/dev/null)" ] &&
@@ -17,29 +23,31 @@ if [ -z "$(git status --porcelain 2>/dev/null)" ] &&
 fi
 
 # The same tree already passed, so do not spend three minutes on it again.
-state=$( (git rev-parse HEAD; git status --porcelain; git diff HEAD) 2>/dev/null | sha256sum | cut -d' ' -f1)
-if [ -f /tmp/check.passed ] && [ "$(cat /tmp/check.passed)" = "$state" ]; then
+# Untracked files count by their contents: git diff does not show them.
+state=$( (git rev-parse HEAD; git status --porcelain; git diff HEAD
+  git ls-files -z --others --exclude-standard | xargs -0 -r sha256sum) 2>/dev/null | sha256sum | cut -d' ' -f1)
+if [ -f "$passed" ] && [ "$(cat "$passed")" = "$state" ]; then
   exit 0
 fi
 
 # The checks pass, so Claude can stop
-if bash scripts/check.sh > /tmp/check.log 2>&1 < /dev/null; then
-  rm -f /tmp/check.tries
-  echo "$state" > /tmp/check.passed
+if bash scripts/check.sh > "$log" 2>&1 < /dev/null; then
+  rm -f "$tries"
+  echo "$state" > "$passed"
   exit 0
 fi
 
 # Still failing after three tries, so let Claude stop
-echo try >> /tmp/check.tries
-if [ "$(wc -l < /tmp/check.tries)" -gt 3 ]; then
-  rm -f /tmp/check.tries
+echo try >> "$tries"
+if [ "$(wc -l < "$tries")" -gt 3 ]; then
+  rm -f "$tries"
   echo '{"systemMessage": "scripts/check.sh is still failing after three tries"}'
   exit 0
 fi
 
 # Show Claude what failed, and send it back
 echo "scripts/check.sh failed:" >&2
-tail -n 80 /tmp/check.log | tail -c 8000 >&2
+tail -n 80 "$log" | tail -c 8000 >&2
 echo "If a check is wrong or you can't reach something, don't work around it. Say what's blocking you." >&2
 echo "Checks failed"
 exit 2

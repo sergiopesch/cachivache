@@ -260,7 +260,13 @@ pub fn run_with_launcher(
                 .into(),
         );
     }
-    first_frame(&mut c)?;
+    // Speech goes out before the first frame is grabbed: the brain
+    // transcribes (about 0.2 s) while the frame is taken (about 55 ms on the
+    // ThinkPad's screencast portal), instead of after it. The brain waits for
+    // a first frame only when a request needs the screen.
+    if speech.is_none() || a.text.is_some() {
+        first_frame(&mut c)?;
+    }
     let outcome = match (&a.text, &speech) {
         // Stopped before the request went out: it never goes.
         _ if c.stopped() => Ok(()),
@@ -279,6 +285,7 @@ pub fn run_with_launcher(
             if !send_speech(&mut c, pcm, deadline)? {
                 Ok(()) // the user's own stop, reported below
             } else {
+                first_frame(&mut c)?;
                 match wait_for(
                     &mut c,
                     Duration::from_secs(a.seconds),

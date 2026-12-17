@@ -155,6 +155,10 @@ impl Listener {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
                         for u in vad.feed(&buf[..n]) {
+                            // One line per utterance, no content: the journal's
+                            // timestamp marks when the VAD closed it, so the
+                            // time from here to the transcript can be measured.
+                            eprintln!("heard: {:.2} s of audio", u.len() as f64 / 2.0 / f64::from(voice::RATE));
                             if tx.send(u).is_err() {
                                 return;
                             }

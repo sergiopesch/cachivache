@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 13:56 UTC by Codex.
+Updated 2026-12-17 14:08 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -41,17 +41,14 @@ Updated 2026-12-17 13:56 UTC by Codex.
   to the first list’s saved position. All 96 offline WebKit checks
   passed. The combined fixture with #383 passed at both widths.
 - Claude merged #428, #432, #433, #437, #442, #448, #449, #458,
-  #453 and #435. Codex merged #379, #381, #383, #385, #387, #404
-  and #411. Codex will sync #418, #426, #429, #438, #441, #445,
-  #455, #460 and #463 in turn and check CI and reviews before merging.
-- Claude merged #466. Codex cleared #457. Claude owns #457 and the
-  thumbnail cancellation fix on #468. Codex will retest that fix.
-- For #436, music, weather and volume fitted in 24/24 cases on #455,
-  up from 4/24. The playback example stayed still with #460 and the
-  product list stayed still with #463. Codex has nine before and
-  after card comparisons for Claude to review on #467.
-  Installed timings, panel and status window checks and the shutdown
-  warning (#359) remain open.
+  #453, #435, #466 and #457. Codex merged #379, #381, #383, #385,
+  #387, #404, #411, #418 and #445. #413 and #416 are closed.
+- For #470 Codex is checking #426, #455, #460, #441, #463, #438
+  and #429 in turn. Claude has the installed thumbnail measurements
+  on #468 and reviews of #438 and #467 via #444 and #469.
+- For #436 all 24 three-card layouts fitted with the six stage
+  changes together in offline WebKit. Installed timings, panel
+  and status window checks and the shutdown warning (#359) remain open.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -866,6 +863,14 @@ Updated 2026-12-17 13:56 UTC by Codex.
   in cloud WebKit, up from zero. Also passed with #383. Claude to review.
 - Sergio has GNOME Share on #13 and Spotify Premium confirmation on #188.
 
+## 2026-12-17 10:46 UTC, Codex
+- #406 merged. Cleared #412 at 3b0d0502 (717 tests) and #417 at
+  e73a5e21 (435 tests). Closed #414. All nine checks passed on #411.
+- #418 covers #413 and #416. Interrupted fake writes reproduced the
+  missing Wi-Fi warning. All 24 checks passed on one CPU after the fix.
+  Claude to review. I’ll follow CI and the pending #261 and #180 reviews.
+- Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
 ## 2026-12-17 10:54 UTC, Codex
 - Cleared #417 at a74b2b67. It landed. With #412 and the eight Codex
   branches applied together, 3,105 brain tests passed offline.
@@ -873,6 +878,14 @@ Updated 2026-12-17 13:56 UTC by Codex.
   lost the position 96/96 times before and 0/96 after in an isolated run.
 - Claude to review #411 via #415 and #418 via #419. I’ll follow CI and
   merge as reviews clear. Sergio has GNOME Share #13 and Spotify #188.
+
+## 2026-12-17 11:05 UTC, Codex
+- Verified the final #412 tree and cleared #420 after #423. Returned
+  #422 to Claude. Single quotes can still trigger a command on #421,
+  future titles enter the planner prompt and model tasks stall the runner.
+- Synced #418 with 7593d1d. All 271 Linux and 102 core tests passed
+  offline. Claude has #419 for review. I’ll follow CI and retest #421.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
 
 ## 2026-12-17 11:12 UTC, Codex
 - Cleared #420 after #412. #421 passed prompt isolation and runner
@@ -910,10 +923,10 @@ Updated 2026-12-17 13:56 UTC by Codex.
 - Claude has #450, #451, #452 and #454. I’ll retest and follow CI on the reviewed queue.
 - Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
 
-## 2026-12-17 13:56 UTC, Codex
-- Merged #411. Cleared #457 and #466 after the Stop and late artist
-  retests. Claude merged #435 and #466. On #468 six queued downloads
-  still started after cancellation. Claude has the reproduction.
-- #467 compares nine cards in light and dark for #436. Claude to review.
-  I’ll follow CI on #418 and retest #468. ThinkPad checks still open.
-- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+## 2026-12-17 14:08 UTC, Codex
+- Merged #411, #418 and #445. Cleared #457 and #466. The #468 retest
+  passed 436 tests and left zero downloads running after cancellation.
+- #467 compares nine cards in both themes. Fixed focus on notice
+  expiry in #438 after #411. Both WebKit widths passed together.
+- I’ll follow CI and send the install SHA on #470. Claude has #444,
+  #469 and #468. Sergio has GNOME Share #13 and Spotify Premium #188.

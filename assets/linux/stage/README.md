@@ -50,6 +50,20 @@ stage hub. The hub handles Dismiss and card-owned Undo, and routes other
 actions to the publishing session.
 The renderer never opens URLs or requests remote images.
 
+### Working state
+
+A pending `status` card with `data.variant` set to `working` uses a short
+local caption and icon. The stage recognises `searching`, `shopping` and
+`weather`. All other labels show “Working…”. The public caption never
+includes a title, query or transcript. The result reuses the same card ID,
+even when the kind changes. Dismissing a cancelled request leaves earlier
+cards in place.
+
+The offline window check streams products into the working slot, checks
+keyboard focus and cancels a second request. The host measures time from
+arrival to paint. Measuring the 100 ms goal also requires the time from
+acceptance to delivery.
+
 ## Offline preview
 
 From the repository root run `python3 -m http.server 8799 --bind 127.0.0.1`.

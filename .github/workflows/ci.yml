@@ -144,6 +144,18 @@ jobs:
         run: cargo build --locked --manifest-path clients/Cargo.toml -p freefall-linux --features pipewire
       - name: AppImage with the bundled brain (built, never uploaded)
         run: clients/linux/packaging/build-appimage.sh
+      # Install GTK 4 afterwards so the tray-only test still runs without it.
+      - name: GTK status window and tray icons on a private display
+        env:
+          GDK_BACKEND: x11
+          GSK_RENDERER: cairo
+          GSETTINGS_BACKEND: memory
+        run: |
+          sudo apt-get install -y --no-install-recommends xauth gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common
+          for contrast in 0 1; do
+            ADW_DEBUG_HIGH_CONTRAST="$contrast" xvfb-run -a dbus-run-session -- \
+              /usr/bin/python3 clients/linux/desktop/tests/status_window.py
+          done
 
   gitleaks:
     name: gitleaks

@@ -74,6 +74,9 @@ These captures use sample requests and the Cachivache icons from [#271](https://
 
 ### Status window check
 
+The Linux CI job runs this check in both normal and high contrast on
+Xvfb. The tray-only test runs first, before CI installs GTK 4.
+
 Use an isolated display with GTK 4.12 or newer, libadwaita and PyGObject. From the
 repository root on Linux with Xvfb and D-Bus installed, run
 

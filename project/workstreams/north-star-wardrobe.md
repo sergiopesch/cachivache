@@ -41,6 +41,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 Codex is checking the transition from Playing to a full track on
 `agent/codex/playback-layout` in the desktop stage and offline checks for #436 and #261.
 
+Codex is adding GTK status window checks for #261 to the existing Linux
+CI job on `agent/codex/gtk-ci` in `.github/workflows/ci.yml`.
+
 Codex is testing keyboard focus when the rail fills for #261 on
 `agent/codex/rail-focus` in the desktop stage and its offline fixture.
 

@@ -7,6 +7,7 @@ from pathlib import Path
 DESKTOP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DESKTOP))
 
+from cachivache_desktop import APP_ID  # noqa: E402
 from cachivache_desktop.state import Phase, Status, Turn, icon_name  # noqa: E402
 from cachivache_desktop.window import Adw, Gdk, Gtk, StatusWindow  # noqa: E402
 from gi.repository import Gio, GLib  # noqa: E402
@@ -42,9 +43,11 @@ def main():
     app = Adw.Application(application_id="org.example.StatusCheck", flags=Gio.ApplicationFlags.NON_UNIQUE)
     app.register()
     theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
-    theme.add_search_path(str(DESKTOP / "icons"))
     events = []
     window = StatusWindow(app, events.append)
+    for name in {APP_ID, *(icon_name(phase) for phase in Phase)}:
+        icon = theme.lookup_icon(name, None, 24, 1, Gtk.TextDirection.NONE, Gtk.IconLookupFlags(0))
+        assert icon.get_icon_name() == name, f"{name} resolved to {icon.get_icon_name()}"
     status = Status(talk_keys="Super+T", services={"brain": "running"})
     status.turns.append(Turn(heard="Set the volume to 30%", ok=True))
     cases = [
@@ -73,7 +76,6 @@ def main():
                 assert window.has_css_class("cv-contrast") == manager.get_high_contrast()
                 assert window.headline.get_label() == status.headline
                 assert window.orb_icon.get_icon_name() == icon_name(phase)
-                assert theme.has_icon(icon_name(phase))
                 assert window.primary.get_label() == label
                 assert window.primary.get_sensitive() == (action is not None)
                 for widget in (window.orb_icon, window.headline, window.primary):

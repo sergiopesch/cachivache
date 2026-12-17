@@ -50,14 +50,22 @@ def parse(body: dict, limit: int = 5) -> list[Result]:
     return out
 
 
-async def search(query: str, key: str, *, count: int = 5, timeout: float = 4.0) -> list[Result]:
+async def search(
+    query: str, key: str, *, count: int = 5, timeout: float = 4.0, country: str | None = None
+) -> list[Result]:
     query = query.strip()[:400]
     if not query:
         raise SearchError("empty search")
     try:
         resp = await client(BRAVE_URL).get(
             BRAVE_URL,
-            params={"q": query, "count": count, "extra_snippets": "true", "text_decorations": "false"},
+            params={
+                "q": query,
+                "count": count,
+                "extra_snippets": "true",
+                "text_decorations": "false",
+                **({"country": country} if country else {}),
+            },
             headers={"Accept": "application/json", "X-Subscription-Token": key},
             timeout=httpx.Timeout(timeout, connect=min(timeout, 3.0)),
         )

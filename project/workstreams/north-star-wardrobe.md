@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is fitting longer music credits alongside two other cards for
+#436 on `agent/codex/track-credits` in the stage and its WebKit checks.
+
 Codex owns the remaining offline wardrobe and choice previews for #261
 on `agent/codex/wardrobe-sheet` in `assets/linux/stage/`.
 
@@ -28,6 +31,16 @@ Codex is checking Ubuntu AppIndicators icon lookup for #261 on
 
 Codex is comparing the stage cards before and after the design changes
 on `agent/codex/card-comparison` in `assets/linux/stage/` for #436.
+
+Codex is checking loaded product thumbnails at paint for #436 on
+`agent/codex/thumbnail-count` in the desktop stage and offline fixtures.
+
+Codex is keeping the current product in view when prices and sizes arrive
+on `agent/codex/product-anchor` for #436 in the stage and offline fixtures.
+
+Codex is checking final WebKit stage cleanup for #261 on
+`agent/codex/stage-release` in the desktop host, offline window check
+and synthetic WebGL viewer probe (#180).
 
 ## Demo story
 
@@ -43,6 +56,19 @@ without touching anything, sees product cards, three outfits tried on his photo,
 draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the design.
 
 ## Steps
+
+Codex is checking that growing answers keep the first line and Dismiss
+in place for #436 on `agent/codex/steady-answers` in the Linux stage
+and its offline fixture.
+
+Codex is checking muted volume changes alongside music and weather for
+#436 on `agent/codex/mute-layout` in the Linux stage and offline fixture.
+
+Codex is checking that superseded speech notices stay dismissed for #436
+on `agent/codex/notice-supersession` in the Linux stage and offline fixture.
+
+Codex is measuring working card acceptance to paint for #436 on
+`agent/codex/working-latency` in the Linux stage and offline tests.
 
 Codex is isolating the synthetic desktop services used by the tray and
 window checks for #261 on `agent/codex/desktop-fixtures`.

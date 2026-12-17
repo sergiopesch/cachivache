@@ -27,6 +27,13 @@ SEARCH_URL = "https://api.spotify.com/v1/search"
 TOKEN_ENV = "SPOTIFY_REFRESH_TOKEN"
 CLIENT_ENV = "SPOTIFY_CLIENT_ID"
 HELPER_ENV = "CACHIVACHE_SECRET_HELPER"
+# A search already answered is not asked again for a while: the second
+# "play some jazz" starts as fast as a volume change. In memory only, a few
+# entries, the words and the item found and nothing else of the reply;
+# failures and empty answers are never kept. Every entry is removed by its
+# own timer CACHE_S after it was kept, asked again or not.
+CACHE_S = 15 * 60.0
+CACHE_MAX = 32
 _URI = re.compile(r"^spotify:(?:track|album|playlist|artist):[A-Za-z0-9]{22}$")
 # Words that ask for a mood or genre rather than one song or artist: a
 # playlist plays then ("house music", "something chill", "jazz").
@@ -53,6 +60,7 @@ class Spotify:
         self._lock = asyncio.Lock()
         self._save = save if save is not None else _save_to_keyring
         self._clock = clock
+        self._found: dict[str, list] = {}  # words -> [kept at, Found, timer]
 
     @classmethod
     def from_env(cls) -> Spotify | None:
@@ -92,13 +100,64 @@ class Spotify:
             self._access, self._expires = access, self._clock() + expires_in
             return access
 
-    async def find(self, words: str) -> Found | None:
+    async def find(self, words: str, *, keep: bool = True) -> Found | None:
         """The one item to play for `words`: a playlist for a mood or genre
         ("house music"), otherwise Spotify's best match (an artist, a song
-        or a playlist)."""
+        or a playlist). An answer kept from an earlier accepted request is
+        used again. `keep=False` is for a lookup made before the request is
+        accepted (tools/ahead.py): always a fresh search that leaves
+        nothing behind, so what the accepted request later keeps is never
+        an old answer given a new lifetime. The caller checks `kept` first
+        and starts no early search when an answer is already there."""
         words = " ".join(words.split())[:100]
         if not words:
             return None
+        if not keep:
+            return await self._search(words)
+        kept = self.kept(words)
+        if kept is not None:
+            return kept
+        found = await self._search(words)
+        self.keep(words, found)
+        return found
+
+    def kept(self, words: str) -> Found | None:
+        """The answer still being kept for `words`, if any. Nothing is sent."""
+        held = self._found.get(" ".join(words.split())[:100].casefold())
+        if held is not None and self._clock() - held[0] < CACHE_S:
+            return held[1]
+        return None
+
+    def keep(self, words: str, found: Found | None) -> None:
+        """Remember the answer to an accepted request for `CACHE_S`. Each
+        entry has its own timer, so the words are gone after that time even
+        if nothing is ever asked again; the timer only removes the entry it
+        was set for, never a newer answer under the same words. An answer
+        still being kept is left as it is: its time is not extended."""
+        key = " ".join(words.split())[:100].casefold()
+        if not key or found is None:
+            return
+        held = self._found.get(key)
+        if held is not None and self._clock() - held[0] < CACHE_S:
+            return  # asking again never moves the first answer's end forward
+        self._forget(key, held)
+        while len(self._found) >= CACHE_MAX:
+            oldest = next(iter(self._found))
+            self._forget(oldest, self._found[oldest])
+        entry = [self._clock(), found, None]
+        try:
+            entry[2] = asyncio.get_running_loop().call_later(CACHE_S, self._forget, key, entry)
+        except RuntimeError:
+            return  # no loop to end it: not kept at all
+        self._found[key] = entry
+
+    def _forget(self, key: str, entry) -> None:
+        if entry is not None and self._found.get(key) is entry:
+            del self._found[key]
+            if entry[2] is not None:
+                entry[2].cancel()
+
+    async def _search(self, words: str) -> Found | None:
         playlisty = bool(_PLAYLISTY.search(words))
         params = {"q": words, "type": "playlist" if playlisty else "track,artist,playlist", "limit": 3}
         if not playlisty:
@@ -120,9 +179,12 @@ class Spotify:
             if resp.status_code != 200:
                 raise SpotifyError(f"HTTP {resp.status_code}")
             try:
-                return pick(resp.json(), playlisty)
+                body = resp.json()
             except ValueError:
                 raise SpotifyError("the reply was not JSON") from None
+            if not isinstance(body, dict):
+                raise SpotifyError("the reply was not a search result")
+            return pick(body, playlisty)
         return None
 
 

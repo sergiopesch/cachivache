@@ -409,7 +409,7 @@ class Session:
 
         if self.stage is None or self.live_masks or self.stage.masked_now:
             return
-        card = working_card(label, (time.monotonic() - accepted) * 1000)
+        card = working_card(label, (time.monotonic() - accepted) * 1000, accepted_mono=accepted)
         # Before the publish: a Stop that lands while the card is being
         # written to the stage still finds the id to take down.
         self._working_up = card["id"]

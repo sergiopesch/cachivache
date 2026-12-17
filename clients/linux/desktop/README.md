@@ -88,6 +88,15 @@ These captures use sample requests and the Cachivache icons from [#271](https://
   fake services also exit if the test process disappears. The test
   uses a temporary home and checks that Quit removes its launch token.
 
+  With WebKitGTK 6.0 installed, run the following check from the repository
+  root. It waits for the renderer to load, clicks Quit in the tray and
+  checks that the app releases the window, WebView, ephemeral session
+  and web context before returning.
+
+  ```sh
+  xvfb-run -a dbus-run-session -- /usr/bin/python3 clients/linux/desktop/tests/app_e2e.py --check-stage
+  ```
+
 ### Status window check
 
 The Linux CI job runs this check in both normal and high contrast on

@@ -128,6 +128,115 @@ def test_a_genre_plays_a_playlist_and_the_token_is_reused(fake):
     assert form == {"grant_type": "refresh_token", "refresh_token": "rt", "client_id": "cid"}
 
 
+def _searches(f):
+    return sum(r.url.host == "api.spotify.com" for r in f.calls)
+
+
+def test_a_search_already_answered_is_not_asked_again_for_a_while(fake):
+    f = fake()
+    now = [100.0]
+    sp = spotify.Spotify("cid", "rt", save=lambda t: None, clock=lambda: now[0])
+
+    async def go():
+        first = await sp.find("house music")
+        assert await sp.find("  House   MUSIC ") == first and _searches(f) == 1  # the same words
+        now[0] += spotify.CACHE_S - 1
+        assert await sp.find("house music") == first and _searches(f) == 1
+        now[0] += 2  # too old: asked again, and kept again
+        assert await sp.find("house music") == first and _searches(f) == 2
+        assert await sp.find("house music") == first and _searches(f) == 2
+        for n in range(spotify.CACHE_MAX):  # the oldest answers make room
+            await sp.find(f"mix {n}")
+        assert len(sp._found) == spotify.CACHE_MAX and "house music" not in sp._found
+        sp._forget_all()
+
+    sp._forget_all = lambda: [sp._forget(k, e) for k, e in list(sp._found.items())]
+    asyncio.run(go())
+
+
+def test_kept_words_are_gone_after_their_time_with_no_later_request(fake, monkeypatch):
+    """Codex on #508: expiry must not wait for the same words to be asked,
+    and asking again must not move it forward."""
+    f = fake()
+    monkeypatch.setattr(spotify, "CACHE_S", 0.06)
+    sp = spotify.Spotify("cid", "rt", save=lambda t: None)
+
+    async def go():
+        found = await sp.find("house music")
+        first = sp._found["house music"]
+        await asyncio.sleep(0.03)
+        await sp.find("jazz music")  # another request does not extend the first
+        assert await sp.find("house music") == found  # nor does a hit
+        sp.keep("house music", found)  # nor the accepted request keeping it again
+        assert sp._found["house music"] is first and _searches(f) == 2
+        await asyncio.sleep(0.04)
+        assert set(sp._found) == {"jazz music"}  # gone 0.06 s after it was first kept
+        await asyncio.sleep(0.04)
+        assert sp._found == {}
+
+    asyncio.run(go())
+
+
+def test_an_old_timer_never_removes_a_newer_answer(fake, monkeypatch):
+    fake()
+    now = [0.0]
+    monkeypatch.setattr(spotify, "CACHE_S", 0.05)
+    sp = spotify.Spotify("cid", "rt", save=lambda t: None, clock=lambda: now[0])
+
+    async def go():
+        found = await sp.find("house music")
+        old = sp._found["house music"]
+        old[2].cancel()  # hold the old timer back and fire it by hand below
+        now[0] = 1.0  # by the clock the answer is too old: kept anew
+        sp.keep("house music", found)
+        new = sp._found["house music"]
+        assert new is not old
+        sp._forget("house music", old)  # the old entry's timer, late
+        assert sp._found.get("house music") is new
+        await asyncio.sleep(0.07)
+        assert sp._found == {}
+
+    asyncio.run(go())
+
+
+def test_a_lookup_made_before_the_request_is_accepted_leaves_nothing_behind(fake):
+    f = fake()
+    sp = spotify.Spotify("cid", "rt", save=lambda t: None)
+
+    async def go():
+        early = await sp.find("house music", keep=False)
+        assert early is not None and sp._found == {}  # withdrawn words: nothing kept
+        assert sp.kept("house music") is None
+        sp.keep("House  music", early)  # the accepted request took the result
+        assert sp.kept(" house MUSIC") == early and _searches(f) == 1  # asked without a request
+        # An early lookup is always a fresh search, never a kept answer
+        # handed back to be kept for another 15 minutes.
+        assert await sp.find("house music", keep=False) == early and _searches(f) == 2
+        sp._forget("house music", sp._found["house music"])
+
+    asyncio.run(go())
+
+
+def test_an_empty_or_failed_search_is_asked_again(fake):
+    f = fake(search={"playlists": {"items": []}})
+    sp = spotify.Spotify("cid", "rt", save=lambda t: None)
+    house = {"playlists": {"items": [{"uri": f"spotify:playlist:{ID}", "type": "playlist", "name": "House"}]}}
+
+    async def go():
+        assert await sp.find("house music") is None and sp._found == {}
+        f.search = "not an object"  # a reply nothing can be read from
+        with pytest.raises(spotify.SpotifyError):
+            await sp.find("house music")
+        assert sp._found == {} and _searches(f) == 2
+        f.search = house  # recovery: asked a third time, and only now kept
+        found = await sp.find("house music")
+        assert found.name == "House" and _searches(f) == 3
+        assert await sp.find("house music") == found and _searches(f) == 3
+        sp._forget("house music", sp._found["house music"])
+
+    asyncio.run(go())
+
+
 def test_a_name_plays_spotifys_best_match(fake):
     f = fake(
         search={

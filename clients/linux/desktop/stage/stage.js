@@ -8,6 +8,7 @@
   const rail = document.getElementById("rail");
   const slots = new Map(); // card id -> slot element
   const RAIL_MAX = 8;
+  let waitingForRail = false;
 
   function post(msg) {
     const handler = window.webkit?.messageHandlers?.stage;
@@ -28,6 +29,14 @@
     article.focus();
   }
 
+  // The brain still owns the card and any expiry timer. Retire only
+  // the local slot and any paint callback that can no longer complete.
+  function evict(slot) {
+    if (slot.pendingPaint) post({ type: "evicted", ...slot.pendingPaint });
+    slots.delete(slot.dataset.slotFor);
+    slot.remove();
+  }
+
   function toFocus(slot) {
     const current = focus.firstElementChild;
     if (current === slot) return;
@@ -36,31 +45,58 @@
     const active = document.activeElement;
     // A notice hides the whole rail. WebKit cannot focus a hidden
     // control, so remember it for expiry while this notice is on top.
-    if (slot.querySelector(".cc-notice") && (current?.contains(active) || rail.contains(active))) {
-      slot.previousControl = active;
+    const superseded = current?.querySelector(".cc-notice");
+    const notice = slot.querySelector(".cc-notice");
+    if (notice) {
+      if (superseded) slot.previousControl = current.previousControl;
+      else if (current?.contains(active) || rail.contains(active)) slot.previousControl = active;
     }
-    if (current) rail.prepend(current);
+    // A notice is temporary. Putting it in the rail would resurrect
+    // it if the new result were dismissed before the timer fired.
+    if (superseded) evict(current);
+    else if (current) rail.prepend(current);
     focus.replaceChildren(slot);
+    if (superseded && current.contains(active)) focusArticle(slot);
     while (rail.children.length > RAIL_MAX) {
       const old = rail.lastElementChild;
-      // No dismiss comes from the brain when only the rail drops a card.
-      if (old.pendingPaint) post({ type: "evicted", ...old.pendingPaint });
-      slots.delete(old.dataset.slotFor);
       const restore = old.contains(active);
-      old.remove();
+      evict(old);
       if (restore) focusArticle(rail.lastElementChild);
     }
+    // The notice hid the focused control. If a refresh replaced it,
+    // focus the article so a held key cannot trigger a new action.
+    if (superseded && !notice && active === document.body && current.previousControl) {
+      if (current.previousControl.isConnected) current.previousControl.focus({ preventScroll: true });
+      else focusArticle(slot);
+    }
     if (active?.isConnected && active !== document.body && document.activeElement === document.body) {
-      active.focus({ preventScroll: slot.productTop != null });
+      active.focus({ preventScroll: slot.readingTop != null });
     }
   }
 
+  // The shop swaps priced results into existing rows. Sizes can wrap
+  // above the reader, so a pixel offset alone can lose the current item.
+  function productAnchor(slot) {
+    // A sliver of the previous row can still show its sizes. Follow
+    // the first visible product name so that sliver is free to resize.
+    const names = slot.querySelectorAll(".cc-product-name");
+    for (let index = 0; index < names.length; index++) {
+      const { top, bottom } = names[index].getBoundingClientRect();
+      if (bottom > 0) return index > 0 && top < innerHeight ? { index, top } : null;
+    }
+    return null;
+  }
+
   // WebKit can scroll a just-focused article back to its heading. Restore
-  // the list only after the last focus change, including manual dismissal.
-  function restoreProductPosition(slot) {
-    if (slot?.productTop != null) {
-      window.scrollTo(0, slot.productTop);
-      delete slot.productTop;
+  // the reading position after the last focus change, including manual dismissal.
+  function restoreReadingPosition(slot) {
+    if (slot?.readingTop != null) {
+      const anchor = slot.productAnchor;
+      delete slot.productAnchor;
+      const name = anchor && slot.querySelectorAll(".cc-product-name")[anchor.index];
+      const top = name ? window.scrollY + name.getBoundingClientRect().top - anchor.top : slot.readingTop;
+      window.scrollTo(0, Math.round(top));
+      delete slot.readingTop;
     }
   }
 
@@ -72,30 +108,52 @@
       slots.set(msg.id, slot);
     }
     // A refresh replaces the article. A notice or another request in
-    // the same utterance moves it to the rail. Keep each list's position
+    // the same utterance moves it to the rail. Keep each card's position
     // on its own slot so clearing the stage also forgets it.
     const current = focus.firstElementChild;
-    if (current?.querySelector(".cc-product")) current.productTop = window.scrollY;
-    // Restoring focus to a rail control can scroll a new list out of view.
-    if (msg.kind === "products") slot.productTop ??= 0;
+    if (current?.querySelector(".cc-product, .cc-answer")) current.readingTop = window.scrollY;
+    // A price update can bring a list back from the rail. Measure it
+    // before another card changes its width or hides it behind a notice.
+    if (current?.readingTop > 0 && current.querySelector(".cc-product")) current.productAnchor = productAnchor(current);
+    // Restoring focus to a rail control can scroll a new card out of view.
+    if (msg.kind === "products" || msg.kind === "answer") slot.readingTop ??= 0;
+    // A refusal can replace Working in place. Rendering the notice
+    // hides the rail before toFocus can see which control had focus.
+    const active = document.activeElement;
     const target = renderCard(slot, withDismiss(msg), { deferFocus: slot.parentNode === rail });
+    if (current === slot && rail.contains(active) && slot.querySelector(".cc-notice")) {
+      slot.previousControl = active;
+    }
     toFocus(slot);
     target?.focus();
-    restoreProductPosition(slot);
+    restoreReadingPosition(slot);
     // Visibility: sent at once, in order with "empty", because a hidden view
     // may hold animation frames back. "painted" below is for timing only.
     post({ type: "shown" });
     const paint = { card: msg.id, state: msg.state, paint_seq: msg.paint_seq };
+    const products = msg.kind === "products";
     slot.pendingPaint = paint;
-    // After the next frame has been produced: close to when it is on screen.
-    // Skipped if the card was dismissed meanwhile, so a late "painted" never
-    // shows the window after the "empty" that followed it.
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (slots.get(paint.card) === slot && slot.pendingPaint === paint) {
-        slot.pendingPaint = null;
-        post({ type: "painted", ...paint });
+    slot.resumePaint = null;
+    requestAnimationFrame(function beforePaint() {
+      if (slots.get(paint.card) !== slot || slot.pendingPaint !== paint) return;
+      // A speech notice hides the entire rail. Keep the original clock,
+      // but don't request more frames while the card cannot paint.
+      if (slot.parentNode === rail && focus.querySelector(".cc-notice")) {
+        slot.resumePaint = beforePaint;
+        waitingForRail = true;
+        return;
       }
-    }));
+      // Count loaded images just before this card can first paint. More
+      // may load before the acknowledgement. Keep pendingPaint unchanged
+      // so an eviction between frames still carries only the update ID.
+      const thumbnails = products ? slot.querySelectorAll(".cc-thumb img").length : 0;
+      requestAnimationFrame(() => {
+        if (slots.get(paint.card) !== slot || slot.pendingPaint !== paint) return;
+        slot.pendingPaint = null;
+        if (products) paint.thumbnails = thumbnails;
+        post({ type: "painted", ...paint });
+      });
+    });
   }
 
   function dismiss(id) {
@@ -113,7 +171,7 @@
              && document.activeElement === document.body) {
       slot.previousControl.focus({ preventScroll: true });
     }
-    if (wasFocus) restoreProductPosition(focus.firstElementChild);
+    if (wasFocus) restoreReadingPosition(focus.firstElementChild);
   }
 
   document.addEventListener("card_action", event => {
@@ -129,8 +187,17 @@
       if (msg.type === "card") card(msg);
       else if (msg.type === "dismiss") dismiss(msg.id);
       // "rejected": the card stays; the host logs it.
+      if (waitingForRail && !focus.querySelector(".cc-notice")) {
+        waitingForRail = false;
+        // Only surviving slots can resume. A refresh has its own callback.
+        for (const slot of slots.values()) {
+          if (slot.resumePaint) requestAnimationFrame(slot.resumePaint);
+          slot.resumePaint = null;
+        }
+      }
     },
     clear() {
+      waitingForRail = false;
       slots.clear();
       focus.replaceChildren();
       rail.replaceChildren();

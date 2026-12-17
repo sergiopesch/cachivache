@@ -144,6 +144,28 @@ def _is_request(clause: str) -> bool:
     return clause.rstrip().endswith("?") or bool(_REQUEST.match(clause.strip())) or early_shop(clause) is not None
 
 
+# A quotation: double quotes of any kind, or single quotes that open at a
+# word boundary (an apostrophe inside a word is not one) and run to the last
+# closing quote, so "'It's late. Turn the volume down.'" is one span. One
+# that never closes runs to the end.
+_SPAN = re.compile(
+    '"[^"]*(?:"|$)|\u201c[^\u201d]*(?:\u201d|$)|\u00ab[^\u00bb]*(?:\u00bb|$)'
+    "|(?<!\\w)['\u2018\u2019](?=\\w)(?:.*['\u2019](?!\\w)|.*$)",
+    re.S,
+)
+_QUOTED = re.compile("[\"\u201c\u201d\u00ab\u00bb\u2018]|(?<!\\w)['\u2019](?=\\w)")
+_HIDE = str.maketrans(".!?;,", "\ue000\ue001\ue002\ue003\ue004")
+_SHOW = str.maketrans("\ue000\ue001\ue002\ue003\ue004", ".!?;,")
+
+
+def _split(text: str) -> list[str]:
+    """The clauses of a transcript. Words inside a quotation are what is
+    quoted, never clauses of their own: 'Translate "Hello. Turn the volume
+    down." into Spanish' is one clause."""
+    hidden = _SPAN.sub(lambda m: m.group().translate(_HIDE), text)
+    return [p.strip(" ,").translate(_SHOW) for p in _BREAK.split(hidden) if p and p.strip(" ,")]
+
+
 def spoken_clause(text: str) -> str | None:
     """The one clause of a spoken transcript that a hosted model may see.
 
@@ -154,8 +176,8 @@ def spoken_clause(text: str) -> str | None:
     a request, when another clause qualifies or corrects it ("only if",
     "unless", "actually"), or when any clause cancels ("cancel that",
     "forget it"), since dropping that would change the request."""
+    parts = [p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())]
     text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
-    parts = [p.strip(" ,") for p in _BREAK.split(text) if p and p.strip(" ,")]
     # A reversal anywhere after the start ("…, cancel that") or in any of
     # several clauses sends nothing. Only a request that opens with one
     # ("Cancel my 3 pm reminder") stands as a whole.
@@ -186,9 +208,6 @@ _ASKS = re.compile(
     r"did|should|translate|qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cómo|como|por qué|traduce)\b",
     re.I,
 )
-# Double quotes of any kind, an opening single quote, or a pair of single
-# quotes around words (an apostrophe inside a word is not one).
-_QUOTED = re.compile("[\"\u201c\u201d\u00ab\u00bb\u2018]|(?<!\\w)['\u2019][^'\u2019]*['\u2019](?!\\w)")
 
 
 def _halves(part: str) -> list[str]:
@@ -219,8 +238,8 @@ def spoken_requests(text: str) -> list[str] | None:
         # list is read out of speech that quotes something.
         clause = spoken_clause(text)
         return [clause] if clause else None
+    parts = [p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())]
     text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
-    parts = [p.strip(" ,") for p in _BREAK.split(text) if p and p.strip(" ,")]
     if any(m.start() > 0 for m in _CANCEL.finditer(text)) or (len(parts) > 1 and any(_CANCEL.search(p) for p in parts)):
         return None
     requests = []

@@ -176,14 +176,25 @@ def test_a_failed_request_stops_the_ones_after_it():
         'Translate "Hello. Turn the volume down. Thank you." into Spanish.',
         "What does \u201cmute and play some music and unmute\u201d mean?",
         "What does mute and play some music and unmute mean?",
+        "Translate 'Hello. Turn the volume down. Thank you.' into Spanish.",
+        "Say \u2018Hello. Turn the volume down.\u2019 in French.",
+        "Translate 'It's late. Turn the volume down. Thank you.' into Spanish.",
+        "Translate 'We\u2019re here. Turn the volume down. That\u2019s enough.' into Spanish.",
+        "My friend said \u201cHello. Turn the volume down. Thank you.\u201d",
+        "My friend said 'Hello. Turn the volume down. Thank you.'",
     ],
 )
 def test_words_inside_a_quotation_or_a_question_are_never_run(said):
     async def run():
         async with client(platform="linux", capabilities=CAPS) as (ws, s):
             s.cfg.answers = "fake:router"
+            ran = []
+            s.start_instant = lambda *a, **k: ran.append(a)
             await s.start(said, user=True, stt_ms=4)
-            assert s.chain is None and len(s.tasks.list()) == 1
+            assert s.chain is None and len(s.tasks.list()) <= 1 and not ran
+            # Whatever is handled is the whole sentence, never a piece of it.
+            plain = said.replace("\u2019", "'").replace("\u2018", "'")
+            assert all("Turn the volume down" not in t.title or t.title in (said, plain) for t in s.tasks.list())
 
     asyncio.run(run())
 

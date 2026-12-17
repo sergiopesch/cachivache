@@ -22,6 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from time import perf_counter
 
+from ..providers.base import ProviderError
 from ..types import Message
 from . import web
 
@@ -45,6 +46,8 @@ ACT
   change a setting, send, buy, delete), mentions what is on the screen, or you are unsure.
 
 Today is {today}."""
+
+ANSWER_MAX_TOKENS = 1024
 
 ANSWER_PROMPT = """Answer the user's request from these web search results only. The answer is shown
 on screen, so lead with the fact asked for (a number, a name, a time), in at most two short
@@ -432,7 +435,11 @@ async def answer(
                         Message("user", request),
                     ],
                     images=(),
-                    max_tokens=200,
+                    # The prompt keeps replies to two sentences; the cap
+                    # also has to cover the model's reasoning tokens. At 200,
+                    # 11 of 61 ThinkPad answer calls stopped with
+                    # response.incomplete.max_output_tokens (#297).
+                    max_tokens=ANSWER_MAX_TOKENS,
                 ):
                     parts.append(delta)
                     if partial and delta.strip():
@@ -453,6 +460,11 @@ async def answer(
             status = re.search(r"\bHTTP (\d{3})\b", str(exc))
             if status:
                 why_failed += f"(HTTP {status.group(1)})"
+            if isinstance(exc, ProviderError) and exc.code:  # known identifiers only
+                why_failed += f"[{exc.code}]"
+            # When it failed and whether text had started tell a slow model
+            # from a reply cut short.
+            why_failed += f"@{(perf_counter() - t2) * 1000:.0f}ms" + ("+text" if parts else "")
             failed.append(why_failed)
     ms["answer"] = (perf_counter() - t2) * 1000
     return Outcome("search", said[:600] or results_answer(text, results), text, results, ms, failed)

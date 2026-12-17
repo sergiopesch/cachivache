@@ -106,6 +106,23 @@ if (location.search === "?music") {
   slots[3].remove();
 }
 
+// A fictional garment for the offline product sheet. Never fetch a shop photo.
+function sampleJacket(colour, trim) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 160;
+  canvas.height = 200;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#edeae5";
+  ctx.fillRect(0, 0, 160, 200);
+  ctx.fillStyle = colour;
+  ctx.fill(new Path2D("M61 26H99L134 43L151 160L128 164L114 90L117 177H43L46 90L32 164L9 160L26 43Z"));
+  ctx.fillStyle = trim;
+  ctx.fill(new Path2D("M61 24H99L108 51L91 45L80 65L69 45L52 51Z M49 111H71V139H49Z M89 111H111V139H89Z"));
+  ctx.fillStyle = "#d8d5cd";
+  ctx.fill(new Path2D("M65 25H95L80 51Z M79 51H81V177H79Z"));
+  return canvas.toDataURL("image/jpeg");
+}
+
 // Synthetic product records, shaped like products_card() in the brain.
 const jackets = [
   { brand: "Uniqlo", name: "Utility jacket", price: "£59.90", in_stock: true,
@@ -123,5 +140,10 @@ if (location.search === "?products") {
   slots[1].remove();
   slots[3].remove();
   renderCard(slots[0], { ...productSample, id: "searching", state: "pending", data: { items: jackets.slice(0, 1) } });
-  renderCard(slots[2], productSample);
+  const items = [
+    { ...jackets[0], thumb: sampleJacket("#282936", "#424453") },
+    { ...jackets[1], thumb: sampleJacket("#293c5b", "#415577") },
+    jackets[2],
+  ];
+  renderCard(slots[2], { ...productSample, data: { items } });
 }

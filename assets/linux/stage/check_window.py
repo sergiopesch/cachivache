@@ -134,6 +134,46 @@ def check_playback(show, evaluate, track):
     evaluate("document.activeElement.blur(); true")
 
 
+def check_thumbnails(show, evaluate):
+    """Only small inline JPEGs can replace the local shopping bag."""
+
+    def jpeg(width):
+        return evaluate(
+            f"(() => {{ const c = document.createElement('canvas'); c.width = {width}; "
+            "c.height = 180; return c.toDataURL('image/jpeg'); })()",
+            text=True,
+        )
+
+    def bounds():
+        return evaluate(
+            """JSON.stringify(Array.from(document.querySelectorAll('#focus .cc-product, #focus .cc-thumb'),
+            el => [el.offsetTop, el.offsetLeft, el.offsetWidth, el.offsetHeight]))""",
+            text=True,
+        )
+
+    remote = "https://shop.example/coat.jpg"
+    item = dict(name="Cotton jacket", price="£69.99", sizes=["S", "M"], image=remote, url=remote)
+    good = jpeg(240)
+    thumbs = [good, remote, jpeg(241), good + "A" * 22000, "data:image/jpeg;base64,AAAA"]
+    show(card("products", "Jackets", items=[item] * len(thumbs)))
+    assert evaluate("document.querySelectorAll('.cc-thumb svg').length === 5 && !document.querySelector('img,a')")
+    wait_for(lambda: evaluate("!document.getAnimations().length"))
+    empty = bounds()
+    show(card("products", "Jackets", items=[dict(item, thumb=t) for t in thumbs]))
+    wait_for(lambda: evaluate("document.querySelector('.cc-thumb img')?.naturalWidth === 240"))
+    assert evaluate("document.querySelectorAll('.cc-thumb svg').length === 4 && !document.querySelector('a')")
+    assert evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert bounds() == empty, "Product layout moved as pictures arrived"
+    evaluate("window.firstThumb = document.querySelector('.cc-thumb img'); true")
+    show(card("products", "Jackets", items=[dict(item, thumb=good)] * 13))
+    wait_for(lambda: evaluate("document.querySelectorAll('.cc-thumb img').length === 12"))
+    assert evaluate("!!document.querySelector('.cc-product:last-child .cc-thumb svg')")
+    assert evaluate("window.firstThumb === document.querySelector('.cc-thumb img')")
+    show(card("products", "Jackets", items=[item]))
+    assert evaluate("!window.firstThumb.isConnected && !document.querySelector('.cc-thumb img')")
+    evaluate("delete window.firstThumb")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--narrow", action="store_true")
@@ -235,6 +275,8 @@ def main():
             assert evaluate("document.querySelector('.cc-product-name').textContent", text=True) == name
             assert evaluate("document.querySelector('.cc-product-detail').textContent", text=True) == detail
             assert evaluate("document.querySelectorAll('.cc-product-detail')[1].textContent === 'Blue · <em>Navy</em>'")
+            stage.clear()
+            check_thumbnails(show, evaluate)
             stage.clear()
             # Lose the link after queuing a card, before WebKit can tell
             # GTK to present it. Read the DOM after both scripts have run.

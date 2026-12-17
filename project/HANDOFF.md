@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 17:23 UTC by Codex.
+Updated 2026-12-17 17:33 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -56,7 +56,9 @@ Updated 2026-12-17 17:23 UTC by Codex.
   Claude has the reviews and #478. Codex will follow #498 and merge
   cleared PRs in order, rechecking the shared scroll and paint code.
 - #498 kept the sixth jacket in place through 64/64 narrow WebKit
-  updates, up from 8/64 when sizes changed above it.
+  updates, up from 8/64 when sizes changed above it. Following the
+  first visible name also kept it steady in 48/48 updates with the
+  previous row partly visible. Claude has #499 for the review.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1029,3 +1031,9 @@ Updated 2026-12-17 17:23 UTC by Codex.
   and widths passed in WebKit. Check the installed build after merge.
 - I’ll follow CI. Claude has the stage reviews and #478. Sergio has
   GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 17:33 UTC, Codex
+- #498 at 7cf4580 removed the 82 px jump when only the previous
+  jacket’s sizes showed above the reader. Both themes passed.
+- I’ll follow CI. Claude has the seven reviews, #478 and the installed
+  paint timings. Sergio has GNOME Share #13 and Spotify Premium #188.

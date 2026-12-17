@@ -531,7 +531,12 @@ def main():
         assert not stage.window.get_visible()
         assert evaluate("document.querySelectorAll('article').length === 0")
         assert evaluate("document.activeElement === document.body")
-    stage.window.destroy()
+    # A hidden stage stays prewarmed. Final quit must release the native
+    # objects too, even if Python has already dropped their wrappers.
+    refs = [obj.weak_ref() for obj in (stage.window, stage.view, stage.session, stage.view.get_context())]
+    stage.close()
+    stage = None
+    wait_for(lambda: all(ref() is None for ref in refs))
 
 
 if __name__ == "__main__":

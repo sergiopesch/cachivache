@@ -50,9 +50,11 @@ class StageWindow:
         self.state = PageState(time.monotonic)
 
         self.session = WebKit.NetworkSession.new_ephemeral()  # nothing kept on disk
-        self.view = WebKit.WebView(network_session=self.session)
-        context = self.view.get_context()
+        # A scheme handler lives as long as its context. Keep it local to
+        # the view so WebKit can release the Python callback before exit.
+        context = WebKit.WebContext.new()
         context.register_uri_scheme(SCHEME, self._serve)
+        self.view = WebKit.WebView(network_session=self.session, web_context=context)
         settings = self.view.get_settings()
         settings.set_enable_developer_extras(False)
         settings.set_allow_file_access_from_file_urls(False)
@@ -65,18 +67,31 @@ class StageWindow:
         self.view.connect("context-menu", lambda *_: True)  # no Reload or Inspect
         # The page is gone if its web process dies or it starts loading again:
         # the app stops counting as a stage until "loaded" comes back.
-        self.view.connect("web-process-terminated", lambda *_: self._apply(self.state.gone()))
+        self.view.connect("web-process-terminated", self._terminated)
         self.view.connect("load-changed", self._load_changed)
 
         self.window = Gtk.ApplicationWindow(application=app, title="Cachivache")
         self.window.set_default_size(960, 600)
         self.window.set_hide_on_close(True)  # stays prewarmed
         self.window.set_child(self.view)
-        Adw.StyleManager.get_default().connect_object("notify::high-contrast", _sync_contrast, self.view)
+        self._contrast_handler = Adw.StyleManager.get_default().connect_object(
+            "notify::high-contrast", _sync_contrast, self.view
+        )
         self.view.load_uri(START_URI)
 
+    def close(self) -> None:
+        """Release the prewarmed stage on final quit, never on Dismiss."""
+        Adw.StyleManager.get_default().disconnect(self._contrast_handler)
+        manager = self.view.get_user_content_manager()
+        manager.unregister_script_message_handler("stage")
+        manager.disconnect_by_func(self._from_page)
+        self.view.disconnect_by_func(self._terminated)
+        self.view.disconnect_by_func(self._load_changed)
+        self.window.destroy()
+
     # -- page plumbing ------------------------------------------------------
-    def _serve(self, request) -> None:
+    @staticmethod
+    def _serve(request) -> None:
         found = asset(request.get_path() or "")
         if found is None:
             request.finish_error(GLib.Error.new_literal(Gio.io_error_quark(), "not found", Gio.IOErrorEnum.NOT_FOUND))
@@ -85,13 +100,17 @@ class StageWindow:
         stream = Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(data))
         request.finish(stream, len(data), mime)
 
-    def _policy(self, _view, decision, kind) -> bool:
+    @staticmethod
+    def _policy(_view, decision, kind) -> bool:
         if kind in (WebKit.PolicyDecisionType.NAVIGATION_ACTION, WebKit.PolicyDecisionType.NEW_WINDOW_ACTION):
             uri = decision.get_navigation_action().get_request().get_uri()
             if kind == WebKit.PolicyDecisionType.NEW_WINDOW_ACTION or not allowed_navigation(uri):
                 decision.ignore()
                 return True
         return False
+
+    def _terminated(self, *_) -> None:
+        self._apply(self.state.gone())
 
     def _load_changed(self, _view, event) -> None:
         if event == WebKit.LoadEvent.FINISHED:

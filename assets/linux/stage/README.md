@@ -203,6 +203,12 @@ moves to the remaining card nearest that end. Press Tab to reach its
 first button. If you were using another card, your focus stays there.
 The check covers two consecutive removals and a surviving button.
 
+Dismiss and masking keep the WebKit view warm. On final quit the
+desktop disconnects the stage callbacks and destroys the window. The
+fixture drops its stage reference and checks that GTK and WebKit release
+the window, view, ephemeral session and web context. These checks cover
+the host process. A helper can still report a shutdown error separately.
+
 The check measures 30 warm weather updates per theme after five warm-ups, from submission to the WebKit
 paint callback. Use `--timings-only` with the previous layout to skip the
 new positioning checks. Software rendering on Xvfb cannot establish the

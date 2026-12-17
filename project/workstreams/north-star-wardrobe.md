@@ -38,6 +38,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is adding bounded product thumbnails for #436 and #439 in the
+desktop stage and its offline fixtures on `agent/codex/product-thumbs`.
+
 Codex is adding GTK status window checks for #261 to the existing Linux
 CI job on `agent/codex/gtk-ci` in `.github/workflows/ci.yml`.
 

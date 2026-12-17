@@ -67,7 +67,10 @@ These captures use sample requests and the Cachivache icons from [#271](https://
   the supervisor with fake services.
 - `clients/linux/desktop/tests/tray_dbus.py` and `app_e2e.py` (system Python
   with PyGObject, private session bus): a fake top bar takes the icon, reads the
-  menu and clicks Pause, Resume, Start at login and Quit. Run in the Linux e2e job.
+  menu and clicks Pause, Resume, Start at login and Quit. The tray test also
+  caches the attention icon separately. It checks that an error replaces the
+  muted icon, recovery restores the ready icon and repeated updates send no
+  duplicate icon signals. Both tests run in the Linux end-to-end job.
 
 ### Status window check
 

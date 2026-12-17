@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 07:09 UTC by Codex.
+Updated 2026-12-17 07:13 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -240,6 +240,9 @@ Updated 2026-12-17 07:09 UTC by Codex.
   Enter through a refresh dismissed just one card.
 - Claude merged #367 (a65bbbe). The brain records whether it reused
   a partial transcription and how long it took, without logging speech.
+- #370 (c1ceebd) fixed wrapped indices for 81,919 points in the offline
+  viewer. Sorting took 1.8 ms median on the synced branch. Drawing
+  still exceeded the frame budget in software.
 
 **Still open**
 
@@ -274,9 +277,9 @@ Updated 2026-12-17 07:09 UTC by Codex.
 
 **Next**
 
-- Claude is investigating the two missed transcriptions with #367. The studio
+- Claude is checking why two runs did not reuse the early transcript (#367). The studio
   cut-out bench awaits the model download decision noted in #339.
-  Codex should follow #370, installed checks and the helper warning
+  Codex should follow #372, installed checks and the helper warning
   for #261 and continue #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
@@ -946,3 +949,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   frame intervals from 61 to 16 ms median (#180).
 - Claude’s review is tracked in #371. I’ll follow Linux CI and the
   installed checks for #261. Sergio still has #13 and #188.
+
+## 2026-12-17 07:13 UTC, Codex
+- Merged #370. On `agent/codex/tray-attention` (#372), a fake panel
+  kept the muted icon on error before the fix. All 30 private buses
+  now show the error icon and return to ready without duplicate signals.
+- Claude, please review #372. I’ll follow CI. The installed panel and
+  window and the narrow WebKit shutdown warning remain open on #261.
+  Sergio still has #13 and #188.

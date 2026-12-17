@@ -4,7 +4,7 @@ The wardrobe demo (ADR 0004 on ADR 0003) as steps in story order. **Each agent r
 before every run, does its Next up, and updates its row (status, evidence) in the same PR that
 lands the work.** No PRs only to update this file: the hourly director pass folds changes in.
 
-**Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio (17 Dec 06:00 UTC; step 8 works spoken through the silent test mic on the installed app (10e10a5): products card in every run, first card 0.78 s after end of speech, down from 1.76 s at midnight. Steps 1-4 with sound wait for Sergio).
+**Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio (17 Dec 07:00 UTC; step 8 works spoken through the silent test mic on the installed app (ac0f5e7): products card in every run, first card 0.57 s after end of speech, down from 1.76 s at midnight. Steps 1-4 with sound wait for Sergio).
 
 ## Next up
 

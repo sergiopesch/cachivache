@@ -1,0 +1,158 @@
+"""Channel3 product API adapter: offline, a canned response and a fake transport."""
+
+import asyncio
+from decimal import Decimal
+
+import httpx
+import pytest
+
+from freefall.shop import channel3
+
+ZARA_UK = "https://www.zara.com/uk/en/check-bomber-jacket-p01234567.html"
+ZARA_US = "https://www.zara.com/us/en/check-bomber-jacket-p01234567.html"
+
+
+def product(**over):
+    base = {
+        "id": "p_1",
+        "title": "  Check Bomber   Jacket ",
+        "brands": [{"id": "b1", "name": "Somebody Else"}],
+        "materials": ["Polyester"],
+        "images": [{"url": "https://static.zara.net/a.jpg"}, {"url": "http://insecure.example/b.jpg"}, "junk"],
+        "offers": [
+            {
+                "url": ZARA_US,
+                "domain": "zara.com",
+                "availability": "InStock",
+                "price": {"price": 89.9, "currency": "USD"},
+            },
+            {
+                "url": ZARA_UK + "#reviews",
+                "domain": "zara.com",
+                "availability": "InStock",
+                "price": {"price": 69.99, "currency": "GBP"},
+                "variants": {
+                    "options": [
+                        {"name": "Size", "values": ["S", "M", {"value": "L"}, "M"]},
+                        {"name": "Color", "values": ["Black"]},
+                    ]
+                },
+            },
+            {
+                "url": "https://reseller.example/x",
+                "domain": "reseller.example",
+                "price": {"price": 1, "currency": "GBP"},
+            },
+        ],
+    }
+    base.update(over)
+    return base
+
+
+def test_request_names_the_shop_and_only_the_item_words():
+    body = channel3.request_body("  black   jackets ", "zara")
+    assert body == {
+        "query": "black jackets",
+        "filters": {"website_ids": ["zara.com"], "availability": ["InStock", "LimitedAvailability"], "gender": "male"},
+        "limit": channel3.LIMIT,
+    }
+    assert "gender" not in channel3.request_body("women's jackets", "zara")["filters"]
+
+
+def test_the_uk_offer_on_the_shops_own_site_becomes_the_record():
+    (p,) = channel3.read({"products": [product()]}, "zara")
+    assert (p.brand, p.name, p.url) == ("Zara", "Check Bomber Jacket", ZARA_UK)
+    assert (p.price, p.currency, p.in_stock) == (Decimal("69.99"), "GBP", True)
+    assert p.sizes == ("S", "M", "L") and p.images == ("https://static.zara.net/a.jpg",)
+    assert (p.source, p.material, p.notes) == ("channel3", "Polyester", ())
+
+
+def test_another_regions_offer_is_kept_and_says_so_and_its_price_is_not_converted():
+    only_us = product(offers=[product()["offers"][0]])
+    (p,) = channel3.read({"products": [only_us]}, "zara")
+    assert (p.price, p.currency, p.notes) == (Decimal("89.9"), "USD", ("not the UK shop's page",))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"offers": [{"url": "https://reseller.example/x", "price": {"price": 5, "currency": "GBP"}}]},
+        {"offers": [{"url": "http://www.zara.com/uk/en/x-p01234567.html", "price": {"price": 5, "currency": "GBP"}}]},
+        {"offers": []},
+        {"title": ""},
+        {"offers": "nope"} if False else {"offers": [None, 3]},
+    ],
+)
+def test_products_with_no_offer_on_the_shops_https_site_are_dropped(bad):
+    assert channel3.read({"products": [product(**bad)]}, "zara") == []
+
+
+@pytest.mark.parametrize(
+    "price",
+    [
+        None,
+        {},
+        {"price": "abc", "currency": "GBP"},
+        {"price": -1, "currency": "GBP"},
+        {"price": 5, "currency": "pounds"},
+        {"price": True, "currency": "GBP"},
+        {"price": float("nan"), "currency": "GBP"},
+    ],
+)
+def test_a_price_that_is_not_a_positive_amount_with_an_iso_currency_is_unknown(price):
+    offer = {"url": ZARA_UK, "availability": "OutOfStock", "price": price}
+    (p,) = channel3.read({"products": [product(offers=[offer])]}, "zara")
+    assert (p.price, p.currency, p.in_stock) == (None, None, False)
+
+
+@pytest.mark.parametrize("body", [None, [], {"products": "x"}, {"products": [1, "a", None]}])
+def test_junk_responses_give_no_products(body):
+    assert channel3.read(body, "zara") == []
+
+
+def _with_transport(monkeypatch, handler):
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(channel3, "client", lambda url: httpx.AsyncClient(transport=transport))
+
+
+def test_search_sends_the_key_as_a_header_and_reads_the_products(monkeypatch):
+    seen = {}
+
+    def handler(request):
+        seen["url"], seen["key"], seen["body"] = str(request.url), request.headers["x-api-key"], request.read()
+        return httpx.Response(200, json={"products": [product()]})
+
+    _with_transport(monkeypatch, handler)
+    (p,) = asyncio.run(channel3.search("black jacket", "zara", "k3"))
+    assert p.url == ZARA_UK and seen["url"] == channel3.URL and seen["key"] == "k3"
+    assert b"k3" not in seen["body"] and b"zara.com" in seen["body"]
+
+
+@pytest.mark.parametrize("status", [401, 429, 500])
+def test_an_error_never_carries_the_key_or_the_body(monkeypatch, status):
+    _with_transport(monkeypatch, lambda request: httpx.Response(status, text="echo x-api-key: k3-secret"))
+    with pytest.raises(channel3.Channel3Error) as err:
+        asyncio.run(channel3.search("black jacket", "zara", "k3-secret"))
+    assert str(err.value) == f"Channel3: HTTP {status}"
+
+
+def test_unreachable_and_not_json(monkeypatch):
+    def down(request):
+        raise httpx.ConnectError("no route")
+
+    _with_transport(monkeypatch, down)
+    with pytest.raises(channel3.Channel3Error, match="unreachable: ConnectError"):
+        asyncio.run(channel3.search("x", "zara", "k"))
+    _with_transport(monkeypatch, lambda request: httpx.Response(200, text="<html>"))
+    with pytest.raises(channel3.Channel3Error, match="not JSON"):
+        asyncio.run(channel3.search("x", "zara", "k"))
+
+
+def test_the_measuring_command_needs_a_key_and_prints_none(monkeypatch, capsys):
+    monkeypatch.delenv("CHANNEL3_API_KEY", raising=False)
+    assert channel3.main(["black jacket"]) == 2
+    monkeypatch.setenv("CHANNEL3_API_KEY", "k3-secret")
+    _with_transport(monkeypatch, lambda request: httpx.Response(200, json={"products": [product()]}))
+    assert channel3.main(["black jacket", "--shop", "zara", "-n", "2"]) == 0
+    out = capsys.readouterr().out
+    assert "1 products, 1 on the UK shop, 1 priced, 1 with sizes" in out and "k3-secret" not in out

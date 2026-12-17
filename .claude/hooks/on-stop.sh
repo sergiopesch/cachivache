@@ -22,18 +22,21 @@ if [ -z "$(git status --porcelain 2>/dev/null)" ] &&
   exit 0
 fi
 
-# The same tree already passed, so do not spend three minutes on it again.
-# Untracked files count by their contents: git diff does not show them.
-state=$( (git rev-parse HEAD; git status --porcelain; git diff HEAD
-  git ls-files -z --others --exclude-standard | xargs -0 -r sha256sum) 2>/dev/null | sha256sum | cut -d' ' -f1)
-if [ -f "$passed" ] && [ "$(cat "$passed")" = "$state" ]; then
-  exit 0
+# The same tree already passed, so do not spend three minutes on it again. With
+# untracked files there is no cheap, safe way to know they are unchanged (git diff
+# does not show them, and they may be links or pipes), so then the checks run.
+state=""
+if [ -z "$(git ls-files --others --exclude-standard | head -n 1)" ]; then
+  state=$( (git rev-parse HEAD; git status --porcelain; git diff HEAD) 2>/dev/null | sha256sum | cut -d' ' -f1)
+  if [ -f "$passed" ] && [ "$(cat "$passed")" = "$state" ]; then
+    exit 0
+  fi
 fi
 
 # The checks pass, so Claude can stop
 if bash scripts/check.sh > "$log" 2>&1 < /dev/null; then
   rm -f "$tries"
-  echo "$state" > "$passed"
+  if [ -n "$state" ]; then echo "$state" > "$passed"; else rm -f "$passed"; fi
   exit 0
 fi
 

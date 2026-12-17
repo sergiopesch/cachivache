@@ -22,10 +22,10 @@ run() { # name, command...
 }
 
 # tests/test_app_notes.py runs the CLI under a Latin-1 locale. CI creates it the
-# same way. Only as root, which means a cloud container: on the ThinkPad nothing
+# same way. Only as root in a cloud session or CI: on the ThinkPad nothing
 # system-wide changes without Sergio's yes (AGENTS.md), so there the test says
 # what is missing instead.
-if [ "$(id -u)" = 0 ] && ! locale -a 2>/dev/null | grep -qi '^en_US\.iso88591$'; then
+if [ "$(id -u)" = 0 ] && { [ "${CLAUDE_CODE_REMOTE:-}" = true ] || [ "${CI:-}" = true ]; } && ! locale -a 2>/dev/null | grep -qi '^en_US\.iso88591$'; then
   localedef -i en_US -f ISO-8859-1 en_US.ISO8859-1 || true
 fi
 

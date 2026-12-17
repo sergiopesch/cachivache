@@ -31,6 +31,10 @@ class Brand:
     # Burberry: "trench coat" found 1 men's product page in 15, "men trench
     # coat" 10 to 12 of its men's coats, at the same cost (ThinkPad, 17 Dec).
     mens: str = ""
+    # The shop answers a plain request for a product page truthfully, so a
+    # 404 or a redirect to a listing means the product is gone. Zara's bot
+    # check and Uniqlo's client-side pages say nothing either way.
+    readable: bool = False
 
 
 BRANDS = {
@@ -65,6 +69,7 @@ BRANDS = {
         re.compile(r"^https://uk\.burberry\.com/", re.I),
         "uk.burberry.com",
         mens="men",
+        readable=True,
     ),
 }
 

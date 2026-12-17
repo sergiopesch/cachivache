@@ -250,6 +250,23 @@ def main():
             dismiss_focused("system", "#focus article[data-card-id=forecast]")
             dismiss_focused("forecast", "body")
             wait_for(lambda: not stage.window.get_visible())
+            # A shopper can scroll while the other shops are still answering.
+            items = [dict(brand="Example", name=f"Jacket {i}", price="£50") for i in range(10)]
+            products = card("products", "Jackets", items=items[:8])
+            show(products | {"state": "pending"})
+            evaluate("document.querySelector('.cc-close').focus(); window.scrollTo(0, 120); true")
+            wait_for(lambda: evaluate("window.scrollY === 120"))
+            for count, state in ((9, "pending"), (10, "ready")):
+                products["data"]["items"] = items[:count]
+                show(products | {"state": state})
+                assert evaluate("window.scrollY === 120"), "Product update lost the reading position"
+                assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            stage.show({"type": "dismiss", "v": 1, "id": "products"})
+            wait_for(lambda: not stage.window.get_visible())
+            show(products | {"id": "another"})
+            assert evaluate("window.scrollY === 0"), "A new request inherited the previous scroll position"
+            stage.show({"type": "dismiss", "v": 1, "id": "another"})
+            wait_for(lambda: not stage.window.get_visible())
             # Deliver a burst in one JS turn so the oldest card leaves the
             # eight-slot rail before the page gets an animation frame.
             scripts = []

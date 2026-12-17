@@ -104,6 +104,10 @@ the main card that remains. A refresh keeps focus on the card itself.
 Holding Enter cannot dismiss another card. Press Tab to reach its first
 button. Dismissing the last card hides the window.
 
+The product check scrolls down a partial list with Dismiss focused.
+More results and the final update must keep the same reading position
+and focus. The next request must start at the top.
+
 To simulate a lost connection, the fixture queues a music card and clears
 the stage before WebKit responds. A late message must leave the window
 hidden, the page empty and the paint timers clear. Replaying the same card

@@ -46,9 +46,13 @@
       slot.dataset.slotFor = msg.id;
       slots.set(msg.id, slot);
     }
+    // WebKit resets the viewport when the article is replaced. Keep the
+    // reader's place as more products arrive on the same foreground card.
+    const top = msg.kind === "products" && slot.parentNode === focus ? window.scrollY : 0;
     const target = renderCard(slot, withDismiss(msg), { deferFocus: slot.parentNode === rail });
     toFocus(slot);
     target?.focus();
+    if (top) window.scrollTo(0, top);
     // Visibility: sent at once, in order with "empty", because a hidden view
     // may hold animation frames back. "painted" below is for timing only.
     post({ type: "shown" });

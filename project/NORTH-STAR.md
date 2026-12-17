@@ -35,7 +35,7 @@ at the stretch.
 | 9 | Image try-on | Codex | not started | – | 10 s per item | 3 s | ADR 0004 |
 | 10 | Cloth physics drape | Codex | built (synthetic) | – | 20 s per garment | 5 s | #181, #227, #198, #257 |
 | 11 | Catwalk finale | Codex | not started | – | 15 s to start | 5 s | ADR 0004 |
-| 12 | Liquid Glass design | Codex | built (in progress) | card paint – | 50 ms | 16 ms (one frame) | #261, #265, #271 |
+| 12 | Liquid Glass design | Codex | built (in progress) | card paint – | 50 ms | 16 ms (one frame) | #261, #265, #271, [wardrobe previews](../assets/linux/stage/README.md#wardrobe-previews) |
 | – | Web answer (weather-style) | Claude | works on laptop | 3.7 s median, 6.8 s p95 (silent tests: 4.9 s with route 2.0 s; then 2.8 s but titles only, answer call empty; #287 skips the route for listed cities and retries an empty answer) | 1.5 s | 0.6 s | #216, #253, #287 |
 
 ## Standing speed item (both agents, every night)

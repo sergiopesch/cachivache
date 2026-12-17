@@ -19,6 +19,21 @@ function checkCards() {
   check(statusSlot.querySelector(".cc-card[data-private=true] .cc-message")?.textContent ===
     "Ready for your next request.", "private status");
   statusSlot.remove();
+  const example = document.createElement("div");
+  slot.after(example);
+  example.className = "demo-wardrobe";
+  for (const sample of wardrobe) {
+    previewWardrobe(example, sample);
+    const panel = example.firstElementChild;
+    check(panel.dataset.private === "true" && panel.querySelector(".cc-close"), sample.kind + " privacy");
+    check(!panel.querySelector("img, video, a, canvas"), sample.kind + " active media");
+    check(panel.scrollWidth <= panel.clientWidth + 1, sample.kind + " overflow");
+    check(panel.querySelectorAll("dt").length === (sample.rows?.length || 0), sample.kind + " details");
+    const buttons = panel.querySelectorAll(".cc-action");
+    check(buttons.length === (sample.choices?.length || 0), sample.kind + " choices");
+    if (sample.kind === "confirm") check(buttons[0].textContent === "Keep profile", "destructive default");
+  }
+  example.remove();
   const system = samples[1];
   const events = [];
   slot.parentNode.addEventListener("card_action", e => events.push(e.detail), { once: true });

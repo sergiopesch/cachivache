@@ -58,7 +58,10 @@ def main():
         if stage.window.get_visible() or remaining != "0":
             raise RuntimeError("mask left the stage or its contents visible")
         for sample in json.loads(result):
-            print(f"{sample['points']} points n=30 median={sample['median']:.1f} ms p95={sample['p95']:.1f} ms")
+            print(
+                f"{sample['mode']} {sample['points']} points n=30 "
+                f"median={sample['median']:.1f} ms p95={sample['p95']:.1f} ms"
+            )
     finally:
         stage.window.destroy()
 

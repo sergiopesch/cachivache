@@ -86,6 +86,9 @@ It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
 
+Codex is projecting synthetic triangle meshes into three views for #180
+and #227 on `agent/codex/avatar-mesh-views` in `gpu-worker/` and `tests/`.
+
 Codex is testing repeated worker progress events for #180 on
 `agent/codex/avatar-phase-bursts` using only synthetic inputs.
 

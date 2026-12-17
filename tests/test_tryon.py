@@ -73,7 +73,7 @@ def test_frame_is_two_by_three_with_the_whole_body_on_white():
 def test_only_the_changed_clothing_comes_from_the_provider():
     studio, matte = photo()
     f = back.frame(studio, matte)
-    out, kept = back.back(studio, matte, f, worn(f))
+    out, kept = back.back(studio, matte, f, worn(f), "tops")
     assert kept.ok and kept.altered == 0 and kept.shift == (0, 0) and kept.head_diff < 3
     # The new top is there, wider than the old one.
     r, g, b = out.getpixel((300, 340))
@@ -90,7 +90,7 @@ def test_a_slightly_shifted_answer_is_lined_up_on_the_head():
     studio, matte = photo()
     f = back.frame(studio, matte)
     scale = f.image.size[0] / (f.box[2] - f.box[0])
-    out, kept = back.back(studio, matte, f, worn(f, shift=(round(8 * scale), round(-4 * scale))))
+    out, kept = back.back(studio, matte, f, worn(f, shift=(round(8 * scale), round(-4 * scale))), "tops")
     assert kept.shift == (-8, 4) and kept.altered == 0
     assert same(out, studio, (0, 0, W, HEAD[3]))
     assert out.getpixel((300, 340))[0] > 140
@@ -100,16 +100,16 @@ def test_an_answer_that_redrew_the_face_is_refused():
     studio, matte = photo()
     f = back.frame(studio, matte)
     with pytest.raises(back.Misaligned, match="head"):
-        back.back(studio, matte, f, worn(f, new_face=True))
+        back.back(studio, matte, f, worn(f, new_face=True), "tops")
 
 
 def test_an_answer_in_another_shape_or_with_no_change_is_refused():
     studio, matte = photo()
     f = back.frame(studio, matte)
     with pytest.raises(back.Misaligned, match="shape"):
-        back.back(studio, matte, f, Image.new("RGB", (1024, 1024), (255, 255, 255)))
+        back.back(studio, matte, f, Image.new("RGB", (1024, 1024), (255, 255, 255)), "tops")
     with pytest.raises(back.Misaligned, match="nothing changed"):
-        back.back(studio, matte, f, f.image)
+        back.back(studio, matte, f, f.image, "tops")
 
 
 def test_nothing_outside_the_body_region_is_ever_taken():
@@ -117,8 +117,60 @@ def test_nothing_outside_the_body_region_is_ever_taken():
     f = back.frame(studio, matte)
     gen = worn(f)
     ImageDraw.Draw(gen).rectangle((0, 700, 120, 1400), fill=(0, 200, 0))  # a painted background patch
-    out, kept = back.back(studio, matte, f, gen)
+    out, kept = back.back(studio, matte, f, gen, "tops")
     assert kept.altered == 0 and same(out, studio, (0, 0, 150, H))
+
+
+def leg_edit(base):
+    """Codex's reproduction (#524): a green patch painted on the leg."""
+    img = base.copy()
+    ImageDraw.Draw(img).rectangle((275, 600, 325, 700), fill=(0, 250, 0))
+    return img
+
+
+def test_a_proposal_that_only_repaints_the_leg_is_refused_for_a_top():
+    studio, matte = photo()
+    f = back.frame(studio, matte)
+    with pytest.raises(back.Misaligned):
+        back.back(studio, matte, f, back.frame(leg_edit(studio), matte).image, "tops")
+
+
+def test_a_top_that_comes_back_with_a_changed_leg_is_refused_whole():
+    studio, matte = photo()
+    f = back.frame(studio, matte)
+    red = studio.copy()
+    ImageDraw.Draw(red).rectangle(TORSO, fill=(170, 30, 30))
+    with pytest.raises(back.Misaligned, match="more than the garment"):
+        back.back(studio, matte, f, back.frame(leg_edit(red), matte).image, "tops")
+
+
+def test_a_small_stray_change_outside_the_band_is_left_as_the_photo():
+    studio, matte = photo()
+    f = back.frame(studio, matte)
+    red = studio.copy()
+    d = ImageDraw.Draw(red)
+    d.rectangle(TORSO, fill=(170, 30, 30))
+    d.rectangle((290, 700, 302, 712), fill=(0, 250, 0))  # under 2% of the body
+    out, kept = back.back(studio, matte, f, back.frame(red, matte).image, "tops")
+    assert kept.altered == 0 and same(out, studio, (LEGS[0], 640, LEGS[2], LEGS[3]))
+    assert out.getpixel((300, 340))[0] > 140
+
+
+def test_trousers_change_the_legs_and_leave_the_top_alone():
+    studio, matte = photo()
+    f = back.frame(studio, matte)
+    new = studio.copy()
+    ImageDraw.Draw(new).rectangle(LEGS, fill=(150, 120, 70))
+    out, kept = back.back(studio, matte, f, back.frame(new, matte).image, "bottoms")
+    assert kept.altered == 0 and out.getpixel((300, 650))[0] > 120
+    assert same(out, studio, (0, 0, W, TORSO[1] + 150))
+
+
+def test_the_kind_of_garment_must_be_named():
+    studio, matte = photo()
+    f = back.frame(studio, matte)
+    with pytest.raises(TryOnError, match="kind of garment"):
+        back.back(studio, matte, f, worn(f), "auto")
 
 
 # ------------------------------------------------------------- providers

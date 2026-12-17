@@ -133,6 +133,14 @@ class Camera:
     async def open(self) -> Camera:
         if self._proc is not None:
             raise CameraError("the camera is already open")
+        # Nothing of an earlier open survives: its last frame, its end and its
+        # error belong to a camera that is closed.
+        self._latest = None
+        self._fresh = asyncio.Event()
+        self._error = None
+        self._ended = False
+        self.frames = 0
+        self.first_at = None
         self.opened_at = time.monotonic()
         try:
             self._proc = await self._spawn()

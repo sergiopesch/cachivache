@@ -123,6 +123,37 @@ def test_cut_outs_that_keep_failing_stop_the_session():
     assert s.ended == "retakes" and s.photos == [] and views[-1].phase == "stopped"
 
 
+def test_stop_during_the_cut_out_drops_the_late_photo_and_the_armed_view(monkeypatch):
+    go, views, sh = session(armed=True)
+    real = shoot._cut
+
+    def cut(jpeg_bytes, matter):
+        done = real(jpeg_bytes, matter)
+        sh.stop()  # Stop lands while the worker is still cutting out the front photo
+        return done
+
+    monkeypatch.setattr(shoot, "_cut", cut)
+    s = asyncio.run(go())
+    assert s.ended == "stopped" and s.photos == []
+    assert views[-1].phase == "stopped" and views[-1].armed is False
+    assert not any(v.pose == "side" for v in views)
+
+
+def test_stop_between_frames_ends_the_session_with_the_stopped_card():
+    go, views, sh = session(armed=True)
+    real_see = sh.see
+
+    def see(look):
+        out = real_see(look)
+        if out[0].phase == "countdown":
+            sh.stop()
+        return out
+
+    sh.see = see
+    s = asyncio.run(go())
+    assert s.ended == "stopped" and s.photos == [] and views[-1].phase == "stopped"
+
+
 def test_camera_failure_stops_the_shutter_and_is_raised():
     go, views, sh = session(fail_at=5)
     with pytest.raises(CameraError):
@@ -146,7 +177,8 @@ def test_studio_card_carries_small_private_copies_and_says_what_was_saved():
     go, _, _ = session()
     card = studio_card(asyncio.run(go()).photos, cid="c_studio")
     assert card["kind"] == "profile" and card["private"] is True and card["state"] == "ready"
-    assert card["data"]["saved"] is False and "nothing saved" in card["data"]["text"]
+    assert card["data"]["saved"] is False and card["data"]["dry_run"] is True
+    assert "nothing saved" in card["data"]["text"]
     assert [p["pose"] for p in card["data"]["photos"]] == ["front", "side", "back"]
     for p in card["data"]["photos"]:
         raw = base64.b64decode(p["image"].removeprefix("data:image/jpeg;base64,"))
@@ -155,6 +187,14 @@ def test_studio_card_carries_small_private_copies_and_says_what_was_saved():
         assert p["unaltered"] is True
     assert len(json.dumps(card_message(card))) < 1 << 20
     assert studio_card([])["state"] == "error"
+    # An armed shutter is permission, not a save: only the store's word counts.
+    armed, _, _ = session(armed=True)
+    photos = asyncio.run(armed()).photos
+    unsaved = studio_card(photos)["data"]
+    assert unsaved["saved"] is False and unsaved["dry_run"] is False and unsaved["text"].endswith("not saved")
+    assert studio_card(photos, saved=True)["data"]["saved"] is True
+    dry, _, _ = session()
+    assert studio_card(asyncio.run(dry()).photos, saved=True)["data"]["saved"] is False
 
 
 def test_preview_matter_is_the_same_model_at_a_smaller_side():
@@ -222,6 +262,28 @@ def test_camera_hands_out_the_newest_frame_and_ends_with_an_error():
 
     asyncio.run(go())
     assert made[0].terminated
+
+
+def test_a_camera_opened_again_reads_a_fresh_frame():
+    a, b = jpeg(person()[0]), jpeg(person("side")[0])
+    feeds = [part(a), part(b)]
+
+    async def go():
+        async def spawn():
+            return Proc(feeds.pop(0))
+
+        cam = Camera(spawn=spawn)
+        got = []
+        for _ in range(2):
+            await cam.open()
+            frame = await cam.next()
+            got.append((frame.jpeg, frame.n, cam.frames))
+            with pytest.raises(CameraError):
+                await cam.next()
+            await cam.close()
+        return got
+
+    assert asyncio.run(go()) == [(a, 1, 1), (b, 1, 1)]
 
 
 def test_camera_refuses_a_stream_that_is_not_frames():

@@ -34,7 +34,7 @@ class Photo:
     capture: Image.Image  # the camera frame, as decoded
     studio: Image.Image  # the same pixels on white
     check: cutout.Check
-    save: bool  # False in dry run: show it, keep nothing
+    save: bool  # the shutter was armed: the store may keep it. Not a record that it did.
     ms: float  # decode + matte + composite + check
 
 
@@ -87,6 +87,7 @@ async def run(
     await put(shutter.view)
     while True:
         if shutter.view.phase == "stopped":
+            await put(shutter.view)
             out.ended = "stopped"
             break
         if shutter.done:
@@ -109,6 +110,8 @@ async def run(
             continue  # a frame that does not decode is no evidence of anything
         out.look_ms.append((time.perf_counter() - t0) * 1000)
         out.frames += 1
+        if shutter.view.phase == "stopped":
+            continue  # stopped while this frame was checked: the loop ends above
         view, shot = shutter.see(seen)
         if shot is None:
             await put(view)
@@ -119,6 +122,10 @@ async def run(
         except (cutout.Unaltered, OSError, ValueError):
             # Never show a cut-out that failed its check (or a frame that does
             # not decode): ask for the same pose again.
+            if shutter.view.phase == "stopped":
+                await put(shutter.view)
+                out.ended = "stopped"
+                break
             out.retakes += 1
             if out.retakes > RETAKES_MAX:
                 await put(shutter.stop())
@@ -126,6 +133,12 @@ async def run(
                 break
             await put(shutter.again())
             continue
+        if shutter.view.phase == "stopped":
+            # Stop landed while the cut-out ran: that photo is not wanted, and
+            # the view computed before it (armed, next pose) is never shown.
+            await put(shutter.view)
+            out.ended = "stopped"
+            break
         ms = (time.perf_counter() - t0) * 1000
         out.photos = [p for p in out.photos if p.pose != shot.pose]
         out.photos.append(Photo(shot.pose, capture, studio, check, shot.save, ms))

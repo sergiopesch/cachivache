@@ -7,13 +7,24 @@ as it is. Instead:
 
 1. ``frame`` cuts the studio photo to the shape providers want (2:3, the
    body centred on white) and remembers where that cut came from.
-2. ``back`` lays the provider's picture over the photo in that place, checks
-   that the head still sits where it was (a picture that moved or redrew him
-   is refused), and takes from the provider only the pixels that changed,
-   inside the body's outline plus a margin for a bulkier garment, and never
-   above the neck line.
-3. Everything else is the studio photo's own pixels, and ``Kept`` counts it:
-   ``altered`` (pixels outside the generated region that differ) must be 0.
+2. ``back`` lays the provider's picture over the photo in that place and
+   checks that the head still sits where it was (a picture that moved or
+   redrew him is refused).
+3. Where clothing may be generated is decided before the proposal is looked
+   at, from the photo alone: the band of the body the requested garment
+   covers (``BANDS``: a top from the neck line to the hips, trousers from the
+   waist down), inside the body's outline plus a margin for a bulkier
+   garment. The proposal cannot widen it. Inside the band only pixels that
+   changed are taken; a proposal that also changed the body outside the band
+   (a top that came back with different legs) is refused, not trimmed.
+4. Everything else is the studio photo's own pixels, and ``Kept`` counts it:
+   ``altered`` (pixels outside the band's region that differ) must be 0.
+
+Known limit, said plainly: inside the band the photo has no map of skin, so
+hands or forearms in front of the garment's area can come from the
+provider. Telling them apart needs a local human-parsing model, which is a
+download and so Sergio's decision; until then ``Kept.share`` says how much
+of the picture is generated and the card shows it.
 
 Pillow only. Nothing here calls a provider or writes a file.
 """
@@ -36,6 +47,14 @@ CHANGED_FROM = 22  # blurred colour difference (0..255) that counts as changed c
 ALIGN_MAX = 12.0  # mean difference allowed over the head between photo and proposal
 SHIFT_MAX = 24  # pixels (at full size) a proposal may be nudged to line the head up
 WORK = 4  # masks are grown at 1/WORK scale
+# The part of the body's height (0 = top of the head, 1 = soles) a garment
+# of each kind can cover. Chosen from the photo, never from the proposal.
+BANDS = {
+    "tops": (HEAD, 0.62),  # shirts, knitwear, jackets: neck line to below the hips
+    "bottoms": (0.42, 1.0),  # trousers, skirts, shoes: waist down
+    "one-pieces": (HEAD, 1.0),  # dresses and long coats
+}
+OUTSIDE_MAX = 0.02  # share of the body that may differ outside the band before the proposal is refused
 
 
 class Misaligned(TryOnError):
@@ -125,9 +144,15 @@ def _line_up(
     return shift, ImageStat.Stat(gap, on).mean[0]
 
 
-def back(studio: Image.Image, matte: Image.Image, framed: Framed, generated: Image.Image) -> tuple[Image.Image, Kept]:
-    """The photo with only the changed clothing taken from ``generated``.
-    Raises Misaligned when the proposal does not line up with the photo."""
+def back(
+    studio: Image.Image, matte: Image.Image, framed: Framed, generated: Image.Image, category: str
+) -> tuple[Image.Image, Kept]:
+    """The photo with only the changed clothing of ``category`` (a key of
+    BANDS) taken from ``generated``. Raises Misaligned when the proposal does
+    not line up with the photo or changed the body outside that garment."""
+    if category not in BANDS:
+        # "auto" would let the proposal say where the garment is.
+        raise TryOnError("try-on: say what kind of garment it is (tops, bottoms or one-pieces)")
     if studio.mode != "RGB" or matte.mode != "L" or matte.size != studio.size:
         raise ValueError("back needs the RGB studio photo and its L matte, one size")
     gw, gh = generated.size
@@ -168,22 +193,49 @@ def back(studio: Image.Image, matte: Image.Image, framed: Framed, generated: Ima
         .resize(small, Image.Resampling.BILINEAR)
         .point(lambda v: 255 if v >= CHANGED_FROM else 0)
     )
+    # The garment's band, from the photo alone. Outside it nothing is taken,
+    # and a proposal that changed the body there is refused whole.
+    top, bottom = (y0 + round(f * height) for f in BANDS[category])
+    band = Image.new("L", small, 0)
+    band.paste(255, (0, top // WORK, small[0], max(top // WORK + 1, -(-bottom // WORK))))
+    body_small = matte.resize(small, Image.Resampling.BILINEAR).point(lambda v: 255 if v >= BODY_FROM else 0)
+    below_neck = Image.new("L", small, 0)
+    below_neck.paste(255, (0, -(-neck // WORK), small[0], small[1]))
+    elsewhere = ImageChops.multiply(ImageChops.multiply(changed, body_small), below_neck)
+    elsewhere = ImageChops.multiply(elsewhere, ImageChops.invert(band.filter(ImageFilter.MaxFilter(5))))
+    outside = elsewhere.histogram()[255] / max(1, body_small.histogram()[255])
+    if outside > OUTSIDE_MAX:
+        raise Misaligned(f"try-on: the picture changed more than the garment ({outside:.0%} of the body elsewhere)")
+    region = ImageChops.multiply(allowed, band)
     seam = max(1, round(0.012 * height / WORK)) * 2 + 1
-    mask = ImageChops.multiply(changed.filter(ImageFilter.MaxFilter(seam)), allowed)
+    mask = ImageChops.multiply(changed.filter(ImageFilter.MaxFilter(seam)), region)
     mask = mask.resize((w, h), Image.Resampling.BILINEAR).filter(ImageFilter.GaussianBlur(max(1.0, 0.003 * height)))
-    # Nothing above the neck line, and a soft start just below it.
+    # Hard limits again after the blur: nothing above the band's top or below
+    # its bottom, with a soft start at each end inside the band.
     ramp = max(2, round(RAMP * height))
-    gate = Image.new("L", (w, h), 255)
-    gate.paste(0, (0, 0, w, neck))
-    gate.paste(Image.linear_gradient("L").resize((w, ramp)), (0, neck))
+    gate = Image.new("L", (w, h), 0)
+    gate.paste(255, (0, top, w, bottom))
+    fade = Image.linear_gradient("L").resize((w, ramp))
+    gate.paste(fade, (0, top))
+    if bottom < y1:
+        gate.paste(fade.transpose(Image.Transpose.FLIP_TOP_BOTTOM), (0, bottom - ramp))
     mask = ImageChops.multiply(mask, gate)
     # Snap the ends: near-zero is the photo exactly, near-full the proposal.
     mask = mask.point(lambda v: 0 if v <= 5 else 255 if v >= 250 else v)
+    # The independent check: a mask made only from the photo (band and body
+    # outline, no proposal in it). Outside it the result must be the photo.
+    limit = ImageChops.multiply(
+        region.filter(ImageFilter.MaxFilter(3))
+        .resize((w, h), Image.Resampling.BILINEAR)
+        .point(lambda v: 255 if v else 0),
+        gate.point(lambda v: 255 if v else 0),
+    )
+    mask = ImageChops.multiply(mask, limit)
 
     out = Image.composite(prop, studio, mask)
     hist = mask.histogram()
     total = w * h
-    untouched = mask.point(lambda v: 255 if v == 0 else 0)
+    untouched = ImageChops.invert(limit)  # from the photo alone, not from what the proposal changed
     d = ImageChops.difference(out, studio)
     r, g, b = d.split()
     differs = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v else 0)

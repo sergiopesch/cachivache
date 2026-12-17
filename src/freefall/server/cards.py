@@ -255,11 +255,14 @@ def _picture(image, side: int = STUDIO_SIDE, limit: int = STUDIO_BYTES) -> dict 
     return None
 
 
-def studio_card(photos, cid: str | None = None) -> dict:
+def studio_card(photos, cid: str | None = None, *, saved: bool = False) -> dict:
     """The photos of one capture (studio.shoot.Photo), cut out on white, as a
     profile card. Each picture is a small display copy made here; where the
     matte is solid its pixels came straight from the camera frame
-    (``unaltered`` repeats the check's result). Private, like the camera card."""
+    (``unaltered`` repeats the check's result). ``saved`` is True only when
+    the profile store confirmed it wrote them: an armed shutter alone
+    (``Photo.save``) is permission to keep a photo, not a record of it.
+    Private, like the camera card."""
     shown = []
     for p in photos:
         pic = _picture(p.studio)
@@ -273,15 +276,21 @@ def studio_card(photos, cid: str | None = None) -> dict:
                 "edge": round(p.check.edge / max(1, p.check.solid + p.check.edge), 4),
             }
         )
-    saved = bool(photos) and all(p.save for p in photos)
+    armed = bool(photos) and all(p.save for p in photos)
+    saved = bool(saved) and armed and len(shown) == len(photos)
     n = len(shown)
-    text = f"{n} photo{'' if n == 1 else 's'} on white" + ("" if saved else " · dry run, nothing saved")
+    note = "saved" if saved else "not saved" if armed else "dry run, nothing saved"
     return {
         "id": cid or card_id(),
         "kind": "profile",
         "state": "ready" if shown else "error",
         "title": "Studio view",
-        "data": {"photos": shown, "saved": saved, "text": text},
+        "data": {
+            "photos": shown,
+            "saved": saved,
+            "dry_run": not armed,
+            "text": f"{n} photo{'' if n == 1 else 's'} on white · {note}",
+        },
         "actions": [],
         "private": True,
     }

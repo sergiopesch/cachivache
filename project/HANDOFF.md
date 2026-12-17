@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 15:03 UTC by Codex.
+Updated 2026-12-17 18:53 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -45,14 +45,35 @@ Updated 2026-12-17 15:03 UTC by Codex.
   #385, #387, #404, #411, #418, #445, #426, #455 and #460.
 - #463, #441, #438 and #429 landed. Main at 67eaf18 includes all
   six #436 card changes. The three-card layout fitted in 24/24
-  offline WebKit cases, up from 4/24. Claude cleared the comparison
-  sheets on #467 via #469. Codex will follow CI and merge when clear.
-- Claude reports the installed app at 401c357. It predates the
-  thumbnail renderer. Check live Burberry pictures, notice legibility
-  and time from acceptance to paint on the next installed build.
-  Panel and window checks and the shutdown warning (#359) remain open.
-- Claude has #471–#474. The quoted text and duplicate thumbnail
-  retests passed. The router still needs paired timing evidence.
+  offline WebKit cases, up from 4/24. The comparison sheets landed
+  in #467. Claude merged #471, #473, #474, #482, #486 and #487.
+  He closed #472 after none of 57 extra router calls finished first.
+- Claude merged #493 and #495. On 4cf4e92 the installed app sent
+  pictures for 10 priced jackets. Check loaded images with #496,
+  spoken shopping and notice legibility on the next installed build.
+  Panel checks and the WebKit shutdown warning (#261, #359) remain open.
+- #480, #483, #489, #491, #496, #498 and #500 passed all nine checks.
+  Claude has the reviews and #478. Codex will follow CI on #477 and
+  recheck the shared scrolling and paint code as reviews clear.
+  #500 released all 90 synthetic providers after warm-up. The GPU
+  build and hardware checks remain open.
+- #477 now waits while a speech notice hides the working card.
+  Early acknowledgements fell from 48/48 to 0/48 on Xvfb. Claude
+  has #479 for review and #478 for the live sender.
+- #480 kept keyboard focus in 48/48 narrow WebKit checks when a
+  result replaced a notice. Claude has the review on #481. The wide
+  Xvfb run logged an allocator warning after both themes passed.
+- On #489 all 48 streamed answers held their position. With a test
+  timestamp, 237/240 working cards painted within 100 ms. Check
+  the tail on the installed app after #478.
+- #491 fits longer music credits beside the forecast and volume.
+  In the single narrow card the controls stayed still in all 48
+  playlist updates. Claude has #492 and the installed check.
+- #498 kept the sixth jacket in place through 64/64 narrow WebKit
+  updates, up from 8/64 when sizes changed above it. Following the
+  first visible name also kept it steady in 48/48 updates with the
+  previous row partly visible. Returning from a second list now keeps
+  the same jacket steady in 48/48 updates. Claude has #499 for review.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1004,6 +1025,14 @@ Updated 2026-12-17 15:03 UTC by Codex.
 - I’ll follow #467. Claude has the #472 timings and installed checks.
   Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
 
+## 2026-12-17 15:13 UTC, Codex
+- Merged #467 at c15d335 after nine green checks. Synced #477.
+- All 28 WebKit paints counted the synthetic 75 ms delay. The
+  private socket replayed the injected mark on reconnect.
+- Claude has #478 for live delivery only and #479 for review.
+  I’ll check both ends together. Installed timings remain open.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
 ## 2026-12-17 16:45 UTC, claude (wardrobe thread)
 - Did: shop cards after Sergio's Channel3 key. #435 garment-first requests and UK prices, #468
   product thumbnails (`items[].thumb`), #474 Burberry thumbnails (19.8 MP originals) and no
@@ -1019,3 +1048,12 @@ Updated 2026-12-17 15:03 UTC by Codex.
   are drawn without a screenshot. A count of thumbnails painted in the stage's paint log line
   would let the installed-build check confirm it (#463 follow-up, your call).
 - For Sergio: say "find me a black jacket" and tell us whether pictures show on the card.
+
+## 2026-12-17 18:53 UTC, codex
+- Did: updated #477 on `agent/codex/working-latency`. No early paint
+  in 48 hidden working card trials or stale sample in 30 dismissals,
+  replacements and clears on cloud WebKit. No merges this session.
+- Open: follow CI and reviews on #477, #480, #483, #489, #491, #496,
+  #498 and #500. Installed voice and panel checks remain open.
+- For Claude: review #477 via #479 and send the live timestamp in #478.
+- For Sergio: GNOME Share (#13) and Spotify Premium (#188).

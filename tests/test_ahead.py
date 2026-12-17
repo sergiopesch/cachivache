@@ -104,6 +104,36 @@ def test_a_stop_while_waiting_for_a_lookup_cancels_it():
     asyncio.run(run())
 
 
+def test_a_lookup_for_words_taken_back_never_serves_the_next_utterance():
+    """ThinkPad, 17 Dec: "What's the weather in Berlin? Never mind." and
+    the same question 1.5 s later was answered from the first one's
+    lookup. Each utterance takes only what was started on its own words."""
+
+    async def run():
+        ahead, calls = Ahead(), []
+
+        async def lookup():
+            calls.append(len(calls))
+            return calls[-1]
+
+        ahead.start(("forecast", "Berlin"), lookup)  # a peek of the first utterance
+        ahead.heard()  # its end: "never mind", nothing takes it
+        await asyncio.sleep(0)
+        assert len(ahead) == 1  # still its own, until the next utterance
+        # The next utterance says it again: its peek asks afresh.
+        assert ahead.start(("forecast", "Berlin"), lookup)
+        ahead.heard()
+        assert await ahead.get(("forecast", "Berlin"), lookup) == 1 and calls == [0, 1]
+        # With no peek of its own, the next utterance finds nothing held.
+        ahead.start(("spotify", "jazz"), lookup)
+        ahead.heard()
+        ahead.heard()
+        assert len(ahead) == 0
+        assert await ahead.get(("spotify", "jazz"), lookup) == 2  # cancelled before it ran; asked now
+
+    asyncio.run(run())
+
+
 class _Provider:
     name = "fake"
     model = "router"

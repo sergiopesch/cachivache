@@ -964,6 +964,11 @@ class Session:
             # Speech-to-text writes noise as tags ("[BLANK_AUDIO]", "(coughing)"):
             # those are not a request, so nothing is planned for them.
             text = clean_transcript(text)
+            # Lookups an earlier utterance started and never took are not
+            # for this one (tools/ahead.py).
+            from ..tools.ahead import AHEAD
+
+            AHEAD.heard()
             if not text:
                 await self.emit("error", code="audio", message="No speech heard")
                 return

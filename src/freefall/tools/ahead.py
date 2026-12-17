@@ -47,6 +47,9 @@ class Ahead:
         # carries a Stop pressed while nothing runs, so with none there is
         # no lookup ahead at all (Session.look_ahead).
         self.carriers = 0
+        # Lookups that an utterance already heard to its end could have
+        # taken. They are not for the next one (see `heard`).
+        self._passed: set[Hashable] = set()
 
     def __len__(self) -> int:
         return len(self._items)
@@ -56,6 +59,7 @@ class Ahead:
         if held is None or held[0] is not task:
             return
         del self._items[key]
+        self._passed.discard(key)
         held[1].cancel()
         task.cancel()
         task.add_done_callback(_retrieve)
@@ -63,7 +67,10 @@ class Ahead:
     def start(self, key: Hashable, lookup: Callable[[], Awaitable[Any]]) -> bool:
         """Start `lookup` under `key` unless one is already held. True if started."""
         if key in self._items:
-            return False
+            if key not in self._passed:
+                return False
+            # Left over from words that were taken back: asked again.
+            self._drop(key, self._items[key][0])
         while len(self._items) >= MAX_ENTRIES:
             oldest = next(iter(self._items))
             self._drop(oldest, self._items[oldest][0])
@@ -78,6 +85,7 @@ class Ahead:
         none, or it failed, `lookup` runs now as it always did. Whoever asks
         owns the wait: a Stop that cancels the caller cancels the lookup."""
         held = self._items.pop(key, None)
+        self._passed.discard(key)
         if held is None:
             return await lookup()
         task, timer = held
@@ -105,6 +113,18 @@ class Ahead:
         request already took is that request's and ends with it."""
         self.generation += 1
         self.clear()
+
+    def heard(self) -> None:
+        """An utterance was heard to its end. The lookups started on its
+        words are its requests' to take. Those an earlier utterance left
+        untaken were for words that were not a request in the end ("Play
+        some jazz. Never mind."): they are dropped now, so a lookup for
+        withdrawn words never serves a later request."""
+        for key in list(self._passed):
+            held = self._items.get(key)
+            if held is not None:
+                self._drop(key, held[0])
+        self._passed = set(self._items)
 
     def carrier(self, connected: bool) -> None:
         """A standby session came (True) or went (False). Its going counts

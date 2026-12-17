@@ -714,3 +714,27 @@ def test_a_new_answer_replaces_the_last_one_so_answers_never_pile_up():
         writer.close()
 
     _with_stage(t)
+
+
+@pytest.mark.parametrize("variant", [["now_playing"], {"a": 1}, 7, None])
+def test_an_info_card_with_an_odd_variant_is_published_not_dropped(variant):
+    async def t(hub, path):
+        reader, writer = await _stage(path)
+        assert (await _next(reader))["type"] == "ready"
+        owner = Owner()
+        await hub.publish(card("c_one", data={"text": "x", "variant": variant}), owner=owner)
+        await hub.publish(card("c_two", data={"text": "y", "variant": variant}), owner=owner)
+        got = [await _next(reader) for _ in range(2)]
+        assert [(m["type"], m["id"]) for m in got] == [("card", "c_one"), ("card", "c_two")]
+        assert set(hub.cards) == {"c_one", "c_two"}
+        writer.close()
+
+    _with_stage(t)
+
+
+def test_a_card_whose_data_is_not_an_object_never_breaks_publishing():
+    from freefall.server.stage import _single_key
+
+    assert _single_key({"kind": "info", "data": ["now_playing"]}) is None
+    assert _single_key({"kind": "info", "data": {"variant": ["now_playing"]}}) is None
+    assert _single_key({"kind": "info", "data": {"variant": "now_playing"}}) == ("info", "now_playing")

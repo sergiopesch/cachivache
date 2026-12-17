@@ -29,6 +29,7 @@ function renderCard(container, card) {
       moon: "M19 16A9 9 0 0 1 9 4a9 9 0 1 0 10 12Z",
       snow: "M12 3v18M4 7l16 10M4 17 20 7M9 4l3 3 3-3M9 20l3-3 3 3",
       cloud: "M7 17a4.5 4.5 0 0 1-.55-8.97A6 6 0 0 1 18 10a3.5 3.5 0 0 1 0 7Z",
+      music: "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm12-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
       rain: "M5 15a4 4 0 0 1 1.4-7.7A6 6 0 0 1 18 9a3.4 3.4 0 0 1 1 6.6M10 14l-2 5m6-4-2 6m5-3-1 2",
     };
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -123,7 +124,7 @@ function renderCard(container, card) {
   panel.setAttribute("aria-busy", String(state === "pending"));
   const header = add(panel, "header", "cc-header");
   const symbol = add(header, "span", "cc-badge");
-  glyph(symbol, kind);
+  glyph(symbol, data.variant === "now_playing" ? "music" : kind);
   add(header, "h2", "", title || data.place || data.query || data.what || "Cachivache");
 
   // Products fill in while the shops answer: show what has arrived so far.
@@ -135,6 +136,12 @@ function renderCard(container, card) {
     add(panel, "p", "cc-message", data.text || "Couldn’t load this card. Please try again.");
   } else if (kind === "info" && data.variant === "weather" && data.now) {
     weather(panel);
+  } else if (kind === "info" && data.variant === "now_playing" && data.track) {
+    const track = add(panel, "div", "cc-track");
+    if (data.artists?.length) add(track, "strong", "cc-artist", data.artists.join(", "));
+    if (data.album) add(track, "span", "cc-muted", data.album);
+    if (data.status && data.status !== "Playing") add(track, "span", "cc-muted", data.status);
+    add(track, "span", "cc-site", data.source || "Spotify");
   } else if (kind === "products") {
     products(panel);
   } else if (kind === "results") {

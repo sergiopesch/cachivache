@@ -1033,6 +1033,51 @@ def test_bare_or_unrelated_words_never_drive_music(text):
 
 
 @pytest.mark.parametrize(
+    "text",
+    [
+        "What's playing?",
+        "what is playing right now",
+        "What song is this?",
+        "what's this song called",
+        "Who's this artist?",
+        "who is singing",
+        "who sings this song",
+        "Hey, what am I listening to?",
+        "¿Qué canción es esta?",
+        "qué está sonando",
+        "quién canta esta canción",
+        "¿Quién es este artista?",
+    ],
+)
+def test_whats_playing_is_an_instant_read_for_clients_that_can(text):
+    assert instant.match(text, platform="linux", supports_media=True, supports_now_playing=True) == instant.Intent(
+        "media", text="now"
+    )
+    # Clients without media.now, Guide and Private keep the old path.
+    assert instant.match(text, platform="linux", supports_media=True) is None
+    assert instant.match(text, platform="linux", supports_media=True, supports_now_playing=True, guide=True) is None
+    assert (
+        instant.match(text, platform="linux", supports_media=True, supports_now_playing=True, private_target="Firefox")
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "who is this",
+        "what's on the screen",
+        "what is this",
+        "who is the president",
+        "what's playing tonight at the cinema",
+    ],
+)
+def test_other_questions_are_not_now_playing(text):
+    intent = instant.match(text, platform="linux", supports_media=True, supports_now_playing=True)
+    assert intent is None or intent.text != "now"
+
+
+@pytest.mark.parametrize(
     "text,line",
     [
         # Sergio's own words on 17 Dec, which went to the planner (7-16 s).

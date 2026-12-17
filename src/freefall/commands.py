@@ -126,7 +126,7 @@ MAX_WAIT_MS = 10_000
 # `media play|pause|toggle|next|previous` drives the music app (Spotify) over
 # MPRIS; `media open "spotify:playlist:ID"` plays one Spotify item. Linux only.
 MEDIA_OPS = ("play", "pause", "toggle", "next", "previous")
-_MEDIA = re.compile(r"^(?:(play|pause|toggle|next|previous)|open\s+(.+))$", re.I)
+_MEDIA = re.compile(r"^(?:(play|pause|toggle|next|previous|now)|open\s+(.+))$", re.I)
 SPOTIFY_URI = re.compile(r"^spotify:(?:track|album|playlist|artist|show|episode):[A-Za-z0-9]{22}$")
 MIN_COPY_PX = 8  # copy X Y W H: smaller than this is a slip, not a picture
 MAX_TYPE_CHARS = 2_000
@@ -610,7 +610,7 @@ def parse_line(
     if verb == "media":
         mm = _MEDIA.match(rest.strip())
         if not mm:
-            return bad('media needs play, pause, toggle, next, previous or open "spotify:…"')
+            return bad('media needs play, pause, toggle, next, previous, now or open "spotify:…"')
         if mm.group(1):
             op = mm.group(1).lower()
             return Command("media", {"op": op}, f"media {op}", index)

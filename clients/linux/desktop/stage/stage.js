@@ -152,7 +152,11 @@
       requestAnimationFrame(() => {
         if (slots.get(paint.card) !== slot || slot.pendingPaint !== paint) return;
         slot.pendingPaint = null;
-        if (products) paint.thumbnails = thumbnails;
+        if (products) {
+          paint.thumbnails = thumbnails;
+          paint.thumbnails_next = slot.querySelectorAll(".cc-thumb img").length;
+          paint.thumbnails_expected = slot.querySelectorAll(".cc-thumb[data-inline-jpeg]").length;
+        }
         post({ type: "painted", ...paint });
       });
     });

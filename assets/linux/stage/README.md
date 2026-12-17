@@ -130,11 +130,15 @@ the stage keeps the original image request. A changed picture gets a
 new frame so the earlier image cannot replace it when it finishes.
 A failed load leaves the bag visible and can be retried on an update.
 
-For a product card the local paint log ends with `thumbnails=N`. This
-counts loaded images attached to the card at its first eligible animation
-frame, including rows below the fold. A bag icon counts as zero. Pictures
-that arrive between this sample and the acknowledgement on the next frame
-do not count. The stage never waits for pictures to show the card.
+A product card records three counts in the local paint log. For example,
+`thumbnails=7 thumbnails_next=10 thumbnails_expected=12` means seven
+pictures were attached at the first eligible animation frame and ten
+by the acknowledgement on the next frame. Twelve rows passed the inline
+JPEG checks. Two pictures were still missing and may have failed to decode.
+
+The figures include rows below the fold. A bag icon adds nothing to the
+loaded counts. An expected count of zero means there were no eligible
+pictures to load. The stage never waits for pictures or logs their contents.
 The desktop ignores a count for any other kind of card, even if it
 replaces a list with the same ID. Its paint timer stays active until
 the correct acknowledgement arrives.

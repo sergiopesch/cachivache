@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+import time
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 
@@ -165,22 +166,33 @@ def read(body: dict, place: str, when: str = "", spanish: bool = False, hours: i
 FRESH_S = 600.0  # served without asking again
 STALE_S = 1800.0  # served only when asking again failed
 _bodies: dict[tuple[float, float], tuple] = {}
+_wall = time.time  # the wall clock; tests set their own
 
 
-def _usable(held, body_day, age: float, limit: float) -> bool:
-    """A kept reply may answer: young enough, and still the same local day
-    in its city. Its "tomorrow" is the day after the day it was fetched, so
-    a reply kept across the city's midnight would show today as tomorrow."""
-    return held is not None and age < limit and body_day is not None and held[2] == body_day
+def _usable(held, today, age: float, limit: float) -> bool:
+    """A kept reply may answer: young enough, and its first day is still
+    today in its city. Its "tomorrow" is the day after that first day, so a
+    reply kept across the city's midnight would show today as tomorrow."""
+    return held is not None and age < limit and today is not None and held[2] == today
 
 
-def _city_day(body: dict, fetched: float, now: float):
-    """The city's local date `now`, from the reply's own local clock and how
-    long ago it was fetched; None when the reply does not say."""
+def _first_day(body: dict):
+    """The date the reply's daily rows start on; None when it does not say."""
     try:
-        return (_hour(body["current"]["time"]) + timedelta(seconds=now - fetched)).date()
-    except (KeyError, TypeError, ValueError):
+        return date.fromisoformat(body["daily"]["time"][0])
+    except (KeyError, IndexError, TypeError, ValueError):
         return None
+
+
+def _city_day(body: dict):
+    """The city's date now: this machine's clock moved by the reply's own
+    UTC offset. Not the reply's `current.time`, which is the observation
+    slot and can be a quarter of an hour behind the wall clock. None when
+    the reply gives no usable offset."""
+    offset = body.get("utc_offset_seconds") if isinstance(body, dict) else None
+    if isinstance(offset, bool) or not isinstance(offset, (int, float)) or abs(offset) > 16 * 3600:
+        return None
+    return (datetime.fromtimestamp(_wall(), timezone.utc) + timedelta(seconds=offset)).date()
 
 
 async def forecast(place: str, when: str = "", spanish: bool = False) -> Forecast:
@@ -188,9 +200,9 @@ async def forecast(place: str, when: str = "", spanish: bool = False) -> Forecas
     loop = asyncio.get_running_loop()
     t0 = loop.time()
     spot = await coordinates(place)
-    held = _bodies.get(spot)  # (fetched, reply, the city's date when fetched)
+    held = _bodies.get(spot)  # (fetched, reply, the date its daily rows start on)
     age = loop.time() - held[0] if held else 0.0
-    today = _city_day(held[1], held[0], loop.time()) if held else None
+    today = _city_day(held[1]) if held else None
     out = None
     if _usable(held, today, age, FRESH_S):
         try:
@@ -223,6 +235,8 @@ async def forecast(place: str, when: str = "", spanish: bool = False) -> Forecas
             else:
                 raise
         else:
-            _bodies[spot] = (loop.time(), body, _hour(body["current"]["time"]).date())
+            first = _first_day(body)
+            if first is not None and first == _city_day(body):
+                _bodies[spot] = (loop.time(), body, first)
     out.ms = (loop.time() - t0) * 1000
     return out

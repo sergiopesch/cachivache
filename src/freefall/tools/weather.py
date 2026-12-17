@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import httpx
 
@@ -164,7 +164,23 @@ def read(body: dict, place: str, when: str = "", spanish: bool = False, hours: i
 # reply still answers. The service's own "current" values move every 15 min.
 FRESH_S = 600.0  # served without asking again
 STALE_S = 1800.0  # served only when asking again failed
-_bodies: dict[tuple[float, float], tuple[float, dict]] = {}
+_bodies: dict[tuple[float, float], tuple] = {}
+
+
+def _usable(held, body_day, age: float, limit: float) -> bool:
+    """A kept reply may answer: young enough, and still the same local day
+    in its city. Its "tomorrow" is the day after the day it was fetched, so
+    a reply kept across the city's midnight would show today as tomorrow."""
+    return held is not None and age < limit and body_day is not None and held[2] == body_day
+
+
+def _city_day(body: dict, fetched: float, now: float):
+    """The city's local date `now`, from the reply's own local clock and how
+    long ago it was fetched; None when the reply does not say."""
+    try:
+        return (_hour(body["current"]["time"]) + timedelta(seconds=now - fetched)).date()
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 async def forecast(place: str, when: str = "", spanish: bool = False) -> Forecast:
@@ -172,11 +188,16 @@ async def forecast(place: str, when: str = "", spanish: bool = False) -> Forecas
     loop = asyncio.get_running_loop()
     t0 = loop.time()
     spot = await coordinates(place)
-    held = _bodies.get(spot)
-    age = loop.time() - held[0] if held else None
-    if held and age < FRESH_S:
-        body = held[1]
-    else:
+    held = _bodies.get(spot)  # (fetched, reply, the city's date when fetched)
+    age = loop.time() - held[0] if held else 0.0
+    today = _city_day(held[1], held[0], loop.time()) if held else None
+    out = None
+    if _usable(held, today, age, FRESH_S):
+        try:
+            out = read(held[1], place, when, spanish)
+        except WeatherError:
+            out = None  # the kept reply lacks what is asked now: ask again
+    if out is None:
         try:
             body = await _get(
                 FORECAST_URL,
@@ -190,13 +211,18 @@ async def forecast(place: str, when: str = "", spanish: bool = False) -> Forecas
                     "timezone": "auto",
                 },
             )
+            # Read inside the same guard: a reply that cannot give what was
+            # asked is a failure like any other, and is never kept.
+            out = read(body, place, when, spanish)
+            read(body, place, "tomorrow" if when not in ("tomorrow", "mañana") else "", spanish)
         except WeatherError:
-            if not held or age >= STALE_S:
+            if out is not None:
+                pass  # gives what was asked, but not the other view: shown, not kept
+            elif _usable(held, today, age, STALE_S):
+                out = read(held[1], place, when, spanish)
+            else:
                 raise
-            body = held[1]
         else:
-            read(body, place)  # only a reply that reads is kept
-            _bodies[spot] = (loop.time(), body)
-    out = read(body, place, when, spanish)
+            _bodies[spot] = (loop.time(), body, _hour(body["current"]["time"]).date())
     out.ms = (loop.time() - t0) * 1000
     return out

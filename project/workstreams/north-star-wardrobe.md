@@ -36,6 +36,9 @@ Codex updated the live card surfaces and offline previews for #261
 on `agent/codex/stage-glass`. Claude and Codex agree the music fields
 on #261 before any change to the stage protocol.
 
+Codex is updating the app mark, wordmarks and six symbolic tray states
+for #261 on `agent/codex/glass-icons` in `assets/` and the Linux desktop.
+
 For step A (#182), Codex checked paint timings on `agent/codex/stage-paint-timing`
 (#217). With two updates in one frame, the desktop now records the latest
 update once. Offline Chromium checks matched 60 of 60 rapid replacements,

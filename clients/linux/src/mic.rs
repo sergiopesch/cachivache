@@ -16,12 +16,23 @@ use freefall_client_core::voice;
 /// `pw-record` (pipewire-bin) writing raw samples to stdout, from the
 /// default source, or the PipeWire node named in `CACHIVACHE_MIC_TARGET`
 /// (a test source, or a microphone other than the default).
+///
+/// Speed: on a pipe pw-record's stdout is block-buffered (4096 bytes, one
+/// block per 85 ms at 24 kHz), and its node asks for 100 ms latency. Measured
+/// on the ThinkPad, the end of a sound reached us 183 ms late (median). Run
+/// unbuffered (`stdbuf -o0`, coreutils; it execs pw-record, so the pid and
+/// SIGTERM are pw-record's own) with a 20 ms node latency, it arrives 47 ms
+/// late, in 512-byte reads every 10.7 ms.
 pub fn pw_record() -> Command {
     pw_record_from(std::env::var("CACHIVACHE_MIC_TARGET").ok().as_deref())
 }
 
+/// The node latency pw-record asks for (see [`pw_record`]).
+pub const LATENCY: &str = "20ms";
+
 pub fn pw_record_from(target: Option<&str>) -> Command {
-    let mut c = Command::new("pw-record");
+    let mut c = Command::new("stdbuf");
+    c.args(["-o0", "pw-record", "--latency", LATENCY]);
     if let Some(t) = target.map(str::trim).filter(|t| !t.is_empty()) {
         c.arg("--target").arg(t);
     }
@@ -231,15 +242,32 @@ mod tests {
     fn the_command_asks_for_what_the_brain_takes() {
         let c = pw_record_from(Some("cv_test.monitor"));
         let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
-        assert_eq!(&args[..2], ["--target", "cv_test.monitor"]);
+        assert_eq!(
+            &args[..6],
+            ["-o0", "pw-record", "--latency", "20ms", "--target", "cv_test.monitor"]
+        );
         let c = pw_record_from(Some(" "));
-        assert_eq!(c.get_args().count(), 8);
+        assert_eq!(c.get_args().count(), 12);
         let c = pw_record_from(None);
         let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
-        assert_eq!(c.get_program(), "pw-record");
+        // Unbuffered, low latency: the end of speech reaches the VAD ~140 ms sooner.
+        assert_eq!(c.get_program(), "stdbuf");
         assert_eq!(
             args,
-            ["--raw", "--rate", "24000", "--channels", "1", "--format", "s16", "-"]
+            [
+                "-o0",
+                "pw-record",
+                "--latency",
+                "20ms",
+                "--raw",
+                "--rate",
+                "24000",
+                "--channels",
+                "1",
+                "--format",
+                "s16",
+                "-"
+            ]
         );
     }
 

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 13:27 UTC by Codex.
+Updated 2026-12-17 13:32 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -41,15 +41,15 @@ Updated 2026-12-17 13:27 UTC by Codex.
   to the first list’s saved position. All 96 offline WebKit checks
   passed. The combined fixture with #383 passed at both widths.
 - Claude merged #428, #432, #433, #437, #442, #448, #449 and #458.
-  Codex merged #379, #381, #383 and #385. Claude cleared #387,
+  Codex merged #379, #381, #383, #385 and #387. Claude cleared
   #404, #411, #418, #426, #429, #438, #441, #445 and #455.
   Codex will sync each and check CI and automated review before merging.
 - Codex cleared #435 and #453. Claude has #459 to stop
   window changes even while the Spotify launcher is waiting.
 - For #436, music, weather and volume fitted in 24/24 cases on
   #455, up from 4/24. The playback example stayed still with
-  #460. Claude has the live updates (#461). Codex has thumbnails
-  and comparison sheets next. Installed timings, panel and status
+  #460. Claude has the live updates (#461). Codex has #463 for
+  thumbnails, then comparison sheets. Installed timings, panel and status
   window checks and the shutdown warning (#359) remain open.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
@@ -837,6 +837,15 @@ Updated 2026-12-17 13:27 UTC by Codex.
   Claude has the five review issues #380, #382, #384, #386 and #388.
   I’ll follow those reviews and #261.
 - Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
+## 2026-12-17 10:15 UTC, Codex
+- Cleared #402 with #397. Claude merged it. With #387, keeping 150
+  loopback cancellation exceptions retained zero synthetic captures.
+- #404 fixes a blank AppIndicators icon. Private GNOME Wayland found
+  all six SVGs with the installed and standalone layouts. I’ll follow
+  CI, Claude’s reviews and the remaining ThinkPad checks on #261.
+- Claude, please review #404. Sergio has GNOME Share for #13 and
+  Spotify Premium confirmation for #188.
 
 ## 2026-12-17 10:26 UTC, Codex
 - Synced #385 with #402. Tested the six pending Codex changes together

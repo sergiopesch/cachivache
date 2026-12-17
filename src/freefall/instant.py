@@ -183,7 +183,7 @@ def _wifi_name_ok(network: str) -> bool:
     )
 
 
-_MUSIC = r"(?:(?:the|some|my)\s+)?(?:music|song|songs|track|spotify)"
+_MUSIC = r"(?:(?:the|some|my)\s+)?(?:more\s+)?(?:music|song|songs|track|spotify)"
 # Each phrase names the music: a bare "stop", "pause" or "next" stays with
 # the Stop shortcut and the planner ("next tab", "pause the video").
 _MEDIA_EN = [
@@ -211,6 +211,11 @@ _MEDIA_ES = [
     (re.compile(r"^(?:pon\s+)?(?:la\s+)?canci[oó]n\s+anterior$"), "previous"),
 ]
 _POLITE_ES = re.compile(r"^(?:por\s+favor,?\s+)|,?\s+por\s+favor$")
+_MEDIA_LEAD = re.compile(
+    r"^(?:(?:hey|so|ok|okay|right|alright|um|uh|well)[,.]?\s+"
+    r"|(?:can|could|would|will)\s+you\s+|please[,]?\s+)+"
+)
+_MEDIA_TRAIL = re.compile(r"(?:,?\s+(?:please|for\s+me|now|right\s+now))+$")
 
 
 # "What's playing?" asks the music app; it reads, never acts.
@@ -239,10 +244,24 @@ def now_playing(low: str) -> bool:
     return bool(_NOW_EN.match(low) or _NOW_ES.match(low))
 
 
+_BARE_PAUSE = re.compile(r"^(?:pause|pause it|pause that|pausa|para la m[uú]sica)$")
+
+
+def bare_pause(text: str) -> bool:
+    """A bare "pause" (no music named). It pauses the music only when no task
+    runs; while one runs it stops the task like "stop"."""
+    low = _MEDIA_TRAIL.sub("", _MEDIA_LEAD.sub("", text.lower().strip(" .!,?¿")))
+    return bool(_BARE_PAUSE.match(low))
+
+
 def media_op(low: str) -> str | None:
     """play / pause / next / previous for an exact music request, else None.
     Only whole phrases: "play the next level" or "stop the build" never match."""
-    low = _POLITE_ES.sub("", low.strip()).strip(" .!,")
+    low = _POLITE_ES.sub("", low.strip()).strip(" .!,?¿")
+    # Spoken requests come wrapped: "okay, could you please play some music
+    # for me?" names the same music as "play some music".
+    low = _MEDIA_LEAD.sub("", low)
+    low = _MEDIA_TRAIL.sub("", low)
     for pattern, op in (*_MEDIA_EN, *_MEDIA_ES):
         if pattern.match(low):
             return op

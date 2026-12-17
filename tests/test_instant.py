@@ -1097,7 +1097,19 @@ def test_natural_music_loudness_phrases_are_instant(text, line):
 
 
 @pytest.mark.parametrize(
-    "text", ["Hey, let's play some music.", "lets play music", "can we play some music", "listen to some music"]
+    "text",
+    [
+        "Hey, let's play some music.",
+        "lets play music",
+        "can we play some music",
+        "listen to some music",
+        # Sergio's first spoken try (17 Dec): the question mark and the
+        # "okay, can you" wrapper sent it to the planner (6 s).
+        "Okay, can you play some music?",
+        "could you please play some music for me?",
+        "Let's play some more music.",
+        "play some music now",
+    ],
 )
 def test_lets_play_some_music_is_instant(text):
     assert instant.match(text, platform="linux", supports_media=True) == instant.Intent("media", text="play")
@@ -1109,3 +1121,16 @@ def test_lets_play_some_music_is_instant(text):
 def test_longer_requests_about_music_still_go_to_the_model(text):
     intent = instant.match(text, platform="linux", supports_media=True)
     assert intent is None or intent.kind not in ("volume", "media")
+
+
+@pytest.mark.parametrize("text", ["pause", "Pause.", "okay, pause", "pause it please", "pausa"])
+def test_a_bare_pause_is_recognised_but_never_an_instant_line(text):
+    # The session decides: music when idle, a stop while a task runs.
+    assert instant.bare_pause(text)
+    intent = instant.match(text, platform="linux", supports_media=True)
+    assert intent is None or intent.kind != "media"
+
+
+@pytest.mark.parametrize("text", ["pause the video", "pause and open firefox", "paused"])
+def test_pause_with_other_words_is_not_bare(text):
+    assert not instant.bare_pause(text)

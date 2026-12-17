@@ -1184,3 +1184,45 @@ def test_an_invalid_peeked_length_is_refused(peeked):
             await until(ws, "error")
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("said", ["stop", "Pause.", "okay, stop"])
+@pytest.mark.parametrize("music", [True, False])
+def test_a_spoken_bare_stop_pauses_the_music_when_nothing_runs(monkeypatch, said, music):
+    """Hands-free with music on: "stop" or "pause" with no task running pauses
+    the music and listening goes on. Without music control it stops as before."""
+    stt = CountingSTT(said)
+    monkeypatch.setattr("freefall.server.session.make_stt", lambda *a, **k: stt)
+    speech = b"\x00\x10\x00\xf0" * 12000
+    caps = ["open.app_only", "media.mpris"] if music else ["open.app_only"]
+
+    async def run():
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            await ws.send(HEADER.pack(2, 0, 1) + speech)
+            await send(ws, "input.audio.end")
+            if music:
+                cmd = (await until(ws, "computer.commands"))["cmds"][0]
+                assert cmd["line"] == "media pause"
+                await ack(ws, cmd)
+                await until(ws, "task.updated", state="done")
+            else:
+                await until(ws, "computer.label.updated", label="Paused")
+                assert s.job is None or s.job.done()
+
+    asyncio.run(run())
+
+
+def test_a_spoken_stop_while_a_task_runs_still_stops_it(monkeypatch):
+    stt = CountingSTT("stop")
+    monkeypatch.setattr("freefall.server.session.make_stt", lambda *a, **k: stt)
+    speech = b"\x00\x10\x00\xf0" * 12000
+
+    async def run():
+        async with client(platform="linux", capabilities=["open.app_only", "media.mpris"]) as (ws, s):
+            await send(ws, "input.text.append", text="play some music")
+            await until(ws, "computer.commands")  # left unanswered: the task runs
+            await ws.send(HEADER.pack(2, 0, 1) + speech)
+            await send(ws, "input.audio.end")
+            await until(ws, "task.updated", state="stopped")
+
+    asyncio.run(run())

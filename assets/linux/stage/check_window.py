@@ -219,6 +219,46 @@ def main():
             assert evaluate("document.querySelectorAll('article').length === 0")
             assert not stage.window.get_visible(), "Late shown reopened a disconnected stage"
             assert not stage.state.arrived
+            # Working labels come from the renderer, never the request.
+            show(volume)
+            for label, expected in (
+                ("working", "Working…"),
+                ("searching", "Searching…"),
+                ("weather", "Checking the weather…"),
+                ("shopping", "Finding items…"),
+                ("constructor", "Working…"),
+                ("private request", "Working…"),
+            ):
+                pending = card("status", "private request", variant="working", label=label, query="private request")
+                pending.update(id="w_1", state="pending", private=False)
+                show(pending)
+                assert evaluate("document.querySelector('#focus h2').textContent", text=True) == expected
+                assert evaluate(
+                    """!document.querySelector('#focus .cc-loading, #focus .cc-enter')
+                    && !document.body.textContent.includes('private request')
+                    && document.querySelector('#focus article').ariaBusy === 'true'
+                    && document.documentElement.scrollWidth <= innerWidth"""
+                )
+            evaluate("window.pendingSlot = document.querySelector('#focus > div'); true")
+            evaluate("pendingSlot.querySelector('.cc-close').focus(); true")
+            result = card("products", "Jackets", items=[dict(name="Coat", price="£49")])
+            result.update(id="w_1", state="pending")
+            for state in ("pending", "ready"):
+                show(dict(result, state=state))
+                assert evaluate(
+                    """document.querySelector('#focus > div') === pendingSlot
+                    && !pendingSlot.querySelector('.cc-enter, .cc-working')
+                    && pendingSlot.querySelector('.cc-product-name').textContent === 'Coat'
+                    && document.activeElement === pendingSlot.querySelector('.cc-close')
+                    && document.querySelectorAll('#rail article').length === 1"""
+                )
+            assert evaluate("document.querySelector('#focus article').ariaBusy === 'false'")
+            show(dict(pending, id="w_2"))
+            stage.show({"type": "dismiss", "v": 1, "id": "w_2"})
+            assert evaluate("document.querySelector('#focus > div') === pendingSlot")
+            assert evaluate("document.querySelector('#rail [data-action=undo]').offsetWidth > 0")
+            evaluate("delete window.pendingSlot")
+            stage.clear()
         # Reconnecting can replay the same card id.
         show(track)
         assert stage.window.get_visible()

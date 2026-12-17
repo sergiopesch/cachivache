@@ -15,7 +15,7 @@ LD = json.dumps({"@type": "Product", "name": "Overshirt", "offers": {"price": "3
 HTML = f'<script type="application/ld+json">{LD}</script>'
 
 
-def run(handler, url=URL):
+def run(handler, url=URL, again=False):
     seen = []
 
     def wrap(request):
@@ -23,11 +23,14 @@ def run(handler, url=URL):
         return handler(request)
 
     async def go():
-        c = httpx.AsyncClient(transport=httpx.MockTransport(wrap))
+        c = page_mod.make_client(httpx.MockTransport(wrap))
         orig = page_mod.client
-        page_mod.client = lambda base: c
+        page_mod.client = lambda: c
         try:
-            return await fetch_product(url)
+            out = await fetch_product(url)
+            if again:
+                await fetch_product(url)
+            return out
         finally:
             page_mod.client = orig
             await c.aclose()
@@ -78,5 +81,19 @@ def test_http_errors_are_named_without_the_body():
         run(lambda r: httpx.Response(403, text="secret body"))
 
 
-def test_shared_client_helper_is_untouched():
-    assert page_mod.client is _http.client
+def test_a_shop_cookie_is_never_sent_back():
+    def h(r):
+        if r.url.path.startswith("/uk/"):
+            return httpx.Response(
+                302,
+                headers={"location": "/gb/en/overshirt-p01234567.html", "set-cookie": "sid=abc; Path=/; Secure"},
+            )
+        return httpx.Response(200, html=HTML, headers={"set-cookie": "track=1; Path=/"})
+
+    p, seen = run(h, again=True)
+    assert p.name == "Overshirt" and len(seen) == 4
+    assert all("cookie" not in r.headers for r in seen)
+
+
+def test_the_shop_client_is_its_own_not_the_model_pool():
+    assert page_mod.client is not _http.client

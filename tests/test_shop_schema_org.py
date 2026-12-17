@@ -143,3 +143,15 @@ def test_a_large_real_sized_page_parses_in_milliseconds():
         f"p95 {times[18] * 1e3:.2f} ms (n=20)"
     )
     assert statistics.median(times) < 0.05
+
+
+def test_a_single_variant_object_is_read_like_a_list():
+    p = product(
+        page(
+            {"@type": "ProductGroup", "name": "Tee", "hasVariant": {"@type": "Product", "size": "M", "offers": offer()}}
+        ),
+        UNIQLO,
+    )
+    assert p.sizes == ("M",) and p.sizes_in_stock == ("M",)
+    weird = product(page({"@type": "ProductGroup", "name": "Tee", "hasVariant": "nope", "offers": offer()}), UNIQLO)
+    assert weird.name == "Tee" and weird.sizes == ()

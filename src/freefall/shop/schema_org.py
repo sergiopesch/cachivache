@@ -145,7 +145,10 @@ def product(page: str, url: str) -> Product | None:
     name = _text(main.get("name"), 200)
     if not name:
         return None
-    variants = [v for v in (main.get("hasVariant") or [])[:VARIANTS_MAX] if isinstance(v, dict)]
+    has = main.get("hasVariant") or []
+    if isinstance(has, dict):  # JSON-LD allows a single value without a list
+        has = [has]
+    variants = [v for v in has[:VARIANTS_MAX] if isinstance(v, dict)] if isinstance(has, list) else []
     if not variants:
         variants = [o for o in objs if _types(o) & {"product"} and o is not main][:VARIANTS_MAX]
     offers = _offers(main)

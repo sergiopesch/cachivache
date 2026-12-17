@@ -6,11 +6,13 @@ cookies, no scripts run, nothing about Sergio is sent."""
 
 from __future__ import annotations
 
+import asyncio
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from urllib.parse import urljoin
 
 import httpx
 
-from ..providers._http import client
+from ..providers._http import USER_AGENT
 from .brands import brand_of, product_url
 from .record import Product
 from .schema_org import PAGE_MAX, product
@@ -22,12 +24,40 @@ class PageError(RuntimeError):
     pass
 
 
+_pool: dict[asyncio.AbstractEventLoop, httpx.AsyncClient] = {}
+
+
+def _no_cookies() -> CookieJar:
+    """A jar that refuses every cookie, so no shop session ever forms."""
+    return CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
+
+
+def make_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        headers={"user-agent": USER_AGENT},
+        cookies=_no_cookies(),
+        transport=transport,
+        follow_redirects=False,
+    )
+
+
+def client() -> httpx.AsyncClient:
+    """One pooled, cookie-less client per event loop (TLS sessions reused across shops)."""
+    loop = asyncio.get_running_loop()
+    c = _pool.get(loop)
+    if c is None or c.is_closed:
+        for old in [k for k in _pool if k.is_closed()]:
+            _pool.pop(old, None)
+        c = _pool[loop] = make_client()
+    return c
+
+
 async def fetch_product(url: str, *, timeout: float = 4.0) -> Product | None:
     """The product record from ``url``'s JSON-LD, or None when the page has none."""
     brand = product_url(url)
     if brand is None:
         raise PageError("not a product page of a known shop")
-    http = client(f"https://{httpx.URL(url).host}")
+    http = client()
     t = httpx.Timeout(timeout, connect=min(timeout, 3.0))
     headers = {"Accept": "text/html,application/xhtml+xml", "Accept-Language": "en-GB,en;q=0.8"}
     for _ in range(REDIRECTS_MAX + 1):

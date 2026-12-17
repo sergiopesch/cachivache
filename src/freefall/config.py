@@ -197,6 +197,8 @@ class Config:
     # First tier of the risk check: `press #N` on, or `type #N` of one plain
     # line into, an ordinary named text field of the accessibility table
     # skips the decider call; pixel lines never do (docs/safety.md layer 4).
+    # On Linux so does the user's own instant `open` of exactly the named
+    # app or folder (#175).
     # False: every mutating command waits for the decider.
     risk_fast_path: bool = True
     # Ask before irreversible, high-risk actions (send, delete, pay,

@@ -163,12 +163,13 @@ class PageState:
                     and 0 <= mark <= int(now * 1_000_000)
                 ):
                     accepted = mark / 1_000_000
+            kind = msg.get("kind")
             self.arrived[cid] = _Arrival(
                 self.paint_seq,
                 msg["state"],
                 now,
                 accepted=accepted,
-                picture_limit={"products": 12, "profile": 3}.get(msg.get("kind"), 0),
+                picture_limit=12 if kind == "products" else 3 if kind == "profile" else 0,
             )
         elif msg.get("type") == "dismiss":
             self.arrived.pop(str(msg.get("id", "")), None)

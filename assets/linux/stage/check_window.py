@@ -347,6 +347,8 @@ def check_studio(stage, show, evaluate):
         profile(photos) | {"state": "error"},
         profile(photos) | {"private": False},
         profile(photos + photos[:1]),
+        profile([photos[0], photos[0]]),
+        profile([photos[0] | {"image": photos[0]["image"] + "A" * 132000}]),
         profile([photos[0] | {"unaltered": False}]),
         profile([photos[0] | {"image": "https://example.invalid/photo.jpg"}]),
     ):

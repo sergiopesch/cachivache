@@ -314,7 +314,8 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     status = add(container, "span", "cc-status");
     status.setAttribute("role", "status");
   }
-  const message = state === "pending" ? "Loading" : state === "error" || panel.classList.contains("cc-notice") ? "Card failed to load" : "Card ready";
+  const failed = state === "error" || panel.classList.contains("cc-notice");
+  const message = state === "pending" ? "Loading" : failed ? "Card failed to load" : "Card ready";
   if (!update) status.textContent = "";
   requestAnimationFrame(() => {
     if (panel.parentNode === container && status.textContent !== message) status.textContent = message;

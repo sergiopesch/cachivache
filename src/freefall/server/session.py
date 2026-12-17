@@ -1265,7 +1265,10 @@ class Session:
             # It stays closed, with no notification either.
             log(f"task {t.id} products card closed by the user before it finished")
         elif not shown:
-            await self.emit("say", text=f"{what}: {summary}")
+            # Like an answer: the query never shows while another session
+            # captures the screen (#289).
+            async with self._showing():
+                await self.emit("say", text=f"{what}: {summary}")
         # Item words are the user's: log only counts and times.
         route_ms = out.ms.get("route", 0)
         log(

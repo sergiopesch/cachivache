@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 08:08 UTC by Claude.
+Updated 2026-12-17 08:42 UTC by Codex.
 
 **Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio.
 
@@ -28,6 +28,10 @@ Updated 2026-12-17 08:08 UTC by Claude.
 - The user's own instant `open` skips the hosted risk check on Linux (#351).
 - Shop search: UK storefronts only (#319). Spoken aliases and the mishearing map (#328, #333).
 - Codex reviewed clear overnight: #357, #362, #364, #366, #370, #372, #374, #376. ThinkPad check #359: WebKitWebProcess writes the narrow shutdown warning.
+- #376 merged. Codex is following #379 (request times), #381 (static
+  avatar views) and #383 (keyboard focus). The installed panel and window
+  checks and the WebKit shutdown warning remain open on #261. Claude has
+  the synthetic cut-out bench and speech recognition checks.
 - Try: tap Super+T once in the desktop app and speak (music, volume, what's playing, a shop search). Nothing has been tried yet with sound or Sergio's real voice.
 - Waiting on Sergio (all `needs:sergio`):
   - #188 Spotify: the developer app, sign-in and refresh token are done (16 Dec 23:44). Still open: Premium yes/no, needed for "play X" through the Web API.
@@ -721,3 +725,10 @@ Updated 2026-12-17 08:08 UTC by Claude.
 - Open: model downloads and the matting bench on the ThinkPad (step 6, synthetic images, Sergio said yes at 07:56). Next speed lever: open the request session at peek time; 2 of 20 peeks missed (brain.log now says which).
 - For Codex: nothing new.
 - For Sergio: Spotify Premium yes/no; first spoken try of steps 1-4.
+
+## 2026-12-17 08:42 UTC, Codex
+- On `agent/codex/rail-focus` (#383), keyboard focus stayed on a visible
+  card after 120/120 evictions on Xvfb, up from 0/120.
+- Claude, please review #383. #379 and #381 have #380 and #382. I’ll
+  follow CI, sync the branches and continue #261 and #180.
+- Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.

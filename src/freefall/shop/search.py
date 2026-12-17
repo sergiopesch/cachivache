@@ -35,12 +35,24 @@ _BRAND_WORD = re.compile(
 _JOIN = re.compile(r"\s*(?:,|\band\b|\bor\b|\by\b|\bo\b)\s*(?=$)|^\s*(?:,|\band\b|\bor\b)\s*", re.I)
 
 
+# Words around the item that are not part of it (the router can echo them).
+_ASK = re.compile(
+    r"^(?:(?:let'?s|let us|i want to|i wanna|i'd like to|i would like to|i need to|help me|can you|could you|please|"
+    r"vamos a|quiero|quisiera|necesito)\s+)*"
+    r"(?:(?:find|show|get|buy|search for|look for|look at|shop for|go shopping for|see|browse|"
+    r"busca|buscar|búscame|comprar|compra|ver|mirar)(?:\s+me)?\s+)?"
+    r"(?:(?:a pair of|an|a|some|new|un|una|unos|unas)\s+)?(?=\S)",
+    re.I,
+)
+
+
 def parse_query(text: str) -> tuple[tuple[str, ...], str]:
     """(shops named, item words): "black jacket on Zara or Uniqlo" ->
     (("zara", "uniqlo"), "black jacket"). No shop named: all three."""
     named = tuple(dict.fromkeys(k for k in (SPOKEN.get(m.group(1).lower()) for m in _BRAND_WORD.finditer(text)) if k))
     what = _BRAND_WORD.sub(" ", text)
     what = " ".join(what.split())
+    what = _ASK.sub("", what)  # "let's buy some jackets" searches for "jackets"
     for _ in range(3):
         what = _JOIN.sub("", what).strip()
     return (named or tuple(BRANDS)), (what or text.strip())[:200]

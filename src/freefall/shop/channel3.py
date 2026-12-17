@@ -159,11 +159,29 @@ _CHILD_SIZE = re.compile(r"[\d½¼¾]\s*(?:years?|yrs?|months?|mths?)\b|^\d+(?:\
 _LETTER_SIZE = re.compile(r"(?:\d?x{0,3}[sml]|\dxl)", re.I)
 
 
-def _childrens(item: dict, sizes: tuple[str, ...]) -> bool:
-    """Marked for children by the API, or sized in years, months or "5C"."""
+# A title that opens by saying whose it is: "Kids' Fleece Full-Zip Jacket"
+# came with no age and no sizes (17 Dec). Plural or possessive only, at the
+# start: "Baby Cashmere Jumper" and "Kid Mohair Cardigan" name a fibre.
+_KIDS_TITLE = re.compile(
+    r"^\W*(?:(?:kids|boys|girls|children|toddlers|infants|babies|juniors|newborns)(?:['’]s?)?"
+    r"|(?:kid|boy|girl|baby|toddler|infant|junior|newborn|child)['’]s)(?![\w-])",
+    re.I,
+)
+
+
+def _ages(item: dict) -> list[str]:
     ages = item.get("age")
     ages = [ages] if isinstance(ages, str) else _list(ages)
-    marked = [a.lower() for a in ages if isinstance(a, str)]
+    return [a.lower() for a in ages if isinstance(a, str)]
+
+
+def _adult(item: dict) -> bool:
+    return "adult" in _ages(item)
+
+
+def _childrens(item: dict, sizes: tuple[str, ...]) -> bool:
+    """Marked for children by the API, or sized in years, months or "5C"."""
+    marked = _ages(item)
     return bool(marked and "adult" not in marked) or any(_CHILD_SIZE.search(s) for s in sizes)
 
 
@@ -203,7 +221,7 @@ def read(body, brands: str | tuple[str, ...], adults_only: bool = True) -> list[
         sizes, stocked = _sizes(
             offer.get("variants") if isinstance(offer.get("variants"), dict) else item.get("variants")
         )
-        if adults_only and _childrens(item, sizes):
+        if adults_only and (_childrens(item, sizes) or (not _adult(item) and _KIDS_TITLE.search(name))):
             continue
         materials = item.get("materials")
         out.append(

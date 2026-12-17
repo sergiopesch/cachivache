@@ -36,8 +36,8 @@ at the stretch.
 | 4 | Now-playing card | Claude and Codex | passes CI | instant `media now` path 0.3 s on the installed client (dry-run); card renderer with cover merged (#292), brain cover fetch in #301; real track pending (needs playback) | 0.5 s | 0.2 s | #267, #292, #301 |
 | 5 | Hands-free three-pose capture | Claude (cards) | built (shutter logic) | – | 3 s for 3 shots, excluding the intentional 0.5 s hold and visible 3 s countdown per pose (kept: they are the user's safeguard) | 1.5 s | ADR 0004, #273, #281 |
 | 6 | Unaltered studio cut-out | Claude (cards) | passes CI | – | 2 s | 0.5 s | #246, #249 |
-| 7 | 3D avatar | Codex | built (spike) | [Three-view CPU check](../gpu-worker/README.md#extracting-outlines-on-the-cpu) 45.67 ms median, 77.45 ms p95 (synthetic 303 × 543). GPU build pending | 30 s | 8 s | #180, #195 |
 | 8 | Shop search and product cards | Claude and Codex | passes CI | Installed app on 00c7843, typed, live Brave and shops, 20 runs: first product 0.32 s median, 0.75 s p95; whole search 0.63 s / 1.51 s; route 0 ms; products in 18 of 20 runs (6 of 20 before #305). Cards reached the stage socket; paint on screen not yet confirmed | 3 s to first card | 1 s | #280, #285, #286, #261, #305, #307 |
+| 7 | 3D avatar | Codex | built (spike) | [Three-view CPU check](../gpu-worker/README.md#extracting-outlines-on-the-cpu) 45.67 ms median, 77.45 ms p95 (synthetic 303 × 543). [Progress cleanup](../gpu-worker/README.md#progress-after-a-build) tested offline. GPU build pending | 30 s | 8 s | #180, #195 |
 | 9 | Image try-on | Codex | not started | – | 10 s per item | 3 s | ADR 0004 |
 | 10 | Cloth physics drape | Codex | built (synthetic) | – | 20 s per garment | 5 s | #181, #227, #198, #257 |
 | 11 | Catwalk finale | Codex | not started | – | 15 s to start | 5 s | ADR 0004 |

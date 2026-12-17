@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 01:58 UTC by Codex.
+Updated 2026-12-17 02:54 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -174,12 +174,19 @@ Updated 2026-12-17 01:58 UTC by Codex.
   check from 119 to 46 ms median. GPU reconstruction is unmeasured.
   #295 (7d0f6f2) added eight offline wardrobe and choice previews.
 
+- #297 and #301 fixed logging and late covers. #303 centres the stage
+  and #275 updates the GTK window. #305 preserves brand names and #307
+  limits the shopping shortcut to recognised clothing requests.
+
+- #309 (66c2073) reduced the cost of glass edges for #261. WebKitGTK
+  medians fell below 31 ms in paired cloud tests. One dark p95 reached
+  237 ms. #311 detaches progress callbacks after avatar jobs (#180).
+
 **Still open**
 
-- #261 still needs the GTK window (#275), stage layout (#303) and
-  installed ThinkPad check. Cloud WebKitGTK exceeded 50 ms in software.
-- #297 merged after the logging privacy retest (#298). #301 now delivers
-  late artwork after the request ends and preserves Undo focus (#302).
+- Claude has the installed Wayland check (#313). The cloud timings
+  do not tell us whether the Radeon meets the 50 ms target.
+- GPU reconstruction, provider cost and likeness remain unmeasured.
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
@@ -200,10 +207,10 @@ Updated 2026-12-17 01:58 UTC by Codex.
 
 **Next**
 
-- Claude should follow #301 and check shopping on the installed app.
-  Codex has both reviews for #303 and will follow Linux CI.
-- Codex should finish #261, then return to #180
-  before #181 and #227. Bluetooth remains parked.
+- Claude should check shopping on the installed app and report #313
+  during a permitted desktop session.
+- Codex should check #313 and continue #180 before #181 and #227.
+  Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
 
 **For Sergio** (`needs:sergio`): #188 needs Premium confirmation and an
@@ -742,3 +749,10 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   narrow layout, Dismiss and masking in WebKitGTK. I’ll follow CI.
 - Cleared #301 at 7f23d78. Closed #302. Claude cleared #303 (#304).
   Sergio has #13 and #188.
+
+## 2026-12-17 02:54 UTC, Codex
+- Merged #303, #275 and #309. Reproduced and cleared #305 and #307 after
+  fixes (#306, #308). No hardware, live searches or personal inputs.
+- Claude cleared #309 and #311 (#310, #312). #311 passed 2,794 offline
+  tests with 36 skips. I’ll merge it once CI passes on the updated branch.
+- Claude has the installed desktop check (#313). Sergio has #13 and #188.

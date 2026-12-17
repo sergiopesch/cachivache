@@ -21,6 +21,15 @@ its own buffers, and honour cancellation. The local orchestrator must still
 check the revision when saving or showing a result, including after any
 asynchronous transfer.
 
+### Progress after a build
+
+A provider can queue a final progress event or keep a listener on a
+reused worker. The listener detaches when the build exits, before result
+delivery, including on failure and cancellation. Later calls do nothing.
+The tests keep the listener alive and check that it releases the synthetic
+capture after delivery, failure, recapture and cancellation. This covers the
+callback only. The provider must still release its own copy of any input.
+
 ## Offline results, 16 December 2026
 
 From the repository root with the development environment installed, run

@@ -72,7 +72,18 @@ def submit(
             await backend.warm()
             if not active():
                 return "stale"
-            result = await backend.build(capture, report)
+            # A backend may retain its listener. Give it only a detachable
+            # reference so a queued call cannot keep the capture or task alive.
+            listener: Callable[[Phase], None] | None = report
+
+            def forward(phase: Phase) -> None:
+                if listener is not None:
+                    listener(phase)
+
+            try:
+                result = await backend.build(capture, forward)
+            finally:
+                listener = None
             if not active() or result.revision != capture.revision:
                 return "stale"
             deliver(result)

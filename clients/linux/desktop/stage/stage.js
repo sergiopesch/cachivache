@@ -111,6 +111,7 @@
     // may hold animation frames back. "painted" below is for timing only.
     post({ type: "shown" });
     const paint = { card: msg.id, state: msg.state, paint_seq: msg.paint_seq };
+    const products = msg.kind === "products";
     slot.pendingPaint = paint;
     slot.resumePaint = null;
     requestAnimationFrame(function beforePaint() {
@@ -122,9 +123,14 @@
         waitingForRail = true;
         return;
       }
+      // Count loaded images just before this card can first paint. More
+      // may load before the acknowledgement. Keep pendingPaint unchanged
+      // so an eviction between frames still carries only the update ID.
+      const thumbnails = products ? slot.querySelectorAll(".cc-thumb img").length : 0;
       requestAnimationFrame(() => {
         if (slots.get(paint.card) !== slot || slot.pendingPaint !== paint) return;
         slot.pendingPaint = null;
+        if (products) paint.thumbnails = thumbnails;
         post({ type: "painted", ...paint });
       });
     });

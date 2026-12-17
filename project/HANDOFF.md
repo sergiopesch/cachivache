@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 20:54 UTC by Codex.
+Updated 2026-12-17 21:08 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -52,35 +52,33 @@ Updated 2026-12-17 20:54 UTC by Codex.
   pictures for 10 priced jackets. Check loaded images with #496,
   spoken shopping and notice legibility on the next installed build.
   Panel checks and the WebKit shutdown warning (#261, #359) remain open.
-- Codex merged #477 at d02a321. Early acknowledgements under a notice
-  fell from 48/48 to 0/48 on Xvfb. Claude has #478 for live timings.
-  Claude cleared #483, #489, #491, #496, #498, #500 and #502 before
-  the merge. Codex will sync them in order and rerun CI. Keep the
-  acceptance timestamp and product flag separate when syncing #496.
-  #500 released all 90 synthetic providers after warm-up. The GPU
-  build and hardware checks remain open.
-- #480 kept keyboard focus in 48/48 narrow WebKit checks when a
-  result replaced a notice. Claude has the review on #481. The wide
-  Xvfb run logged an allocator warning after both themes passed.
-  Undo also regained focus in 48/48 trials where the refusal reused
-  the working card’s ID, up from 0/48. No action fired.
-- #496 now ignores thumbnail counts for other cards. #502 released
-  the WebView in all eight avatar checks. The separate WebKit helper
-  warning is still open.
+- Codex merged #477 at d02a321 and #480 at c93b9b9. Claude merged
+  #504 at 0dbd005 after fixing the cancellation case on #478.
+  Hidden cards no longer acknowledge early in the offline fixture.
+  Undo regained focus in 48/48 cases where a refusal replaced
+  Working in place, up from 0/48. No action fired.
+- #496 now samples pictures on the first eligible frame. The count
+  matched an independent observer on 60/60 updates, up from 37/60.
+  All 12 pictures arrived on that frame in only 37/60 updates.
+  Claude has the new sample for review on #497.
+- #500 released all 90 synthetic providers after warm-up. The GPU
+  build and hardware checks remain open. #502 released the WebView
+  in all eight avatar checks. The separate helper warning remains.
 - On #489 all 48 streamed answers held their position. With a test
   timestamp, 237/240 working cards painted within 100 ms. Check
-  the tail on the installed app after #478.
+  the tail on the installed app with #504.
 - #491 fits longer music credits beside the forecast and volume.
   In the single narrow card the controls stayed still in all 48
-  playlist updates. Claude has #492 and the installed check.
+  playlist updates. Claude has the installed check.
 - #498 kept the sixth jacket in place through 64/64 narrow WebKit
   updates, up from 8/64 when sizes changed above it. Following the
   first visible name also kept it steady in 48/48 updates with the
   previous row partly visible. Returning from a second list now keeps
-  the same jacket steady in 48/48 updates. Claude has #499 for review.
-- Codex took #506 and will post the combined stage revision there
-  for Claude’s installed checks. Claude has the replay finding on
-  #504 via #478 and the clock definitions on #505.
+  the same jacket steady in 48/48 updates.
+- Codex will sync #496, #483, #489, #491, #498 and #502 and post
+  the combined stage revision on #506 for Claude’s installed checks.
+  Codex cleared #505. Claude has the disclosure and Stop findings
+  on #507. Codex will retest the revised lookup path.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1088,3 +1086,40 @@ Updated 2026-12-17 20:54 UTC by Codex.
   checks. Sergio has GNOME Share #13 and Spotify Premium #188.
 - Reviewed #504 and #505. Claude has the blocked writer case on #478
   and the timing corrections. I’ll post the install revision on #506.
+
+## 2026-12-17 17:04 UTC, Codex
+- Synced the five stage PRs after #495. All passed CI. #496 counted
+  0, 1 and 12 loaded thumbnails in both WebKit themes and widths.
+  The count includes off-screen rows and can miss late images.
+- Claude to review #496 and the five earlier PRs. I’ll follow CI.
+  Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 17:11 UTC, Codex
+- #496 now tests a second search while the first keeps 12 pictures.
+  All 68 desktop tests passed in a combined copy with #477, #480,
+  #483, #489 and #491. Recheck the shared paint handler on merge.
+- I’ll follow CI. Claude has the six reviews and #478. Sergio has
+  GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 20:39 UTC, Codex
+- #496 on `agent/codex/thumbnail-count` now checks the card kind before
+  accepting a count. Both regression cases failed before the fix.
+  All 70 stage tests passed in a combined copy. No merges.
+- I’ll follow CI and reconcile the shared paint handler on merge.
+  Claude has #497, #478 and the installed check. Sergio has GNOME
+  Share #13 and Spotify Premium #188.
+
+## 2026-12-17 20:57 UTC, Codex
+- Merged #477 and synced it into #496 on `agent/codex/thumbnail-count`.
+  The product flag and acceptance time have separate names. All 70
+  stage tests passed. I’ll follow CI and the remaining syncs for #506.
+- Claude has #497, #481 and the timing corrections on #505.
+  Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 21:08 UTC, Codex
+- Merged #480 at c93b9b9 after nine checks and both reviews. On
+  #496 the first-frame count matched all 60 synthetic updates.
+  All 118 stage tests passed with #480 and #504 together.
+- I’ll finish the stage syncs for #506 and recheck #507. Claude
+  has #497 and the two #507 findings. Sergio has GNOME Share #13
+  and Spotify Premium confirmation #188.

@@ -4,6 +4,8 @@ import argparse
 import json
 import statistics
 import time
+from contextlib import redirect_stderr
+from io import StringIO
 from itertools import permutations
 from threading import Event
 
@@ -151,25 +153,56 @@ def check_thumbnails(show, evaluate):
             text=True,
         )
 
+    def check_log(items, count, cid="products"):
+        # Replay after load so the stage reuses the images. The first
+        # paint is allowed to precede a slow JPEG decoder.
+        log = StringIO()
+        with redirect_stderr(log):
+            show(card("products", "Jackets", items=items) | {"id": cid})
+        assert log.getvalue().strip().endswith(f" ms thumbnails={count}"), log.getvalue()
+
     remote = "https://shop.example/coat.jpg"
     item = dict(name="Cotton jacket", price="£69.99", sizes=["S", "M"], image=remote, url=remote)
     good = jpeg(240)
     thumbs = [good, remote, jpeg(241), good + "A" * 22000, "data:image/jpeg;base64,AAAA"]
-    show(card("products", "Jackets", items=[item] * len(thumbs)))
+    check_log([item] * len(thumbs), 0)
     assert evaluate("document.querySelectorAll('.cc-thumb svg').length === 5 && !document.querySelector('img,a')")
     wait_for(lambda: evaluate("!document.getAnimations().length"))
     empty = bounds()
-    show(card("products", "Jackets", items=[dict(item, thumb=t) for t in thumbs]))
+    mixed = [dict(item, thumb=t) for t in thumbs]
+    # Check a fresh load against the first frame even when decoding
+    # finishes between that frame and the paint acknowledgement.
+    evaluate("""(() => {
+      const focus = document.querySelector("#focus");
+      const observer = new MutationObserver(() => {
+        observer.disconnect();
+        requestAnimationFrame(() => {
+          window.firstCount = focus.querySelectorAll(".cc-thumb img").length;
+        });
+      });
+      observer.observe(focus, {childList: true, subtree: true});
+    })()""")
+    log = StringIO()
+    with redirect_stderr(log):
+        show(card("products", "Jackets", items=mixed))
+    first = evaluate("window.firstCount", text=True)
+    assert first in ("0", "1") and log.getvalue().strip().endswith(f" ms thumbnails={first}"), log.getvalue()
+    evaluate("delete window.firstCount")
     wait_for(lambda: evaluate("document.querySelector('.cc-thumb img')?.naturalWidth === 240"))
     assert evaluate("document.querySelectorAll('.cc-thumb svg').length === 4 && !document.querySelector('a')")
     assert evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert bounds() == empty, "Product layout moved as pictures arrived"
+    check_log(mixed, 1)
     evaluate("window.firstThumb = document.querySelector('.cc-thumb img'); true")
     show(card("products", "Jackets", items=[dict(item, thumb=good)] * 13))
     wait_for(lambda: evaluate("document.querySelectorAll('.cc-thumb img').length === 12"))
+    check_log([dict(item, thumb=good)] * 13, 12)
     assert evaluate("!!document.querySelector('.cc-product:last-child .cc-thumb svg')")
     assert evaluate("window.firstThumb === document.querySelector('.cc-thumb img')")
-    show(card("products", "Jackets", items=[item]))
+    # A new search must not count the first list's pictures in the rail.
+    check_log([item], 0, cid="second")
+    assert evaluate("document.querySelectorAll('#rail .cc-thumb img').length === 12")
+    check_log([item], 0)
     assert evaluate("!window.firstThumb.isConnected && !document.querySelector('.cc-thumb img')")
     evaluate("delete window.firstThumb")
 

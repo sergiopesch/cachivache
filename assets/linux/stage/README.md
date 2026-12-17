@@ -113,6 +113,17 @@ invalid picture leaves the bag in place. The live stage check uses
 local test images and checks the row positions, limits and replacement
 of a previous picture. The shop supplies the thumbnails separately.
 
+For a product card the local paint log ends with `thumbnails=N`. This
+counts loaded images attached to the card at its first eligible animation
+frame, including rows below the fold. A bag icon counts as zero. Pictures
+that arrive between this sample and the acknowledgement on the next frame
+do not count. The stage never waits for pictures to show the card.
+The desktop ignores a count for any other kind of card, even if it
+replaces a list with the same ID. Its paint timer stays active until
+the correct acknowledgement arrives.
+Use the count to check loading without a screenshot. It cannot confirm
+which pixels were visible on the monitor.
+
 ## Now playing
 
 Append `?music` to see the [light](music-light.png) and [dark](music-dark.png)

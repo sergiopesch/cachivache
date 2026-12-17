@@ -137,7 +137,7 @@ def test_invalid_views_are_rejected_before_build(api):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("failure", ["exception", "phase", "revision"])
+@pytest.mark.parametrize("failure", ["exception", "phase", "late_phase", "revision"])
 def test_no_provider_text_or_misrouted_payload_escapes(api, failure, caplog):
     jobs, worker = api
 
@@ -145,16 +145,47 @@ def test_no_provider_text_or_misrouted_payload_escapes(api, failure, caplog):
         async def build(self, capture, progress):
             if failure == "exception":
                 raise RuntimeError("PRIVATE_FIXTURE")
-            if failure == "phase":
+            if failure == "late_phase":
+                progress("appearance")
+            if failure in ("phase", "late_phase"):
                 progress("PRIVATE_FIXTURE")
+                return jobs.Result(capture.revision, b"unexpected")
             return jobs.Result("wrong", b"PRIVATE_FIXTURE")
 
     async def run():
         async with worker(Broken()) as client:
+            phases = []
             with pytest.raises(ConnectionClosedError) as error:
-                await client.build(sample(jobs), pytest.fail)
+                await client.build(sample(jobs), phases.append)
+            assert phases == [] or (failure == "late_phase" and phases == ["appearance"])
             assert error.value.rcvd.reason == "job failed"
             assert "PRIVATE_FIXTURE" not in caplog.text
             assert client.key not in caplog.text
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("paced", [False, True])
+def test_repeated_progress_keeps_both_phases_and_the_result(api, paced):
+    jobs, worker = api
+
+    class Noisy(jobs.SyntheticBackend):
+        async def build(self, capture, progress):
+            for phase in ("body", "appearance", "body"):
+                for _ in range(100):
+                    progress(phase)
+                    if paced:
+                        await asyncio.sleep(0)
+            return jobs.Result(capture.revision, b"built")
+
+    async def run():
+        async with worker(Noisy()) as client:
+            phases, results = [], []
+            outcome = await jobs.submit(
+                client, sample(jobs), current=lambda: "one", progress=phases.append, deliver=results.append
+            )
+            assert outcome == "delivered"
+            assert phases == ["warming", "body", "appearance"]
+            assert results == [jobs.Result("one", b"built")]
 
     asyncio.run(run())

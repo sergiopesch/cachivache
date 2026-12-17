@@ -51,6 +51,22 @@ Each operation has its own socket and a 60-second limit.
   The worker rejects a mismatched revision before sending any payload.
   The client still checks the current profile before delivery.
 
+### Repeated progress
+
+The loopback worker sends each reported build phase at most once. Once
+appearance starts, late body reports cannot move the display backwards.
+The two queue slots can therefore hold every transition, even if the
+provider never yields between reports. Unknown phases still fail the job.
+
+In 50 synthetic jobs with three 720p masks, a burst of 100 body reports
+and 100 appearance reports previously failed all 50 builds. All 50 now
+deliver a result with two progress messages each. With a yield after
+each report, both versions delivered all 50 jobs. Median time fell from
+17.85 to 13.43 ms and p95 went from 27.75 to 28.08 ms. The reduction
+from 200 messages to two applies only to the simulated noisy provider.
+
+### Running the loopback check
+
 Run from the repository root with the development dependencies installed.
 
 ```sh

@@ -86,6 +86,9 @@ It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
 
+Codex is testing repeated worker progress events for #180 on
+`agent/codex/avatar-phase-bursts` using only synthetic inputs.
+
 Codex is measuring authenticated loopback jobs for #180 on
 `agent/codex/avatar-loopback` with synthetic masks only.
 

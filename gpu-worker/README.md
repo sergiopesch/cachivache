@@ -30,6 +30,22 @@ The tests keep the listener alive and check that it releases the synthetic
 capture after delivery, failure, recapture and cancellation. This covers the
 callback only. The provider must still release its own copy of any input.
 
+### Cancellation and saved exceptions
+
+A caller may retain a cancellation exception for diagnostics. Its traceback
+used to keep the submitted masks alive, and sometimes a late result or an
+exception raised by the provider. Once a job starts, the worker now raises
+a fresh cancellation outside the provider's exception handler. It drops the
+reference to the job in a completion callback, which also runs if Stop
+arrives before the first coroutine step. Callers still see a cancelled task.
+Do not rely on a cancellation message to identify a job.
+
+Run `.venv/bin/python -m pytest tests/test_avatar_jobs.py -k saved_cancellation`
+to check Stop before startup, during warm-up and during the build. The
+tests keep the task and exception alive and check weak references after
+the event loop runs the completion callback. They cover the worker's own
+references. Providers and callers remain responsible for their own copies.
+
 ## Loopback job API
 
 `avatar_loopback.worker(backend)` opens an ephemeral port on 127.0.0.1

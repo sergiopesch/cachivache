@@ -30,7 +30,9 @@ class AnswerStream:
     def __init__(self, session, request: str, gap_s: float = GAP_S):
         self.session = session
         self.request = request
-        self.cid = card_id()
+        # Taken at the first update: the request's working card, when it has
+        # one, becomes the answer under the same id.
+        self.cid: str | None = None
         self.gap_s = gap_s
         self.shown = False  # some update reached a stage window
         self.final = False  # the finished answer replaced it on the stage
@@ -66,6 +68,8 @@ class AnswerStream:
             if self._closing.is_set():
                 return
             self._dirty.clear()
+            if self.cid is None:
+                self.cid = getattr(self.session, "_result_id", card_id)()
             card = answer_card(self.request, Outcome("search", self._text or "", sources=self._results), self.cid)
             if not self._text:
                 card["state"] = "pending"

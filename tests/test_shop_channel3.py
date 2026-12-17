@@ -267,7 +267,7 @@ def test_channel3s_own_link_counts_when_the_offer_domain_is_the_shops():
         {"domain": None},
         {"domain": "zara.com", "url": "http://buy.trychannel3.com/abc"},
         {"domain": "zara.com", "url": "https://buy.trychannel3.com.evil.example/abc"},
-        {"domain": "zara.com", "url": "https://user@buy.trychannel3.com/abc"},
+        {"domain": "zara.com", "url": "https://user" + "@" + "buy.trychannel3.com/abc"},  # userinfo in the url
         {"domain": "zara.com", "url": "https://buy.trychannel3.com:x/abc"},
         {"domain": "uniqlo.com"},  # a real shop, but not one that was asked for
     ],

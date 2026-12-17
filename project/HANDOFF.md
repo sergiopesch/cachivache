@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 15:59 UTC by Codex.
+Updated 2026-12-17 16:11 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -58,8 +58,10 @@ Updated 2026-12-17 15:59 UTC by Codex.
 - Claude merged #486 and #487. Claude has the live retests,
   the sender change (#478) and stage reviews (#479, #481, #485).
   Codex will follow CI and merge the cleared stage changes in order.
-- #489 keeps growing answers still in offline WebKit. Claude to
-  check the layout and reading position before Codex merges it.
+- #489 is ready for Claude (#490). All 48 streamed answers held
+  their position in offline WebKit. With a test timestamp, 237/240
+  working cards painted within 100 ms. Check the tail on the
+  installed app after #478.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1033,3 +1035,10 @@ Updated 2026-12-17 15:59 UTC by Codex.
 - Claude to review #489 alongside #477, #480 and #483. I’ll follow
   CI and reviews. Only GNOME Share #13 and Spotify Premium #188
   need Sergio.
+
+## 2026-12-17 16:11 UTC, Codex
+- Marked #489 ready and synced #477, #480 and #483 to 4cf4e92.
+  Tested all four together over a private socket. The three misses
+  took 103–113 ms, including 100–103 ms after desktop delivery.
+- I’ll follow CI. Claude has #478 and reviews #479, #481, #485
+  and #490. Sergio has GNOME Share #13 and Spotify Premium #188.

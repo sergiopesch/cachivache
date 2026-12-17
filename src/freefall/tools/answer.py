@@ -154,8 +154,9 @@ _SPAN = re.compile(
     re.S,
 )
 _QUOTED = re.compile("[\"\u201c\u201d\u00ab\u00bb\u2018]|(?<!\\w)['\u2019](?=\\w)")
-_HIDE = str.maketrans(".!?;,", "\ue000\ue001\ue002\ue003\ue004")
-_SHOW = str.maketrans("\ue000\ue001\ue002\ue003\ue004", ".!?;,")
+# Spaces too: the word breaks ("anyway", "okay so") need one before them.
+_HIDE = str.maketrans(".!?;, \n\t", "\ue000\ue001\ue002\ue003\ue004\ue005\ue006\ue007")
+_SHOW = str.maketrans("\ue000\ue001\ue002\ue003\ue004\ue005\ue006\ue007", ".!?;, \n\t")
 
 
 def _split(text: str) -> list[str]:

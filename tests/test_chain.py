@@ -182,6 +182,8 @@ def test_a_failed_request_stops_the_ones_after_it():
         "Translate 'We\u2019re here. Turn the volume down. That\u2019s enough.' into Spanish.",
         "My friend said \u201cHello. Turn the volume down. Thank you.\u201d",
         "My friend said 'Hello. Turn the volume down. Thank you.'",
+        'Translate "Hello anyway play some music" into Spanish.',
+        "My friend said \u201cthat is fine okay so play some music\u201d",
     ],
 )
 def test_words_inside_a_quotation_or_a_question_are_never_run(said):
@@ -194,7 +196,10 @@ def test_words_inside_a_quotation_or_a_question_are_never_run(said):
             assert s.chain is None and len(s.tasks.list()) <= 1 and not ran
             # Whatever is handled is the whole sentence, never a piece of it.
             plain = said.replace("\u2019", "'").replace("\u2018", "'")
-            assert all("Turn the volume down" not in t.title or t.title in (said, plain) for t in s.tasks.list())
+            assert all(
+                ("Turn the volume down" not in t.title and "play some music" not in t.title) or t.title in (said, plain)
+                for t in s.tasks.list()
+            )
 
     asyncio.run(run())
 

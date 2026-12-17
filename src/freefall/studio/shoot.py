@@ -33,6 +33,7 @@ class Photo:
     pose: str
     capture: Image.Image  # the camera frame, as decoded
     studio: Image.Image  # the same pixels on white
+    matte: Image.Image  # the cleaned matte the studio image was made with
     check: cutout.Check
     save: bool  # the shutter was armed: the store may keep it. Not a record that it did.
     ms: float  # decode + matte + composite + check
@@ -118,7 +119,7 @@ async def run(
             continue
         t0 = time.perf_counter()
         try:
-            capture, studio, check = await asyncio.to_thread(_cut, frame.jpeg, matter)
+            capture, studio, matte, check = await asyncio.to_thread(_cut, frame.jpeg, matter)
         except (cutout.Unaltered, OSError, ValueError):
             # Never show a cut-out that failed its check (or a frame that does
             # not decode): ask for the same pose again.
@@ -141,7 +142,7 @@ async def run(
             break
         ms = (time.perf_counter() - t0) * 1000
         out.photos = [p for p in out.photos if p.pose != shot.pose]
-        out.photos.append(Photo(shot.pose, capture, studio, check, shot.save, ms))
+        out.photos.append(Photo(shot.pose, capture, studio, matte, check, shot.save, ms))
         await put(view)
     return out
 
@@ -153,8 +154,8 @@ def _look(frame, matter, faces):
 
 def _cut(jpeg: bytes, matter):
     capture = decode(jpeg)
-    studio, check = cutout.studio(capture, matter)
-    return capture, studio, check
+    studio, matte, check = cutout.cut(capture, matter)
+    return capture, studio, matte, check
 
 
 def main(argv=None) -> int:

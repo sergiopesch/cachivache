@@ -1590,6 +1590,9 @@ class Session:
             self.tasks.retitle(t.id, request)
             t.title = request
         await self.publish_tasks()
+        which = answers.early_tryon(request)
+        if which is not None:
+            return await self._tryon(t, which)
         if answers.early_photo(request):
             # Local only: the camera, the pose check and the cut-out run on
             # this machine, so no model is looked up or asked.
@@ -1845,6 +1848,7 @@ class Session:
             else f"task {t.id} photo: ended={done.ended} no frames"
         )
         if done.ended == "done" and done.photos:
+            self.stage.photos = list(done.photos)  # this launch only, in memory, for try-on
             card = studio_card(done.photos, cid)
             async with self._showing() as stage_ok:
                 if stage_ok:
@@ -1857,6 +1861,58 @@ class Session:
             }.get(done.ended, "Capture stopped.")
             self.tasks.note(why, t.id)
             self.stage.dismiss_later(cid, NOTICE_S)
+        return await self._answer_finished(t)
+
+    async def _tryon(self, t, which: int):
+        """ "Try on the second one" (ADR 0004 step D): this launch's front
+        photo and that product of the last shop card go to the try-on
+        provider, and the answer is put back into the photo so only the
+        garment's area is generated. His photo leaves the machine here, to
+        the provider whose key he saved, so it never happens in dry run."""
+        from ..tryon import run as tryon
+        from ..tryon.base import TryOnError
+        from .cards import tryon_card
+
+        async def refuse(message: str):
+            log(f"task {t.id} try-on: {message}")
+            self.stopped.add(t.id)
+            self.tasks.note(message, t.id)
+            await self._refuse("tryon", message)
+            return await self._answer_finished(t)
+
+        if self.stage is None:
+            return await refuse("Try-on needs the Cachivache window: open the desktop app.")
+        photo = next((p for p in self.stage.photos if p.pose == "front"), None)
+        if photo is None:
+            return await refuse('Take your picture first: say "take my picture".')
+        products = self.stage.products
+        if not products or not -len(products) <= which < min(len(products), 12):
+            return await refuse('Find something to try first, for example "find me a black jacket".')
+        product = products[which]
+        if self.mode == "dry-run":
+            return await refuse("Dry run: your photo was not sent for a try-on.")
+        started = time.monotonic()
+        await self.label("Trying on")
+        try:
+            using = tryon.provider(self.cfg)
+            async with asyncio.timeout(self._left(started)):
+                worn = await tryon.wear(photo, product, using)
+        except TimeoutError:
+            return await refuse("The try-on took too long.")
+        except TryOnError as exc:
+            text = str(exc)
+            return await refuse(text[0].upper() + text[1:] if text else "The try-on failed.")
+        card = tryon_card(product, worn, self._result_id())
+        async with self._showing() as stage_ok:
+            if stage_ok:
+                await self.show_card(card, keep_undelivered=False)
+        ms = worn.ms
+        log(
+            f"task {t.id} try-on: provider={worn.provider} kind={worn.category} generated={worn.kept.share:.1%}"
+            f" head_diff={worn.kept.head_diff:.1f} shift={worn.kept.shift}"
+            f" prepare={ms['prepare']:.0f}ms provider={ms['provider']:.0f}ms back={ms['back']:.0f}ms total={ms['total']:.0f}ms"
+        )
+        self.tasks.note(card["data"]["text"], t.id)
         return await self._answer_finished(t)
 
     async def _shop(self, t, out):
@@ -1921,6 +1977,8 @@ class Session:
                     first_ms = (time.monotonic() - t0) * 1000
                 if shown:
                     shown = await show("pending", True)
+            if self.stage is not None:
+                self.stage.products = list(found)  # what "try on the second one" counts in
             if shown:
                 shown = final = await show("ready", True)
         except Exception as exc:

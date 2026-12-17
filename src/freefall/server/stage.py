@@ -231,6 +231,11 @@ class StageHub:
         # (monotonic time, question) last answered for this launch, so a
         # spoken follow-up in the next utterance's session has its context.
         self.last_question: tuple[float, str] | None = None
+        # This launch's newest studio photos (studio.shoot.Photo) and the
+        # products of its newest shop card, in card order, so "try on the
+        # first one" has both. Memory only: gone when the app quits.
+        self.photos: list = []
+        self.products: list = []
 
     @property
     def enabled(self) -> bool:

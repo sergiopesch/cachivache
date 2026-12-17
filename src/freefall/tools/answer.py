@@ -159,6 +159,7 @@ def _is_request(clause: str) -> bool:
         or bool(_REQUEST.match(clause.strip()))
         or early_shop(clause) is not None
         or early_photo(clause)
+        or early_tryon(clause) is not None
     )
 
 
@@ -829,6 +830,58 @@ def early_photo(clause: str) -> bool:
     return bool(_PHOTO_EN.fullmatch(text) or _PHOTO_ES.fullmatch(text))
 
 
+_ORD = {
+    "first": 0, "1st": 0, "one": 0, "1": 0, "second": 1, "2nd": 1, "two": 1, "2": 1, "third": 2, "3rd": 2, "three": 2,
+    "3": 2, "fourth": 3, "4th": 3, "four": 3, "4": 3, "fifth": 4, "5th": 4, "five": 4, "5": 4, "sixth": 5, "6th": 5,
+    "six": 5, "6": 5, "last": -1,
+    "primero": 0, "primera": 0, "primer": 0, "uno": 0, "segundo": 1, "segunda": 1, "dos": 1, "tercero": 2,
+    "tercera": 2, "tercer": 2, "tres": 2, "cuarto": 3, "cuarta": 3, "cuatro": 3, "quinto": 4, "quinta": 4, "cinco": 4,
+    "último": -1, "última": -1, "ultimo": -1, "ultima": -1,
+}  # fmt: skip
+_ORD_EN = r"first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|last"
+_NUM_EN = r"one|two|three|four|five|six|[1-6]"
+_THING_EN = (
+    rf"(?:(?P<it>it|that|this|that one|this one)|the (?P<ord>{_ORD_EN})(?: one| item| [a-z-]+)?"
+    rf"|(?:number|item) (?P<num>{_NUM_EN}))"
+)
+_TRYON_EN = re.compile(
+    r"(?:can you |could you |can i |let me |i want to |i'd like to |i would like to |let's |lets )?"
+    rf"(?:try {_THING_EN} on(?: me)?|try on {_THING_EN.replace('P<', 'P<b_')}|put {_THING_EN.replace('P<', 'P<c_')} on me)",
+    re.I,
+)
+_ORD_ES = r"primero|primera|primer|segundo|segunda|tercero|tercera|tercer|cuarto|cuarta|quinto|quinta|último|última|ultimo|ultima"
+_TRYON_ES = re.compile(
+    r"(?:quiero |quisiera |puedo |déjame |dejame )?"
+    r"(?:(?:pruébame|pruebame|probarme|ponme)(?P<it>lo|la)?|(?:pruébamelo|pruebamelo))"
+    rf"(?: (?:el|la) (?:(?P<ord>{_ORD_ES})|número (?P<num>uno|dos|tres|cuatro|cinco|[1-6])))?",
+    re.I,
+)
+
+
+def early_tryon(clause: str) -> int | None:
+    """Which product of the last shop card to try on (0 = first, -1 = last),
+    for a request in a fixed grammar ("try on the second one", "try it on",
+    "pruébame el primero"); None for anything else. Such a request can only
+    start a try-on, so no router is asked."""
+    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
+    text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
+    text = re.sub(r"[,\s]+(?:please|por favor)$", "", text, flags=re.I)
+    m = _TRYON_EN.fullmatch(text)
+    if m:
+        for pre in ("", "b_", "c_"):
+            word = m.group(pre + "ord") or m.group(pre + "num")
+            if word:
+                return _ORD[word.casefold()]
+            if m.group(pre + "it"):
+                return 0
+        return None
+    m = _TRYON_ES.fullmatch(text)
+    if m:
+        word = m.group("ord") or m.group("num")
+        return _ORD[word.casefold()] if word else 0
+    return None
+
+
 def early_shop(clause: str) -> str | None:
     """The SHOP line for a shopping request in a fixed grammar, or None.
     Either it names at least one of the three shops ("find me a black jacket
@@ -960,7 +1013,7 @@ def look_ahead(
         if AHEAD.start(("search", guess), lambda: search(guess, brave_key)):
             started.append("search")
         return started
-    if early_shop(request) or early_photo(request):
+    if early_shop(request) or early_photo(request) or early_tryon(request) is not None:
         return []
     words = early_search(request) if early_questions and brave_key else None
     if words and AHEAD.start(("search", words), lambda: search(words, brave_key)):

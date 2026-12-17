@@ -1,7 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="832" height="128" viewBox="0 0 832 128">
   <title>Cachivache</title>
-  <path fill="#56f0d6" d="M105 24C95 13 80 6 64 6a56 56 0 1 0 0 112c16 0 31-7 41-18 11-12-5-27-17-17-7 6-14 9-24 9a30 30 0 0 1 0-60c10 0 17 3 24 9 12 10 28-5 17-17Z"/>
-  <path fill="#f6f7ff" d="M51 58a6 6 0 0 1 12 0v8a6 6 0 0 1-12 0Zm19-12a6 6 0 0 1 12 0v32a6 6 0 0 1-12 0Zm19 11a6 6 0 0 1 12 0v10a6 6 0 0 1-12 0Zm19 5a6 6 0 1 1 12 0 6 6 0 1 1-12 0Z"/>
+  <defs>
+    <linearGradient id="ribbon" x1=".35" x2=".7" y2="1">
+      <stop stop-color="#7effec"/>
+      <stop offset=".48" stop-color="#4bcdff"/>
+      <stop offset="1" stop-color="#c5a7ff"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke-linecap="round">
+    <path stroke="url(#ribbon)" stroke-width="20" d="M92 29a46 46 0 1 0 0 70"/>
+    <path stroke="#f6f7ff" stroke-width="12" d="M56 59v10m19-24v38m19-29v20m19-11v2"/>
+  </g>
   <circle cx="456" cy="26" r="9.5" fill="#56f0d6"/>
   <g fill="#f6f7ff" fill-rule="evenodd">
     <path transform="translate(141)" d="M82 39C75 27 62 20 45 20 20 20 2 38 2 63s18 43 43 43c17 0 30-7 38-20L69 78c-5 8-13 12-24 12-16 0-26-11-26-27s10-27 26-27c11 0 19 4 24 12Z"/>

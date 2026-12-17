@@ -89,7 +89,13 @@
         {"type": "card", "v": 1, "id": "c_2", "kind": "system", "state": "ready", "title": "Volume 30%",
          "data": {"text": "Volume set to 30%"}, "actions": [{"id": "undo", "label": "Undo"}], "private": false},
         {"type": "card", "v": 1, "id": "w_1", "kind": "status", "state": "pending", "title": "",
-         "data": {"variant": "working", "label": "searching", "accepted_ms": 3}, "actions": [], "private": false}
+         "data": {"variant": "working", "label": "searching", "accepted_ms": 3}, "actions": [], "private": false},
+        {"type": "card", "v": 1, "id": "w_2", "kind": "products", "state": "ready", "title": "black jacket",
+         "data": {"text": "1 from Zara", "items": [
+           {"brand": "Zara", "name": "Regular Fit Rib Jacket", "price": "£49.99", "url": "https://buy.example/1",
+            "image": "https://cdn.example/1.jpg", "thumb": "data:image/jpeg;base64,/9j/2Q==",
+            "in_stock": true, "sizes": ["S", "M", "L", "XL"]}]},
+         "actions": [], "private": false}
       ]
     },
     "Dismiss": {

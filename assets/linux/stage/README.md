@@ -54,8 +54,9 @@ together so that the two themes are easy to compare.
   receives a photograph. See the [light](camera-light.png) and
   [dark](camera-dark.png) previews.
 - Append `?products` to compare a partial search with a completed one.
-  Prices and sizes are fictional. The stage ignores retailer links and
-  remote images. See the [light](products-light.png) and [dark](products-dark.png) examples.
+  The [light](products-light.png) and [dark](products-dark.png) examples
+  use fictional prices, sizes and locally drawn jackets. The bag marks
+  a missing picture. The stage ignores retailer links and remote images.
 - Append `?test` to check actions, updates, keyboard focus, inert source text,
   private markers, pending and error states and viewport overflow.
 - Append `?measure` for timings in milliseconds. Keep the tab visible with the entire first card in view.
@@ -66,6 +67,15 @@ together so that the two themes are easy to compare.
 - Capture the plain page at 1,110 CSS pixels wide, full height, once per
   colour scheme, with reduced motion enabled. The data is fictional.
 
+## Product pictures
+
+The stage reserves a space beside each item so the list stays still as
+pictures arrive. It accepts up to 12 inline JPEGs in `items[].thumb`,
+each at most 240 pixels on its longest side and 16 KiB. A missing or
+invalid picture leaves the bag in place. The live stage check uses
+local test images and checks the row positions, limits and replacement
+of a previous picture. The shop supplies the thumbnails separately.
+
 ## Now playing
 
 Append `?music` to see the [light](music-light.png) and [dark](music-dark.png)
@@ -73,6 +83,13 @@ examples. Both tracks are fictional. The first has a locally drawn test
 cover. The second shows the record used when artwork is missing or invalid.
 Only the optional `artwork` field can supply a cover, as an inline JPEG
 up to 320 × 320 pixels and 96 KiB. The stage ignores remote URLs.
+
+The [live stage check](#live-stage-window) starts with a fictional playlist,
+then supplies the song, artist and album, followed by a locally generated
+JPEG. The title has room for two lines and the artist and album for one
+each. Longer text wraps and the card can grow. At both widths in light
+and dark, the example keeps the card, cover, playback row and Dismiss
+button still. Dismiss keeps keyboard focus.
 
 ## Card surfaces
 
@@ -92,6 +109,15 @@ The [light](window-light.png) and [dark](window-dark.png) captures show
 the GTK window with fictional music, volume and weather data. A lone card
 sits in the centre. Earlier cards keep their full contrast and move below
 the current one when the window is 760 pixels wide or narrower.
+
+The newest card has an accent outline. With three results, the forecast
+uses a single row of hours and the narrow window reduces the gaps between
+cards. The same 375 × 700 GTK stage shows the difference below. All data
+is fictional.
+
+| Before | After |
+| --- | --- |
+| ![The music card runs below the window](three-before.png) | ![All three cards fit and the forecast is outlined](three-after.png) |
 
 With the desktop dependencies, WebKitGTK 6, Xvfb and D-Bus installed,
 run these offline checks from the repository root. Both use an isolated

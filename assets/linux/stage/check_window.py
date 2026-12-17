@@ -4,6 +4,7 @@ import argparse
 import json
 import statistics
 import time
+from itertools import permutations
 from threading import Event
 
 from cachivache_desktop.stage_page import receive_script
@@ -94,6 +95,85 @@ def check_contrast(view, evaluate):
         assert count >= 8, f"{name} missing or faint"
 
 
+def check_playback(show, evaluate, track):
+    """A private Playing card fills in without moving its controls or replaying entry."""
+    playlist = "Quiet evenings by the north coast"
+    playing = card(
+        "info",
+        playlist,
+        variant="now_playing",
+        track=playlist,
+        artists=[],
+        album="Playlist",
+        status="Playing",
+        source="Spotify",
+    )
+    show(playing)
+    wait_for(lambda: evaluate("!document.getAnimations().length"))
+    assert evaluate("document.querySelector('#focus .cc-close').focus(); !!document.querySelector('.cc-record')")
+
+    def bounds():
+        script = """JSON.stringify(['article', '.cc-cover', '.cc-close', '.cc-playback'].map(s => {
+            const {x, y, width, height} = document.querySelector('#focus ' + s).getBoundingClientRect();
+            return [x, y, width, height];
+        }))"""
+        return json.loads(evaluate(script, text=True))
+
+    initial = bounds()
+    artwork = evaluate("document.createElement('canvas').toDataURL('image/jpeg')", text=True)
+    for update in (track, {**track, "data": {**track["data"], "artwork": artwork}}):
+        show(update)
+        if "artwork" in update["data"]:
+            wait_for(lambda: evaluate("!!document.querySelector('#focus .cc-cover img')"))
+        assert evaluate("document.querySelectorAll('article').length === 1 && !document.querySelector('.cc-enter')")
+        assert evaluate("document.activeElement.matches('#focus .cc-close')")
+        assert evaluate("document.querySelector('#focus h2').textContent === 'Tide'")
+        assert evaluate("document.querySelector('#focus .cc-artist').textContent === 'Ada Lake'")
+        current = bounds()
+        assert current == initial, (initial, current)
+    evaluate("document.activeElement.blur(); true")
+
+
+def check_thumbnails(show, evaluate):
+    """Only small inline JPEGs can replace the local shopping bag."""
+
+    def jpeg(width):
+        return evaluate(
+            f"(() => {{ const c = document.createElement('canvas'); c.width = {width}; "
+            "c.height = 180; return c.toDataURL('image/jpeg'); })()",
+            text=True,
+        )
+
+    def bounds():
+        return evaluate(
+            """JSON.stringify(Array.from(document.querySelectorAll('#focus .cc-product, #focus .cc-thumb'),
+            el => [el.offsetTop, el.offsetLeft, el.offsetWidth, el.offsetHeight]))""",
+            text=True,
+        )
+
+    remote = "https://shop.example/coat.jpg"
+    item = dict(name="Cotton jacket", price="£69.99", sizes=["S", "M"], image=remote, url=remote)
+    good = jpeg(240)
+    thumbs = [good, remote, jpeg(241), good + "A" * 22000, "data:image/jpeg;base64,AAAA"]
+    show(card("products", "Jackets", items=[item] * len(thumbs)))
+    assert evaluate("document.querySelectorAll('.cc-thumb svg').length === 5 && !document.querySelector('img,a')")
+    wait_for(lambda: evaluate("!document.getAnimations().length"))
+    empty = bounds()
+    show(card("products", "Jackets", items=[dict(item, thumb=t) for t in thumbs]))
+    wait_for(lambda: evaluate("document.querySelector('.cc-thumb img')?.naturalWidth === 240"))
+    assert evaluate("document.querySelectorAll('.cc-thumb svg').length === 4 && !document.querySelector('a')")
+    assert evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert bounds() == empty, "Product layout moved as pictures arrived"
+    evaluate("window.firstThumb = document.querySelector('.cc-thumb img'); true")
+    show(card("products", "Jackets", items=[dict(item, thumb=good)] * 13))
+    wait_for(lambda: evaluate("document.querySelectorAll('.cc-thumb img').length === 12"))
+    assert evaluate("!!document.querySelector('.cc-product:last-child .cc-thumb svg')")
+    assert evaluate("window.firstThumb === document.querySelector('.cc-thumb img')")
+    show(card("products", "Jackets", items=[item]))
+    assert evaluate("!window.firstThumb.isConnected && !document.querySelector('.cc-thumb img')")
+    evaluate("delete window.firstThumb")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--narrow", action="store_true")
@@ -170,6 +250,8 @@ def main():
         Adw.StyleManager.get_default().set_color_scheme(scheme)
         dark = scheme == Adw.ColorScheme.FORCE_DARK
         if not args.timings_only:
+            check_thumbnails(show, evaluate)
+            stage.clear()
             # Lose the link after queuing a card, before WebKit can tell
             # GTK to present it. Read the DOM after both scripts have run.
             stage.show(track)
@@ -226,6 +308,35 @@ def main():
                 "Math.abs(document.querySelector('#focus').getBoundingClientRect().x + "
                 "document.querySelector('#focus').clientWidth / 2 - innerWidth / 2) < 2"
             )
+            stage.clear()
+            check_playback(show, evaluate, track)
+            # A three-part request should fit whichever result finishes last.
+            for sequence in permutations((track, volume, forecast)):
+                stage.clear()
+                for message in sequence:
+                    show(message)
+                wait_for(lambda: evaluate("!document.getAnimations().length"))
+                bounds = evaluate(
+                    """JSON.stringify([innerWidth, innerHeight, ...Array.from(document.querySelectorAll("article"),
+                      node => {
+                        const {x, y, right, bottom} = node.getBoundingClientRect();
+                        return [node.dataset.cardId, x, y, right, bottom];
+                      })])""",
+                    text=True,
+                )
+                width, height, *boxes = json.loads(bounds)
+                assert [box[0] for box in boxes] == [message["id"] for message in reversed(sequence)]
+                assert evaluate(
+                    """Array.from(document.querySelectorAll(".cc-hours li")).every(
+                      hour => hour.offsetTop === hour.parentNode.firstElementChild.offsetTop
+                        && hour.scrollWidth <= hour.clientWidth)
+                    && document.querySelector("#rail").scrollHeight <= document.querySelector("#rail").clientHeight"""
+                ), bounds
+                for _, left, top, right, bottom in boxes:
+                    assert 0 <= left < right <= width and 0 <= top < bottom <= height, bounds
+                assert boxes[1][4] <= boxes[2][2], bounds
+            stage.clear()
+            show(track)
         show(volume)
         show(forecast)
         if not args.timings_only:

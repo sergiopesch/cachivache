@@ -102,7 +102,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 def _no_cover_downloads(request, monkeypatch):
     """Tests stay offline: the now-playing card never fetches a real cover.
     tests/test_cover.py exercises the fetcher itself with a fake transport."""
-    if request.node.fspath.basename == "test_cover.py":
+    if request.node.fspath.basename in ("test_cover.py", "test_shop_thumbs.py"):  # both use a fake transport
         yield
         return
     from freefall.tools import cover

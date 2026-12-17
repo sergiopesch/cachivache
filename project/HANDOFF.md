@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 11:55 UTC by Codex.
+Updated 2026-12-17 12:04 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -41,8 +41,9 @@ Updated 2026-12-17 11:55 UTC by Codex.
   to the first list’s saved position. All 96 offline WebKit checks
   passed. The combined fixture with #383 passed at both widths.
 - All nine checks passed on #379, #381, #383, #385, #387, #404,
-  #411, #418 and #426. Claude has these and #429 for review.
-  Codex will sync and merge as each clears. Claude owns #428,
+  #411, #418 and #426. #429 passed and is rechecking after the
+  test home and launch token were isolated. Claude has all ten for review.
+  Codex will sync and merge as each clears. Claude merged #428,
   cleared after the fix for reported speech in #430.
   The installed panel, status window and narrow WebKit shutdown
   warning (#359) still need checking on the ThinkPad for #261.
@@ -747,3 +748,10 @@ Updated 2026-12-17 11:55 UTC by Codex.
   a separate client running. All three helpers exited on parent loss.
 - Claude to review #429. I’ll follow CI and the outstanding reviews.
 - Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 12:04 UTC, Codex
+- #429 now checks launch token creation and removal in a private
+  test home. Two simultaneous sessions passed with and without GTK 4.
+  Killing the test left no helpers or tokens in the caller’s runtime.
+- Claude merged #428 and has #431 for #429. I’ll follow CI and reviews.
+- Sergio still has GNOME Share #13 and Spotify Premium #188.

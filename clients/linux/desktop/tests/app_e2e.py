@@ -18,6 +18,19 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
+# Isolate the stage socket, WebKit cache and launch token as well as
+# the app settings. GLib can cache these directories on import.
+# A deep TMPDIR can exceed the Unix socket path limit in WebKit.
+sandbox = tempfile.TemporaryDirectory(prefix="cv-app-", dir="/tmp")
+tmp = Path(sandbox.name)
+os.environ["HOME"] = str(tmp)
+os.environ["XDG_CACHE_HOME"] = str(tmp / "cache")
+os.environ["XDG_RUNTIME_DIR"] = str(tmp)
+os.environ["CACHIVACHE_FIXTURE_PARENT"] = str(os.getpid())
+os.environ["XDG_CONFIG_HOME"] = str(tmp / "config")
+os.environ["XDG_STATE_HOME"] = str(tmp / "state")
+os.environ["XDG_DATA_HOME"] = str(tmp / "data")
+
 import gi  # noqa: E402
 
 gi.require_version("Gio", "2.0")
@@ -38,13 +51,8 @@ def port_open(port):
         return False
 
 
-tmp = Path(tempfile.mkdtemp(prefix="cv-app-"))
-os.environ["CACHIVACHE_FIXTURE_PARENT"] = str(os.getpid())
-os.environ["XDG_CONFIG_HOME"] = str(tmp / "config")
-os.environ["XDG_STATE_HOME"] = str(tmp / "state")
-os.environ["XDG_DATA_HOME"] = str(tmp / "data")
 # The external one: already running before the app starts, must survive Quit.
-ext_port, brain_port = free_port(), free_port()
+ext_port = free_port()
 fake = [sys.executable, str(HERE / "fake_service.py")]
 external = subprocess.Popen([*fake, "server", str(ext_port)])
 deadline = time.monotonic() + 10
@@ -52,6 +60,7 @@ while not port_open(ext_port):
     if external.poll() is not None or time.monotonic() >= deadline:
         raise RuntimeError("The external fixture did not start")
     time.sleep(0.05)
+brain_port = free_port()  # the external service now holds its port
 cfg = tmp / "config" / "cachivache" / "app.toml"
 cfg.parent.mkdir(parents=True)
 q = lambda xs: "[" + ", ".join(f'"{x}"' for x in xs) + "]"  # noqa: E731
@@ -177,6 +186,7 @@ def drive():
         wait(lambda: "✓ “open firefox please” 0.8 s" in labels(), "the finished request in the menu")
         wait(lambda: "Ready: Hold Super+T to talk · tap for hands-free" in labels(), "the ready line")
         assert port_open(brain_port), "brain not started"
+        assert len(list((tmp / "cachivache").glob("launch-*.token"))) == 1, "expected a private launch token"
         log = (tmp / "state" / "cachivache" / "logs" / "client.log").read_text()
         assert "open firefox" not in log and "<4 words, not kept>" in log, log
         remember_client()
@@ -211,7 +221,9 @@ try:
     assert not port_open(brain_port), "Quit must stop the brain it started"
     assert len(clients) == 2 and not any(p.exists() for p in clients), "Quit must stop the client"
     assert port_open(ext_port) and external.poll() is None, "Quit must leave a service it did not start"
+    assert not any((tmp / "cachivache").glob("launch-*.token")), "Quit must remove the launch token"
     print("app e2e: OK")
 finally:
     external.kill()
     external.wait(timeout=5)
+    sandbox.cleanup()

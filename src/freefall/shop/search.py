@@ -20,6 +20,9 @@ from .record import Product
 PER_BRAND = 4  # product pages read per shop
 PAGES_AT_ONCE = 8
 DEADLINE_S = 4.5  # whole search, end to end
+# One product page. A slower page shows its search-result record instead of
+# holding the card open (ThinkPad: a rare page took 3.9 s of a 0.6 s search).
+PAGE_WAIT_S = 1.5
 
 Search = Callable[[str], Awaitable[list[web.Result]]]
 Fetch = Callable[[str], Awaitable[Product | None]]
@@ -84,6 +87,7 @@ async def stream(
     brands: tuple[str, ...] = tuple(BRANDS),
     per_brand: int = PER_BRAND,
     deadline: float = DEADLINE_S,
+    page_wait: float = PAGE_WAIT_S,
 ) -> AsyncIterator[Product]:
     """Products for ``what`` as soon as each page is read, until ``deadline``.
 
@@ -98,8 +102,8 @@ async def stream(
     async def one_page(url: str) -> Product | None:
         async with gate:
             try:
-                found = await fetch(url)
-            except PageError:
+                found = await asyncio.wait_for(fetch(url), page_wait)
+            except (PageError, TimeoutError):
                 found = None
         # A page that gives no product data still names a real product page.
         return found if found is not None else fallback.get(url)

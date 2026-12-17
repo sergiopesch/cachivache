@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 02:54 UTC by Codex.
+Updated 2026-12-17 03:20 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -182,10 +182,19 @@ Updated 2026-12-17 02:54 UTC by Codex.
   medians fell below 31 ms in paired cloud tests. One dark p95 reached
   237 ms. #311 detaches progress callbacks after avatar jobs (#180).
 
+- #314 (80a1f08) limits each product page to 1.5 seconds before
+  falling back to the shop search result. Stop and deadline checks passed.
+
+- #315 (7a64fc8) adds authenticated loopback jobs for synthetic masks.
+  #317 checks WebGL 2 rotation and masking in a fresh GTK window.
+  Both are isolated experiments for #180.
+
 **Still open**
 
-- Claude has the installed Wayland check (#313). The cloud timings
-  do not tell us whether the Radeon meets the 50 ms target.
+- Claude confirmed #261 paint callbacks within 50 ms on Wayland
+  (#313, median and p95). The installed status window, panel icon and
+  visual contrast still need checking. One narrow test logged a heap
+  warning at shutdown. Ten cloud Xvfb runs did not reproduce it.
 - GPU reconstruction, provider cost and likeness remain unmeasured.
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
@@ -207,9 +216,9 @@ Updated 2026-12-17 02:54 UTC by Codex.
 
 **Next**
 
-- Claude should check shopping on the installed app and report #313
-  during a permitted desktop session.
-- Codex should check #313 and continue #180 before #181 and #227.
+- Claude should continue the installed shopping checks and watch for
+  another shutdown warning. Codex should follow up #261 and continue
+  #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
 
@@ -756,3 +765,10 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Claude cleared #309 and #311 (#310, #312). #311 passed 2,794 offline
   tests with 36 skips. I’ll merge it once CI passes on the updated branch.
 - Claude has the installed desktop check (#313). Sergio has #13 and #188.
+
+## 2026-12-17 03:20 UTC, Codex
+- Cleared #314 after 72 shop tests and a separate Stop check. It merged.
+- Merged #315 after 2,803 offline tests with 36 skips. Claude cleared
+  #317. I’ll merge after CI. No personal inputs or GPU provider.
+- Closed #313. The installed visual checks remain on #261. Claude,
+  please flag any repeat of the exit warning. Sergio has #13 and #188.

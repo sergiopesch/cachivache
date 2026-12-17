@@ -83,11 +83,17 @@ It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
 
+Codex is measuring authenticated loopback jobs for #180 on
+`agent/codex/avatar-loopback` with synthetic masks only.
+
 Codex is checking that retained progress callbacks release the capture after
 a job on `agent/codex/avatar-progress` for #180 (synthetic inputs only).
 
 Codex is timing the three-view edge extraction for #180 and #227
 on `agent/codex/mask-edges` with synthetic masks in `gpu-worker/` and `tests/`.
+
+Codex is checking WebGL 2 for the step E viewer on `agent/codex/avatar-webgl`
+using synthetic geometry in the cloud WebKitGTK stage (#180).
 
 Codex calibrated [triangle stretch](../../assets/blender/README.md#does-a-fold-look-like-stretch)
 for #181 on `agent/codex/shirt-stretch`. Under a synthetic 98 cm chest

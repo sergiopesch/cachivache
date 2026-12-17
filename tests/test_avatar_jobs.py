@@ -292,3 +292,52 @@ def test_prewarm_is_shared_but_cancellation_and_revision_checks_are_per_job(jobs
         assert calls == ["warm", "b"]
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("response", ["immediate", "warming", "cancelled", "details", "failed", "late"])
+def test_saved_cancellation_releases_job_data(jobs, response):
+    async def run():
+        started = asyncio.Event()
+        refs = []
+        results = []
+
+        class Stopping(jobs.SyntheticBackend):
+            async def warm(self):
+                if response == "warming":
+                    started.set()
+                    await asyncio.Future()
+
+            async def build(self, capture, progress):
+                started.set()
+                try:
+                    await asyncio.Future()
+                except asyncio.CancelledError:
+                    if response == "details":
+                        raise asyncio.CancelledError("PRIVATE_FIXTURE") from None
+                    if response == "failed":
+                        raise RuntimeError("PRIVATE_FIXTURE") from None
+                    if response == "late":
+                        result = jobs.Result(capture.revision, b"late")
+                        refs.append(weakref.ref(result))
+                        return result
+                    raise
+
+        item = sample(jobs)
+        refs.append(weakref.ref(item))
+        task = jobs.submit(Stopping(), item, current=lambda: "a", progress=lambda _: None, deliver=results.append)
+        del item
+        if response != "immediate":
+            await asyncio.wait_for(started.wait(), 2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError) as saved:
+            await task
+
+        # Keep the exception and its traceback alive, as a caller could.
+        await asyncio.sleep(0)
+        gc.collect()
+        assert task.cancelled() and not results
+        assert all(ref() is None for ref in refs)
+        assert not saved.value.args
+        assert saved.value.__context__ is None and saved.value.__cause__ is None
+
+    asyncio.run(run())

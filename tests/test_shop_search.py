@@ -371,3 +371,79 @@ def test_a_refused_search_sends_no_narrower_searches():
     f, _ = fake_fetch()
     assert asyncio.run(collect(what="black jackets", search=run, fetch=f, brands=("zara",))) == []
     assert calls == ["black jacket site:zara.com/uk/en"]
+
+
+def test_names_are_tidied_for_the_card_without_inventing_words():
+    def named(name, colour=None):
+        p = search_mod.tidy(
+            Product(brand="Zara", name=name, url="https://www.zara.com/uk/en/x-p01234567.html", colour=colour)
+        )
+        return p.name, p.colour
+
+    assert named("PRINTED BOMBER JACKET - Multicoloured") == ("Printed bomber jacket · Multicoloured", None)
+    assert named("80% DOWN - 20% FEATHER WATER-REPELLENT JACKET - Black") == (
+        "80% down - 20% feather water-repellent jacket · Black",
+        None,
+    )
+    assert named("CHECK BOMBER JACKET - Black / Ecru", "Ecru") == ("Check bomber jacket · Black / Ecru", "Ecru")
+    # The tail may be a size or a price: shown, never stored as a colour.
+    assert named("DENIM JACKET - Size 10") == ("Denim jacket · Size 10", None)
+    assert named("WOMEN'S JACKET - £49.99") == ("Women's jacket · £49.99", None)
+    assert named("Hooded Puffer Jacket in Navy blue - Men, Nylon | Burberry® Official") == (
+        "Hooded Puffer Jacket in Navy blue · Men, Nylon",
+        None,
+    )
+    assert named("Long Kensington Heritage Trench Coat in Honey beige - Women, Cotton Gabardine")[0] == (
+        "Long Kensington Heritage Trench Coat in Honey beige · Women, Cotton Gabardine"
+    )
+    assert named("Check Scarf - Men")[0] == "Check Scarf · Men"
+    assert named("Jacket - Mens Fit Guide")[0] == "Jacket - Mens Fit Guide"
+    assert named("SOFT BOMBER JACKET") == ("Soft bomber jacket", None)
+    # Already fine: the same record comes back.
+    same = Product(brand="Uniqlo", name="Ultra Light Down Jacket", url="https://www.uniqlo.com/uk/en/products/E1")
+    assert search_mod.tidy(same) is same
+    assert named("New Balance 550 - White") == ("New Balance 550 - White", None)
+
+
+def test_mens_and_unmarked_pages_come_before_womens_unless_asked():
+    base = "https://uk.burberry.com/"
+    found = [
+        Result(
+            "Long Trench Coat in Sepia brown - Women, Cotton | Burberry® Official",
+            base + "long-trench-coat-p81112221",
+            "",
+        ),
+        Result(
+            "Kensington Trench Coat - Men, Cotton | Burberry® Official", base + "kensington-trench-coat-p81112222", ""
+        ),
+        Result("Castleford Trench Coat | Burberry® Official", base + "castleford-trench-coat-p81112223", ""),
+        Result("Trench Coat | Burberry® Official", base + "womens-short-trench-coat-p81112224", ""),
+    ]
+    order = [u[-1] for u in candidates(found, "burberry", 4, "trench coats")]
+    assert order == ["2", "3", "1", "4"]
+    assert [u[-1] for u in candidates(found, "burberry", 2, "trench coats")] == ["2", "3"]
+    assert [u[-1] for u in candidates(found, "burberry", 4, "women's trench coats")] == ["1", "2", "3", "4"]
+    kids = [
+        Result("Children\u2019s Check Coat | Burberry® Official", base + "check-coat-p81112225", ""),
+        Result("Men\u2019s Wool Coat | Burberry® Official", base + "wool-coat-p81112226", ""),
+        Result("Toddler Puffer Coat | Burberry® Official", base + "puffer-coat-p81112227", ""),
+    ]
+    assert [u[-1] for u in candidates(kids, "burberry", 1, "coats")] == ["6"]
+    assert [u[-1] for u in candidates(kids, "burberry", 3, "coats")] == ["6", "5", "7"]
+    assert [u[-1] for u in candidates(kids, "burberry", 1, "children's coats")] == ["5"]
+
+
+def test_a_search_with_too_few_products_also_tries_the_narrower_kinds():
+    queries = []
+
+    async def run(q):
+        queries.append(q)
+        kind = q.split()[1]  # coat, wool, trench, puffer
+        n = 2 if q.startswith("black coat ") else 4
+        return [
+            Result(f"{kind} {i} | ZARA", f"https://www.zara.com/uk/en/{kind}-p0000000{i}.html", "") for i in range(n)
+        ]
+
+    f, _ = fake_fetch()
+    got = asyncio.run(collect(what="black coats", search=run, fetch=f, brands=("zara",)))
+    assert len(queries) == 4 and len(got) == 4

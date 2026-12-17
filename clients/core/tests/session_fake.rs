@@ -1267,6 +1267,26 @@ fn an_ordinary_session_create_has_no_standby_key() {
 }
 
 #[test]
+fn only_a_hands_free_request_says_it_was_heard_hands_free() {
+    for hands_free in [false, true] {
+        let (client_end, brain_end) = mem_pair();
+        let (backends, _h) = fakes::backends(None);
+        let mut brain = Brain(brain_end);
+        brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+        let mut cfg = ClientConfig::new("freefall-linux/0.1");
+        cfg.hands_free = hands_free;
+        let mut c = Client::new(cfg, client_end, backends);
+        c.start(Duration::from_secs(1)).unwrap();
+        let create = brain.expect("session.create");
+        let said = create["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("speech.hands_free"));
+        assert_eq!(said, hands_free);
+    }
+}
+
+#[test]
 fn an_exact_line_names_the_device_exactly_and_only_then() {
     let (mut c, mut brain, h) = session(Mode::Background, false);
     let cmd = |id: &str, l: &str, exact: bool| {

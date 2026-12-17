@@ -83,6 +83,11 @@ on one side and not here fails the tests.
   flag. Only full-screen app-only commands can use additional package aliases.
   Brains omit this field unless advertised and leave app-only requests with
   the planner on older clients.
+- A client advertising `speech.hands_free` heard the request while listening
+  all the time: speech that held no request is ignored quietly, so the brain
+  sends the `unclear` error as before and shows no card for it. Other refusals
+  and failures go to the stage as a notice card when one is connected, and
+  only then no `error` event is sent.
 - A client advertising `capture.after_ts` puts `after_brain_ts` in
   `media.frame.meta`: the newest brain event `ts` it had received before the
   frame's pixels were acquired: the grab's start, or for a buffered stream

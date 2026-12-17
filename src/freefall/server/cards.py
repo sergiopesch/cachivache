@@ -42,6 +42,46 @@ def answer_card(request: str, outcome, cid: str | None = None) -> dict:
     }
 
 
+WORKING_LABELS = ("working", "searching", "shopping", "weather")
+
+
+def working_card(label: str, accepted_ms: float, cid: str | None = None) -> dict:
+    """Shown the moment a request is accepted, until its result replaces it
+    under the same id (#436, #439). Carries nothing the user said: only a
+    label from a closed list and how long after acceptance the brain
+    published it (the stage adds its paint time for the 100 ms goal)."""
+    return {
+        "id": cid or "w_" + uuid.uuid4().hex[:24],
+        "kind": "status",
+        "state": "pending",
+        "title": "",
+        "data": {
+            "variant": "working",
+            "label": label if label in WORKING_LABELS else "working",
+            "accepted_ms": max(0, round(accepted_ms)),
+        },
+        "actions": [],
+        "private": False,
+    }
+
+
+_NOTICE_TITLE = {"unclear": "I didn't get that", "search": "That didn't work"}
+
+
+def notice_card(code: str, message: str, cid: str | None = None) -> dict:
+    """A refusal or failure as a small card in the error state: the message
+    the notification would have carried, nothing else."""
+    return {
+        "id": cid or card_id(),
+        "kind": "status",
+        "state": "error",
+        "title": _NOTICE_TITLE.get(code, "Cachivache"),
+        "data": {"variant": "notice", "text": _cut(message, 300)},
+        "actions": [],
+        "private": False,
+    }
+
+
 def _level(v: dict) -> str:
     return f"Muted ({v['percent']}%)" if v["muted"] else f"{v['percent']}%"
 

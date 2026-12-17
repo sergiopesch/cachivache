@@ -87,7 +87,9 @@
         {"type": "card", "v": 1, "id": "c_1", "kind": "info", "state": "ready", "title": "Weather in Madrid",
          "data": {"text": "14 C, clear", "source": "api.example"}, "actions": [], "private": false},
         {"type": "card", "v": 1, "id": "c_2", "kind": "system", "state": "ready", "title": "Volume 30%",
-         "data": {"text": "Volume set to 30%"}, "actions": [{"id": "undo", "label": "Undo"}], "private": false}
+         "data": {"text": "Volume set to 30%"}, "actions": [{"id": "undo", "label": "Undo"}], "private": false},
+        {"type": "card", "v": 1, "id": "w_1", "kind": "status", "state": "pending", "title": "",
+         "data": {"variant": "working", "label": "searching", "accepted_ms": 3}, "actions": [], "private": false}
       ]
     },
     "Dismiss": {

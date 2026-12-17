@@ -1,12 +1,13 @@
 """Exercise the actual stage with fictional cards on an isolated display."""
 
 import argparse
+import json
 import statistics
 import time
 from threading import Event
 
-from cachivache_desktop.stage_window import Adw, GLib, StageWindow
-from gi.repository import Gio
+from cachivache_desktop.stage_window import Adw, GLib, StageWindow, WebKit
+from gi.repository import Gdk, Gio
 
 
 def wait_for(condition):
@@ -22,10 +23,81 @@ def card(kind, title, **data):
     return dict(type="card", v=1, id=kind, kind=kind, state="ready", private=True, title=title, data=data, actions=[])
 
 
+def snapshot(view):
+    """Only the synthetic web view, never the desktop or the running app."""
+    replies = []
+    view.get_snapshot(
+        WebKit.SnapshotRegion.VISIBLE,
+        WebKit.SnapshotOptions.NONE,
+        None,
+        lambda _view, result, *_: replies.append(result),
+    )
+    wait_for(lambda: replies)
+    return view.get_snapshot_finish(replies[0])
+
+
+def luminance(image):
+    downloader = Gdk.TextureDownloader.new(image)
+    downloader.set_format(Gdk.MemoryFormat.R8G8B8A8)
+    pixels, stride = downloader.download_bytes()
+    data = pixels.get_data()
+
+    def linear(value):
+        x = value / 255
+        return x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4
+
+    def at(x, y):
+        start = y * stride + x * 4
+        red, green, blue = map(linear, data[start : start + 3])
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+    return at
+
+
+def check_contrast(view, evaluate):
+    # Compare the same pixels with and without the ink. The glass, gradients
+    # and button backgrounds stay in place. CSS colours alone miss occlusion.
+    targets = {
+        "#focus h2": ("title", 4.5),
+        "#focus .cc-close svg": ("Dismiss", 3.0),
+        "#rail [data-action=undo] span": ("Undo", 4.5),
+    }
+    wait_for(lambda: evaluate("!document.getAnimations().length"))
+    selectors = json.dumps(list(targets))
+    bounds = f"""JSON.stringify({selectors}.map(selector => {{
+        const node = document.querySelector(selector);
+        const {{left, top, right, bottom}} = node.getBoundingClientRect();
+        return [left / innerWidth, top / innerHeight, right / innerWidth, bottom / innerHeight];
+    }}))"""
+    boxes = json.loads(evaluate(bounds, text=True))
+    ink = snapshot(view)
+    try:
+        evaluate(f"for (const s of {selectors}) document.querySelector(s).style.visibility = 'hidden'; true")
+        paper = snapshot(view)
+        assert json.loads(evaluate(bounds, text=True)) == boxes, "Layout changed during contrast check"
+    finally:
+        evaluate(f"for (const s of {selectors}) document.querySelector(s).style.removeProperty('visibility'); true")
+    w, h = ink.get_width(), ink.get_height()
+    assert (w, h) == (paper.get_width(), paper.get_height())
+    foreground, background = luminance(ink), luminance(paper)
+    for (name, threshold), (left, top, right, bottom) in zip(targets.values(), boxes, strict=True):
+        assert 0 <= left < right <= 1 and 0 <= top < bottom <= 1, f"{name} outside viewport"
+        count = 0
+        for y in range(round(top * h), round(bottom * h)):
+            for x in range(round(left * w), round(right * w)):
+                a, b = foreground(x, y), background(x, y)
+                if (max(a, b) + 0.05) / (min(a, b) + 0.05) >= threshold:
+                    count += 1
+        # Require several painted pixels, allowing anti-aliased edges.
+        print(f"{name} contrast ≥ {threshold}:1 in {count} pixels")
+        assert count >= 8, f"{name} missing or faint"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--narrow", action="store_true")
     parser.add_argument("--timings-only", action="store_true", help="Skip layout assertions on the baseline")
+    parser.add_argument("--contrast", action="store_true", help="Check painted controls in the fictional web view")
     args = parser.parse_args()
     app = Adw.Application(application_id="org.example.StageCheck", flags=Gio.ApplicationFlags.NON_UNIQUE)
     app.register()
@@ -35,15 +107,16 @@ def main():
         stage.window.set_default_size(375, 700)
     wait_for(lambda: stage.state.loaded and not stage.view.is_loading())
 
-    def evaluate(script):
+    def evaluate(script, *, text=False):
         replies = []
 
-        def finish(view, result, *_):
-            replies.append(view.evaluate_javascript_finish(result).to_boolean())
+        def finish(_view, result, *_):
+            replies.append(result)
 
         stage.view.evaluate_javascript(script, -1, None, None, None, finish, None)
         wait_for(lambda: replies)
-        return replies[0]
+        value = stage.view.evaluate_javascript_finish(replies[0])
+        return value.to_string() if text else value.to_boolean()
 
     def show(message):
         start = time.monotonic()
@@ -106,6 +179,8 @@ def main():
             samples.append(show(forecast))
         times = sorted(samples[5:])
         print(f"{scheme.value_nick} n=30 median={statistics.median(times):.1f} ms p95={times[28]:.1f} ms")
+        if args.contrast:
+            check_contrast(stage.view, evaluate)
         evaluate("document.querySelector('#focus .cc-close').click(); true")
         wait_for(lambda: bool(actions))
         assert actions.pop() == ("forecast", "dismiss")

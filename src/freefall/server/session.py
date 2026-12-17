@@ -1112,6 +1112,10 @@ class Session:
                 clause = answers.spoken_clause(text)
                 query = instant.music_query(clause.lower()) if clause else None
                 intent = instant.Intent("music", text=query) if query else None
+                if intent is not None:
+                    # Only the accepted clause is the task: its title is what a
+                    # later task.activate hands to the planner.
+                    text = clause
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user, stt_ms=stt_ms)
         # A scripted planner (fake:demo and friends) replays fixed clicks and

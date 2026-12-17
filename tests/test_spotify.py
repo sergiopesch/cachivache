@@ -293,3 +293,31 @@ def test_typed_text_with_a_second_sentence_is_not_a_spotify_search(monkeypatch):
 
     asyncio.run(run())
     assert sp.words == []
+
+
+def test_a_spoken_aside_is_not_kept_in_the_task_or_replayed_to_the_planner(monkeypatch):
+    sp = FakeSpotify(spotify.Found(f"spotify:playlist:{ID}", "x", "playlist"))
+    _with(monkeypatch, sp)
+    planned = []
+
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            started = await s.start("Play jazz. Meet me downstairs.", user=True, stt_ms=4)
+            assert "downstairs" not in json.dumps(started)
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            await ack(ws, cmd)
+            done = await until(ws, "task.updated", state="done")
+            assert "downstairs" not in json.dumps(done)
+
+            async def plan(b, t, *a, **kw):
+                planned.append(t.title)
+
+            s.plan = plan
+            await send(ws, "task.activate", task_id=done["task_id"])
+            async with asyncio.timeout(5):
+                while not planned:
+                    await asyncio.sleep(0.01)
+
+    asyncio.run(run())
+    assert planned and all("downstairs" not in title for title in planned)

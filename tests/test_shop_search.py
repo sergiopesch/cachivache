@@ -949,3 +949,41 @@ def test_womens_pages_come_first_when_the_request_asks_for_them():
 
     got = asyncio.run(collect("women's trench coats", search=search, fetch=fetch, brands=("burberry",)))
     assert sorted(p.name[6] for p in got) == ["0", "1", "2", "3"]
+
+
+def _kinds(bomber, leather):
+    """A Zara search where the bare word finds nothing and each kind answers
+    in turn; ``bomber`` and ``leather`` say which of their results are trousers."""
+
+    async def search(q):
+        kind = q.split()[0]
+        if kind == "jacket":
+            return []
+        wrong = {"bomber": bomber, "leather": leather}.get(kind, ())
+        await asyncio.sleep({"bomber": 0, "leather": 0.04}.get(kind, 0.08))
+        return [
+            _zara(kind, i, f"{kind.title()} Trousers {i}" if i in wrong else f"{kind.title()} Jacket {i}")
+            for i in range(6)
+        ]
+
+    return search
+
+
+@pytest.mark.parametrize(
+    ("bomber", "leather", "shown"),
+    [
+        # Bomber's first two are wrong: its spares replace them, and leather still gets its two places.
+        ((0, 1), (), ["Bomber Jacket 2", "Bomber Jacket 3", "Leather Jacket 0", "Leather Jacket 1"]),
+        # Wrong items among bomber's spares and leather's first two: each kind replaces only its own.
+        ((2, 3), (0, 1), ["Bomber Jacket 0", "Bomber Jacket 1", "Leather Jacket 2", "Leather Jacket 3"]),
+    ],
+)
+def test_each_narrower_kind_keeps_its_two_places_whichever_of_its_pages_fail(bomber, leather, shown):
+    fetched = []
+
+    async def fetch(url):
+        fetched.append(url)
+        raise PageError("HTTP 403")
+
+    got = asyncio.run(collect("jackets", search=_kinds(bomber, leather), fetch=fetch, brands=("zara",)))
+    assert sorted(p.name for p in got) == shown and len(fetched) <= 8

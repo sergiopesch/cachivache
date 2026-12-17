@@ -303,7 +303,8 @@ async def stream(
         # A page that gives no product data still names a real product page.
         return url, found if found is not None else fallback.get(url)
 
-    taken: dict[str, int] = {}  # shop -> product pages started
+    taken: dict[str, int] = {}  # shop -> pages started for its places (first pages and pages ahead)
+    reads: dict[str, int] = {}  # shop -> every page started, spares too: 2 * per_brand at most
     flying: dict[str, int] = {}  # shop -> product pages being read now, pages read ahead not counted
     # Pages read ahead (``PAGES_AHEAD``) rank below the shop's first pages:
     # their products wait here and take only a place a first page gave back,
@@ -323,13 +324,13 @@ async def stream(
         key = shop_of[failed]
         mine = spare.get(asked_by.get(failed, (key, "")), [])
         coming = flying.get(key, 0) + len(held.get(key, ())) + sum(1 for u in reserve if shop_of[u] == key)
-        while mine and taken.get(key, 0) < 2 * per_brand and len(card[key]) + coming < per_brand:
+        while mine and reads.get(key, 0) < 2 * per_brand and len(card[key]) + coming < per_brand:
             url = mine.pop(0)
             if url not in seen:
                 seen.add(url)
                 shop_of[url] = key
                 asked_by[url] = asked_by[failed]
-                taken[key] = taken.get(key, 0) + 1
+                reads[key] = reads.get(key, 0) + 1
                 flying[key] = flying.get(key, 0) + 1
                 return asyncio.create_task(one_page(url), name=f"page {key}")
         return None
@@ -395,11 +396,11 @@ async def stream(
         except Exception:  # down, slow or malformed: the web results stand alone
             return key, []
 
-    async def one_search(key: str, query: str, first: bool) -> tuple[str, list[str], bool]:
+    async def one_search(key: str, query: str, first: bool) -> tuple[str, list[str], bool, str]:
         try:
             results = await search(site_query(key, query, mens=not _FOR_WHOM.search(what)))
         except web.SearchError:
-            return key, [], False  # a refused search is not "only listing pages": no more are sent
+            return key, [], False, query  # a refused search is not "only listing pages": no more are sent
         # A narrower kind takes half the shop's places at most, so the card
         # is not four bomber jackets because that search answered first.
         limit = per_brand if first else max(1, per_brand // 2)
@@ -407,15 +408,13 @@ async def stream(
             limit += PAGES_AHEAD
         urls = candidates(results, key, limit + per_brand, what)
         spare[(key, query)] = urls[limit:]
-        for url in urls:
-            asked_by.setdefault(url, (key, query))
         for r in results:
             url = r.url.split("#", 1)[0]
             if url in urls and url not in fallback:
                 record = from_result(r, key)
                 if record is not None:
                     fallback[url] = record
-        return key, urls[:limit], first
+        return key, urls[:limit], first, query
 
     def searching(key: str, query: str, first: bool) -> asyncio.Task:
         return asyncio.create_task(one_search(key, query, first), name="search")
@@ -457,7 +456,7 @@ async def stream(
                         if event is not None:
                             yield event
                 elif task.get_name() == "search":
-                    key, urls, first = result
+                    key, urls, first, query = result
                     if first and len(urls) < per_brand and key not in early:
                         # Listing pages mostly (Zara "coat": 2 product pages
                         # on 17 Dec): the narrower kinds, all at once, each
@@ -465,9 +464,15 @@ async def stream(
                         pending |= {searching(key, q, False) for q in narrower(key, what)}
                     for url in urls:
                         ahead = PAGES_AHEAD if BRANDS[key].readable else 0
-                        if url not in seen and taken.get(key, 0) < per_brand + ahead:
+                        if (
+                            url not in seen
+                            and taken.get(key, 0) < per_brand + ahead
+                            and reads.get(key, 0) < 2 * per_brand
+                        ):
                             seen.add(url)
                             shop_of[url] = key
+                            asked_by[url] = (key, query)  # the search that started it, for its spares
+                            reads[key] = reads.get(key, 0) + 1
                             if taken.get(key, 0) >= per_brand:
                                 reserve.add(url)
                             else:

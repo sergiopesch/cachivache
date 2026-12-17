@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is fitting longer music credits alongside two other cards for
+#436 on `agent/codex/track-credits` in the stage and its WebKit checks.
+
 Codex owns the remaining offline wardrobe and choice previews for #261
 on `agent/codex/wardrobe-sheet` in `assets/linux/stage/`.
 

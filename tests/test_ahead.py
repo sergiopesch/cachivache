@@ -495,3 +495,45 @@ def test_a_peek_near_the_end_of_a_kept_answer_cannot_give_it_a_new_lifetime(monk
                 entry[2].cancel()
 
     asyncio.run(run())
+
+
+def test_an_ordinary_hit_gets_no_new_lifetime_even_across_its_end(monkeypatch):
+    """Codex on #507: no peek, a kept answer, and the clock crossing the
+    end between two reads inside the request. Nothing is searched and the
+    same entry, with its first time, is still the one held."""
+    sp, searches = _real_spotify(monkeypatch)
+
+    async def run():
+        async with client(platform="linux", capabilities=["open.app_only", *_CAPS]) as (ws, s):
+            await sp.find("jazz")
+            first = sp._found["jazz"]
+            stamp = first[0]
+            reads = iter([spotify.CACHE_S - 0.000001, spotify.CACHE_S + 0.000001, spotify.CACHE_S + 0.000002])
+            sp._clock = lambda: next(reads, spotify.CACHE_S + 1)
+            found = await s._spotify_find("jazz")
+            assert found == first[1] and searches() == 1
+            assert sp._found.get("jazz") is first and first[0] == stamp
+            first[2].cancel()
+
+    asyncio.run(run())
+
+
+def test_an_early_lookup_that_failed_is_kept_once_by_the_usual_search(monkeypatch):
+    sp, searches = _real_spotify(monkeypatch)
+
+    async def run():
+        async with client(platform="linux", capabilities=["open.app_only", *_CAPS]) as (ws, s):
+
+            async def broken():
+                raise spotify.SpotifyError("unreachable")
+
+            assert AHEAD.start(("spotify", "jazz"), broken)
+            await asyncio.sleep(0)
+            keeps = []
+            real = sp.keep
+            sp.keep = lambda words, found: keeps.append(words) or real(words, found)
+            await s._spotify_find("jazz")
+            assert searches() == 1 and keeps == ["jazz"]  # by find itself, not a second time
+            sp._found["jazz"][2].cancel()
+
+    asyncio.run(run())

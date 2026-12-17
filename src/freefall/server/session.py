@@ -2199,10 +2199,19 @@ class Session:
         try:
             # The search may already be running from the words so far.
             # Started early it keeps nothing (the words might be withdrawn)
-            # and is always a fresh search, so what this accepted request
-            # keeps is never an old answer given a new lifetime.
-            found = await AHEAD.get(("spotify", words), lambda: client.find(words))
-            client.keep(words, found)
+            # and is always a fresh search. Only such a result is kept
+            # here; the usual find keeps its own, and a kept answer it
+            # hands back must never get a new lifetime.
+            usual = False
+
+            async def find():
+                nonlocal usual
+                usual = True
+                return await client.find(words)
+
+            found = await AHEAD.get(("spotify", words), find)
+            if not usual:
+                client.keep(words, found)
         except spotify.SpotifyError as exc:
             log(f"spotify: search failed after {(time.monotonic() - t0) * 1000:.0f}ms: {exc}")
             raise instant.InstantError(f"Spotify search failed: {exc}") from None

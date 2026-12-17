@@ -270,7 +270,6 @@ class Session:
         self.planning = None  # the Brain of the running task, for draw.event feedback
         self.draw_notes = []  # draw.event feedback that arrived between tasks (next task's hints)
         self.guard_refresh = None
-        self.cover_task = None  # the now-playing cover being fetched, if any
         self.guard_stopped = False
         # The user's local memory (recent tasks, stated preferences), sent by
         # the app with memory.set. Held in this session only, never written
@@ -301,9 +300,7 @@ class Session:
                 )
             )
 
-    async def show_card(
-        self, card, *, on_action=None, undo=None, keep_undelivered=True, replace_only=False, only_if_newest=False
-    ) -> bool:
+    async def show_card(self, card, *, on_action=None, undo=None, keep_undelivered=True, replace_only=False) -> bool:
         """Publish a card to the stage window. True only when at least one
         connected stage received it; False when this session may not publish
         (not from the desktop launch) or no stage is connected right now, so
@@ -318,7 +315,6 @@ class Session:
             undo=undo,
             keep_undelivered=keep_undelivered,
             replace_only=replace_only,
-            only_if_newest=only_if_newest,
         )
         return delivered > 0
 
@@ -439,27 +435,26 @@ class Session:
 
     def _add_cover(self, track, cid, url):
         """Fetch the cover after the card is up (the card never waits for it)
-        and put it on that same card, only while it is still on the stage."""
+        and put it on that same card while it is still the newest one. The
+        fetch belongs to the stage, not this request session: the card stays
+        after the request's socket closes, so the cover still arrives."""
         from ..tools import cover
         from .cards import now_playing_card
 
+        hub = self.stage
+
         async def add():
             art = await cover.fetch(url)
-            if not art or self.stage is None:
+            if not art:
                 return
             async with self._showing() as stage_ok:
                 if stage_ok:
                     with suppress(ValueError):
-                        await self.show_card(
-                            now_playing_card(track, cid, art),
-                            keep_undelivered=False,
-                            replace_only=True,
-                            only_if_newest=True,  # never in front of a newer card or its focus
-                        )
+                        await hub.refresh(now_playing_card(track, cid, art))
 
-        if self.cover_task is not None:
-            self.cover_task.cancel()  # an older track's cover is no longer wanted
-        self.cover_task = asyncio.get_running_loop().create_task(add())
+        if hub.decorating is not None:
+            hub.decorating.cancel()  # an older track's cover is no longer wanted
+        hub.decorating = asyncio.get_running_loop().create_task(add())
 
     async def _show_output_card(self, frm, to) -> bool:
         """A switch of the sound output with Undo (switch back by full name)."""
@@ -1781,8 +1776,6 @@ class Session:
             if self.telemetry:
                 cleanup.callback(self.telemetry.close)
             cleanup.callback(self.tasks.close)
-            if self.cover_task is not None:
-                cleanup.callback(self.cover_task.cancel)
             if self.capture:
                 cleanup.callback(self.capture.stop)
             cleanup.push_async_callback(self.live_stop, notify=False)

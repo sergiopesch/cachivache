@@ -213,6 +213,7 @@ class StageHub:
         # Orders card changes against a stage's replay-then-subscribe, so a
         # stage never misses a change made while it was catching up.
         self._order = asyncio.Lock()
+        self.decorating: asyncio.Task | None = None  # the newest late card update (a cover)
         self._masks = 0  # screen captures in progress: cards are kept but not shown
         self._mask_seq = 0
         # Answers being put on screen (card or notification fallback): a
@@ -246,7 +247,6 @@ class StageHub:
         undo=None,
         keep_undelivered=True,
         replace_only=False,
-        only_if_newest=False,
     ) -> int:
         """Show or update a card. A card id belongs to the owner that first published it.
         Returns how many connected stages received it now (0: nobody saw it yet,
@@ -254,10 +254,7 @@ class StageHub:
         stage that connects later, unless keep_undelivered is False: then it is
         dropped under the same lock, so a caller that fell back to a notification
         never sees it again as a late duplicate card. replace_only: update the
-        card only if it is still up (not dismissed or replaced); otherwise 0.
-        only_if_newest: update it only while it is still the newest card, so a
-        late decorative update (a cover) never moves it back in front of a
-        newer card or takes that card's focus; otherwise 0."""
+        card only if it is still up (not dismissed or replaced); otherwise 0."""
         msg = card_message(card)
         offered = frozenset(a["id"] for a in msg["actions"]) | {"dismiss"}
         if undo is not None and "undo" not in offered:
@@ -267,8 +264,6 @@ class StageHub:
             if old is not None and old.owner is not owner:
                 raise ValueError("card id owned by another publisher")
             if replace_only and old is None:
-                return 0
-            if only_if_newest and (old is None or next(reversed(self.cards)) != msg["id"]):
                 return 0
             self.cards.pop(msg["id"], None)
             key = _single_key(msg)
@@ -566,6 +561,22 @@ class StageHub:
         async with stage.lock:
             stage.writer.write(data)
             await asyncio.wait_for(stage.writer.drain(), SEND_TIMEOUT_S)
+
+    async def refresh(self, card: dict) -> int:
+        """A late decorative update (a now-playing cover) to a live card: same
+        actions, owner and handlers, and only while it is still the newest card,
+        so it never moves in front of a newer card or takes its focus, and replay
+        order is unchanged. Works after the publishing session closed (the card
+        outlives it). Returns how many stages received it; 0 when skipped."""
+        msg = card_message(card)
+        async with self._order:
+            old = self.cards.get(msg["id"])
+            if old is None or next(reversed(self.cards)) != msg["id"]:
+                return 0
+            if frozenset(a["id"] for a in msg["actions"]) | {"dismiss"} != old.offered:
+                return 0
+            old.msg = msg
+            return await self._broadcast(msg)
 
     async def _broadcast(self, msg: dict) -> int:
         if self._masks and msg.get("type") == "card":

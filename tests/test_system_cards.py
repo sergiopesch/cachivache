@@ -755,3 +755,30 @@ def test_a_late_cover_never_moves_the_card_in_front_of_a_newer_one(monkeypatch):
                 await _next(reader, timeout=0.2)
 
     asyncio.run(run())
+
+
+def test_the_cover_still_arrives_after_the_request_session_closed(monkeypatch):
+    from freefall.tools import cover
+
+    gate = asyncio.Event()
+
+    async def fetch(url, **kw):
+        await gate.wait()
+        return ART
+
+    monkeypatch.setattr(cover, "fetch", fetch)
+
+    async def run():
+        caps = [*EXACT, "media.mpris", "media.now"]
+        async with _stage_hub() as (hub, reader):
+            async with _client(hub, capabilities=caps) as (ws, s):
+                await _ask_whats_playing(ws)
+                card = await _next(reader)
+                await until(ws, "task.updated", state="done")
+            # The voice client's request socket is gone; the card stays up.
+            gate.set()
+            update = await _next(reader)
+            assert update["id"] == card["id"] and update["data"]["artwork"] == ART
+            assert hub.cards[card["id"]].owner is None
+
+    asyncio.run(run())

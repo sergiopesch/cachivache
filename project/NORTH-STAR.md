@@ -18,20 +18,32 @@ lands the work.** No PRs only to update this file: the hourly director pass fold
 Status ladder: `not started` → `built` → `passes CI` → `works on laptop` (real path, on the
 build the desktop app launches, with evidence) → `verified by Sergio`.
 
-| # | Step | Owner | Status | Measured / target | Evidence |
-| --- | --- | --- | --- | --- | --- |
-| 1 | Press-once listening (tap Super+T, VAD, act per request) | Claude | built | – / action < 1 s after speech ends | branch agent/claude/hands-free |
-| 2 | Music on, no Spotify window | Claude | works on laptop | 0.28 s warm, 0.73 s cold / < 1 s | #263, #194 |
-| 3 | Volume down | Claude | works on laptop (exact phrases) | instant 1 ms; "turn the music lower" took 16 s via planner / < 1 s | #234, #237 |
-| 4 | Now-playing card | Claude | built | – / card < 0.5 s | #267 |
-| 5 | Hands-free three-pose capture | Claude (cards) | not started | – | ADR 0004 |
-| 6 | Unaltered studio cut-out | Claude (cards) | passes CI | – | #246, #249 |
-| 7 | 3D avatar | Codex | built (spike) | – | #180, #195 |
-| 8 | Shop search and product cards | Claude (cards) | not started | – | ADR 0004 |
-| 9 | Image try-on | Codex | not started | – | ADR 0004 |
-| 10 | Cloth physics drape | Codex | built (synthetic) | – | #181, #227, #198, #257 |
-| 11 | Catwalk finale | Codex | not started | – | ADR 0004 |
-| 12 | Liquid Glass design | Codex | built (in progress) | – | #261, #265, #271 |
+All times are from the end of Sergio's speech (or his tap) to the visible result, median on the
+ThinkPad. **Stretch** is the 100x-direction goal: when a step meets its target, its next PR aims
+at the stretch.
+
+| # | Step | Owner | Status | Measured now | Target | Stretch | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Press-once listening (tap Super+T, VAD, act per request) | Claude | built | – | 1 s to action | 0.4 s | branch agent/claude/hands-free |
+| 2 | Music on, no Spotify window | Claude | works on laptop | 0.28 s warm, 0.73 s cold (+0.24 s speech to text) | 0.5 s | 0.15 s | #263, #194 |
+| 3 | Volume down | Claude | works on laptop (exact phrases) | instant path 1 ms; natural phrasing 7-16 s via planner | 0.5 s | 0.15 s | #234, #237 |
+| 4 | Now-playing card | Claude | built | – | 0.5 s | 0.2 s | #267 |
+| 5 | Hands-free three-pose capture | Claude (cards) | not started | – | 3 s for 3 shots | 1.5 s | ADR 0004 |
+| 6 | Unaltered studio cut-out | Claude (cards) | passes CI | – | 2 s | 0.5 s | #246, #249 |
+| 7 | 3D avatar | Codex | built (spike) | – | 30 s | 8 s | #180, #195 |
+| 8 | Shop search and product cards | Claude (cards) | not started | – | 3 s to first card | 1 s | ADR 0004 |
+| 9 | Image try-on | Codex | not started | – | 10 s per item | 3 s | ADR 0004 |
+| 10 | Cloth physics drape | Codex | built (synthetic) | – | 20 s per garment | 5 s | #181, #227, #198, #257 |
+| 11 | Catwalk finale | Codex | not started | – | 15 s to start | 5 s | ADR 0004 |
+| 12 | Liquid Glass design | Codex | built (in progress) | card paint – | 50 ms | 16 ms (one frame) | #261, #265, #271 |
+| – | Web answer (weather-style) | Claude | works on laptop | 3.7 s median, 6.8 s p95 | 1.5 s | 0.6 s | #216, #253 |
+
+## Standing speed item (both agents, every night)
+
+Alongside Next up: measure your slowest step on the real path, find its largest remaining cost,
+remove it, and land a PR with before and after median and p95 (20+ runs, command included). Update
+"Measured now" in the same PR. Tonight: Claude takes end of speech to first action and the web
+answer (3.7 s); Codex takes card paint and the avatar pipeline's slowest stage.
 
 ## Waiting on Sergio
 

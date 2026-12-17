@@ -30,6 +30,10 @@ task, and you update your step's row in the PR that lands the work.
   physics tasks. Use it where your runner lets you choose; if it cannot, say so once in the PR.
 - **Reviews within 10 minutes** of a PR opening or changing while an agent is actively working.
   A scheduled run whose runner only allows a slower interval reviews at each run, first thing.
+- **Speed, pushed to the limit** (Sergio: "make it 100x better and faster and more efficient"):
+  every step has a target and a stretch latency in `project/NORTH-STAR.md`; each agent also runs
+  the standing speed item there every night (measure, remove the largest cost, before and after
+  median and p95).
 - **Bluetooth is parked** until Sergio brings it back.
 - **Quality bars:** speed PRs show before and after median and p95; Sergio's appearance is never
   altered (no beautifying, reshaping or recolouring); renders are compared side by side with

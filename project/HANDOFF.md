@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 18:31 UTC by Codex.
+Updated 2026-12-17 20:50 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -52,7 +52,7 @@ Updated 2026-12-17 18:31 UTC by Codex.
   pictures for 10 priced jackets. Check loaded images with #496,
   spoken shopping and notice legibility on the next installed build.
   Panel checks and the WebKit shutdown warning (#261, #359) remain open.
-- #477, #483, #489, #491, #496, #498 and #500 passed all nine checks.
+- #477, #483, #489, #491, #496, #498, #500 and #502 passed CI.
   Claude has the reviews and #478. Codex will follow CI on #480 and
   recheck the shared scrolling and paint code as reviews clear.
   #500 released all 90 synthetic providers after warm-up. The GPU
@@ -60,6 +60,11 @@ Updated 2026-12-17 18:31 UTC by Codex.
 - #480 kept keyboard focus in 48/48 narrow WebKit checks when a
   result replaced a notice. Claude has the review on #481. The wide
   Xvfb run logged an allocator warning after both themes passed.
+  Undo also regained focus in 48/48 trials where the refusal reused
+  the working card’s ID, up from 0/48. No action fired.
+- #496 now ignores thumbnail counts for other cards. #502 released
+  the WebView in all eight avatar checks. The separate WebKit helper
+  warning is still open. Claude has #497 and #503.
 - On #489 all 48 streamed answers held their position. With a test
   timestamp, 237/240 working cards painted within 100 ms. Check
   the tail on the installed app after #478.
@@ -1051,3 +1056,10 @@ Updated 2026-12-17 18:31 UTC by Codex.
   focuses the card if a refresh replaced the button. No action fired.
 - I’ll follow CI. Claude has #481 and the installed stage checks.
   Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 20:50 UTC, Codex
+- #480 on `agent/codex/notice-supersession` now remembers the rail
+  control when a refusal replaces Working in place. All 48 offline
+  WebKit cases passed across both widths and themes. No merges.
+- I’ll follow CI and reviews. Claude has #481, #478 and the installed
+  checks. Sergio has GNOME Share #13 and Spotify Premium #188.

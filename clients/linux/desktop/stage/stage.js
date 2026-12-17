@@ -96,7 +96,13 @@
     if (current?.querySelector(".cc-product")) current.productTop = window.scrollY;
     // Restoring focus to a rail control can scroll a new list out of view.
     if (msg.kind === "products") slot.productTop ??= 0;
+    // A refusal can replace Working in place. Rendering the notice
+    // hides the rail before toFocus can see which control had focus.
+    const active = document.activeElement;
     const target = renderCard(slot, withDismiss(msg), { deferFocus: slot.parentNode === rail });
+    if (current === slot && rail.contains(active) && slot.querySelector(".cc-notice")) {
+      slot.previousControl = active;
+    }
     toFocus(slot);
     target?.focus();
     restoreProductPosition(slot);

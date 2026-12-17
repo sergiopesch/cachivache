@@ -487,6 +487,26 @@ def main():
             assert not actions
             evaluate("delete window.savedUndo")
             stage.clear()
+            # A refused request reuses its working ID. The rail disappears
+            # in place, without moving the notice between slots.
+            for supersede in (False, True):
+                show(volume)
+                working = card("status", "Working", variant="working", label="weather")
+                show(working | {"state": "pending"})
+                assert evaluate(
+                    "window.savedUndo = document.querySelector('#rail [data-action=undo]'); "
+                    "savedUndo.focus(); document.activeElement === savedUndo"
+                )
+                show(notice)
+                assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
+                if supersede:
+                    show(forecast)
+                else:
+                    stage.show({"type": "dismiss", "v": 1, "id": "status"})
+                assert evaluate("document.activeElement === savedUndo"), "In-place refusal lost the rail control"
+                assert not actions
+                evaluate("delete window.savedUndo")
+                stage.clear()
             # Consecutive notices keep the original control for expiry.
             show(volume)
             evaluate("document.querySelector('#focus [data-action=undo]').focus(); true")

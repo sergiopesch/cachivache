@@ -139,8 +139,10 @@ the current one when the window is 760 pixels wide or narrower.
 
 A temporary speech notice sits alone in the centre. Dismiss it or wait
 for the brain to clear it and the previous card returns. When the notice
-expires, the previous control regains focus if it still exists. Manual
-dismissal moves focus to the card. A newer result replaces the notice
+expires, the previous control regains focus if it still exists.
+This also works when a refusal replaces the working card in place
+while a button on an earlier card has focus. Manual dismissal moves
+focus to the card. A newer result replaces the notice
 immediately and restores the original control if it survives. If a
 refresh replaces the control, focus goes to the article so holding
 Enter cannot activate the new button. Closing that result returns to

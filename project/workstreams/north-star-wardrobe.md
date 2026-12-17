@@ -32,6 +32,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is checking the GTK status window for #261 on `agent/codex/glass-status`
+with synthetic states in a private X display.
+
 For step A (#182), Codex checked paint timings on `agent/codex/stage-paint-timing`
 (#217). With two updates in one frame, the desktop now records the latest
 update once. Offline Chromium checks matched 60 of 60 rapid replacements,

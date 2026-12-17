@@ -63,6 +63,8 @@ MAX_MEMORY_CHARS = 2000
 
 
 UNCLEAR_TITLE = "(unclear speech, nothing sent)"
+# A spoken request waiting behind an earlier one of the same utterance.
+QUEUED_TITLE = "Next request"
 # A refusal or failure card stays this long, then leaves by itself.
 NOTICE_S = 6.0
 # The answer router failed before deciding (#214): nothing was planned.
@@ -1268,7 +1270,10 @@ class Session:
         first = await self.start(requests[0], mode, decider=decider, user=True, stt_ms=stt_ms)
         # No await since start() made the job: these are listed before the
         # first request can publish or finish.
-        self.chain_rest = [self.tasks.add(r).id for r in requests[1:]]
+        # Under a neutral title until its turn: the task list is part of the
+        # planner's prompt (TaskStore.summary), and no model may see a
+        # request other than the one it is handling (#173).
+        self.chain_rest = [self.tasks.add(QUEUED_TITLE).id for _ in requests[1:]]
         self.user_tasks.update(self.chain_rest)
         log(f"chain: {len(requests)} spoken requests")
 

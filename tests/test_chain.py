@@ -100,7 +100,9 @@ def test_two_spoken_requests_run_in_order_as_two_tasks():
             states = _states(seen)
             assert "loud" not in json.dumps(seen)
             # The second was listed as queued while the first ran.
-            assert states["play some music."][0] == "queued" and states["play some music."][-1] == "done"
+            # The second was listed while the first ran, without its words.
+            assert states["Next request"] == ["queued"] * len(states["Next request"]) and states["Next request"]
+            assert states["play some music."][0] == "active" and states["play some music."][-1] == "done"
             assert not s.turn_busy() or await asyncio.sleep(0.05) or not s.turn_busy()
 
     asyncio.run(run())
@@ -189,3 +191,18 @@ def test_words_inside_a_quotation_or_a_question_are_never_run(said):
 def test_harmless_filler_between_requests_still_runs_both():
     said = "Turn the volume down. I don't know. And play some music."
     assert answers.spoken_requests(said) == ["Turn the volume down.", "play some music."]
+
+
+def test_a_later_request_is_in_no_task_list_or_planner_summary_before_its_turn():
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            said = "Turn the volume down. Open the calculator. Then play some music."
+            await s.start(said, user=True, stt_ms=4)
+            listed = s.tasks.summary() + json.dumps([t.title for t in s.tasks.list()])
+            assert "calculator" not in listed and "music" not in listed and listed.count("Next request") == 4
+            await s.stop()  # stopped before their turn: still never named
+            listed = s.tasks.summary() + json.dumps([t.title for t in s.tasks.list()])
+            assert "calculator" not in listed and "music" not in listed
+
+    asyncio.run(run())

@@ -483,10 +483,14 @@ fn wait_for<T: Transport>(
                     heard(&t.title);
                 }
                 started = true;
-                let id = t.task_id.to_string();
-                match states.iter_mut().find(|(k, _)| *k == id) {
-                    Some(known) => known.1 = t.state.clone(),
-                    None => states.push((id, t.state.clone())),
+                // Only the user's own requests are waited for: a task the
+                // model added for later stays queued and is not ours.
+                if t.origin.as_deref() == Some("user") {
+                    let id = t.task_id.to_string();
+                    match states.iter_mut().find(|(k, _)| *k == id) {
+                        Some(known) => known.1 = t.state.clone(),
+                        None => states.push((id, t.state.clone())),
+                    }
                 }
                 match t.state.as_str() {
                     // Done once nothing else is queued or running.
@@ -610,6 +614,8 @@ mod tests {
         use serde_json::json;
 
         let check = |events: &[(u64, &str)], expected: Result<(), String>| {
+            // Task 9 stands for one the model added: never the user's.
+            let origin = |id: &u64| if *id == 9 { "model" } else { "user" };
             let (transport, mut brain) = mem_pair();
             let (backends, _h) = fakes::backends(Some(FAKE_TARGET));
             let mut c = Client::new(ClientConfig::new("test"), transport, backends);
@@ -619,7 +625,7 @@ mod tests {
                 .unwrap();
             c.start(Duration::from_secs(1)).unwrap();
             for (i, (id, state)) in events.iter().enumerate() {
-                let task = json!({"task_id": id, "state": state, "title": "test"});
+                let task = json!({"task_id": id, "state": state, "title": "test", "origin": origin(id)});
                 brain
                     .send_text(encode(ev::TASK_UPDATED, Some("s_1"), 1.0, i as u64 + 2, &task))
                     .unwrap();
@@ -645,6 +651,8 @@ mod tests {
             ],
             Ok(()),
         );
+        // A task the model queued for later never holds the session open.
+        check(&[(1, "active"), (9, "queued"), (1, "done"), (9, "queued")], Ok(()));
         // A failed request ends the wait at once.
         check(
             &[(1, "active"), (2, "queued"), (1, "stopped")],

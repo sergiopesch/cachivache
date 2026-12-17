@@ -40,6 +40,8 @@ together so that the two themes are easy to compare.
   receives a photograph. See the [light](camera-light.png) and
   [dark](camera-dark.png) previews.
 - Append `?products` to compare a partial search with a completed one.
+  Product names take up to two lines. Hover for the full name. Details
+  after the first spaced middle dot sit on a separate muted line.
   Prices and sizes are fictional. The stage ignores retailer links and
   remote images. See the [light](products-light.png) and [dark](products-dark.png) examples.
 - Append `?test` to check actions, updates, keyboard focus, inert source text,

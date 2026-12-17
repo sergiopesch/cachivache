@@ -170,6 +170,32 @@ def main():
         Adw.StyleManager.get_default().set_color_scheme(scheme)
         dark = scheme == Adw.ColorScheme.FORCE_DARK
         if not args.timings_only:
+            name = "Long Kensington Heritage double-breasted cotton trench coat with a detachable lining in honey beige"
+            detail = "Women, Cotton Gabardine"
+            items = [
+                dict(brand="Burberry", name=f"{name} · {detail}", price="£1,250.00", sizes=["M", "L"]),
+                dict(brand="Zara", name="Twill jacket · Blue · <em>Navy</em>"),
+                dict(brand="Uniqlo", name="Utility jacket"),
+            ]
+            show(card("products", "Jackets", items=items))
+            assert evaluate(
+                """(() => {
+                  const [coat, twill, plain] = document.querySelectorAll("#focus .cc-product");
+                  const name = coat.querySelector(".cc-product-name");
+                  const detail = coat.querySelector(".cc-product-detail");
+                  return detail && detail.offsetTop >= name.offsetTop + name.offsetHeight - 1
+                    && name.offsetHeight <= 2 * parseFloat(getComputedStyle(name).lineHeight) + 1
+                    && getComputedStyle(name).color !== getComputedStyle(detail).color
+                    && coat.querySelector(".cc-price").textContent === "£1,250.00"
+                    && coat.querySelectorAll(".cc-size").length === 2
+                    && !twill.querySelector("em") && !plain.querySelector(".cc-product-detail")
+                    && document.documentElement.scrollWidth <= innerWidth;
+                })()"""
+            )
+            assert evaluate("document.querySelector('.cc-product-name').textContent", text=True) == name
+            assert evaluate("document.querySelector('.cc-product-detail').textContent", text=True) == detail
+            assert evaluate("document.querySelectorAll('.cc-product-detail')[1].textContent === 'Blue · <em>Navy</em>'")
+            stage.clear()
             # Lose the link after queuing a card, before WebKit can tell
             # GTK to present it. Read the DOM after both scripts have run.
             stage.show(track)

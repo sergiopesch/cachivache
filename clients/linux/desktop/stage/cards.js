@@ -150,7 +150,13 @@ function renderCard(container, card, { deferFocus = false } = {}) {
         const row = add(list, "li", "cc-product");
         const details = add(row, "div", "cc-details");
         if (item.brand) add(details, "span", "cc-brand", item.brand);
-        add(details, "strong", "cc-product-name", item.name);
+        // Keep the full name in the DOM even when only two lines fit.
+        const name = String(item.name);
+        const dot = name.indexOf(" · ");
+        const split = dot > 0 && dot + 3 < name.length;
+        const label = add(details, "strong", "cc-product-name", split ? name.slice(0, dot) : name);
+        label.title = label.textContent;
+        if (split) add(details, "span", "cc-muted cc-product-detail", name.slice(dot + 3));
         add(row, "strong", "cc-price", item.price || "Price unavailable");
         const sizes = Array.isArray(item.sizes) ? item.sizes.filter(size => typeof size === "string") : [];
         const stock = add(row, "div", "cc-stock");

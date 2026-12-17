@@ -1140,7 +1140,7 @@ class CountingSTT:
 
 
 @pytest.mark.parametrize("match", [True, False])
-def test_a_peek_transcript_is_reused_only_for_the_same_leading_bytes(monkeypatch, match):
+def test_a_peek_transcript_is_reused_only_for_the_same_leading_bytes(monkeypatch, capsys, match):
     """Hands-free: the transcript started at input.audio.peek is reused when
     input.audio.end names those exact leading bytes; otherwise the request is
     transcribed whole. A peek alone plans and runs nothing."""
@@ -1169,6 +1169,10 @@ def test_a_peek_transcript_is_reused_only_for_the_same_leading_bytes(monkeypatch
 
     asyncio.run(run())
     assert stt.calls == ([len(speech)] if match else [len(speech), len(speech) + len(quiet)])
+    # brain.log says whether the peek was used, never what was said.
+    err = capsys.readouterr().err
+    assert f"speech: peek {'reused' if match else 'missed'} stt=" in err
+    assert "next tab" not in err
 
 
 @pytest.mark.parametrize("peeked", [0, 1, -2, True, 2.0, "96000"])

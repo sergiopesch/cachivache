@@ -179,7 +179,8 @@ impl<T: Transport> Client<T> {
         let mut capabilities = vec![
             CAPABILITIES[0].to_string(),
             CAPABILITIES[4].to_string(),
-            CAPABILITIES[7].to_string(), // frames carry after_brain_ts
+            CAPABILITIES[7].to_string(),  // frames carry after_brain_ts
+            CAPABILITIES[11].to_string(), // waits for queued tasks
         ];
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target

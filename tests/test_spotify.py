@@ -393,7 +393,7 @@ def test_a_withdrawn_or_double_spoken_request_gets_no_instant_line(said):
     asyncio.run(run())
 
 
-def test_a_clause_cut_inside_a_quotation_gets_no_instant_line(monkeypatch):
+def test_a_quotation_is_never_cut_into_clauses(monkeypatch):
     instant_runs = []
 
     async def run():
@@ -401,11 +401,11 @@ def test_a_clause_cut_inside_a_quotation_gets_no_instant_line(monkeypatch):
         async with client(platform="linux", capabilities=caps) as (ws, s):
             s.cfg.answers = "fake:router"
             monkeypatch.setattr(s, "start_instant", lambda *a, **k: instant_runs.append(a))
-            await s.start('That was nice. Type "Hello".', user=True, stt_ms=4)
             await s.start('That was nice. Type "Hello. World."', user=True, stt_ms=4)
 
     asyncio.run(run())
-    assert [a[0] for a in instant_runs] == ['Type "Hello".']
+    # The whole quotation is typed, not the part before its first full stop.
+    assert [a[0] for a in instant_runs] == ['Type "Hello. World."']
 
 
 @pytest.mark.parametrize(

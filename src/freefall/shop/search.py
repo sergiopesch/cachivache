@@ -65,12 +65,12 @@ def from_result(result: web.Result, brand_key: str) -> Product | None:
 
 
 def candidates(results: list[web.Result], brand_key: str, limit: int = PER_BRAND) -> list[str]:
-    """Product page URLs of one shop from its search results, in rank order."""
+    """UK product page URLs of one shop from its search results, in rank order."""
     brand = BRANDS[brand_key]
     out: list[str] = []
     for r in results:
         url = r.url.split("#", 1)[0]
-        if product_url(url) is brand and url not in out:
+        if product_url(url) is brand and brand.uk.match(url) and url not in out:
             out.append(url)
         if len(out) >= limit:
             break

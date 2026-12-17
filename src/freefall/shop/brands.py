@@ -16,15 +16,30 @@ class Brand:
     name: str
     domains: tuple[str, ...]  # registrable domains; subdomains allowed
     product_path: re.Pattern  # path shape of a product page
+    # The UK storefront (prices in pounds). Brave's country=GB still returns
+    # some other regions for Uniqlo (/us/, /sg/, /id/ on 17 Dec).
+    uk: re.Pattern = re.compile(r"")
 
 
 BRANDS = {
     # Zara product pages end in -p<digits>.html
-    "zara": Brand("Zara", ("zara.com",), re.compile(r"-p\d{5,}\.html$")),
+    "zara": Brand(
+        "Zara", ("zara.com",), re.compile(r"-p\d{5,}\.html$"), re.compile(r"^https://www\.zara\.com/uk/", re.I)
+    ),
     # Uniqlo: /<region>/<lang>/products/<code>
-    "uniqlo": Brand("Uniqlo", ("uniqlo.com",), re.compile(r"/products/[A-Za-z0-9-]+")),
+    "uniqlo": Brand(
+        "Uniqlo",
+        ("uniqlo.com",),
+        re.compile(r"/products/[A-Za-z0-9-]+"),
+        re.compile(r"^https://www\.uniqlo\.com/uk/", re.I),
+    ),
     # Burberry: product slugs end in -p<digits> (with or without .html)
-    "burberry": Brand("Burberry", ("burberry.com",), re.compile(r"-p\d{6,}(\.html)?$")),
+    "burberry": Brand(
+        "Burberry",
+        ("burberry.com",),
+        re.compile(r"-p\d{6,}(\.html)?$"),
+        re.compile(r"^https://uk\.burberry\.com/", re.I),
+    ),
 }
 
 

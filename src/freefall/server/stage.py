@@ -223,6 +223,9 @@ class StageHub:
         # A stage was dropped without confirming it hid its cards: its window
         # may still show them, so no capture until a stage confirms a mask.
         self.suspect = False
+        # (monotonic time, question) last answered for this launch, so a
+        # spoken follow-up in the next utterance's session has its context.
+        self.last_question: tuple[float, str] | None = None
 
     @property
     def enabled(self) -> bool:

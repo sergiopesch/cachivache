@@ -46,6 +46,10 @@ ACT
   The request asks to do something on the computer (open, close, click, type, write, play,
   change a setting, send, buy, delete), mentions what is on the screen, or you are unsure.
 
+The request may start with the user's previous question, then a short follow-up to it ("what
+about in Madrid?", "and tomorrow?"). Then route the previous question with the follow-up's
+change applied, never ACT for the follow-up alone.
+
 Today is {today}."""
 
 ANSWER_MAX_TOKENS = 1024
@@ -349,6 +353,61 @@ def early_query(clause: str) -> str | None:
     return None
 
 
+# A short follow-up to the previous question: "what about in Madrid?",
+# "and tomorrow?", "¿y en Madrid?". Only the subject after the lead words is
+# taken; the previous question gives it its meaning (17 Dec: "what about in
+# Madrid?" after a London weather card went to the screen planner, 14 s).
+_FOLLOW_UP = re.compile(
+    r"(?:(?:ok|okay|so|um|uh|right|hmm|vale|bueno)[,\s]+)*"
+    r"(?:(?:(?:and )?(?:what|how) about|y qué tal|y que tal|qué tal|que tal)\s+(?:(?:in|for|at|en|para)\s+)?"
+    r"|(?:and|y)\s+(?:in|for|at|en|para)\s+)"
+    r"(?P<subject>[^\W\d_][\w' -]{0,59})",
+    re.I,
+)
+FOLLOW_UP_TTL_S = 5 * 60  # an earlier question is the context of a follow-up for five minutes
+
+
+def follow_up(clause: str) -> str | None:
+    """The subject of a short follow-up ("Madrid" in "what about in
+    Madrid?"), or None when the clause is not one."""
+    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
+    m = _FOLLOW_UP.fullmatch(text)
+    if not m:
+        return None
+    subject = " ".join(m.group("subject").split())
+    return subject if len(subject.split()) <= 4 else None
+
+
+_WEATHER_QUERY = re.compile(r"(?P<word>weather|tiempo)\b.*", re.I)
+
+
+def follow_up_query(previous: str, subject: str) -> str | None:
+    """A weather search rebuilt for a follow-up about a listed city, or None.
+    The previous question must be a weather question (or a weather query);
+    only its word and day are kept, the place comes from the closed city
+    list, so nothing else said ever reaches Brave on this path."""
+    prev = early_query(previous) or previous.strip()
+    m = _WEATHER_QUERY.fullmatch(prev)
+    if not m:
+        return None
+    word = m.group("word").casefold()
+    when = next((w for w in sorted(_WHEN.values(), key=len, reverse=True) if prev.casefold().endswith(" " + w)), "")
+    rest = subject.casefold()
+    for phrase in sorted(_WHEN, key=len, reverse=True):
+        if rest == phrase:
+            return None  # "and tomorrow?": a new day, the same place; the router rewrites it
+        if rest.endswith(" " + phrase):
+            rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
+            break
+    place = _PLACES.get(rest)
+    return " ".join(p for p in (word, place, when) if p) if place else None
+
+
+def with_previous(previous: str, request: str) -> str:
+    """What the router and the answer model see for a follow-up."""
+    return f"Previous question: {previous}\nFollow-up: {request}"
+
+
 # Shop names as spoken, misheard spellings included (shop/brands.py).
 SHOP_ALIASES = SPOKEN
 # ASCII-only case folding for the shop token: under re.I, Unicode "İ" and
@@ -467,6 +526,7 @@ async def answer(
     why: list[str] | None = None,
     speculate: bool = False,
     partial: Callable[[str, list[web.Result]], None] | None = None,
+    previous: str | None = None,
 ) -> Outcome | None:
     """None: not a question, hand it to the planner (ACT or an unrecognised
     reply). A failed router call raises RouteError. Once the router chose SEARCH the request never goes to the
@@ -480,12 +540,24 @@ async def answer(
 
     partial: called (never awaited) once the search results are in, with no
     text yet, then with the answer so far as the answer model writes it (cut
-    like the final text), so a card can show it before the model finishes."""
+    like the final text), so a card can show it before the model finishes.
+
+    previous: the user's previous question (or its search query), when the
+    request is a short follow-up to it (see follow_up). A weather follow-up
+    about a listed city is searched at once; any other follow-up goes to the
+    router and the answer model together with the previous question."""
     ms: dict[str, float] = {}
     t0 = perf_counter()
     early = None
-    guess = early_query(request) if speculate and brave_key else None
-    shop = early_shop(request) if speculate and not guess else None
+    subject = follow_up(request) if previous else None
+    guess = None
+    if subject is not None:
+        if speculate and brave_key:
+            guess = follow_up_query(previous, subject)
+        request = with_previous(previous, request)
+    elif speculate and brave_key:
+        guess = early_query(request)
+    shop = early_shop(request) if speculate and not guess and subject is None else None
     if shop:
         # Names a shop in the fixed shopping grammar: it can only be SHOP.
         # Saves the router call (552 ms median, 1.4 s p95 on the ThinkPad).

@@ -19,12 +19,31 @@ class Brand:
     # The UK storefront (prices in pounds). Brave's country=GB still returns
     # some other regions for Uniqlo (/us/, /sg/, /id/ on 17 Dec).
     uk: re.Pattern = re.compile(r"")
+    # What goes after ``site:`` in a search. The UK storefront rather than the
+    # bare domain: more product pages and no other regions (ThinkPad, 17 Dec:
+    # 126 UK product pages against 34 over 15 searches).
+    site: str = ""
+    # Narrower kinds of a garment, searched only when the plain word finds no
+    # product page. Brave indexes Zara's listing pages for "jacket" and its
+    # product pages only for more specific words.
+    kinds: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
 BRANDS = {
     # Zara product pages end in -p<digits>.html
     "zara": Brand(
-        "Zara", ("zara.com",), re.compile(r"-p\d{5,}\.html$"), re.compile(r"^https://www\.zara\.com/uk/", re.I)
+        "Zara",
+        ("zara.com",),
+        re.compile(r"-p\d{5,}\.html$"),
+        re.compile(r"^https://www\.zara\.com/uk/", re.I),
+        "zara.com/uk/en",
+        (
+            ("jacket", ("bomber jacket", "leather jacket", "puffer jacket")),
+            ("coat", ("wool coat", "trench coat", "puffer coat")),
+            ("jeans", ("slim fit jeans", "straight fit jeans", "baggy jeans")),
+            ("shoe", ("leather shoe", "trainer", "boot")),
+            ("t-shirt", ("basic t-shirt", "heavyweight t-shirt", "printed t-shirt")),
+        ),
     ),
     # Uniqlo: /<region>/<lang>/products/<code>
     "uniqlo": Brand(
@@ -32,6 +51,7 @@ BRANDS = {
         ("uniqlo.com",),
         re.compile(r"/products/[A-Za-z0-9-]+"),
         re.compile(r"^https://www\.uniqlo\.com/uk/", re.I),
+        "uniqlo.com/uk/en",
     ),
     # Burberry: product slugs end in -p<digits> (with or without .html)
     "burberry": Brand(
@@ -39,6 +59,7 @@ BRANDS = {
         ("burberry.com",),
         re.compile(r"-p\d{6,}(\.html)?$"),
         re.compile(r"^https://uk\.burberry\.com/", re.I),
+        "uk.burberry.com",
     ),
 }
 
@@ -82,8 +103,47 @@ def product_url(url: str) -> Brand | None:
     return brand if brand.product_path.search(path) else None
 
 
+# Plural in name only: the singular is another word or no word.
+_KEEP = frozenset(
+    "jeans trousers shorts chinos leggings joggers pants tights dungarees glasses sunglasses "
+    "dress boss class cross less pantalones vaqueros gafas leggins".split()
+)
+
+
+def singular(what: str) -> str:
+    """``what`` with its last word in the singular ("black jackets" ->
+    "black jacket"): shops title product pages in the singular, so it finds
+    product pages where the plural finds listing pages."""
+    head, _, last = what.rpartition(" ")
+    low = last.lower()
+    # "-as"/"-os" is left alone: a Spanish plural may be an adjective.
+    if low in _KEEP or len(low) < 4 or not low.endswith("s") or low.endswith(("ss", "as", "os")):
+        return what
+    if low.endswith(("shes", "ches", "xes", "sses")):
+        last = last[:-2]
+    elif low.endswith("ies"):
+        last = last[:-3] + "y"
+    elif low.endswith("ves"):
+        last = last[:-3] + "f"
+    else:
+        last = last[:-1]
+    return f"{head} {last}" if head else last
+
+
 def site_query(brand_key: str, what: str) -> str:
-    """A Brave query for ``what`` on one brand's own site."""
+    """A Brave query for ``what`` on one brand's UK storefront."""
     brand = BRANDS[brand_key]
-    what = " ".join(what.split())[:200]
-    return f"{what} site:{brand.domains[0]}"
+    what = singular(" ".join(what.split())[:200])
+    return f"{what} site:{brand.site or brand.domains[0]}"
+
+
+def narrower(brand_key: str, what: str) -> tuple[str, ...]:
+    """More specific searches for a garment whose plain word found nothing:
+    "black jackets" -> ("black bomber jacket", ...). Empty when the shop has
+    none for it."""
+    what = singular(" ".join(what.split())[:200])
+    head, _, last = what.rpartition(" ")
+    for word, kinds in BRANDS[brand_key].kinds:
+        if last.lower() == word:
+            return tuple(f"{head} {k}".strip() for k in kinds)
+    return ()

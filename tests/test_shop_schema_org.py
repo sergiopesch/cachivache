@@ -115,7 +115,9 @@ def test_product_pages_are_told_from_other_pages():
 
 
 def test_site_query():
-    assert site_query("uniqlo", "  slim   fit\njeans ") == "slim fit jeans site:uniqlo.com"
+    assert site_query("uniqlo", "  slim   fit\njeans ") == "slim fit jeans site:uniqlo.com/uk/en"
+    assert site_query("zara", "black jackets") == "black jacket site:zara.com/uk/en"
+    assert site_query("burberry", "New Balance trainers") == "New Balance trainer site:uk.burberry.com"
 
 
 def test_block_and_page_limits_hold():

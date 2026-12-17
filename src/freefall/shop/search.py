@@ -13,7 +13,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 from ..tools import web
-from .brands import BRANDS, SPOKEN, product_url, site_query
+from .brands import BRANDS, SPOKEN, narrower, product_url, site_query
 from .page import PageError, fetch_product
 from .record import Product
 
@@ -123,11 +123,7 @@ async def stream(
         # A page that gives no product data still names a real product page.
         return found if found is not None else fallback.get(url)
 
-    async def one_brand(key: str) -> list[str]:
-        try:
-            results = await search(site_query(key, what))
-        except web.SearchError:
-            return []
+    def keep(results: list[web.Result], key: str, have: list[str]) -> list[str]:
         urls = candidates(results, key, per_brand)
         for r in results:
             url = r.url.split("#", 1)[0]
@@ -135,6 +131,20 @@ async def stream(
                 record = from_result(r, key)
                 if record is not None:
                     fallback[url] = record
+        return [*have, *(u for u in urls if u not in have)][:per_brand]
+
+    async def one_brand(key: str) -> list[str]:
+        try:
+            urls = keep(await search(site_query(key, what)), key, [])
+        except web.SearchError:
+            return []
+        if urls:
+            return urls
+        # Only listing pages came back: try the narrower kinds, all at once.
+        tries = await asyncio.gather(*(search(site_query(key, q)) for q in narrower(key, what)), return_exceptions=True)
+        for results in tries:
+            if isinstance(results, list):
+                urls = keep(results, key, urls)
         return urls
 
     pending: set[asyncio.Task] = {asyncio.create_task(one_brand(k), name="search") for k in brands}

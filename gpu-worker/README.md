@@ -30,6 +30,48 @@ The tests keep the listener alive and check that it releases the synthetic
 capture after delivery, failure, recapture and cancellation. This covers the
 callback only. The provider must still release its own copy of any input.
 
+## Loopback job API
+
+`avatar_loopback.worker(backend)` opens an ephemeral port on 127.0.0.1
+inside an async context. It returns a client that implements the same
+`Backend` interface for `submit`. Only synthetic binary masks are supported.
+The running app has no connection to this experiment.
+
+Each worker generates a new in-memory bearer key. It checks the handshake
+before accepting a job. Proxy discovery and WebSocket frame logging are off.
+Each operation has its own socket and a 60-second limit.
+
+- `/warm` takes no capture and replies with `ready`.
+- `/build` takes an opaque revision and height in millimetres as text,
+  followed by three binary masks in front, side and back order. Each
+  mask and result is limited to 1 MiB. The worker sends phase names
+  as text, then one binary result for the submitted revision.
+- Closing the connection cancels the operation. The backend must
+  cooperate with cancellation. There is no result store or resume path.
+  The worker rejects a mismatched revision before sending any payload.
+  The client still checks the current profile before delivery.
+
+Run from the repository root with the development dependencies installed.
+
+```sh
+.venv/bin/python -m pytest tests/test_avatar_loopback.py tests/test_avatar_jobs.py
+.venv/bin/python gpu-worker/bench_jobs.py --loopback
+```
+
+On 17 December 2026 the cloud CPU ran 50 jobs per path, alternating
+order, with three 1,280 × 720 synthetic masks and a reused backend.
+Each timing includes warm-up, build and delivery. Loopback also includes
+two authenticated connections, validation and transfer.
+
+| Path | Median | p95 |
+| --- | ---: | ---: |
+| Direct | 3.084 ms | 6.949 ms |
+| Loopback | 19.675 ms | 44.009 ms |
+
+Keep this transport local. A hosted deployment still needs TLS, a
+keyring credential, explicit consent, provider retention checks and
+measurements of network time, cold start, reconstruction and cost.
+
 ## Offline results, 16 December 2026
 
 From the repository root with the development environment installed, run

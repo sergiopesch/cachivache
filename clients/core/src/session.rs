@@ -195,6 +195,7 @@ impl<T: Transport> Client<T> {
         // Music is a whole-computer action: full-screen sessions only.
         if self.cfg.platform.as_deref() == Some("linux") && target_app.is_none() && self.launcher.supports_media() {
             capabilities.push(CAPABILITIES[5].to_string());
+            capabilities.push(CAPABILITIES[9].to_string()); // media now
         }
         let create = SessionCreate {
             client: self.cfg.client_name.clone(),

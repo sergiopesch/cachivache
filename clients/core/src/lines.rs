@@ -203,6 +203,8 @@ pub enum Media {
     Previous,
     /// A Spotify URI: `spotify:<kind>:<22 base62 chars>`, nothing else.
     Open(String),
+    /// Read what is playing (title, artists, album, cover, link); changes nothing.
+    Now,
 }
 
 impl std::fmt::Display for Media {
@@ -214,6 +216,7 @@ impl std::fmt::Display for Media {
             Media::Next => f.write_str("media next"),
             Media::Previous => f.write_str("media previous"),
             Media::Open(_) => f.write_str("media open"),
+            Media::Now => f.write_str("media now"),
         }
     }
 }
@@ -230,7 +233,7 @@ pub fn spotify_uri_ok(uri: &str) -> bool {
 }
 
 fn media(rest: &str) -> Result<Media, String> {
-    let bad = || "media needs play, pause, toggle, next, previous or open \"spotify:…\"".to_string();
+    let bad = || "media needs play, pause, toggle, next, previous, now or open \"spotify:…\"".to_string();
     let arg = rest.trim();
     let (sub, tail) = arg.split_once(char::is_whitespace).unwrap_or((arg, ""));
     let none = tail.trim().is_empty();
@@ -240,6 +243,7 @@ fn media(rest: &str) -> Result<Media, String> {
         "toggle" if none => Ok(Media::Toggle),
         "next" if none => Ok(Media::Next),
         "previous" if none => Ok(Media::Previous),
+        "now" if none => Ok(Media::Now),
         "open" => {
             let uri = unquote(tail)?;
             if !spotify_uri_ok(&uri) {
@@ -705,6 +709,7 @@ mod tests {
             ("media toggle", Media::Toggle),
             ("media next", Media::Next),
             ("media previous", Media::Previous),
+            ("media now", Media::Now),
             (
                 &format!("media open \"spotify:playlist:{id}\"") as &str,
                 Media::Open(format!("spotify:playlist:{id}")),

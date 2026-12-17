@@ -46,6 +46,8 @@ ACT
 
 Today is {today}."""
 
+ANSWER_MAX_TOKENS = 1024
+
 ANSWER_PROMPT = """Answer the user's request from these web search results only. The answer is shown
 on screen, so lead with the fact asked for (a number, a name, a time), in at most two short
 sentences, in the user's language. Use metric units first (°C, km, kg). If the results do not
@@ -432,7 +434,11 @@ async def answer(
                         Message("user", request),
                     ],
                     images=(),
-                    max_tokens=200,
+                    # The prompt keeps replies to two sentences; the cap
+                    # also has to cover the model's reasoning tokens. At 200,
+                    # 11 of 61 ThinkPad answer calls stopped with
+                    # response.incomplete.max_output_tokens (#297).
+                    max_tokens=ANSWER_MAX_TOKENS,
                 ):
                     parts.append(delta)
                     if partial and delta.strip():

@@ -1245,3 +1245,18 @@ def test_a_code_that_looks_like_a_credential_is_dropped():
     key = "sk-" + "abcdefgh12345678" * 2
     assert ProviderError(key, code=key).code is None
     assert ProviderError("x", code="server_error").code == "server_error"
+
+
+def test_the_answer_cap_leaves_room_for_reasoning_tokens():
+    calls, search = _timed_search(WEATHER, delay=0)
+    seen = {}
+
+    class Capped:
+        async def stream(self, messages, images=(), max_tokens=0, **k):
+            seen["max_tokens"] = max_tokens
+            yield "12°C."
+
+    out = run(
+        answers.answer("What's the weather in London?", Capped(), "k", today=TODAY, search=search, speculate=True)
+    )
+    assert out.text == "12°C." and seen["max_tokens"] >= 1024

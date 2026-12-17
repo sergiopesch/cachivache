@@ -279,8 +279,15 @@ class StageHub:
             if key is not None:
                 for cid in [c for c, live in self.cards.items() if _single_key(live.msg) == key]:
                     await self._dismiss_locked(cid)
+            # The acceptance mark is for the first paint only (#478): a stage
+            # that connects later, or cards coming back after a screen
+            # capture, must not count as one. Stored without it before the
+            # send, so a publish cancelled mid-send leaves no mark behind.
+            kept = msg
+            if "accepted_mono_us" in msg["data"]:
+                kept = dict(msg, data={k: v for k, v in msg["data"].items() if k != "accepted_mono_us"})
             self.cards[msg["id"]] = _Live(
-                msg, offered, owner, on_action, undo, card_undo=undo is not None, on_dismiss=on_dismiss
+                kept, offered, owner, on_action, undo, card_undo=undo is not None, on_dismiss=on_dismiss
             )
             delivered = await self._broadcast(msg)
             if not delivered and not keep_undelivered:

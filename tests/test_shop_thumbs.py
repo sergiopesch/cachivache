@@ -135,6 +135,35 @@ def test_a_slow_host_does_not_hold_the_others():
     assert sorted(got) == ["https://buy.trychannel3.com/1", "https://buy.trychannel3.com/3"] and took < 1.0
 
 
+def test_a_cancelled_batch_stops_its_downloads_and_starts_no_queued_one():
+    started: list[str] = []
+
+    async def run():
+        release = asyncio.Event()
+
+        async def handler(request):
+            started.append(request.url.path)
+            await release.wait()
+            return httpx.Response(200, content=_image())
+
+        async with _http(handler) as http:
+            items = [_product(n, f"https://cdn.trychannel3.com/p/{n}.jpg") for n in range(1, 13)]
+            before = asyncio.all_tasks()
+            batch = asyncio.create_task(thumbs.fetch(items, http=http, timeout=5, all_s=5))
+            while len(started) < thumbs.AT_ONCE:
+                await asyncio.sleep(0.01)
+            batch.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await batch
+            left = asyncio.all_tasks() - before - {batch}
+            release.set()
+            await asyncio.sleep(0.05)
+            return left
+
+    left = asyncio.run(run())
+    assert not left and len(started) == thumbs.AT_ONCE
+
+
 def test_the_card_carries_thumb_only_where_one_was_made_and_a_repeat_has_it_at_once():
     async def run():
         async with _http(lambda r: httpx.Response(200, content=_image())) as http:

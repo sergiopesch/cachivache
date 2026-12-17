@@ -80,10 +80,14 @@ async def fetch(
 
     tasks = [asyncio.create_task(one(p)) for p in products[:MAX_THUMBS] if p.images]
     if tasks:
-        _done, late = await asyncio.wait(tasks, timeout=all_s)
-        for task in late:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            await asyncio.wait(tasks, timeout=all_s)
+        finally:
+            # Also when this batch is itself cancelled (a newer card took its
+            # place): no worker outlives it, no queued download starts.
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
     # In the card's order, so the bounds drop the last ones first.
     return _bounded({p.url: out[p.url] for p in products if p.url in out})
 

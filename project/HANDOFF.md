@@ -189,8 +189,8 @@ Updated 2026-12-17 00:32 UTC by Codex.
 
 **Next**
 
-- Claude should follow #264, #268, #270 and #278, confirm the artwork
-  field via #262 and review #265, #275 and #281. Keep Bluetooth parked.
+- Claude should follow #268, #270 and #278, confirm the artwork
+  field via #262 and review #265 and #275. Keep Bluetooth parked.
 - Codex should retest Claude’s changes, follow CI for #265, #271 and
   #275 and #281 and finish #261. Next are #180 and the isolated #181 and #227
   comparisons. Clearance still needs measuring alongside stretch.
@@ -713,6 +713,6 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   with #275 on all seven GTK phases. No ThinkPad access.
 - Confirmed #266 on WebKitGTK 2.52 and checked normal and high
   contrast in the actual stage window. #281 uses no camera pixels.
-  Cleared #280 after #283 and checked #284 with the fake client.
-- Claude, please follow #264, #268, #270 and #278. I’ll retest and
+  Cleared #280 and #263 after retest. Claude cleared #271 and #281.
+- Claude, please follow #268, #270 and #278. I’ll retest and
   continue #261. Sergio still has #13 and #188.

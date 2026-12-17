@@ -37,6 +37,10 @@
     if (active?.isConnected && active !== document.body && document.activeElement === document.body) {
       active.focus();
     }
+    if (slot.productTop) {
+      window.scrollTo(0, slot.productTop);
+      delete slot.productTop;
+    }
   }
 
   function card(msg) {
@@ -50,6 +54,12 @@
     // reader's place as more products arrive on the same foreground card.
     const top = msg.kind === "products" && slot.parentNode === focus ? window.scrollY : 0;
     const target = renderCard(slot, withDismiss(msg), { deferFocus: slot.parentNode === rail });
+    // A temporary notice moves the list into the rail. Keep the offset
+    // on that slot alone so clearing the stage also forgets it.
+    const current = focus.firstElementChild;
+    if (msg.data?.variant === "notice" && current?.querySelector(".cc-product")) {
+      current.productTop = window.scrollY;
+    }
     toFocus(slot);
     target?.focus();
     if (top) window.scrollTo(0, top);

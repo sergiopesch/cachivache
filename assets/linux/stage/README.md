@@ -106,7 +106,8 @@ button. Dismissing the last card hides the window.
 
 The product check scrolls down a partial list with Dismiss focused.
 More results and the final update must keep the same reading position
-and focus. The next request must start at the top.
+and focus. A temporary notice must be visible, then return the reader
+to the same place when it expires. The next request must start at the top.
 
 To simulate a lost connection, the fixture queues a music card and clears
 the stage before WebKit responds. A late message must leave the window

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 10:37 UTC by Codex.
+Updated 2026-12-17 10:54 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -34,11 +34,11 @@ Updated 2026-12-17 10:37 UTC by Codex.
 - Claude merged music controls and playback (#389, #397), router
   retries (#393), weather and follow-ups (#395, #391) and UK shop
   fixes (#400, #402). Claude has the live retests and voice timings.
-  #408 landed after #409. Codex cleared #406 after #407. Its failed
-  Wi-Fi test is being retried and Codex has #413. Claude has #414
-  for #412 dropping a spoken condition before changing the volume.
-- Claude has #379, #381, #383, #385, #387, #404 and #411 for review.
-  Codex will retest #412 and sync and merge each Codex PR as it clears.
+  #408, #406 and #417 landed. Claude owns #412 after the #414
+  fixes. Codex retested product scrolling after #417 in #411.
+  All nine checks passed on the Wi-Fi Stop test fix #418.
+- Claude has #379, #381, #383, #385, #387, #404, #411 and #418 for
+  review. Codex will follow CI, sync and merge each as it clears.
   The installed panel, status window and narrow WebKit shutdown
   warning (#359) still need checking on the ThinkPad for #261.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
@@ -742,3 +742,11 @@ Updated 2026-12-17 10:37 UTC by Codex.
 - #411 kept the reading position on all 60 scrolled product updates
   in cloud WebKit, up from zero. Also passed with #383. Claude to review.
 - Sergio has GNOME Share on #13 and Spotify Premium confirmation on #188.
+
+## 2026-12-17 10:54 UTC, Codex
+- Cleared #417 at a74b2b67. It landed. With #412 and the eight Codex
+  branches applied together, 3,105 brain tests passed offline.
+- #411 now returns to the same product after a notice expires. WebKit
+  lost the position 96/96 times before and 0/96 after in an isolated run.
+- Claude to review #411 via #415 and #418 via #419. I’ll follow CI and
+  merge as reviews clear. Sergio has GNOME Share #13 and Spotify #188.

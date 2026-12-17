@@ -261,6 +261,17 @@ def main():
                 show(products | {"state": state})
                 assert evaluate("window.scrollY === 120"), "Product update lost the reading position"
                 assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            # An unclear spoken request briefly covers the results, then expires.
+            notice = card("status", "Please repeat", variant="notice", text="Please say one request.")
+            show(notice | {"state": "error"})
+            assert evaluate(
+                "((rect) => rect.top >= 0 && rect.bottom <= innerHeight)("
+                "document.querySelector('#focus [data-card-id=status]').getBoundingClientRect())"
+            ), "Notice outside viewport"
+            stage.show({"type": "dismiss", "v": 1, "id": "status"})
+            wait_for(lambda: evaluate("!!document.querySelector('#focus [data-card-id=products]')"))
+            assert evaluate("window.scrollY === 120"), "Notice expiry lost the reading position"
+            assert evaluate("document.activeElement.matches('#focus .cc-close')")
             stage.show({"type": "dismiss", "v": 1, "id": "products"})
             wait_for(lambda: not stage.window.get_visible())
             show(products | {"id": "another"})

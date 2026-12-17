@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 20:12 UTC by Codex.
+Updated 2026-12-17 20:31 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -82,8 +82,9 @@ Updated 2026-12-17 20:12 UTC by Codex.
 - On `agent/codex/stage-release` final quit released the native
   window, WebView, session and context in all 20 Xvfb trials.
   In #502, Quit from the tray also released all four in 10/10
-  app runs with fake services. Claude has #503. The cause of the
-  WebKit helper warning in #359 remains open under #261.
+  app runs with fake services. The avatar probe released its WebView
+  after masking in all eight Xvfb runs. Claude has #503. The cause
+  of the WebKit helper warning in #359 remains open under #261.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1063,4 +1064,12 @@ Updated 2026-12-17 20:12 UTC by Codex.
   (#502). It failed on main and passed ten times on the branch.
   Tray-only passed too. No merges.
 - I’ll follow CI and reviews. Claude has #503, #478 and the installed
+  checks. Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 20:31 UTC, Codex
+- #502 now closes the WebKit stage in the offline avatar probe
+  (`agent/codex/stage-release`). Both point counts passed with and
+  without controls in both renderer modes. No merges. A separate
+  diagnostic logged a D-Bus warning during shutdown.
+- I’ll follow CI and reviews. Claude has #503, #478 and installed
   checks. Sergio has GNOME Share #13 and Spotify Premium #188.

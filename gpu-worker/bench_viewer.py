@@ -71,8 +71,13 @@ def main():
                 f"{sample['mode']} {sample['points']} points n=30 "
                 f"median={sample['median']:.1f} ms p95={sample['p95']:.1f} ms"
             )
+        view = stage.view.weak_ref()
     finally:
-        stage.window.destroy()
+        stage.close()
+    # Check native teardown outside the timed draws. A failed probe
+    # still closes the stage and propagates its original error.
+    stage = None
+    wait(lambda: view() is None)
 
 
 if __name__ == "__main__":

@@ -182,3 +182,43 @@ def camera_card(view, cid: str | None = None) -> dict:
         "actions": [],
         "private": True,
     }
+
+
+ITEMS_MAX = 12
+
+
+def _money(price, currency) -> str:
+    if price is None:
+        return ""
+    sym = {"GBP": "£", "EUR": "€", "USD": "$"}.get(currency or "", "")
+    return f"{sym}{price:,.2f}" if sym else f"{price:,.2f} {currency or ''}".strip()
+
+
+def products_card(query: str, products, state: str = "ready", cid: str | None = None) -> dict:
+    """Shop products (shop.record.Product) as one products card, best first.
+
+    Image URLs travel as data for the brain to fetch later; the stage never
+    loads a remote image itself."""
+    items = [
+        {
+            "brand": _cut(p.brand, 40),
+            "name": _cut(p.name, 120),
+            "price": _money(p.price, p.currency),
+            "url": p.url[:2000],
+            "image": p.images[0] if p.images else None,
+            "in_stock": p.in_stock,
+            "sizes": list(p.sizes_in_stock[:12]),
+        }
+        for p in list(products)[:ITEMS_MAX]
+    ]
+    brands = ", ".join(dict.fromkeys(i["brand"] for i in items))
+    text = f"{len(items)} from {brands}" if items else ("Looking…" if state == "pending" else "Nothing found")
+    return {
+        "id": cid or card_id(),
+        "kind": "products",
+        "state": state,
+        "title": _cut(query, TITLE_MAX),
+        "data": {"items": items, "text": text},
+        "actions": [],
+        "private": False,
+    }

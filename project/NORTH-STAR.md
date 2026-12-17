@@ -69,7 +69,10 @@ Three things follow from the table.
    finished**: the Spotify search, the web search, the router call and the shop lookup, started on
    the words so far and thrown away if the sentence changes. That sends words he may go on to
    withdraw to a hosted service, which today's rule forbids (only the one accepted request clause
-   leaves the laptop, #173). It is Sergio's call; until he says yes, only the local part is built.
+   leaves the laptop, #173). Sergio's decision, 17 Dec 20:54 UTC (card): **"Yes, start early"**,
+   knowing that words he then takes back may already have gone to Spotify, the web search or the
+   answer model. The rule is now: lookups may start on the words so far; nothing is acted on or
+   shown until the request is complete and unchanged; a lookup for words he withdrew is dropped.
 3. **A hosted answer has a floor around 0.3 s** for the model's first text. 100x on free
    questions is not reachable; the target is first text within 0.5 s of the end of speech (7x)
    and a slow or failed model call that never costs more than 1.5 s before a fallback answer from

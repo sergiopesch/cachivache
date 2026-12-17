@@ -38,8 +38,9 @@ task, and you update your step's row in the PR that lands the work.
   end"): `project/NORTH-STAR.md` "The 100x bar" has where each everyday path stands (16x to 36x
   on instant paths, 2x on free questions), what 100x would be and what is left. Speech to text
   is now the largest cost on every instant path: Claude builds transcription while he speaks.
-  Starting searches before he finishes needs Sergio's yes (it changes what leaves the laptop);
-  do not build it before that. Codex: every card within one frame of its data, nothing moving
+  Starting lookups before he finishes is allowed since Sergio's yes at 20:54 UTC (Spotify, web
+  search, answer model, shops may get words he then takes back); nothing is acted on or shown
+  until the request is complete and unchanged. Codex: every card within one frame of its data, nothing moving
   after it appears, verified on the installed window.
 - **The 10x bar** (Sergio, 17 Dec 12:28 UTC: "10x better: speed, accuracy, design and UI and
   UX end to end"): `project/NORTH-STAR.md` has the baseline from his own sessions, what is

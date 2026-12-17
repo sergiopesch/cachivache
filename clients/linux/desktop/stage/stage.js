@@ -55,11 +55,24 @@
     }
   }
 
+  // The shop swaps priced results into existing rows. Sizes can wrap
+  // above the reader, so a pixel offset alone can lose the current item.
+  function productAnchor(slot) {
+    const rows = slot.querySelectorAll(".cc-product");
+    for (let index = 0; index < rows.length; index++) {
+      const { top, bottom } = rows[index].getBoundingClientRect();
+      if (bottom > 0) return index > 0 && top < innerHeight ? { index, top } : null;
+    }
+    return null;
+  }
+
   // WebKit can scroll a just-focused article back to its heading. Restore
   // the list only after the last focus change, including manual dismissal.
-  function restoreProductPosition(slot) {
+  function restoreProductPosition(slot, anchor) {
     if (slot?.productTop != null) {
-      window.scrollTo(0, slot.productTop);
+      const row = anchor && slot.querySelectorAll(".cc-product")[anchor.index];
+      const top = row ? window.scrollY + row.getBoundingClientRect().top - anchor.top : slot.productTop;
+      window.scrollTo(0, Math.round(top));
       delete slot.productTop;
     }
   }
@@ -78,10 +91,12 @@
     if (current?.querySelector(".cc-product")) current.productTop = window.scrollY;
     // Restoring focus to a rail control can scroll a new list out of view.
     if (msg.kind === "products") slot.productTop ??= 0;
+    const anchor = current === slot && msg.kind === "products" && window.scrollY > 0
+      ? productAnchor(slot) : null;
     const target = renderCard(slot, withDismiss(msg), { deferFocus: slot.parentNode === rail });
     toFocus(slot);
     target?.focus();
-    restoreProductPosition(slot);
+    restoreProductPosition(slot, anchor);
     // Visibility: sent at once, in order with "empty", because a hidden view
     // may hold animation frames back. "painted" below is for timing only.
     post({ type: "shown" });

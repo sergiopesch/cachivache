@@ -456,7 +456,7 @@ def main():
             assert evaluate("document.querySelector('#focus [data-card-id=forecast]').offsetWidth > 0")
             stage.clear()
             # A shopper can scroll while the other shops are still answering.
-            items = [dict(brand="Example", name=f"Jacket {i}", price="£50") for i in range(10)]
+            items = [dict(brand="Example", name=f"Jacket {i}", price="Price unavailable") for i in range(10)]
             products = card("products", "Jackets", items=items[:8])
             show(products | {"state": "pending"})
             evaluate("document.querySelector('.cc-close').focus(); window.scrollTo(0, 120); true")
@@ -466,6 +466,26 @@ def main():
                 show(products | {"state": state})
                 assert evaluate("window.scrollY === 120"), "Product update lost the reading position"
                 assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            # A catalogue reply can replace earlier rows with taller ones.
+            # Keep the sixth jacket partly scrolled off the top as sizes wrap.
+            row = "document.querySelectorAll('#focus .cc-product')[5]"
+            evaluate(f"{row}.scrollIntoView(); window.scrollBy(0, 18); true")
+            wait_for(lambda: evaluate("window.scrollY > 500"))
+            top = f"{row}.getBoundingClientRect().top"
+            before = float(evaluate(top, text=True))
+            priced = dict(
+                brand="Example",
+                name="Lightweight water-repellent utility jacket · Dark green",
+                price="£79.90",
+                sizes=["XXS", "XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL"],
+            )
+            for count in (1, 4, 0):
+                changed = [priced] * count + items[count:]
+                show(card("products", "Jackets", items=changed))
+                assert abs(float(evaluate(top, text=True)) - before) <= 1, "Price update moved the sixth jacket"
+                assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            evaluate("window.scrollTo(0, 120); true")
+            wait_for(lambda: evaluate("window.scrollY === 120"))
             # A later request in the same utterance can cover the list.
             # Its own results start at the top, even above a focused rail card.
             show(products | {"id": "second"})

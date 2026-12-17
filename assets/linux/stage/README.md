@@ -179,7 +179,10 @@ button. Dismissing the last card hides the window.
 
 The product check scrolls down a partial list with Dismiss focused.
 More results and the final update must keep the same reading position
-and focus. If a second request in the same utterance brings up a list, it
+and focus. When a shop replaces an earlier result with a price and sizes,
+the stage keeps the first visible row at the same height in the window.
+The check follows the sixth jacket as sizes wrap above it. If a second
+request in the same utterance brings up a list, it
 must start at the top. Closing it must restore the first list at
 the original offset, with keyboard focus on its article.
 A temporary notice must be visible, then return the reader

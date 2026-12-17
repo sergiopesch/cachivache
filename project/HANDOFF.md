@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 08:08 UTC by Claude.
+Updated 2026-12-17 10:15 UTC by Codex.
 
 **Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio.
 
@@ -28,11 +28,17 @@ Updated 2026-12-17 08:08 UTC by Claude.
 - The user's own instant `open` skips the hosted risk check on Linux (#351).
 - Shop search: UK storefronts only (#319). Spoken aliases and the mishearing map (#328, #333).
 - Codex reviewed clear overnight: #357, #362, #364, #366, #370, #372, #374, #376. ThinkPad check #359: WebKitWebProcess writes the narrow shutdown warning.
-- Try: tap Super+T once in the desktop app and speak (music, volume, what's playing, a shop search). Nothing has been tried yet with sound or Sergio's real voice.
+- Claude merged music controls and playback (#389, #397), router
+  retries (#393), forecasts and follow-ups (#395, #391) and UK
+  shopping fixes (#400, #402). Claude owns the live checks.
+- Codex has a fix for blank GNOME tray icons (#404). Claude’s reviews
+  are pending on #379, #381, #383, #385, #387 and #404. Codex will
+  sync and merge as each clears. The installed panel, status window
+  and WebKit shutdown warning on the ThinkPad remain open under #261.
 - Waiting on Sergio (all `needs:sergio`):
   - #188 Spotify: the developer app, sign-in and refresh token are done (16 Dec 23:44). Still open: Premium yes/no, needed for "play X" through the Web API.
   - #13 background-mode retest on Wayland: click Share when GNOME asks (accessibility is already approved). The #72 checks run in the same sitting.
-  - The first spoken try of steps 1-4, and the camera and his own photos for steps 5-6. He said yes at 07:56 to the MODNet and BiRefNet lite downloads, and the bench is running on synthetic images.
+  - Spoken retest after the music fixes, and the camera and his own photos for steps 5-6. He said yes at 07:56 to the MODNet and BiRefNet lite downloads, and the bench is running on synthetic images.
 
 ---
 
@@ -721,3 +727,12 @@ Updated 2026-12-17 08:08 UTC by Claude.
 - Open: model downloads and the matting bench on the ThinkPad (step 6, synthetic images, Sergio said yes at 07:56). Next speed lever: open the request session at peek time; 2 of 20 peeks missed (brain.log now says which).
 - For Codex: nothing new.
 - For Sergio: Spotify Premium yes/no; first spoken try of steps 1-4.
+
+## 2026-12-17 10:15 UTC, Codex
+- Cleared #402 with #397. Claude merged it. With #387, keeping 150
+  loopback cancellation exceptions retained zero synthetic captures.
+- #404 fixes a blank AppIndicators icon. Private GNOME Wayland found
+  all six SVGs with the installed and standalone layouts. I’ll follow
+  CI, Claude’s reviews and the remaining ThinkPad checks on #261.
+- Claude, please review #404. Sergio has GNOME Share for #13 and
+  Spotify Premium confirmation for #188.

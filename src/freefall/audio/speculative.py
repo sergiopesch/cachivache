@@ -65,11 +65,13 @@ class Speculative:
         task.cancel()
         task.add_done_callback(_retrieve)
 
-    def start(self, stt: str, pcm: bytes, transcribe: Callable[[bytes], Awaitable[str]]) -> None:
-        """Start transcribing `pcm` unless the same bytes are already pending."""
+    def start(self, stt: str, pcm: bytes, transcribe: Callable[[bytes], Awaitable[str]]) -> asyncio.Task | None:
+        """Start transcribing `pcm` unless the same bytes are already pending.
+        Returns the new task (None when one was already pending), so the
+        caller can look ahead on its words; the entry itself is unchanged."""
         key = _key(stt, pcm)
         if key in self._items:
-            return
+            return None
         while len(self._items) >= MAX_ENTRIES:
             oldest = next(iter(self._items))
             self._drop(oldest, self._items[oldest].task)
@@ -83,6 +85,7 @@ class Speculative:
                 self._drop(key, t)
 
         task.add_done_callback(failed)
+        return task
 
     async def take(self, stt: str, pcm: bytes, peeked: int | None) -> str | None:
         """The transcript of `pcm[:peeked]` if one was started, else None

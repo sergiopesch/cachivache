@@ -47,14 +47,38 @@ on one side and not here fails the tests.
   that end marker. A client keeping the connection open must still send
   the marker before another recording or a switch to Live. A client
   closing the connection can simply disconnect.
-- Hands-free speculation: while the voice detector's hangover runs, a client
-  may send the utterance so far in a short session of its own, ending with
-  `input.audio.peek`. The brain starts transcribing it and keeps only the
-  pending transcript, in memory, for at most 10 s. The request's
-  `input.audio.end` may then carry `peeked`, the byte length of that peek,
-  when no speech followed it; the brain reuses the transcript only if the
-  request's first `peeked` bytes are the same audio. Nothing is planned or
-  run from a peek.
+- Hands-free speculation: at a pause inside an utterance and while the voice
+  detector's hangover runs, a client may send the utterance so far in a
+  short session of its own, ending with `input.audio.peek`. The brain starts
+  transcribing it and keeps the pending transcript, in memory, for at most
+  10 s. The request's `input.audio.end` may then carry `peeked`, the byte
+  length of that peek, when no speech followed it; the brain reuses the
+  transcript only if the request's first `peeked` bytes are the same audio.
+  Nothing is planned, run or shown from a peek.
+- Lookups ahead (Sergio's choice, 17 Dec 2026): when the words of a peek
+  hold a request, the brain may start that request's lookups before he
+  finishes speaking: the Spotify search, the web search, and the answer
+  model's routing call. The words so far therefore go to those services
+  even if he then takes them back or keeps talking; a result for words he
+  withdrew is dropped unused. This happens only when the peek's own
+  `session.create` carries `lookups.ahead`. A peek's session is always
+  dry-run and full screen, so the brain cannot see from it that the
+  listening client is in Guide or in a Private capture: such a client must
+  leave `lookups.ahead` (and `media.mpris`) out, as must a client whose
+  Stop would not reach the brain while nothing runs (no standby session
+  connected at that moment), and its peek is then
+  transcribed and nothing else. A client that sends no `lookups.ahead`
+  gets no early lookup at all. With it, the request's own checks apply on
+  the peek's session: the answer model and web search only with
+  `answers.disclosed`, Spotify only with `media.mpris`. Nothing starts in
+  Guide, in a Private capture, during Live, for a stop or a bare pause, for
+  a shop search, or for the planner. A lookup's result is kept in memory
+  for at most 20 s (at most 8 at a time), apart from the 10 s transcript,
+  and is used only by a request with the same words. A Stop cancels the
+  lookups not yet used, and a peek whose session opened before a Stop starts
+  none. The brain also checks for itself that a standby session is
+  connected when the words come in, and the end of a standby session counts
+  as a Stop.
 - Live uses continuous `audio_in` between Live start and stop. It needs
   no `input.audio.end`. When the brain ends Live (including double Esc)
   or startup fails,

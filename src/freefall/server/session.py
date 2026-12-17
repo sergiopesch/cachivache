@@ -1,6 +1,7 @@
 """One app, one task store and at most one acting turn at a time."""
 
 import asyncio
+from functools import partial
 import contextlib
 import json
 import math
@@ -832,6 +833,12 @@ class Session:
             self.display = data["displays"][0]["id"]
         self.displays = {d["id"]: d for d in displays if isinstance(d, dict) and type(d.get("id")) is int}
         self.capabilities = {c for c in data.get("capabilities", []) if isinstance(c, str)}
+        from ..tools.ahead import AHEAD
+
+        # For a hands-free peek: the Stop count when this session opened. A
+        # Stop, or the standby session going, at any time after this
+        # handshake (during the upload too) means its words start nothing.
+        self._stops_at_create = AHEAD.generation
         self.standby = data.get("standby") is True
         target = data.get("target_app")
         if target is not None and not (isinstance(target, str) and len(target) <= 256 and target.isprintable()):
@@ -1081,7 +1088,13 @@ class Session:
                         stt = make_stt(self.cfg.stt, self.cfg)
                     except Exception:
                         return  # the request itself reports a missing key
-                    SPECULATIVE.start(self.cfg.stt, pcm, lambda b: stt.transcribe(b, 24000))
+                    heard = SPECULATIVE.start(self.cfg.stt, pcm, lambda b: stt.transcribe(b, 24000))
+                    if heard is not None:
+                        # The callback holds this short session until the
+                        # transcript is in (10 s at most, speculative.TTL_S).
+                        # A Stop anywhere in the brain since this session
+                        # opened has moved the count on.
+                        heard.add_done_callback(partial(self._heard_so_far, stops=self._stops_at_create))
             case "input.text.append":
                 self.request_pointer = _point(d.get("pointer"))
                 replay = d.get("replay", False)
@@ -2092,17 +2105,122 @@ class Session:
             and spotify.shared() is not None
         )
 
+    def _heard_so_far(self, task, *, stops):
+        """The words of a peek are in: start the lookups its request will
+        need (tools/ahead.py; Sergio's choice of 17 Dec 20:54 UTC). Nothing
+        is acted on, shown or planned from here, and nothing in Guide, in a
+        Private capture or for speech that holds no request."""
+        from ..tools.ahead import AHEAD
+
+        if task.cancelled() or task.exception() is not None:
+            return
+        if stops != AHEAD.generation:
+            return  # a Stop since this was heard: nothing new leaves
+        try:
+            started = self.look_ahead(task.result())
+        except Exception as exc:  # never let a look ahead break the peek
+            log(f"ahead: skipped ({redact(type(exc).__name__)})")
+            return
+        if started:
+            # Kinds only, never the words.
+            log(f"ahead: started {','.join(started)}")
+
+    def look_ahead(self, text) -> list[str]:
+        from ..tools import answer as answers
+        from ..tools import spotify
+        from ..tools.ahead import AHEAD
+
+        # A peek's session is always dry-run and full screen, whatever the
+        # client that is listening: only that client can say, with
+        # lookups.ahead, that it is neither in Guide nor in a Private
+        # capture. Without it the peek is transcribed and nothing else.
+        if "lookups.ahead" not in self.capabilities:
+            return []
+        # The client's word is not enough: the brain itself must hold a
+        # standby session now, the one that would carry a Stop.
+        if AHEAD.carriers < 1:
+            return []
+        if self.mode == "guide" or self.private_capture or self.live is not None:
+            return []
+        text = clean_transcript(text or "")
+        if not text or is_stop(text) or instant.bare_pause(text):
+            return []
+        # Then the same checks as the request itself (start, music_search_ok):
+        # the answer model and web search only for a client that tells the
+        # user where they send the request, Spotify only for a client that
+        # plays its items. A peek that says neither starts nothing.
+        music_ok = self.music_search_ok()
+        music = spotify.shared() if music_ok else None
+        answers_ok = bool(self.cfg.answers) and "answers.disclosed" in self.capabilities
+        if not music_ok and not answers_ok:
+            return []
+        text = instant.heard_play(text, music=music_ok)
+        started: list[str] = []
+        provider = None
+        for clause in answers.spoken_requests(text) or []:
+            if clause.count('"') % 2 or clause.count("\u201c") != clause.count("\u201d"):
+                continue
+
+            def matched(words):
+                # Every instant line the listening client could run counts,
+                # whatever this short session supports: such a line never
+                # needs the answer model.
+                return instant.match(
+                    words,
+                    platform=self.platform or "linux",
+                    supports_media=True,
+                    supports_now_playing=True,
+                    supports_music_search=spotify.shared() is not None,
+                )
+
+            intent = matched(clause) or matched(instant.spoken_form(clause))
+            if intent is not None:
+                if intent.kind == "music" and music is not None:
+                    words = intent.text
+                    if music.kept(words) is not None:
+                        continue  # the request will find it kept: no search
+                    if AHEAD.start(("spotify", words), lambda words=words: music.find(words, keep=False)):
+                        started.append("spotify")
+                continue  # any other instant line needs no lookup
+            if not answers_ok:
+                continue
+            if provider is None:
+                provider = get_provider(self.cfg.answers, self.cfg)
+            started += answers.look_ahead(
+                clause,
+                provider,
+                self.cfg.api_key("brave"),
+                today=time.strftime("%A %d %B %Y, %H:%M %Z"),
+                early_questions=self.cfg.answers_early_search,
+            )
+        return started
+
     async def _spotify_find(self, words):
         """The Spotify item for "play <words>"; InstantError (shown) when
         there is none or Spotify failed. Only the words are sent."""
         from ..tools import spotify
+        from ..tools.ahead import AHEAD
 
         client = spotify.shared()
         if client is None:
             raise instant.InstantError("Spotify search failed: not signed in, run Cachivache Spotify sign-in.")
         t0 = time.monotonic()
         try:
-            found = await client.find(words)
+            # The search may already be running from the words so far.
+            # Started early it keeps nothing (the words might be withdrawn)
+            # and is always a fresh search. Only such a result is kept
+            # here; the usual find keeps its own, and a kept answer it
+            # hands back must never get a new lifetime.
+            usual = False
+
+            async def find():
+                nonlocal usual
+                usual = True
+                return await client.find(words)
+
+            found = await AHEAD.get(("spotify", words), find)
+            if not usual:
+                client.keep(words, found)
         except spotify.SpotifyError as exc:
             log(f"spotify: search failed after {(time.monotonic() - t0) * 1000:.0f}ms: {exc}")
             raise instant.InstantError(f"Spotify search failed: {exc}") from None
@@ -2430,6 +2548,12 @@ class Session:
         self.stopping = True
         if self.stage is not None and not ending:
             self.stage.stop_filling()  # no read or card update after a Stop
+        if not ending:
+            from ..tools.ahead import AHEAD
+
+            # A peek's short session ends normally (ending) long before its
+            # words are in, so that must not count; a Stop does.
+            AHEAD.stop()
         # A separate control channel can stop push-to-talk mid-upload.
         # Only the end marker separates the remaining frames from a new request.
         if self.audio or self.audio_overflow:

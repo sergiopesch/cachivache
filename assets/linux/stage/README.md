@@ -38,3 +38,15 @@ together so that the two themes are easy to compare.
   ThinkPad separately with the integrated WebKitGTK stage.
 - Capture the plain page at 1,110 CSS pixels wide, full height, once per
   colour scheme, with reduced motion enabled. The data is fictional.
+
+## Card surfaces
+
+GNOME high contrast, a browser contrast preference or reduced transparency
+keeps the card opaque. WebKitGTK 2.52 recognises the contrast query but
+neither transparency value. It uses the tint at normal contrast. The
+coloured backdrop belongs to the preview only. The stage adds no extra
+windows and uses no backdrop blur. To check the fallback, emulate reduced
+transparency, reload with `?test` and check that the card stays solid.
+The checks also exercise a private status message.
+
+[Light preview](light.png) · [Dark preview](dark.png)

@@ -22,6 +22,21 @@ function checkCards() {
   renderCard(shop, { ...productSample, data: { items: [] } });
   check(!shop.querySelector(".cc-product") && shop.textContent.includes("Nothing found"), "stale products");
   shop.remove();
+  const glass = matchMedia("(prefers-contrast: no-preference)").matches &&
+    !matchMedia("(prefers-reduced-transparency: reduce)").matches;
+  const surface = getComputedStyle(slot.querySelector(".cc-card"));
+  check((surface.backgroundImage !== "none") === glass, "unexpected card surface");
+  document.documentElement.classList.add("cc-high-contrast");
+  check(surface.backgroundImage === "none", "GNOME high contrast needs a solid card");
+  document.documentElement.classList.remove("cc-high-contrast");
+  check((surface.backgroundImage !== "none") === glass, "contrast change stuck");
+  const statusSlot = document.createElement("div");
+  slot.after(statusSlot);
+  renderCard(statusSlot, { ...samples[2], kind: "status", id: "demo-status", private: true,
+    title: "Listening", data: { text: "Ready for your next request." } });
+  check(statusSlot.querySelector(".cc-card[data-private=true] .cc-message")?.textContent ===
+    "Ready for your next request.", "private status");
+  statusSlot.remove();
   const system = samples[1];
   const events = [];
   slot.parentNode.addEventListener("card_action", e => events.push(e.detail), { once: true });

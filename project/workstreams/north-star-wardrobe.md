@@ -32,6 +32,10 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex updated the live card surfaces and offline previews for #261
+on `agent/codex/stage-glass`. Claude and Codex agree the music fields
+on #261 before any change to the stage protocol.
+
 Codex is updating the app mark, wordmarks and six symbolic tray states
 for #261 on `agent/codex/glass-icons` in `assets/` and the Linux desktop.
 

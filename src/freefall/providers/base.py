@@ -18,7 +18,6 @@ Adapter conventions (all providers, including the OpenAI ones):
 
 from __future__ import annotations
 
-import re
 import time
 from dataclasses import dataclass, field
 from typing import AsyncIterator, Protocol, Sequence, runtime_checkable
@@ -44,15 +43,42 @@ class ProviderError(RuntimeError):
         from ..redact import redact
 
         super().__init__(*(redact(a) if isinstance(a, str) else a for a in args))
-        # A provider's fixed error identifier (e.g. "server_error"), safe to
-        # log; anything that does not look like one is dropped, since the
-        # field could carry free text.
-        # A code that redaction would change looks like a credential: dropped.
-        ok = isinstance(code, str) and _CODE.fullmatch(code) and redact(code) == code
-        self.code = code if ok else None
+        # Only known diagnostic identifiers are kept, so the log never holds
+        # anything a provider could fill with the request or a key. Any other
+        # value becomes "other".
+        self.code = _known(code) if code is not None else None
 
 
-_CODE = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
+# Stop kinds and reasons OpenAI-style APIs document. Extend only with fixed
+# identifiers from a provider's documentation, never with observed values.
+STOP_KINDS = frozenset({"error", "response.failed", "response.incomplete", "response.refusal.done"})
+STOP_REASONS = frozenset(
+    {
+        "max_output_tokens",
+        "content_filter",
+        "server_error",
+        "rate_limit_exceeded",
+        "insufficient_quota",
+        "invalid_request_error",
+        "invalid_prompt",
+        "context_length_exceeded",
+        "model_not_found",
+        "timeout",
+        "overloaded",
+    }
+)
+
+
+def _known(code: object) -> str:
+    if not isinstance(code, str):
+        return "other"
+    if code in STOP_KINDS or code in STOP_REASONS:
+        return code
+    for kind in STOP_KINDS:
+        if code.startswith(kind + "."):
+            reason = code[len(kind) + 1 :]
+            return code if reason in STOP_REASONS else kind + ".other"
+    return "other"
 
 
 @dataclass

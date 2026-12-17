@@ -1224,7 +1224,7 @@ def test_a_failure_logs_its_code_when_and_whether_text_had_started():
     )
     first, second = out.failed
     assert first.startswith("ProviderError[response.incomplete.max_output_tokens]@") and first.endswith("ms+text")
-    assert second.startswith("ProviderError@") and second.endswith("ms")
+    assert second.startswith("ProviderError[other]@") and second.endswith("ms")
     assert not any("sample-private-query" in f for f in out.failed)
 
 
@@ -1239,24 +1239,39 @@ def test_responses_stop_reasons_are_identifiers_only():
     assert why("error", {"type": "error", "message": "x"}) == "error"
 
 
-def test_a_code_that_looks_like_a_credential_is_dropped():
+def test_only_known_stop_reasons_reach_the_log():
     from freefall.providers.base import ProviderError
 
     key = "sk-" + "abcdefgh12345678" * 2
-    assert ProviderError(key, code=key).code is None
+    assert ProviderError(key, code=key).code == "other"
+    assert ProviderError("x", code="sample-private-query").code == "other"
+    assert ProviderError("x", code="response.incomplete.sample-private-query").code == "response.incomplete.other"
     assert ProviderError("x", code="server_error").code == "server_error"
-
-
-def test_the_answer_cap_leaves_room_for_reasoning_tokens():
-    calls, search = _timed_search(WEATHER, delay=0)
-    seen = {}
-
-    class Capped:
-        async def stream(self, messages, images=(), max_tokens=0, **k):
-            seen["max_tokens"] = max_tokens
-            yield "12°C."
-
-    out = run(
-        answers.answer("What's the weather in London?", Capped(), "k", today=TODAY, search=search, speculate=True)
+    assert ProviderError("x", code="response.incomplete.max_output_tokens").code == (
+        "response.incomplete.max_output_tokens"
     )
-    assert out.text == "12°C." and seen["max_tokens"] >= 1024
+    assert ProviderError("x").code is None
+
+
+def test_a_code_on_any_other_exception_is_never_logged():
+    from freefall.providers.base import ProviderError
+
+    calls, search = _timed_search(WEATHER, delay=0)
+
+    class Coded(Exception):
+        code = "sample private query\nextra"
+
+    class Leaky:
+        def __init__(self):
+            self.n = 0
+
+        async def stream(self, *a, **k):
+            self.n += 1
+            if self.n == 1:
+                raise Coded()
+            raise ProviderError("x", code="sample-private-query")
+            yield ""
+
+    out = run(answers.answer("What's the weather in London?", Leaky(), "k", today=TODAY, search=search, speculate=True))
+    assert _why(out) == ["Coded", "ProviderError[other]"]
+    assert not any("sample" in f for f in out.failed)

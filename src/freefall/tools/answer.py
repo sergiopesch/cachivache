@@ -22,6 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from time import perf_counter
 
+from ..providers.base import ProviderError
 from ..types import Message
 from . import web
 
@@ -459,9 +460,8 @@ async def answer(
             status = re.search(r"\bHTTP (\d{3})\b", str(exc))
             if status:
                 why_failed += f"(HTTP {status.group(1)})"
-            code = getattr(exc, "code", None)
-            if isinstance(code, str):  # ProviderError keeps only identifier-shaped codes
-                why_failed += f"[{code}]"
+            if isinstance(exc, ProviderError) and exc.code:  # known identifiers only
+                why_failed += f"[{exc.code}]"
             # When it failed and whether text had started tell a slow model
             # from a reply cut short.
             why_failed += f"@{(perf_counter() - t2) * 1000:.0f}ms" + ("+text" if parts else "")

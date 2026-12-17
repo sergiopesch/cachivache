@@ -59,6 +59,9 @@ Codex is checking recent request ages in the GTK status window for
 Codex is checking one-card speech notices on the desktop stage
 for #261 on `agent/codex/notice-focus`.
 
+Codex is testing working cards and same-ID transitions for #436 and
+#439 on `agent/codex/working-card`.
+
 Codex is measuring recent request rows in the GTK status window for
 #261 on `agent/codex/status-rows` with synthetic history.
 

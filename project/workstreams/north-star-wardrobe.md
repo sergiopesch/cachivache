@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is fitting longer music credits alongside two other cards for
+#436 on `agent/codex/track-credits` in the stage and its WebKit checks.
+
 Codex owns the remaining offline wardrobe and choice previews for #261
 on `agent/codex/wardrobe-sheet` in `assets/linux/stage/`.
 
@@ -46,6 +49,10 @@ without touching anything, sees product cards, three outfits tried on his photo,
 draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the design.
 
 ## Steps
+
+Codex is checking that growing answers keep the first line and Dismiss
+in place for #436 on `agent/codex/steady-answers` in the Linux stage
+and its offline fixture.
 
 Codex is checking muted volume changes alongside music and weather for
 #436 on `agent/codex/mute-layout` in the Linux stage and offline fixture.

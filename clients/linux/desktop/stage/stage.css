@@ -39,7 +39,13 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 @media (prefers-reduced-transparency: reduce) {
   #rail .cc-card { box-shadow: none; }
 }
+/* Answers grow as text and sources arrive. Keep the heading and first
+   line in place on the vertical axis in both flex directions. */
+@media (width > 760px) {
+  #focus:has(.cc-answer) { align-self: flex-start; }
+}
 @media (max-width: 760px) {
+  #stage:has(#focus .cc-answer) { justify-content: flex-start; }
   #stage { flex-direction: column; gap: 16px; padding: 12px; }
   #focus, #rail { flex: none; width: 100%; max-width: 660px; }
   #rail { margin: 0; padding: 0; max-height: none; overflow: visible; }
@@ -57,6 +63,10 @@ body { margin: 0; font-family: system-ui, sans-serif; }
   column-gap: 2px;
 }
 #rail:has(> :nth-child(2)) .cc-hours .cc-muted { font-size: .8125rem; }
+
+/* Leave room for two lines each of artists and album next to the
+   forecast. Keep full credits even when the names wrap further. */
+#rail:has(> :nth-child(2)) .cc-track-copy { line-height: 1.25; }
 
 /* “Muted (100%)” can wrap onto a second row. Keep the single-line
    height, but let a wrapped change use the space around the levels. */
@@ -80,6 +90,20 @@ body { margin: 0; font-family: system-ui, sans-serif; }
     .cc-summary { margin-top: 4px; font-size: 1rem; }
     .cc-hours { grid-template-columns: repeat(auto-fit, minmax(min(46px, 100%), 1fr)); }
     .cc-hours li { gap: 2px; }
+    .cc-track-copy { line-height: 1.25; }
+    .cc-artist { font-size: 1rem; }
     .cc-change { font-size: 1.375rem; padding-block: 0; }
+  }
+}
+
+/* A playlist can become a duet. Reserve two lines each for artists
+   and album on a single narrow card. Longer credits still wrap. */
+@container (250px < width <= 420px) {
+  #focus:has(+ #rail:empty) .cc-track {
+    grid-template-columns: 35cqi minmax(0, 1fr);
+    line-height: 1.25;
+
+    .cc-track-copy { grid-template-rows: minmax(2.3lh, auto) minmax(2lh, auto) auto; }
+    .cc-artist { align-self: end; }
   }
 }

@@ -133,11 +133,11 @@ Only the optional `artwork` field can supply a cover, as an inline JPEG
 up to 320 × 320 pixels and 96 KiB. The stage ignores remote URLs.
 
 The [live stage check](#live-stage-window) starts with a fictional playlist,
-then supplies the song, artist and album, followed by a locally generated
-JPEG. The title has room for two lines and the artist and album for one
-each. Longer text wraps and the card can grow. At both widths in light
-and dark, the example keeps the card, cover, playback row and Dismiss
-button still. Dismiss keeps keyboard focus.
+then supplies a solo track or a duet, followed by a locally generated JPEG.
+The [duet in the narrow window](duet-dark.png) has room for two lines each
+of title, artists and album. Longer text wraps and the card can grow.
+In both examples the card, cover, playback row and Dismiss button stay
+still at both widths in light and dark. Dismiss keeps keyboard focus.
 
 ## Card surfaces
 
@@ -154,9 +154,16 @@ The checks also exercise a private status message.
 ## Live stage window
 
 The [light](window-light.png) and [dark](window-dark.png) captures show
-the GTK window with fictional music, volume and weather data. A lone card
-sits in the centre. Earlier cards keep their full contrast and move below
-the current one when the window is 760 pixels wide or narrower.
+the GTK window with fictional music, volume and weather data. Most cards
+sit in the centre when shown alone. Earlier cards keep their full contrast
+and move below the current one when the window is 760 pixels wide or narrower.
+
+Answers start at the top so the first line and Dismiss button stay still
+while more text and sources arrive. This also applies when the first update
+already contains text. If you scroll down a long answer, the next update
+keeps your reading position.
+See the [light](answer-light.png) and [dark](answer-dark.png) WebKit captures
+at 375 × 700 with a fictional wool care question and source.
 
 A temporary speech notice sits alone in the centre. Dismiss it or wait
 for the brain to clear it and the previous card returns. When the notice
@@ -179,6 +186,12 @@ is fictional.
 | Before | After |
 | --- | --- |
 | ![The music card runs below the window](three-before.png) | ![All three cards fit and the forecast is outlined](three-after.png) |
+
+When music shares the stage with two other results, closer line spacing
+keeps the artists and album together. See the [wide dark window](credits-dark.png)
+with two artists and a wrapped album name, and the [narrow light window](credits-light.png)
+with both volume levels muted. These WebKit captures use fictional data.
+Longer credits can still wrap and scroll.
 
 In the wide window, a muted level can take two lines. The rail reduces
 the space around the levels so the percentage, Undo and the last hour

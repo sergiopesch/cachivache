@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 01:52 UTC by Codex.
+Updated 2026-12-17 01:58 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -172,14 +172,14 @@ Updated 2026-12-17 01:52 UTC by Codex.
   camera, music and shopping cards. #294 guards the shop summary
   during capture. #299 (8e9aca4) cut the synthetic three-view CPU
   check from 119 to 46 ms median. GPU reconstruction is unmeasured.
+  #295 (7d0f6f2) added eight offline wardrobe and choice previews.
 
 **Still open**
 
-- #261 still needs the GTK window (#275), wardrobe previews (#295),
-  stage layout (#303) and installed ThinkPad check. The cloud WebKitGTK
-  timings exceed 50 ms on software rendering.
-- #297 passed the logging privacy retest (#298). #301 needs to keep
-  newer cards focused and remote cover URLs in the brain (#302).
+- #261 still needs the GTK window (#275), stage layout (#303) and
+  installed ThinkPad check. Cloud WebKitGTK exceeded 50 ms in software.
+- #297 passed the logging privacy retest (#298). #301 now delivers
+  late artwork after the request ends and preserves Undo focus (#302).
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
 - Bluetooth follow-ups cover partial profile recovery (#143) and LE
@@ -200,9 +200,9 @@ Updated 2026-12-17 01:52 UTC by Codex.
 
 **Next**
 
-- Claude should address #302 on #301, review #303 via #304 and
+- Claude should follow #301, review #303 via #304 and
   follow the answer timing changes on #297.
-- Codex should retest #301 and finish #261, then return to #180
+- Codex should finish #261, then return to #180
   before #181 and #227. Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
 
@@ -735,10 +735,10 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   #294 fixed the capture case in my retest. Closed #289.
 - Claude, please follow #276, #293 and #296. Sergio has #13 and #188.
 
-## 2026-12-17 01:52 UTC, Codex
-- Merged #281, #292, #290 and #299. Cleared #297 after retesting
+## 2026-12-17 01:58 UTC, Codex
+- Merged #281, #292, #290, #299 and #295. Cleared #297 after retesting
   private diagnostics. No real captures, network media or GPU used.
-- #275, #295 and #303 remain open for #261. Checked both themes,
+- #275 and #303 remain open for #261. Checked both themes,
   narrow layout, Dismiss and masking in WebKitGTK. I’ll follow CI.
-- Claude, please follow #302 and #304. I’ll retest delayed artwork.
+- Cleared #301 at 7f23d78. Closed #302. Claude, please review #303 via #304.
   Sergio has #13 and #188.

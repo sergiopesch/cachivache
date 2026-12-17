@@ -2323,7 +2323,10 @@ case "$*" in
     # `device_states_on_flags`: becomes the device list during this read.
     if [ -f "$D/device_states_on_flags" ]; then mv "$D/device_states_on_flags" "$D/device_states"; fi
     for f in $(echo "$2" | tr ',' ' '); do
-      v=$(grep "^$6 $f " "$D/flags" 2>/dev/null | cut -d' ' -f3-)
+      # Most fixtures have no overrides. Avoid two processes per flag
+      # eating the discovery timeout before the test reaches the join.
+      v=
+      if [ -f "$D/flags" ]; then v=$(grep "^$6 $f " "$D/flags" | cut -d' ' -f3-); fi
       echo "${v:-0 (none)}"
     done ;;
   *radio)
@@ -2358,6 +2361,12 @@ case "$*" in
     if [ "$a" = no ] && [ -f "$D/busy_after_no" ]; then rm "$D/busy_after_no"; echo 1 > "$D/list_fail"; fi
     echo "$a" ;;
   *'connection show')
+    # Publish a late join on the first listing after the timed-out
+    # nmcli has exited. Signal 0 checks existence without sending a signal.
+    if [ -f "$D/pending_join" ] && read -r pid uuid < "$D/pending_join" && ! kill -0 "$pid" 2>/dev/null; then
+      switch_to "$uuid" activating
+      rm -f "$D/pending_join"
+    fi
     # `list_fail`: how many more listings fail (NetworkManager busy).
     n=$(cat "$D/list_fail" 2>/dev/null || echo 0)
     if [ "$n" -gt 0 ]; then
@@ -2407,6 +2416,10 @@ case "$*" in
     # `on_slow_s`: answers that much later, after the change took effect.
     [ -f "$D/on_slow_s" ] && sleep "$(cat "$D/on_slow_s")"; true ;;
   *'--wait 14 connection up'*)
+    if [ -f "$D/late_after_exit" ]; then
+      echo "$$ $6" > "$D/pending_join"
+      exit @UP_EXIT@
+    fi
     # `drop_s`: NetworkManager drops the old network only that much later
     # (in the daemon, so killing nmcli does not stop it).
     if [ -f "$D/drop_s" ]; then
@@ -2444,6 +2457,11 @@ case "$*" in
       sed -i "s/^\(.*:802-11-wireless\):yes:[a-z]*:$3\$/\1:no::/" "$L"; echo no > "$D/autoconnect"
     fi ;;
   *'--wait '[05]' connection up'*)
+    # Permanent refusal must survive a timeout killing this process
+    # mid-write. A truncated retry counter would allow the next join.
+    if [ -f "$D/refuse_always" ]; then
+      echo "Error: device not ready" >&2; exit 4
+    fi
     # `refuse` holds how many more attempts fail at once (adapter not ready).
     n=$(cat "$D/refuse" 2>/dev/null || echo 0)
     if [ "$n" -gt 0 ]; then
@@ -2527,6 +2545,19 @@ echo "$@" >> "$D/ends"
     #[cfg(unix)]
     fn applied(log: &std::path::Path) -> bool {
         log.with_file_name("applied").exists()
+    }
+
+    // The fake logs a call before it takes the network down. Wait for
+    // the radio change itself so Stop actually has a network to rejoin.
+    #[cfg(unix)]
+    fn wait_for_radio_off(log: &std::path::Path) {
+        let start = Instant::now();
+        let radio = log.with_file_name("radio");
+        while std::fs::read_to_string(&radio).unwrap_or_default().trim() != "disabled" {
+            assert!(start.elapsed() < Duration::from_secs(5), "radio stayed on");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(calls(log).iter().any(|line| line == "radio wifi off"));
     }
 
     /// The calls that change something (reads left out).
@@ -2850,11 +2881,7 @@ echo "$@" >> "$D/ends"
         // `radio wifi off` takes a moment here, so Stop lands during it.
         let (prog, log) = fake("radio", "enabled", "5", 0);
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false));
-        let start = Instant::now();
-        while !calls(&log).iter().any(|l| l == "radio wifi off") {
-            assert!(start.elapsed() < Duration::from_secs(5));
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        wait_for_radio_off(&log);
         sw.cancel();
         let c = changes(&log);
         assert_eq!(
@@ -3040,21 +3067,33 @@ echo "$@" >> "$D/ends"
     #[test]
     fn a_late_join_whose_rollback_is_refused_names_the_rollback() {
         use freefall_client_core::backend::Pending;
-        // nmcli gives up at 0.3 s, NetworkManager shows the join at 3 s,
+        // nmcli gives up, NetworkManager shows the join on a later read,
         // and every rejoin of Home is refused: Office is visibly up and
         // Home down, so the note is that the undo is unconfirmed, not that
         // NetworkManager may still join later.
-        let (prog, _log) = fake("laterefused", "enabled", "0.3", 3);
+        let (prog, log) = fake("laterefused", "enabled", "0", 3);
         let dir = prog.parent().unwrap().to_path_buf();
-        std::fs::write(dir.join("drop_s"), "3.0").unwrap();
-        std::fs::write(dir.join("refuse"), "999").unwrap();
+        std::fs::write(dir.join("late_after_exit"), "").unwrap();
+        std::fs::write(dir.join("refuse_always"), "").unwrap();
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Connect("Office".into()));
         let start = Instant::now();
         while !matches!(*lock(&sw.state), State::Done(..)) {
             assert!(start.elapsed() < Duration::from_secs(90), "never finished");
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(sw.cancel().as_deref(), Some(UNDO_UNCONFIRMED));
+        let warning = sw.cancel();
+        let listing = std::fs::read_to_string(dir.join("listing")).unwrap();
+        assert!(
+            listing.contains("u-office:802-11-wireless:yes:activating:wlp1s0"),
+            "{listing}"
+        );
+        assert!(listing.contains("u-home:802-11-wireless:no::"), "{listing}");
+        assert!(
+            changes(&log)
+                .iter()
+                .any(|line| line == "--wait 0 connection up uuid u-home ifname wlp1s0")
+        );
+        assert_eq!(warning.as_deref(), Some(UNDO_UNCONFIRMED));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -3125,14 +3164,7 @@ echo "$@" >> "$D/ends"
         // The radio-off rejoin may take up to 7 s: past the old fixed 5 s.
         std::fs::write(dir.join("rejoin_s"), "5.5").unwrap();
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false));
-        let start = Instant::now();
-        // Until the fake has turned the radio off (it logs the call
-        // first): a Stop before then would leave nothing to rejoin.
-        while std::fs::read_to_string(dir.join("radio")).unwrap_or_default().trim() != "disabled" {
-            assert!(start.elapsed() < Duration::from_secs(5));
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(calls(&log).iter().any(|l| l == "radio wifi off"));
+        wait_for_radio_off(&log);
         sw.cancel();
         let ends = std::fs::read_to_string(dir.join("ends")).unwrap_or_default();
         assert!(
@@ -4146,11 +4178,7 @@ echo "$@" >> "$D/ends"
         let (prog, log) = fake("refuse", "enabled", "5", 0);
         std::fs::write(prog.parent().unwrap().join("refuse"), "2").unwrap();
         let mut sw = WifiSwitch::start(Nmcli::with_program(&prog), Wifi::Radio(false));
-        let start = Instant::now();
-        while !calls(&log).iter().any(|l| l == "radio wifi off") {
-            assert!(start.elapsed() < Duration::from_secs(5));
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_for_radio_off(&log);
         sw.cancel();
         let ups = changes(&log)
             .iter()

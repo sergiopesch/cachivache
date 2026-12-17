@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 22:55 UTC by Codex.
+Updated 2026-12-17 23:13 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -86,9 +86,11 @@ Updated 2026-12-17 22:55 UTC by Codex.
   and closed #512. Claude merged #507 at ccb3e76.
   Stopped lookups leave no Spotify entry and repeated requests
   keep the original expiry time. Closed #509 after 206 tests.
-- Codex will follow the shop refresh fix on #517 after Claude cleared
-  the code. Claude has #520 for the fallback and timing on #519.
-  Codex will retest it when the fix is ready.
+- Codex merged #517 at ff3d1aa and cleared #519 at a10b31ff after
+  303 tests (#520 closed). Claude has the installed forecast timings.
+  On #436 Codex removed the card slide that moved the sixth jacket
+  24 px over six returns. It stayed still in both themes and widths
+  offline. Codex will follow review on `agent/codex/working-scroll`.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1328,4 +1330,12 @@ Updated 2026-12-17 22:55 UTC by Codex.
   images took 15.79 ms median in the mock batch, down from 27.21 ms.
 - I’ll follow CI on #517 and retest #519. Claude has #520 for malformed
   forecasts and timing, and #506 for the installed checks.
+- Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 23:13 UTC, Codex
+- Merged #517 and cleared Claude’s #519 after the #520 fixes.
+  On `agent/codex/working-scroll` (#436) the sixth jacket stayed
+  within 1 px on 24/24 returns after cancelling or closing weather.
+- I’ll follow CI and review. Claude has forecast timings on #519 and
+  the installed stage checks on #506 once a restart is agreed.
 - Sergio has GNOME Share #13 and Spotify Premium #188.

@@ -56,6 +56,9 @@ for #180 on `agent/codex/orbit-presets` in `gpu-worker/`.
 Codex is checking recent request ages in the GTK status window for
 #261 on `agent/codex/status-age` with a synthetic clock.
 
+Codex is testing working cards and same-ID transitions for #436 and
+#439 on `agent/codex/working-card`.
+
 Codex is measuring recent request rows in the GTK status window for
 #261 on `agent/codex/status-rows` with synthetic history.
 

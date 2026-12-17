@@ -295,6 +295,28 @@ def test_a_weather_question_run_together_with_a_request_is_two_requests():
     assert answers.spoken_requests(whole) == [whole]
     back = "What's the weather in London and show it in Fahrenheit?"
     assert answers.spoken_requests(back) == [back]
+    for whole in (
+        "Will it rain in London and stop?",
+        "Will it rain in London and turn to snow?",
+        "Will it rain in London and make the roads slippery?",
+    ):
+        assert answers.spoken_requests(whole) == [whole]
+
+
+def test_nested_quotation_marks_release_nothing():
+    said = "My friend said \u201cThe song is called \u201cHello.\u201d Turn the volume down. Thanks.\u201d"
+    assert answers.spoken_requests(said) is None and answers.spoken_clause(said) is None
+
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            seen = await _events(
+                ws, lambda e: e["type"] == "task.updated" and e["data"]["state"] in ("done", "stopped")
+            )
+            assert not _lines(seen) and seen[-1]["data"]["state"] == "stopped"
+
+    asyncio.run(run())
 
 
 def test_a_new_day_follows_the_forecast_of_the_same_city():

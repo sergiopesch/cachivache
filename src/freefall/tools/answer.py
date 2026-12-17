@@ -151,6 +151,15 @@ _SPAN = re.compile(
     "|(?<!\\w)['\u2018\u2019](?=\\w)(?:.*['\u2019](?!\\w)|.*$)",
     re.S,
 )
+# What may follow a weather question as a request of its own: an action
+# that needs nothing from the question ("…and play some music"). Not "…and
+# stop?", "…and turn to snow?", "…and make the roads slippery?".
+_ACTION = re.compile(
+    r"(?:please )?(?:play|put on|open|launch|mute|unmute|pause the music|stop the music|"
+    r"turn (?:the )?(?:volume|music|sound)|turn (?:up|down) the (?:volume|music|sound)|"
+    r"(?:lower|raise) the (?:volume|music|sound)|pon|ponme|abre|sube el volumen|baja el volumen)\s+\S",
+    re.I,
+)
 _QUOTED = re.compile("[\"\u201c\u201d\u00ab\u00bb\u2018]|(?<!\\w)['\u2019](?=\\w)")
 # Spaces too: the word breaks ("anyway", "okay so") need one before them.
 _HIDE = str.maketrans(".!?;, \n\t", "\ue000\ue001\ue002\ue003\ue004\ue005\ue006\ue007")
@@ -161,10 +170,29 @@ _SHOW = str.maketrans("\ue000\ue001\ue002\ue003\ue004\ue005\ue006\ue007", ".!?;,
 _QUOTE_END = re.compile("(?<=[\ue000\ue001\ue002][\"\u201d\u00bb'\u2019])\\s+(?=[A-Z\u00c0-\u00dd\u00bf\u00a1])")
 
 
+def _nested(text: str) -> bool:
+    depth = 0
+    for ch in text:
+        if ch in "\u201c\u00ab":
+            depth += 1
+            if depth > 1:
+                return True
+        elif ch in "\u201d\u00bb":
+            depth -= 1
+            if depth < 0:
+                return True
+    return depth != 0 or text.count('"') % 2 == 1
+
+
 def _split(text: str) -> list[str]:
     """The clauses of a transcript. Words inside a quotation are what is
     quoted, never clauses of their own: 'Translate "Hello. Turn the volume
     down." into Spanish' is one clause."""
+    if _nested(text):
+        # Quotation marks that nest or do not pair up: where the quotation
+        # ends cannot be told, so nothing in the transcript is a clause of
+        # its own.
+        return [text.strip(" ,")] if text.strip(" ,") else []
     hidden = _SPAN.sub(lambda m: m.group().translate(_HIDE), text)
     # A quotation that ends its sentence ('…thinking, "…house music." Then…')
     # ends the clause too.
@@ -246,8 +274,7 @@ def _halves(part: str) -> list[str]:
         # weather question in the fixed grammar is known to end where a
         # request follows it ("…in London tomorrow and play some music?").
         left, _, right = part.rpartition(" and ")
-        ours = _REQUEST.match(right) and not _ASKS.match(right) and not _POINTS_BACK.search(right)
-        if left and weather_place(left) and ours:
+        if left and weather_place(left) and _ACTION.match(right) and not _POINTS_BACK.search(right):
             return [left, right]
         return [part]
     pieces = [p.strip(" ,") for p in _AND.split(part) if p and p.strip(" ,")]

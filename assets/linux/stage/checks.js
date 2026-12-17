@@ -80,6 +80,27 @@ function checkCards() {
   // A v1 system card may offer Undo without a separate data flag.
   renderCard(slot, { ...system, data: { text: "Volume set to 30%" } });
   check(slot.querySelector(".cc-action")?.dataset.action === "undo", "lost offered Undo");
+  renderCard(slot, musicSample);
+  check(slot.firstChild.dataset.private === "true" && slot.textContent.includes("Ada Lake"),
+    "private track");
+  slot.querySelector(".cc-close").focus();
+  const remote = "https://art.example/cover.jpg";
+  const jpeg = "data:image/jpeg;base64,";
+  check(isCover(musicSample.data.artwork), "rejected local cover");
+  for (const artwork of [remote, null, jpeg + "????", jpeg + "AAAA", sampleCover(321),
+    musicSample.data.artwork + "A".repeat(128 * 1024)]) {
+    check(!isCover(artwork), "accepted invalid artwork");
+    renderCard(slot, { ...musicSample, data: { ...musicSample.data, artwork,
+      art_url: remote, url: remote, artists: ["<img>"], status: "Paused" } });
+    check(slot.querySelector(".cc-record") && !slot.querySelector("img,a") &&
+      slot.textContent.includes("<img>") && slot.textContent.includes("Paused"), "record fallback");
+    check(document.activeElement === slot.querySelector(".cc-close"), "lost music dismissal");
+  }
+  renderCard(slot, { ...musicSample, title: "Nothing playing",
+    data: { variant: "now_playing", text: "Spotify is not playing anything right now." } });
+  check(!slot.querySelector(".cc-track") && !slot.textContent.includes("Tide") &&
+    slot.textContent.includes("right now"), "stale track");
+
   const title = "<img src=x onerror=alert(1)>";
   const source = new URL("https://weather.example/private?key=private");
   source.username = "demo";
@@ -108,7 +129,7 @@ async function measureCards() {
   document.addEventListener("visibilitychange", interrupt);
   try {
     await document.fonts.ready;
-    for (const card of [...samples, cameraSamples[1]]) {
+    for (const card of [...samples, cameraSamples[1], musicSample]) {
       const times = [];
       for (let i = 0; i < 35; i++) {
         renderCard(slot, { ...card, state: "pending", data: {} });
@@ -127,7 +148,7 @@ async function measureCards() {
         if (i >= 5) times.push(elapsed);
       }
       times.sort((a, b) => a - b);
-      results.push({ kind: card.kind, n: times.length,
+      results.push({ kind: card.data.variant === "now_playing" ? "now_playing" : card.kind, n: times.length,
         median: (times[14] + times[15]) / 2, p95: times[28] });
     }
   } finally {
@@ -142,6 +163,14 @@ async function runChecks() {
   document.body.append(output);
   try {
     const result = checkCards();
+    const slot = slots[0];
+    renderCard(slot, musicSample);
+    const until = performance.now() + 2000;
+    while (!slot.querySelector(".cc-cover img") && performance.now() < until) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    if (!slot.querySelector(".cc-cover img")) throw new Error("missing inline cover");
+    renderCard(slot, samples[0]);
     if (location.search === "?test") {
       // Simulate switching away and back before the next frame arrives.
       const run = measureCards();

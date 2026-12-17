@@ -174,6 +174,42 @@ def test_stage_gets_ready_and_replay_then_live_cards():
     _with_stage(t)
 
 
+def test_the_acceptance_mark_goes_with_the_live_working_card_and_never_with_a_replay():
+    """#478: a stage on this machine measures acceptance to first paint from
+    the brain's own monotonic point. A reconnect or the end of a screen
+    capture must not look like a first paint."""
+    from freefall.server.cards import working_card
+
+    made = working_card("searching", 3.4, accepted_mono=81234.567890123)
+    assert made["data"]["accepted_mono_us"] == 81234567890 and made["data"]["accepted_ms"] == 3
+    assert "accepted_mono_us" not in working_card("searching", 3.4)["data"]
+
+    async def t(hub, path):
+        owner = Owner()
+        reader, writer = await _stage(path)
+        assert await _next(reader) == {"type": "ready", "v": 1}
+        await asyncio.sleep(0.05)
+        assert await hub.publish(made, owner=owner) == 1
+        live = await _next(reader)
+        assert live["data"]["accepted_mono_us"] == 81234567890 and valid(live)
+        assert made["data"]["accepted_mono_us"] == 81234567890  # the caller's card is not changed
+        # A second window: the same card, without the mark.
+        late_reader, late_writer = await _stage(path)
+        assert await _next(late_reader) == {"type": "ready", "v": 1}
+        replayed = await _next(late_reader)
+        assert replayed["id"] == made["id"] and replayed["data"] == {
+            "variant": "working",
+            "label": "searching",
+            "accepted_ms": 3,
+        }
+        # What comes back after a screen capture is the stored card: no mark either.
+        assert "accepted_mono_us" not in hub.cards[made["id"]].msg["data"]
+        writer.close()
+        late_writer.close()
+
+    _with_stage(t)
+
+
 @pytest.mark.parametrize("token", [None, "0" * 64, TOKEN.upper()])
 def test_wrong_or_missing_token_is_refused_and_sees_no_cards(token):
     async def t(hub, path):

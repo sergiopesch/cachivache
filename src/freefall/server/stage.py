@@ -285,6 +285,12 @@ class StageHub:
             delivered = await self._broadcast(msg)
             if not delivered and not keep_undelivered:
                 del self.cards[msg["id"]]
+            elif "accepted_mono_us" in msg["data"]:
+                # The acceptance mark is for the first paint only (#478): a
+                # stage that connects later, or cards coming back after a
+                # screen capture, must not count as one.
+                kept = dict(msg, data={k: v for k, v in msg["data"].items() if k != "accepted_mono_us"})
+                self.cards[msg["id"]].msg = kept
             return delivered
 
     @property

@@ -525,3 +525,29 @@ def test_a_search_result_twin_of_a_catalog_product_is_not_shown_twice():
 
     out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("zara",), catalog=catalog))
     assert [(p.name, p.source) for p in out] == [("Puffer jacket", "channel3")]
+
+
+@pytest.mark.parametrize("catalog_delay", [0.0, 0.1])
+def test_a_priced_page_and_its_catalog_twin_show_once_in_either_order(catalog_delay):
+    url = "https://www.zara.com/uk/en/puffer-jacket-p01234567.html"
+    brown = "https://www.zara.com/uk/en/puffer-jacket-p07654321.html"
+
+    async def run(query):
+        return [Result("PUFFER JACKET - Black", url, ""), Result("PUFFER JACKET - Brown", brown, "")]
+
+    async def fetch(page):
+        await asyncio.sleep(0.03)
+        colour = "Black" if page == url else "Brown"
+        return Product(brand="Zara", name=f"PUFFER JACKET - {colour}", url=page, price=Decimal("49.99"), currency="GBP")
+
+    async def catalog(what, brands):
+        await asyncio.sleep(catalog_delay)
+        return [_priced("Zara", "PUFFER JACKET"), _priced("Zara", "Wool jacket")]
+
+    out = asyncio.run(collect(search=run, fetch=fetch, brands=("zara",), catalog=catalog))
+    names = sorted(p.name for p in out)
+    if catalog_delay:
+        # The pages won: both colours stay, the catalog's twin is not added.
+        assert names == ["Puffer jacket · Black", "Puffer jacket · Brown", "Wool jacket"]
+    else:
+        assert names == ["Puffer jacket", "Wool jacket"]

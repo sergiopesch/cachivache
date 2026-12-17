@@ -186,16 +186,19 @@ async def stream(
     shown: dict[str, int] = {}  # shop -> products yielded, capped at per_brand
     held: list[tuple[str, Product]] = []  # unpriced records waiting for the catalog
     by_name = {BRANDS[k].name: k for k in brands}
-    priced: set[tuple[str, str]] = set()  # (shop, name) the catalog gave: its web twin is not shown again
+    # One product from both sources shows once, whichever answered first.
+    # Compared across sources only (shop + name before the " · " tail, or the
+    # same url): two colours of one jacket from the same source both stay.
+    told: dict[bool, set[tuple[str, str]]] = {True: set(), False: set()}  # web? -> identities shown
 
-    def head(key: str, product: Product) -> tuple[str, str]:
-        return key, tidy(product).name.split(" · ")[0].casefold()
+    def marks(key: str, product: Product) -> set[tuple[str, str]]:
+        return {(key, tidy(product).name.split(" · ")[0].casefold()), (key, product.url)}
 
     def fresh(key: str, product: Product, web: bool = True) -> bool:
-        if shown.get(key, 0) >= per_brand or (web and head(key, product) in priced):
+        mine = marks(key, product)
+        if shown.get(key, 0) >= per_brand or mine & told[not web]:
             return False
-        if not web:
-            priced.add(head(key, product))
+        told[web] |= mine
         shown[key] = shown.get(key, 0) + 1
         return True
 

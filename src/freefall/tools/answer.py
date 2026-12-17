@@ -691,13 +691,16 @@ _HEARD = {
 
 
 def early_shop(clause: str) -> str | None:
-    """The SHOP line for a shopping request in a fixed grammar that names at
-    least one of the three shops ("find me a black jacket on Zara or
-    Uniqlo", or just "slim jeans on Zara"), or None. The item must be
-    clothing words only (see _garment), so a bare phrase cannot be anything
-    else. Such a request can only be SHOP, so the router is
-    skipped. "Buy" and "let's buy" are in the grammar because he says them
-    to see the items; SHOP only searches and shows cards, it never buys."""
+    """The SHOP line for a shopping request in a fixed grammar, or None.
+    Either it names at least one of the three shops ("find me a black jacket
+    on Zara or Uniqlo", or just "slim jeans on Zara"), or it names none and
+    starts with a request word ("find me a black jacket", "I want a white
+    t-shirt"): then the line is the item alone and all three shops are
+    searched. The item must be clothing words only (see _garment), so the
+    phrase cannot be anything else. Such a request can only be SHOP, so the
+    router is skipped. "Buy" and "let's buy" are in the grammar because he
+    says them to see the items; SHOP only searches and shows cards, it never
+    buys."""
     text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
     text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
     text = re.sub(r"[,\s]+(?:please|por favor)$", "", text, flags=re.I)

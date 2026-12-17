@@ -21,13 +21,11 @@ import httpx
 from ..providers._http import client
 from .brands import BRANDS, brand_of
 from .record import Product
+from .search import NOT_MENS  # one vocabulary for "not men's" in both shop sources
 
 URL = "https://api.trychannel3.com/v1/search"
 TIMEOUT_S = 3.0
 LIMIT = 12
-_NOT_MENS = re.compile(
-    r"\b(?:wom[ae]n|ladies|girls?|boys?|child(?:ren)?|kids?|bab(?:y|ies)|mujer(?:es)?|niñ[ao]s?)", re.I
-)
 _CURRENCY = re.compile(r"[A-Z]{3}")
 
 
@@ -38,9 +36,13 @@ class Channel3Error(Exception):
 def request_body(what: str, brand_key: str, limit: int = LIMIT) -> dict:
     """The search for ``what`` on one shop's own site, in stock."""
     filters: dict = {"website_ids": [BRANDS[brand_key].domains[0]], "availability": ["InStock"]}
-    if not _NOT_MENS.search(what):
+    if not NOT_MENS.search(what):
         filters["gender"] = "male"  # as shop.search: Sergio shops for himself unless he says otherwise
     return {"query": " ".join(what.split())[:200], "filters": filters, "limit": limit}
+
+
+def _list(value) -> list:
+    return value if isinstance(value, list) else []
 
 
 def _text(value, n: int) -> str:
@@ -76,7 +78,8 @@ def _sizes(variants) -> tuple[tuple[str, ...], tuple[str, ...]]:
     for option in options if isinstance(options, list) else []:
         if not isinstance(option, dict) or _text(option.get("name"), 20).lower() not in ("size", "sizes", "talla"):
             continue
-        for value in option.get("values") or []:
+        values = option.get("values")
+        for value in values if isinstance(values, list) else []:  # a bare "XL" is not a list of sizes
             if isinstance(value, dict):
                 if value.get("exists") is False:
                     continue
@@ -104,7 +107,7 @@ def read(body, brand_key: str) -> list[Product]:
         name = _text(item.get("title"), 200)
         offers = [
             o
-            for o in item.get("offers") or []
+            for o in _list(item.get("offers"))
             if isinstance(o, dict) and isinstance(o.get("url"), str) and brand_of(o["url"].split("#", 1)[0]) is brand
         ]
         if not name or not offers:
@@ -115,11 +118,13 @@ def read(body, brand_key: str) -> list[Product]:
         stock = offer.get("availability")
         images = tuple(
             i["url"]
-            for i in item.get("images") or []
+            for i in _list(item.get("images"))
             if isinstance(i, dict) and isinstance(i.get("url"), str) and i["url"].startswith("https://")
         )
         notes = () if brand.uk.match(offer["url"]) else ("not the UK shop's page",)
-        sizes, stocked = _sizes(offer.get("variants") or item.get("variants"))
+        sizes, stocked = _sizes(
+            offer.get("variants") if isinstance(offer.get("variants"), dict) else item.get("variants")
+        )
         materials = item.get("materials")
         out.append(
             Product(
@@ -128,7 +133,9 @@ def read(body, brand_key: str) -> list[Product]:
                 url=offer["url"].split("#", 1)[0][:2000],
                 price=price,
                 currency=currency,
-                in_stock={"InStock": True, "OutOfStock": False, "SoldOut": False}.get(stock),
+                in_stock={"InStock": True, "OutOfStock": False, "SoldOut": False}.get(stock)
+                if isinstance(stock, str)
+                else None,
                 sizes=sizes,
                 sizes_in_stock=stocked,
                 images=images[:4],

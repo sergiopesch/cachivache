@@ -167,3 +167,66 @@ def test_the_measuring_command_needs_a_key_and_prints_none(monkeypatch, capsys):
     assert channel3.main(["black jacket", "--shop", "zara", "-n", "2"]) == 0
     out = capsys.readouterr().out
     assert "1 products, 1 on the UK shop, 1 priced, 1 with sizes" in out and "k3-secret" not in out
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"offers": 42},
+        {"images": True},
+        {"offers": [{"url": ZARA_UK, "availability": ["InStock"], "price": {"price": 5, "currency": "GBP"}}]},
+        {
+            "offers": [
+                {"url": "https://www.zara.com:x/uk/en/a-p01234567.html", "price": {"price": 5, "currency": "GBP"}}
+            ]
+        },
+        {"variants": {"options": [{"name": "Size", "values": 12}]}},
+        {"materials": [7]},
+        {"title": 9},
+    ],
+)
+def test_a_malformed_record_never_loses_the_good_one_after_it(monkeypatch, broken):
+    """Mixed data (#425): bad containers and URLs are skipped or left unknown."""
+    body = {"products": [product(id="bad", **broken), product(id="good")]}
+    _with_transport(monkeypatch, lambda request: httpx.Response(200, json=body))
+    found = asyncio.run(channel3.search("black jacket", "zara", "k"))
+    assert found[-1].sku == "good" and found[-1].price == Decimal("69.99")
+    for p in found:
+        assert p.url.startswith("https://www.zara.com/") and p.in_stock in (True, None)
+
+
+@pytest.mark.parametrize("values", ["XL", 12, None, {"label": "M"}, [3, None, ["S"], {"label": 7}]])
+def test_malformed_sizes_never_invent_labels(values):
+    offer = {
+        "url": ZARA_UK,
+        "availability": "InStock",
+        "price": {"price": 5, "currency": "GBP"},
+        "variants": {"options": [{"name": "Size", "values": values}]},
+    }
+    (p,) = channel3.read({"products": [product(offers=[offer])]}, "zara")
+    assert p.sizes == () and p.sizes_in_stock == ()
+
+
+@pytest.mark.parametrize(
+    "what,mens",
+    [
+        ("coats", True),
+        ("black jackets", True),
+        ("boyfriend jeans", True),
+        ("men's shoes", True),
+        ("women's coats", False),
+        ("womens coats", False),
+        ("toddler coat", False),
+        ("infant shoes", False),
+        ("teen jacket", False),
+        ("juniors trousers", False),
+        ("children's coats", False),
+        ("ropa de bebé", False),
+        ("boys trousers", False),
+    ],
+)
+def test_the_gender_filter_agrees_with_the_shop_ranking(what, mens):
+    from freefall.shop import search as shop_search
+
+    assert ("gender" in channel3.request_body(what, "zara")["filters"]) is mens
+    assert (shop_search.NOT_MENS.search(what) is None) is mens

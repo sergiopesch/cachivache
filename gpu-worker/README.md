@@ -138,3 +138,38 @@ cp gpu-worker/bench_silhouettes.py "$before/"
 
 All four scores matched on 1,500 additional synthetic pairs. This measures
 the geometry check alone. GPU reconstruction and likeness remain untested.
+
+## WebGL 2 stage probe
+
+This offline check for #180 opens a fresh GTK stage with one synthetic
+private card on an isolated display. It needs the Linux desktop libraries,
+WebKitGTK 6, Xvfb, D-Bus and Mesa. From the repository root, run
+
+```sh
+for disable in 0 1; do
+  WEBKIT_DISABLE_DMABUF_RENDERER=$disable GSK_RENDERER=cairo \
+    GDK_BACKEND=x11 GSETTINGS_BACKEND=memory PYTHONPATH=clients/linux/desktop \
+    xvfb-run -a dbus-run-session -- /usr/bin/python3 gpu-worker/bench_viewer.py
+done
+```
+
+The probe reads 3D centres from a floating-point texture in a vertex shader.
+It verifies an off-centre marker at each quarter turn by reading pixels
+at the expected position and its mirror. It then draws a rotating ellipsoid
+of 16,383 equal-colour points with a Gaussian opacity profile on a 384 × 384
+canvas. It checks that masking hides the window and removes the canvas and
+card. The installed stage never loads this script.
+
+Both settings passed on the cloud CPU with WebKitGTK 2.52.6. Each cell
+shows the median and p95 in milliseconds for 30 animation frame intervals
+after five warm-ups. The control clears the canvas with no points.
+
+| WEBKIT_DISABLE_DMABUF_RENDERER | Control | Rotating points |
+| --- | ---: | ---: |
+| 0 | 20.0 / 26.0 | 17.0 / 28.0 |
+| 1 | 16.0 / 23.0 | 22.0 / 41.0 |
+
+These intervals include scheduling noise. They do not measure completed
+GPU work or establish 60 fps on the Radeon. The probe checks drawing,
+rotation and masking only. A real viewer still needs the avatar geometry,
+depth sorting, animated rig and comparison with the original captures.

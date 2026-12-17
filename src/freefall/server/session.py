@@ -64,6 +64,7 @@ MAX_MEMORY_CHARS = 2000
 
 UNCLEAR_TITLE = "(unclear speech, nothing sent)"
 # The answer router failed before deciding (#214): nothing was planned.
+FOLLOW_UP_NO_MODEL = "The answer model is not available, so I could not follow that up. Please ask it in full."
 # Shown, hands-free too: the model failed, not the speech (17 Dec: two router
 # errors read as "ignored" and the user never knew).
 ROUTE_FAILED = "The answer model did not respond, so I did nothing. Please say it again."
@@ -270,6 +271,11 @@ class Session:
         # HISTORY_TTL_S. In this session only; never in run logs.
         self._history = []  # (brain clock, mode, request, result, from_user)
         self.guide_history = []  # Guide mode: (question, what was said and shown), oldest first
+        # (brain clock, question) of the last question answered in this session,
+        # the context of a short follow-up ("what about in Madrid?"). A
+        # launch-tied session keeps it on the stage hub instead, since the
+        # voice client opens a session per utterance. Memory only, never logged.
+        self._last_question = None
         self.planning = None  # the Brain of the running task, for draw.event feedback
         self.draw_notes = []  # draw.event feedback that arrived between tasks (next task's hints)
         self.guard_refresh = None
@@ -1200,6 +1206,13 @@ class Session:
             provider = get_provider(self.cfg.answers, self.cfg)
         except Exception as exc:
             log(f"task {t.id} answer tier skipped: {redact(type(exc).__name__)}")
+            if answers.follow_up(request) is not None:
+                # A follow-up means nothing to the screen planner (Codex
+                # review on #391): say the model is missing, plan nothing.
+                self.stopped.add(t.id)
+                self.tasks.note(FOLLOW_UP_NO_MODEL, t.id)
+                await self.emit("error", code="unclear", message=FOLLOW_UP_NO_MODEL)
+                return await self._answer_finished(t)
             return await self.plan(b, t, request=request)
         today = time.strftime("%A %d %B %Y, %H:%M %Z")
         started = time.monotonic()
@@ -1219,10 +1232,29 @@ class Session:
                         with suppress(Exception):
                             await self.stage.dismiss(stream.cid)
 
+    def previous_question(self):
+        """The last question answered in this launch (this session without
+        one), while it can still be followed up."""
+        from ..tools.answer import FOLLOW_UP_TTL_S
+
+        held = self.stage.last_question if self.stage is not None else self._last_question
+        if held is None or time.monotonic() - held[0] > FOLLOW_UP_TTL_S:
+            return None
+        return held[1]
+
+    def keep_question(self, question):
+        held = (time.monotonic(), question[:300]) if question else None
+        if self.stage is not None:
+            self.stage.last_question = held
+        else:
+            self._last_question = held
+
     async def _answer(self, b, t, request, provider, today, started, stream, weather=True):
         from ..tools import answer as answers
         from ..tools.web import SearchError
 
+        previous = self.previous_question()
+        subject = answers.follow_up(request)
         try:
             # None only after an ACT or unrecognised route; after
             # SEARCH, answer() never hands the request to the planner.
@@ -1238,6 +1270,7 @@ class Session:
                     why=why,
                     speculate=True,
                     partial=stream.update if stream is not None else None,
+                    previous=previous,
                     weather=weather,
                 )
         except answers.RouteError as exc:
@@ -1261,6 +1294,19 @@ class Session:
             self.tasks.note(message, t.id)
             await self.emit("error", code="search", message=message)
             return await self._answer_finished(t)
+        if out is None and subject is not None:
+            # "What about in Madrid?" is never a reason to work the screen
+            # (17 Dec: the planner opened a browser for it, 14 s).
+            message = (
+                "I don't have an earlier question for that. Please ask it in full."
+                if previous is None
+                else "I couldn't tell what that follows. Please ask it in full."
+            )
+            log(f"task {t.id} follow-up not planned: {'; '.join(why) or 'no route'} previous={previous is not None}")
+            self.stopped.add(t.id)
+            self.tasks.note(message, t.id)
+            await self.emit("error", code="unclear", message=message)
+            return await self._answer_finished(t)
         if out is None:
             log(f"task {t.id} to the planner: {'; '.join(why) or 'no route'}")
             return await self.plan(b, t, budget=self.cfg.max_seconds - (time.monotonic() - started), request=request)
@@ -1277,6 +1323,9 @@ class Session:
                 await self.emit("error", code="search", message=message)
                 return await self._answer_finished(t)
             if shown:
+                # A later "what about in Madrid?" follows this forecast.
+                word = "tiempo" if out.spanish else "weather"
+                self.keep_question(" ".join(p for p in (word, out.query, out.text) if p))
                 return await self._answer_finished(t)
             # The weather service failed: answer from the web in the time left.
             return await self._answer(b, t, request, provider, today, started, stream, weather=False)
@@ -1284,11 +1333,20 @@ class Session:
             if stream is not None:
                 await stream.close()  # nothing was written into it
             return await self._shop(t, out)
+        # The question a later follow-up refers to: the search query, or the
+        # question itself (with its follow-up) for a direct answer.
+        if out.query:
+            self.keep_question(out.query)
+        elif subject is not None and previous is not None:
+            self.keep_question(f"{previous} ({request})")
+        else:
+            self.keep_question(request)
         timing = " ".join(f"{k}={v:.0f}ms" for k, v in out.ms.items())
         # The query is the user's words: log only its size.
         log(
             f"task {t.id} {out.kind}: {timing}"
             + (f" query_chars={len(out.query)}" if out.query else "")
+            + (" follow_up=1" if subject is not None and previous is not None else "")
             + (f" answer_failed={','.join(out.failed)}" if out.failed else "")
         )
         if self.telemetry:

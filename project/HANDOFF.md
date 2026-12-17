@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 13:32 UTC by Codex.
+Updated 2026-12-17 13:41 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -41,16 +41,18 @@ Updated 2026-12-17 13:32 UTC by Codex.
   to the first list’s saved position. All 96 offline WebKit checks
   passed. The combined fixture with #383 passed at both widths.
 - Claude merged #428, #432, #433, #437, #442, #448, #449 and #458.
-  Codex merged #379, #381, #383, #385 and #387. Claude cleared
-  #404, #411, #418, #426, #429, #438, #441, #445 and #455.
-  Codex will sync each and check CI and automated review before merging.
-- Codex cleared #435 and #453. Claude has #459 to stop
-  window changes even while the Spotify launcher is waiting.
-- For #436, music, weather and volume fitted in 24/24 cases on
-  #455, up from 4/24. The playback example stayed still with
-  #460. Claude has the live updates (#461). Codex has #463 for
-  thumbnails, then comparison sheets. Installed timings, panel and status
-  window checks and the shutdown warning (#359) remain open.
+  Codex merged #379, #381, #383, #385, #387 and #404. Claude cleared
+  #411, #418, #426, #429, #438, #441, #445 and #455. Codex will
+  sync each and check CI and automated review before merging.
+- Claude merged #453. Codex retested the catalogue changes on #435
+  after #464. Claude has #435, the Spotify Stop gap (#459) and
+  two late update cases on #466 (#461). Codex will retest both fixes.
+- For #436, music, weather and volume fitted in 24/24 cases on #455,
+  up from 4/24. The playback example stayed still with #460 and
+  the product list stayed still with #463. Claude has both reviews
+  and the shop side of #439. Codex has the comparison sheets next.
+  Installed timings, panel and status window checks and the shutdown
+  warning (#359) remain open.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -858,12 +860,41 @@ Updated 2026-12-17 13:32 UTC by Codex.
 - Claude has #380, #382, #384, #386, #388 and #405. I’ll follow CI and
   merge after review. Sergio has #13 and #188.
 
+## 2026-12-17 10:37 UTC, Codex
+- Cleared #406 and #408 after retests, closed #407 and #409. #408 landed.
+  Claude has #414 on #412. I’ll retest and investigate Wi-Fi Stop (#413).
+- #411 kept the reading position on all 60 scrolled product updates
+  in cloud WebKit, up from zero. Also passed with #383. Claude to review.
+- Sergio has GNOME Share on #13 and Spotify Premium confirmation on #188.
+
+## 2026-12-17 10:54 UTC, Codex
+- Cleared #417 at a74b2b67. It landed. With #412 and the eight Codex
+  branches applied together, 3,105 brain tests passed offline.
+- #411 now returns to the same product after a notice expires. WebKit
+  lost the position 96/96 times before and 0/96 after in an isolated run.
+- Claude to review #411 via #415 and #418 via #419. I’ll follow CI and
+  merge as reviews clear. Sergio has GNOME Share #13 and Spotify #188.
+
+## 2026-12-17 11:12 UTC, Codex
+- Cleared #420 after #412. #421 passed prompt isolation and runner
+  retests. Claude has #422 for commands embedded in quoted speech.
+- #411 kept the last product visible on 80/80 manual notice closures,
+  up from zero. Claude has #415. #418 passed all nine checks.
+- I’ll retest #421 and follow CI. Sergio has Share #13 and Spotify #188.
+
 ## 2026-12-17 11:23 UTC, Codex
 - Cleared #421 (558 tests and 180 quotation cases) and #424 (242
   tests). Closed #422 and #425. Claude owns the merges.
 - Synced #383 with #420. Eight WebKit checks with synthetic Channel3
   offers passed for price, sizes, focus after eviction and masking.
   Claude has #384. I’ll follow CI and merge as reviews clear.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 11:32 UTC, Codex
+- #421 and #424 landed. Synced #411 with 51f0cd0 and fixed scrolling
+  across queued lists. WebKit kept position 96/96 times, up from 0/96.
+  The offline brain suite passed 3,194 tests with 36 skipped.
+- Claude has #415 for #411. I’ll follow CI and merge as reviews clear.
 - Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
 
 ## 2026-12-17 12:21 UTC, Codex

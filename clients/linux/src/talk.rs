@@ -192,7 +192,7 @@ pub fn push_to_talk(a: Args) -> Result<(), String> {
 /// waits for it. A failure is one log line; the first play then starts the
 /// app as before.
 #[cfg(target_os = "linux")]
-fn warm_music(mode: freefall_client_core::protocol::Mode) {
+fn warm_music(mode: freefall_client_core::protocol::Mode, stops: &crate::standby::Stops) {
     use freefall_client_core::backend::Launcher;
     use freefall_client_core::protocol::Mode;
 
@@ -200,11 +200,14 @@ fn warm_music(mode: freefall_client_core::protocol::Mode) {
     if !crate::media::warms(matches!(mode, Mode::Background | Mode::Drive), setting.as_deref()) {
         return;
     }
-    std::thread::spawn(|| {
+    // From here on: a Stop means no launch, and ends the window watch.
+    let stopped = stops.since();
+    std::thread::spawn(move || {
         let started = crate::media::Mpris::session().and_then(|player| {
             crate::media::warm(
                 &player,
-                || crate::hide::spawn("spotify"),
+                &stopped,
+                || crate::hide::try_spawn("spotify"),
                 || {
                     crate::apps::GioLauncher::default()
                         .open("Spotify", freefall_client_core::backend::OpenScope::AppOnly)
@@ -213,8 +216,12 @@ fn warm_music(mode: freefall_client_core::protocol::Mode) {
             )
         });
         // Quiet on success: the desktop app reads this stream for status.
-        if let Err(e) = started {
-            eprintln!("! {e}");
+        match started {
+            Ok(Some(watch)) => {
+                crate::hide::end_on_stop(&watch, &stopped, crate::hide::WATCH, Duration::from_millis(30));
+            }
+            Ok(None) => {}
+            Err(e) => eprintln!("! {e}"),
         }
     });
 }
@@ -259,7 +266,7 @@ fn run(a: Args) -> Result<(), String> {
         stops.clone(),
         quit,
     );
-    warm_music(a.mode);
+    warm_music(a.mode, &stops);
     // Said before any request: with a saved restore token GNOME may share
     // the screen again with no picker.
     eprintln!("{}", crate::disclosure(&a));

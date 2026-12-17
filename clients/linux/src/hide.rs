@@ -80,28 +80,43 @@ impl Watch {
 /// window may show.
 #[cfg(target_os = "linux")]
 pub fn spawn(class: &'static str) -> Watch {
+    try_spawn(class).unwrap_or_else(|e| {
+        eprintln!("! could not keep {class} minimised: {e}");
+        Watch::default()
+    })
+}
+
+/// `spawn` for a launch nobody asked for: the error comes back, so the
+/// caller can leave the app closed instead of showing its window.
+#[cfg(target_os = "linux")]
+pub fn try_spawn(class: &'static str) -> Result<Watch, String> {
     let watch = Watch::default();
-    let mut x = match X11Windows::connect() {
-        Ok(x) => x,
-        Err(e) => {
-            eprintln!("! could not keep {class} minimised: {e}");
-            return watch;
-        }
-    };
-    let existing: HashSet<u32> = match x.matching(class) {
-        Ok(v) => v.into_iter().map(|(id, _)| id).collect(),
-        Err(e) => {
-            eprintln!("! could not keep {class} minimised: {e}");
-            return watch;
-        }
-    };
+    let mut x = X11Windows::connect()?;
+    let existing: HashSet<u32> = x.matching(class)?.into_iter().map(|(id, _)| id).collect();
     let w = watch.clone();
     std::thread::spawn(move || {
         if let Err(e) = minimise_new(&mut x, class, &existing, WATCH, POLL, &|| !w.stopped()) {
             eprintln!("! could not keep {class} minimised: {e}");
         }
     });
-    watch
+    Ok(watch)
+}
+
+/// End `watch` the moment `stopped` says so, for as long as the watch runs
+/// (`span`). Returns whether it was ended. After a Stop nothing of ours may
+/// keep touching windows.
+pub fn end_on_stop(watch: &Watch, stopped: &dyn Fn() -> bool, span: Duration, poll: Duration) -> bool {
+    let end = Instant::now() + span;
+    loop {
+        if stopped() {
+            watch.stop();
+            return true;
+        }
+        if watch.stopped() || Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(poll);
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -336,5 +351,41 @@ mod tests {
         .unwrap();
         assert_eq!(n, 0);
         assert!(f.sent.is_empty());
+    }
+
+    #[test]
+    fn a_stop_ends_the_watch_and_no_window_is_minimised_after_it() {
+        // Codex on #457: the watch of a launch made at startup kept
+        // minimising for ten seconds after Stop.
+        let watch = Watch::default();
+        let stop = AtomicBool::new(false);
+        assert!(!end_on_stop(
+            &watch,
+            &|| false,
+            Duration::from_millis(20),
+            Duration::from_millis(1)
+        ));
+        assert!(!watch.stopped(), "no Stop: the watch runs its course");
+        stop.store(true, Ordering::SeqCst);
+        assert!(end_on_stop(
+            &watch,
+            &|| stop.load(Ordering::SeqCst),
+            WATCH,
+            Duration::from_millis(1)
+        ));
+        let mut f = Fake {
+            frames: vec![vec![(7, true)]],
+            at: 0,
+            sent: vec![],
+        };
+        let sent = minimise_new(
+            &mut f,
+            "spotify",
+            &HashSet::new(),
+            WATCH,
+            Duration::from_millis(1),
+            &|| !watch.stopped(),
+        );
+        assert_eq!((sent, f.sent.len()), (Ok(0), 0));
     }
 }

@@ -105,18 +105,28 @@ class Spotify:
         ("house music"), otherwise Spotify's best match (an artist, a song
         or a playlist). An answer kept from an earlier accepted request is
         used again. `keep=False` is for a lookup made before the request is
-        accepted (tools/ahead.py): it may read a kept answer but leaves
-        nothing behind; the request that takes its result calls `keep`."""
+        accepted (tools/ahead.py): always a fresh search that leaves
+        nothing behind, so what the accepted request later keeps is never
+        an old answer given a new lifetime. The caller checks `kept` first
+        and starts no early search when an answer is already there."""
         words = " ".join(words.split())[:100]
         if not words:
             return None
-        kept = self._found.get(words.casefold())
-        if kept is not None and self._clock() - kept[0] < CACHE_S:
-            return kept[1]
+        if not keep:
+            return await self._search(words)
+        kept = self.kept(words)
+        if kept is not None:
+            return kept
         found = await self._search(words)
-        if keep:
-            self.keep(words, found)
+        self.keep(words, found)
         return found
+
+    def kept(self, words: str) -> Found | None:
+        """The answer still being kept for `words`, if any. Nothing is sent."""
+        held = self._found.get(" ".join(words.split())[:100].casefold())
+        if held is not None and self._clock() - held[0] < CACHE_S:
+            return held[1]
+        return None
 
     def keep(self, words: str, found: Found | None) -> None:
         """Remember the answer to an accepted request for `CACHE_S`. Each

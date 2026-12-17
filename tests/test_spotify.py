@@ -206,9 +206,12 @@ def test_a_lookup_made_before_the_request_is_accepted_leaves_nothing_behind(fake
     async def go():
         early = await sp.find("house music", keep=False)
         assert early is not None and sp._found == {}  # withdrawn words: nothing kept
-        assert await sp.find("house music", keep=False) == early and _searches(f) == 2
+        assert sp.kept("house music") is None
         sp.keep("House  music", early)  # the accepted request took the result
-        assert await sp.find("house music", keep=False) == early and _searches(f) == 2  # read only
+        assert sp.kept(" house MUSIC") == early and _searches(f) == 1  # asked without a request
+        # An early lookup is always a fresh search, never a kept answer
+        # handed back to be kept for another 15 minutes.
+        assert await sp.find("house music", keep=False) == early and _searches(f) == 2
         sp._forget("house music", sp._found["house music"])
 
     asyncio.run(go())

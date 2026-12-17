@@ -1,6 +1,7 @@
 """Check the real GTK status window on an isolated display with no services."""
 
 import argparse
+import os
 import statistics
 import sys
 import time
@@ -181,6 +182,8 @@ def main():
     assert {case[0] for case in cases} == set(Phase)
     manager = Adw.StyleManager.get_default()
     try:
+        if os.environ.get("ADW_DEBUG_HIGH_CONTRAST") == "1":
+            assert manager.get_high_contrast(), "High contrast requested but unavailable"
         if args.measure:
             window.present()
             measure_history(window)

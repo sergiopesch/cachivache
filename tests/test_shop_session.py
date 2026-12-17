@@ -1,0 +1,160 @@
+"""Step C: a shopping request becomes a products card filled as pages arrive
+(offline: fake router outcome, fake shop stream, real stage hub)."""
+
+import asyncio
+from decimal import Decimal
+
+import pytest
+
+from freefall.shop import search as shop
+from freefall.shop.record import Product
+from freefall.tools import answer as answers
+
+from test_answers import _stage_session_answer
+
+ZARA = "https://www.zara.com/uk/en/jacket-p01234567.html"
+UNIQLO = "https://www.uniqlo.com/uk/en/products/E465185-000"
+
+
+@pytest.mark.parametrize(
+    "text,brands,what",
+    [
+        ("black jacket on Zara", ("zara",), "black jacket"),
+        ("white sneakers at Zara or Uniqlo", ("zara", "uniqlo"), "white sneakers"),
+        ("Burberry's trench coat", ("burberry",), "trench coat"),
+        ("slim jeans", ("zara", "uniqlo", "burberry"), "slim jeans"),
+        ("chaqueta negra de Zara y Uniqlo", ("zara", "uniqlo"), "chaqueta negra"),
+    ],
+)
+def test_parse_query(text, brands, what):
+    assert shop.parse_query(text) == (brands, what)
+
+
+def test_route_reads_shop():
+    assert answers.route("SHOP black jacket on Zara") == ("shop", "black jacket on Zara")
+    assert answers.route("SHOP") == ("act", "")
+
+
+def test_a_shop_route_returns_without_searching_the_web():
+    from freefall.providers.fake import FakeProvider
+
+    async def no_search(*a, **kw):
+        raise AssertionError("web search for a shop request")
+
+    out = asyncio.run(
+        answers.answer(
+            "find me a black jacket on Zara",
+            FakeProvider(script="SHOP black jacket on Zara\n"),
+            "k",
+            today="today",
+            search=no_search,
+        )
+    )
+    assert out.kind == "shop" and out.query == "black jacket on Zara" and out.text == ""
+
+
+def _shop_run(monkeypatch, connect_window, key="k"):
+    calls = {}
+
+    async def fake_answer(request, provider, k, **kw):
+        return answers.Outcome("shop", "", "black jacket on Zara or Uniqlo", ms={"route": 1.0})
+
+    async def fake_stream(what, search, brands=(), **kw):
+        calls["what"], calls["brands"] = what, brands
+        for url, brand in ((ZARA, "Zara"), (UNIQLO, "Uniqlo")):
+            await asyncio.sleep(0.01)
+            yield Product(brand=brand, name="Jacket", url=url, price=Decimal("59.9"), currency="GBP", in_stock=True)
+
+    monkeypatch.setattr(shop, "stream", fake_stream)
+    monkeypatch.setattr(shop, "brave", lambda k: ("brave", k))
+    if key:
+        monkeypatch.setenv("BRAVE_SEARCH_API_KEY", key)
+    else:
+        monkeypatch.delenv("BRAVE_SEARCH_API_KEY", raising=False)
+        monkeypatch.delenv("BRAVE_API_KEY", raising=False)
+    seen, shown, replay = _stage_session_answer(monkeypatch, connect_window, fake_answer)
+    return seen, shown, replay, calls
+
+
+def test_a_shop_request_fills_one_products_card_as_products_arrive(monkeypatch):
+    seen, shown, _, calls = _shop_run(monkeypatch, connect_window=True)
+    assert calls == {"what": "black jacket", "brands": ("zara", "uniqlo")}
+    cards = [m for m in shown if m.get("type") == "card"]
+    assert [c["state"] for c in cards] == ["pending", "pending", "pending", "ready"]
+    assert len({c["id"] for c in cards}) == 1 and cards[0]["kind"] == "products"
+    assert [len(c["data"]["items"]) for c in cards] == [0, 1, 2, 2]
+    assert cards[-1]["data"]["text"] == "2 from Zara, Uniqlo"
+    assert [e for e in seen if e["type"] == "say"] == []
+    assert not any(e["type"] == "computer.commands" for e in seen)
+    assert seen[-1]["data"]["state"] == "done"
+
+
+def test_with_no_stage_the_result_is_one_say_line(monkeypatch):
+    seen, _, replay, _ = _shop_run(monkeypatch, connect_window=False)
+    assert [e["data"]["text"] for e in seen if e["type"] == "say"] == ["black jacket: 2 from Zara, Uniqlo"]
+    assert replay == [{"type": "ready", "v": 1}]
+
+
+def test_no_brave_key_is_reported_not_planned(monkeypatch):
+    seen, shown, _, calls = _shop_run(monkeypatch, connect_window=True, key=None)
+    assert calls == {} and not [m for m in shown if m.get("type") == "card"]
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["search"]
+    assert not any(e["type"] == "computer.commands" for e in seen)
+
+
+def _hub_spy(monkeypatch):
+    from freefall.server import cards
+    from freefall.server.stage import StageHub
+
+    hubs = []
+    orig = StageHub.__init__
+
+    def init(self, *a, **kw):
+        orig(self, *a, **kw)
+        hubs.append(self)
+
+    monkeypatch.setattr(StageHub, "__init__", init)
+    monkeypatch.setattr(cards, "card_id", lambda: "c_shop")
+    return hubs
+
+
+def test_a_search_that_fails_midway_takes_its_card_down(monkeypatch):
+    _hub_spy(monkeypatch)
+
+    async def fake_answer(request, provider, k, **kw):
+        return answers.Outcome("shop", "", "black jacket", ms={"route": 1.0})
+
+    async def broken(what, search, brands=(), **kw):
+        yield Product(brand="Zara", name="Jacket", url=ZARA)
+        raise RuntimeError("network fell over")
+
+    monkeypatch.setattr(shop, "stream", broken)
+    monkeypatch.setattr(shop, "brave", lambda k: None)
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "k")
+    seen, shown, replay = _stage_session_answer(monkeypatch, True, fake_answer)
+    types = [(m.get("type"), m.get("id"), m.get("state")) for m in shown]
+    assert types[-1] == ("dismiss", "c_shop", None)
+    assert replay == [{"type": "ready", "v": 1}]  # nothing left to replay
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["search"]
+    assert not any(e["type"] == "computer.commands" for e in seen)
+
+
+def test_a_card_the_user_closed_while_it_filled_gets_no_notification(monkeypatch):
+    hubs = _hub_spy(monkeypatch)
+
+    async def fake_answer(request, provider, k, **kw):
+        return answers.Outcome("shop", "", "black jacket", ms={"route": 1.0})
+
+    async def closes(what, search, brands=(), **kw):
+        yield Product(brand="Zara", name="Jacket", url=ZARA)
+        await asyncio.sleep(0.05)
+        await hubs[0].dismiss("c_shop")  # as a Dismiss click does
+        yield Product(brand="Uniqlo", name="Tee", url=UNIQLO)
+
+    monkeypatch.setattr(shop, "stream", closes)
+    monkeypatch.setattr(shop, "brave", lambda k: None)
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "k")
+    seen, shown, _ = _stage_session_answer(monkeypatch, True, fake_answer)
+    assert [e for e in seen if e["type"] == "say"] == []
+    assert not [m for m in shown if m.get("type") == "card" and m["state"] == "ready"]
+    assert seen[-1]["data"]["state"] == "done"

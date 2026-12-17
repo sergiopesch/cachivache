@@ -35,6 +35,10 @@ ANSWER <answer>
   You can answer fully and correctly right now without the web or the screen: arithmetic, unit
   conversions, spelling, definitions, general knowledge that does not change. One or two short
   sentences, in the user's language.
+SHOP <item words>
+  The request asks to find, recommend or look at clothes, shoes or accessories to buy in
+  shops (Zara, Uniqlo, Burberry or any). Write only the item and the shops named, for example
+  "black wool jacket on Zara". Never buy anything.
 ACT
   The request asks to do something on the computer (open, close, click, type, write, play,
   change a setting, send, buy, delete), mentions what is on the screen, or you are unsure.
@@ -59,7 +63,7 @@ class RouteError(Exception):
 
 @dataclass
 class Outcome:
-    kind: str  # "search" | "answer"
+    kind: str  # "search" | "answer" | "shop"
     text: str
     query: str = ""
     sources: list[web.Result] = field(default_factory=list)
@@ -147,7 +151,7 @@ def spoken_clause(text: str) -> str | None:
 
 
 def route(reply: str) -> tuple[str, str]:
-    """("search", query) / ("answer", text) / ("act", "") from the router's line."""
+    """("search", query) / ("answer", text) / ("shop", item words) / ("act", "") from the router's line."""
     line = reply.strip().splitlines()[0].strip() if reply.strip() else ""
     head, _, rest = line.partition(" ")
     head = head.strip().upper().rstrip(":")
@@ -156,6 +160,8 @@ def route(reply: str) -> tuple[str, str]:
         return "search", rest[:300]
     if head == "ANSWER" and rest:
         return "answer", rest[:600]
+    if head == "SHOP" and rest:
+        return "shop", rest[:200]
     return "act", ""
 
 
@@ -389,6 +395,9 @@ async def answer(
         _drop(early)
     if kind == "answer":
         return Outcome("answer", text, ms=ms)
+    if kind == "shop":
+        # The caller searches the shops and shows product cards (shop.search).
+        return Outcome("shop", "", text, ms=ms)
     if kind != "search":
         if why is not None:
             label = "ACT" if reply.strip().upper().startswith("ACT") else "unrecognised route"

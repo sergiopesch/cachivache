@@ -41,9 +41,11 @@ def _product(n=1, image=IMG):
 @pytest.fixture(autouse=True)
 def _empty_cache():
     thumbs._cache.clear()
+    thumbs._failed.clear()
     cover._cache.clear()
     yield
     thumbs._cache.clear()
+    thumbs._failed.clear()
 
 
 def test_a_thumbnail_is_a_small_jpeg_within_the_bounds():
@@ -176,3 +178,28 @@ def test_the_card_carries_thumb_only_where_one_was_made_and_a_repeat_has_it_at_o
     assert "thumb" not in products_card("jackets", [_product(1)])["data"]["items"][0]
     # Fetched before: there with the items, no second fetch needed.
     assert thumbs.cached([_product(1), _product(2, None)]) == got
+
+
+def test_a_picture_that_failed_is_not_asked_for_again_and_the_log_says_why(monkeypatch):
+    asked = []
+
+    def handler(request):
+        asked.append(request.url.path)
+        return httpx.Response(403)
+
+    async def run():
+        async with _http(handler) as http:
+            items = [_product(1), _product(2, "https://cdn.trychannel3.com/p/2.jpg")]
+            assert thumbs.missing(items)
+            first = await thumbs.fetch(items, http=http)
+            again = await thumbs.fetch(items, http=http)
+            return items, first, again
+
+    items, first, again = asyncio.run(run())
+    assert first == {} and again == {} and len(asked) == 2  # one try each, no second round
+    assert not thumbs.missing(items)  # so a repeat sends no second card
+    assert thumbs.failures(items) == ["status 403 x2"]
+    # Later it is worth another try.
+    clock = thumbs.time.monotonic()
+    monkeypatch.setattr(thumbs.time, "monotonic", lambda: clock + thumbs.FAILED_S + 1)
+    assert thumbs.missing(items) and thumbs.failures(items) == []

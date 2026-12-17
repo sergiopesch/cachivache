@@ -103,10 +103,18 @@ async def fetch(
     limit: int = MAX_JPEG,
     cache: OrderedDict[str, str] | None = None,
     cache_size: int = CACHE_SIZE,
+    why: list[str] | None = None,
 ) -> str | None:
     """The cover at ``url`` as a JPEG data URL, or None. Cached by URL.
     ``hosts``, ``side``, ``limit`` and ``cache`` let another kind of picture
-    (product thumbnails) use the same guarded route with its own bounds."""
+    (product thumbnails) use the same guarded route with its own bounds.
+    ``why`` collects a short reason for a failure (a status, "timeout"; never
+    the URL), so a log can say why a picture is missing."""
+
+    def no(reason: str) -> None:
+        if why is not None:
+            why.append(reason)
+
     _cache = globals()["_cache"] if cache is None else cache
     if not allowed(url, hosts):
         return None
@@ -119,16 +127,20 @@ async def fetch(
         async with asyncio.timeout(timeout):
             async with http.stream("GET", url, follow_redirects=False) as resp:
                 if resp.status_code != 200:
-                    return None
+                    return no(f"status {resp.status_code}")
                 body = bytearray()
                 async for chunk in resp.aiter_bytes():
                     body += chunk
                     if len(body) > MAX_FETCH:
-                        return None
+                        return no("too large")
             art = await asyncio.to_thread(encode, bytes(body), side, limit)
-    except (TimeoutError, httpx.HTTPError):
-        return None
-    if art is not None:
+    except TimeoutError:
+        return no("timeout")
+    except httpx.HTTPError as e:
+        return no(type(e).__name__)
+    if art is None:
+        no("not a picture within the bounds")
+    else:
         _cache[url] = art
         while len(_cache) > cache_size:
             _cache.popitem(last=False)

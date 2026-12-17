@@ -1902,9 +1902,11 @@ class Session:
             t0 = time.monotonic()
             got = await thumbs.fetch(found)
             other = thumbs.skipped_hosts(found)
+            failed = thumbs.failures(found)
             log(
                 f"shop thumbs: {len(got)} of {len(found)} in {(time.monotonic() - t0) * 1000:.0f}ms"
                 + (f" (hosts not on the list: {', '.join(other)})" if other else "")
+                + (f" (failed: {', '.join(failed)})" if failed else "")
             )
             if not got:
                 return

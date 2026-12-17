@@ -206,3 +206,89 @@ def test_saved_progress_callback_detaches_when_build_ends(jobs, outcome):
         assert ref() is None
 
     asyncio.run(run())
+
+
+def test_prewarm_is_scoped_and_releases_unused_work(jobs):
+    async def run():
+        started, stopped = asyncio.Event(), asyncio.Event()
+
+        class Waiting(jobs.SyntheticBackend):
+            async def warm(self):
+                started.set()
+                try:
+                    await asyncio.Future()
+                finally:
+                    stopped.set()
+
+        async with jobs.prewarm(Waiting()) as prepared:
+            await asyncio.wait_for(started.wait(), 2)
+        assert stopped.is_set()
+        with pytest.raises(RuntimeError, match="closed"):
+            await prepared.warm()
+
+    asyncio.run(run())
+
+
+def test_prewarm_failure_skips_build_and_does_not_poison_next_request(jobs, capsys):
+    class Once(jobs.SyntheticBackend):
+        calls = 0
+
+        async def warm(self):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("PRIVATE_WARMUP")
+
+    async def run():
+        backend = Once()
+        for expected in ("failed", "delivered"):
+            events, results = [], []
+            async with jobs.prewarm(backend) as prepared:
+                task = jobs.submit(
+                    prepared, sample(jobs), current=lambda: "a", progress=events.append, deliver=results.append
+                )
+                assert await task == expected
+            if expected == "failed":
+                assert events == ["warming"] and not results
+        assert backend.calls == 2
+
+    asyncio.run(run())
+    assert "PRIVATE_WARMUP" not in str(capsys.readouterr())
+
+
+def test_prewarm_is_shared_but_cancellation_and_revision_checks_are_per_job(jobs):
+    async def run():
+        release = asyncio.Event()
+        calls = []
+        results = []
+        revision = "a"
+
+        class Waiting(jobs.SyntheticBackend):
+            async def warm(self):
+                calls.append("warm")
+                await release.wait()
+
+            async def build(self, capture, progress):
+                calls.append(capture.revision)
+                return await super().build(capture, progress)
+
+        async with jobs.prewarm(Waiting()) as prepared:
+
+            def start(item, current):
+                return jobs.submit(prepared, item, current=current, progress=lambda _: None, deliver=results.append)
+
+            cancelled = start(sample(jobs, "stop"), lambda: "stop")
+            stale = start(sample(jobs), lambda: revision)
+            live = start(sample(jobs, "b"), lambda: "b")
+            await asyncio.sleep(0)
+            assert calls == ["warm"]
+            cancelled.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await cancelled
+            revision = None
+            release.set()
+            assert await stale == "stale"
+            assert await live == "delivered"
+        assert [r.revision for r in results] == ["b"]
+        assert calls == ["warm", "b"]
+
+    asyncio.run(run())

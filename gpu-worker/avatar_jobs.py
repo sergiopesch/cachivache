@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
@@ -32,6 +33,45 @@ class Backend(Protocol):
     async def warm(self) -> None: ...
 
     async def build(self, capture: Capture, progress: Callable[[Phase], None]) -> Result: ...
+
+
+@asynccontextmanager
+async def prewarm(backend: Backend) -> AsyncIterator[Backend]:
+    """Start one input-free warm-up before independent work in a wardrobe request.
+
+    Submit through the yielded backend and await all jobs inside the scope.
+    The scope owns the warm-up, so cancelling one waiter cannot cancel another.
+    """
+
+    async def start() -> bool:
+        try:
+            await backend.warm()
+        except Exception:
+            # A failed warm-up may have no waiter. Discard provider details.
+            return False
+        return True
+
+    pending = asyncio.create_task(start())
+    closed = False
+
+    class Prepared:
+        async def warm(self) -> None:
+            if closed:
+                raise RuntimeError("warm-up scope closed")
+            ready = await asyncio.shield(pending)
+            if closed or not ready:
+                raise RuntimeError("worker unavailable")
+
+        async def build(self, capture: Capture, progress: Callable[[Phase], None]) -> Result:
+            await self.warm()
+            return await backend.build(capture, progress)
+
+    try:
+        yield Prepared()
+    finally:
+        closed = True
+        pending.cancel()
+        await asyncio.gather(pending, return_exceptions=True)
 
 
 def submit(

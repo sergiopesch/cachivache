@@ -145,3 +145,40 @@ def now_playing_card(track: dict, cid: str | None = None) -> dict:
         # and out of the window's spoken status line.
         "private": True,
     }
+
+
+_POSE_NAMES = {"front": "Front", "side": "Side", "back": "Back"}
+
+
+def camera_card(view, cid: str | None = None) -> dict:
+    """The hands-free capture's state (studio.capture.View) as a camera card.
+
+    Data only: which pose, the hint or the countdown, and whether photos are
+    being saved. The live preview never travels in a card. Private, so it is
+    masked like everything else before a hosted screen capture."""
+    if view.phase == "done":
+        title = "Photos taken" if view.armed else "Dry run: no photo saved"
+    elif view.phase == "stopped":
+        title = "Capture stopped"
+    else:
+        title = f"{_POSE_NAMES.get(view.pose, 'Pose')} · {view.step} of {view.of}"
+    data = {
+        "phase": view.phase,
+        "pose": view.pose,
+        "step": view.step,
+        "of": view.of,
+        "hint": _cut(view.hint, 80),
+        "countdown": view.countdown,
+        "saving": view.armed,
+        # Plain line for the generic template until Codex's camera look lands (#261).
+        "text": str(view.countdown) if view.phase == "countdown" else _cut(view.hint, 80),
+    }
+    return {
+        "id": cid or card_id(),
+        "kind": "camera",
+        "state": "ready",
+        "title": title,
+        "data": data,
+        "actions": [],
+        "private": True,
+    }

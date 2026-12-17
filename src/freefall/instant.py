@@ -112,9 +112,16 @@ def _volume_words() -> dict[str, int]:
 
 
 _VOLUME_WORDS = _volume_words()
+# The thing being turned: speech often names the music, and speech to text
+# hears "the" as "their" ("turn their music down").
+_LOUDNESS = r"(?:(?:the|my|their|this|that)\s+)?(?:volume|music|sound|song)"
+_A_BIT = r"(?:\s+(?:a\s+(?:little\s+)?bit|a\s+little|slightly|a\s+touch))?"
 _VOLUME_STEP = re.compile(
-    r"^(?:(?:turn|put)\s+(?:the\s+)?volume\s+(up|down)|(?:turn|put)\s+(up|down)\s+the\s+volume"
-    r"|(raise|lower)\s+the\s+volume|volume\s+(up|down)|(louder|quieter|softer))$",
+    rf"^(?:(?:turn|put)\s+{_LOUDNESS}\s+(up|down|lower|louder|quieter|softer){_A_BIT}"
+    rf"|(?:turn|put)\s+(up|down)\s+{_LOUDNESS}{_A_BIT}"
+    rf"|(raise|lower)\s+{_LOUDNESS}{_A_BIT}"
+    rf"|(?:make\s+)?{_LOUDNESS}\s+(louder|quieter|softer|lower){_A_BIT}"
+    r"|volume\s+(up|down)|(louder|quieter|softer))$",
     re.I,
 )
 _BLUETOOTH = re.compile(r"^(connect|disconnect)\s+(?:(?:to|from)\s+)?(?:(?:my|the)\s+)?(.+)$", re.I)
@@ -180,7 +187,13 @@ _MUSIC = r"(?:(?:the|some|my)\s+)?(?:music|song|songs|track|spotify)"
 # Each phrase names the music: a bare "stop", "pause" or "next" stays with
 # the Stop shortcut and the planner ("next tab", "pause the video").
 _MEDIA_EN = [
-    (re.compile(rf"^(?:play|put\s+on|start|resume|turn\s+on|unpause)\s+{_MUSIC}(?:\s+on\s+spotify)?$"), "play"),
+    (
+        re.compile(
+            rf"^(?:let'?s\s+|can\s+we\s+|i\s+want\s+to\s+)?(?:play|put\s+on|start|resume|turn\s+on|unpause|listen\s+to)"
+            rf"\s+{_MUSIC}(?:\s+on\s+spotify)?$"
+        ),
+        "play",
+    ),
     (re.compile(rf"^(?:pause|stop|turn\s+off)\s+{_MUSIC}$"), "pause"),
     (re.compile(r"^(?:next|skip)(?:\s+(?:this|the))?\s+(?:song|track)$|^play\s+the\s+next\s+(?:song|track)$"), "next"),
     (

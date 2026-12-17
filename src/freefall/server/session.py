@@ -692,9 +692,13 @@ class Session:
                 # the client's hangover (input.audio.peek), when the client heard
                 # nothing after it; else the whole request, as before.
                 text = await SPECULATIVE.take(self.cfg.stt, pcm, peeked)
+                reused = text is not None
                 if text is None:
                     text = await make_stt(self.cfg.stt, self.cfg).transcribe(pcm, 24000)
                 stt_ms = ms(time.monotonic() - started)
+                # Counts and times only, never the words.
+                if peeked is not None:
+                    log(f"speech: peek {'reused' if reused else 'missed'} stt={stt_ms:.0f}ms")
             # Speech-to-text writes noise as tags ("[BLANK_AUDIO]", "(coughing)"):
             # those are not a request, so nothing is planned for them.
             text = clean_transcript(text)

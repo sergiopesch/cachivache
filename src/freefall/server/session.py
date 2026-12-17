@@ -46,6 +46,12 @@ HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
 STAGE_FRAME_TIMEOUT_S = 5.0  # for a frame grabbed after the stage hid its cards
+# Waits before each `media now` read that fills a Playing card: the first at
+# once (the song before the switch), then while Spotify starts the new item
+# (about 3 s on the ThinkPad, 17 Dec). Five reads, the last 4.6 s after the play.
+PLAYING_READS_S = (0.1, 0.9, 1.0, 1.0, 1.6)
+PLAYING_READ_TIMEOUT_S = 1.5  # a read is a local D-Bus call: milliseconds when it works
+_NO_REPLY = object()
 # What a standby session (session.create standby) may send.
 STANDBY_EVENTS = frozenset({"computer.command.results", "computer.input.nack", "confirm.reply", "client.state"})
 # What the user is told when a screen capture is refused (CaptureRefused.cause).
@@ -220,6 +226,10 @@ class Session:
         self.chain_rest: list[int] = []
         self._adopt = None
         self._chain_later = False
+        self._working: str | None = None  # this request's "working" card, until a result takes its id
+        self._working_up: str | None = None  # the same id, kept until the request ends, for the clean-up
+        self._closing = None  # the Stop started by closing a working card
+        self._closed_request = None  # the task whose working card the user closed, until that Stop ends
         # live_act is in progress. idle() watches this as well as `job`:
         # Live does not use `job`, and a second turn would share one cmd_id.
         self.acting = False
@@ -319,7 +329,9 @@ class Session:
                 )
             )
 
-    async def show_card(self, card, *, on_action=None, undo=None, keep_undelivered=True, replace_only=False) -> bool:
+    async def show_card(
+        self, card, *, on_action=None, undo=None, keep_undelivered=True, replace_only=False, on_dismiss=None
+    ) -> bool:
         """Publish a card to the stage window. True only when at least one
         connected stage received it; False when this session may not publish
         (not from the desktop launch) or no stage is connected right now, so
@@ -327,6 +339,10 @@ class Session:
         stage that connects later."""
         if self.stage is None:
             return False
+        if self._closed_request is not None and self._closed_request == self.current:
+            # The user closed this request's working card and its Stop has
+            # not run yet: the request ends here, as the Stop would end it.
+            raise asyncio.CancelledError
         delivered = await self.stage.publish(
             card,
             owner=self,
@@ -334,6 +350,7 @@ class Session:
             undo=undo,
             keep_undelivered=keep_undelivered,
             replace_only=replace_only,
+            on_dismiss=on_dismiss,
         )
         return delivered > 0
 
@@ -345,7 +362,7 @@ class Session:
         if self.stage is not None and not (heard and "speech.hands_free" in self.capabilities):
             from .cards import notice_card
 
-            card = notice_card(code, message)
+            card = notice_card(code, message, self._result_id())
             try:
                 async with self._showing() as stage_ok:
                     shown = stage_ok and await self.show_card(card, keep_undelivered=False)
@@ -368,11 +385,70 @@ class Session:
             # card the answer was streamed into replaces it in place, unless
             # the user closed it meanwhile.
             return await self.show_card(
-                answer_card(request, out, cid), keep_undelivered=False, replace_only=cid is not None
+                answer_card(request, out, cid or self._result_id()),
+                keep_undelivered=False,
+                replace_only=cid is not None,
             )
         except ValueError as exc:  # a card the hub refused: fall back, log no content
             log(f"answer card refused: {exc}")
             return False
+
+    def _result_id(self) -> str:
+        """The id for a request's result card: its working card's id, taken
+        once, so the result replaces "working" in place; else a new id."""
+        from .cards import card_id
+
+        cid, self._working = getattr(self, "_working", None), None
+        return cid or card_id()
+
+    async def _show_working(self, label: str, accepted: float) -> None:
+        """Something on screen the moment a request is accepted (#436): a
+        quiet pending card with a label from a closed list, never the user's
+        words. Never waits: skipped while a screen capture holds the stage."""
+        from .cards import working_card
+
+        if self.stage is None or self.live_masks or self.stage.masked_now:
+            return
+        card = working_card(label, (time.monotonic() - accepted) * 1000)
+        # Before the publish: a Stop that lands while the card is being
+        # written to the stage still finds the id to take down.
+        self._working_up = card["id"]
+        try:
+            if await self.show_card(card, keep_undelivered=False, on_dismiss=self._working_closed):
+                self._working = card["id"]
+            else:
+                self._working_up = None  # no window took it: nothing is kept
+        except ValueError as exc:  # a card the hub refused: log no content
+            self._working_up = None
+            log(f"working card refused: {exc}")
+
+    def _working_closed(self) -> None:
+        """The user closed the working card: that request is not wanted any
+        more. It stops like any Stop (nothing shown, no notification), so no
+        result brings back the card they just closed. Marked at once, before
+        the Stop itself runs: a result that is ready in that instant is not
+        shown either (show_card)."""
+        self._closed_request = self.current
+        if self.job is not None and not self.job.done():
+            self.job.cancel()
+        stop = asyncio.ensure_future(self.stop())
+        self._closing = stop  # held until it ends
+
+        def ended(_):
+            self._closing = self._closed_request = None
+
+        stop.add_done_callback(ended)
+
+    async def _drop_working(self) -> None:
+        """The request ended or went to the planner: a working card that no
+        result replaced (Stop, an answer shown as a notification) comes down."""
+        cid = getattr(self, "_working_up", None)
+        self._working = self._working_up = None
+        # Also when a result took the id but its card never reached the
+        # stage (shown as a notification instead): "working" must not stay.
+        if cid is not None and self.stage is not None and self.stage.is_working(cid):
+            with suppress(Exception):
+                await self.stage.dismiss(cid)
 
     def can_run_undo(self, undo=None) -> bool:
         """A card's Undo may run here: a Linux client of this launch that acts
@@ -402,6 +478,30 @@ class Session:
                 await b.raw(lines, task=task, exact=exact)
                 failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
                 return not failed and len(b.timings) == len(lines)
+            finally:
+                await self.label("Listening")
+
+        self.job = asyncio.create_task(run())
+        return self.job
+
+    def can_read_now(self) -> bool:
+        """`media now` may be asked here outside a request: where an Undo
+        could run, on a client that reads the music app."""
+        return self.can_run_undo() and "media.now" in self.capabilities
+
+    async def start_read_now(self) -> asyncio.Task:
+        """Ask the client what is playing, as this session's job (so Stop
+        cancels it and it never runs beside another task). Read only. The
+        job's result is the track, {} for nothing playing, None for no
+        usable reply."""
+        self.idle()
+
+        async def run():
+            try:
+                b = self.brain()
+                await b.raw(["media now"], task="Now playing")
+                failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
+                return None if failed or len(b.timings) != 1 else b.executor.now_playing
             finally:
                 await self.label("Listening")
 
@@ -487,10 +587,107 @@ class Session:
             if not stage_ok:
                 return False
             try:
-                return await self.show_card(now_playing_card(track), keep_undelivered=False)
+                card = now_playing_card(track)
+                shown = await self.show_card(card, keep_undelivered=False)
             except ValueError as exc:  # a card the hub refused: log no content
                 log(f"playing card refused: {exc}")
                 return False
+        if shown and self.mode != "dry-run":
+            self._fill_playing(found, card["id"])
+        return bool(shown)
+
+    @staticmethod
+    def _is_item(found, track) -> bool:
+        """The track the music app reports belongs to what was asked to play:
+        the song itself, a song of that album, or one by that artist. A
+        playlist cannot be told this way (see _fill_playing)."""
+        name = (found.name or "").casefold()
+        if found.kind == "track":
+            return (track.get("url") or "").rstrip("/").endswith("/track/" + found.uri.rsplit(":", 1)[-1])
+        if found.kind == "album":
+            return bool(name) and (track.get("album") or "").casefold() == name
+        if found.kind == "artist":
+            return bool(name) and name in [a.casefold() for a in track.get("artists") or []]
+        return False
+
+    def _fill_playing(self, found, cid):
+        """Put the real title, artists, album and cover on the Playing card
+        once the music app reports the new track (#436 target 5). The
+        command is already done: this runs beside it, owned by the stage,
+        and asks the client `media now` a few times (PLAYING_READS_S).
+
+        The song that was playing before must never be shown as the new
+        one. A read is trusted when it matches what was asked (_is_item);
+        for a playlist, when it differs from the first read, which is taken
+        at once, before Spotify can have switched. If the first read already
+        was the new song, or nothing ever matches, the card stays as it is.
+
+        Ends with no further read on Stop, on a new request, when the card
+        is dismissed or a newer card is shown. Nothing is put on a card
+        while a screen capture holds the stage hidden."""
+        from ..tools import cover
+        from .cards import now_playing_card
+
+        hub = self.stage
+
+        def same(a, b):
+            """Two reads of one song. The track's address decides when both
+            reads have it. Otherwise the title, and the artists only when
+            both reads name some: details that arrive late (an address, the
+            artists, an album) are never read as a change of song."""
+            if a.get("url") and b.get("url"):
+                return a["url"] == b["url"]
+            if (a.get("title") or "").casefold() != (b.get("title") or "").casefold():
+                return False
+            who = [[x.casefold() for x in t.get("artists") or []] for t in (a, b)]
+            return not (who[0] and who[1]) or who[0] == who[1]
+
+        async def read():
+            runner = hub.reader()
+            if runner is None:
+                return None  # every client is busy or gone: try at the next turn
+            try:
+                job = await runner.start_read_now()
+            except ValueError:
+                return None  # it became busy meanwhile
+            try:
+                # wait_for cancels the session's job with it: no read is left open.
+                return await asyncio.wait_for(job, PLAYING_READ_TIMEOUT_S)
+            except TimeoutError:
+                return _NO_REPLY
+
+        async def fill():
+            first = None
+            for wait in PLAYING_READS_S:
+                await asyncio.sleep(wait)
+                if not hub.is_newest(cid):
+                    return
+                track = await read()
+                if track is _NO_REPLY or not hub.is_newest(cid):
+                    return  # a client that does not answer is not asked again
+                if track is None:
+                    continue
+                if first is None:
+                    first = track  # {} when nothing was playing
+                if not track or track.get("status") != "Playing":
+                    continue
+                changed = found.kind == "playlist" and track is not first and not (first and same(first, track))
+                if not (self._is_item(found, track) or changed):
+                    continue
+                url = track.get("art_url")
+                art = cover.cached(url)
+                async with self._showing() as stage_ok:
+                    if not stage_ok:
+                        return
+                    with suppress(ValueError):
+                        if not await hub.refresh(now_playing_card(track, cid, art)):
+                            return
+                if art is None and cover.allowed(url):
+                    self._add_cover(track, cid, url)
+                return
+
+        hub.stop_filling()  # an earlier play's reads are no longer wanted
+        hub.filling = asyncio.get_running_loop().create_task(fill())
 
     def _add_cover(self, track, cid, url):
         """Fetch the cover after the card is up (the card never waits for it)
@@ -1240,7 +1437,7 @@ class Session:
         # search send the request (session.created answers/web_search).
         answers = self.cfg.answers and key is None and provider is None and "answers.disclosed" in self.capabilities
         self.job = asyncio.create_task(
-            self.answer_or_plan(b, t, spoken=stt_ms is not None, fresh=user)
+            self.answer_or_plan(b, t, spoken=stt_ms is not None, fresh=user, accepted=time.monotonic())
             if answers
             else self._fresh_stage(user, lambda: self.plan(b, t))
         )
@@ -1341,7 +1538,13 @@ class Session:
         await self._refuse("unclear", message, heard=True)
         return await self._answer_finished(t)
 
-    async def answer_or_plan(self, b, t, spoken=False, fresh=False):
+    async def answer_or_plan(self, b, t, spoken=False, fresh=False, accepted=None):
+        try:
+            return await self._answer_or_plan(b, t, spoken, fresh, accepted)
+        finally:
+            await self._drop_working()  # only when no result card took its id
+
+    async def _answer_or_plan(self, b, t, spoken, fresh, accepted):
         """Questions are answered by a text model and Brave Search, shown as
         a say line; ACT or an unrecognised route goes to the planner. A
         router call that fails stops the task without planning (#214)."""
@@ -1357,6 +1560,15 @@ class Session:
         # Only now: speech that was not a request (ignored above) leaves the
         # last card and its Undo where they are.
         await self._clear_stage(fresh)
+        if fresh and accepted is not None:
+            label = (
+                "shopping"
+                if answers.early_shop(request)
+                else "weather"
+                if answers.weather_place(request)
+                else "working"
+            )
+            await self._show_working(label, accepted)
         if request != t.title:
             # The task list, follow-up history and the planner's prompt all
             # read the title: keep only the request there too.
@@ -1431,6 +1643,7 @@ class Session:
                     today=today,
                     why=why,
                     speculate=True,
+                    early_questions=self.cfg.answers_early_search,
                     partial=stream.update if stream is not None else None,
                     previous=previous,
                     weather=weather,
@@ -1559,7 +1772,7 @@ class Session:
         except weather.WeatherError as exc:
             log(f"task {t.id} weather service failed: {exc}")
             return False
-        card = weather_card(fc)
+        card = weather_card(fc, self._result_id())
         async with self._showing() as stage_ok:
             shown = stage_ok and await self.show_card(card, keep_undelivered=False)
         if not shown:
@@ -1572,10 +1785,11 @@ class Session:
     async def _shop(self, t, out):
         """Product cards for a shopping request (ADR 0004 step C): the three
         shops searched at once, the card filled as each product page is read.
-        Only the item words reach Brave and the shops; nothing is bought."""
+        Only the item words reach Brave, the shops and (with its key saved) the
+        product-data API; nothing is bought."""
         from ..shop import search as shop
         from ..tools.web import SearchError
-        from .cards import card_id, products_card
+        from .cards import products_card
 
         key = self.cfg.api_key("brave")
         if not key:
@@ -1587,7 +1801,16 @@ class Session:
             await self._refuse("search", message)
             return await self._answer_finished(t)
         brands, what = shop.parse_query(out.query)
-        cid = card_id()
+        # Prices and sizes for shops whose pages give none. Saving the key in
+        # the keys window is the opt-in; only the item words and shops go out.
+        c3 = self.cfg.api_key("channel3")
+        catalog, catalog_brands = None, ()
+        if c3:
+            from ..shop import channel3
+
+            catalog = channel3.catalog(c3)
+            catalog_brands = channel3.SHOPS
+        cid = self._result_id()
         found: list = []
         t0 = time.monotonic()
         first_ms = None
@@ -1608,8 +1831,10 @@ class Session:
                     await self.stage.dismiss(cid)
 
         try:
-            async for product in shop.stream(what, shop.brave(key), brands=brands):
-                found.append(product)
+            async for product in shop.stream(
+                what, shop.brave(key), brands=brands, catalog=catalog, catalog_brands=catalog_brands
+            ):
+                shop.apply(found, product)  # a product, or a priced one taking an unpriced one's place
                 if first_ms is None:
                     first_ms = (time.monotonic() - t0) * 1000
                 if shown:
@@ -1647,7 +1872,9 @@ class Session:
         log(
             f"task {t.id} shop: route={route_ms:.0f}ms first_product="
             f"{first_ms or 0:.0f}ms all={total_ms:.0f}ms products={len(found)} "
-            f"from_search={sum(p.source == 'search result' for p in found)} shops={len(brands)}"
+            f"from_search={sum(p.source == 'search result' for p in found)} "
+            f"from_catalog={sum(p.source == 'channel3' for p in found)} priced={sum(p.price is not None for p in found)} "
+            f"shops={len(brands)}"
         )
         self.tasks.note(f"{what}: {summary}"[:800], t.id)
         self.remember(t, f"{what}: {summary}")
@@ -1741,6 +1968,7 @@ class Session:
         """budget: seconds left of the task limit (the answer tier may have
         used some of it already); default the whole limit."""
         try:
+            await self._drop_working()  # the planner hides the stage; nothing waits under the mask
             await self.publish_tasks()
             await self.label("Thinking")
             async with asyncio.timeout(self.cfg.max_seconds if budget is None else max(0.0, budget)):
@@ -2154,8 +2382,12 @@ class Session:
         self.job = asyncio.create_task(run())
         return self.job
 
-    async def stop(self, notify=True):
+    async def stop(self, notify=True, *, ending=False):
+        """ending: the socket closed (not a Stop). The reads that fill a
+        Playing card belong to the stage and go on after the request ends."""
         self.stopping = True
+        if self.stage is not None and not ending:
+            self.stage.stop_filling()  # no read or card update after a Stop
         # A separate control channel can stop push-to-talk mid-upload.
         # Only the end marker separates the remaining frames from a new request.
         if self.audio or self.audio_overflow:
@@ -2188,7 +2420,7 @@ class Session:
             if self.capture:
                 cleanup.callback(self.capture.stop)
             cleanup.push_async_callback(self.live_stop, notify=False)
-            await self.stop(False)
+            await self.stop(False, ending=True)
 
     async def call(self, op, **args):
         if self.local and op == "run_task":

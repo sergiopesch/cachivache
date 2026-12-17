@@ -134,7 +134,24 @@ def submit(
                 raise asyncio.CancelledError from None
             return "failed"
 
-    return asyncio.create_task(run())
+    async def guarded() -> Outcome:
+        try:
+            return await run()
+        except asyncio.CancelledError:
+            pass
+        # Raising inside the handler, even with 'from None', would retain
+        # the provider traceback as context on a saved cancellation.
+        raise asyncio.CancelledError
+
+    def release(_):
+        # The new traceback includes guarded's frame. Drop its reference
+        # to the job even if Stop arrived before the coroutine started.
+        nonlocal run
+        del run
+
+    task = asyncio.create_task(guarded())
+    task.add_done_callback(release)
+    return task
 
 
 class SyntheticBackend:

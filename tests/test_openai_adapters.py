@@ -169,6 +169,27 @@ class AdapterTests(IsolatedAsyncioTestCase):
             with self.assertRaises(RuntimeError):
                 await anext(stream)
 
+    async def test_responses_reasoning_effort_is_sent_only_when_asked(self):
+        seen = []
+
+        class Stream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b'data: {"type":"response.output_text.delta","delta":"ok"}\n\n'
+                yield b'data: {"type":"response.completed","response":{}}\n\n'
+
+        def handle(request):
+            seen.append(json.loads(request.content))
+            return httpx.Response(200, stream=Stream())
+
+        luna = OpenAIResponses(api_key="test")
+        self.assertEqual(luna.quick_effort, "none")
+        self.assertIsNone(OpenAIResponses("gpt-6.3-astra", api_key="test").quick_effort)
+        with mock_http(handle):
+            self.assertEqual([x async for x in luna.stream([Message("user", "Hi")])], ["ok"])
+            self.assertEqual([x async for x in luna.stream([Message("user", "Hi")], effort="none")], ["ok"])
+        self.assertNotIn("reasoning", seen[0])
+        self.assertEqual(seen[1]["reasoning"], {"effort": "none"})
+
     async def test_realtime(self):
         async def audio():
             yield b"abcd"

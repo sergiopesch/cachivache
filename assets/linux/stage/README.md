@@ -118,6 +118,16 @@ the main card that remains. A refresh keeps focus on the card itself.
 Holding Enter cannot dismiss another card. Press Tab to reach its first
 button. Dismissing the last card hides the window.
 
+The product check scrolls down a partial list with Dismiss focused.
+More results and the final update must keep the same reading position
+and focus. If a second request in the same utterance brings up a list, it
+must start at the top. Closing it must restore the first list at
+the original offset, with keyboard focus on its article.
+A temporary notice must be visible, then return the reader
+to the same place when it expires. Closing it manually at the end of
+the list keeps the last product in view and focuses the article.
+The next request must start at the top.
+
 To simulate a lost connection, the fixture queues a music card and clears
 the stage before WebKit responds. A late message must leave the window
 hidden, the page empty and the paint timers clear. Replaying the same card
@@ -128,6 +138,11 @@ The stage keeps one in focus and eight in the rail. When a card leaves
 the rail before its first paint, the page retires that update’s timer
 without recording a paint or dismissing the card in the brain. Reusing
 the card ID starts a new timer that a late eviction cannot remove.
+
+If the oldest card has keyboard focus when it leaves a full rail, focus
+moves to the remaining card nearest that end. Press Tab to reach its
+first button. If you were using another card, your focus stays there.
+The check covers two consecutive removals and a surviving button.
 
 The check measures 30 warm weather updates per theme after five warm-ups, from submission to the WebKit
 paint callback. Use `--timings-only` with the previous layout to skip the

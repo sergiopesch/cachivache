@@ -109,6 +109,45 @@ pub fn starts_app(op: &Media) -> bool {
     matches!(op, Media::Play | Media::Toggle | Media::Open(_))
 }
 
+/// Whether starting the voice client should start the music app: only a
+/// client that acts for real, and not when the user turned it off
+/// (`CACHIVACHE_WARM_MUSIC=0`). A dry run starts nothing.
+pub fn warms(acts: bool, setting: Option<&str>) -> bool {
+    acts && !matches!(setting, Some("0" | "false" | "off" | "no"))
+}
+
+/// Start the music app out of sight when the voice client starts, so the
+/// first "play" does not wait for it (17 Dec: 6.6 s of a 13 s request).
+/// Nothing is played and nothing is sent to an app that is already running;
+/// its window is minimised as it maps, like one started for a play.
+///
+/// Nobody asked for this launch, so it is stricter than a play: with no
+/// working window watch the app stays closed (its window would show), and a
+/// Stop pressed at any point before the launch means no launch. Returns the
+/// watch of the app it started, for the caller to end on a later Stop.
+pub fn warm(
+    player: &dyn Player,
+    stopped: &dyn Fn() -> bool,
+    watch: impl FnOnce() -> Result<crate::hide::Watch, String>,
+    launch: impl FnOnce() -> Result<(), String>,
+) -> Result<Option<crate::hide::Watch>, String> {
+    if stopped() || player.running()? || stopped() {
+        return Ok(None);
+    }
+    // Before the launch, so the windows already open are known to be the user's.
+    let watch =
+        watch().map_err(|e| format!("Spotify not started ahead of time: its window could not be kept hidden: {e}"))?;
+    if stopped() {
+        watch.stop();
+        return Ok(None);
+    }
+    if let Err(e) = launch() {
+        watch.stop();
+        return Err(format!("could not start Spotify ahead of time: {e}"));
+    }
+    Ok(Some(watch))
+}
+
 /// One `media` line in the background: waits for the player (when the caller
 /// just launched it), then makes the call. A Stop before the call means it
 /// never happens; a Stop after a play pauses again.
@@ -457,6 +496,138 @@ mod tests {
                 return Err("media_failed: no reply in time".into());
             }
             Ok(())
+        }
+    }
+
+    fn closed() -> Fake {
+        let f = Fake::default();
+        f.up_after.store(usize::MAX, Ordering::SeqCst); // not running
+        f
+    }
+
+    #[test]
+    fn warming_starts_a_closed_player_hidden_and_plays_nothing() {
+        let f = closed();
+        let watch = crate::hide::Watch::default();
+        let launched = AtomicBool::new(false);
+        let started = warm(
+            &f,
+            &|| false,
+            || Ok(watch.clone()),
+            || {
+                launched.store(true, Ordering::SeqCst);
+                Ok(())
+            },
+        );
+        assert!(started.unwrap().is_some());
+        assert!(launched.load(Ordering::SeqCst) && !watch.stopped());
+        assert!(calls(&f).is_empty(), "warming must never play, pause or open anything");
+    }
+
+    #[test]
+    fn warming_leaves_a_running_player_and_its_windows_alone() {
+        let f = Fake::default(); // running at the first check
+        let started = warm(
+            &f,
+            &|| false,
+            || panic!("no window watch for an app the user already has open"),
+            || panic!("no second launch"),
+        );
+        assert!(started.unwrap().is_none());
+        assert!(calls(&f).is_empty());
+    }
+
+    #[test]
+    fn a_failed_warm_launch_ends_its_window_watch() {
+        let f = closed();
+        let watch = crate::hide::Watch::default();
+        let r = warm(
+            &f,
+            &|| false,
+            || Ok(watch.clone()),
+            || Err("unknown_app: Spotify".into()),
+        );
+        assert!(r.err().unwrap().contains("ahead of time"));
+        assert!(
+            watch.stopped(),
+            "a watch left running could minimise a window the user opens"
+        );
+    }
+
+    #[test]
+    fn warming_never_launches_when_the_window_cannot_be_kept_hidden() {
+        // Codex on #457: no X display, or the window list unreadable. A
+        // play the user asked for still starts the app; this launch does not.
+        let f = closed();
+        let r = warm(
+            &f,
+            &|| false,
+            || Err("no display".into()),
+            || panic!("a visible Spotify nobody asked for"),
+        );
+        assert!(r.err().unwrap().contains("could not be kept hidden"));
+    }
+
+    #[test]
+    fn a_stop_while_the_player_is_probed_means_no_launch() {
+        /// A player whose probe blocks until the test lets it go.
+        struct Slow(Fake, Mutex<mpsc::Receiver<()>>);
+        impl Player for Slow {
+            fn track(&self) -> Result<Track, String> {
+                self.0.track()
+            }
+            fn status(&self) -> Option<String> {
+                self.0.status()
+            }
+            fn running(&self) -> Result<bool, String> {
+                let _ = self.1.lock().unwrap().recv();
+                self.0.running()
+            }
+            fn call(&self, method: &str, uri: Option<&str>) -> Result<(), String> {
+                self.0.call(method, uri)
+            }
+        }
+        let (go, gate) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let s = stop.clone();
+        let worker = std::thread::spawn(move || {
+            let p = Slow(closed(), Mutex::new(gate));
+            warm(
+                &p,
+                &|| s.load(Ordering::SeqCst),
+                || panic!("no watch after a Stop"),
+                || panic!("no launch after a Stop"),
+            )
+            .map(|w| w.is_some())
+        });
+        stop.store(true, Ordering::SeqCst); // Stop lands while running() is out
+        go.send(()).unwrap();
+        assert_eq!(worker.join().unwrap(), Ok(false));
+    }
+
+    #[test]
+    fn a_stop_while_the_watch_is_set_up_ends_it_and_launches_nothing() {
+        let f = closed();
+        let watch = crate::hide::Watch::default();
+        let stop = AtomicBool::new(false);
+        let r = warm(
+            &f,
+            &|| stop.load(Ordering::SeqCst),
+            || {
+                stop.store(true, Ordering::SeqCst);
+                Ok(watch.clone())
+            },
+            || panic!("no launch after a Stop"),
+        );
+        assert!(r.unwrap().is_none() && watch.stopped());
+    }
+
+    #[test]
+    fn only_an_acting_client_warms_and_the_user_can_turn_it_off() {
+        assert!(warms(true, None) && warms(true, Some("1")));
+        assert!(!warms(false, None), "a dry run starts no app");
+        for off in ["0", "false", "off", "no"] {
+            assert!(!warms(true, Some(off)));
         }
     }
 

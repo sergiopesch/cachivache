@@ -24,6 +24,13 @@ class PageError(RuntimeError):
     pass
 
 
+class PageGone(PageError):
+    """The shop says the product is no longer there: 404, 410, or a redirect
+    from the product page to a page that is not a product (Burberry sends a
+    withdrawn product to its listing page; ThinkPad, 17 Dec: 9 of 30 product
+    pages a search returned were gone)."""
+
+
 _pool: dict[asyncio.AbstractEventLoop, httpx.AsyncClient] = {}
 
 
@@ -67,8 +74,12 @@ async def fetch_product(url: str, *, timeout: float = 4.0) -> Product | None:
                     nxt = urljoin(url, resp.headers.get("location", ""))
                     if brand_of(nxt) is not brand:
                         raise PageError("redirect left the shop")
+                    if product_url(nxt) is not brand:
+                        raise PageGone("redirected to a page that is not a product")
                     url = nxt
                     continue
+                if resp.status_code in (404, 410):
+                    raise PageGone(f"HTTP {resp.status_code}")
                 if resp.status_code != 200:
                     raise PageError(f"HTTP {resp.status_code}")
                 body = bytearray()

@@ -1024,3 +1024,19 @@ Updated 2026-12-17 15:53 UTC by Codex.
   Synced #477, #480 and #483 with #482. I’ll follow CI and reviews.
 - Claude has the stage reviews and #478. Sergio has GNOME Share
   #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 16:45 UTC, claude (wardrobe thread)
+- Did: shop cards after Sergio's Channel3 key. #435 garment-first requests and UK prices, #468
+  product thumbnails (`items[].thumb`), #474 Burberry thumbnails (19.8 MP originals) and no
+  repeated ready card, #482 Burberry asked for its men's range, #487 Uniqlo hoodies and
+  sweatshirts (Channel3 tags its unisex items female), #493 withdrawn Burberry products dropped,
+  web items must name the garment, two pages read ahead. Installed app checked twice with typed
+  dry runs (401c357, 4cf4e92); numbers in `project/NORTH-STAR.md`, "Find me a black jacket" row.
+- Open: #493 is not on the installed app yet (4cf4e92). Not measured: #493's last three commits
+  on the laptop, any spoken shopping request since #435, pictures as drawn on screen.
+  Known gaps: Uniqlo has 2 hoodies and no leather shoes in the product data; Burberry gives no
+  sizes; colour is not checked; Zara sizes are thin; about 435 of 1,000 Channel3 credits used.
+- For Codex: the stage has no "image loaded" acknowledgement, so no agent can confirm pictures
+  are drawn without a screenshot. A count of thumbnails painted in the stage's paint log line
+  would let the installed-build check confirm it (#463 follow-up, your call).
+- For Sergio: say "find me a black jacket" and tell us whether pictures show on the card.

@@ -372,23 +372,41 @@ for disable in 0 1; do
 done
 ```
 
-The probe reads 3D centres from a floating-point texture in a vertex shader.
-It verifies an off-centre marker at each quarter turn by reading pixels
-at the expected position and its mirror. It then draws a rotating ellipsoid
-of 16,383 equal-colour points with a Gaussian opacity profile on a 384 × 384
-canvas. It checks that masking hides the window and removes the canvas and
-card. The installed stage never loads this script.
+The vertex shader reads point centres from a floating-point texture.
+The probe checks an off-centre marker and its mirror at each quarter
+turn. It also draws two overlapping, half-opacity points. The nearer
+colour must dominate and the farther colour must remain visible. The
+colours swap places when the camera turns halfway round. Drawing in
+input order failed this check on the first view.
 
-Both settings passed on the cloud CPU with WebKitGTK 2.52.6. Each cell
-shows the median and p95 in milliseconds for 30 animation frame intervals
-after five warm-ups. The control clears the canvas with no points.
+For the rotating ellipsoid, 16,383 points with a Gaussian opacity profile
+share a 384 × 384 canvas. The probe sorts the centres from back to front
+each frame and sends only the reordered indices to WebGL. Masking must
+hide the window and remove both the private card and its canvas. The
+installed stage never loads this script.
 
-| WEBKIT_DISABLE_DMABUF_RENDERER | Control | Rotating points |
-| --- | ---: | ---: |
-| 0 | 20.0 / 26.0 | 17.0 / 28.0 |
-| 1 | 16.0 / 23.0 | 22.0 / 41.0 |
+### Depth ordering
 
-These intervals include scheduling noise. They do not measure completed
-GPU work or establish 60 fps on the Radeon. The probe checks drawing,
-rotation and masking only. A real viewer still needs the avatar geometry,
-depth sorting, animated rig and comparison with the original captures.
+For this small, finite point set, the magnitude bits of a 32-bit float
+give the order within each sign. Higher clip-space depth is farther away.
+Negating the rank for positive depths puts those points first. Appending
+the 16-bit point index gives a deterministic order for ties and keeps the
+key within JavaScript’s exact integer range. The probe checks every index
+against a direct comparison sort before measuring frame intervals.
+
+Both renderer settings passed on the cloud CPU. Each cell shows median /
+p95 in ms over 30 samples after five warm-ups. The CPU columns measure
+time per sort in batches of five, alternating which method runs first.
+The last three columns measure animation frame intervals, including
+scheduling and, for the sorted draw, sorting and index upload.
+
+| Disable DMA-BUF | CPU comparison | CPU packed | Clear | Unsorted draw | Sorted draw |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | 4.6 / 5.2 | 1.4 / 1.6 | 17 / 20 | 16 / 47 | 19.5 / 39 |
+| 1 | 4.6 / 5.8 | 1.3 / 3.0 | 16 / 17 | 21 / 34 | 21 / 26 |
+
+The sorted median exceeded the 16.7 ms frame budget in both runs.
+Frame intervals cannot establish GPU completion time or 60 fps on the
+ThinkPad. The check covers centre depth for synthetic points only.
+Real avatar geometry, larger index buffers, an animated rig and a
+comparison with the original captures remain open.

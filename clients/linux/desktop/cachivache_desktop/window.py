@@ -15,7 +15,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gtk, Pango  # noqa: E402
 
-from . import APP_ID  # noqa: E402
+from . import APP_ID, ICON_DIR  # noqa: E402
 from .config import LABELS  # noqa: E402
 from .state import Phase, Status, icon_name  # noqa: E402
 
@@ -85,6 +85,12 @@ def _ago(t: float) -> str:
 class StatusWindow(Adw.ApplicationWindow):
     def __init__(self, app: Adw.Application, on_action: Callable[[str], None]):
         super().__init__(application=app, title="Cachivache", icon_name=APP_ID)
+        # The tray publishes IconThemePath separately. GTK needs its own
+        # fallback when this copy runs without an installed icon theme.
+        theme = Gtk.IconTheme.get_for_display(self.get_display())
+        names = [APP_ID, *(icon_name(phase) for phase in Phase)]
+        if ICON_DIR.is_dir() and not all(theme.has_icon(name) for name in names):
+            theme.add_search_path(str(ICON_DIR))
         self.set_default_size(480, 680)
         self.on_action = on_action
         provider = Gtk.CssProvider()

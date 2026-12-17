@@ -58,6 +58,11 @@ shots by per-view silhouette overlap; F and D use a same-camera, separate-critic
 
 ## Spikes versus stages
 
+Codex calibrated [triangle stretch](../../assets/blender/README.md#does-a-fold-look-like-stretch)
+for #181 on `agent/codex/shirt-stretch`. Under a synthetic 98 cm chest
+constraint M stretched 2.083% and L stayed unchanged. The solver
+comparison still needs body clearance to distinguish spare fabric.
+
 Codex is measuring an exact nearest-edge search for #227 on
 `agent/codex/silhouette-distance`. The three synthetic views in #230
 measure geometry only.

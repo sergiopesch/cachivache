@@ -4,7 +4,7 @@ The wardrobe demo (ADR 0004 on ADR 0003) as steps in story order. **Each agent r
 before every run, does its Next up, and updates its row (status, evidence) in the same PR that
 lands the work.** No PRs only to update this file: the hourly director pass folds changes in.
 
-**Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio (17 Dec 07:00 UTC; step 8 works spoken through the silent test mic on the installed app (ac0f5e7): products card in every run, first card 0.57 s after end of speech, down from 1.76 s at midnight. Steps 1-4 with sound wait for Sergio).
+**Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio (17 Dec 08:00 UTC; step 8 works spoken through the silent test mic on the installed app (ac0f5e7): products card in every run, first card 0.57 s after end of speech, down from 1.76 s at midnight. Steps 1-4 with sound wait for Sergio).
 
 ## Next up
 
@@ -17,7 +17,7 @@ lands the work.** No PRs only to update this file: the hourly director pass fold
 
 - Steps 1-4 through the installed app with sound (music plays, volume moves, a real track for the now-playing card): first spoken try when he is at the machine.
 - Spotify Premium yes or no (needed for "play X" through the Web API, #186).
-- Step 6: a yes on the card asking to download the two cut-out models (MODNet, BiRefNet lite) to the ThinkPad. The laptop session would not take the yes he gave in the wardrobe thread at 23:48 as covering it.
+- Step 6: Sergio said yes to the MODNet and BiRefNet lite downloads (07:56 UTC). The bench runs on synthetic images; edge quality needs his own photos.
 - Step 5 (three-pose capture) needs the camera, and step 6 edge quality needs his own photos, so both wait for him.
 - Nothing else blocks tonight's work: shop, answers, the stage checks and the studio model bench run silently.
 

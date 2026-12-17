@@ -17,6 +17,9 @@ function renderCard(container, card) {
 
   function glyph(parent, name) {
     const paths = {
+      camera: "M3 7h4l2-3h6l2 3h4v13H3Z M12 10a3.5 3.5 0 1 0 .01 0",
+      focus: "M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4m0 6v4a2 2 0 0 1-2 2h-4m-6 0H5a2 2 0 0 1-2-2v-4 M12 8a4 4 0 1 0 .01 0",
+      complete: "m4 12 5 5L20 6",
       answer: "M4 8v8M9 3v18m5-15v12m5-8v4",
       info: "M12 3a9 9 0 1 0 .01 0M12 11v5m0-9v.2",
       results: "M10 3a7 7 0 1 0 .01 0m5 12 6 6",
@@ -70,6 +73,29 @@ function renderCard(container, card) {
     }
   }
 
+  // Only the shutter decides when to advance. Never run a local timer.
+  function camera(panel) {
+    const row = add(panel, "div", "cc-camera");
+    const lens = add(row, "strong", "cc-lens");
+    const finished = data.phase === "done";
+    const stopped = data.phase === "stopped";
+    const counting = data.phase === "countdown" && Number.isSafeInteger(data.countdown) && data.countdown > 0;
+    if (counting) {
+      lens.textContent = String(data.countdown);
+    } else {
+      glyph(lens, finished ? "complete" : stopped ? "dismiss" : "focus");
+    }
+    const copy = add(row, "div", "");
+    if (finished || stopped) {
+      add(copy, "p", "cc-message", finished ? "Session complete" : "Auto shutter off");
+      return;
+    }
+    add(copy, "p", "cc-message", counting ? "Hold still" : data.hint || data.text);
+    if (typeof data.saving === "boolean") {
+      add(copy, "p", "cc-mode", data.saving ? "Auto shutter on" : "Dry run · No photos saved");
+    }
+  }
+
   function references(panel, entries, compact) {
     if (!entries?.length) return;
     const list = add(panel, "ol", compact ? "cc-sources" : "cc-results");
@@ -107,6 +133,8 @@ function renderCard(container, card) {
     add(panel, "p", "cc-message", data.text || "Couldn’t load this card. Please try again.");
   } else if (kind === "info" && data.variant === "weather" && data.now) {
     weather(panel);
+  } else if (kind === "camera" && ["waiting", "steady", "countdown", "done", "stopped"].includes(data.phase)) {
+    camera(panel);
   } else if (kind === "info" && data.variant === "now_playing" && data.track) {
     const track = add(panel, "div", "cc-track");
     if (data.artists?.length) add(track, "strong", "cc-artist", data.artists.join(", "));

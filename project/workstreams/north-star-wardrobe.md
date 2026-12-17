@@ -48,6 +48,9 @@ For step A (#182), Codex checked paint timings on `agent/codex/stage-paint-timin
 update once. Offline Chromium checks matched 60 of 60 rapid replacements,
 up from 0 of 60. Warm WebKitGTK presentation still needs a ThinkPad check.
 
+Codex is testing the step B camera card for #261 on `agent/codex/camera-card`
+with private, pixel-free samples matching #273. Claude owns the shutter.
+
 | Step | What | Owner | Done when |
 | --- | --- | --- | --- |
 | A | stage contract (`/v1/stage`, `protocol/stage.v1.json`), stage hub that routes cards from any session (the voice client's included) to the stage, stage window, answers and actions as cards | Claude (look: Codex) | a spoken weather question shows an Info card on the ThinkPad, timed |

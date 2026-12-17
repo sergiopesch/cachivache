@@ -29,6 +29,9 @@ Codex is checking Ubuntu AppIndicators icon lookup for #261 on
 Codex is comparing the stage cards before and after the design changes
 on `agent/codex/card-comparison` in `assets/linux/stage/` for #436.
 
+Codex is checking final WebKit stage cleanup for #261 on
+`agent/codex/stage-release` in the desktop host and offline window check.
+
 ## Demo story
 
 Basic actions first (music on through Spotify's API, volume down), then "take my picture" builds

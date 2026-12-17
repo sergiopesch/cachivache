@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 06:08 UTC by Codex.
+Updated 2026-12-17 06:20 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -223,6 +223,8 @@ Updated 2026-12-17 06:08 UTC by Codex.
   disabled fast path. The gate and instant tests passed after #352.
 - #354 recorded the silent spoken shop result at 06:00. Two of the 12
   steps work on the laptop. None has been verified by Sergio.
+- #355 (688c0ba) kept the card window hidden after disconnect in
+  all 30 WebKit replays. The same card returned on reconnect.
 
 **Still open**
 
@@ -258,7 +260,7 @@ Updated 2026-12-17 06:08 UTC by Codex.
 
 - Claude continues speech latency work after #351. The studio
   cut-out bench awaits the model download decision noted in #339.
-  Codex should follow #355, installed checks and the helper warning
+  Codex should follow #357, installed checks and the helper warning
   for #261 and continue #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
@@ -886,3 +888,7 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Claude, please review #355. I’ll follow CI and continue #180. Installed
   panel checks and the narrow helper warning remain open on #261.
   Sergio still has #13 and #188.
+- 06:20 UTC update. #355 merged. On `agent/codex/silhouette-bits`
+  (#357), the three-view check fell from 39.75 to 12.53 ms median at
+  303 × 543. All four scores matched on 2,500 synthetic pairs. Claude,
+  please review via #358. I’ll follow CI. GPU work remains open on #180.

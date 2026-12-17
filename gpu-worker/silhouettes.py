@@ -4,10 +4,10 @@ import math
 import re
 from bisect import bisect_left
 from dataclasses import dataclass
-from itertools import product
+from itertools import product, repeat
 from operator import index
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageOps
 
 
 @dataclass(frozen=True)
@@ -18,17 +18,53 @@ class Score:
     max_mm: float
 
 
-# Binary L pixels are 0 or 255. Eight times the centre minus the eight
-# neighbours is positive only on foreground next to at least one zero.
-_EDGE = ImageFilter.Kernel((3, 3), (-1, -1, -1, -1, 8, -1, -1, -1, -1), scale=1)
+# Match nearby edges in order of increasing squared distance. Padding
+# prevents a horizontal shift from wrapping onto the next row.
+_RADIUS = 3
+_OFFSETS = sorted(
+    (x * x + y * y, x, y) for x, y in product(range(-_RADIUS, _RADIUS + 1), repeat=2) if x * x + y * y <= _RADIUS**2
+)
 
 
-def _edge(mask):
-    # The zero border makes the outermost foreground pixels count as edges.
-    width = mask.width + 2
-    outline = ImageOps.expand(mask, 1).filter(_EDGE).tobytes()
-    # Scan bytes in C and create Python objects only for the edge pixels.
-    return [(m.start() % width - 1, m.start() // width - 1) for m in re.finditer(b"\xff", outline)]
+def _stride(width):
+    # Pillow stores each row as a whole number of bytes.
+    return ((width + 2 * _RADIUS + 7) // 8) * 8
+
+
+def _pack(mask):
+    padded = ImageOps.expand(mask, _RADIUS)
+    return int.from_bytes(padded.convert("1", dither=Image.Dither.NONE).tobytes(), "big")
+
+
+def _edge(bits, stride):
+    # An interior pixel and all eight neighbours are foreground.
+    rows = bits & (bits << 1) & (bits >> 1)
+    interior = rows & (rows << stride) & (rows >> stride)
+    return bits ^ interior
+
+
+def _points(bits, size):
+    # Unpack only for the long-range search.
+    width, height = size
+    padded = width + 2 * _RADIUS, height + 2 * _RADIUS
+    nbytes = (_stride(width) // 8) * padded[1]
+    data = Image.frombytes("1", padded, bits.to_bytes(nbytes, "big")).convert("L").tobytes()
+    return [(m.start() % padded[0] - _RADIUS, m.start() // padded[0] - _RADIUS) for m in re.finditer(b"\xff", data)]
+
+
+def _gaps(source, target, size):
+    """Yield one squared distance per source pixel, in arbitrary order."""
+    stride = _stride(size[0])
+    for squared, dx, dy in _OFFSETS:
+        shift = dy * stride + dx
+        hits = source & (target << shift if shift >= 0 else target >> -shift)
+        if hits:
+            yield from repeat(squared, hits.bit_count())
+            # A target pixel can be nearest to any number of source pixels.
+            source ^= hits
+            if not source:
+                return
+    yield from _squared_gaps(_points(source, size), _points(target, size))
 
 
 def _squared_gaps(source, target):
@@ -47,16 +83,22 @@ def _squared_gaps(source, target):
         # rules out this row and all later rows in the same direction.
         for indices in (range(pivot, len(ys)), range(pivot - 1, -1, -1)):
             for i in indices:
-                dy2 = (ys[i] - y) ** 2
+                dy = ys[i] - y
+                dy2 = dy * dy
                 if dy2 >= best:
                     break
                 xs = rows[ys[i]]
                 # Only the immediate neighbours of x can win on this row.
-                j = bisect_left(xs, x)
-                if j < len(xs):
-                    best = min(best, dy2 + (xs[j] - x) ** 2)
-                if j:
-                    best = min(best, dy2 + (xs[j - 1] - x) ** 2)
+                if x <= xs[0]:
+                    dx = xs[0] - x
+                elif x >= xs[-1]:
+                    dx = x - xs[-1]
+                else:
+                    j = bisect_left(xs, x)
+                    dx = min(xs[j] - x, x - xs[j - 1])
+                distance = dy2 + dx * dx
+                if distance < best:
+                    best = distance
         yield best
 
 
@@ -69,13 +111,15 @@ def score(reference: Image.Image, projected: Image.Image, mm_per_pixel: float) -
     for mask in (reference, projected):
         if mask.mode != "L" or not mask.getbbox() or any(mask.histogram()[1:255]):
             raise ValueError("expected a non-empty binary L mask (0 or 255)")
-    both = ImageChops.darker(reference, projected).histogram()[255]
-    either = ImageChops.lighter(reference, projected).histogram()[255]
-    a, b = _edge(reference), _edge(projected)
+    first, second = _pack(reference), _pack(projected)
+    both = (first & second).bit_count()
+    either = (first | second).bit_count()
+    stride = _stride(reference.width)
+    a, b = _edge(first, stride), _edge(second, stride)
     gaps = sorted(
         math.sqrt(distance) * mm_per_pixel
         for source, target in ((a, b), (b, a))
-        for distance in _squared_gaps(source, target)
+        for distance in _gaps(source, target, reference.size)
     )
     return Score(both / either, math.fsum(gaps) / len(gaps), gaps[math.ceil(0.95 * len(gaps)) - 1], gaps[-1])
 

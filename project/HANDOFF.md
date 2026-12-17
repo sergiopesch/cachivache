@@ -221,6 +221,8 @@ Updated 2026-12-17 06:08 UTC by Codex.
   using one fixed placement. Real joint mapping still needs a model.
 - #351 (10e10a5) speeds up exact Linux app requests and honours the
   disabled fast path. The gate and instant tests passed after #352.
+- #354 recorded the silent spoken shop result at 06:00. Two of the 12
+  steps work on the laptop. None has been verified by Sergio.
 
 **Still open**
 

@@ -5,6 +5,7 @@ Run with the system Python (it needs PyGObject):
     dbus-run-session -- /usr/bin/python3 clients/linux/desktop/tests/tray_dbus.py
 """
 
+import queue
 import sys
 import threading
 from pathlib import Path
@@ -68,6 +69,48 @@ def get(path, iface, prop, name):
     return v.unpack()[0]
 
 
+def check_icons(name):
+    path = "/StatusNotifierItem"
+    iface = "org.kde.StatusNotifierItem"
+    signals = queue.Queue()
+
+    def received(_connection, _sender, _path, _interface, member, params):
+        signals.put((member, params.unpack()))
+
+    def refresh(phase):
+        items = build(Status(phase=phase), False, True)
+        # A distinct tooltip marks the end of both identical refreshes.
+        for hint in (phase.value, phase.value, "done"):
+            tray.update(icon_name(phase), phase == Phase.ERROR, "Cachivache", hint, items)
+        return False
+
+    subscription = client.signal_subscribe(name, iface, None, path, None, Gio.DBusSignalFlags.NONE, received)
+    try:
+        # Like a panel, cache each property until its own signal arrives.
+        attention = get(path, iface, "AttentionIconName", name)
+        assert attention == f"{APP_ID}-muted-symbolic"
+        for phase, status, icon in (
+            (Phase.ERROR, "NeedsAttention", "error"),
+            (Phase.IDLE, "Active", "idle"),
+        ):
+            GLib.idle_add(refresh, phase)
+            events = []
+            for _ in range(2):
+                while True:
+                    member, args = signals.get(timeout=2)
+                    if member == "NewToolTip":
+                        break
+                    events.append((member, args))
+                    if member == "NewAttentionIcon":
+                        attention = get(path, iface, "AttentionIconName", name)
+            expected = f"{APP_ID}-{icon}-symbolic"
+            assert get(path, iface, "IconName", name) == expected
+            assert attention == expected, (attention, expected, events)
+            assert events == [("NewIcon", ()), ("NewAttentionIcon", ()), ("NewStatus", (status,))], events
+    finally:
+        client.signal_unsubscribe(subscription)
+
+
 def check():
     name = seen["item"]
     assert name.startswith("org.kde.StatusNotifierItem-"), name
@@ -128,6 +171,7 @@ def check():
     done.wait(2)
     icon = get("/StatusNotifierItem", "org.kde.StatusNotifierItem", "IconName", name)
     assert icon == f"{APP_ID}-muted-symbolic", icon
+    check_icons(name)
     client.call_sync(
         name,
         "/StatusNotifierItem",

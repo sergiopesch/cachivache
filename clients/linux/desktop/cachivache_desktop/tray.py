@@ -200,7 +200,9 @@ class Tray:
     def update(self, icon: str, attention: bool, tooltip_title: str, tooltip_body: str, items: list[Item]) -> None:
         if icon != self.icon:
             self.icon = icon
+            # Panels can cache IconName and AttentionIconName separately.
             self._emit(ITEM_PATH, "org.kde.StatusNotifierItem", "NewIcon", None)
+            self._emit(ITEM_PATH, "org.kde.StatusNotifierItem", "NewAttentionIcon", None)
         status = "NeedsAttention" if attention else "Active"
         if status != self.status:
             self.status = status

@@ -1804,15 +1804,19 @@ def test_the_planner_never_runs_under_a_working_card(monkeypatch):
     assert not [m for m in replay if m.get("type") == "card" and _is_working(m)]
 
 
-def test_closing_the_working_card_stops_the_request_and_nothing_comes_back(monkeypatch):
+@pytest.mark.parametrize("still_working_s", [0, 5])
+def test_closing_the_working_card_stops_the_request_and_nothing_comes_back(monkeypatch, still_working_s):
     """The user closes "working" while the request is still running: it is
-    a Stop. No result re-opens the card, and no notification replaces it."""
+    a Stop. No result re-opens the card, and no notification replaces it,
+    whether the result is ready in that same instant (0) or still seconds
+    away (5)."""
 
     async def fake_answer(request, provider, key, partial=None, **kw):
         session = partial.__self__.session
         (working,) = session.stage.cards
         assert await session.stage.action(working, "dismiss") is None  # as a Dismiss click does
-        await asyncio.sleep(5)  # still routing when the Stop lands
+        if still_working_s:
+            await asyncio.sleep(still_working_s)
         return answers.Outcome("search", SUMMARY, "weather London", WEATHER, {"route": 1.0})
 
     seen, shown, replay = _stage_session_answer(monkeypatch, True, fake_answer)
@@ -1821,6 +1825,45 @@ def test_closing_the_working_card_stops_the_request_and_nothing_comes_back(monke
     assert [e for e in seen if e["type"] in ("say", "error")] == []
     assert seen[-1]["data"]["state"] == "stopped"
     assert replay == [{"type": "ready", "v": 1}]
+
+
+def test_a_working_card_closed_by_the_user_does_not_block_the_next_request(monkeypatch):
+    """The mark that keeps a closed request's result away belongs to that
+    request only: once its Stop has run, the next request shows as usual."""
+    from freefall.server.stage import StageHub
+
+    from test_stage import TOKEN
+
+    calls = []
+
+    async def fake_answer(request, provider, key, partial=None, **kw):
+        session = partial.__self__.session
+        calls.append(request)
+        if len(calls) == 1:
+            (working,) = session.stage.cards
+            await session.stage.action(working, "dismiss")
+        return answers.Outcome("search", SUMMARY, "weather London", WEATHER, {"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def go():
+        stage = StageHub(TOKEN)
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            s.stage = stage
+            stage._broadcast = lambda msg: asyncio.sleep(0, 1)  # one window, always delivered
+            await _send(ws, "input.text.append", text="what's the weather in London")
+            first = await _events(ws)
+            await _send(ws, "input.text.append", text="what's the weather in Madrid")
+            # The first request's Stop may still report "stopped" once more.
+            second = await _events(ws, until=("done",))
+            return (
+                first[-1]["data"]["state"],
+                second[-1]["data"]["state"],
+                [c.msg["kind"] for c in stage.cards.values()],
+            )
+
+    assert asyncio.run(go()) == ("stopped", "done", ["answer"])
 
 
 def test_a_stop_while_the_working_card_is_being_written_still_takes_it_down(monkeypatch):

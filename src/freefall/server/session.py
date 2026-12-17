@@ -223,6 +223,7 @@ class Session:
         self._working: str | None = None  # this request's "working" card, until a result takes its id
         self._working_up: str | None = None  # the same id, kept until the request ends, for the clean-up
         self._closing = None  # the Stop started by closing a working card
+        self._closed_request = None  # the task whose working card the user closed, until that Stop ends
         # live_act is in progress. idle() watches this as well as `job`:
         # Live does not use `job`, and a second turn would share one cmd_id.
         self.acting = False
@@ -332,6 +333,10 @@ class Session:
         stage that connects later."""
         if self.stage is None:
             return False
+        if self._closed_request is not None and self._closed_request == self.current:
+            # The user closed this request's working card and its Stop has
+            # not run yet: the request ends here, as the Stop would end it.
+            raise asyncio.CancelledError
         delivered = await self.stage.publish(
             card,
             owner=self,
@@ -414,10 +419,19 @@ class Session:
     def _working_closed(self) -> None:
         """The user closed the working card: that request is not wanted any
         more. It stops like any Stop (nothing shown, no notification), so no
-        result brings back the card they just closed."""
+        result brings back the card they just closed. Marked at once, before
+        the Stop itself runs: a result that is ready in that instant is not
+        shown either (show_card)."""
+        self._closed_request = self.current
+        if self.job is not None and not self.job.done():
+            self.job.cancel()
         stop = asyncio.ensure_future(self.stop())
         self._closing = stop  # held until it ends
-        stop.add_done_callback(lambda _: setattr(self, "_closing", None))
+
+        def ended(_):
+            self._closing = self._closed_request = None
+
+        stop.add_done_callback(ended)
 
     async def _drop_working(self) -> None:
         """The request ended or went to the planner: a working card that no

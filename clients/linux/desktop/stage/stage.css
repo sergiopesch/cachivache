@@ -20,7 +20,8 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 #focus:has(.cc-notice) { max-width: 460px; }
 #focus:has(.cc-notice) + #rail,
 #rail > :has(> .cc-notice),
-#rail:not(:has(.cc-card:not(.cc-notice))) { display: none; }
+#rail:empty,
+#rail:has(.cc-notice):not(:has(.cc-card:not(.cc-notice))) { display: none; }
 .cc-notice { --cc-gap: 10px; --cc-pad: 20px; --cc-radius: 24px; }
 .cc-notice .cc-message { font-size: 1rem; color: var(--cc-muted); }
 #rail {

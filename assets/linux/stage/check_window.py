@@ -257,6 +257,7 @@ def main():
             show(volume)
             show(track)
             for manual in (False, True):
+                evaluate("document.querySelector('#rail [data-action=undo]').focus(); true")
                 show(notice)
                 assert evaluate("document.querySelector('#focus [data-card-id=status]').offsetWidth > 0")
                 assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
@@ -265,6 +266,7 @@ def main():
                     dismiss_focused("status", "#focus article[data-card-id=info]")
                 else:
                     stage.show({"type": "dismiss", "v": 1, "id": "status"})
+                    assert evaluate("document.activeElement.matches('#rail [data-action=undo]')")
                 assert evaluate("document.querySelector('#focus [data-card-id=info]').offsetWidth > 0")
                 assert evaluate("document.querySelector('#rail [data-action=undo]').offsetWidth > 0")
             stage.clear()

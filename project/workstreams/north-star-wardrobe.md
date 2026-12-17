@@ -55,6 +55,9 @@ Codex is checking the position of Working, the result heading and Dismiss
 on `agent/codex/working-position` in the desktop stage and offline fixture
 for #436 and #506.
 
+Codex is building the private studio profile card for #526 in the Linux
+stage on `agent/codex/studio-view` with synthetic WebKit checks.
+
 ## Demo story
 
 Basic actions first (music on through Spotify's API, volume down), then "take my picture" builds

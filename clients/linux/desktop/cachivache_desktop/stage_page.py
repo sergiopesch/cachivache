@@ -45,7 +45,7 @@ def allowed_navigation(uri: str) -> bool:
 def page_message(raw: str) -> dict | None:
     """A validated message from the page, or None. Kinds: loaded, shown,
     empty, painted/evicted {card, state, paint_seq}, card_action {card, action}.
-    Only painted may also carry product thumbnail counts."""
+    Only painted may also carry product or studio picture counts."""
     try:
         msg = json.loads(raw)
     except (TypeError, ValueError):
@@ -97,7 +97,7 @@ class _Arrival(NamedTuple):
     state: str
     received: float
     accepted: float | None
-    products: bool
+    picture_limit: int
 
 
 class PageState:
@@ -164,7 +164,11 @@ class PageState:
                 ):
                     accepted = mark / 1_000_000
             self.arrived[cid] = _Arrival(
-                self.paint_seq, msg["state"], now, accepted=accepted, products=msg.get("kind") == "products"
+                self.paint_seq,
+                msg["state"],
+                now,
+                accepted=accepted,
+                picture_limit={"products": 12, "profile": 3}.get(msg.get("kind"), 0),
             )
         elif msg.get("type") == "dismiss":
             self.arrived.pop(str(msg.get("id", "")), None)
@@ -197,7 +201,9 @@ class PageState:
                 return []
             # A slot can change kind. Check the current update before
             # consuming its timer, even when the reported count is zero.
-            if "thumbnails" in msg and not arrival.products:
+            if "thumbnails" in msg and (
+                not arrival.picture_limit or msg.get("thumbnails_expected", msg["thumbnails"]) > arrival.picture_limit
+            ):
                 return []
             del self.arrived[msg["card"]]
             if kind == "evicted":

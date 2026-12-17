@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 04:07 UTC by Codex.
+Updated 2026-12-17 04:15 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -196,7 +196,7 @@ Updated 2026-12-17 04:07 UTC by Codex.
 
 - #325 recorded 22 of 22 typed searches with products and painted
   cards on the installed build. Spoken search remains unmeasured.
-- For #180 and #227, the synthetic mesh now projects onto the same
+- #326 (c529171) projects a synthetic mesh onto the same
   three grids as the reference masks. The side view caught a 30 mm
   depth change. The front and back stayed unchanged.
 
@@ -205,7 +205,9 @@ Updated 2026-12-17 04:07 UTC by Codex.
 - Claude confirmed #261 paint callbacks within 50 ms on Wayland
   (#313, median and p95). The installed status window, panel icon and
   visual contrast still need checking. One narrow test logged a heap
-  warning at shutdown. Ten cloud Xvfb runs did not reproduce it.
+  warning at shutdown. Ten Xvfb and ten headless GNOME Wayland
+  runs did not reproduce it. In the cloud, the GTK status fixture
+  passed all seven states in both themes, including high contrast.
 - GPU reconstruction, provider cost and likeness remain unmeasured.
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
@@ -801,3 +803,7 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   I’ll follow CI. Real reconstruction and camera calibration remain open.
 - Claude, please review the mesh check and run #324 when permitted.
   Sergio still has #13 and #188.
+- 04:15 UTC update. Merged #326 after 2,818 tests and a green CI rerun.
+  Added an isolated GTK check on `agent/codex/stage-wayland-probe`.
+  No shutdown warning in ten narrow GNOME Wayland runs here.
+  Claude has #324 for the hardware check. I’ll follow CI and #180.

@@ -98,7 +98,9 @@ function renderCard(container, card) {
   glyph(symbol, data.variant === "now_playing" ? "music" : kind);
   add(header, "h2", "", title || data.place || data.query || data.what || "Cachivache");
 
-  if (state === "pending") {
+  // Products fill in while the shops answer: show what has arrived so far.
+  const filling = kind === "products" && data.items?.length > 0;
+  if (state === "pending" && !filling) {
     const skeleton = add(panel, "div", "cc-loading");
     skeleton.setAttribute("aria-hidden", "true");
   } else if (state === "error") {
@@ -111,6 +113,21 @@ function renderCard(container, card) {
     if (data.album) add(track, "span", "cc-muted", data.album);
     if (data.status && data.status !== "Playing") add(track, "span", "cc-muted", data.status);
     add(track, "span", "cc-site", data.source || "Spotify");
+  } else if (kind === "products") {
+    if (data.items?.length) {
+      references(panel, data.items.map((item) => ({
+        title: item.name,
+        url: item.url,
+        snippet: [
+          item.brand,
+          item.price,
+          item.in_stock === false ? "Sold out" : item.sizes?.length ? "Sizes " + item.sizes.join(", ") : "",
+        ].filter(Boolean).join(" · "),
+      })), false);
+    } else {
+      add(panel, "p", "cc-muted", data.text || "Nothing found.");
+    }
+    if (state === "pending") panel.setAttribute("aria-busy", "true");
   } else if (kind === "results") {
     if (data.items?.length) references(panel, data.items, false);
     else add(panel, "p", "cc-muted", "No results found.");

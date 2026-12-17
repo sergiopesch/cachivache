@@ -187,3 +187,15 @@ def test_products_card():
     assert b["price"] == "1,234.00 JPY" and b["image"] is None
     assert card["data"]["text"] == "2 from Zara, Uniqlo"
     assert products_card("x", [], state="pending")["data"]["text"] == "Looking…"
+
+
+def test_a_slow_page_shows_its_search_result_instead_of_holding_the_card():
+    s, _ = fake_search()
+    slow = set(PAGES["zara"][:2])
+    f, live = fake_fetch(slow=slow)  # 1.0 s pages
+    t0 = time.perf_counter()
+    got = asyncio.run(collect(search=s, fetch=f, page_wait=0.2))
+    assert time.perf_counter() - t0 < 0.6
+    assert len(got) == 12 and live["now"] == 0
+    late = [p for p in got if p.url in slow]
+    assert len(late) == 2 and all(p.source == "search result" and p.price is None for p in late)

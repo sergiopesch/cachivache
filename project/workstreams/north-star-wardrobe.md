@@ -192,6 +192,9 @@ It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
 
+Codex is checking provider lifetime after warm-up for #180 on
+`agent/codex/avatar-warm-release` in `gpu-worker/` and its offline tests.
+
 Codex is checking cancellation cleanup for #180 on
 `agent/codex/avatar-cancel` in `gpu-worker/` and its offline tests.
 

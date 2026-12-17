@@ -121,6 +121,9 @@ All submissions in one scope wait for the same warm call. Cancelling
 one waiter leaves the others running. A failed warm-up prevents the
 build. Each job still checks the profile revision before sending its
 views and before delivery. Exiting cancels and drains an unused warm-up.
+A saved handle rejects new work and releases its references to the
+provider and the warm-up task, including the task’s copy of the request
+context. The caller can still reuse its own provider in a new scope.
 There is no shared cache across requests.
 
 Run `.venv/bin/python gpu-worker/bench_jobs.py --prewarm` to compare

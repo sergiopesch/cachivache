@@ -40,6 +40,27 @@ def parse_query(text: str) -> tuple[tuple[str, ...], str]:
     return (named or tuple(BRANDS)), (what or text.strip())[:200]
 
 
+_TITLE_TAIL = re.compile(r"\s*(?:[|·–—-]\s*)?(?:zara|uniqlo|burberry)\b.*$", re.I)
+
+
+def from_result(result: web.Result, brand_key: str) -> Product | None:
+    """A minimal record from the search result itself, for a product page the
+    shop will not let us read (Zara's bot check, Uniqlo's client-side pages):
+    the name from the page title and the link, nothing guessed. Price, stock
+    and sizes stay unknown, and the card says so."""
+    name = result.title.split(" | ")[0]
+    name = " ".join(_TITLE_TAIL.sub("", name).split()).strip(" -|·–—")
+    if not name:
+        return None
+    return Product(
+        brand=BRANDS[brand_key].name,
+        name=name[:200],
+        url=result.url.split("#", 1)[0],
+        source="search result",
+        notes=("product page not readable: price, stock and sizes unknown",),
+    )
+
+
 def candidates(results: list[web.Result], brand_key: str, limit: int = PER_BRAND) -> list[str]:
     """Product page URLs of one shop from its search results, in rank order."""
     brand = BRANDS[brand_key]
@@ -69,19 +90,30 @@ async def stream(
     gate = asyncio.Semaphore(PAGES_AT_ONCE)
     seen: set[str] = set()
 
+    fallback: dict[str, Product] = {}  # url -> record from its search result
+
     async def one_page(url: str) -> Product | None:
         async with gate:
             try:
-                return await fetch(url)
+                found = await fetch(url)
             except PageError:
-                return None
+                found = None
+        # A page that gives no product data still names a real product page.
+        return found if found is not None else fallback.get(url)
 
     async def one_brand(key: str) -> list[str]:
         try:
             results = await search(site_query(key, what))
         except web.SearchError:
             return []
-        return candidates(results, key, per_brand)
+        urls = candidates(results, key, per_brand)
+        for r in results:
+            url = r.url.split("#", 1)[0]
+            if url in urls and url not in fallback:
+                record = from_result(r, key)
+                if record is not None:
+                    fallback[url] = record
+        return urls
 
     pending: set[asyncio.Task] = {asyncio.create_task(one_brand(k), name="search") for k in brands}
     try:

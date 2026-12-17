@@ -106,13 +106,39 @@ def test_the_deadline_returns_what_is_ready_and_cancels_the_rest():
     assert live["now"] == 0  # nothing left running
 
 
-def test_a_failed_shop_search_or_page_is_skipped():
+def test_a_failed_shop_search_is_skipped_and_an_unreadable_page_keeps_its_search_result():
     s, _ = fake_search(fail=("uniqlo",))
     f, _ = fake_fetch(broken={PAGES["zara"][0]})
     got = asyncio.run(collect(search=s, fetch=f))
-    urls = {p.url for p in got}
-    assert not any("uniqlo" in u for u in urls) and PAGES["zara"][0] not in urls
-    assert len(got) == 7
+    assert not any("uniqlo" in p.url for p in got) and len(got) == 8
+    (unread,) = [p for p in got if p.url == PAGES["zara"][0]]
+    assert unread.source == "search result" and unread.price is None and unread.in_stock is None
+    assert unread.brand == "Zara"
+
+
+def test_a_page_with_no_product_data_shows_the_search_result_name_only():
+    from freefall.shop.search import from_result
+
+    zara = Result("Cropped Wool Blend Jacket - Black | ZARA United Kingdom", PAGES["zara"][1] + "#top", "£59.90")
+    uniqlo = Result("Utility Jacket | UNIQLO UK", PAGES["uniqlo"][0], "")
+    burberry = Result(
+        "Short Cotton Gabardine Trench Coat in Honey - Women | Burberry® Official", PAGES["burberry"][0], ""
+    )
+    assert from_result(zara, "zara").name == "Cropped Wool Blend Jacket - Black"
+    assert from_result(zara, "zara").url == PAGES["zara"][1]
+    assert from_result(zara, "zara").price is None  # never guessed from the snippet
+    assert from_result(uniqlo, "uniqlo").name == "Utility Jacket"
+    assert from_result(burberry, "burberry").name == "Short Cotton Gabardine Trench Coat in Honey - Women"
+    assert from_result(Result("ZARA", PAGES["zara"][2], ""), "zara") is None
+
+    async def nothing(url):
+        return None
+
+    async def search(q):
+        return [zara] if "zara" in q else []
+
+    got = asyncio.run(collect(search=search, fetch=nothing, brands=("zara",)))
+    assert [(p.name, p.source) for p in got] == [("Cropped Wool Blend Jacket - Black", "search result")]
 
 
 def test_stopping_early_cancels_outstanding_pages():

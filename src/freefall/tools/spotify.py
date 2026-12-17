@@ -122,11 +122,15 @@ class Spotify:
         """Remember the answer to an accepted request for `CACHE_S`. Each
         entry has its own timer, so the words are gone after that time even
         if nothing is ever asked again; the timer only removes the entry it
-        was set for, never a newer answer under the same words."""
+        was set for, never a newer answer under the same words. An answer
+        still being kept is left as it is: its time is not extended."""
         key = " ".join(words.split())[:100].casefold()
         if not key or found is None:
             return
-        self._forget(key, self._found.get(key))
+        held = self._found.get(key)
+        if held is not None and self._clock() - held[0] < CACHE_S:
+            return  # asking again never moves the first answer's end forward
+        self._forget(key, held)
         while len(self._found) >= CACHE_MAX:
             oldest = next(iter(self._found))
             self._forget(oldest, self._found[oldest])

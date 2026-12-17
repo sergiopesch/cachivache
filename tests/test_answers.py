@@ -1157,7 +1157,7 @@ def test_an_empty_or_failed_answer_gets_one_retry_before_the_titles():
             speculate=True,
         )
     )
-    assert out.text.startswith("Top results") and out.failed == ["RuntimeError", "RuntimeError"]
+    assert out.text.startswith("Top results") and out.failed == ["RuntimeError(HTTP 500)"] * 2
 
 
 def test_a_provider_error_names_its_status_in_the_log_line():

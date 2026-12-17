@@ -65,6 +65,9 @@ Humanoit review (2026-12-16, `project/research/2026-12-16-humanoit.md`): not ado
 runtime. F also spikes NeDO next to Newton VBD; E checks the body mesh against the three matted
 shots by per-view silhouette overlap; F and D use a same-camera, separate-critic visual check.
 
+Codex tested the step C products card for #261 on `agent/codex/shop-cards`.
+It uses the existing #286 fields and synthetic offline results.
+
 ## Spikes versus stages
 
 Codex is timing the three-view edge extraction for #180 and #227

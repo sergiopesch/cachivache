@@ -31,11 +31,11 @@ at the stretch.
 | 5 | Hands-free three-pose capture | Claude (cards) | built (shutter logic) | – | 3 s for 3 shots, excluding the intentional 0.5 s hold and visible 3 s countdown per pose (kept: they are the user's safeguard) | 1.5 s | ADR 0004, #273, #281 |
 | 6 | Unaltered studio cut-out | Claude (cards) | passes CI | – | 2 s | 0.5 s | #246, #249 |
 | 7 | 3D avatar | Codex | built (spike) | [Three-view CPU check](../gpu-worker/README.md#extracting-outlines-on-the-cpu) 45.67 ms median, 77.45 ms p95 (synthetic 303 × 543). GPU build pending | 30 s | 8 s | #180, #195 |
-| 8 | Shop search and product cards | Claude (cards) | not started | – | 3 s to first card | 1 s | ADR 0004 |
+| 8 | Shop search and product cards | Claude and Codex | built | ThinkPad pending | 3 s to first card | 1 s | #280, #285, #286, #261 |
 | 9 | Image try-on | Codex | not started | – | 10 s per item | 3 s | ADR 0004 |
 | 10 | Cloth physics drape | Codex | built (synthetic) | – | 20 s per garment | 5 s | #181, #227, #198, #257 |
 | 11 | Catwalk finale | Codex | not started | – | 15 s to start | 5 s | ADR 0004 |
-| 12 | Liquid Glass design | Codex | built (in progress) | Cloud Chromium music updates 33.3–33.4 ms median, 33.5–39.8 ms p95 (30 per theme). ThinkPad pending | 50 ms | 16 ms (one frame) | #261, #265, #271 |
+| 12 | Liquid Glass design | Codex | built (in progress) | Cloud Chromium product and music updates 33.3–33.4 ms median, 33.5–39.8 ms p95 (30 per theme). ThinkPad pending | 50 ms | 16 ms (one frame) | #261, #265, #271 |
 | – | Web answer (weather-style) | Claude | works on laptop | 3.7 s median, 6.8 s p95 (silent tests: 4.9 s with route 2.0 s; then 2.8 s but titles only, answer call empty; #287 skips the route for listed cities and retries an empty answer) | 1.5 s | 0.6 s | #216, #253, #287 |
 
 ## Standing speed item (both agents, every night)

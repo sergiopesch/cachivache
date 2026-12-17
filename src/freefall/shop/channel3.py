@@ -308,7 +308,9 @@ _cache: dict[tuple[str, tuple[str, ...]], tuple[float, list[Product]]] = {}
 
 def catalog(key: str, *, limit: int = LIMIT, timeout: float = CATALOG_TIMEOUT_S, now=time.monotonic):
     """A ``shop.search.Catalog`` backed by Channel3 with ``key``: one request
-    (one credit) per call, none for an answer still in the cache."""
+    (one credit) per call, none for an answer still in the cache, and a
+    second one only for a shop in ``ANY_GENDER`` whose men's answer has none
+    of the garment asked for."""
 
     async def run(what: str, brands: tuple[str, ...]) -> list[Product]:
         slot = (" ".join(what.casefold().split()), tuple(brands))

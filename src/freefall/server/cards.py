@@ -42,6 +42,23 @@ def answer_card(request: str, outcome, cid: str | None = None) -> dict:
     }
 
 
+_NOTICE_TITLE = {"unclear": "I didn't get that", "search": "That didn't work"}
+
+
+def notice_card(code: str, message: str, cid: str | None = None) -> dict:
+    """A refusal or failure as a small card in the error state: the message
+    the notification would have carried, nothing else."""
+    return {
+        "id": cid or card_id(),
+        "kind": "status",
+        "state": "error",
+        "title": _NOTICE_TITLE.get(code, "Cachivache"),
+        "data": {"variant": "notice", "text": _cut(message, 300)},
+        "actions": [],
+        "private": False,
+    }
+
+
 def _level(v: dict) -> str:
     return f"Muted ({v['percent']}%)" if v["muted"] else f"{v['percent']}%"
 

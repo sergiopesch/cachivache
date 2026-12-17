@@ -38,6 +38,9 @@ pub struct ClientConfig {
     /// `standby` in session.create: no capture, no requests, and only
     /// system lines run (see [`crate::protocol::SessionCreate::standby`]).
     pub standby: bool,
+    /// The request was heard hands-free (always-on listening): sent as the
+    /// `speech.hands_free` capability.
+    pub hands_free: bool,
 }
 
 impl ClientConfig {
@@ -50,6 +53,7 @@ impl ClientConfig {
             confirm: ConfirmPolicy::Deny,
             platform: platform_of(client_name).map(str::to_string),
             standby: false,
+            hands_free: false,
         }
     }
 }
@@ -176,7 +180,7 @@ impl<T: Transport> Client<T> {
             CAPABILITIES[0].to_string(),
             CAPABILITIES[4].to_string(),
             CAPABILITIES[7].to_string(),  // frames carry after_brain_ts
-            CAPABILITIES[10].to_string(), // waits for queued tasks
+            CAPABILITIES[11].to_string(), // waits for queued tasks
         ];
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
@@ -197,6 +201,9 @@ impl<T: Transport> Client<T> {
         if self.cfg.platform.as_deref() == Some("linux") && target_app.is_none() && self.launcher.supports_media() {
             capabilities.push(CAPABILITIES[5].to_string());
             capabilities.push(CAPABILITIES[9].to_string()); // media now
+        }
+        if self.cfg.hands_free {
+            capabilities.push(CAPABILITIES[10].to_string());
         }
         let create = SessionCreate {
             client: self.cfg.client_name.clone(),

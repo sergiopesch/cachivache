@@ -3,6 +3,7 @@ the screen planner. Offline: fake provider, stubbed search, no network."""
 
 import asyncio
 import json
+import time
 import os
 from pathlib import Path
 
@@ -1935,6 +1936,10 @@ def test_a_request_shows_a_working_card_at_once_and_the_answer_takes_its_place(m
     assert (first["kind"], first["state"], first["title"]) == ("status", "pending", "")
     assert first["data"]["variant"] == "working" and first["data"]["label"] == "weather"
     assert isinstance(first["data"]["accepted_ms"], int) and 0 <= first["data"]["accepted_ms"] < 1000
+    mark = first["data"]["accepted_mono_us"]  # #478: the acceptance point itself, in microseconds
+    assert type(mark) is int and 0 < mark <= int(time.monotonic() * 1_000_000)
+    assert mark + first["data"]["accepted_ms"] * 1000 <= int(time.monotonic() * 1_000_000)
+    assert not [m for m in replay if "accepted_mono_us" in m.get("data", {})]
     assert "London" not in json.dumps(first) and "weather in" not in json.dumps(first)
     schema = json.loads((Path(__file__).resolve().parents[1] / "protocol" / "stage.v1.json").read_text())
     Draft202012Validator(schema).validate(first)

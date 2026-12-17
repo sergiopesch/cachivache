@@ -595,8 +595,8 @@ def test_a_spoken_aside_stays_out_of_the_planner_fallback_and_unclear_speech_sen
             await s.start(text, user=True, stt_ms=5)
             return await _events(ws)
 
-    asyncio.run(go("PRIVATE_ASIDE. Open the calculator please."))
-    assert planned == ["Open the calculator please."]
+    asyncio.run(go("PRIVATE_ASIDE. Summarize this page please."))
+    assert planned == ["Summarize this page please."]
     sent = [str(m.content) for p in providers for c in getattr(p, "calls", []) for m in c["messages"]]
     assert sent and [m for m in sent if "PRIVATE_ASIDE" in m] == []
     for unclear in (
@@ -610,7 +610,7 @@ def test_a_spoken_aside_stays_out_of_the_planner_fallback_and_unclear_speech_sen
         providers.clear()
         seen = asyncio.run(go(unclear))
         assert [c for p in providers for c in getattr(p, "calls", [])] == []
-        assert planned == ["Open the calculator please."]
+        assert planned == ["Summarize this page please."]
         errors = [e["data"] for e in seen if e["type"] == "error"]
         assert errors and errors[0]["code"] == "unclear"
         assert all("PRIVATE_ASIDE" not in str(e["data"]) for e in seen if e["type"] == "task.updated")
@@ -672,14 +672,14 @@ def test_a_broken_answer_model_still_keeps_spoken_asides_from_the_planner(monkey
             await s.start(text, user=True, stt_ms=5)
             return await _events(ws)
 
-    seen = asyncio.run(go("PRIVATE_ASIDE. Open the calculator please."))
-    assert planned == ["Open the calculator please."]
+    seen = asyncio.run(go("PRIVATE_ASIDE. Summarize this page please."))
+    assert planned == ["Summarize this page please."]
     sent = [str(m.content) for p in providers for c in getattr(p, "calls", []) for m in c["messages"]]
     assert sent and [m for m in sent if "PRIVATE_ASIDE" in m] == []
     assert all("PRIVATE_ASIDE" not in str(e["data"]) for e in seen if e["type"] == "task.updated")
     providers.clear()
     seen = asyncio.run(go("PRIVATE_ASIDE. ANOTHER_ASIDE."))
-    assert planned == ["Open the calculator please."]
+    assert planned == ["Summarize this page please."]
     assert [c for p in providers for c in getattr(p, "calls", [])] == []
     errors = [e["data"] for e in seen if e["type"] == "error"]
     assert errors and errors[0]["code"] == "unclear"
@@ -985,9 +985,14 @@ def test_a_failed_answer_takes_its_half_written_card_down(monkeypatch):
         monkeypatch, True, _streaming(["", "Grey all"], fail=web.SearchError("Brave Search did not answer in time"))
     )
     cards = [m for m in shown if m["type"] == "card"]
-    assert cards and shown[-1] == {"type": "dismiss", "id": cards[0]["id"]}
-    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["search"]
-    assert [m for m in replay if m.get("type") == "card"] == []
+    # The half-written answer comes down; the failure shows as a notice card
+    # instead of a notification (#410).
+    answer, notice = cards[0], cards[-1]
+    assert answer["kind"] == "answer" and {"type": "dismiss", "id": answer["id"]} in shown
+    assert (notice["kind"], notice["state"]) == ("status", "error")
+    assert notice["data"]["text"].startswith("Web search failed")
+    assert not [e for e in seen if e["type"] == "error"]
+    assert [m["kind"] for m in replay if m.get("type") == "card"] == ["status"]
 
 
 def test_with_no_stage_window_a_streamed_answer_is_one_say_line(monkeypatch):
@@ -1629,3 +1634,92 @@ def test_a_forecast_card_is_the_question_a_follow_up_refers_to(monkeypatch):
             return s.previous_question()
 
     assert run(go()) == "weather London tomorrow"
+
+
+class _Window:
+    """A connected stage window that records what it is sent."""
+
+    def __init__(self):
+        self.got = []
+
+    def write(self, data):
+        self.got += [json.loads(line) for line in data.decode().splitlines() if line.strip()]
+
+    async def drain(self):
+        pass
+
+    def close(self):
+        pass
+
+
+@pytest.mark.parametrize(
+    "capabilities,carded",
+    [(("answers.disclosed",), True), (("answers.disclosed", "speech.hands_free"), False)],
+)
+def test_unclear_speech_is_a_short_lived_card_unless_heard_hands_free(monkeypatch, capabilities, carded):
+    """With the stage up a refusal is a small card that leaves by itself, and
+    no notification (#410). Hands-free speech that was no request stays quiet:
+    the error event goes out as before and the client ignores it."""
+    from freefall.server import session as session_mod
+    from freefall.server.stage import StageHub, _Stage
+
+    from test_stage import TOKEN
+
+    monkeypatch.setattr(session_mod, "NOTICE_S", 0.05)
+
+    async def go():
+        hub = StageHub(TOKEN)
+        window = _Window()
+        hub.stages.add(_Stage(writer=window))
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run", capabilities) as (ws, s):
+            s.stage = hub
+            await s.start("That was nice.", user=True, stt_ms=5)
+            await s.job
+            seen = await _events(ws)
+            cards = [m for m in window.got if m["type"] == "card"]
+            await asyncio.sleep(0.2)
+            gone = [m["id"] for m in window.got if m["type"] == "dismiss"]
+            return seen, cards, gone, dict(hub.cards)
+
+    seen, cards, gone, left = asyncio.run(go())
+    errors = [e for e in seen if e["type"] == "error"]
+    if carded:
+        assert not errors
+        (card,) = cards
+        assert (card["kind"], card["state"], card["data"]["variant"]) == ("status", "error", "notice")
+        assert card["data"]["text"].startswith("I heard more than one thing")
+        assert gone == [card["id"]] and not left
+    else:
+        assert [e["data"]["code"] for e in errors] == ["unclear"]
+        assert not cards
+
+
+def test_a_failed_search_is_a_card_hands_free_too(monkeypatch):
+    from freefall.server import session as session_mod
+    from freefall.server.stage import StageHub, _Stage
+    from freefall.tools.web import SearchError
+
+    from test_stage import TOKEN
+
+    async def failing(request, provider, key, **kw):
+        raise SearchError("HTTP 429")
+
+    monkeypatch.setattr(answers, "answer", failing)
+    monkeypatch.setattr(session_mod, "NOTICE_S", 5.0)
+
+    async def go():
+        hub = StageHub(TOKEN)
+        window = _Window()
+        hub.stages.add(_Stage(writer=window))
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run", ("answers.disclosed", "speech.hands_free")) as (ws, s):
+            s.stage = hub
+            await s.start("Who is Ada Lovelace?", user=True, stt_ms=5)
+            await s.job
+            seen = await _events(ws)
+            return seen, [m for m in window.got if m["type"] == "card"]
+
+    seen, cards = asyncio.run(go())
+    assert not [e for e in seen if e["type"] == "error"]
+    assert cards[-1]["data"]["text"].startswith("Web search failed") and cards[-1]["title"] == "That didn't work"

@@ -63,6 +63,8 @@ MAX_MEMORY_CHARS = 2000
 
 
 UNCLEAR_TITLE = "(unclear speech, nothing sent)"
+# A refusal or failure card stays this long, then leaves by itself.
+NOTICE_S = 6.0
 # The answer router failed before deciding (#214): nothing was planned.
 FOLLOW_UP_NO_MODEL = "The answer model is not available, so I could not follow that up. Please ask it in full."
 # Shown, hands-free too: the model failed, not the speech (17 Dec: two router
@@ -327,6 +329,26 @@ class Session:
         )
         return delivered > 0
 
+    async def _refuse(self, code: str, message: str, *, heard: bool = False) -> None:
+        """Tell the user a request was refused or failed: a small card that
+        leaves by itself when a stage takes it, else the `error` event (the
+        client's notification). `heard`: speech that held no single request;
+        a client listening hands-free ignores that quietly, so no card."""
+        if self.stage is not None and not (heard and "speech.hands_free" in self.capabilities):
+            from .cards import notice_card
+
+            card = notice_card(code, message)
+            try:
+                async with self._showing() as stage_ok:
+                    shown = stage_ok and await self.show_card(card, keep_undelivered=False)
+            except ValueError as exc:
+                log(f"notice card refused: {exc}")
+                shown = False
+            if shown:
+                self.stage.dismiss_later(card["id"], NOTICE_S)
+                return
+        await self.emit("error", code=code, message=message)
+
     async def _show_answer_card(self, request, out, cid=None) -> bool:
         if self.stage is None:
             return False
@@ -441,6 +463,26 @@ class Session:
             else:
                 await self.emit("say", text="Nothing is playing.")
         return False
+
+    async def _show_playing(self, found) -> bool:
+        """What "play <something>" found on Spotify, as a now-playing card the
+        moment the command is acknowledged. Card only: with no stage window
+        nothing is shown (the music itself is the answer). Private, like any
+        now-playing card."""
+        from .cards import now_playing_card
+
+        if self.stage is None:
+            return False
+        kind = {"playlist": "Playlist", "artist": "Artist", "track": "Song", "album": "Album"}.get(found.kind, "")
+        track = {"title": found.name or "Spotify", "artists": [], "album": kind, "status": "Playing"}
+        async with self._showing() as stage_ok:
+            if not stage_ok:
+                return False
+            try:
+                return await self.show_card(now_playing_card(track), keep_undelivered=False)
+            except ValueError as exc:  # a card the hub refused: log no content
+                log(f"playing card refused: {exc}")
+                return False
 
     def _add_cover(self, track, cid, url):
         """Fetch the cover after the card is up (the card never waits for it)
@@ -1093,33 +1135,43 @@ class Session:
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
         if key is None and provider is None:
+
+            def matched(words):
+                return instant.match(
+                    words,
+                    last_scroll=self.last_scroll,
+                    now=self.clock.now(),
+                    platform=self.platform,
+                    guide=(mode or self.mode) == "guide",
+                    private_target=self.target_app if self.private_capture else None,
+                    supports_app_only="open.app_only" in self.capabilities,
+                    supports_brave_snap="open.brave_snap" in self.capabilities,
+                    supports_desktop_id="open.desktop_id" in self.capabilities,
+                    supports_media="media.mpris" in self.capabilities,
+                    supports_now_playing="media.now" in self.capabilities,
+                    supports_music_search=self.music_search_ok(),
+                )
+
             if stt_ms is not None and self.music_search_ok():
                 text = instant.heard_play(text)  # spoken "Playhouse music"
-            intent = instant.match(
-                text,
-                last_scroll=self.last_scroll,
-                now=self.clock.now(),
-                platform=self.platform,
-                guide=(mode or self.mode) == "guide",
-                private_target=self.target_app if self.private_capture else None,
-                supports_app_only="open.app_only" in self.capabilities,
-                supports_brave_snap="open.brave_snap" in self.capabilities,
-                supports_desktop_id="open.desktop_id" in self.capabilities,
-                supports_media="media.mpris" in self.capabilities,
-                supports_now_playing="media.now" in self.capabilities,
-                supports_music_search=self.music_search_ok(),
-            )
-            if stt_ms is not None and (intent is None or intent.kind == "music") and self.music_search_ok():
-                # Spoken: only the one request clause may reach Spotify, like
-                # any hosted service (#173). An aside is dropped ("Play jazz.
-                # Meet me downstairs." searches "jazz"); a withdrawal or more
-                # than one request searches nothing and takes the usual
-                # path, which asks for a repeat (Codex review on #397).
+            intent = matched(text)
+            if stt_ms is not None and (intent is None or intent.kind == "music"):
+                # Spoken: people wrap the request in filler and asides ("That
+                # is too loud. Okay, turn the music down a bit please."; 17
+                # Dec: "turn the music down" took 6.6 s through the planner).
+                # The one request clause, without its filler, gets the instant
+                # phrases too. It is also all that may reach Spotify, like any
+                # hosted service (#173): an aside is dropped; a withdrawal or
+                # more than one request matches nothing here and takes the
+                # usual path, which asks for a repeat (Codex review on #397).
                 from ..tools import answer as answers
 
                 clause = answers.spoken_clause(text)
-                query = instant.music_query(clause.lower()) if clause else None
-                intent = instant.Intent("music", text=query) if query else None
+                intent = None
+                # A clause cut inside a quotation ('Type "Hello. World."') is
+                # not the whole request: no instant line from a fragment.
+                if clause and not (clause.count('"') % 2 or clause.count("\u201c") != clause.count("\u201d")):
+                    intent = matched(clause) or matched(instant.spoken_form(clause))
                 if intent is not None:
                     # Only the accepted clause is the task: its title is what a
                     # later task.activate hands to the planner.
@@ -1192,7 +1244,7 @@ class Session:
             self.unclear_tasks.add(t.id)
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self.emit("error", code="unclear", message=message)
+            await self._refuse("unclear", message, heard=True)
             return await self._answer_finished(t)
         # Only now: speech that was not a request (ignored above) leaves the
         # last card and its Undo where they are.
@@ -1213,7 +1265,7 @@ class Session:
                 # review on #391): say the model is missing, plan nothing.
                 self.stopped.add(t.id)
                 self.tasks.note(FOLLOW_UP_NO_MODEL, t.id)
-                await self.emit("error", code="unclear", message=FOLLOW_UP_NO_MODEL)
+                await self._refuse("unclear", FOLLOW_UP_NO_MODEL)
                 return await self._answer_finished(t)
             return await self.plan(b, t, request=request)
         today = time.strftime("%A %d %B %Y, %H:%M %Z")
@@ -1280,7 +1332,7 @@ class Session:
             log(f"task {t.id} not planned: {exc}")
             self.stopped.add(t.id)
             self.tasks.note(ROUTE_FAILED, t.id)
-            await self.emit("error", code="unclear", message=ROUTE_FAILED)
+            await self._refuse("unclear", ROUTE_FAILED)
             return await self._answer_finished(t)
         except Exception as exc:
             reason = (
@@ -1294,7 +1346,7 @@ class Session:
             log(f"task {t.id} answer: {message}")
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self.emit("error", code="search", message=message)
+            await self._refuse("search", message)
             return await self._answer_finished(t)
         if out is None and subject is not None:
             # "What about in Madrid?" is never a reason to work the screen
@@ -1307,7 +1359,7 @@ class Session:
             log(f"task {t.id} follow-up not planned: {'; '.join(why) or 'no route'} previous={previous is not None}")
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self.emit("error", code="unclear", message=message)
+            await self._refuse("unclear", message)
             return await self._answer_finished(t)
         if out is None:
             log(f"task {t.id} to the planner: {'; '.join(why) or 'no route'}")
@@ -1322,7 +1374,7 @@ class Session:
                 log(f"task {t.id} answer: {message}")
                 self.stopped.add(t.id)
                 self.tasks.note(message, t.id)
-                await self.emit("error", code="search", message=message)
+                await self._refuse("search", message)
                 return await self._answer_finished(t)
             if shown:
                 # A later "what about in Madrid?" follows this forecast.
@@ -1424,7 +1476,7 @@ class Session:
             )
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self.emit("error", code="search", message=message)
+            await self._refuse("search", message)
             return await self._answer_finished(t)
         brands, what = shop.parse_query(out.query)
         cid = card_id()
@@ -1464,7 +1516,7 @@ class Session:
             log(f"task {t.id} {message}")
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self.emit("error", code="search", message=message)
+            await self._refuse("search", message)
             return await self._answer_finished(t)
         except BaseException:
             await take_down()  # stopped: same clean-up, then let the Stop through
@@ -1751,6 +1803,11 @@ class Session:
                     await self._show_bluetooth_card(*b.executor.bluetooth_change)
                 elif b.executor.now_playing is not None:
                     await self._show_now_playing(b.executor.now_playing)
+                elif found is not None and not b.cfg.dry_run:
+                    # Spotify takes a few seconds to start the item (17 Dec:
+                    # ~3 s of nothing on screen): say what is coming at once.
+                    # A dry run played nothing, so it shows nothing.
+                    await self._show_playing(found)
             if failed or len(b.timings) < len(lines):
                 self.stopped.add(t.id)
                 why = (

@@ -20,24 +20,33 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 09:34 UTC by Codex.
+Updated 2026-12-17 10:26 UTC by Codex.
 
-**Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio.
+**Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
-- Spoken speed: end of speech to first card 0.57 s median, 0.77 s p95 on the installed app (ac0f5e7, silent test mic, 20 runs, products in 20 of 20). It was 1.76 s at midnight. Changes: unbuffered 20 ms capture (#340), speech before the first frame (#347), transcription during the hangover (#360), and a brain log for peek reuse (#367).
-- The user's own instant `open` skips the hosted risk check on Linux (#351).
-- Shop search: UK storefronts only (#319). Spoken aliases and the mishearing map (#328, #333).
-- Codex reviewed clear overnight: #357, #362, #364, #366, #370, #372, #374, #376. ThinkPad check #359: WebKitWebProcess writes the narrow shutdown warning.
-- #376 merged. Codex will sync and merge #379, #381, #383, #385 and
-  #387 as reviews clear. The installed panel, window and WebKit
-  shutdown warning remain open under #261.
-- After Sergio’s first spoken session, Codex cleared the music fixes
-  in #389. Claude has #392 and #394 to keep follow-up questions and
-  router timeouts out of the screen planner. Codex will retest both.
-- Waiting on Sergio (all `needs:sergio`):
-  - #188 Spotify: the developer app, sign-in and refresh token are done (16 Dec 23:44). Still open: Premium yes/no, needed for "play X" through the Web API.
-  - #13 background-mode retest on Wayland: click Share when GNOME asks (accessibility is already approved). The #72 checks run in the same sitting.
-  - Spoken retest after the music fixes, and camera and photo checks for steps 5-6. He said yes at 07:56 to the MODNet and BiRefNet lite downloads, and the bench is running on synthetic images.
+- The installed app at ac0f5e7 showed products in 20 of 20 silent mic
+  runs. The first card took 0.57 s median and 0.77 s p95 after speech
+  ended, down from 1.76 s median at midnight (#340, #347, #360, #367).
+  Instant open skips the hosted risk check (#351). UK shop search
+  and spoken aliases landed in #319, #328 and #333.
+- Codex cleared #357, #362, #364, #366, #370, #372, #374 and #376
+  overnight. The narrow shutdown warning came from WebKitWebProcess.
+- Claude merged music controls and playback (#389, #397), router
+  retries (#393), weather and follow-ups (#395, #391) and UK shop
+  fixes (#400, #402). Claude has the live retests and voice timings.
+  #406 needs a narrower speech correction before it can land (#407).
+  Codex will retest the updated branch.
+- All six Codex changes passed together in the cloud on 3c131de.
+  Claude has #379, #381, #383, #385, #387 and #404 for review.
+  Codex will sync and merge each as it clears. The installed panel,
+  status window and narrow WebKit shutdown warning (#359) still
+  need checking on the ThinkPad for #261.
+- Sergio has two open requests labelled `needs:sergio`. Confirm
+  Spotify Premium for #188 and click Share when GNOME prompts
+  during the #13 Wayland retest, which also covers #72.
+- A spoken retest after the music fixes and camera and photo checks
+  for steps 5–6 remain open. Sergio approved the MODNet and BiRefNet
+  lite downloads for the synthetic benchmark.
 
 ---
 
@@ -744,3 +753,14 @@ Updated 2026-12-17 09:34 UTC by Codex.
   #394 still need fixes.
 - I’ll retest Claude’s changes and follow #380, #382, #384, #386 and
   #388. Sergio has GNOME Share on #13 and Premium confirmation on #188.
+
+## 2026-12-17 10:26 UTC, Codex
+- Synced #385 with #402. Tested the six pending Codex changes together
+  on 3c131de, excluding project notes. Installer, D-Bus, app, GTK and
+  WebKit checks passed, plus 3,075 Python tests with 36 skipped.
+- #404 passed Linux CI. All 30 bursts of changes in the isolated
+  GNOME panel ended on the expected icon. #261 still needs hardware.
+- Reviewed #406 at 99c32b27. Claude has #407 for spoken theatre queries
+  reaching Spotify. I’ll retest the fix.
+- Claude has #380, #382, #384, #386, #388 and #405. I’ll follow CI and
+  merge after review. Sergio has #13 and #188.

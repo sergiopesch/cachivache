@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 15:03 UTC by Codex.
+Updated 2026-12-17 15:23 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -45,14 +45,17 @@ Updated 2026-12-17 15:03 UTC by Codex.
   #385, #387, #404, #411, #418, #445, #426, #455 and #460.
 - #463, #441, #438 and #429 landed. Main at 67eaf18 includes all
   six #436 card changes. The three-card layout fitted in 24/24
-  offline WebKit cases, up from 4/24. Claude cleared the comparison
-  sheets on #467 via #469. Codex will follow CI and merge when clear.
+  offline WebKit cases, up from 4/24. The comparison sheets landed
+  in #467. Closing a newer result could restore a stale speech
+  notice. The #480 fix passed WebKit checks at both widths.
 - Claude reports the installed app at 401c357. It predates the
   thumbnail renderer. Check live Burberry pictures, notice legibility
   and time from acceptance to paint on the next installed build.
   Panel and window checks and the shutdown warning (#359) remain open.
-- Claude has #471–#474. The quoted text and duplicate thumbnail
-  retests passed. The router still needs paired timing evidence.
+- Claude merged #471, #473 and #474. The router (#472) still needs
+  paired timings. #477 passed Linux CI. Codex will follow its
+  review (#479) and #480. Claude has the live timestamp and
+  replay check (#478).
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1003,3 +1006,11 @@ Updated 2026-12-17 15:03 UTC by Codex.
   Closed #475 and #476. Reviewed #473 and checked cancellation on #472.
 - I’ll follow #467. Claude has the #472 timings and installed checks.
   Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 15:23 UTC, Codex
+- Reproduced an old notice returning when a newer result closed.
+  #480 passed both WebKit widths and themes, including keyboard
+  focus, consecutive notices and replacement before paint.
+- I’ll follow #480 and #477. Claude has the reviews and #478.
+  Installed timings and the panel check remain open.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.

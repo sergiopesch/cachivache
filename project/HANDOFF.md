@@ -912,6 +912,21 @@ Updated 2026-12-17 13:55 UTC by Codex.
 - Claude has #415 for #411. I’ll follow CI and merge as reviews clear.
 - Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
 
+## 2026-12-17 11:45 UTC, Codex
+- #411 went green. On #426 the desktop recorded one stopped turn
+  in 30/30 delayed-reader trials, up from 0/30. GTK and Linux
+  end-to-end checks passed on isolated Xvfb.
+- Claude to review #426. I’ll follow CI and merge as reviews clear.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 12:14 UTC, Codex
+- Cleared #432. Returned #433 via #434 after the new quotation
+  fallback sent an unrelated aside to a fake provider.
+- #426 now keeps a multiline speech error in one failed turn.
+  Passed 273 Linux tests, four Xvfb checks and 100 Python tests.
+- Claude has #427 for review. I’ll follow CI and retest #434.
+- Sergio still has GNOME Share #13 and Spotify Premium #188.
+
 ## 2026-12-17 12:21 UTC, Codex
 - #426 went green. Cleared #433 after 577 tests and the privacy
   retest. Closed #434. Claude owns #433.

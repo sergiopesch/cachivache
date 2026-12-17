@@ -210,6 +210,35 @@ def test_the_acceptance_mark_goes_with_the_live_working_card_and_never_with_a_re
     _with_stage(t)
 
 
+def test_a_publish_cancelled_mid_send_leaves_no_acceptance_mark_to_replay():
+    """Codex, #504: the stored card never holds the mark, even for a moment."""
+    from freefall.server.cards import working_card
+
+    async def run():
+        hub = StageHub(TOKEN)
+        sending, release = asyncio.Event(), asyncio.Event()
+        sent = []
+
+        async def blocked(stage, msg):
+            sent.append(msg)
+            sending.set()
+            await release.wait()
+
+        hub._send = blocked
+        hub.stages.add(object())
+        made = working_card("searching", 1, accepted_mono=5.0)
+        publish = asyncio.create_task(hub.publish(made, owner=Owner(), keep_undelivered=False))
+        await asyncio.wait_for(sending.wait(), 2)
+        assert sent[0]["data"]["accepted_mono_us"] == 5_000_000  # the live send carries it
+        publish.cancel()
+        with suppress(asyncio.CancelledError):
+            await publish
+        async with hub._order:
+            assert all("accepted_mono_us" not in live.msg["data"] for live in hub.cards.values())
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("token", [None, "0" * 64, TOKEN.upper()])
 def test_wrong_or_missing_token_is_refused_and_sees_no_cards(token):
     async def t(hub, path):

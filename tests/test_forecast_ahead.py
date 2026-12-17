@@ -162,3 +162,53 @@ def test_a_peek_without_the_answers_notice_starts_no_forecast(monkeypatch):
             assert seen == []
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("field", ["temperature_2m", "weather_code", "is_day"])
+def test_an_early_reply_with_broken_hourly_rows_is_dropped_and_the_usual_forecast_answers(monkeypatch, field):
+    """Codex on #519: `hourly.temperature_2m: null` raised TypeError out of
+    `keep`, before the accepted request got its usual lookup."""
+    bad = forecast_body()
+    bad["hourly"][field] = None if field != "is_day" else 7
+    replies = [httpx.Response(200, json=bad), httpx.Response(200, json=forecast_body())]
+    seen = _weather_service(monkeypatch, lambda: replies.pop(0))
+
+    async def run():
+        early = await weather.fetch("London")
+        weather.keep(early)
+        assert weather._bodies == {} and weather._coords == {}
+        assert (await weather.forecast("London")).temp_c == 9
+        assert len(_forecasts(seen)) == 2 and weather.fresh("London")
+
+    asyncio.run(run())
+
+
+def test_the_wait_for_a_forecast_still_on_its_way_is_in_the_logged_time(monkeypatch, capsys):
+    """Codex on #519: accepted 200 ms before the early reply came, the log
+    said forecast=0ms."""
+    from freefall.server import session as session_mod
+
+    _weather_service(monkeypatch)
+    real = weather.fetch
+
+    async def slow(place):
+        await asyncio.sleep(0.2)
+        return await real(place)
+
+    monkeypatch.setattr(weather, "fetch", slow)
+    provider = _Provider("ACT")
+    monkeypatch.setattr(session_mod, "get_provider", lambda spec, cfg: provider)
+
+    async def run():
+        caps = ["open.app_only", "answers.disclosed", "lookups.ahead"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            s.cfg.answers = "fake:router"
+            assert s.look_ahead("What's the weather in London?") == ["forecast"]
+            await s.start("What's the weather in London?", user=True, stt_ms=4)
+            await until(ws, "say")
+
+    asyncio.run(run())
+    import re
+
+    line = re.search(r"weather: route=\d+ms forecast=(\d+)ms ahead=(\d+)ms", capsys.readouterr().err)
+    assert line and int(line[1]) >= 180 and int(line[2]) >= 180

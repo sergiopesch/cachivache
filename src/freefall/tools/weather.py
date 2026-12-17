@@ -134,6 +134,8 @@ def read(body: dict, place: str, when: str = "", spanish: bool = False, hours: i
         now = _hour(cur["time"])
         times = [_hour(t) for t in hourly["time"]]
         temps, codes, days = hourly["temperature_2m"], hourly["weather_code"], hourly.get("is_day") or []
+        if not all(isinstance(rows, list) for rows in (temps, codes, days)):
+            raise TypeError
     except (KeyError, TypeError, ValueError):
         raise WeatherError("weather service: unexpected reply") from None
     tomorrow = when in ("tomorrow", "mañana")
@@ -158,7 +160,7 @@ def read(body: dict, place: str, when: str = "", spanish: bool = False, hours: i
         try:
             h_icon, _ = describe(codes[i], bool(days[i]) if i < len(days) else True, spanish)
             strip.append({"t": times[i].strftime("%H:%M"), "icon": h_icon, "temp_c": _round(temps[i])})
-        except (IndexError, WeatherError):
+        except (IndexError, TypeError, ValueError, WeatherError):
             continue
     return Forecast(place, when, temp, icon, summary, strip)
 

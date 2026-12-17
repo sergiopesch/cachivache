@@ -440,7 +440,10 @@ For each of 35 views the check sends four slider updates in one turn.
 It compares all 384 × 384 RGBA pixels with a reference that draws every
 angle. It also checks both presets against direct draws, removes the
 card with a request pending and verifies that the detached canvas gets
-no draw. Finally the host masks the restored card, including its controls.
+no draw. After restoring the card, the check queues one last frame.
+It cancels that frame and disconnects the buttons and slider before
+releasing both saved views. Neither the queued frame nor fresh input
+may draw again. The host then masks the card and its controls.
 
 On cloud WebKit, all pixels matched. The table shows median / p95 in ms
 from the first draw through one full image readback. Each run alternates

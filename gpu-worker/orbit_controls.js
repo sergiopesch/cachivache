@@ -6,12 +6,11 @@ function orbitControls(canvas, render) {
   slider.max = "180";
   slider.value = "0";
   slider.setAttribute("aria-label", "Rotation in degrees");
-  let queued = false;
+  let queued = null;
   function requestView() {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(() => {
-      queued = false;
+    if (queued !== null) return;
+    queued = requestAnimationFrame(() => {
+      queued = null;
       if (canvas.isConnected) render(slider.valueAsNumber);
     });
   }
@@ -34,7 +33,12 @@ function orbitControls(canvas, render) {
   controls.className = "cc-actions";
   controls.append(front, slider, back);
   canvas.after(controls);
-  return { front, slider, back };
+  function dispose() {
+    front.onclick = back.onclick = slider.oninput = null;
+    if (queued !== null) cancelAnimationFrame(queued);
+    queued = null;
+  }
+  return { front, slider, back, dispose };
 }
 
 // Only valid for this fixed-size, static cloud. Keep both images in the
@@ -85,29 +89,41 @@ function fixedViews(gl, render) {
 
 async function checkControls(gl, draw, points, record) {
   const render = angle => draw(angle * Math.PI / 180, 1, points, true);
-  let fresh = 0;
+  const stats = { draws: 0, fresh: 0 };
   const views = fixedViews(gl, angle => {
-    fresh++;
+    stats.fresh++;
     render(angle);
   });
+  const controls = orbitControls(gl.canvas, angle => {
+    stats.started = performance.now();
+    stats.draws++;
+    stats.last = angle;
+    views.show(angle);
+  });
   try {
-    await exerciseControls(gl, points, record, render, views, () => fresh);
+    await exerciseControls(gl, points, record, render, views, controls, stats);
+    controls.back.click();  // leave a frame pending at teardown
   } finally {
+    controls.dispose();
     views.clear();
   }
+  // The host masks the card later. Neither pending input nor new input
+  // on the still visible controls may recreate a released preset.
+  const before = stats.draws;
+  await nextFrame();
+  controls.front.click();
+  controls.back.click();
+  controls.slider.dispatchEvent(new Event("input"));
+  await nextFrame();
+  if (stats.draws !== before) throw new Error("Orbit drew after cleanup");
   if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error("WebGL error");
 }
 
-async function exerciseControls(gl, points, record, render, views, freshDraws) {
+const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+
+async function exerciseControls(gl, points, record, render, views, controls, stats) {
   const canvas = gl.canvas;
-  const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
-  let draws = 0, started, last;
-  const { front, slider, back } = orbitControls(canvas, angle => {
-    started = performance.now();
-    draws++;
-    last = angle;
-    views.show(angle);
-  });
+  const { front, slider, back } = controls;
   const reference = new Uint8Array(canvas.width * canvas.height * 4);
   const actual = new Uint8Array(reference.length);
   const read = pixels => gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
@@ -119,16 +135,16 @@ async function exerciseControls(gl, points, record, render, views, freshDraws) {
     // excluding the wait for the animation callback.
     for (const batch of i % 2 ? [true, false] : [false, true]) {
       if (batch) {
-        draws = 0;
+        stats.draws = 0;
         for (const value of angles) {
           slider.valueAsNumber = value;
           slider.dispatchEvent(new Event("input"));
         }
-        if (draws) throw new Error("Rendered before the animation frame");
+        if (stats.draws) throw new Error("Rendered before the animation frame");
         await nextFrame();
-        if (draws !== 1 || last !== angle) throw new Error("Orbit did not use the latest angle");
+        if (stats.draws !== 1 || stats.last !== angle) throw new Error("Orbit did not use the latest angle");
         read(actual);
-        if (i >= 5) queued.push(performance.now() - started);
+        if (i >= 5) queued.push(performance.now() - stats.started);
       } else {
         await nextFrame();
         const start = performance.now();
@@ -160,14 +176,14 @@ async function exerciseControls(gl, points, record, render, views, freshDraws) {
         }
         // A no-op must not pass by leaving an earlier draw on screen.
         gl.clear(gl.COLOR_BUFFER_BIT);
-        draws = 0;
-        const before = freshDraws();
+        stats.draws = 0;
+        const before = stats.fresh;
         button.click();
         await nextFrame();
-        if (draws !== 1 || last !== angle || slider.valueAsNumber !== angle) throw new Error("Wrong preset");
-        if (freshDraws() - before !== Number(mode === first)) throw new Error("Unexpected preset draw count");
+        if (stats.draws !== 1 || stats.last !== angle || slider.valueAsNumber !== angle) throw new Error("Wrong preset");
+        if (stats.fresh - before !== Number(mode === first)) throw new Error("Unexpected preset draw count");
         read(actual);
-        if (i >= 3) mode.push(performance.now() - started);
+        if (i >= 3) mode.push(performance.now() - stats.started);
         if (actual.some((byte, j) => byte !== expected[j])) throw new Error("Preset image mismatch");
       }
     }
@@ -177,12 +193,12 @@ async function exerciseControls(gl, points, record, render, views, freshDraws) {
   record("Preset repeat + readback", points, repeat);
   // Simulate removal with an outstanding request. Restore the original
   // contents afterwards so the host must still mask the whole card.
-  draws = 0;
+  stats.draws = 0;
   back.click();
   const card = canvas.closest("article[data-private=true]");
   const slot = card.parentNode;
   card.remove();
   await nextFrame();
-  if (draws) throw new Error("Drew a detached canvas");
+  if (stats.draws) throw new Error("Drew a detached canvas");
   slot.append(card);
 }

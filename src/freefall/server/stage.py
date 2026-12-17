@@ -218,6 +218,7 @@ class StageHub:
         # stage never misses a change made while it was catching up.
         self._order = asyncio.Lock()
         self.decorating: asyncio.Task | None = None  # the newest late card update (a cover)
+        self.filling: asyncio.Task | None = None  # reads the track for a Playing card (session._fill_playing)
         self._masks = 0  # screen captures in progress: cards are kept but not shown
         self._mask_seq = 0
         # Answers being put on screen (card or notification fallback): a
@@ -511,6 +512,27 @@ class StageHub:
             log(f"action {action_id} on card {card_id} failed: {type(exc).__name__}")
             return "failed"
         return None
+
+    def is_newest(self, card_id: str) -> bool:
+        """The card is still up and no newer card has been shown since."""
+        return bool(self.cards) and next(reversed(self.cards)) == card_id
+
+    def reader(self):
+        """The live client session to ask what is playing now: a standby
+        session only. A request session would be busy for the length of the
+        read and refuse the user's next request, and its socket closes when
+        the request is done anyway."""
+        ready = [
+            s for s in self.clients if getattr(s, "standby", False) and getattr(s, "can_read_now", lambda: False)()
+        ]
+        return ready[-1] if ready else None
+
+    def stop_filling(self) -> None:
+        """Stop, or a new request: no further read, nothing more put on the card."""
+        for late in (self.filling, self.decorating):
+            if late is not None and not late.done() and late is not asyncio.current_task():
+                late.cancel()  # a cover being fetched for the card ends with it
+        self.filling = self.decorating = None
 
     def _runner(self, undo):
         """The live client session to run an Undo now: a standby session

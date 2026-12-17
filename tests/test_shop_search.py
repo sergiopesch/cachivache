@@ -840,3 +840,26 @@ def test_a_web_item_that_is_another_garment_is_not_shown():
 
     got = asyncio.run(collect("grey hoodie", search=search, fetch=fetch, brands=("burberry",)))
     assert [p.name for p in got] == ["Check Trim Hoodie"]
+
+
+def test_burberry_reads_two_pages_ahead_so_a_gone_product_costs_no_second_round_trip():
+    s, _ = fake_search()
+    f, live = fake_fetch(delay=0.2, gone=PAGES["burberry"][:2])
+    t0 = time.perf_counter()
+    got = asyncio.run(collect(search=s, fetch=f, brands=("burberry",)))
+    took = time.perf_counter() - t0
+    assert sorted(p.url for p in got) == PAGES["burberry"][2:6]
+    assert live["max"] == 6 and took < 0.35  # one round of pages, not two
+
+
+def test_a_page_read_ahead_is_not_waited_for_once_the_shop_has_its_four():
+    s, _ = fake_search()
+    f, live = fake_fetch(slow=PAGES["burberry"][4:6])  # the two extra ones take 1 s
+    t0 = time.perf_counter()
+    got = asyncio.run(collect(search=s, fetch=f, brands=("burberry",)))
+    took = time.perf_counter() - t0
+    assert sorted(p.url for p in got) == PAGES["burberry"][:4] and took < 0.5 and live["now"] == 0
+    # A shop that does not say when a product is gone reads no page ahead.
+    f, live = fake_fetch()
+    asyncio.run(collect(search=s, fetch=f, brands=("zara",)))
+    assert live["max"] == 4

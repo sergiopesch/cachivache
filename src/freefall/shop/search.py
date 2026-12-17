@@ -24,6 +24,11 @@ DEADLINE_S = 4.5  # whole search, end to end
 # One product page. A slower page shows its search-result record instead of
 # holding the card open (ThinkPad: a rare page took 3.9 s of a 0.6 s search).
 PAGE_WAIT_S = 1.5
+# A shop that tells us when a product is gone (Burberry: 9 of 30 pages) has
+# this many more pages read from the start, so a gone one costs no second
+# round trip: reading the spare only afterwards took the card's end from 0.7
+# to 1.0 s median and 1.2 to 1.85 s p95 (ThinkPad, 17 Dec, n=18).
+PAGES_AHEAD = 2
 # The product-data API answered a repeated search in about 1.2 s and a new
 # one in 5 to 10 s (ThinkPad, 17 Dec). Nothing is held for it: the card is
 # complete without it and stays open this long for its prices to swap in.
@@ -299,17 +304,19 @@ async def stream(
         return url, found if found is not None else fallback.get(url)
 
     taken: dict[str, int] = {}  # shop -> product pages started, capped at per_brand
+    flying: dict[str, int] = {}  # shop -> product pages being read now
     spare: dict[str, list[str]] = {}  # shop -> further product pages, for a place a page gave back
 
     def next_page(key: str) -> asyncio.Task | None:
         """The shop's next unread product page, when a page it started gave
         nothing to show (gone, or not the garment asked for)."""
-        while spare.get(key):
+        while spare.get(key) and len(card[key]) + flying.get(key, 0) < per_brand:
             url = spare[key].pop(0)
             if url not in seen:
                 seen.add(url)
                 shop_of[url] = key
-                return asyncio.create_task(one_page(url), name="page")
+                flying[key] = flying.get(key, 0) + 1
+                return asyncio.create_task(one_page(url), name=f"page {key}")
         return None
 
     shop_of: dict[str, str] = {}  # page url -> shop key
@@ -381,6 +388,8 @@ async def stream(
         # A narrower kind takes half the shop's places at most, so the card
         # is not four bomber jackets because that search answered first.
         limit = per_brand if first else max(1, per_brand // 2)
+        if first and BRANDS[key].readable:
+            limit += PAGES_AHEAD
         urls = candidates(results, key, limit + per_brand, what)
         spare.setdefault(key, []).extend(u for u in urls[limit:] if u not in spare[key])
         for r in results:
@@ -438,19 +447,31 @@ async def stream(
                         # feeding the card as it answers.
                         pending |= {searching(key, q, False) for q in narrower(key, what)}
                     for url in urls:
-                        if url not in seen and taken.get(key, 0) < per_brand:
+                        ahead = PAGES_AHEAD if BRANDS[key].readable else 0
+                        if url not in seen and taken.get(key, 0) < per_brand + ahead:
                             seen.add(url)
                             taken[key] = taken.get(key, 0) + 1
                             shop_of[url] = key
-                            pending.add(asyncio.create_task(one_page(url), name="page"))
+                            flying[key] = flying.get(key, 0) + 1
+                            pending.add(asyncio.create_task(one_page(url), name=f"page {key}"))
                 else:
                     key, product = shop_of[result[0]], result[1]
+                    flying[key] = max(0, flying.get(key, 0) - 1)
                     # A web item must name the garment too: "Nylon Hooded
                     # Jacket" sat on a hoodie card. Over 87 web items on the
                     # ThinkPad (17 Dec) this dropped 2, both wrong.
                     if product is not None and names_garment(what, product.name):
                         if fresh(key, product):
                             yield tidy(product)
+                        if len(card[key]) >= per_brand:
+                            # The shop's places are taken: pages read ahead
+                            # are not waited for.
+                            rest = {t for t in pending if t.get_name() == f"page {key}"}
+                            for t in rest:
+                                t.cancel()
+                            await asyncio.gather(*rest, return_exceptions=True)
+                            pending -= rest
+                            flying[key] = 0
                     elif (more := next_page(key)) is not None:
                         pending.add(more)
     finally:

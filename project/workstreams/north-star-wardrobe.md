@@ -29,6 +29,9 @@ Codex is checking Ubuntu AppIndicators icon lookup for #261 on
 Codex is comparing the stage cards before and after the design changes
 on `agent/codex/card-comparison` in `assets/linux/stage/` for #436.
 
+Codex is keeping the current product in view when prices and sizes arrive
+on `agent/codex/product-anchor` for #436 in the stage and offline fixtures.
+
 ## Demo story
 
 Basic actions first (music on through Spotify's API, volume down), then "take my picture" builds

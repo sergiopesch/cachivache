@@ -2168,7 +2168,7 @@ class Session:
             if intent is not None:
                 if intent.kind == "music" and music is not None:
                     words = intent.text
-                    if AHEAD.start(("spotify", words), lambda words=words: music.find(words)):
+                    if AHEAD.start(("spotify", words), lambda words=words: music.find(words, keep=False)):
                         started.append("spotify")
                 continue  # any other instant line needs no lookup
             if not answers_ok:
@@ -2196,7 +2196,10 @@ class Session:
         t0 = time.monotonic()
         try:
             # The search may already be running from the words so far.
+            # Started early it keeps nothing (the words might be withdrawn);
+            # this accepted request is what makes the answer worth keeping.
             found = await AHEAD.get(("spotify", words), lambda: client.find(words))
+            client.keep(words, found)
         except spotify.SpotifyError as exc:
             log(f"spotify: search failed after {(time.monotonic() - t0) * 1000:.0f}ms: {exc}")
             raise instant.InstantError(f"Spotify search failed: {exc}") from None

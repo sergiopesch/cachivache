@@ -178,12 +178,16 @@ def test_what_is_and_is_not_started_ahead(monkeypatch, request_, kinds):
 
 class _Music:
     def __init__(self):
-        self.words = []
+        self.words, self.kept_by_find, self.kept = [], [], []
 
-    async def find(self, words):
+    async def find(self, words, *, keep=True):
         self.words.append(words)
+        self.kept_by_find.append(keep)
         await asyncio.sleep(0.01)
         return spotify.Found("spotify:playlist:" + "a" * 22, "House", "playlist")
+
+    def keep(self, words, found):
+        self.kept.append(words)
 
 
 @pytest.mark.parametrize(
@@ -382,5 +386,67 @@ def test_a_stop_cancels_lookups_nobody_took_and_spares_a_taken_one():
         assert await taken == "a"  # the request's own Stop ends this one, not ours
         await asyncio.sleep(0.03)
         assert ran == ["a"]
+
+    asyncio.run(run())
+
+
+def _real_spotify(monkeypatch):
+    """The real Spotify class over a fake search, counting requests."""
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.host)
+        if request.url.host == "accounts.spotify.com":
+            return httpx.Response(200, json={"access_token": "at", "expires_in": 3600})
+        item = {"uri": "spotify:playlist:" + "a" * 22, "type": "playlist", "name": "House"}
+        return httpx.Response(200, json={"playlists": {"items": [item]}})
+
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(spotify, "client", lambda url: httpx.AsyncClient(transport=transport))
+    sp = spotify.Spotify("cid", "rt", save=lambda t: None)
+    monkeypatch.setattr(spotify, "_shared", [sp])
+    return sp, lambda: calls.count("api.spotify.com")
+
+
+@pytest.mark.parametrize("ending", ["stop", "unused"])
+def test_an_early_search_nobody_accepted_is_not_kept_for_later(monkeypatch, ending):
+    """Codex on #508 with #507: words heard at a peek and then withdrawn
+    (a Stop, or simply never followed by the request) leave no kept answer."""
+    sp, searches = _real_spotify(monkeypatch)
+
+    async def run():
+        async with client(platform="linux", capabilities=_CAPS) as (ws, s):
+            s.cfg.answers = ""
+            assert s.look_ahead("Play some house music.") == ["spotify"]
+            await asyncio.sleep(0.05)
+            assert searches() == 1 and sp._found == {}
+            if ending == "stop":
+                await s.stop(notify=False)
+                assert len(AHEAD) == 0
+            else:
+                AHEAD.clear()  # its time ran out
+            assert sp._found == {}
+            await sp.find("house music", keep=False)
+            assert searches() == 2  # nothing was there to reuse
+
+    asyncio.run(run())
+
+
+def test_the_accepted_request_keeps_the_answer_it_took_from_the_early_search(monkeypatch):
+    sp, searches = _real_spotify(monkeypatch)
+
+    async def run():
+        async with client(platform="linux", capabilities=["open.app_only", *_CAPS]) as (ws, s):
+            s.cfg.answers = ""
+            s.look_ahead("Play some house music.")
+            await asyncio.sleep(0.05)
+            assert sp._found == {}
+            await s.start("Play some house music.", user=True, stt_ms=4)
+            await until(ws, "computer.commands")
+            assert searches() == 1 and set(sp._found) == {"house music"}
+            for entry in list(sp._found.values()):
+                entry[2].cancel()
 
     asyncio.run(run())

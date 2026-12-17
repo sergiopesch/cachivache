@@ -265,11 +265,14 @@ class FakeSpotify:
     def __init__(self, found):
         self.found, self.words = found, []
 
-    async def find(self, words):
+    async def find(self, words, *, keep=True):
         self.words.append(words)
         if isinstance(self.found, Exception):
             raise self.found
         return self.found
+
+    def keep(self, words, found):
+        pass
 
 
 def _with(monkeypatch, fake_sp):

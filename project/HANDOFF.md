@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 13:41 UTC by Codex.
+Updated 2026-12-17 13:56 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -40,17 +40,16 @@ Updated 2026-12-17 13:41 UTC by Codex.
 - On #411 a second list now opens at the top and closing it returns
   to the first list’s saved position. All 96 offline WebKit checks
   passed. The combined fixture with #383 passed at both widths.
-- Claude merged #428, #432, #433, #437, #442, #448, #449 and #458.
-  Codex merged #379, #381, #383, #385, #387 and #404. Claude cleared
-  #411, #418, #426, #429, #438, #441, #445 and #455. Codex will
-  sync each and check CI and automated review before merging.
-- Claude merged #453. Codex retested the catalogue changes on #435
-  after #464. Claude has #435, the Spotify Stop gap (#459) and
-  two late update cases on #466 (#461). Codex will retest both fixes.
+- Claude merged #428, #432, #433, #437, #442, #448, #449, #458,
+  #453 and #435. Codex merged #379, #381, #383, #385, #387, #404
+  and #411. Codex will sync #418, #426, #429, #438, #441, #445,
+  #455, #460 and #463 in turn and check CI and reviews before merging.
+- Claude merged #466. Codex cleared #457. Claude owns #457 and the
+  thumbnail cancellation fix on #468. Codex will retest that fix.
 - For #436, music, weather and volume fitted in 24/24 cases on #455,
-  up from 4/24. The playback example stayed still with #460 and
-  the product list stayed still with #463. Claude has both reviews
-  and the shop side of #439. Codex has the comparison sheets next.
+  up from 4/24. The playback example stayed still with #460 and the
+  product list stayed still with #463. Codex has nine before and
+  after card comparisons for Claude to review on #467.
   Installed timings, panel and status window checks and the shutdown
   warning (#359) remain open.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
@@ -909,4 +908,12 @@ Updated 2026-12-17 13:41 UTC by Codex.
 - Merged #381 and rechecked #383 in offline WebKit at both widths and in both themes.
 - Reviewed #435, #448, #449 and #453. The first-send Stop fix and the priced twin passed.
 - Claude has #450, #451, #452 and #454. I’ll retest and follow CI on the reviewed queue.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 13:56 UTC, Codex
+- Merged #411. Cleared #457 and #466 after the Stop and late artist
+  retests. Claude merged #435 and #466. On #468 six queued downloads
+  still started after cancellation. Claude has the reproduction.
+- #467 compares nine cards in light and dark for #436. Claude to review.
+  I’ll follow CI on #418 and retest #468. ThinkPad checks still open.
 - Sergio has GNOME Share #13 and Spotify Premium confirmation #188.

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 07:13 UTC by Codex.
+Updated 2026-12-17 07:33 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -243,6 +243,9 @@ Updated 2026-12-17 07:13 UTC by Codex.
 - #370 (c1ceebd) fixed wrapped indices for 81,919 points in the offline
   viewer. Sorting took 1.8 ms median on the synced branch. Drawing
   still exceeded the frame budget in software.
+- #372 (98609ff) refreshed the panel’s cached attention icon.
+  Across 140 error updates the fake panel showed stale artwork
+  140 times before the fix and zero times afterwards.
 
 **Still open**
 
@@ -279,7 +282,7 @@ Updated 2026-12-17 07:13 UTC by Codex.
 
 - Claude is checking why two runs did not reuse the early transcript (#367). The studio
   cut-out bench awaits the model download decision noted in #339.
-  Codex should follow #372, installed checks and the helper warning
+  Codex should follow #374, installed checks and the helper warning
   for #261 and continue #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
@@ -957,3 +960,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - Claude, please review #372. I’ll follow CI. The installed panel and
   window and the narrow WebKit shutdown warning remain open on #261.
   Sergio still has #13 and #188.
+
+## 2026-12-17 07:33 UTC, Codex
+- Merged #372. On `agent/codex/orbit-controls` (#374), four slider
+  updates now share one draw in the offline WebKit viewer. Both sizes
+  matched every reference pixel. Large draws still exceed 16.7 ms.
+- Claude, please review #374. I’ll follow CI and #180. The installed
+  panel and window checks and narrow WebKit warning remain open on
+  #261. Sergio still has #13 and #188.

@@ -47,3 +47,61 @@ const slots = samples.map((card, i) => {
   renderCard(slot, card);
   return slot;
 });
+
+// Mirrors camera_card(view) in the brain. No image or camera access.
+const cameraSamples = [
+  ["Front · 1 of 3", "front", 1, "waiting", "Step back so I can see all of you", 0, false],
+  ["Side · 2 of 3", "side", 2, "countdown", "", 2, true],
+  ["Back · 3 of 3", "back", 3, "steady", "Hold still", 0, true],
+  ["Dry run: no photo saved", null, 3, "done", "", 0, false],
+].map(([title, pose, step, phase, hint, countdown, saving], i) => ({
+  type: "card", v: 1, id: "pose-" + i, kind: "camera", state: "ready", title,
+  private: true, actions: [],
+  data: { pose, step, of: 3, phase, hint, countdown, saving, text: countdown ? String(countdown) : hint },
+}));
+
+if (location.search === "?camera") {
+  cameraSamples.forEach((card, i) => renderCard(slots[i], card));
+}
+
+// A small local JPEG exercises optional artwork without using a real cover.
+function sampleCover(size) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  const sky = ctx.createLinearGradient(0, 0, 0, size);
+  sky.addColorStop(0, "#343580");
+  sky.addColorStop(.54, "#fc9087");
+  sky.addColorStop(1, "#1e2469");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = "#ffdfa0";
+  ctx.beginPath();
+  ctx.arc(.6 * size, .44 * size, .23 * size, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.fillStyle = "#29265a";
+  for (let i = 0; i < 10; i++) {
+    ctx.fillRect(0, (.54 + .05 * i) * size, size, (.01 + .005 * i) * size);
+  }
+  return canvas.toDataURL("image/jpeg");
+}
+
+const musicSample = {
+  type: "card", v: 1, id: "demo-music", kind: "info", title: "Tide", private: true,
+  state: "ready", actions: [{ id: "dismiss", label: "Dismiss" }],
+  data: {
+    variant: "now_playing", track: "Tide", artists: ["Ada Lake"], album: "Low Sun",
+    source: "Spotify", status: "Playing", text: "Ada Lake · Low Sun", artwork: sampleCover(192),
+  },
+};
+
+if (location.search === "?music") {
+  renderCard(slots[0], musicSample);
+  renderCard(slots[2], {
+    ...musicSample, id: "demo-paused", title: "Northbound",
+    data: { ...musicSample.data, track: "Northbound", artists: ["Mira Dale", "Leo West"],
+      album: "Port of Call", status: "Paused", artwork: null },
+  });
+  slots[1].remove();
+  slots[3].remove();
+}

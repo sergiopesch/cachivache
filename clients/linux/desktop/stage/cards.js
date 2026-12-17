@@ -17,6 +17,9 @@ function renderCard(container, card) {
 
   function glyph(parent, name) {
     const paths = {
+      camera: "M3 7h4l2-3h6l2 3h4v13H3Z M12 10a3.5 3.5 0 1 0 .01 0",
+      focus: "M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4m0 6v4a2 2 0 0 1-2 2h-4m-6 0H5a2 2 0 0 1-2-2v-4 M12 8a4 4 0 1 0 .01 0",
+      complete: "m4 12 5 5L20 6",
       answer: "M4 8v8M9 3v18m5-15v12m5-8v4",
       info: "M12 3a9 9 0 1 0 .01 0M12 11v5m0-9v.2",
       results: "M10 3a7 7 0 1 0 .01 0m5 12 6 6",
@@ -70,6 +73,54 @@ function renderCard(container, card) {
     }
   }
 
+  // Only the shutter decides when to advance. Never run a local timer.
+  function camera(panel) {
+    const row = add(panel, "div", "cc-camera");
+    const lens = add(row, "strong", "cc-lens");
+    const finished = data.phase === "done";
+    const stopped = data.phase === "stopped";
+    const counting = data.phase === "countdown" && Number.isSafeInteger(data.countdown) && data.countdown > 0;
+    if (counting) {
+      lens.textContent = String(data.countdown);
+    } else {
+      glyph(lens, finished ? "complete" : stopped ? "dismiss" : "focus");
+    }
+    const copy = add(row, "div", "");
+    if (finished || stopped) {
+      add(copy, "p", "cc-message", finished ? "Session complete" : "Auto shutter off");
+      return;
+    }
+    add(copy, "p", "cc-message", counting ? "Hold still" : data.hint || data.text);
+    if (typeof data.saving === "boolean") {
+      add(copy, "p", "cc-mode", data.saving ? "Auto shutter on" : "Dry run · No photos saved");
+    }
+  }
+
+  function nowPlaying(panel) {
+    const row = add(panel, "div", "cc-track");
+    const cover = add(row, "div", "cc-cover");
+    cover.setAttribute("aria-hidden", "true");
+    add(cover, "span", "cc-record");
+    // The brain supplies a small re-encoded JPEG. Never follow art_url or url.
+    if (isCover(data.artwork)) {
+      const image = new Image();
+      image.alt = "";
+      image.decoding = "async";
+      image.onload = () => {
+        if (image.naturalWidth <= 320 && image.naturalHeight <= 320) cover.replaceChildren(image);
+      };
+      image.src = data.artwork;
+    }
+    const copy = add(row, "div", "cc-track-copy");
+    if (Array.isArray(data.artists) && data.artists.length) {
+      add(copy, "strong", "cc-artist", data.artists.join(", "));
+    }
+    if (data.album) add(copy, "span", "cc-muted", data.album);
+    const meta = add(copy, "div", "cc-playback");
+    if (data.status) add(meta, "span", "", data.status);
+    add(meta, "span", "cc-muted", data.source || "Spotify");
+  }
+
   function references(panel, entries, compact) {
     if (!entries?.length) return;
     const list = add(panel, "ol", compact ? "cc-sources" : "cc-results");
@@ -107,12 +158,10 @@ function renderCard(container, card) {
     add(panel, "p", "cc-message", data.text || "Couldn’t load this card. Please try again.");
   } else if (kind === "info" && data.variant === "weather" && data.now) {
     weather(panel);
+  } else if (kind === "camera" && ["waiting", "steady", "countdown", "done", "stopped"].includes(data.phase)) {
+    camera(panel);
   } else if (kind === "info" && data.variant === "now_playing" && data.track) {
-    const track = add(panel, "div", "cc-track");
-    if (data.artists?.length) add(track, "strong", "cc-artist", data.artists.join(", "));
-    if (data.album) add(track, "span", "cc-muted", data.album);
-    if (data.status && data.status !== "Playing") add(track, "span", "cc-muted", data.status);
-    add(track, "span", "cc-site", data.source || "Spotify");
+    nowPlaying(panel);
   } else if (kind === "products") {
     if (data.items?.length) {
       references(panel, data.items.map((item) => ({
@@ -189,4 +238,36 @@ function renderCard(container, card) {
     panel.tabIndex = -1;
     (match ?? panel.querySelector(".cc-close") ?? panel).focus({ preventScroll: true });
   }
+}
+
+// Limit the compressed payload and the frame dimensions before asking the
+// browser to decode it. Accept baseline and progressive JPEGs from the brain.
+function isCover(value) {
+  const prefix = "data:image/jpeg;base64,";
+  if (typeof value !== "string" || !value.startsWith(prefix)) return false;
+  if (value.length > prefix.length + 128 * 1024) return false; // 96 KiB decoded
+  const encoded = value.slice(prefix.length);
+  if (encoded.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return false;
+  let bytes;
+  try {
+    bytes = atob(encoded);
+  } catch {
+    return false;
+  }
+  const word = i => bytes.charCodeAt(i) * 256 + bytes.charCodeAt(i + 1);
+  if (word(0) !== 0xffd8) return false;
+  for (let i = 2; i + 4 <= bytes.length;) {
+    if (bytes.charCodeAt(i) !== 0xff) return false;
+    const marker = bytes.charCodeAt(i + 1);
+    const length = word(i + 2);
+    if (length < 2 || i + 2 + length > bytes.length) return false;
+    if (marker === 0xc0 || marker === 0xc2) {
+      const height = word(i + 5), width = word(i + 7);
+      return length >= 8 && height > 0 && height <= 320 && width > 0 && width <= 320;
+    }
+    // Skip only metadata, quantisation and Huffman tables before the frame.
+    if (!(marker >= 0xe0 && marker <= 0xef) && ![0xfe, 0xdb, 0xc4].includes(marker)) return false;
+    i += length + 2;
+  }
+  return false;
 }

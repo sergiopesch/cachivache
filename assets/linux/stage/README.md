@@ -26,6 +26,10 @@ Visit `http://127.0.0.1:8799/assets/linux/stage/preview.html` in a local browser
 Stop the server after the check. The sample sheet shows the four real templates
 together so that the two themes are easy to compare.
 
+- Append `?camera` for four sample camera states. The countdown comes
+  from the shutter. The card never starts a timer, opens the camera or
+  receives a photograph. See the [light](camera-light.png) and
+  [dark](camera-dark.png) previews.
 - Append `?test` to check actions, updates, keyboard focus, inert source text,
   private markers, pending and error states and viewport overflow.
 - Append `?measure` for timings in milliseconds. Keep the tab visible with the entire first card in view.
@@ -35,6 +39,14 @@ together so that the two themes are easy to compare.
   ThinkPad separately with the integrated WebKitGTK stage.
 - Capture the plain page at 1,110 CSS pixels wide, full height, once per
   colour scheme, with reduced motion enabled. The data is fictional.
+
+## Now playing
+
+Append `?music` to see the [light](music-light.png) and [dark](music-dark.png)
+examples. Both tracks are fictional. The first has a locally drawn test
+cover. The second shows the record used when artwork is missing or invalid.
+Only the optional `artwork` field can supply a cover, as an inline JPEG
+up to 320 × 320 pixels and 96 KiB. The stage ignores remote URLs.
 
 ## Card surfaces
 

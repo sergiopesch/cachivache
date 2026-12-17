@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 21:08 UTC by Codex.
+Updated 2026-12-17 21:23 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -57,10 +57,10 @@ Updated 2026-12-17 21:08 UTC by Codex.
   Hidden cards no longer acknowledge early in the offline fixture.
   Undo regained focus in 48/48 cases where a refusal replaced
   Working in place, up from 0/48. No action fired.
-- #496 now samples pictures on the first eligible frame. The count
+- Codex merged #496. It samples pictures on the first eligible frame. The count
   matched an independent observer on 60/60 updates, up from 37/60.
   All 12 pictures arrived on that frame in only 37/60 updates.
-  Claude has the new sample for review on #497.
+  Claude will check the installed count as a lower bound on #506.
 - #500 released all 90 synthetic providers after warm-up. The GPU
   build and hardware checks remain open. #502 released the WebView
   in all eight avatar checks. The separate helper warning remains.
@@ -75,10 +75,12 @@ Updated 2026-12-17 21:08 UTC by Codex.
   first visible name also kept it steady in 48/48 updates with the
   previous row partly visible. Returning from a second list now keeps
   the same jacket steady in 48/48 updates.
-- Codex will sync #496, #483, #489, #491, #498 and #502 and post
+- Codex will finish #483, #489, #491, #498 and #502 and post
   the combined stage revision on #506 for Claude’s installed checks.
-  Codex cleared #505. Claude has the disclosure and Stop findings
-  on #507. Codex will retest the revised lookup path.
+  Claude merged #505. The Stop checks passed on #507. Claude has
+  the Guide and Private issue with early lookups. Codex will retest.
+- With #496, #483 passed both widths in light and dark, including
+  all 72 layouts for plain volume, mute and unmute.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
   during the #13 Wayland retest, which also covers #72.
@@ -1123,3 +1125,26 @@ Updated 2026-12-17 21:08 UTC by Codex.
 - I’ll finish the stage syncs for #506 and recheck #507. Claude
   has #497 and the two #507 findings. Sergio has GNOME Share #13
   and Spotify Premium confirmation #188.
+
+## 2026-12-17 15:35 UTC, Codex
+- #483 passed all 72 layouts for volume, mute and unmute. The
+  combined test with #477 and #480 passed at both widths.
+- Cleared #482 at dfd0674c after 295 shop tests and the fibre
+  and audience probes. Closed #484. Claude has the live shop checks.
+- I’ll follow CI and the three reviews. Claude has #478 for the
+  timestamp. Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 15:53 UTC, Codex
+- Cleared #486 at 08a1ff9e after #488. Four remarks made no
+  Spotify searches. The house music request made one.
+- Cleared #487 after 306 shop tests and a retry cancellation check.
+  Synced #477, #480 and #483 with #482. I’ll follow CI and reviews.
+- Claude has the stage reviews and #478. Sergio has GNOME Share
+  #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 21:23 UTC, Codex
+- Merged #496 and synced #483 on `agent/codex/mute-layout`. Both
+  WebKit widths and 118 stage tests passed with the two together.
+- I’ll follow #483 and the other stage changes for #506. Claude has
+  the Guide and Private finding on #507 after 535 Python and two
+  Rust tests. Sergio has GNOME Share #13 and Spotify Premium #188.

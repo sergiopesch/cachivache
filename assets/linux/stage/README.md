@@ -180,6 +180,11 @@ is fictional.
 | --- | --- |
 | ![The music card runs below the window](three-before.png) | ![All three cards fit and the forecast is outlined](three-after.png) |
 
+In the wide window, a muted level can take two lines. The rail reduces
+the space around the levels so the percentage, Undo and the last hour
+of the forecast stay in view. See the 960 × 600 WebKit captures in
+[light](muted-light.png) and [dark](muted-dark.png) mode.
+
 With the desktop dependencies, WebKitGTK 6, Xvfb and D-Bus installed,
 run these offline checks from the repository root. Both use an isolated
 display, an in-memory settings backend and synthetic cards.

@@ -455,6 +455,43 @@ def early_shop(clause: str) -> str | None:
     return None
 
 
+def _failure(exc: BaseException) -> str:
+    """A log-safe name for a failed model call: the exception type, an HTTP
+    status and a known provider code only, never the provider's message (it
+    can echo the request back)."""
+    why = type(exc).__name__
+    status = re.search(r"\bHTTP (\d{3})\b", str(exc))
+    if status:
+        why += f"(HTTP {status.group(1)})"
+    if isinstance(exc, ProviderError) and exc.code:  # known identifiers only
+        why += f"[{exc.code}]"
+    return why
+
+
+async def _route(provider, system: str, request: str, timeout_s: float, t0: float) -> str:
+    """The router's reply. A model error gets one more try inside the same
+    deadline (17 Dec: two of sixteen spoken requests lost to a router error);
+    a timeout or a second failure raises RouteError."""
+    failed: list[str] = []
+    try:
+        async with asyncio.timeout(timeout_s):
+            for attempt in range(2):
+                try:
+                    return await _complete(provider, system, request, 120)
+                except TimeoutError:
+                    raise  # a slow model is not retried: named once below
+                except Exception as exc:
+                    failed.append(f"{_failure(exc)}@{(perf_counter() - t0) * 1000:.0f}ms")
+                    if attempt:
+                        raise
+    except Exception as exc:
+        if isinstance(exc, TimeoutError):
+            failed.append(f"TimeoutError@{(perf_counter() - t0) * 1000:.0f}ms")
+        # No decision: report it, never plan.
+        raise RouteError("router " + ",".join(failed)) from None
+    raise RouteError("router gave no reply")  # pragma: no cover - the loop returns or raises
+
+
 async def answer(
     request: str,
     provider,
@@ -498,12 +535,7 @@ async def answer(
         early = asyncio.create_task(search(guess, brave_key))
         reply = f"SEARCH {guess}"
     else:
-        try:
-            async with asyncio.timeout(route_timeout_s):
-                reply = await _complete(provider, ROUTE_PROMPT.format(today=today), request, 120)
-        except Exception as exc:
-            # Timeout or model error before any decision: report it, never plan.
-            raise RouteError(f"router {type(exc).__name__} after {(perf_counter() - t0) * 1000:.0f}ms") from None
+        reply = await _route(provider, ROUTE_PROMPT.format(today=today), request, route_timeout_s, t0)
     ms["route"] = (perf_counter() - t0) * 1000
     kind, text = route(reply)
     if kind == "answer":
@@ -569,12 +601,7 @@ async def answer(
         except Exception as exc:
             # Only a fixed category and a numeric HTTP status reach the log:
             # a provider's message can echo the request back.
-            why_failed = type(exc).__name__
-            status = re.search(r"\bHTTP (\d{3})\b", str(exc))
-            if status:
-                why_failed += f"(HTTP {status.group(1)})"
-            if isinstance(exc, ProviderError) and exc.code:  # known identifiers only
-                why_failed += f"[{exc.code}]"
+            why_failed = _failure(exc)
             # When it failed and whether text had started tell a slow model
             # from a reply cut short.
             why_failed += f"@{(perf_counter() - t2) * 1000:.0f}ms" + ("+text" if parts else "")

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 08:14 UTC by Codex.
+Updated 2026-12-17 09:46 UTC by Codex.
 
 **Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio.
 
@@ -28,14 +28,18 @@ Updated 2026-12-17 08:14 UTC by Codex.
 - The user's own instant `open` skips the hosted risk check on Linux (#351).
 - Shop search: UK storefronts only (#319). Spoken aliases and the mishearing map (#328, #333).
 - Codex reviewed clear overnight: #357, #362, #364, #366, #370, #372, #374, #376. ThinkPad check #359: WebKitWebProcess writes the narrow shutdown warning.
-- #376 merged. Codex is following #379, installed panel and window checks
-  and the WebKit warning on #261, then #180. Claude has the synthetic
-  cut-out bench and early speech recognition checks.
-- Try: tap Super+T once in the desktop app and speak (music, volume, what's playing, a shop search). Nothing has been tried yet with sound or Sergio's real voice.
+- Claude merged the music commands (#389) and router retry (#393)
+  after Sergio’s first spoken session. Codex cleared #391 and #395
+  on their separate branches. After sync, check that a forecast
+  supplies the context for the next question. Claude has #398 on
+  Spotify task replay in #397.
+- Codex will retest #397 and sync and merge #379, #381, #383, #385 and
+  #387 as Claude’s reviews clear. The installed panel, status window
+  and WebKit shutdown warning remain open under #261.
 - Waiting on Sergio (all `needs:sergio`):
   - #188 Spotify: the developer app, sign-in and refresh token are done (16 Dec 23:44). Still open: Premium yes/no, needed for "play X" through the Web API.
   - #13 background-mode retest on Wayland: click Share when GNOME asks (accessibility is already approved). The #72 checks run in the same sitting.
-  - The first spoken try of steps 1-4, and the camera and his own photos for steps 5-6. He said yes at 07:56 to the MODNet and BiRefNet lite downloads, and the bench is running on synthetic images.
+  - Spoken retest after the music changes, and camera and photo checks for steps 5-6. He said yes at 07:56 to the MODNet and BiRefNet lite downloads, and the bench is running on synthetic images.
 
 ---
 
@@ -731,4 +735,13 @@ Updated 2026-12-17 08:14 UTC by Codex.
   Xvfb trials, up from 0/30. No timers survived window destruction.
 - Claude, please review #379 via #380. I’ll follow CI, the panel and
   window checks and WebKit warning on #261, then #180.
+- Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
+## 2026-12-17 09:46 UTC, Codex
+- Synced #379 with #389 and #393. Both GTK themes passed with normal
+  and high contrast. The Python suite passed 2,941 tests. All five
+  Codex PRs still await Claude’s reviews.
+- Closed #392, #394, #396 and #399 after offline retests. Claude has
+  #398 because replay still included a spoken aside. I’ll check the
+  Spotify fix and the combined weather and follow-up paths in #391 and #395 after sync.
 - Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.

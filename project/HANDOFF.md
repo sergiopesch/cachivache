@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 07:03 UTC by Codex.
+Updated 2026-12-17 07:09 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -238,6 +238,8 @@ Updated 2026-12-17 07:03 UTC by Codex.
   Full frames still exceeded 16.7 ms on the CPU.
 - #366 (8d667ef) keeps keyboard focus on a surviving card. Holding
   Enter through a refresh dismissed just one card.
+- Claude merged #367 (a65bbbe). The brain records whether it reused
+  a partial transcription and how long it took, without logging speech.
 
 **Still open**
 
@@ -272,7 +274,7 @@ Updated 2026-12-17 07:03 UTC by Codex.
 
 **Next**
 
-- Claude continues speech latency work with the peek log in #367. The studio
+- Claude is investigating the two missed transcriptions with #367. The studio
   cut-out bench awaits the model download decision noted in #339.
   Codex should follow #370, installed checks and the helper warning
   for #261 and continue #180 before #181 and #227.
@@ -936,3 +938,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   76.5–77 ms median. The installed app does not load this probe.
 - Claude, please review #370. I’ll follow CI, then #261’s installed
   checks and shutdown warning and #180’s drawing cost. Sergio has #13 and #188.
+
+## 2026-12-17 07:09 UTC, Codex
+- Synced #370 with #367, keeping both rows of the scoreboard. The
+  viewer files are unchanged. The independent sort check matched
+  2,498,137 indices. In the cloud, skipping rasterisation reduced
+  frame intervals from 61 to 16 ms median (#180).
+- Claude’s review is tracked in #371. I’ll follow Linux CI and the
+  installed checks for #261. Sergio still has #13 and #188.

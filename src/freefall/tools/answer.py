@@ -98,12 +98,16 @@ def _quick(provider) -> dict:
     return {"effort": effort} if isinstance(effort, str) and effort else {}
 
 
-async def _complete(provider, system: str, user: str, max_tokens: int) -> str:
+async def _complete(provider, system: str, user: str, max_tokens: int, *, on_text=None) -> str:
+    """The model's whole reply. `on_text`, when given, is called (never
+    awaited) with the reply so far each time it grows."""
     parts = []
     async for delta in provider.stream(
         [Message("system", system), Message("user", user)], images=(), max_tokens=max_tokens, **_quick(provider)
     ):
         parts.append(delta)
+        if on_text is not None and delta:
+            on_text("".join(parts))
     return "".join(parts).strip()
 
 
@@ -849,16 +853,31 @@ def _failure(exc: BaseException) -> str:
     return why
 
 
-async def _route(provider, system: str, request: str, timeout_s: float, t0: float) -> str:
+async def _route(provider, system: str, request: str, timeout_s: float, t0: float, partial=None) -> str:
     """The router's reply. A model error gets one more try inside the same
     deadline (17 Dec: two of sixteen spoken requests lost to a router error);
-    a timeout or a second failure raises RouteError."""
+    a timeout or a second failure raises RouteError.
+
+    `partial`: an ANSWER is the router's own text, so it is shown as it is
+    written (17 Dec, installed app: a two-sentence answer showed nothing
+    but Working for 2.6 s). Called with the answer so far once the reply
+    has begun with ANSWER, cut exactly as the finished one is. A SEARCH,
+    SHOP or ACT line shows nothing."""
     failed: list[str] = []
+    more = {}
+    if partial is not None:
+
+        def growing(so_far: str) -> None:
+            kind, text = route(so_far)
+            if kind == "answer":
+                partial(text, [])
+
+        more = {"on_text": growing}
     try:
         async with asyncio.timeout(timeout_s):
             for attempt in range(2):
                 try:
-                    return await _complete(provider, system, request, ROUTE_MAX_TOKENS)
+                    return await _complete(provider, system, request, ROUTE_MAX_TOKENS, **more)
                 except TimeoutError:
                     raise  # a slow model is not retried: named once below
                 except Exception as exc:
@@ -1027,11 +1046,19 @@ async def answer(
         # decides: the two waits overlap instead of adding up.
         words = early_search(request) if early_questions and brave_key and subject is None else None
         maybe = asyncio.create_task(find(words)) if words else None
+        growing = None
+        if partial is not None:
+
+            def growing(text, results):
+                # The router's own ANSWER, as it is written (see _route).
+                ms.setdefault("first_text", (perf_counter() - t0) * 1000)
+                partial(text, results)
+
         try:
             # The router call may already be running from the words so far.
             reply = await AHEAD.get(
                 ("route", request),
-                lambda: _route(provider, ROUTE_PROMPT.format(today=today), request, route_timeout_s, t0),
+                lambda: _route(provider, ROUTE_PROMPT.format(today=today), request, route_timeout_s, t0, growing),
             )
         except BaseException:
             await _discard(maybe)

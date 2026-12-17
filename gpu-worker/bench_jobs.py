@@ -5,7 +5,7 @@ import asyncio
 import statistics
 from time import perf_counter_ns
 
-from avatar_jobs import Capture, SyntheticBackend, submit
+from avatar_jobs import Capture, SyntheticBackend, prewarm, submit
 
 
 async def measure(backend, capture):
@@ -46,7 +46,39 @@ async def compare_loopback():
         await main(client)
 
 
+async def compare_prewarm():
+    """Simulate independent preparation and worker start on the loopback transport."""
+    from avatar_loopback import worker
+
+    class Delayed(SyntheticBackend):
+        async def warm(self):
+            await asyncio.sleep(0.04)
+
+    capture = Capture("sample", 1700, *(b"\x01" * (1280 * 720) for _ in range(3)))
+    samples = {"serial": [], "overlap": []}
+    async with worker(Delayed()) as client:
+        for i in range(30):
+            for label in samples if i % 2 == 0 else reversed(samples):
+                start = perf_counter_ns()
+                if label == "serial":
+                    await asyncio.sleep(0.04)
+                    await measure(client, capture)
+                else:
+                    async with prewarm(client) as prepared:
+                        await asyncio.sleep(0.04)
+                        await measure(prepared, capture)
+                samples[label].append((perf_counter_ns() - start) / 1_000_000)
+    for label, times in samples.items():
+        print(f"{label} n={len(times)} median={statistics.median(times):.3f} ms p95={sorted(times)[28]:.3f} ms")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--loopback", action="store_true", help="Compare direct and authenticated loopback jobs")
-    asyncio.run(compare_loopback() if parser.parse_args().loopback else main())
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--loopback", action="store_true", help="Compare direct and authenticated loopback jobs")
+    modes.add_argument("--prewarm", action="store_true", help="Overlap two simulated 40 ms waits on loopback")
+    args = parser.parse_args()
+    if args.prewarm:
+        asyncio.run(compare_prewarm())
+    else:
+        asyncio.run(compare_loopback() if args.loopback else main())

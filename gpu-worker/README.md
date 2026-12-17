@@ -88,6 +88,38 @@ Keep this transport local. A hosted deployment still needs TLS, a
 keyring credential, explicit consent, provider retention checks and
 measurements of network time, cold start, reconstruction and cost.
 
+### Starting the worker early
+
+After a wardrobe request has permission to use the chosen worker,
+start warming it while independent work runs. The warm call takes
+no capture. Use the returned backend for submissions and await them
+before leaving the request.
+
+```python
+async with prewarm(client) as prepared:
+    await independent_work()
+    outcome = await submit(prepared, capture, current=current, progress=progress, deliver=deliver)
+```
+
+All submissions in one scope wait for the same warm call. Cancelling
+one waiter leaves the others running. A failed warm-up prevents the
+build. Each job still checks the profile revision before sending its
+views and before delivery. Exiting cancels and drains an unused warm-up.
+There is no shared cache across requests.
+
+Run `.venv/bin/python gpu-worker/bench_jobs.py --prewarm` to compare
+scheduling on loopback. The test simulates 40 ms each for independent
+work and worker start, then transfers three synthetic 720p masks and
+checks delivery. It alternates the order over 30 runs per path.
+
+| Simulated waits on loopback | Median | p95 |
+| --- | ---: | ---: |
+| Sequential | 100.65 ms | 135.50 ms |
+| Overlapping | 59.67 ms | 72.64 ms |
+
+The median saving was about one simulated wait. Real shop latency,
+GPU cold starts and provider billing require separate measurements.
+
 ## Offline results, 16 December 2026
 
 From the repository root with the development environment installed, run

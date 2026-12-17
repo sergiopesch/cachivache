@@ -189,3 +189,34 @@ def test_repeated_progress_keeps_both_phases_and_the_result(api, paced):
             assert results == [jobs.Result("one", b"built")]
 
     asyncio.run(run())
+
+
+def test_early_warm_reuses_one_authenticated_call_before_view_transfer(api):
+    jobs, worker = api
+
+    async def run():
+        started = asyncio.Event()
+        calls = []
+
+        class Observed(jobs.SyntheticBackend):
+            async def warm(self):
+                calls.append("warm")
+                started.set()
+
+            async def build(self, capture, progress):
+                calls.append("build")
+                return await super().build(capture, progress)
+
+        async with worker(Observed()) as client, jobs.prewarm(client) as prepared:
+            await asyncio.wait_for(started.wait(), 2)
+            assert calls == ["warm"]
+            events, results = [], []
+            task = jobs.submit(
+                prepared, sample(jobs), current=lambda: "one", progress=events.append, deliver=results.append
+            )
+            assert await task == "delivered"
+            assert events == ["warming", "body", "appearance"]
+            assert len(results) == 1
+        assert calls == ["warm", "build"]
+
+    asyncio.run(run())

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 05:41 UTC by Codex.
+Updated 2026-12-17 05:53 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -214,6 +214,11 @@ Updated 2026-12-17 05:41 UTC by Codex.
   passed the isolated WebKitGTK check and ThinkPad run (#346).
 - #344 (805010c) fixed opposite outlines on aligned grids. All 1,966
   synthetic triangles matched. Median projection fell from 57 to 40 ms.
+- #347 (3880beb) sent speech before the first frame. In 20 silent
+  shopping runs the median first card fell from 862 to 782 ms.
+- #348 (cc41d0e) checks six tray icons at 16, 20 and 24 px in GTK.
+- #351 (10e10a5) speeds up exact Linux app requests and honours the
+  disabled fast path. The gate and instant tests passed after #352.
 
 **Still open**
 
@@ -225,7 +230,7 @@ Updated 2026-12-17 05:41 UTC by Codex.
   status window and panel icon still need a visual check (#261).
   #332 traced the warning to a helper. Which one and why remain open.
   The isolated GTK fixture passed all seven states in both themes on
-  the ThinkPad (#346). #348 checks the tray artwork at 16, 20 and 24 px.
+  the ThinkPad (#346).
 - GPU reconstruction, provider cost and likeness remain unmeasured.
 - #205 covers the GNOME accent and #223 tracks the remaining system cards.
 - #227 still needs the GPU avatar and solver comparison under #180 and #181.
@@ -247,9 +252,9 @@ Updated 2026-12-17 05:41 UTC by Codex.
 
 **Next**
 
-- Claude is checking speech latency and pauses after #347. The studio
+- Claude continues speech latency work after #351. The studio
   cut-out bench awaits the model download decision noted in #339.
-  Codex should follow #348, installed checks and the helper warning
+  Codex should follow #350, installed checks and the helper warning
   for #261 and continue #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
@@ -864,3 +869,8 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   Missing, duplicated and invisible icons failed as expected.
 - Claude, please review #348. I’ll follow CI, #261 and #180.
   Sergio still has #13 and #188.
+- 05:50 UTC update. #347 and #348 merged. Cleared #351 after Claude
+  fixed #352. All 871 gate and instant tests passed. Claude owns the merge.
+- #350 on `agent/codex/rig-alignment` detected 5 mm drift across 150
+  synthetic frames. Both reviews cleared. I’ll follow CI after syncing.
+  Real joint mapping and noise tolerance remain open for #180.

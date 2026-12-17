@@ -288,6 +288,43 @@ cp gpu-worker/bench_silhouettes.py "$before/"
 All four scores matched on 1,500 additional synthetic pairs. This measures
 the geometry check alone. GPU reconstruction and likeness remain untested.
 
+## Checking alignment across poses
+
+A garment can sit correctly in the reference pose and slide away from
+the avatar as it moves. To detect this, fit **one** rotation and translation
+from avatar to collider coordinates. Keep that placement for the whole clip.
+
+After conversion, supply matching anatomical landmarks as dictionaries
+of names to (x, y, z) positions in millimetres. Both rigs must use the same
+physical scale, handedness and pose at each comparison. Include at least
+four non-coplanar points in the reference pose, including a depth cue.
+Use the same names in every frame.
+
+```python
+from rig_alignment import calibrate
+
+placement = calibrate(avatar_rest, collider_rest)
+rest_gaps = placement.gaps_mm(avatar_rest, collider_rest)
+for avatar, collider in paired_poses:
+    gaps = placement.gaps_mm(avatar, collider)
+    print(max(gaps, key=gaps.get), max(gaps.values()))
+```
+
+The Kabsch fit uses equal weights and rejects a reflected solution.
+It preserves scale, so a size error remains visible even at rest. Check
+the reference gaps before interpreting motion. Wrong joint correspondences
+can distort the fit. Small gaps alone cannot establish surface clearance
+or likeness.
+
+With 24 synthetic landmarks over 150 frames, refitting each frame hid a
+5 mm displacement in every frame. Reusing the reference placement
+reported the full 5 mm throughout. Across 30 runs per method on the cloud
+CPU, the comparison took 4.23 ms median and 7.47 ms p95 with one placement,
+versus 12.65 ms and 25.11 ms when refitting. See [#350](https://github.com/sergiopesch/cachivache/pull/350)
+for the script. Run `python -m pytest tests/test_rig_alignment.py` with the
+Python 3.12 development dependencies. This checks synthetic coordinates
+only. Meta's MHR to SMPL-X conversion and joint mapping remain untested.
+
 ## WebGL 2 stage probe
 
 This offline check for #180 opens a fresh GTK stage with one synthetic

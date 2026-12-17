@@ -8,7 +8,8 @@ routes the request:
   ACT             do something on the computer, or needs the screen
 
 SEARCH runs Brave Search and a second short call writes the answer from the
-results only. ACT, an unclear reply, or a router timeout or error returns
+results only. A weather question in a narrow grammar about a listed city
+skips the router (it could only say SEARCH; see early_query). ACT, an unclear reply, or a router timeout or error returns
 None and the caller runs the vision planner as before. After SEARCH nothing
 falls back to the planner (see answer()). No screenshot is sent here.
 """
@@ -334,12 +335,6 @@ def early_query(clause: str) -> str | None:
     return None
 
 
-def _drop(task: asyncio.Task) -> None:
-    """Cancel a speculative search nobody will read, and retrieve its error."""
-    task.cancel()
-    task.add_done_callback(lambda t: t.cancelled() or t.exception())
-
-
 async def answer(
     request: str,
     provider,
@@ -358,9 +353,10 @@ async def answer(
     planner: a missing key or a failed search raises web.SearchError, and a
     failed answer shows the result titles instead.
 
-    speculate: an info-shaped request (see info_shaped) is searched as said
-    while the router decides, and those results are used if it picks SEARCH.
-    Saves the search time (about 1 s on the ThinkPad) from the critical path.
+    speculate: a weather question in the narrow grammar about a listed city
+    (see early_query) is searched with the rebuilt query at once, and the
+    router is skipped: it could only pick SEARCH. Saves the router call and
+    the search wait from the critical path.
 
     partial: called (never awaited) once the search results are in, with no
     text yet, then with the answer so far as the answer model writes it (cut
@@ -370,23 +366,21 @@ async def answer(
     early = None
     guess = early_query(request) if speculate and brave_key else None
     if guess:
+        # The narrow weather grammar about a listed city can only be a web
+        # question: the router could only say SEARCH, so it is skipped and
+        # the search starts at once with the rebuilt query. Saves the whole
+        # router call (2.0 s of 4.9 s on the ThinkPad, 17 Dec).
         early = asyncio.create_task(search(guess, brave_key))
-    try:
-        async with asyncio.timeout(route_timeout_s):
-            reply = await _complete(provider, ROUTE_PROMPT.format(today=today), request, 120)
-    except Exception as exc:
-        if early:
-            _drop(early)
-        # Timeout or model error before any decision: report it, never plan.
-        raise RouteError(f"router {type(exc).__name__} after {(perf_counter() - t0) * 1000:.0f}ms") from None
-    except BaseException:
-        if early:
-            _drop(early)
-        raise
+        reply = f"SEARCH {guess}"
+    else:
+        try:
+            async with asyncio.timeout(route_timeout_s):
+                reply = await _complete(provider, ROUTE_PROMPT.format(today=today), request, 120)
+        except Exception as exc:
+            # Timeout or model error before any decision: report it, never plan.
+            raise RouteError(f"router {type(exc).__name__} after {(perf_counter() - t0) * 1000:.0f}ms") from None
     ms["route"] = (perf_counter() - t0) * 1000
     kind, text = route(reply)
-    if kind != "search" and early:
-        _drop(early)
     if kind == "answer":
         return Outcome("answer", text, ms=ms)
     if kind != "search":
@@ -397,30 +391,13 @@ async def answer(
     if not brave_key:
         raise web.SearchError("no Brave Search key (save BRAVE_SEARCH_API_KEY with the Cachivache keys window)")
     t1 = perf_counter()
-    # One deadline for both attempts, counted from when routing ended.
     deadline = asyncio.get_running_loop().time() + answer_timeout_s
-    results = None
-    if early:
-        try:
-            async with asyncio.timeout_at(deadline):
-                results = await early
-        except TimeoutError:
-            raise web.SearchError("Brave Search did not answer in time") from None
-        # A failed early search fails the same way with the router's query
-        # (key, quota, network), so its SearchError stands. No results: the
-        # router's query gets one try, unless it is the same query.
-        if results:
-            text = guess
-        elif text.casefold() == guess.casefold():
-            results = []
-        else:
-            results = None
-    if results is None:
-        try:
-            async with asyncio.timeout_at(deadline):
-                results = await search(text, brave_key)
-        except TimeoutError:
-            raise web.SearchError("Brave Search did not answer in time") from None
+    try:
+        async with asyncio.timeout_at(deadline):
+            # The early search already has the query (the router was skipped).
+            results = await (early if early else search(text, brave_key))
+    except TimeoutError:
+        raise web.SearchError("Brave Search did not answer in time") from None
     ms["search"] = (perf_counter() - t1) * 1000  # only the wait after routing
     if not results:
         return Outcome("search", f"No web results for “{text}”.", text, [], ms)

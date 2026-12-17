@@ -41,7 +41,7 @@ _ASK = re.compile(
     r"vamos a|quiero|quisiera|necesito)\s+)*"
     r"(?:(?:find|show|get|buy|search for|look for|look at|shop for|go shopping for|see|browse|"
     r"busca|buscar|búscame|comprar|compra|ver|mirar)(?:\s+me)?\s+)?"
-    r"(?:(?:a pair of|an|a|some|new|un|una|unos|unas)\s+)?(?=\S)",
+    r"(?:(?:a pair of|an|a|some|un|una|unos|unas)\s+)?(?=\S)",
     re.I,
 )
 

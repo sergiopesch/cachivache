@@ -405,7 +405,15 @@ def test_buy_wording_about_anything_else_still_goes_to_the_router(said):
         ("a pair of white sneakers at Uniqlo", "white sneakers"),
         ("comprar unas zapatillas blancas en Zara", "zapatillas blancas"),
         ("jackets", "jackets"),
+        # "new" can be the product's own name: it stays.
+        ("New Balance trainers", "New Balance trainers"),
+        ("find me New Balance trainers on Zara", "New Balance trainers"),
+        ("New York Yankees cap on Zara", "New York Yankees cap"),
     ],
 )
 def test_ask_words_the_router_echoes_never_reach_the_shop_search(line, what):
     assert shop.parse_query(line)[1] == what
+
+
+def test_new_before_a_garment_is_still_dropped_by_the_closed_grammar():
+    assert answers.early_shop("let's buy new jackets in Zara") == "jackets on Zara"

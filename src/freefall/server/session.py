@@ -1591,11 +1591,12 @@ class Session:
         # Prices and sizes for shops whose pages give none. Saving the key in
         # the keys window is the opt-in; only the item words and shops go out.
         c3 = self.cfg.api_key("channel3")
-        catalog = None
+        catalog, catalog_brands = None, ()
         if c3:
             from ..shop import channel3
 
             catalog = channel3.catalog(c3)
+            catalog_brands = channel3.SHOPS
         cid = card_id()
         found: list = []
         t0 = time.monotonic()
@@ -1617,7 +1618,9 @@ class Session:
                     await self.stage.dismiss(cid)
 
         try:
-            async for product in shop.stream(what, shop.brave(key), brands=brands, catalog=catalog):
+            async for product in shop.stream(
+                what, shop.brave(key), brands=brands, catalog=catalog, catalog_brands=catalog_brands
+            ):
                 found.append(product)
                 if first_ms is None:
                     first_ms = (time.monotonic() - t0) * 1000

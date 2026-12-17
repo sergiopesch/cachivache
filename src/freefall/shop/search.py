@@ -88,6 +88,16 @@ def from_result(result: web.Result, brand_key: str) -> Product | None:
     )
 
 
+def _longer(a: str, b: str) -> bool:
+    """One tail is the other plus ", more" ("men" and "men, nylon")."""
+    short, long = sorted((a, b), key=len)
+    return bool(short) and long.startswith(short + ",")
+
+
+# A listing-page crumb read as the colour: "Basic slim jeans - View All-JEANS-MAN".
+_CRUMB = re.compile(r"\s+[-·]\s+view all\b.*$", re.I)
+
+
 # Shop and marketing words after a separator: "| Burberry® Official".
 _SHOP_TAIL = re.compile(r"\s+[|·]\s+[^|·]*\b(?:zara|uniqlo|burberry)\b[^|·]*$", re.I)
 
@@ -102,7 +112,7 @@ def tidy(product: Product) -> Product:
     with what follows it after a dot. Display only: no word is added or
     dropped, and no field is guessed from the name (the tail may be a colour,
     a size or a price)."""
-    name = " ".join(_SHOP_TAIL.sub("", product.name).split())
+    name = " ".join(_CRUMB.sub("", _SHOP_TAIL.sub("", product.name)).split())
     head, sep, tail = name.rpartition(" - ")
     letters = [c for c in head if c.isalpha()]
     if sep and len(letters) >= 3 and all(c.isupper() for c in letters):
@@ -153,19 +163,22 @@ async def stream(
     page_wait: float = PAGE_WAIT_S,
     catalog: Catalog | None = None,
     catalog_wait: float = CATALOG_WAIT_S,
+    catalog_brands: tuple[str, ...] | None = None,
 ) -> AsyncIterator[Product]:
     """Products for ``what`` as soon as each page is read, until ``deadline``.
 
     ``search`` takes a query and returns web results (``web.search`` with the
     key bound); a shop whose search fails is skipped, not fatal.
 
-    ``catalog`` (a product-data API: one request for all the shops, ranked by
-    the garment) runs next to the web searches. While it is out, a record
-    with no price (Zara's and Uniqlo's pages give none) is held back, so the
-    card fills with priced items and is not full of unpriced ones by the time
-    the prices arrive; priced pages (Burberry) still show at once. When the
-    catalog answers, fails or passes ``catalog_wait``, held records fill
-    whatever places each shop has left."""
+    ``catalog`` (a product-data API) is asked once per shop in
+    ``catalog_brands`` (default: every shop searched), next to the web
+    searches: one request for several shops came back almost all Zara
+    (ThinkPad, 17 Dec). While a shop's answer is out, its records with no
+    price (Zara's and Uniqlo's pages give none) are held back, so the card
+    fills with priced items and is not full of unpriced ones by the time the
+    prices arrive; priced pages (Burberry) still show at once. When the
+    catalog answers for a shop, fails or passes ``catalog_wait``, that shop's
+    held records fill whatever places it has left."""
     end = time.monotonic() + deadline
     gate = asyncio.Semaphore(PAGES_AT_ONCE)
     seen: set[str] = set()
@@ -203,15 +216,21 @@ async def stream(
         for shop, name, tail, url in told[not web]:
             if shop == key and (url == mine[3] or (name == mine[1] and (not tail or not mine[2] or tail == mine[2]))):
                 return False
+        # Within one source only an exact repeat, or a tail that goes on
+        # after a comma ("· Men" and "· Men, Nylon": one Burberry coat, read
+        # once from its page and once from its search result).
+        for shop, name, tail, _url in told[web]:
+            if shop == key and name == mine[1] and (tail == mine[2] or _longer(tail, mine[2])):
+                return False
         told[web].append(mine)
         shown[key] = shown.get(key, 0) + 1
         return True
 
-    async def one_catalog() -> list[Product]:
+    async def one_catalog(key: str) -> tuple[str, list[Product]]:
         try:
-            return await asyncio.wait_for(catalog(what, tuple(brands)), catalog_wait)
+            return key, await asyncio.wait_for(catalog(what, (key,)), catalog_wait)
         except Exception:  # down, slow or malformed: the web results stand alone
-            return []
+            return key, []
 
     async def one_search(key: str, query: str, first: bool) -> tuple[str, list[str], bool]:
         try:
@@ -239,9 +258,9 @@ async def stream(
     early = {k for k in brands if " " not in " ".join(what.split()) and narrower(k, what)}
     for k in early:
         pending |= {searching(k, q, False) for q in narrower(k, what)}
-    waiting = catalog is not None  # the catalog has not answered yet
-    if catalog is not None:
-        pending.add(asyncio.create_task(one_catalog(), name="catalog"))
+    # Shops whose catalog answer is still out.
+    waiting = set() if catalog is None else {k for k in brands if catalog_brands is None or k in catalog_brands}
+    pending |= {asyncio.create_task(one_catalog(k), name="catalog") for k in waiting}
     try:
         while pending:
             left = end - time.monotonic()
@@ -253,15 +272,15 @@ async def stream(
                     continue
                 result = task.result()
                 if task.get_name() == "catalog":
-                    waiting = False
-                    for product in result:
-                        key = by_name.get(product.brand)
-                        if key is not None and fresh(key, product, web=False):
+                    shop, products = result
+                    waiting.discard(shop)
+                    for product in products:
+                        if by_name.get(product.brand) == shop and fresh(shop, product, web=False):
                             yield tidy(product)
                     for key, product in held:
-                        if fresh(key, product):
+                        if key == shop and fresh(key, product):
                             yield tidy(product)
-                    held.clear()
+                    held[:] = [h for h in held if h[0] != shop]
                 elif task.get_name() == "search":
                     key, urls, first = result
                     if first and len(urls) < per_brand and key not in early:
@@ -277,7 +296,7 @@ async def stream(
                             pending.add(asyncio.create_task(one_page(url), name="page"))
                 elif result[1] is not None:
                     key, product = shop_of[result[0]], result[1]
-                    if waiting and product.price is None:
+                    if key in waiting and product.price is None:
                         held.append((key, product))
                     elif fresh(key, product):
                         yield tidy(product)

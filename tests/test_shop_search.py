@@ -570,3 +570,85 @@ def test_different_colours_from_the_two_sources_are_two_products(catalog_delay):
 
     out = asyncio.run(collect(search=run, fetch=fetch, brands=("zara",), catalog=catalog))
     assert sorted(p.name for p in out) == ["Puffer jacket · Black", "Puffer jacket · Brown"]
+
+
+def test_each_shop_is_asked_on_its_own_and_released_on_its_own():
+    run, _ = fake_search()
+    asked = []
+
+    async def catalog(what, brands):
+        asked.append(brands)
+        await asyncio.sleep(0.02 if brands == ("zara",) else 0.3)
+        return [_priced(brands[0].capitalize(), "Wool jacket")]
+
+    async def names():
+        out = []
+        async for p in stream(
+            "black jacket", search=run, fetch=_unreadable(), brands=("zara", "uniqlo"), catalog=catalog
+        ):
+            out.append((p.brand, p.source))
+        return out
+
+    out = asyncio.run(names())
+    assert sorted(asked) == [("uniqlo",), ("zara",)]
+    # Zara's priced item and its held records show before Uniqlo's slow answer.
+    assert out[0] == ("Zara", "channel3") and out.index(("Uniqlo", "channel3")) >= 4
+    assert sum(b == "Zara" for b, _ in out) == 4 and sum(b == "Uniqlo" for b, _ in out) == 4
+
+
+def test_a_shop_outside_the_catalog_is_not_asked_or_held():
+    run, _ = fake_search()
+    asked = []
+
+    async def catalog(what, brands):
+        asked.append(brands)
+        await asyncio.sleep(0.3)
+        return []
+
+    async def first():
+        t0 = time.monotonic()
+        async for _p in stream(
+            "black jacket",
+            search=run,
+            fetch=_unreadable(),
+            brands=("burberry",),
+            catalog=catalog,
+            catalog_brands=("zara",),
+        ):
+            return time.monotonic() - t0
+
+    assert asyncio.run(first()) < 0.2 and asked == []
+
+
+def test_one_coat_read_from_its_page_and_its_search_result_shows_once():
+    a = "https://uk.burberry.com/bideford-puffer-jacket-p80012341"
+    b = "https://uk.burberry.com/bideford-puffer-jacket-p80012342"
+
+    async def run(query):
+        return [
+            Result("Bideford Puffer Jacket in Black - Men, Nylon", a, ""),
+            Result("Bideford Puffer Jacket in Black - Men", b, ""),
+        ]
+
+    out = asyncio.run(collect(search=run, fetch=_unreadable(), brands=("burberry",)))
+    assert [p.name for p in out] == ["Bideford Puffer Jacket in Black · Men, Nylon"]
+
+
+def test_a_listing_crumb_is_not_shown_as_the_colour():
+    p = search_mod.tidy(
+        Product(
+            brand="Zara",
+            name="BASIC SLIM JEANS - View All-JEANS-MAN",
+            url="https://www.zara.com/uk/en/x-p01234567.html",
+        )
+    )
+    assert p.name == "Basic slim jeans"
+
+
+def test_the_card_lists_the_shops_sizes_when_stock_per_size_is_unknown():
+    p = Product(brand="Zara", name="Jacket", url="https://buy.trychannel3.com/x", sizes=("S", "M"), in_stock=True)
+    assert products_card("jackets", [p])["data"]["items"][0]["sizes"] == ["S", "M"]
+    q = Product(
+        brand="Zara", name="Jacket", url="https://buy.trychannel3.com/y", sizes=("S", "M"), sizes_in_stock=("M",)
+    )
+    assert products_card("jackets", [q])["data"]["items"][0]["sizes"] == ["M"]

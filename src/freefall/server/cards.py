@@ -225,7 +225,9 @@ def products_card(query: str, products, state: str = "ready", cid: str | None = 
             "url": p.url[:2000],
             "image": p.images[0] if p.images else None,
             "in_stock": p.in_stock,
-            "sizes": list(p.sizes_in_stock[:12]),
+            # In stock where the source says so; else the sizes the shop lists
+            # (the product-data API gives no stock per size).
+            "sizes": list((p.sizes_in_stock or p.sizes)[:12]),
         }
         for p in list(products)[:ITEMS_MAX]
     ]

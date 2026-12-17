@@ -28,7 +28,7 @@ from .search import NOT_MENS  # one vocabulary for "not men's" in both shop sour
 
 URL = "https://api.trychannel3.com/v1/search"
 TIMEOUT_S = 3.0
-LIMIT = 12
+LIMIT = 8  # a card shows four a shop; the rest is room for twins and other shops' offers
 _CURRENCY = re.compile(r"[A-Z]{3}")
 
 
@@ -54,6 +54,9 @@ def request_body(what: str, brands: str | tuple[str, ...], limit: int = LIMIT) -
     filters: dict = {"website_ids": [BRANDS[k].domains[0] for k in _keys(brands)], "availability": ["InStock"]}
     if not NOT_MENS.search(what):
         filters["gender"] = "male"  # as shop.search: Sergio shops for himself unless he says otherwise
+        # gender=male alone still returned children's T-shirts and shoes
+        # ("6-7 years", "1C") on Zara (ThinkPad, 17 Dec).
+        filters["age"] = ["adult"]
     return {"query": " ".join(what.split())[:200], "filters": filters, "limit": limit, "config": dict(CONFIG)}
 
 
@@ -215,6 +218,11 @@ async def search(
         return read(resp.json(), brand_key)
     except ValueError:
         raise Channel3Error("Channel3: not JSON") from None
+
+
+# Shops whose own pages give no price to a plain request (ThinkPad, 17 Dec).
+# Burberry's pages do, and Channel3 had nothing for "trench coat" there.
+SHOPS = ("zara", "uniqlo")
 
 
 def catalog(key: str, *, limit: int = LIMIT, timeout: float = TIMEOUT_S):

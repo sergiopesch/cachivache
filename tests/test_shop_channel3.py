@@ -63,12 +63,14 @@ def test_request_names_the_shop_and_only_the_item_words():
     body = channel3.request_body("  black   jackets ", "zara")
     assert body == {
         "query": "black jackets",
-        "filters": {"website_ids": ["zara.com"], "availability": ["InStock"], "gender": "male"},
+        "filters": {"website_ids": ["zara.com"], "availability": ["InStock"], "gender": "male", "age": ["adult"]},
         "limit": channel3.LIMIT,
         # Inside `config`: at the top level the API answers 422 (ThinkPad, 17 Dec).
         "config": {"country": "GB", "currency": "GBP", "language": "en"},
     }
     assert "gender" not in channel3.request_body("women's jackets", "zara")["filters"]
+    kids = channel3.request_body("kids jackets", "zara")["filters"]
+    assert "gender" not in kids and "age" not in kids
 
 
 def test_the_uk_offer_on_the_shops_own_site_becomes_the_record():

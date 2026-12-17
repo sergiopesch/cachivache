@@ -38,6 +38,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is checking three simultaneous results at both stage widths for
+#436 on `agent/codex/three-results` with offline WebKit fixtures.
+
 Codex is testing repeat visits to the synthetic Front and Back views
 for #180 on `agent/codex/orbit-presets` in `gpu-worker/`.
 

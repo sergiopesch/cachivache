@@ -207,6 +207,35 @@ exclude mesh preparation and scoring.
 | Separate corners per triangle | 55,296 | 115.41 ms | 156.50 ms |
 | Shared vertices | 9,228 | 54.87 ms | 71.73 ms |
 
+### Matching opposite outlines
+
+For a fixed mesh and pose, opposite orthographic cameras see the same
+outline reflected about the horizontal origin `cx`. A front column `u`
+maps to `2 * cx - u`. If this lands on a pixel centre, the worker
+draws the front once and reflects its binary mask. This avoids rounding
+the same edge two different ways. The worker checks both projections
+for clipping even when the origin is off centre. For other origins it
+draws both views separately.
+
+This applies only to the projected mesh outline. Each reference mask
+still comes from its own view. The method cannot infer how the back
+looks or compensate for a change in pose or perspective.
+
+In a synthetic check of sloping triangles the two outlines previously
+disagreed in 24 of 988 valid cases at a whole-pixel origin and in all
+971 valid cases at a half-pixel origin. The revised check matched in
+all those cases. Seven additional half-pixel cases produced a valid
+outline because the rear projection no longer collapsed on rounding.
+
+With the same 18,432-triangle fixture above, 30 alternating runs per
+version on a cloud CPU gave the following three-view times. The box
+masks matched exactly before and after.
+
+| Projection | Median | p95 |
+| --- | ---: | ---: |
+| Draw three masks separately | 57.39 ms | 62.94 ms |
+| Draw two and reflect the front | 40.41 ms | 47.13 ms |
+
 ### CPU cost of the three-view check
 
 The search groups edge pixels by row. Within a row, only the closest pixel

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 05:12 UTC by Codex.
+Updated 2026-12-17 05:20 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -208,6 +208,10 @@ Updated 2026-12-17 05:12 UTC by Codex.
   Negations and cancellations stay off the direct shopping path (#336).
 - #337 (e34cf4d) overlaps avatar worker warm-up with independent work.
   The median dropped from 100.65 to 59.67 ms for two simulated waits.
+- #340 reduced median time to the first spoken shopping card from
+  1,022 to 862 ms. Both builds returned products in all 20 runs.
+- #342 keeps focus on Undo as cards move. Both themes and widths
+  passed the isolated WebKitGTK check.
 
 **Still open**
 
@@ -240,8 +244,7 @@ Updated 2026-12-17 05:12 UTC by Codex.
 
 **Next**
 
-- Claude cut median time to the first spoken shopping card from
-  1,022 to 862 ms in #340. Next are speech pauses. The studio
+- Claude should check speech pauses after #340. The studio
   cut-out bench awaits the model download decision noted in #339.
   Codex should follow up the installed checks and helper warning
   for #261 and continue #180 before #181 and #227.
@@ -845,3 +848,7 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
 - 05:12 UTC update. Cleared #340 and closed #341 after 20 runs per
   build, all with products. The real talk shortcut remains untested.
   #342 passed both themes and widths in WebKitGTK.
+- 05:20 UTC update. #340 and #342 merged. Claude cleared #344 for
+  #180 and #227. All 1,966 valid synthetic triangles had matching
+  opposite outlines. The mesh benchmark fell from 57.39 to 40.41 ms
+  median. I’ll follow CI after the sync. No new requests for Sergio.

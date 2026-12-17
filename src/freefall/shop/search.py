@@ -14,7 +14,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, replace
 
 from ..tools import web
-from .brands import BRANDS, SPOKEN, narrower, product_url, singular, site_query
+from .brands import BRANDS, SPOKEN, narrower, product_url, site_query
 from .page import PageError, fetch_product
 from .record import Product
 
@@ -112,29 +112,73 @@ def from_result(result: web.Result, brand_key: str) -> Product | None:
     )
 
 
-# What a shop may call the garment asked for. The catalog answered "leather
-# shoes" with belts and "grey hoodie" with a parka and a T-shirt on Uniqlo
-# (ThinkPad, 17 Dec): its products must name the garment or one of these.
-_ALSO = {
-    "shoe": ("shoe", "sneaker", "trainer", "loafer", "derby", "boot", "moccasin"),
-    "trainer": ("trainer", "sneaker"),
-    "sneaker": ("sneaker", "trainer"),
-    "coat": ("coat", "parka", "trench"),
-    "trousers": ("trouser", "chino", "pants"),
-    "pants": ("pants", "trouser", "chino"),
-    "jumper": ("jumper", "sweater", "knit"),
-    "sweater": ("sweater", "jumper", "knit"),
-    "hoodie": ("hoodie", "hooded sweat", "sweat hoodie"),
+# The garment a request names (English or Spanish) and what a shop's title
+# may call it. The catalog answered "leather shoes" with belts and "grey
+# hoodie" with a parka and a T-shirt on Uniqlo (ThinkPad, 17 Dec): its
+# products must name the garment as a word ("coat" is not in "waistcoat",
+# "shirt" not in "sweatshirt" or "T-shirt"). Materials are never garments.
+_JACKET, _COAT, _SHOE = (
+    ("jacket",),
+    ("coat", "overcoat", "parka"),
+    ("shoe", "sneaker", "trainer", "loafer", "derby", "boot"),
+)
+_GARMENT = {
+    "jacket": _JACKET,
+    "chaqueta": _JACKET,
+    "cazadora": _JACKET,
+    "blazer": ("blazer",),
+    "americana": ("blazer",),
+    "coat": _COAT,
+    "abrigo": _COAT,
+    "trench": ("trench",),
+    "gabardina": ("trench",),
+    "shirt": ("shirt",),
+    "camisa": ("shirt",),
     "t-shirt": ("t-shirt", "tee"),
-    "jeans": ("jeans",),
+    "tee": ("t-shirt", "tee"),
+    "camiseta": ("t-shirt", "tee"),
+    "jeans": ("jeans", "jean"),
+    "vaqueros": ("jeans", "jean"),
+    "trousers": ("trousers", "chinos", "chino", "pants"),
+    "pants": ("trousers", "chinos", "chino", "pants"),
+    "pantalones": ("trousers", "chinos", "chino", "pants"),
+    "pantalón": ("trousers", "chinos", "chino", "pants"),
+    "chinos": ("chinos", "chino"),
+    "shoe": _SHOE,
+    "zapato": _SHOE,
+    "sneaker": ("sneaker", "trainer"),
+    "trainer": ("sneaker", "trainer"),
+    "zapatilla": ("sneaker", "trainer"),
+    "boot": ("boot",),
+    "bota": ("boot",),
+    "loafer": ("loafer",),
+    "hoodie": ("hoodie",),
+    "sudadera": ("hoodie", "sweatshirt"),
+    "sweatshirt": ("sweatshirt", "hoodie"),
+    "jumper": ("jumper", "sweater"),
+    "sweater": ("jumper", "sweater"),
+    "jersey": ("jumper", "sweater"),
 }
 
 
+def _garment_of(what: str) -> tuple[str, ...] | None:
+    """What titles may call the last garment word in ``what``, or None when
+    it names none this list knows (then nothing is filtered)."""
+    for word in reversed(what.casefold().split()):
+        for form in (word, word.removesuffix("s"), word.removesuffix("es")):
+            if form in _GARMENT:
+                return _GARMENT[form]
+    return None
+
+
 def names_garment(what: str, name: str) -> bool:
-    """``name`` says it is the garment ``what`` asks for (its last word)."""
-    noun = (singular(what).casefold().split() or [""])[-1]
-    low = name.casefold()
-    return not noun or any(word in low for word in _ALSO.get(noun, (noun,)))
+    """``name`` says, as a word of its own, that it is the garment ``what``
+    asks for. A request whose garment is not recognised passes everything."""
+    words = _garment_of(what)
+    if words is None:
+        return True
+    alts = "|".join(re.escape(w) for w in words)
+    return re.search(rf"(?<![\w-])(?:{alts})(?:e?s)?(?![\w-])", name.casefold()) is not None
 
 
 def _longer(a: str, b: str) -> bool:

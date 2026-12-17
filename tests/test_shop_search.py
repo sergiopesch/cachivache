@@ -756,8 +756,23 @@ def test_priced_products_replace_the_womens_record_first_and_must_name_the_garme
         ("slim jeans", "Men's Slim Chino Trousers", False),
         ("slim jeans", "Basic Slim Jeans", True),
         ("wool coat", "Men's 100% Merino Wool Sweater", False),
+        ("wool coat", "Long Wool Coat", True),
         ("white t-shirts", "Basic Heavyweight T-shirt", True),
+        ("white t-shirt", "Supima® Cotton T-Shirts", True),
         ("black jackets", "Regular Fit Rib Jacket", True),
+        # Codex review on #435: the garment is not always the last word,
+        ("chaqueta negra", "Black Denim Jacket", True),
+        ("vaqueros negros", "Basic Slim Jeans", True),
+        # a garment word inside another word is not that garment,
+        ("coat", "Sleeveless Waistcoat", False),
+        ("white shirt", "White Cotton Sweatshirt", False),
+        ("white shirt", "Basic Heavyweight T-shirt", False),
+        ("white shirt", "Oxford Shirt", True),
+        # and a material is not a garment.
+        ("black jumper", "Black Knit Scarf", False),
+        ("black jumper", "Knit Sweater", True),
+        # A garment this list does not know filters nothing.
+        ("silk scarf", "Printed Bandana", True),
     ],
 )
 def test_a_catalog_product_must_name_the_garment(what, name, ok):

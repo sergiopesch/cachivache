@@ -395,7 +395,7 @@ pub fn peek(client_name: &str, a: &Args, pcm: &[u8], cancel: &AtomicBool) -> Res
 
 /// [`peek`] over any transport. `cancelled` is checked after the handshake,
 /// before each chunk and before the marker.
-fn peek_over<T: Transport>(
+pub fn peek_over<T: Transport>(
     client_name: &str,
     t: T,
     cloud_speech: bool,

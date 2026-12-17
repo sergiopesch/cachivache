@@ -53,6 +53,10 @@ change applied, never ACT for the follow-up alone.
 Today is {today}."""
 
 ANSWER_MAX_TOKENS = 1024
+# The route is one line, but the cap also covers reasoning tokens on models
+# that cannot turn them off: at 120 the router stopped with
+# response.incomplete.max_output_tokens (17 Dec, same cause as #297).
+ROUTE_MAX_TOKENS = 512
 
 ANSWER_PROMPT = """Answer the user's request from these web search results only. The answer is shown
 on screen, so lead with the fact asked for (a number, a name, a time), in at most two short
@@ -83,10 +87,20 @@ class Outcome:
     spanish: bool = False  # weather: answer in Spanish
 
 
+def _quick(provider) -> dict:
+    """Stream arguments that ask for the model's lowest reasoning effort,
+    for providers that name one (OpenAIResponses.quick_effort). A one-line
+    route and a two-sentence summary of search results need no deliberation;
+    at the default effort the router took 1.0 to 2.8 s and 3 of 10 calls
+    failed on reasoning tokens or the deadline (ThinkPad, 17 Dec)."""
+    effort = getattr(provider, "quick_effort", None)
+    return {"effort": effort} if isinstance(effort, str) and effort else {}
+
+
 async def _complete(provider, system: str, user: str, max_tokens: int) -> str:
     parts = []
     async for delta in provider.stream(
-        [Message("system", system), Message("user", user)], images=(), max_tokens=max_tokens
+        [Message("system", system), Message("user", user)], images=(), max_tokens=max_tokens, **_quick(provider)
     ):
         parts.append(delta)
     return "".join(parts).strip()
@@ -764,7 +778,7 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
         async with asyncio.timeout(timeout_s):
             for attempt in range(2):
                 try:
-                    return await _complete(provider, system, request, 120)
+                    return await _complete(provider, system, request, ROUTE_MAX_TOKENS)
                 except TimeoutError:
                     raise  # a slow model is not retried: named once below
                 except Exception as exc:
@@ -900,6 +914,7 @@ async def answer(
                     # 11 of 61 ThinkPad answer calls stopped with
                     # response.incomplete.max_output_tokens (#297).
                     max_tokens=ANSWER_MAX_TOKENS,
+                    **_quick(provider),
                 ):
                     parts.append(delta)
                     if partial and delta.strip():

@@ -231,6 +231,62 @@ def camera_card(view, cid: str | None = None) -> dict:
     }
 
 
+STUDIO_SIDE = 720  # long side of a studio picture on the card
+STUDIO_BYTES = 96 * 1024  # per picture: three fit well inside one stage line
+
+
+def _picture(image, side: int = STUDIO_SIDE, limit: int = STUDIO_BYTES) -> dict | None:
+    """A display copy of ``image`` (a PIL image) as a baseline JPEG data URL.
+    The copy is only for the card; the photo itself is never touched."""
+    import base64
+    from io import BytesIO
+
+    view = image.convert("RGB")
+    view.thumbnail((side, side))
+    for quality in (90, 82, 70, 55):
+        out = BytesIO()
+        view.save(out, "JPEG", quality=quality, progressive=False)
+        if out.tell() <= limit:
+            return {
+                "image": "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii"),
+                "width": view.width,
+                "height": view.height,
+            }
+    return None
+
+
+def studio_card(photos, cid: str | None = None) -> dict:
+    """The photos of one capture (studio.shoot.Photo), cut out on white, as a
+    profile card. Each picture is a small display copy made here; where the
+    matte is solid its pixels came straight from the camera frame
+    (``unaltered`` repeats the check's result). Private, like the camera card."""
+    shown = []
+    for p in photos:
+        pic = _picture(p.studio)
+        if pic is None:
+            continue
+        shown.append(
+            {
+                "pose": p.pose,
+                **pic,
+                "unaltered": bool(p.check.ok),
+                "edge": round(p.check.edge / max(1, p.check.solid + p.check.edge), 4),
+            }
+        )
+    saved = bool(photos) and all(p.save for p in photos)
+    n = len(shown)
+    text = f"{n} photo{'' if n == 1 else 's'} on white" + ("" if saved else " · dry run, nothing saved")
+    return {
+        "id": cid or card_id(),
+        "kind": "profile",
+        "state": "ready" if shown else "error",
+        "title": "Studio view",
+        "data": {"photos": shown, "saved": saved, "text": text},
+        "actions": [],
+        "private": True,
+    }
+
+
 ITEMS_MAX = 12
 
 

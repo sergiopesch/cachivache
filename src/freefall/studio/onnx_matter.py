@@ -80,6 +80,15 @@ class OnnxMatter:
         session = ort.InferenceSession(str(path), sess_options=opts, providers=["CPUExecutionProvider"])
         return cls(session, PRESETS[preset])
 
+    def at(self, side: int) -> OnnxMatter:
+        """The same model at another working side (a multiple of 32): smaller
+        is faster and coarser, which suits the preview's pose check."""
+        from dataclasses import replace
+
+        if side < 32 or side % 32:
+            raise ValueError("the working side must be a multiple of 32")
+        return OnnxMatter(self.session, replace(self.preset, side=side))
+
     def alpha(self, image: Image.Image) -> Image.Image:
         np = self.np
         size = working_size(self.preset, image.size)

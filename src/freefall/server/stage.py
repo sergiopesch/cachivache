@@ -1,6 +1,9 @@
 """Stage hub: cards for the cachivache stage window (ADR 0004, protocol/stage.v1.json).
 
-The brain never sends HTML or pixels to the stage, only typed cards. The stage
+The brain never sends HTML or pixels to the stage, only typed cards. The one
+exception is the private info/now_playing card's `artwork`: a JPEG data URL
+the brain fetched from Spotify's image host and re-encoded itself (at most
+320 x 320 and 96 KiB, tools/cover.py); never a remote URL. The stage
 connects over an owner-only Unix socket next to the control socket; every
 connection must come from this user (SO_PEERCRED) and present the per-launch
 token the desktop app wrote to a 0600 file (FREEFALL_STAGE_TOKEN_FILE). Only
@@ -210,6 +213,7 @@ class StageHub:
         # Orders card changes against a stage's replay-then-subscribe, so a
         # stage never misses a change made while it was catching up.
         self._order = asyncio.Lock()
+        self.decorating: asyncio.Task | None = None  # the newest late card update (a cover)
         self._masks = 0  # screen captures in progress: cards are kept but not shown
         self._mask_seq = 0
         # Answers being put on screen (card or notification fallback): a
@@ -557,6 +561,22 @@ class StageHub:
         async with stage.lock:
             stage.writer.write(data)
             await asyncio.wait_for(stage.writer.drain(), SEND_TIMEOUT_S)
+
+    async def refresh(self, card: dict) -> int:
+        """A late decorative update (a now-playing cover) to a live card: same
+        actions, owner and handlers, and only while it is still the newest card,
+        so it never moves in front of a newer card or takes its focus, and replay
+        order is unchanged. Works after the publishing session closed (the card
+        outlives it). Returns how many stages received it; 0 when skipped."""
+        msg = card_message(card)
+        async with self._order:
+            old = self.cards.get(msg["id"])
+            if old is None or next(reversed(self.cards)) != msg["id"]:
+                return 0
+            if frozenset(a["id"] for a in msg["actions"]) | {"dismiss"} != old.offered:
+                return 0
+            old.msg = msg
+            return await self._broadcast(msg)
 
     async def _broadcast(self, msg: dict) -> int:
         if self._masks and msg.get("type") == "card":

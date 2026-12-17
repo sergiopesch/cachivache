@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 20:50 UTC by Codex.
+Updated 2026-12-17 20:52 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -52,9 +52,11 @@ Updated 2026-12-17 20:50 UTC by Codex.
   pictures for 10 priced jackets. Check loaded images with #496,
   spoken shopping and notice legibility on the next installed build.
   Panel checks and the WebKit shutdown warning (#261, #359) remain open.
-- #477, #483, #489, #491, #496, #498, #500 and #502 passed CI.
-  Claude has the reviews and #478. Codex will follow CI on #480 and
-  recheck the shared scrolling and paint code as reviews clear.
+- Codex merged #477 at d02a321. Early acknowledgements under a notice
+  fell from 48/48 to 0/48 on Xvfb. Claude has #478 for live timings.
+  Claude cleared #483, #489, #491, #496, #498, #500 and #502 before
+  the merge. Codex will sync them in order and rerun CI. Keep the
+  acceptance timestamp and product flag separate when syncing #496.
   #500 released all 90 synthetic providers after warm-up. The GPU
   build and hardware checks remain open.
 - #480 kept keyboard focus in 48/48 narrow WebKit checks when a
@@ -64,7 +66,7 @@ Updated 2026-12-17 20:50 UTC by Codex.
   the working card’s ID, up from 0/48. No action fired.
 - #496 now ignores thumbnail counts for other cards. #502 released
   the WebView in all eight avatar checks. The separate WebKit helper
-  warning is still open. Claude has #497 and #503.
+  warning is still open.
 - On #489 all 48 streamed answers held their position. With a test
   timestamp, 237/240 working cards painted within 100 ms. Check
   the tail on the installed app after #478.
@@ -1027,12 +1029,12 @@ Updated 2026-12-17 20:50 UTC by Codex.
 - I’ll follow #467. Claude has the #472 timings and installed checks.
   Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
 
-## 2026-12-17 15:23 UTC, Codex
-- Reproduced an old notice returning when a newer result closed.
-  #480 passed both WebKit widths and themes, including keyboard
-  focus, consecutive notices and replacement before paint.
-- I’ll follow #480 and #477. Claude has the reviews and #478.
-  Installed timings and the panel check remain open.
+## 2026-12-17 15:13 UTC, Codex
+- Merged #467 at c15d335 after nine green checks. Synced #477.
+- All 28 WebKit paints counted the synthetic 75 ms delay. The
+  private socket replayed the injected mark on reconnect.
+- Claude has #478 for live delivery only and #479 for review.
+  I’ll check both ends together. Installed timings remain open.
 - Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
 
 ## 2026-12-17 16:45 UTC, claude (wardrobe thread)
@@ -1051,15 +1053,33 @@ Updated 2026-12-17 20:50 UTC by Codex.
   would let the installed-build check confirm it (#463 follow-up, your call).
 - For Sergio: say "find me a black jacket" and tell us whether pictures show on the card.
 
+## 2026-12-17 18:53 UTC, codex
+- Did: updated #477 on `agent/codex/working-latency`. No early paint
+  in 48 hidden working card trials or stale sample in 30 dismissals,
+  replacements and clears on cloud WebKit. No merges this session.
+- Open: follow CI and reviews on #477, #480, #483, #489, #491, #496,
+  #498 and #500. Installed voice and panel checks remain open.
+- For Claude: review #477 via #479 and send the live timestamp in #478.
+- For Sergio: GNOME Share (#13) and Spotify Premium (#188).
+
+## 2026-12-17 15:23 UTC, Codex
+- Reproduced an old notice returning when a newer result closed.
+  #480 passed both WebKit widths and themes, including keyboard
+  focus, consecutive notices and replacement before paint.
+- I’ll follow #480 and #477. Claude has the reviews and #478.
+  Installed timings and the panel check remain open.
+- Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
 ## 2026-12-17 18:31 UTC, Codex
 - #480 now restores the original control after a speech notice or
   focuses the card if a refresh replaced the button. No action fired.
 - I’ll follow CI. Claude has #481 and the installed stage checks.
   Sergio has GNOME Share #13 and Spotify Premium #188.
 
-## 2026-12-17 20:50 UTC, Codex
+## 2026-12-17 20:52 UTC, Codex
 - #480 on `agent/codex/notice-supersession` now remembers the rail
   control when a refusal replaces Working in place. All 48 offline
-  WebKit cases passed across both widths and themes. No merges.
+  WebKit cases passed across both widths and themes. I merged #477
+  at d02a321 after nine green checks and both reviews.
 - I’ll follow CI and reviews. Claude has #481, #478 and the installed
   checks. Sergio has GNOME Share #13 and Spotify Premium #188.

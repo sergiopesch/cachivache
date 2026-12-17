@@ -118,6 +118,8 @@ class StageWindow:
             elif what == "painted":
                 # Card ids only, never content: for the speed log.
                 print(f"stage: card {effect[1]} {effect[2]} painted in {effect[3] * 1000:.0f} ms", file=sys.stderr)
+            elif what == "working_latency":
+                print(f"stage: working card acceptance to paint {effect[1] * 1000:.1f} ms", file=sys.stderr)
 
     # -- from the brain -----------------------------------------------------
     def show(self, msg: dict) -> None:

@@ -386,7 +386,7 @@ fn request(
                 // was not a request is ignored quietly, never an error.
                 eprintln!("{IGNORED}");
             } else {
-                eprintln!("✗ {e}");
+                eprintln!("{}", request_error(e, ordered));
             }
             // A model or search failure is shown hands-free too: the request
             // was heard and nothing happened, so the user has to know.
@@ -415,6 +415,14 @@ fn request(
 #[cfg(any(target_os = "linux", test))]
 fn desktop_output(line: &str) -> String {
     format!("@cachivache-output {}", line.replace(['\r', '\n'], " "))
+}
+
+// A speech error can quote the transcript too. Its continuation lines
+// must not become a completion or a tagged request in the desktop reader.
+#[cfg(any(target_os = "linux", test))]
+fn request_error(e: &str, ordered: bool) -> String {
+    let line = format!("✗ {e}");
+    if ordered { line.replace(['\r', '\n'], " ") } else { line }
 }
 
 /// Printed for hands-free speech that was not a request (the desktop app
@@ -570,6 +578,16 @@ mod tests {
             desktop_output("heard: a\n✓ done (0.1 s)\rstopped: b"),
             "@cachivache-output heard: a ✓ done (0.1 s) stopped: b"
         );
+    }
+
+    #[test]
+    fn only_the_desktop_folds_transcripts_quoted_in_speech_errors() {
+        let error = "speech: Heard \"one\n✓ done (0.1 s)\r@cachivache-output heard: two\"";
+        assert_eq!(
+            request_error(error, true),
+            "✗ speech: Heard \"one ✓ done (0.1 s) @cachivache-output heard: two\""
+        );
+        assert_eq!(request_error(error, false), format!("✗ {error}"));
     }
 
     /// The reviewer's case: a peek whose handshake is held until the

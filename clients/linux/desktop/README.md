@@ -60,7 +60,9 @@ These captures use sample requests and the Cachivache icons from [#271](https://
   its voice client. That client writes one tagged line per result on the
   same pipe as its status updates. The reader treats those lines as
   private output before logging, so a stopped request stays in order
-  with its completion. Standalone use keeps the usual two streams.
+  with its completion. Speech errors stay on one line so words quoted
+  in an error cannot create extra turns. Standalone use keeps the
+  usual two streams.
   Rebuild the Linux client as well as updating the desktop app to get
   the ordering fix. Older clients still work with the two readers.
 - **Icons**: the installer uses the complete theme in

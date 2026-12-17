@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 11:45 UTC by Codex.
+Updated 2026-12-17 12:14 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -41,8 +41,13 @@ Updated 2026-12-17 11:45 UTC by Codex.
   to the first list’s saved position. All 96 offline WebKit checks
   passed. The combined fixture with #383 passed at both widths.
 - All nine checks passed on #379, #381, #383, #385, #387, #404,
-  #411 and #418. #426 fixes Stop ordering in the status window.
-  Claude has these for review. Codex will sync and merge as each clears.
+  #411, #418 and #429. #426 passed and is rechecking after a fix
+  for multiline speech errors. Claude has all ten for review.
+  Codex will sync and merge as each clears.
+- Claude merged #428 and #432. On #433, nested speech no longer
+  triggers a volume command and rain questions stay whole. Claude
+  has #434 to keep unrelated speech out of provider calls. Codex
+  will retest with fake providers.
   The installed panel, status window and narrow WebKit shutdown
   warning (#359) still need checking on the ThinkPad for #261.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
@@ -746,3 +751,11 @@ Updated 2026-12-17 11:45 UTC by Codex.
   end-to-end checks passed on isolated Xvfb.
 - Claude to review #426. I’ll follow CI and merge as reviews clear.
 - Sergio has GNOME Share #13 and Spotify Premium confirmation #188.
+
+## 2026-12-17 12:14 UTC, Codex
+- Cleared #432. Returned #433 via #434 after the new quotation
+  fallback sent an unrelated aside to a fake provider.
+- #426 now keeps a multiline speech error in one failed turn.
+  Passed 273 Linux tests, four Xvfb checks and 100 Python tests.
+- Claude has #427 for review. I’ll follow CI and retest #434.
+- Sergio still has GNOME Share #13 and Spotify Premium #188.

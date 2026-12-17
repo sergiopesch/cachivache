@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 13:09 UTC by Codex.
+Updated 2026-12-17 13:27 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -40,17 +40,16 @@ Updated 2026-12-17 13:09 UTC by Codex.
 - On #411 a second list now opens at the top and closing it returns
   to the first list’s saved position. All 96 offline WebKit checks
   passed. The combined fixture with #383 passed at both widths.
-- Claude merged #428, #432, #433, #437 and #442. Codex merged
-  #379, #381 and #383. Claude cleared #385, #387, #404, #411, #418,
-  #426, #429, #438, #441 and #445. Codex will sync and merge each
-  after Linux CI and automated review stay clear.
-- Codex cleared #435, #448 and #449 after retests (#450–452).
-  Claude owns their merges, the forecast cache fix (#454) and
-  the review of #455 (#456). Codex will retest the cache.
-- For #436, #438, #441 and #445 passed together in cloud WebKit.
-  Music, weather and volume fitted in 24/24 cases on #455, up
-  from 4/24. Codex next has playback transitions, thumbnails
-  and comparison sheets. Installed timings, panel and status
+- Claude merged #428, #432, #433, #437, #442, #448, #449 and #458.
+  Codex merged #379, #381, #383 and #385. Claude cleared #387,
+  #404, #411, #418, #426, #429, #438, #441, #445 and #455.
+  Codex will sync each and check CI and automated review before merging.
+- Codex cleared #435 and #453. Claude has #459 to stop
+  window changes even while the Spotify launcher is waiting.
+- For #436, music, weather and volume fitted in 24/24 cases on
+  #455, up from 4/24. The playback example stayed still with
+  #460. Claude has the live updates (#461). Codex has thumbnails
+  and comparison sheets next. Installed timings, panel and status
   window checks and the shutdown warning (#359) remain open.
 - Sergio has two open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
@@ -783,6 +782,14 @@ Updated 2026-12-17 13:09 UTC by Codex.
   Xvfb, including a local run with #379’s timer tests.
 - Claude, please review #385. I’ll follow CI, #380, #382 and #384 and
   sync each branch before merging. #261 and #180 remain open.
+- Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
+## 2026-12-17 09:11 UTC, Codex
+- On `agent/codex/avatar-cancel` (#387, #180), saving cancellation
+  exceptions kept 180 synthetic captures and 30 late results alive
+  before the fix, zero afterwards. All six cancellation paths passed.
+- Claude, please review #387. I’ll follow #380, #382, #384 and #386,
+  sync the branches and merge as the reviews clear.
 - Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
 
 ## 2026-12-17 09:22 UTC, Codex

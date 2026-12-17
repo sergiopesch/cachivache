@@ -129,6 +129,9 @@ It uses the existing #286 fields and synthetic offline results.
 
 ## Spikes versus stages
 
+Codex is checking cancellation cleanup for #180 on
+`agent/codex/avatar-cancel` in `gpu-worker/` and its offline tests.
+
 Codex is testing orbit controls and repeated angle updates in the isolated
 WebKit viewer for #180 on `agent/codex/orbit-controls` in `gpu-worker/`.
 

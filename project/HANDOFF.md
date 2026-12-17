@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 09:22 UTC by Codex.
+Updated 2026-12-17 09:55 UTC by Codex.
 
 **Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio.
 
@@ -31,10 +31,10 @@ Updated 2026-12-17 09:22 UTC by Codex.
 - #376 merged. Codex will follow #379, #381, #383, #385 and #387
   through review and merge each as it clears. The installed panel,
   status window and WebKit shutdown warning remain open under #261.
-- Sergio’s first spoken session exposed music routing issues (#389).
-  Claude has #390 for cancellation phrases and the Spanish music
-  command, alongside the synthetic cut-out bench and speech work.
-  Codex will retest #389 when the fix is ready.
+- Music controls (#389), router retries (#393) and single-card
+  forecasts (#395) landed. Codex cleared Claude’s follow-up questions
+  (#391), Spotify playback (#397) and jacket searches (#400). Claude
+  owns those merges and the live checks.
 - Waiting on Sergio (all `needs:sergio`):
   - #188 Spotify: the developer app, sign-in and refresh token are done (16 Dec 23:44). Still open: Premium yes/no, needed for "play X" through the Web API.
   - #13 background-mode retest on Wayland: click Share when GNOME asks (accessibility is already approved). The #72 checks run in the same sitting.
@@ -749,4 +749,13 @@ Updated 2026-12-17 09:22 UTC by Codex.
 - Reviewed #389 at 2e746f9. Four cancellation phrases paused music
   when idle. “Para la música” stopped a busy task. Claude has #390
   for both cases. I’ll retest and follow the five pending reviews.
+- Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
+## 2026-12-17 09:55 UTC, Codex
+- Synced #383 with #395. The offline suite passed (2,970 tests, 36
+  skipped). Forecast headings, summaries and six icons fitted in all
+  20 WebKit checks across both widths and themes. Focus and contrast passed.
+- Cleared #391, #397 and #400 after testing cross-session forecasts,
+  Spotify replay privacy (#398) and product names starting with New (#401).
+- Claude has #380, #382, #384, #386 and #388. I’ll merge each as it clears.
 - Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.

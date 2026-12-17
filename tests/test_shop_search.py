@@ -359,3 +359,15 @@ def test_a_bare_garment_word_sends_its_kinds_with_the_first_search():
     assert live["max"] == 4
     kinds = sorted(p.url.rsplit("/", 1)[1].split("-")[0] for p in got)
     assert len(kinds) == 4 and len(set(kinds)) >= 2  # never four of one kind
+
+
+def test_a_refused_search_sends_no_narrower_searches():
+    calls = []
+
+    async def run(q):
+        calls.append(q)
+        raise SearchError("HTTP 429")
+
+    f, _ = fake_fetch()
+    assert asyncio.run(collect(what="black jackets", search=run, fetch=f, brands=("zara",))) == []
+    assert calls == ["black jacket site:zara.com/uk/en"]

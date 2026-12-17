@@ -129,7 +129,7 @@ async def stream(
         try:
             results = await search(site_query(key, query))
         except web.SearchError:
-            return key, [], first
+            return key, [], False  # a refused search is not "only listing pages": no more are sent
         # A narrower kind takes half the shop's places at most, so the card
         # is not four bomber jackets because that search answered first.
         urls = candidates(results, key, per_brand if first else max(1, per_brand // 2))

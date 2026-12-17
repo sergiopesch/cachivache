@@ -118,7 +118,12 @@ pictures arrive. It accepts up to 12 inline JPEGs in `items[].thumb`,
 each at most 240 pixels on its longest side and 16 KiB. A missing or
 invalid picture leaves the bag in place. The live stage check uses
 local test images and checks the row positions, limits and replacement
-of a previous picture. The shop supplies the thumbnails separately.
+of a previous picture.
+
+A repeat search can show cached pictures with the first results. The
+shop fetches each missing picture once per list, even when several items
+share it. Each row still counts towards the size limit. If a shop times
+out, the refresh keeps pictures already in the cache.
 
 If a price arrives while the same JPEG is loading in the same row,
 the stage keeps the original image request. A changed picture gets a

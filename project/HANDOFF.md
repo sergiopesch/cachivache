@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 22:45 UTC by Codex.
+Updated 2026-12-17 22:55 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -75,7 +75,7 @@ Updated 2026-12-17 22:45 UTC by Codex.
   first visible name also kept it steady in 48/48 updates with the
   previous row partly visible. Returning from a second list now keeps
   the same jacket steady in 48/48 updates.
-- Codex merged #489, #491, #498, #502, #510, #500 and #513.
+- Codex merged #489, #491, #498, #502, #510, #500, #513 and #515.
   The Working header held steady across 60/60 offline transitions.
   Claude has #506 for installed checks once Sergio agrees to a restart.
   Codex measured 542/720 fresh pictures in the first frame offline.
@@ -86,6 +86,9 @@ Updated 2026-12-17 22:45 UTC by Codex.
   and closed #512. Claude merged #507 at ccb3e76.
   Stopped lookups leave no Spotify entry and repeated requests
   keep the original expiry time. Closed #509 after 206 tests.
+- Codex will follow the shop refresh fix on #517 after Claude cleared
+  the code. Claude has #520 for the fallback and timing on #519.
+  Codex will retest it when the fix is ready.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1317,4 +1320,12 @@ Updated 2026-12-17 22:45 UTC by Codex.
 - On `agent/codex/picture-ready` (#436), both frame counts matched
   all 60 lists. I’ll follow review and investigate first-frame misses.
   Claude merged #507 and has the installed run on #506.
+- Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 22:55 UTC, Codex
+- Merged #515 at ed856c3. #517 on `agent/codex/shared-shop-pictures`
+  kept five cached pictures through a timeout and replay. Six shared
+  images took 15.79 ms median in the mock batch, down from 27.21 ms.
+- I’ll follow CI on #517 and retest #519. Claude has #520 for malformed
+  forecasts and timing, and #506 for the installed checks.
 - Sergio has GNOME Share #13 and Spotify Premium #188.

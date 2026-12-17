@@ -224,3 +224,52 @@ def test_a_very_large_jpeg_original_still_gets_a_thumbnail_but_a_large_png_does_
     im = Image.open(BytesIO(base64.b64decode(got[items[0].url].split(",", 1)[1])))
     assert max(im.size) == 240 and im.format == "JPEG"
     assert cover.encode(jpeg.getvalue()) is None  # album art keeps its own cap
+
+
+def test_a_deadline_cannot_remove_a_cached_picture_behind_slow_downloads(monkeypatch):
+    # One new picture makes the brain refresh the list. By then the
+    # remaining download slots are all busy, ahead of the cached row.
+    monkeypatch.setattr(thumbs, "AT_ONCE", 1)
+    items = [_product(n, f"https://cdn.trychannel3.com/p/{n}.jpg") for n in (1, 2, 3)]
+    kept = items[2].images[0]
+    thumbs._cache[kept] = "already shown"
+    requested = []
+
+    async def fast_then_slow(url, **kwargs):
+        requested.append(url)
+        if url == IMG:
+            return "new"
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(cover, "fetch", fast_then_slow)
+    got = asyncio.run(thumbs.fetch(items, all_s=0.1))
+    assert list(got.items()) == [(items[0].url, "new"), (items[2].url, "already shown")]
+    assert requested == [IMG, items[1].images[0]]
+
+
+@pytest.mark.parametrize("status", [200, 403])
+def test_products_sharing_a_picture_use_one_download_but_keep_their_rows(status, monkeypatch):
+    requested = []
+    body = _image((80, 80))
+    items = [_product(n) for n in range(1, 14)]
+
+    async def handler(request):
+        requested.append(str(request.url))
+        await asyncio.sleep(0)  # the other rows arrive before this download completes
+        return httpx.Response(status, content=body)
+
+    async def run():
+        async with _http(handler) as http:
+            return await thumbs.fetch(items, http=http)
+
+    got = asyncio.run(run())
+    assert requested == [IMG]
+    if status == 403:
+        assert not got and not thumbs.missing(items)
+        return
+    assert list(got) == [p.url for p in items[:12]]
+    assert len(set(got.values())) == 1
+    # Repeating the JPEG still costs bytes on the stage wire.
+    monkeypatch.setattr(thumbs, "MAX_TOTAL", 2 * len(got[items[0].url]))
+    assert list(asyncio.run(run())) == [p.url for p in items[:2]]
+    assert requested == [IMG]

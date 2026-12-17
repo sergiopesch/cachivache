@@ -94,12 +94,9 @@ async def fetch(
     products that have a picture on an allowed host. Failures are simply
     missing."""
     gate = asyncio.Semaphore(AT_ONCE)
-    out: dict[str, str] = {}
+    pictures: dict[str, str] = {}
 
-    async def one(p: Product) -> None:
-        url = p.images[0]
-        if _gave_up(url) is not None:
-            return
+    async def one(url: str) -> None:
         why: list[str] = []
         async with gate:
             art = await cover.fetch(
@@ -115,13 +112,25 @@ async def fetch(
                 cache_size=CACHE_SIZE,
             )
         if art:
-            out[p.url] = art
+            pictures[url] = art
         elif why:
             _failed[url] = (time.monotonic(), why[0])
             while len(_failed) > CACHE_SIZE:
                 _failed.popitem(last=False)
 
-    tasks = [asyncio.create_task(one(p)) for p in products[:MAX_THUMBS] if p.images]
+    # Different products can share an image. Give each URL one place in
+    # the queue, in card order. A picture already shown must survive the
+    # batch deadline even if all download slots are busy.
+    rows = products[:MAX_THUMBS]
+    tasks = []
+    for url in dict.fromkeys(p.images[0] for p in rows if p.images):
+        if not cover.allowed(url, HOSTS):
+            continue
+        if url in _cache:
+            pictures[url] = _cache[url]
+            _cache.move_to_end(url)
+        elif _gave_up(url) is None:
+            tasks.append(asyncio.create_task(one(url)))
     if tasks:
         try:
             await asyncio.wait(tasks, timeout=all_s)
@@ -131,8 +140,8 @@ async def fetch(
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-    # In the card's order, so the bounds drop the last ones first.
-    return _bounded({p.url: out[p.url] for p in products if p.url in out})
+    # Count the bytes for every row, including shared pictures.
+    return _bounded({p.url: pictures[p.images[0]] for p in rows if p.images and p.images[0] in pictures})
 
 
 def failures(products: list[Product]) -> list[str]:

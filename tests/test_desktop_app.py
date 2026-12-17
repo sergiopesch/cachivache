@@ -364,3 +364,31 @@ def test_quit_wins_over_a_restart_and_a_pending_retry(tmp_path, monkeypatch):
     sup._restart_client()
     assert not port_open(port)
     assert all(not s.alive() for s in sup.services.values())
+
+
+def test_hands_free_lines_are_status_and_drive_the_listening_state():
+    talk = (ROOT / "clients/linux/src/talk.rs").read_text(encoding="utf-8")
+    for text in (
+        '"Or tap {talk_keys} once to talk hands-free."',
+        '"Listening… hands-free, just speak. Press {talk_keys} again to stop listening."',
+        '"Stopped listening."',
+        '"✗ the microphone stopped; stopped listening"',
+    ):
+        assert text in talk, text
+    err = ClientRedactor("stderr")
+    for line in (
+        "Or tap Super+T once to talk hands-free.",
+        "Listening… hands-free, just speak. Press Super+T again to stop listening.",
+        "Stopped listening.",
+        "✗ the microphone stopped; stopped listening",
+    ):
+        assert err(line) == line
+    assert err("Stopped listening. and private words") == "<5 words, not kept>"
+    status = feed(
+        Status(),
+        ("stderr", READY),
+        ("stderr", "Listening… hands-free, just speak. Press Super+T again to stop listening."),
+    )
+    assert status.phase == Phase.HEARING
+    feed(status, ("stderr", "Stopped listening."))
+    assert status.phase == Phase.IDLE

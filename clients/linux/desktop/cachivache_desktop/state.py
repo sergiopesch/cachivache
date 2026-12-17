@@ -130,6 +130,10 @@ def apply_client_line(status: Status, stream: str, line: str) -> bool:
             status.phase, status.detail = Phase.HEARING, ""
             status.turns.append(Turn())
             return True
+        if line.startswith("Stopped listening."):
+            _drop_open_turn(status)
+            status.phase, status.detail = Phase.IDLE, ""
+            return True
         if line.startswith("Stopped."):
             _finish(status, ok=False, detail="Stopped, nothing was sent")
             status.phase = Phase.IDLE
@@ -272,6 +276,10 @@ _CLIENT_STATUS = [
         rf"Ready\. Hold {_KEYS} to talk again\.",
         rf"Listening… let go \(or press {_KEYS} again\) to send\.",
         r"Stopped\. Nothing was sent\.",
+        rf"Or tap {_KEYS} once to talk hands-free\.",
+        rf"Listening… hands-free, just speak\. Press {_KEYS} again to stop listening\.",
+        r"Stopped listening\.",
+        r"✗ the microphone stopped; stopped listening",
         r"\(too short, hold the key while you speak\)",
         r"✓ done \(\d{1,4}\.\d s\)",
         r"exited with code -?\d{1,3}",

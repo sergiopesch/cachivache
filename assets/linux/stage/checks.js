@@ -4,6 +4,24 @@ function checkCards() {
     if (!ok) throw new Error(message);
   }
   const slot = slots[1];
+  const cameraSlot = document.createElement("div");
+  slot.after(cameraSlot);
+  const pose = cameraSamples[1];
+  function showPose(data) {
+    renderCard(cameraSlot, { ...pose, data: { ...pose.data, ...data } });
+    check(cameraSlot.firstChild.dataset.private === "true", "private pose");
+    check(!cameraSlot.querySelector("img,video,button"), "unexpected camera media or action");
+    check(cameraSlot.firstChild.scrollWidth <= cameraSlot.clientWidth + 1, "camera overflow");
+  }
+  showPose({});
+  check(cameraSlot.querySelector(".cc-lens").textContent === "2", "shutter count");
+  showPose({ phase: "waiting", saving: false, hint: "<img src=x>" });
+  check(cameraSlot.textContent.includes("<img src=x>") && cameraSlot.textContent.includes("Dry run"),
+    "inert dry-run hint");
+  showPose({ phase: "stopped", saving: false });
+  check(cameraSlot.querySelector(".cc-lens").textContent === "" &&
+    !cameraSlot.textContent.includes("Auto shutter on"), "stale countdown");
+  cameraSlot.remove();
   const glass = matchMedia("(prefers-contrast: no-preference)").matches &&
     !matchMedia("(prefers-reduced-transparency: reduce)").matches;
   const surface = getComputedStyle(slot.querySelector(".cc-card"));
@@ -90,7 +108,7 @@ async function measureCards() {
   document.addEventListener("visibilitychange", interrupt);
   try {
     await document.fonts.ready;
-    for (const card of samples) {
+    for (const card of [...samples, cameraSamples[1]]) {
       const times = [];
       for (let i = 0; i < 35; i++) {
         renderCard(slot, { ...card, state: "pending", data: {} });

@@ -47,3 +47,19 @@ const slots = samples.map((card, i) => {
   renderCard(slot, card);
   return slot;
 });
+
+// Mirrors camera_card(view) in the brain. No image or camera access.
+const cameraSamples = [
+  ["Front · 1 of 3", "front", 1, "waiting", "Step back so I can see all of you", 0, false],
+  ["Side · 2 of 3", "side", 2, "countdown", "", 2, true],
+  ["Back · 3 of 3", "back", 3, "steady", "Hold still", 0, true],
+  ["Dry run: no photo saved", null, 3, "done", "", 0, false],
+].map(([title, pose, step, phase, hint, countdown, saving], i) => ({
+  type: "card", v: 1, id: "pose-" + i, kind: "camera", state: "ready", title,
+  private: true, actions: [],
+  data: { pose, step, of: 3, phase, hint, countdown, saving, text: countdown ? String(countdown) : hint },
+}));
+
+if (location.search === "?camera") {
+  cameraSamples.forEach((card, i) => renderCard(slots[i], card));
+}

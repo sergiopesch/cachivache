@@ -58,9 +58,11 @@
   // The shop swaps priced results into existing rows. Sizes can wrap
   // above the reader, so a pixel offset alone can lose the current item.
   function productAnchor(slot) {
-    const rows = slot.querySelectorAll(".cc-product");
-    for (let index = 0; index < rows.length; index++) {
-      const { top, bottom } = rows[index].getBoundingClientRect();
+    // A sliver of the previous row can still show its sizes. Follow
+    // the first visible product name so that sliver is free to resize.
+    const names = slot.querySelectorAll(".cc-product-name");
+    for (let index = 0; index < names.length; index++) {
+      const { top, bottom } = names[index].getBoundingClientRect();
       if (bottom > 0) return index > 0 && top < innerHeight ? { index, top } : null;
     }
     return null;
@@ -70,8 +72,8 @@
   // the list only after the last focus change, including manual dismissal.
   function restoreProductPosition(slot, anchor) {
     if (slot?.productTop != null) {
-      const row = anchor && slot.querySelectorAll(".cc-product")[anchor.index];
-      const top = row ? window.scrollY + row.getBoundingClientRect().top - anchor.top : slot.productTop;
+      const name = anchor && slot.querySelectorAll(".cc-product-name")[anchor.index];
+      const top = name ? window.scrollY + name.getBoundingClientRect().top - anchor.top : slot.productTop;
       window.scrollTo(0, Math.round(top));
       delete slot.productTop;
     }

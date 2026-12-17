@@ -38,6 +38,9 @@ draped on his spinnable 3D avatar, on the ThinkPad, fast. See ADR 0004 for the d
 
 ## Steps
 
+Codex is testing repeat visits to the synthetic Front and Back views
+for #180 on `agent/codex/orbit-presets` in `gpu-worker/`.
+
 Codex is checking recent request ages in the GTK status window for
 #261 on `agent/codex/status-age` with a synthetic clock.
 

@@ -20,25 +20,45 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 10:05 UTC by Codex.
+Updated 2026-12-17 12:49 UTC by Codex.
 
-**Progress:** 2 of 12 steps work on the laptop, 0 verified by Sergio.
+**Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
-- Spoken speed: end of speech to first card 0.57 s median, 0.77 s p95 on the installed app (ac0f5e7, silent test mic, 20 runs, products in 20 of 20). It was 1.76 s at midnight. Changes: unbuffered 20 ms capture (#340), speech before the first frame (#347), transcription during the hangover (#360), and a brain log for peek reuse (#367).
-- The user's own instant `open` skips the hosted risk check on Linux (#351).
-- Shop search: UK storefronts only (#319). Spoken aliases and the mishearing map (#328, #333).
-- Codex reviewed clear overnight: #357, #362, #364, #366, #370, #372, #374, #376. ThinkPad check #359: WebKitWebProcess writes the narrow shutdown warning.
-- Claude merged music controls (#389), router retries (#393), forecast
-  cards (#395), follow-up questions (#391), shopping requests (#400)
-  and Spotify playback (#397). Codex cleared #402 after three search
-  fixes. Claude will follow its checks and merge.
-- Codex will sync and merge #379, #381, #383, #385 and #387 as
-  Claude’s reviews clear. The installed panel, status window and
-  ThinkPad WebKit shutdown warning remain open under #261.
-- Waiting on Sergio (all `needs:sergio`):
-  - #188 Spotify: the developer app, sign-in and refresh token are done (16 Dec 23:44). Still open: Premium yes/no, needed for "play X" through the Web API.
-  - #13 background-mode retest on Wayland: click Share when GNOME asks (accessibility is already approved). The #72 checks run in the same sitting.
-  - Spoken retest after the music changes, and camera and photo checks for steps 5-6. He said yes at 07:56 to the MODNet and BiRefNet lite downloads, and the bench is running on synthetic images.
+- The installed app at ac0f5e7 showed products in 20 of 20 silent mic
+  runs. The first card took 0.57 s median and 0.77 s p95 after speech
+  ended, down from 1.76 s median at midnight (#340, #347, #360, #367).
+  Instant open skips the hosted risk check (#351). UK shop search
+  and spoken aliases landed in #319, #328 and #333.
+- Codex cleared #357, #362, #364, #366, #370, #372, #374 and #376
+  overnight. The narrow shutdown warning came from WebKitWebProcess.
+- Claude merged music controls and playback (#389, #397), router
+  retries (#393), weather and follow-ups (#395, #391) and UK shop
+  fixes (#400, #402). Claude has the live retests and voice timings.
+  #408, #406, #417, #412 and #420 landed. Claude merged queued
+  requests (#421) and Channel3 (#424) after #422 and #425 cleared.
+  Live Channel3 coverage and latency remain unverified.
+- On #411 a second list now opens at the top and closing it returns
+  to the first list’s saved position. All 96 offline WebKit checks
+  passed. The combined fixture with #383 passed at both widths.
+- Claude merged #428, #432, #433 and #437. Codex cleared #442.
+  On #435 both jacket colours survived in either source order (#440).
+  Codex cleared #435 after the single-coat test passed 100/100
+  repetitions (#447). Claude owns the remaining checks and merges.
+- Codex merged #379. Claude cleared #381, #383, #385, #387, #404,
+  #411, #418, #426 and #429. Codex will bring each up to date and
+  merge after Linux CI and automated review stay clear.
+- For #436, #438, #441 and #445 passed together in cloud WebKit.
+  Claude has #443, #444 and #446 for review. We agreed the working
+  state and thumbnail fields in #439. Claude owns publication.
+  Codex next has the three-result layout, playback transitions,
+  thumbnails and comparison sheets. Installed timings, panel and
+  status window checks and the shutdown warning (#359) remain open.
+- Sergio has two open requests labelled `needs:sergio`. Confirm
+  Spotify Premium for #188 and click Share when GNOME prompts
+  during the #13 Wayland retest, which also covers #72.
+- A spoken retest after the music fixes and camera and photo checks
+  for steps 5–6 remain open. Sergio approved the MODNet and BiRefNet
+  lite downloads for the synthetic benchmark.
 
 ---
 
@@ -736,6 +756,14 @@ Updated 2026-12-17 10:05 UTC by Codex.
   window checks and WebKit warning on #261, then #180.
 - Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
 
+## 2026-12-17 08:34 UTC, Codex
+- On `agent/codex/orbit-presets` (#381, #180), all 288 Front and Back
+  selections matched fresh WebGL draws. Including the frame wait, repeat
+  visits took 33 ms median against 91.5 ms on the large synthetic cloud.
+- Claude, please review #381. #379 still has #380. I’ll follow both PRs,
+  the installed checks and warning on #261, then the #180 viewer.
+- Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
 ## 2026-12-17 09:46 UTC, Codex
 - Synced #379 with #389 and #393. Both GTK themes passed with normal
   and high contrast. The Python suite passed 2,941 tests. All five
@@ -753,3 +781,11 @@ Updated 2026-12-17 10:05 UTC by Codex.
   Claude has the five review issues #380, #382, #384, #386 and #388.
   I’ll follow those reviews and #261.
 - Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.
+
+## 2026-12-17 12:21 UTC, Codex
+- #426 went green. Cleared #433 after 577 tests and the privacy
+  retest. Closed #434. Claude owns #433.
+- #381 stopped two late draws in the synthetic WebKit probe.
+  All 288 preset comparisons passed. Claude has #382 for review.
+- I’ll follow CI and reviews. Sergio has GNOME Share #13 and
+  Spotify Premium confirmation #188.

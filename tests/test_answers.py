@@ -1274,6 +1274,28 @@ def test_the_first_text_time_belongs_to_the_route_that_answered():
     assert out.ms["first_text"] >= 90  # the web answer's own first token
 
 
+def test_a_second_router_try_that_answers_reports_its_own_first_text():
+    """Codex on #527: "ANSWER I", an error, then "ANSWER Second" 100 ms
+    later reported the failed try's time."""
+
+    class Flaky:
+        name, model = "fake", "router"
+        calls = 0
+
+        async def stream(self, *a, **k):
+            self.calls += 1
+            if self.calls == 1:
+                yield "ANSWER I"
+                raise RuntimeError("stream broke")
+            await asyncio.sleep(0.1)
+            yield "ANSWER Second"
+
+    seen = []
+    out = asyncio.run(answers.answer("say something", Flaky(), None, today="x", partial=lambda *a: seen.append(a[0])))
+    assert out.text == "Second" and seen == ["I", "Second"]
+    assert 90 <= out.ms["first_text"] <= out.ms["route"]
+
+
 def _streaming(steps, final=SUMMARY, fail=None):
     async def fake_answer(request, provider, key, partial=None, **kw):
         for text in steps:

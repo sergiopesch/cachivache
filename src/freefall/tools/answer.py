@@ -884,6 +884,9 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
                     failed.append(f"{_failure(exc)}@{(perf_counter() - t0) * 1000:.0f}ms")
                     if attempt:
                         raise
+                    again = getattr(partial, "again", None)
+                    if again is not None:
+                        again()  # what the failed try wrote is not the next try's
     except Exception as exc:
         if isinstance(exc, TimeoutError):
             failed.append(f"TimeoutError@{(perf_counter() - t0) * 1000:.0f}ms")
@@ -1048,15 +1051,14 @@ async def answer(
         maybe = asyncio.create_task(find(words)) if words else None
         growing = None
         if partial is not None:
-            written = [0]
 
             def growing(text, results):
                 # The router's own ANSWER, as it is written (see _route).
-                # A second try starts its text again: the figure is its own.
-                if "first_text" not in ms or len(text) < written[0]:
-                    ms["first_text"] = (perf_counter() - t0) * 1000
-                written[0] = len(text)
+                ms.setdefault("first_text", (perf_counter() - t0) * 1000)
                 partial(text, results)
+
+            # A second try starts its text again: the figure is its own.
+            growing.again = lambda: ms.pop("first_text", None)
 
         try:
             # The router call may already be running from the words so far.

@@ -325,7 +325,18 @@ def test_a_spoken_aside_is_not_kept_in_the_task_or_replayed_to_the_planner(monke
     assert planned and all("downstairs" not in title for title in planned)
 
 
-@pytest.mark.parametrize("text", ["the playhouse is open", "open Playhouse", "playhouses"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "the playhouse is open",
+        "open Playhouse",
+        "playhouses",
+        "Playhouse opening hours?",
+        "Playhouse tickets for Friday.",
+        "Playhouse.",
+        "Playhouse music festival tickets",
+    ],
+)
 def test_only_a_leading_playhouse_is_read_as_play_house(text):
     assert instant.heard_play(text) == text
 
@@ -334,3 +345,20 @@ def test_typed_playhouse_is_left_alone(monkeypatch):
     sp = FakeSpotify(spotify.Found(f"spotify:playlist:{ID}", "x", "playlist"))
     _with(monkeypatch, sp)
     assert instant.match("Playhouse music", platform="linux", supports_media=True, supports_music_search=True) is None
+
+
+@pytest.mark.parametrize("said", ["Playhouse opening hours?", "Playhouse tickets for Friday.", "Playhouse."])
+def test_other_spoken_playhouse_requests_never_reach_spotify(monkeypatch, said):
+    sp = FakeSpotify(spotify.Found(f"spotify:playlist:{ID}", "x", "playlist"))
+    _with(monkeypatch, sp)
+
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            await until(ws, "task.updated")
+            await s.stop()
+
+    asyncio.run(run())
+    assert sp.words == []

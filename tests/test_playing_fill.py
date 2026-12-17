@@ -314,3 +314,77 @@ def test_details_that_arrive_during_a_screen_capture_are_not_put_on_the_stage(mo
     first, during, after = asyncio.run(run())
     assert [m for m in during if m["type"] == "card"] == []
     assert [(m["id"], m["title"]) for m in after] == [(first["id"], TRACK["title"])]
+
+
+@pytest.mark.parametrize(
+    "reads",
+    [
+        [dict(OLD, url=""), OLD],  # the address arrives on the second read
+        [OLD, dict(OLD, url="")],
+        [dict(OLD, album=""), OLD],
+        [OLD, dict(OLD, title=OLD["title"].upper(), url="")],
+    ],
+)
+def test_the_same_song_with_more_details_is_not_a_new_song(monkeypatch, reads):
+    """Codex on #466: an address that appears between two reads is not a
+    change of song. The playlist card keeps what was asked for."""
+    _scene(monkeypatch, PLAYLIST)
+
+    async def run():
+        asked = []
+        async with (
+            _stage_hub() as (hub, reader),
+            _standby(hub) as (ws2, s2),
+            _client(hub, capabilities=CAPS) as (ws, s),
+        ):
+            answering = asyncio.create_task(_answer_reads(ws2, reads, asked))
+            await _play(ws, reader)
+            await _filled(hub)
+            later = await _cards(reader)
+            answering.cancel()
+            return later, asked
+
+    later, asked = asyncio.run(run())
+    assert later == [] and len(asked) == 5
+
+
+@pytest.mark.parametrize("ending", ["stop", "socket closes"])
+def test_a_cover_still_being_fetched_ends_with_stop_but_not_with_the_socket(monkeypatch, ending):
+    """Codex on #466: the cover is fetched by its own task. After an
+    explicit Stop it must not paint; the request's socket closing (the
+    voice client does that after every request) is not a Stop."""
+    _scene(monkeypatch, PLAYLIST)
+    release = asyncio.Event()
+
+    async def fetch(url):
+        await release.wait()
+        return "data:image/jpeg;base64,AAAA"
+
+    monkeypatch.setattr(cover, "fetch", fetch)
+    monkeypatch.setattr(cover, "cached", lambda url: None)
+    monkeypatch.setattr(cover, "allowed", lambda url: True)
+
+    async def run():
+        asked = []
+        async with _stage_hub() as (hub, reader), _standby(hub) as (ws2, s2):
+            async with _client(hub, capabilities=CAPS) as (ws, s):
+                answering = asyncio.create_task(_answer_reads(ws2, [OLD, TRACK], asked))
+                first = await _play(ws, reader)
+                await _filled(hub)
+                filled = await _cards(reader)
+                assert [m["title"] for m in filled] == [TRACK["title"]]
+                if ending == "stop":
+                    await s.stop()
+                else:
+                    await s.stop(False, ending=True)  # what close() does
+            release.set()
+            later = await _cards(reader, quiet=0.3)
+            answering.cancel()
+            return first, later
+
+    first, later = asyncio.run(run())
+    painted = [m for m in later if m["type"] == "card"]
+    if ending == "stop":
+        assert painted == []
+    else:
+        assert [(m["id"], "artwork" in m["data"]) for m in painted] == [(first["id"], True)]

@@ -630,8 +630,17 @@ class Session:
 
         hub = self.stage
 
-        def key(track):
-            return (track.get("url") or "", track.get("title") or "", tuple(track.get("artists") or []))
+        def same(a, b):
+            """Two reads of one song. The track's address decides when both
+            reads have it; otherwise title and artists, so details that
+            arrive late (an address, an album) are never read as a change."""
+            if a.get("url") and b.get("url"):
+                return a["url"] == b["url"]
+
+            def named(t):
+                return ((t.get("title") or "").casefold(), [x.casefold() for x in t.get("artists") or []])
+
+            return named(a) == named(b)
 
         async def read():
             runner = hub.reader()
@@ -659,10 +668,11 @@ class Session:
                 if track is None:
                     continue
                 if first is None:
-                    first = (key(track),) if track else ("",)
+                    first = track  # {} when nothing was playing
                 if not track or track.get("status") != "Playing":
                     continue
-                if not (self._is_item(found, track) or (found.kind == "playlist" and (key(track),) != first)):
+                changed = found.kind == "playlist" and track is not first and not (first and same(first, track))
+                if not (self._is_item(found, track) or changed):
                     continue
                 url = track.get("art_url")
                 art = cover.cached(url)

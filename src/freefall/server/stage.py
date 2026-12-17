@@ -526,9 +526,10 @@ class StageHub:
 
     def stop_filling(self) -> None:
         """Stop, or a new request: no further read, nothing more put on the card."""
-        if self.filling is not None and not self.filling.done() and self.filling is not asyncio.current_task():
-            self.filling.cancel()
-        self.filling = None
+        for late in (self.filling, self.decorating):
+            if late is not None and not late.done() and late is not asyncio.current_task():
+                late.cancel()  # a cover being fetched for the card ends with it
+        self.filling = self.decorating = None
 
     def _runner(self, undo):
         """The live client session to run an Undo now: a standby session

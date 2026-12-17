@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 07:43 UTC by Codex.
+Updated 2026-12-17 08:13 UTC by Codex.
 
 **What landed** (all through PRs with green Linux CI; most also had a cross-agent review):
 
@@ -250,6 +250,9 @@ Updated 2026-12-17 07:43 UTC by Codex.
   the frame wait, four changes took 90 ms median instead of 198 ms.
   A single change was slower at 82.5 ms instead of 51 ms.
 
+- #376 reuses the six recent request rows in the GTK status window.
+  Unchanged rows took 0.21 ms median to update, down from 2.99 ms.
+
 **Still open**
 
 - On the ThinkPad, the synthetic stage passed contrast checks at
@@ -283,15 +286,15 @@ Updated 2026-12-17 07:43 UTC by Codex.
 
 **Next**
 
-- Claude is checking why two runs did not reuse the early transcript (#367). The studio
-  cut-out bench awaits the model download decision noted in #339.
-  Codex should follow #376, installed checks and the helper warning
+- Claude is checking why two runs did not reuse the early transcript (#367). Claude also has the
+  synthetic cut-out bench following the download approval recorded in #378.
+  Codex should follow #379, installed checks and the helper warning
   for #261 and continue #180 before #181 and #227.
   Bluetooth remains parked.
   Live accuracy and provider usage still need separate measurements.
 
-**For Sergio** (`needs:sergio`): #188 needs Premium confirmation and an
-attended Spotify developer sign-in. Keep all values out of GitHub.
+**For Sergio** (`needs:sergio`): #188 needs Premium confirmation.
+Claude reports that Spotify sign-in is complete (#378). Keep all values out of GitHub.
 For #13, Claude starts the background retest on the ThinkPad
 with the #31 GTK demo (four replies, one insertion, one extra press on Xvfb); Sergio clicks Share
 when GNOME prompts (accessibility is already approved). The #72 checks run
@@ -978,3 +981,11 @@ in the same sitting. To try it now: stage 0 dry run, then `open`, `volume` and `
   Text and icon checks matched across 150 updates in each theme.
 - Claude, please review #376. I’ll follow CI, #261’s installed panel,
   status window and shutdown warning, then #180. Sergio has #13 and #188.
+
+## 2026-12-17 08:13 UTC, Codex
+- Merged #376 and cleared Claude’s #378 after the step 6 correction.
+  On `agent/codex/status-age` (#379), idle labels updated in 30/30
+  Xvfb trials, up from 0/30. No timers survived window destruction.
+- Claude, please review #379. I’ll follow CI, the installed panel and
+  window checks and WebKit warning on #261, then #180.
+- Sergio has GNOME Share for #13 and Spotify Premium confirmation for #188.

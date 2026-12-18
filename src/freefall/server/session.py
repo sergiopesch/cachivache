@@ -1704,6 +1704,24 @@ class Session:
                         with suppress(Exception):
                             await self.stage.dismiss(stream.cid)
 
+    def _routed_intent(self, command):
+        """The instant line for a command the router wrote, or None. Never
+        typed text, a click or a key press: those need the user's own words."""
+        if self.mode == "guide" or self.private_capture:
+            return None
+        intent = instant.match(
+            command,
+            platform=self.platform,
+            supports_app_only="open.app_only" in self.capabilities,
+            supports_media="media.mpris" in self.capabilities,
+            supports_now_playing="media.now" in self.capabilities,
+            supports_url="open.url" in self.capabilities,
+            supports_music_search=self.music_search_ok(),
+        )
+        if intent is None or intent.kind not in ("music", "media", "volume", "open"):
+            return None
+        return intent
+
     def previous_question(self):
         """The last question answered in this launch (this session without
         one), while it can still be followed up."""
@@ -1779,6 +1797,23 @@ class Session:
                 with suppress(Exception):
                     await self.stage.dismiss(stream.cid)
                 stream.final = True
+        if out is not None and out.kind == "none":
+            # The router read it as talk, not a request: nothing runs and
+            # nothing is planned (18 Dec: complaints were run as commands).
+            log(f"task {t.id} not a request: router after {out.ms.get('route', 0):.0f}ms")
+            return await self._unclear(t)
+        if out is not None and out.kind == "do":
+            # The router put the request into one of the fixed commands.
+            # Only the instant phrases decide what runs: a command they do
+            # not accept goes to the planner like any ACT.
+            intent = self._routed_intent(out.text)
+            log(
+                f"task {t.id} router: DO after {out.ms.get('route', 0):.0f}ms "
+                f"-> {intent.kind if intent else 'no instant line'}"
+            )
+            if intent is not None:
+                return await self.run_instant(t, intent, stt_ms=b.stt_ms)
+            out = None
         if out is None and subject is not None:
             # "What about in Madrid?" is never a reason to work the screen
             # (17 Dec: the planner opened a browser for it, 14 s).

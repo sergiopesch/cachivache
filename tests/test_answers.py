@@ -37,6 +37,10 @@ def run(coro):
         ('SEARCH: "tiempo en Madrid"', ("search", "tiempo en Madrid")),
         ("ANSWER 12 inches is 30.48 cm.\nextra", ("answer", "12 inches is 30.48 cm.")),
         ("ACT", ("act", "")),
+        ("DO play hip hop", ("do", "play hip hop")),
+        ("DO", ("act", "")),
+        ("NONE", ("none", "")),
+        ("NONE of this is a route", ("none", "")),
         ("SEARCH", ("act", "")),
         ("", ("act", "")),
         ("I think you should open Firefox", ("act", "")),
@@ -2849,3 +2853,75 @@ def test_a_retry_after_an_early_error_has_no_call_beside_it(monkeypatch):
     with pytest.raises(answers.RouteError, match="TimeoutError"):
         _hedged_route(provider, monkeypatch, hedge_s=0.03, timeout_s=0.3)
     assert provider.calls == 2 and provider.running == 0
+
+
+# The router as the decision step (18 Dec: "Let's change it to hip hop" was
+# refused by the planner, "let's stop the music" took 10 s, and complaints
+# were run as commands that opened more windows).
+
+
+async def _decided(monkeypatch, said, reply, capabilities, planned):
+    async def fake_answer(request, provider, key, **kw):
+        kind, text = answers.route(reply)
+        return answers.Outcome(kind, text, ms={"route": 1.0}) if kind != "act" else None
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+    cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+    hub = Hub(cfg)
+    with socket_dir() as tmp:
+        async with ws_connection(hub.websocket, tmp + "/ws") as ws:
+            caps = ["answers.disclosed", *capabilities]
+            await _send(ws, "session.create", mode="dry-run", modes=["dry-run"], capabilities=caps, platform="linux")
+            await ws.send(_frame())
+            async with asyncio.timeout(5):
+                while not hub.sessions:
+                    await asyncio.sleep(0.01)
+            s = next(iter(hub.sessions))
+            original = s.plan
+
+            async def plan(*a, **kw):
+                planned.append(1)
+                return await original(*a, **kw)
+
+            s.plan = plan
+            await _send(ws, "input.text.append", text=said)
+            return await _events(ws)
+
+
+@pytest.mark.parametrize(
+    "said, reply, line",
+    [
+        ("Let's change it to something calmer", "DO pause the music", "media pause"),
+        ("I said turn that racket down a notch", "DO volume down", "volume -10"),
+        ("I meant YouTube the website", "DO go to YouTube", 'open "https://www.youtube.com/"'),
+    ],
+)
+def test_a_command_the_router_wrote_runs_as_its_instant_line_and_never_plans(monkeypatch, said, reply, line):
+    planned = []
+    seen = asyncio.run(_decided(monkeypatch, said, reply, ["media.mpris", "open.url"], planned))
+    lines = [c["line"] for e in seen if e["type"] == "computer.commands" for c in e["data"]["cmds"]]
+    assert lines == [line] and not planned
+    assert seen[-1]["data"]["state"] == "done"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        'DO type "rm -rf" in the terminal',  # typed text needs the user's own words
+        "DO click the first link",
+        "DO next tab",
+        "DO go to https://example.com/?q=secret",  # only sites on the brain's list
+        "DO go to YouTube",  # this client cannot open addresses (see capabilities below)
+    ],
+)
+def test_a_router_command_outside_the_fixed_ones_is_planned_like_any_action(monkeypatch, reply):
+    planned = []
+    asyncio.run(_decided(monkeypatch, "do the thing on the screen", reply, ["media.mpris"], planned))
+    assert planned == [1]
+
+
+def test_talk_the_router_calls_no_request_runs_nothing(monkeypatch):
+    planned = []
+    seen = asyncio.run(_decided(monkeypatch, "why does this keep going wrong", "NONE", ["media.mpris"], planned))
+    assert not planned and not any(e["type"] == "computer.commands" for e in seen)
+    assert seen[-1]["data"]["state"] == "stopped"

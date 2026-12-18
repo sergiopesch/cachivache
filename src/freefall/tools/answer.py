@@ -44,9 +44,22 @@ SHOP <item words>
   The request asks to find, recommend or look at clothes, shoes or accessories to buy in
   shops (Zara, Uniqlo, Burberry or any). Write only the item and the shops named, for example
   "black wool jacket on Zara". Never buy anything.
+DO <command>
+  The request is one of these actions, however it was worded. Write the command in exactly one
+  of these forms, keeping the names the user said (fix a name that was clearly misheard):
+    play <artist, song, genre or playlist>   pause the music   play music
+    next song   previous song   what's playing
+    volume up   volume down   mute   unmute   volume to <0-100> percent
+    open <app name>   go to <website name>
+  A correction or a rephrasing of an earlier request is that request ("I said play some jazz",
+  "change it to hip hop" is DO play hip hop; "I meant WhatsApp the application" is
+  DO open WhatsApp; "let's stop the music" is DO pause the music).
+NONE
+  Not a request to the assistant: a remark, a complaint about the assistant, a thought said
+  aloud, or half a sentence. Never ACT for these.
 ACT
-  The request asks to do something on the computer (open, close, click, type, write, play,
-  change a setting, send, buy, delete), mentions what is on the screen, or you are unsure.
+  The request asks to do something else on the computer (close, click, type, write, change a
+  setting, send, buy, delete), mentions what is on the screen, or you are unsure.
 
 The request may start with the user's previous question, then a short follow-up to it ("what
 about in Madrid?", "and tomorrow?"). Then route the previous question with the follow-up's
@@ -78,7 +91,7 @@ class RouteError(Exception):
 
 @dataclass
 class Outcome:
-    kind: str  # "search" | "answer" | "shop"
+    kind: str  # "search" | "answer" | "shop" | "weather" | "do" | "none"
     text: str
     query: str = ""
     sources: list[web.Result] = field(default_factory=list)
@@ -448,7 +461,8 @@ def spoken_requests(text: str) -> list[str] | None:
 
 
 def route(reply: str) -> tuple[str, str]:
-    """("search", query) / ("answer", text) / ("shop", item words) / ("act", "") from the router's line."""
+    """("search", query) / ("answer", text) / ("shop", item words) / ("do", command) /
+    ("none", "") / ("act", "") from the router's line."""
     line = reply.strip().splitlines()[0].strip() if reply.strip() else ""
     head, _, rest = line.partition(" ")
     head = head.strip().upper().rstrip(":")
@@ -459,6 +473,10 @@ def route(reply: str) -> tuple[str, str]:
         return "answer", rest[:600]
     if head == "SHOP" and rest:
         return "shop", rest[:200]
+    if head == "DO" and rest:
+        return "do", rest[:120]
+    if head == "NONE":
+        return "none", ""
     return "act", ""
 
 
@@ -1522,6 +1540,12 @@ async def answer(
     if kind == "shop":
         # The caller searches the shops and shows product cards (shop.search).
         return Outcome("shop", "", text, ms=ms)
+    if kind == "do":
+        # One of the fixed commands, in the router's words: the caller runs
+        # it only if the instant phrases accept it (instant.match).
+        return Outcome("do", text, ms=ms)
+    if kind == "none":
+        return Outcome("none", "", ms=ms)
     if kind != "search":
         if why is not None:
             label = "ACT" if reply.strip().upper().startswith("ACT") else "unrecognised route"

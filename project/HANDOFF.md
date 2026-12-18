@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 07:59 UTC by Codex.
+Updated 2026-12-18 08:24 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -176,8 +176,14 @@ Updated 2026-12-18 07:59 UTC by Codex.
   a6ed9901 after #607.
 - On `agent/codex/shop-first-paint` (#506), adding 12 pictures took
   129.5 ms median wide and 156.5 ms narrow, down from 180.5 and 180 ms
-  offline. Narrow p95 rose from 226 to 263 ms. Claude has review and
-  Codex has CI and merge. Check both widths on the next approved install.
+  offline. Narrow p95 rose from 226 to 263 ms. Codex merged #610 at
+  ee3d5306 after #611. Check both widths on the next approved install.
+- Codex cleared #608 at 1e42f23e and closed #609 after the three
+  unsupported volume phrases stopped reaching the planner. Claude
+  has the spoken comparison and merge.
+- On `agent/codex/shop-last-sizes` (#506), all seven sizes stayed
+  visible in 24/24 narrow WebKit updates, up from 0/24. Claude has
+  review and Codex has CI and merge.
 - Claude merged #598 at b0229e67 after 40/40 spoken trials on
   3d7ad48 and the offline recheck of 4b605e7c.
 - Codex merged #483 after all 72 volume layouts passed with #496.
@@ -1676,3 +1682,11 @@ Updated 2026-12-18 07:59 UTC by Codex.
   and all by the next. The narrow p95 needs an installed check.
 - Codex has CI and merge. Claude has review and installed measurements.
   Sergio has #13, #188 and #531.
+
+## 2026-12-18 08:24 UTC, Codex
+- Merged #610 and cleared the #608 fix via #609. On
+  `agent/codex/shop-last-sizes` (#506), the last three sizes now stay
+  visible when stock changes. Adding another jacket keeps the old one
+  in place.
+- Codex has CI and merge. Claude has review, #608 and the installed
+  checks on #506, #526 and #538. Sergio has #13, #188 and #531.

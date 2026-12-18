@@ -188,9 +188,10 @@
       const anchor = productAnchor(slot, Math.max(0, top), Math.min(innerHeight, bottom));
       if (anchor) slot.productAnchor = { ...anchor, offset: anchor.top - top };
       slot.listTop = list.scrollTop;
-      // Rows can grow on the full page. Following the first visible
-      // name alone can push the last jacket back below the window.
-      slot.atEnd = list.scrollHeight - list.clientHeight - list.scrollTop <= 1;
+      // Late sizes can wrap below the last name. Follow the bottom
+      // only while the reader is still looking at the last result.
+      const atEnd = list.scrollHeight - list.clientHeight - list.scrollTop <= 1;
+      slot.endCount = atEnd ? list.childElementCount : 0;
       slot.readingTop ??= window.scrollY;
     }
   }
@@ -203,19 +204,20 @@
       delete slot.productAnchor;
       const name = anchor && slot.querySelectorAll(".cc-product-name")[anchor.index];
       const list = slot.querySelector(".cc-products");
-      if (list?.hasAttribute("tabindex")) {
+      if (list && slot.endCount === list.childElementCount) {
+        // Older cards can extend the page below the expanded shop.
+        if (list.hasAttribute("tabindex")) list.scrollTop = list.scrollHeight;
+        else list.scrollIntoView({ block: "end" });
+      } else if (list?.hasAttribute("tabindex")) {
         // The list itself can move from the rail to the top of the window.
         const top = list.getBoundingClientRect().top + (anchor?.offset ?? 0);
         list.scrollTop = name ? list.scrollTop + name.getBoundingClientRect().top - top : slot.listTop ?? 0;
-      } else if (list && slot.atEnd) {
-        // Older cards can extend the page below the shop on narrow screens.
-        list.scrollIntoView({ block: "end" });
       } else {
         const top = name ? window.scrollY + name.getBoundingClientRect().top - anchor.top : slot.readingTop;
         window.scrollTo(0, Math.round(top));
       }
       if (name) name.closest(".cc-products").resizeAnchor = anchor;
-      delete slot.atEnd;
+      delete slot.endCount;
       delete slot.listTop;
       delete slot.readingTop;
     }

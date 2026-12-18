@@ -130,6 +130,10 @@ def test_a_client_that_does_not_wait_for_queued_tasks_keeps_the_single_request_r
         "Turn the volume down. Well, turn the music up.",
         "Turn the volume down and turn the volume up.",
         "Play some music. Then pause.",
+        # Codex on #563: Whisper's "Paws." is a pause here too.
+        "Play some music. Paws.",
+        "Paws. Play some music.",
+        "Play some music. Pause.",
         "Turn it up. Then cancel that.",
         "Turn the volume down. I don\u2019t think so.",
         "Turn the volume down. I meant, play some music.",

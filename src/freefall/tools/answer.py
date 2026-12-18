@@ -187,9 +187,14 @@ _CANCEL = re.compile(
 
 
 def _is_request(clause: str) -> bool:
+    from ..instant import bare_pause
+
     # "slim jeans on Zara" has no request word but can only be a shop search.
+    # A bare pause as Whisper may write it ("Paws.") is one too, so it is
+    # never dropped as chatter next to a request it would undo.
     return (
         clause.rstrip().endswith("?")
+        or bare_pause(clause)
         or bool(_REQUEST.match(clause.strip()))
         or early_shop(clause) is not None
         or early_photo(clause)
@@ -668,7 +673,7 @@ def _amended(parts: list[str]) -> list[str] | None:
     for part in parts:
         asked = weather_place(out[-1], reason=False) if out else None
         m = _FIX.fullmatch(part.strip().rstrip("?.!").strip()) if asked else None
-        if m and (m.group("lead") or m.group("verb")):
+        if asked and m and (m.group("lead") or m.group("verb")):
             place, when, spanish = asked
             named = m.group("rest")[:1].isupper()
             rest = " ".join(m.group("rest").split()).casefold()

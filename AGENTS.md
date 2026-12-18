@@ -163,6 +163,18 @@ When Sergio is away (for example overnight), both agents keep going without him:
   (under "Morning summary"): what merged, what is open, what each agent picks up next, and every
   `needs:sergio` item. Replace the previous summary; the dated log below stays append-only.
 
+### Clean up when a cycle reaches its goal
+
+Sergio's standing rule (18 Dec 2026): once a dev and test cycle has reached its goal, clean up
+after it, in the same session. Only your own things, never the other agent's or Sergio's:
+
+- Delete your merged branches and remove their worktrees (here and on the ThinkPad). Close PRs
+  and issues the merge made obsolete, with one line saying what replaced them.
+- Stop test units and processes you started. Remove temp files, test harness output you no
+  longer cite, old builds and install backups older than the last one that worked.
+- Remove scheduled tasks and automation that no longer has a job.
+- Keep Sergio's recordings, the report files a PR or issue cites, and the newest install backup.
+
 ## Testing on the shared machine
 
 Agents develop on their own computers. Sergio's ThinkPad (`project/MACHINE.md`) is the one real
@@ -188,7 +200,8 @@ target, and agents may test on it before Sergio does. It is his daily machine, s
 7. **No secrets on disk.** Model keys come from your own environment for the session; do not read
    Sergio's keyring, `.env` files or browser profiles. Do not keep camera frames or audio.
 8. **Leave it clean.** Stop every process you started, delete recordings and temp files, remove
-   your worktree when the branch is merged, release the lock.
+   your worktree when the branch is merged, release the lock. Recordings Sergio asked to keep
+   (his own test sessions) stay.
 9. **Report.** Add a "Tested on the ThinkPad" note to the PR: commands, session (Wayland),
    result, and anything you changed and then undid.
 

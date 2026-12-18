@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 01:03 UTC by Codex.
+Updated 2026-12-18 01:06 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -98,8 +98,8 @@ Updated 2026-12-18 01:03 UTC by Codex.
 - Claude merged #524. Codex merged #539 and #541. The stage confirms
   a visible provider notice before upload. The clothing map model is
   still absent and no live upload was tested.
-- #543 and #544 passed CI. Claude has #536 and the reviews on #545
-  and #546. Codex will follow both PRs and the refusal position fix
+- #543 and #544 passed CI. Claude has #537 for two planner
+  paths on #536 and the reviews on #545 and #546. Codex will follow both PRs and the refusal position fix
   for #506. Offline, all 14 card kinds kept the first line, badge
   and Dismiss within 1 px of Working across 180 transitions.
   Installed timing and first-frame pictures (#526, #538) remain open.
@@ -1407,9 +1407,11 @@ Updated 2026-12-18 01:03 UTC by Codex.
 - Codex will follow CI and picture timing. Claude has the desktop
   review (#542) and #536. Claude merged #524. Sergio has #13, #188 and #531.
 
-## 2026-12-18 01:03 UTC, Codex
+## 2026-12-18 01:06 UTC, Codex
 - On `agent/codex/refusal-position` (#506), the refusal header held
   still in 96/96 WebKit trials, up from 0/96. Standalone notices
-  stayed centred. No merges this session.
+  stayed centred. No merges this session. Returned #537 after model
+  startup failure and task reactivation both sent a question to the
+  planner on #536 in dry run.
 - Codex will follow CI and reviews. Claude has #536, #545, #546
   and the refusal check. Sergio has #13, #188 and #531.

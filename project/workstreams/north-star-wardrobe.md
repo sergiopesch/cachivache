@@ -65,6 +65,9 @@ for #436 and #506.
 Codex is building the private studio profile card for #526 in the Linux
 stage on `agent/codex/studio-view` with synthetic WebKit checks.
 
+Codex is confirming the visible provider notice before upload for #538
+on `agent/codex/stage-shown` in the desktop stage, link and offline tests.
+
 Codex is drawing the private try-on card and checking its picture count
 on `agent/codex/tryon-card` for #538 in the desktop stage and offline checks.
 

@@ -640,3 +640,86 @@ def test_link_passes_a_mask_on_and_confirms_it(private_dir):
             assert fut.result(5) == "captured"
     finally:
         brain.close()
+
+
+def _sending(**fields):
+    data = dict(sending=True, provider="FASHN", ack="opaque_token") | fields
+    return dict(_card("c_1"), kind="tryon", private=True, data=data)
+
+
+def _paint(seq=1, **fields):
+    return json.dumps(dict(type="painted", card="c_1", state="ready", paint_seq=seq, disclosed=True) | fields)
+
+
+def test_provider_confirmation_is_host_only_and_bound_to_one_paint():
+    st = stage_page.PageState(_Clock())
+    first = _sending()
+    assert st.from_brain(first) == []
+    effects = st.from_page('{"type":"loaded"}')
+    assert first["data"]["ack"] == "opaque_token"
+    assert "opaque_token" not in stage_page.receive_script(effects[0][1])
+    assert st.from_page('{"type":"shown"}') == [("present",)]
+    assert st.from_page('{"type":"shown","card":"c_1","ack":"opaque_token"}') == []
+    st.from_brain(_sending(ack="second"))
+    assert st.from_page(_paint()) == []
+    assert st.from_page(_paint(2, disclosed=1)) == []
+    assert st.from_page(_paint(2, ack="forged")) == []
+    assert st.from_page(_paint(2)) == [("painted", "c_1", "ready", 0.0), ("disclosed", "c_1", "second")]
+    assert st.from_page(_paint(2)) == []
+
+
+@pytest.mark.parametrize("change", ["mask", "gone", "dismiss", "click", "evicted", "covered", "timing"])
+def test_hidden_or_superseded_provider_never_confirms(change):
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_sending())
+    if change == "mask":
+        st.mask()
+    elif change == "gone":
+        st.gone()
+    elif change == "dismiss":
+        st.from_brain({"type": "dismiss", "id": "c_1"})
+    elif change == "click":
+        st.from_page('{"type":"card_action","card":"c_1","action":"dismiss"}')
+    elif change == "evicted":
+        st.from_page('{"type":"evicted","card":"c_1","state":"ready","paint_seq":1}')
+    elif change == "covered":
+        st.from_brain(_card("c_2"))
+    else:
+        assert st.from_page('{"type":"painted","card":"c_1","state":"ready","paint_seq":1}') == [
+            ("painted", "c_1", "ready", 0.0)
+        ]
+    assert all(effect[0] != "disclosed" for effect in st.from_page(_paint()))
+
+
+@pytest.mark.parametrize(
+    "card",
+    [
+        _sending(ack=None),
+        _sending(ack="bad ack"),
+        _sending(ack="x" * 65),
+        _sending(provider="  "),
+        _sending(sending=1),
+        _sending(image=""),
+        _sending() | {"private": False},
+        _sending() | {"kind": "info"},
+    ],
+)
+def test_no_confirmation_for_unsupported_or_invalid_cards(card):
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    assert "ack" not in st.from_brain(card)[0][1]["data"]
+    assert st.from_page(_paint()) == [("painted", "c_1", "ready", 0.0)]
+
+
+def test_shown_reply_over_the_local_socket():
+    link = StageLink(Path("unused"), "test", lambda _: None, lambda _: None)
+    assert not link.send_shown("c_1", "token")
+    client, server = socket.socketpair()
+    with client, server:
+        link._sock = client
+        link.ready = True
+        assert link.send_shown("c_1", "token")
+        server.settimeout(1)
+        with server.makefile("rb") as reader:
+            assert json.loads(reader.readline()) == {"type": "shown", "card": "c_1", "ack": "token"}

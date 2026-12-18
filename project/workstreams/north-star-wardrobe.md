@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking results after scrolling while Working is visible on
+`agent/codex/stage-working-scroll` in the Linux stage and offline fixture (#506).
+
 Codex is checking late pictures on a ready shopping list on
 `agent/codex/shop-picture-refresh` in the Linux stage and offline fixture (#506).
 

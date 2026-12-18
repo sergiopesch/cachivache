@@ -255,9 +255,12 @@
     if (current?.readingTop > 0 && current.querySelector(".cc-product")) current.productAnchor = productAnchor(current);
     if (narrow.matches) rememberShop(current);
     if (slot.parentNode === rail) rememberShop(slot);
+    // Working can become a result under the same ID while the reader
+    // is scrolled down to an earlier card. Reveal the result once.
+    const replacingWorking = narrow.matches && current === slot && msg.kind !== "status" && slot.querySelector(".cc-working");
     // Restoring focus to a rail control can scroll a new card out of view.
     if (msg.kind === "products" || msg.kind === "answer") slot.readingTop ??= 0;
-    else if (switching) slot.readingTop = 0;
+    else if (switching || replacingWorking) slot.readingTop = 0;
     // A refusal can replace Working in place. Rendering the notice
     // hides the rail before toFocus can see which control had focus.
     const active = document.activeElement;

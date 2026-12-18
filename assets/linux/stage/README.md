@@ -346,6 +346,19 @@ received confirmation. The check used fictional data in both themes.
 | ![The new song is above the viewport](next-result-before-light.png) | ![The song appears above the volume change and wool care answer](next-result-after-light.png) |
 | [Before in dark mode](next-result-before-dark.png) | [After in dark mode](next-result-after-dark.png) |
 
+If you scroll back to the answer while Working is on screen, the
+result also opens at the top when it replaces Working. In 48 narrow
+WebKitGTK trials with music, volume and try-on cards, all 48 results
+were fully visible, up from zero. Dismiss restored the earlier scroll
+position in both builds. All 16 simulated try-on notices received
+confirmation after the fix. The clipped notices received none before
+it. These examples use fictional data and send no photos.
+
+| Before | After |
+| --- | --- |
+| ![Only the bottom of the try-on notice is visible](working-scroll-before-light.png) | ![The full try-on notice and Dismiss button are visible](working-scroll-after-light.png) |
+| [Before in dark mode](working-scroll-before-dark.png) | [After in dark mode](working-scroll-after-dark.png) |
+
 As an answer grows, WebKit used to redraw a blurred shadow around the
 whole card. Answers now use a thin inset edge. These
 375 × 700 WebKitGTK captures show the same answer with Dismiss focused.

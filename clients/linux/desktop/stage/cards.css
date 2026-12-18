@@ -364,7 +364,7 @@
 
 /* A playlist can become a song. Allow two title lines and keep the
    playback row in place until the artist and album arrive. */
-.cc-card:has(.cc-track, .cc-track-loading) h2 {
+.cc-card:has(.cc-track) h2 {
   min-block-size: 2lh;
   align-content: center;
 }

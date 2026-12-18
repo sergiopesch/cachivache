@@ -252,13 +252,16 @@ The checks also exercise a private status message.
 The [light](window-light.png) and [dark](window-dark.png) captures show
 the GTK window with fictional music, volume and weather data. Cards that
 replace a working caption or a loading placeholder start at the top.
-Most other cards sit in the centre when shown alone. Earlier cards keep their full contrast
-and move below the current one when the window is 760 pixels wide or narrower.
+Most other cards sit in the centre when shown alone. Earlier cards keep
+their full contrast and move below the current one when the window is
+760 pixels wide or narrower.
 
 In this 375 × 700 WebKitGTK window, the focused Dismiss button used to
 move up 128 px as the six-hour forecast arrived. It now stays in place.
 The offline check also tracks the first title line, badge and start of the
-content when the title and card variant stay the same.
+content when the title and card variant stay the same. A loading music
+card reserves two title lines whether a song, “Nothing playing” or an
+error arrives.
 
 | Fictional weather | Before | After |
 | --- | --- | --- |

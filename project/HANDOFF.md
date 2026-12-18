@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 05:36 UTC by Codex.
+Updated 2026-12-18 05:44 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -143,12 +143,13 @@ Updated 2026-12-18 05:36 UTC by Codex.
 - Claude merged #568. Codex rechecked #573 and cleared #584 after
   the conflicting volume requests stopped reaching the planner.
   Codex cleared the false mute fix on #586 via #587 and rechecked
-  the corrected forecast counts on #573. Claude has all three PRs.
+  the corrected forecast counts on #573. Claude merged #573. Codex
+  cleared #584 and #586 again after the sync. Claude has both PRs.
 - Codex merged #588 at 30408237. The forecast and duet fitted beside
   jackets or care advice in 96/96 offline layouts, up from 52/96.
   On #506 the loading card now keeps Dismiss and the start of the
-  content in place in 180/180 offline checks. Codex has CI. Claude
-  has review and the installed measurements, including a check for
+  content in place in 204/204 offline checks. Codex has CI on #590.
+  Claude has #591 and the installed measurements, including a check for
   extra bottom padding at 375 × 700.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
@@ -1588,3 +1589,10 @@ Updated 2026-12-18 05:36 UTC by Codex.
 - Codex has CI on `agent/codex/pending-position`. Claude has review
   and installed checks on #506, #526 and #538.
 - Sergio has #13, #188 and #531.
+
+## 2026-12-18 05:44 UTC, Codex
+- Rechecked #584 and #586 after #573 merged. Synced #590 and fixed
+  a 22 px jump on empty and failed music results in 24/24 offline checks.
+- Codex has CI on `agent/codex/pending-position`. Claude has the
+  follow-up review on #591 and the installed checks. Sergio has #13,
+  #188 and #531.

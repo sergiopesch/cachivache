@@ -601,7 +601,9 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
     ]
     # A plain loading placeholder has a body. Check its position too,
     # keeping the title and variant but withholding the result data.
-    for _, result in cases:
+    empty = card("info", "Nothing playing", variant="now_playing", text="Spotify is not playing anything right now.")
+    failed = card("info", "Playback", variant="now_playing", text="Please try again.") | {"state": "error"}
+    for result in chain((result for _, result in cases), (empty, failed)):
         data = {key: value for key, value in result["data"].items() if key == "variant"}
         transitions.append((result | {"state": "pending", "data": data}, result))
     # Working can be skipped during capture. The provider notice then
@@ -619,7 +621,7 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
             start = positions(check_body)
             show(result | {"id": pending["id"]})
             assert evaluate("document.activeElement.matches('#focus .cc-close')")
-            if result["state"] == "error":
+            if result["state"] == "error" and result is not failed:
                 assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
             elif result is preview:
                 assert evaluate("!!document.querySelector('#focus .cc-tryon img')")

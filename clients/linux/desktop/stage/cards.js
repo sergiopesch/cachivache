@@ -282,6 +282,7 @@ function renderCard(container, card, { deferFocus = false } = {}) {
   panel.className = "cc-card";
   if (kind === "products") panel.classList.add("cc-shop");
   if (kind === "answer") panel.classList.add("cc-answer");
+  if (kind === "info" && data.variant === "now_playing") panel.classList.add("cc-playing");
   if (kind === "status" && state === "error" && data.variant === "notice") panel.classList.add("cc-notice");
   panel.dataset.private = String(card.private === true);
   panel.setAttribute("aria-busy", String(state === "pending"));
@@ -304,7 +305,6 @@ function renderCard(container, card, { deferFocus = false } = {}) {
   if (state === "pending" && !filling) {
     if (!working) {
       const skeleton = add(panel, "div", "cc-loading");
-      if (kind === "info" && data.variant === "now_playing") skeleton.classList.add("cc-track-loading");
       skeleton.setAttribute("aria-hidden", "true");
     }
   } else if (kind === "tryon") {

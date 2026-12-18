@@ -118,12 +118,16 @@ The camera card gives way to a private studio card. It shows up to
 three checked poses on white. Each picture keeps its proportions and
 the caption stays in place while the JPEG loads. The card distinguishes
 a dry run from a confirmed save. Empty or invalid sets show a retry notice.
+If WebKit cannot open one photo, the notice replaces all the poses and
+the save label. Dismiss keeps keyboard focus.
 
 Only inline baseline JPEGs up to 720 px per side and 96 KiB each are
 accepted. The WebKit check uses synthetic colour panels, including a
 landscape panel, and measures the frames and captions before and after
 loading. The local paint log uses the same three counts as the product
-card below, with a limit of three. It contains no picture data.
+card below, with a limit of three. If the notice removes a loaded pose
+between samples, the log gives only the first count. It contains no
+picture data.
 
 ## Try-on
 

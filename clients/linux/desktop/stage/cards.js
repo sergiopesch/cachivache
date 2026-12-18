@@ -117,6 +117,11 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     return true;
   }
 
+  function studioNotice(panel) {
+    panel.classList.add("cc-notice");
+    add(panel, "p", "cc-message", "Try taking the photos again.");
+  }
+
   function studio(panel) {
     const photos = data.photos;
     if (card.private !== true || !Array.isArray(photos) || !photos.length || photos.length > 3) return false;
@@ -129,12 +134,22 @@ function renderCard(container, card, { deferFocus = false } = {}) {
       const frame = add(view, "div", "cc-portrait");
       glyph(frame, "camera");
       if (!inlineImage(frame, photo.image, 720, 96 * 1024, true)) return false;
+      // The header can pass even if the decoder rejects the body. A
+      // partial set must not keep its save label or replace a later card.
+      frame.pendingImage.onerror = () => {
+        delete frame.pendingImage;
+        if (strip.parentNode !== panel || panel.parentNode !== container) return;
+        strip.remove();
+        label.remove();
+        studioNotice(panel);
+        announce();
+      };
       add(view, "figcaption", "", poses.get(photo.pose));
       poses.delete(photo.pose);
     }
     panel.append(strip);
     const mode = data.saved === true ? "Saved" : data.dry_run === false ? "Not saved" : "Dry run · Nothing saved";
-    add(panel, "p", "cc-muted", mode);
+    const label = add(panel, "p", "cc-muted", mode);
     return true;
   }
 
@@ -291,10 +306,7 @@ function renderCard(container, card, { deferFocus = false } = {}) {
   } else if (kind === "tryon") {
     if (state !== "ready" || !tryOn(panel)) tryOnNotice(panel);
   } else if (kind === "profile") {
-    if (state !== "ready" || !studio(panel)) {
-      panel.classList.add("cc-notice");
-      add(panel, "p", "cc-message", "Try taking the photos again.");
-    }
+    if (state !== "ready" || !studio(panel)) studioNotice(panel);
   } else if (state === "error") {
     add(panel, "p", "cc-message", data.text || "Couldn’t load this card. Please try again.");
   } else if (kind === "info" && data.variant === "weather" && data.now) {
@@ -354,12 +366,14 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     status = add(container, "span", "cc-status");
     status.setAttribute("role", "status");
   }
-  const failed = state === "error" || panel.classList.contains("cc-notice");
-  const message = state === "pending" ? "Loading" : failed ? "Card failed to load" : "Card ready";
+  function announce() {
+    if (panel.parentNode !== container) return;
+    const failed = state === "error" || panel.classList.contains("cc-notice");
+    const message = state === "pending" ? "Loading" : failed ? "Card failed to load" : "Card ready";
+    if (status.textContent !== message) status.textContent = message;
+  }
   if (!update) status.textContent = "";
-  requestAnimationFrame(() => {
-    if (panel.parentNode === container && status.textContent !== message) status.textContent = message;
-  });
+  requestAnimationFrame(announce);
   if (update && previous.contains(focus)) {
     const buttons = Array.from(panel.querySelectorAll("button"));
     const match = buttons.find(button => button.dataset.action === focus.dataset.action);

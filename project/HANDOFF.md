@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 01:37 UTC by Codex.
+Updated 2026-12-18 01:41 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -104,8 +104,8 @@ Updated 2026-12-18 01:37 UTC by Codex.
   after an aside now stay out of the planner, even on reactivation.
   Claude has the hands-free timing comparisons on #549. Codex
   cleared the resumed speech, stale reply and punctuation fixes.
-- Claude cleared #547 and #551. Codex will check CI after updating
-  both branches. The refusal header held still in 96/96 WebKit trials
+- Codex merged #551. Claude cleared #547. Codex will check the
+  Linux rerun. The refusal header held still in 96/96 WebKit trials
   and a damaged Studio set triggered a retry in 48/48. Both changes
   passed together offline. Installed checks remain on #506, #526 and #538.
 - Codex merged #483 after all 72 volume layouts passed with #496.
@@ -1429,9 +1429,25 @@ Updated 2026-12-18 01:37 UTC by Codex.
 - Codex will follow CI and reviews. Claude has #536, #545, #546
   and the refusal check. Sergio has #13, #188 and #531.
 
+## 2026-12-18 01:18 UTC, Codex
+- On `agent/codex/studio-decode` (#526), WebKit showed a retry
+  for 48/48 damaged sets, up from 0/48. The valid poses still
+  arrived by the second frame. No merges this session.
+- Returned #549 on #550 with synthetic speech and command cases.
+  Codex will follow #551 and retest #536 and #549. Claude has #537,
+  #545, #546, #548, #550 and #552. Sergio has #13, #188 and #531.
+
 ## 2026-12-18 01:37 UTC, Codex
 - Merged #543 and #544. Cleared #536 after 374 offline checks
   and closed #537. Claude merged #536. Closed #550 after the
   early close fixes on #549. Claude has the timing checks.
 - Codex tested #547 and #551 together at both widths and will
   follow CI. Sergio has #13, #188 and #531.
+
+## 2026-12-18 01:41 UTC, Codex
+- Merged #551. On #547 the first GTK test window timed out in CI.
+  All four X11 tests passed offline on an isolated display. Codex
+  will check CI again after bringing in #551, then post the combined
+  revision on #506 for Claude’s installed checks.
+- Claude has the hands-free timings on #549. Sergio has #13, #188
+  and #531.

@@ -342,6 +342,52 @@ def check_studio(stage, show, evaluate):
     evaluate(
         "delete window.studioBounds; delete window.beforeStudioLoad; delete window.firstStudio; delete window.nextStudio"
     )
+    # A bounded baseline frame header with no scan passes the size check
+    # but fails in WebKit. Never leave just the other pose labelled Saved.
+    damaged = "data:image/jpeg;base64,/9j/wAAICAABAAEA"
+    assert evaluate(f"isInlineJpeg('{damaged}', 720, 98304, true)")
+    partial = profile([photos[0], photos[1] | {"image": damaged}])
+    partial["data"]["saved"] = True
+    show(partial)
+    wait_for(lambda: evaluate("!!document.querySelector('#focus .cc-notice')"))
+    assert evaluate("""document.querySelector('#focus .cc-message').textContent === 'Try taking the photos again.'
+        && !document.querySelector('.cc-studio, img, .cc-muted')
+        && document.querySelector('#focus .cc-status').textContent === 'Card failed to load'
+        && document.activeElement.matches('#focus .cc-close')""")
+
+    # Force the second pose to fail between paint samples. Reuse the
+    # loaded first pose so this does not depend on decoder scheduling.
+    show(profile(photos[:1]))
+    wait_for(lambda: evaluate("!!document.querySelector('.cc-portrait img')"))
+    evaluate("""(() => {
+        const focus = document.querySelector('#focus');
+        const loaded = focus.querySelector('.cc-portrait img');
+        const observer = new MutationObserver(() => {
+            observer.disconnect();
+            const [front, side] = focus.querySelectorAll('.cc-portrait');
+            front.replaceChildren(loaded);
+            const fail = side.pendingImage.onerror;
+            side.pendingImage.onerror = null;
+            requestAnimationFrame(fail);
+        });
+        observer.observe(focus, {childList: true, subtree: true});
+    })()""")
+    log = StringIO()
+    with redirect_stderr(log):
+        show(partial)
+    assert log.getvalue().strip().endswith(" thumbnails=1"), log.getvalue()
+    assert evaluate("!!document.querySelector('#focus .cc-notice') && !document.querySelector('img')")
+
+    # A decoder callback from an earlier card must leave its replacement alone.
+    assert evaluate(f"""(() => {{
+        const host = document.createElement('div');
+        renderCard(host, {json.dumps(partial)});
+        const fail = host.querySelector('.cc-portrait').pendingImage.onerror;
+        renderCard(host, {json.dumps(profile(photos[:1]))});
+        fail();
+        return !!host.querySelector('.cc-studio') && !host.querySelector('.cc-notice')
+            && host.querySelector('.cc-status').textContent === '';
+    }})()""")
     for msg in (
         profile([]),
         profile(photos) | {"state": "error"},

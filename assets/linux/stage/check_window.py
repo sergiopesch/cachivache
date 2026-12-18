@@ -357,15 +357,19 @@ def check_studio(stage, show, evaluate):
     stage.clear()
 
 
-def check_tryon(stage, show, evaluate):
+def check_tryon(stage, show, evaluate, *, timings=False):
     """A single private JPEG with a visible provider, no product link or purchase action."""
 
-    def picture(width, height):
+    def picture(width, height, tint=0):
         return evaluate(
             f"""(() => {{
                 const c = document.createElement("canvas");
                 c.width = {width}; c.height = {height};
-                c.getContext("2d").fillRect(24, 24, c.width - 48, c.height - 48);
+                const ctx = c.getContext("2d");
+                ctx.fillStyle = "white";
+                ctx.fillRect(0, 0, c.width, c.height);
+                ctx.fillStyle = "rgb({tint}, 45, 156)";
+                ctx.fillRect(46, 60, c.width - 93, c.height - 120);
                 return c.toDataURL("image/jpeg");
             }})()""",
             text=True,
@@ -389,6 +393,23 @@ def check_tryon(stage, show, evaluate):
     def changed(**fields):
         return result | {"data": result["data"] | fields}
 
+    if timings:
+        for n in range(14):
+            log = StringIO()
+            with redirect_stderr(log):
+                show(changed(image=picture(683, 1024, n * 9)))
+            if n >= 4:
+                print(log.getvalue().strip())
+        stage.clear()
+        return
+
+    sending = card("tryon", name, name=name, provider="FASHN", sending=True)
+    show(sending)
+    assert evaluate("""(() => {
+        const note = document.querySelector('#focus [data-private=true] .cc-message');
+        return note && note.textContent.includes('your photo') && note.textContent.includes('FASHN')
+            && !document.querySelector('img, a');
+    })()""")
     for msg in (result, changed(image=picture(1024, 580), provider="OpenAI")):
         evaluate("""(() => {
           const focus = document.querySelector("#focus");
@@ -422,6 +443,8 @@ def check_tryon(stage, show, evaluate):
         result | {"private": False},
         changed(unaltered=False),
         changed(unaltered=1),
+        changed(sending=True),
+        sending | {"private": False},
         changed(image=""),
         changed(image="https://example.invalid/photo.jpg"),
         changed(image=picture(1025, 600)),
@@ -497,6 +520,9 @@ def check_return_to_list(stage, show, evaluate, forecast):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--narrow", action="store_true")
+    parser.add_argument(
+        "--tryon-timings", action="store_true", help="Log ten fresh pictures per theme after four warm-ups"
+    )
     parser.add_argument("--timings-only", action="store_true", help="Skip layout assertions on the baseline")
     parser.add_argument("--contrast", action="store_true", help="Check painted controls in the fictional web view")
     args = parser.parse_args()
@@ -569,6 +595,9 @@ def main():
     for scheme in (Adw.ColorScheme.FORCE_LIGHT, Adw.ColorScheme.FORCE_DARK):
         Adw.StyleManager.get_default().set_color_scheme(scheme)
         dark = scheme == Adw.ColorScheme.FORCE_DARK
+        if args.tryon_timings:
+            check_tryon(stage, show, evaluate, timings=True)
+            continue
         if not args.timings_only:
             name = "Long Kensington Heritage double-breasted cotton trench coat with a detachable lining in honey beige"
             detail = "Women, Cotton Gabardine"

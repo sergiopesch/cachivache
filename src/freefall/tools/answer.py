@@ -673,7 +673,7 @@ def _amended(parts: list[str]) -> list[str] | None:
     for part in parts:
         asked = weather_place(out[-1], reason=False) if out else None
         m = _FIX.fullmatch(part.strip().rstrip("?.!").strip()) if asked else None
-        if m and (m.group("lead") or m.group("verb")):
+        if asked and m and (m.group("lead") or m.group("verb")):
             place, when, spanish = asked
             named = m.group("rest")[:1].isupper()
             rest = " ".join(m.group("rest").split()).casefold()

@@ -1785,8 +1785,8 @@ class Session:
     _NO_OPEN = re.compile(
         r"\b(?:don'?t|do not|never|not to|no\s+(?:quiero|quisiera|hace falta)"
         r"|no\s+(?:\w+\s+){0,2}(?:abr|vay|llev|pong|entr)\w+"
-        r"|how (?:to|do|can|would|should)|explain|tell me how|cómo|como se|explica\w*)\b"
-        r"|^\W*(?:why|what(?:'s| is| are)|where|when|should|shall|is|are|does|por qué|qué|dónde|donde|debería)\b",
+        r"|how (?:to|do|can|would|should)|explain|tell me how|cómo|como se|explica\w*|avoid\w*|evit\w+)\b"
+        r"|^\W*(?:why|what(?:'s| is| are)|where|when|should|shall|is|are|does|do i|como|por qué|qué|dónde|donde|debería)\b",
         re.I,
     )
     _SAID_HOST = re.compile(r"(?<![\w@.-])(?:[a-z0-9-]+\.)+[a-z]{2,12}(?![\w-])", re.I)

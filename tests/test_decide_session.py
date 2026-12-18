@@ -482,6 +482,9 @@ def _opens(seen):
         "No quiero que abras example.org.",
         "Please explain how to open example.org.",
         "Explícame cómo abrir example.org.",
+        "Do I need to open example.org?",
+        "Como abro example.org?",
+        "I said no, please avoid opening example.org.",
     ],
 )
 def test_a_decided_site_fails_closed_on_his_own_words(monkeypatch, said):

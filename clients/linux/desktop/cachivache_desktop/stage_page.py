@@ -43,8 +43,8 @@ def allowed_navigation(uri: str) -> bool:
 
 
 def page_message(raw: str) -> dict | None:
-    """A validated message from the page, or None. Kinds: loaded, shown,
-    empty, painted/evicted {card, state, paint_seq}, card_action {card, action}.
+    """A validated message from the page, or None. Kinds: loaded, empty,
+    shown/painted/evicted {card, state, paint_seq}, card_action {card, action}.
     Only painted may carry frame timings or picture counts."""
     try:
         msg = json.loads(raw)
@@ -53,12 +53,12 @@ def page_message(raw: str) -> dict | None:
     if not isinstance(msg, dict):
         return None
     kind = msg.get("type")
-    if kind in ("loaded", "empty", "shown") and set(msg) == {"type"}:
+    if kind in ("loaded", "empty") and set(msg) == {"type"}:
         return msg
     if kind == "card_action" and set(msg) == {"type", "card", "action"}:
         if all(isinstance(msg[k], str) and _ID.fullmatch(msg[k]) for k in ("card", "action")):
             return msg
-    if kind in ("painted", "evicted"):
+    if kind in ("shown", "painted", "evicted"):
         fields = {"type", "card", "state", "paint_seq"}
         if kind == "painted" and msg.get("disclosed") is True:
             fields.add("disclosed")
@@ -228,12 +228,14 @@ class PageState:
             return []  # nothing counts before the page said it can render
         if kind == "empty":
             return [("hide",)]
-        if kind == "shown":
-            return [] if self.masked else [("present",)]
-        if kind in ("painted", "evicted"):
+        if kind in ("shown", "painted", "evicted"):
             arrival = self.arrived.get(msg["card"])
             if arrival is None or arrival.paint_seq != msg["paint_seq"] or arrival.state != msg["state"]:
                 return []
+            # A dismissal may have overtaken WebKit's reply, even if a
+            # fresh card has since reused the ID. Keep the timer for paint.
+            if kind == "shown":
+                return [] if self.masked else [("present",)]
             # A slot can change kind. Check the current update before
             # consuming its timer, even when the reported count is zero.
             if "thumbnails" in msg and (

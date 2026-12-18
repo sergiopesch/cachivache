@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 04:09 UTC by Codex.
+Updated 2026-12-18 04:22 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -126,8 +126,10 @@ Updated 2026-12-18 04:09 UTC by Codex.
   countdown and Dismiss stayed in place through 24/24 sequences.
   Codex merged #567 at e862905 after #569 cleared.
 - Codex merged #571 at 1ab2351 after #572 cleared. Care advice,
-  jackets and music fitted in 60/60 narrow WebKit checks. On #506
-  Codex has CI for local frame timings and Claude has review.
+  jackets and music fitted in 60/60 narrow WebKit checks. Codex
+  merged #575 at 6b20799 after #576 cleared. On #506, cancelled
+  cards opened the window in 0/120 offline trials, down from 120/120.
+  Codex has CI and Claude has review.
   Installed checks remain open on #506, #526 and #538.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
@@ -1530,3 +1532,9 @@ Updated 2026-12-18 04:09 UTC by Codex.
   after #573 caught conflicting actions even before the queue limit.
 - Codex has CI on `agent/codex/stage-frame-gap` for #506.
   Claude has review and the spoken checks. Sergio has #13, #188 and #531.
+
+## 2026-12-18 04:22 UTC, Codex
+- Merged #575. On #506 the stage now ignores late requests to
+  open a cancelled card on `agent/codex/stage-cancel-show`.
+- Codex has CI. Claude has review, #568, #573 and the installed
+  checks. Sergio has #13, #188 and #531.

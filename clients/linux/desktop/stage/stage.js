@@ -32,7 +32,9 @@
   // The brain still owns the card and any expiry timer. Retire only
   // the local slot and any paint callback that can no longer complete.
   function evict(slot) {
-    if (slot.pendingPaint) post({ type: "evicted", ...slot.pendingPaint });
+    // A painted notice can leave before its timer fires. The host still
+    // needs to know that this slot no longer keeps the window open.
+    post({ type: "evicted", ...slot.update });
     slots.delete(slot.dataset.slotFor);
     slot.remove();
   }
@@ -263,13 +265,13 @@
     restoreReadingPosition(slot);
     // Visibility: sent at once, in order with "empty", because a hidden view
     // may hold animation frames back. This alone never confirms disclosure.
-    const paint = { card: msg.id, state: msg.state, paint_seq: msg.paint_seq };
-    post({ type: "shown", ...paint });
+    const update = { card: msg.id, state: msg.state, paint_seq: msg.paint_seq };
+    post({ type: "shown", ...update });
     const pictures = ["products", "profile", "tryon"].includes(msg.kind);
-    slot.pendingPaint = paint;
+    slot.update = update;
     slot.resumePaint = null;
     requestAnimationFrame(function beforePaint(firstFrame) {
-      if (slots.get(paint.card) !== slot || slot.pendingPaint !== paint) return;
+      if (slots.get(update.card) !== slot || slot.update !== update) return;
       // A speech notice hides the entire rail. Keep the original clock,
       // but don't request more frames while the card cannot paint.
       if (slot.parentNode === rail && focus.querySelector(".cc-notice")) {
@@ -279,13 +281,13 @@
       }
       const firstUs = Math.round((performance.now() - received) * 1000);
       // Count loaded images just before this card can first paint. More
-      // may load before the acknowledgement. Keep pendingPaint unchanged
-      // so an eviction between frames still carries only the update ID.
+      // may load before the acknowledgement.
       const disclosed = msg.kind === "tryon" && msg.data?.sending === true && visibleDisclosure(slot);
       const thumbnails = pictures ? slot.querySelectorAll("[data-inline-jpeg] img").length : 0;
       requestAnimationFrame(nextFrame => {
-        if (slots.get(paint.card) !== slot || slot.pendingPaint !== paint) return;
-        slot.pendingPaint = null;
+        if (slots.get(update.card) !== slot || slot.update !== update) return;
+        // Keep timing, thumbnails and disclosure out of later evictions.
+        const paint = { ...update };
         // The callback timestamps share a timeline. They describe WebKit
         // scheduling, not when the compositor showed the pixels. Omit a
         // stale sample after a long suspension without losing the paint.

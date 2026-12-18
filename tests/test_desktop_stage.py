@@ -613,6 +613,24 @@ def test_rail_eviction_retires_only_its_own_timer_without_reporting_a_paint():
     assert set(st.arrived) == {"b"}
 
 
+def test_eviction_after_paint_retires_only_the_matching_slot():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("c_1"))
+    st.from_page(_paint(1))
+    st.from_brain(_card("c_2"))
+    old = dict(type="evicted", card="c_1", state="ready", paint_seq=1)
+    assert st.from_page(json.dumps(old)) == []
+    last = {"type": "dismiss", "id": "c_2"}
+    assert st.from_brain(last) == [("hide",), ("run", last)]
+    st.from_brain(_card("c_1"))
+    st.from_brain(_card("c_2"))
+    for stale in (old, dict(old, state="pending", paint_seq=3)):
+        assert st.from_page(json.dumps(stale)) == []
+    assert st.from_brain(last) == [("run", last)]
+    assert st.from_page(_shown("c_1", 3)) == [("present",)]
+
+
 def test_malformed_card_cannot_unmask_the_page_or_start_a_timer():
     st = stage_page.PageState(_Clock())
     st.from_page('{"type":"loaded"}')

@@ -127,10 +127,10 @@ class PageState:
       ("working_latency", seconds)  acceptance to paint, including delivery
 
     Only a matching "shown" from the page can present the window. The
-    host hides it immediately on the last dismissal. The page also sends
-    "empty" in DOM order for cases where it evicted a card the brain still
-    owns. Neither direction waits on animation frames a hidden view may
-    hold back. A disclosure also needs a matching paint report. The one-use
+    host hides it immediately on the last dismissal. The page still
+    sends "empty" in DOM order if a dismissal overtakes an eviction.
+    Neither direction waits on animation frames a hidden view may hold
+    back. A disclosure also needs a matching paint report. The one-use
     acknowledgement stays in the host.
     """
 
@@ -139,9 +139,9 @@ class PageState:
         self.loaded = False
         self.pending: list[dict] = []
         self.paint_seq = 0
-        # Track IDs until the hub dismisses them, even after paint has
-        # consumed the timer. Replacements keep their original ID.
-        self.live: set[str] = set()
+        # A painted slot stays live until dismissed or evicted. A late
+        # eviction must never remove a replacement with the same ID.
+        self.live: dict[str, tuple[int, str]] = {}
         self.arrived: dict[str, _Arrival] = {}
         # Between a mask and the next card nothing may show the window: a late
         # "shown" can only belong to a card from before the mask.
@@ -161,11 +161,11 @@ class PageState:
             cid = msg.get("id")
             if not isinstance(cid, str) or not _ID.fullmatch(cid) or msg.get("state") not in _STATES:
                 return []
-            self.live.add(cid)
             self.masked = False
             # Two updates can share both id and state before the first paint.
             # Only the local page needs the sequence, never the stage hub.
             self.paint_seq += 1
+            self.live[cid] = (self.paint_seq, msg["state"])
             msg = dict(msg, paint_seq=self.paint_seq)
             now = self.clock()
             accepted = None
@@ -213,7 +213,7 @@ class PageState:
         elif msg.get("type") == "dismiss":
             cid = msg.get("id")
             if isinstance(cid, str) and cid in self.live:
-                self.live.remove(cid)
+                del self.live[cid]
                 self.arrived.pop(cid, None)
                 if self.loaded and not self.live:
                     return [("hide",), ("run", msg)]
@@ -238,7 +238,13 @@ class PageState:
             return []  # nothing counts before the page said it can render
         if kind == "empty":
             return [("hide",)]
-        if kind in ("shown", "painted", "evicted"):
+        if kind == "evicted":
+            cid = msg["card"]
+            if self.live.get(cid) == (msg["paint_seq"], msg["state"]):
+                del self.live[cid]
+                self.arrived.pop(cid, None)
+            return []
+        if kind in ("shown", "painted"):
             arrival = self.arrived.get(msg["card"])
             if arrival is None or arrival.paint_seq != msg["paint_seq"] or arrival.state != msg["state"]:
                 return []
@@ -253,8 +259,6 @@ class PageState:
             ):
                 return []
             del self.arrived[msg["card"]]
-            if kind == "evicted":
-                return []  # left the rail before paint, so there is no timing sample
             now = self.clock()
             paint = ("painted", msg["card"], msg["state"], now - arrival.received)
             if "thumbnails" in msg:

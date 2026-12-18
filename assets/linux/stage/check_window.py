@@ -481,12 +481,29 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
         })()"""
         return json.loads(evaluate(script, text=True))
 
+    # Exercise all stage.v1 kinds, including the plain text previews.
+    photo = dict(
+        pose="front",
+        unaltered=True,
+        image=evaluate("document.createElement('canvas').toDataURL('image/jpeg')", text=True),
+    )
+    refusal = card("status", "That didn't work", variant="notice", text="Please try again.")
     cases = (
         ("working", volume),
         ("working", track),
         ("weather", forecast),
         ("searching", card("answer", "How do I care for a wool coat?", text="Brush it gently.")),
         ("shopping", card("products", "Jackets", items=[dict(name="Coat", price="£49")])),
+        ("searching", refusal | {"state": "error", "private": False}),
+        ("searching", card("results", "Wool care", items=[dict(title="Care guide", url="https://example.org")])),
+        ("working", card("camera", "Camera", phase="waiting")),
+        ("working", card("profile", "Studio view", photos=[photo])),
+        ("working", card("tryon", "Jacket", sending=True, name="Jacket", provider="FASHN")),
+        ("working", card("confirm", "Start again?", text="Replace this selection?")),
+        ("working", card("did_you_mean", "Which one?", text="Coat or jacket?")),
+        ("working", card("outfit", "Outfit", text="Jacket and trousers")),
+        ("working", card("avatar3d", "Avatar", text="Front view")),
+        ("working", card("compare", "Compare", text="Two jackets")),
     )
     for count in range(3):
         for label, result in cases:
@@ -499,6 +516,8 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
             start = positions()
             show(result | {"id": pending["id"]})
             assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            if result["state"] == "error":
+                assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
             end = positions()
             assert max(abs(a - b) for a, b in zip(start, end, strict=True)) <= 1, (result["title"], start, end)
     stage.clear()
@@ -850,6 +869,11 @@ def main():
                 show(notice)
                 assert evaluate("document.querySelector('#focus [data-card-id=status]').offsetWidth > 0")
                 assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
+                assert evaluate("""(() => {
+                    const r = document.querySelector('#focus .cc-notice').getBoundingClientRect();
+                    return Math.abs(r.x + r.width / 2 - innerWidth / 2) <= 1
+                        && Math.abs(r.y + r.height / 2 - innerHeight / 2) <= 1;
+                })()"""), "A standalone speech notice should stay centred"
                 assert evaluate("document.querySelectorAll('#rail article').length === 2")
                 if manual:
                     dismiss_focused("status", "#focus article[data-card-id=info]")

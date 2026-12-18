@@ -1717,6 +1717,7 @@ class Session:
             supports_media="media.mpris" in self.capabilities,
             supports_now_playing="media.now" in self.capabilities,
             supports_url="open.url" in self.capabilities,
+            supports_url_brave="open.url_brave" in self.capabilities,
             supports_music_search=self.music_search_ok(),
         )
         if intent is None or intent.kind not in ("music", "media", "volume", "open"):

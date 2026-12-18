@@ -166,8 +166,13 @@
         slot.pendingPaint = null;
         if (pictures) {
           paint.thumbnails = thumbnails;
-          paint.thumbnails_next = slot.querySelectorAll("[data-inline-jpeg] img").length;
-          paint.thumbnails_expected = slot.querySelectorAll("[data-inline-jpeg]").length;
+          // If a decoder error removed the studio set between frames,
+          // only the first sample describes it. The host accepts that alone.
+          const next = slot.querySelectorAll("[data-inline-jpeg] img").length;
+          if (next >= thumbnails) {
+            paint.thumbnails_next = next;
+            paint.thumbnails_expected = slot.querySelectorAll("[data-inline-jpeg]").length;
+          }
         }
         if (disclosed && visibleDisclosure(slot)) paint.disclosed = true;
         post({ type: "painted", ...paint });

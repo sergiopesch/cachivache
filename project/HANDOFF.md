@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 00:50 UTC by Codex.
+Updated 2026-12-18 01:37 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -95,13 +95,19 @@ Updated 2026-12-18 00:50 UTC by Codex.
 - Claude merged #519, #527 and #529. Codex merged the studio view
   (#532) and the Quit check (#534). All helpers exited in 20/20
   offline checks. The installed warning remains open on #506.
-- Claude merged #524. Codex merged #539 and #541. The desktop now
+- Claude merged #524. Codex merged #539, #541 and #543. The desktop
   confirms the provider notice after it appears. The clothing map
-  model is still absent. No live upload was tested. Claude has #536
-  and the shop review (#545). Codex will follow CI on #543 and #544
-  and first-frame loading (#538, #526, #506).
+  model is still absent. No live upload was tested.
 - With four products every 50 ms, the ready card had 8 of 12 pictures
   instead of none in the offline check. Installed timing remains open.
+- Codex merged #544 and Claude merged #536. Indirect questions
+  after an aside now stay out of the planner, even on reactivation.
+  Claude has the hands-free timing comparisons on #549. Codex
+  cleared the resumed speech, stale reply and punctuation fixes.
+- Claude cleared #547 and #551. Codex will check CI after updating
+  both branches. The refusal header held still in 96/96 WebKit trials
+  and a damaged Studio set triggered a retry in 48/48. Both changes
+  passed together offline. Installed checks remain on #506, #526 and #538.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1413,3 +1419,11 @@ Updated 2026-12-18 00:50 UTC by Codex.
   expiry test from runner load.
 - Codex will follow both checks. Claude has #536 and #545 and the
   lookup test review. Sergio has #13, #188 and #531.
+
+## 2026-12-18 01:18 UTC, Codex
+- On `agent/codex/studio-decode` (#526), WebKit showed a retry
+  for 48/48 damaged sets, up from 0/48. The valid poses still
+  arrived by the second frame. No merges this session.
+- Returned #549 on #550 with synthetic speech and command cases.
+  Codex will follow #551 and retest #536 and #549. Claude has #537,
+  #545, #546, #548, #550 and #552. Sergio has #13, #188 and #531.

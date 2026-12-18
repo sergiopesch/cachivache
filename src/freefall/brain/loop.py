@@ -338,6 +338,11 @@ class Brain:
         self._prev_actions: list[str] = []
         self._repeat_streak = 0
         self._repeat_blocked = 0
+        # Apps this run already opened (lower case): a second `open` of the
+        # same one would be a second window (18 Dec: one per turn).
+        self._opens: set[str] = set()
+        # Input found no app to go to, and none has reached one since.
+        self._no_target = False
 
     # ------------------------------------------------------------------ utils
     def _log(self, type_: str, **fields) -> None:
@@ -749,6 +754,24 @@ class Brain:
             return
         if "draw_checked" not in timing.extra and self.refuses_draw(cmd, timing, assessment):
             return
+        if cmd.verb == "open" and self._no_target and cmd.args["text"].strip().lower() in self._opens:
+            # Opening it gave input nowhere to go; opening it again only
+            # makes another window (18 Dec: one per turn, six turns).
+            self._not_run(cmd)
+            if assessment is not None:
+                assessment.cancel()
+            timing.dispatched_t = self.clock.now()
+            timing.extra["verdict"] = "allow"
+            timing.extra["error"] = "no_target_app: already opened in this task"
+            self.confirmed.append(f"{cmd.as_written} (skipped: this task already opened it)")
+            self.feedback.append(
+                f"{cmd.as_written} was not run: this task already opened it and input still reached no app. "
+                "Opening it again makes another window. Say why the task cannot be done and stop."
+            )
+            self.print(f"  SKIPPED {cmd.raw}: already opened")
+            self._log("open_again_skipped", line=cmd.raw)
+            self._finish_timing(timing)
+            return
         if cmd.verb in MUTATING and self._repeats(cmd):
             self._not_run(cmd)
             if assessment is not None:
@@ -843,6 +866,9 @@ class Brain:
         self._report(cmd, res.events, verdict, timing)
         if cmd.verb == "open" and res.error is None:
             self._opened = cmd.args["text"]
+            self._opens.add(cmd.args["text"].strip().lower())
+        if cmd.verb in MUTATING and res.error is None:
+            self._no_target = False  # input reached an app, or an app was opened for it
         if cmd.verb in MUTATING and not self.cfg.dry_run:
             if cmd.verb in OFF_SCREEN_VERBS and res.error is None and res.acked:
                 self._off_screen_ok = True
@@ -850,6 +876,8 @@ class Brain:
                 self._screen_acted = True
         if res.error:
             timing.extra["error"] = res.error
+            if res.error.startswith("no_target_app"):
+                self._no_target = True
             self._not_run(cmd)
             if cmd.verb in draw.ALL_DRAW_VERBS:
                 self.draw_budget.release(cmd)  # not on screen: its kept slot is free
@@ -1446,6 +1474,8 @@ class Brain:
             early = None
             if (
                 self._turn_mutated
+                # Input that reached no app changed nothing worth judging.
+                and not self._no_target
                 and self.cfg.early_done_threshold is not None
                 and self.decider is not None
                 and not self.cfg.dry_run
@@ -1495,6 +1525,10 @@ class Brain:
                 result.status = "done"
                 result.summary = self._done_summary or " ".join(self.said[-2:]) or "answered"
                 break
+            if self._no_target:
+                # A done written while input has reached no app claims
+                # something that did not happen (18 Dec: "Opened X in Brave").
+                self._done_summary = None
             if self._done_summary is None and self._asked():
                 # The model needs the user (the prompt says: use say). Another
                 # turn would only ask again on the same screen; the user

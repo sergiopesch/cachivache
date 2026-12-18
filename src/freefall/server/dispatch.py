@@ -585,7 +585,10 @@ class SessionBrain(Brain):
                 self.feedback.append(f"{cmd.raw} did not run ({error.split(':')[0]}): {hint}")
             else:
                 self.killswitch.trigger("command failed or denied")
-        elif cmd.verb in MUTATING:
+        elif cmd.verb in MUTATING and cmd.verb != "open":
+            # Only input that reached an app shows the task is moving. An
+            # `open` always works, so it cannot clear the count (18 Dec: open,
+            # refused key, open, refused key… for six turns).
             self._recoveries = 0
 
     async def report(self, timing):

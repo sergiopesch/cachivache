@@ -79,6 +79,17 @@ on one side and not here fails the tests.
   none. The brain also checks for itself that a standby session is
   connected when the words come in, and the end of a standby session counts
   as a Stop.
+- Closing early: when a peek's `session.create` carries
+  `speech.close_early` and its words are one complete instant command of a
+  kind that is whole as soon as it is heard (volume, music, pause and the
+  like; a finished sentence, one request, nothing withdrawn, never a
+  question, dictation or anything a model would take), the brain answers
+  on that same session with `input.audio.complete` and the peek's byte
+  length. The client may then close the utterance at once instead of
+  waiting out its pause, but only if it has heard no speech since that
+  peek; the request follows as usual with `peeked` and is decided again
+  from its own audio. Nothing is run, shown or sent anywhere from the
+  answer itself, and a client that gets none closes at its usual pause.
 - Live uses continuous `audio_in` between Live start and stop. It needs
   no `input.audio.end`. When the brain ends Live (including double Esc)
   or startup fails,

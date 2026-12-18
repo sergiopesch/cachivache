@@ -133,7 +133,14 @@ pub fn record_until(mut source: Command, length: Duration, done: &AtomicBool) ->
 pub struct Listener {
     child: std::process::Child,
     reader: Option<std::thread::JoinHandle<()>>,
+    complete: Complete,
 }
+
+/// The byte length of a peek whose words the brain read as one complete
+/// instant command; 0 when there is none. The reader takes it at its next
+/// read (every 20 ms) and closes that utterance if it is still the one open
+/// and no speech followed the peek ([`crate::vad::Vad::finish`]).
+pub type Complete = std::sync::Arc<std::sync::atomic::AtomicUsize>;
 
 impl Listener {
     /// Utterances come on the returned channel. The channel closes when the
@@ -150,6 +157,8 @@ impl Listener {
             .map_err(|e| format!("microphone: could not start {:?}: {e}", source.get_program()))?;
         let mut out = child.stdout.take().ok_or("microphone: no output")?;
         let (tx, rx) = mpsc::channel();
+        let complete = Complete::default();
+        let told = complete.clone();
         let reader = std::thread::spawn(move || {
             let mut vad = crate::vad::Vad::new(p);
             let mut buf = [0u8; crate::vad::FRAME_BYTES];
@@ -157,7 +166,13 @@ impl Listener {
                 match out.read(&mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
-                        for h in vad.feed_heard(&buf[..n]) {
+                        // Before this read's audio: an answer about the peek
+                        // closes the utterance as it stood when the read began.
+                        let early = match told.swap(0, std::sync::atomic::Ordering::SeqCst) {
+                            0 => None,
+                            peeked => vad.finish(peeked),
+                        };
+                        for h in early.into_iter().chain(vad.feed_heard(&buf[..n])) {
                             if let crate::vad::Heard::Utterance(u, _) = &h {
                                 // One line per utterance, no content: the journal's
                                 // timestamp marks when the VAD closed it, so the
@@ -176,9 +191,17 @@ impl Listener {
             Listener {
                 child,
                 reader: Some(reader),
+                complete,
             },
             rx,
         ))
+    }
+}
+
+impl Listener {
+    /// Where a peek's thread reports [`Complete`].
+    pub fn complete(&self) -> Complete {
+        self.complete.clone()
     }
 }
 

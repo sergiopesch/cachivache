@@ -45,6 +45,9 @@ pub struct ClientConfig {
     /// in Guide, so the brain may start lookups on the words so far (sent
     /// as `lookups.ahead`). Never set on a session that carries a request.
     pub look_ahead: bool,
+    /// A hands-free peek only: the brain may say that its words are one
+    /// complete instant command (sent as `speech.close_early`).
+    pub close_early: bool,
 }
 
 impl ClientConfig {
@@ -59,6 +62,7 @@ impl ClientConfig {
             standby: false,
             hands_free: false,
             look_ahead: false,
+            close_early: false,
         }
     }
 }
@@ -212,6 +216,9 @@ impl<T: Transport> Client<T> {
         }
         if self.cfg.look_ahead {
             capabilities.push(CAPABILITIES[12].to_string());
+        }
+        if self.cfg.close_early {
+            capabilities.push(CAPABILITIES[13].to_string());
         }
         let create = SessionCreate {
             client: self.cfg.client_name.clone(),
@@ -519,7 +526,7 @@ impl<T: Transport> Client<T> {
                     },
                 )?;
             }
-            BrainEvent::TaskUpdated(_) | BrainEvent::Other(_) => {}
+            BrainEvent::TaskUpdated(_) | BrainEvent::AudioComplete(_) | BrainEvent::Other(_) => {}
         }
         Ok(())
     }

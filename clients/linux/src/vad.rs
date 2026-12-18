@@ -222,6 +222,18 @@ impl Vad {
         }
     }
 
+    /// Close the open utterance now, without waiting out the hangover: the
+    /// brain read the peek of `peeked` bytes as one complete instant command.
+    /// Only while that peek is still the last thing heard: once speech went
+    /// on after it, or another utterance is open, nothing is closed.
+    pub fn finish(&mut self, peeked: usize) -> Option<Heard> {
+        if self.active && self.peeked == Some(peeked) {
+            self.close()
+        } else {
+            None
+        }
+    }
+
     fn close(&mut self) -> Option<Heard> {
         if !self.active {
             return None;
@@ -288,6 +300,39 @@ mod tests {
         // The rest is only the hangover's quiet.
         let rest = (whole.len() - n) as f32 / 2.0 / voice::RATE as f32;
         assert!((0.25..0.35).contains(&rest), "{rest}");
+    }
+
+    #[test]
+    fn a_complete_command_closes_at_once_unless_speech_went_on() {
+        let mut v = Vad::new(Params::default());
+        v.feed_heard(&hiss(400));
+        let mut out = v.feed_heard(&tone(600, 8000.0));
+        out.extend(v.feed_heard(&hiss(200)));
+        let [Heard::Peek(peek)] = &out[..] else {
+            panic!("expected one peek, got {out:?}");
+        };
+        // Another length is another peek: nothing closes.
+        assert_eq!(v.finish(peek.len() + 2), None);
+        // 200 ms into the 450 ms pause: closed now, with its peek's length.
+        let Some(Heard::Utterance(whole, Some(n))) = v.finish(peek.len()) else {
+            panic!("expected the utterance");
+        };
+        assert_eq!(n, peek.len());
+        assert_eq!(&whole[..n], &peek[..]);
+        assert!(!v.active());
+        // Closed: the rest of the pause gives nothing more, and a second answer nothing.
+        assert!(v.feed_heard(&hiss(600)).is_empty());
+        assert_eq!(v.finish(peek.len()), None);
+
+        // He went on after the pause: the answer about the first part closes nothing.
+        let mut out = v.feed_heard(&tone(600, 8000.0));
+        out.extend(v.feed_heard(&hiss(200)));
+        let [Heard::Peek(first)] = &out[..] else {
+            panic!("expected one peek, got {out:?}");
+        };
+        assert!(v.feed_heard(&tone(200, 8000.0)).is_empty());
+        assert_eq!(v.finish(first.len()), None);
+        assert!(v.active());
     }
 
     #[test]

@@ -391,9 +391,12 @@ fn send_speech_peeked<T: Transport>(
 ///
 /// What the peek's session tells the brain about the listening client is
 /// decided by [`PeekFor::of`].
-pub fn peek(client_name: &str, a: &Args, pcm: &[u8], listener: PeekFor, cancel: &AtomicBool) -> Result<(), String> {
+///
+/// `Ok(true)`: the brain read these words as one complete instant command
+/// ([`PeekFor::close`]); the listener may close the utterance now.
+pub fn peek(client_name: &str, a: &Args, pcm: &[u8], listener: PeekFor, cancel: &AtomicBool) -> Result<bool, String> {
     if cancel.load(Ordering::SeqCst) {
-        return Ok(());
+        return Ok(false);
     }
     let launch = crate::transport::launch_token_from_env();
     let t = WsTransport::connect_with(&a.brain, Duration::from_secs(2), launch.as_deref())?;
@@ -411,6 +414,10 @@ pub struct PeekFor {
     pub lookups: bool,
     /// `media.mpris`: the listener plays Spotify items.
     pub media: bool,
+    /// `speech.close_early`: wait a moment for the brain to say that the
+    /// words are one complete instant command. Nothing leaves the computer
+    /// for it and nothing runs from it, so any hands-free listener may ask.
+    pub close: bool,
 }
 
 impl PeekFor {
@@ -424,6 +431,7 @@ impl PeekFor {
         PeekFor {
             lookups,
             media: lookups && media,
+            close: true,
         }
     }
 }
@@ -444,8 +452,14 @@ impl Launcher for PeekLauncher {
     }
 }
 
+/// How long a peek waits for `input.audio.complete`: the pause that closes
+/// an utterance by itself is over by then (vad hangover 450 ms less the
+/// 150 ms before a peek), and a later answer would close nothing.
+pub const COMPLETE_WAIT: Duration = Duration::from_millis(300);
+
 /// [`peek`] over any transport. `cancelled` is checked after the handshake,
-/// before each chunk and before the marker.
+/// before each chunk and before the marker, and ends the wait for the
+/// brain's answer.
 pub fn peek_over<T: Transport>(
     client_name: &str,
     t: T,
@@ -453,28 +467,43 @@ pub fn peek_over<T: Transport>(
     pcm: &[u8],
     listener: PeekFor,
     cancelled: impl Fn() -> bool,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let mut cfg = ClientConfig::new(client_name);
     cfg.mode = Mode::DryRun;
     cfg.look_ahead = listener.lookups;
+    cfg.close_early = listener.close;
     let mut c = Client::new(cfg, t, crate::fakes::backends(None).0);
     c.set_launcher(Box::new(PeekLauncher {
         media: listener.lookups && listener.media,
     }));
     let created = c.start(Duration::from_secs(2))?;
     if created.voice_local != Some(true) && !cloud_speech {
-        return Ok(());
+        return Ok(false);
     }
     for chunk in pcm.chunks(crate::voice::CHUNK_BYTES) {
         if cancelled() {
-            return Ok(());
+            return Ok(false);
         }
         c.send_audio(chunk)?;
     }
     if cancelled() {
-        return Ok(());
+        return Ok(false);
     }
-    c.peek_audio()
+    c.peek_audio()?;
+    if !listener.close {
+        return Ok(false);
+    }
+    let sent = Instant::now();
+    while let Some(left) = COMPLETE_WAIT.checked_sub(sent.elapsed()) {
+        if cancelled() {
+            break;
+        }
+        // Short reads: a cancel (the utterance closed or went on) ends the wait.
+        if let Some(BrainEvent::AudioComplete(done)) = c.pump(left.min(Duration::from_millis(10)))? {
+            return Ok(done.peeked == pcm.len());
+        }
+    }
+    Ok(false)
 }
 
 /// The first screen frame, unless a Stop came in while the request was
@@ -977,6 +1006,65 @@ mod tests {
         (frames, marker)
     }
 
+    /// What the peek reports when the brain answers `answer` (a peeked length) or nothing.
+    fn peek_answered(listener: PeekFor, answer: Option<usize>) -> (bool, Vec<String>) {
+        use crate::protocol::{encode, ev};
+        use crate::transport::{Incoming, mem_pair};
+        use serde_json::json;
+
+        let (transport, mut brain) = mem_pair();
+        let created = json!({"session": "s_1", "brain": "test", "voice_local": true});
+        brain
+            .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+            .unwrap();
+        if let Some(peeked) = answer {
+            let done = json!({"peeked": peeked});
+            brain
+                .send_text(encode(ev::INPUT_AUDIO_COMPLETE, Some("s_1"), 0.0, 2, &done))
+                .unwrap();
+        }
+        let whole = peek_over("freefall-linux/0.1", transport, false, &[0u8; 8], listener, || false).unwrap();
+        let mut caps = Vec::new();
+        while let Some(m) = brain.recv(Duration::from_millis(50)).unwrap() {
+            match m {
+                Incoming::Text(t) => {
+                    let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+                    if let Some(c) = v["data"]["capabilities"].as_array() {
+                        caps = c.iter().map(|c| c.as_str().unwrap().to_string()).collect();
+                    }
+                }
+                Incoming::Closed => break,
+                Incoming::Binary(_) => {}
+            }
+        }
+        (whole, caps)
+    }
+
+    /// The brain's word that the peek is one complete instant command is
+    /// taken only for this peek's own bytes, and only by a peek that asked.
+    #[test]
+    fn a_peek_reports_a_complete_command_only_for_its_own_audio() {
+        let asking = PeekFor {
+            close: true,
+            ..PeekFor::default()
+        };
+        let (whole, caps) = peek_answered(asking, Some(8));
+        assert!(whole);
+        assert!(caps.iter().any(|c| c == "speech.close_early"), "{caps:?}");
+        // Another length is another peek's answer.
+        assert!(!peek_answered(asking, Some(10)).0);
+        // No answer within the wait: the pause closes the utterance as before.
+        let t0 = Instant::now();
+        assert!(!peek_answered(asking, None).0);
+        assert!(t0.elapsed() >= COMPLETE_WAIT);
+        // A peek that did not ask neither says so nor waits.
+        let t0 = Instant::now();
+        let (whole, caps) = peek_answered(PeekFor::default(), Some(8));
+        assert!(!whole);
+        assert!(!caps.iter().any(|c| c == "speech.close_early"), "{caps:?}");
+        assert!(t0.elapsed() < COMPLETE_WAIT);
+    }
+
     /// The capabilities a peek's session.create carried.
     fn peek_capabilities(listener: PeekFor) -> Vec<String> {
         use crate::protocol::{encode, ev};
@@ -1025,7 +1113,14 @@ mod tests {
         assert_eq!(caps(&private, true), (false, false));
         // No standby connection to carry an idle Stop: nothing either.
         let a = parse_args(&s(&normal)).unwrap();
-        assert_eq!(PeekFor::of(&a, true, false), PeekFor::default());
+        // It may still close a complete command early: that sends nothing anywhere.
+        assert_eq!(
+            PeekFor::of(&a, true, false),
+            PeekFor {
+                close: true,
+                ..PeekFor::default()
+            }
+        );
         // A peek that was told nothing (an older caller) says nothing.
         assert_eq!(
             peek_capabilities(PeekFor::default())

@@ -493,11 +493,13 @@ fn hands_free(
     let listening = || eprintln!("Listening… hands-free, just speak. Press {talk_keys} again to stop listening.");
     let peek_args = a.clone();
     let peek_stops = stops.clone();
+    let complete = listener.complete();
     let peek = move |pcm: Vec<u8>, cancel: std::sync::Arc<AtomicBool>| {
         // In the background: the brain starts transcribing during the
         // hangover. A failed peek only costs the usual transcription.
         let a = peek_args.clone();
         let stops = peek_stops.clone();
+        let complete = complete.clone();
         std::thread::spawn(move || {
             // Guide and Private listeners are handled in runner::PeekFor.
             // Lookups ahead also need a standby session connected at this
@@ -505,7 +507,12 @@ fn hands_free(
             // to the brain. Not at start-up or while it reconnects.
             let listener =
                 freefall_client_core::runner::PeekFor::of(&a, cfg!(target_os = "linux"), stops.reaches_brain());
-            let _ = freefall_client_core::runner::peek(crate::CLIENT_NAME, &a, &pcm, listener, &cancel);
+            // The brain may answer that these words are one complete
+            // instant command ("Turn the volume down."): the utterance then
+            // closes now, not at the end of its pause, if nothing was said since.
+            if let Ok(true) = freefall_client_core::runner::peek(crate::CLIENT_NAME, &a, &pcm, listener, &cancel) {
+                complete.store(pcm.len(), Ordering::SeqCst);
+            }
         });
     };
     let end = listen(rx, &heard, gate, listening, peek, |pcm, peeked| {

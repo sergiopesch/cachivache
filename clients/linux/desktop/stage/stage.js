@@ -120,17 +120,26 @@
     else focusArticle(slot);
   }
 
-  // Moving a result to the hidden rail collapses its selection in WebKit.
-  // Keep the endpoints on that result so removal or clear drops them too.
-  function rememberSelection(slot) {
+  // WebKit collapses a selection when its card changes parents.
+  function selectionIn(slot) {
     const selection = getSelection();
     if (selection.isCollapsed) return;
     const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
     if (slot.contains(anchorNode) && slot.contains(focusNode)) {
-      slot.coveredSelection = { anchorNode, anchorOffset, focusNode, focusOffset };
-    } else if (selection.getRangeAt(0).intersectsNode(slot)) {
-      // A selection spanning cards would grow to include the notice itself.
+      return { slot, anchorNode, anchorOffset, focusNode, focusOffset };
+    }
+    if (selection.getRangeAt(0).intersectsNode(slot)) {
+      // A selection spanning cards could grow to include a different result.
       selection.removeAllRanges();
+    }
+  }
+
+  function restoreSelection(saved) {
+    if (!saved || !getSelection().isCollapsed) return;
+    const { slot, anchorNode, anchorOffset, focusNode, focusOffset } = saved;
+    // A photo decoder can replace content even while the result is hidden.
+    if (!slot.querySelector(".cc-notice") && slot.contains(anchorNode) && slot.contains(focusNode)) {
+      getSelection().setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
     }
   }
 
@@ -157,8 +166,10 @@
     // control, so remember it for expiry while this notice is on top.
     const superseded = current?.querySelector(".cc-notice");
     const notice = slot.querySelector(".cc-notice");
+    const selected = (current && !superseded && selectionIn(current)) ||
+      (slot.parentNode === rail && selectionIn(slot));
     if (notice) {
-      if (current && !superseded) rememberSelection(current);
+      if (selected && selected.slot === current) current.coveredSelection = selected;
       if (superseded) slot.previousControl = current.previousControl;
       else if (current?.contains(active) || rail.contains(active)) slot.previousControl = active;
     }
@@ -189,6 +200,8 @@
     if (active?.isConnected && active !== document.body && document.activeElement === document.body) {
       active.focus({ preventScroll: slot.readingTop != null });
     }
+    // Focusing an article also collapses the selection. Restore it last.
+    if (!notice) return selected;
   }
 
   // The shop swaps priced results into existing rows. Sizes can wrap
@@ -335,10 +348,11 @@
     if (current === slot && rail.contains(active) && slot.querySelector(".cc-notice")) {
       slot.previousControl = active;
     }
-    toFocus(slot);
+    const selected = toFocus(slot);
     const list = reading && slot.querySelector(".cc-products[tabindex]");
     if (list) list.focus({ preventScroll: true });
     else target?.focus();
+    restoreSelection(selected);
     restoreReadingPosition(slot, pageEnd);
     // Visibility: sent at once, in order with "empty", because a hidden view
     // may hold animation frames back. This alone never confirms disclosure.
@@ -399,24 +413,19 @@
     const next = wasFocus && rail.firstElementChild;
     if (next) rememberShop(next);
     // Check before removing the notice: the reader may have selected it instead.
-    const saved = next?.coveredSelection;
-    const restoreSelection = saved && getSelection().isCollapsed;
-    if (saved) delete next.coveredSelection;
+    const saved = getSelection().isCollapsed && next?.coveredSelection;
+    if (next) delete next.coveredSelection;
     const restore = slot.contains(document.activeElement);
     const neighbour = slot.nextElementSibling ?? slot.previousElementSibling;
     slot.remove();
-    if (next) toFocus(next);
+    const selected = next && toFocus(next);
     if (!wasFocus) updateListFocus();
     if (!slots.size) post({ type: "empty" });
     else if (restore) focusArticle(neighbour ?? focus);
     else if (wasFocus && slot.previousControl && slot.querySelector(".cc-notice")) {
       restoreControl(slot.previousControl, focus);
     }
-    // A photo decoder can replace content even while the result is hidden.
-    if (restoreSelection && !next.querySelector(".cc-notice") &&
-        next.contains(saved.anchorNode) && next.contains(saved.focusNode)) {
-      getSelection().setBaseAndExtent(saved.anchorNode, saved.anchorOffset, saved.focusNode, saved.focusOffset);
-    }
+    restoreSelection(selected || saved);
     if (wasFocus || expanding) restoreReadingPosition(focus.firstElementChild);
   }
 

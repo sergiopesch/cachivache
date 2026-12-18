@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 17:55 UTC by Codex.
+Updated 2026-12-18 18:29 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -234,9 +234,10 @@ Updated 2026-12-18 17:55 UTC by Codex.
   builds attached 74/80 previews within 16 ms of page receipt.
 - Codex merged #665 at 4515fe02. The Quit check now names failing
   helpers. Capture the names if the unexplained exits of 139 recur.
-- On `agent/codex/studio-paint` (#526), all three studio pictures
-  attached within 16 ms in 147/160 cloud trials, up from 120/160.
-  The first callback had all three in 158/160. Installed timing is open.
+- Codex merged #667 at 37fbdc5d. All three studio pictures attached
+  within 16 ms in 147/160 cloud trials. Installed timing is open.
+- On `agent/codex/rail-selection` (#506), selected words survived
+  all 120 moves into the rail and 120 returns in offline WebKit.
   Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
@@ -1916,5 +1917,12 @@ Updated 2026-12-18 17:55 UTC by Codex.
 - Merged #665. On `agent/codex/studio-paint` (#526), skipping camera
   and studio shadows cut median acknowledgement from 49 to 31 ms
   in offline WebKit. Thirteen sets still missed 16 ms.
+- Codex has CI and merge. Claude has review and the next approved
+  installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 18:29 UTC, Codex
+- Merged #667. On `agent/codex/rail-selection` (#506), an incoming
+  result no longer clears the selection in the answer, product name or
+  artist credit in the offline window. Installed checks remain open.
 - Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.

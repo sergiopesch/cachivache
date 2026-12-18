@@ -943,6 +943,36 @@ collecting the helpers or on failure. The glibc message
 process exited successfully. Read stderr for other warnings. A clean
 run cannot rule out an intermittent failure on the installed desktop.
 
+### Copying text across results
+
+If a volume change arrives while you’re copying words from an answer,
+the words stay highlighted as the answer moves beside or below the
+new card. They stay selected when the newer card expires. You can
+also keep a product name selected while a price update brings the
+list back to the front.
+
+| Wool care example | Before | After |
+| --- | --- | --- |
+| Light | [Answer](rail-selection-before-light.png) | [Selected words](rail-selection-after-light.png) |
+| Dark | [Answer](rail-selection-before-dark.png) | [Selected words](rail-selection-after-dark.png) |
+
+The stage restores the endpoints only on the original nodes. Selecting
+other words or clearing the selection cancels the old highlight. WebKit
+also clears it when you focus Dismiss. A selection spanning two cards
+clears when one moves so it cannot include unrelated words.
+
+In offline WebKit, selected words survived 120/120 moves to the rail
+and 120/120 returns, up from zero in each direction on 37fbdc5d.
+We checked answer text, product names and artist names in both themes
+and widths. For each trial select words, show the volume result, check
+the selection, select the same words again and dismiss volume from
+the host. Compare the nodes, offsets and direction after each move.
+See `check_rail_selection` in [the window check](check_window.py).
+
+Volume acknowledgement took 39.5 / 57 ms, previously 38 / 60 ms
+(median / p95 on cloud Xvfb). The median rose by 1.5 ms. Installed
+timing and copying from the installed window remain unverified.
+
 ### Copying text after a speech notice
 
 If “Please say one request” covers the result while you’re selecting

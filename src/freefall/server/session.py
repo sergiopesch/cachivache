@@ -2071,6 +2071,19 @@ class Session:
         volume step, level or mute, an app by name (never a folder), a site
         from the brain's list. Never typed text, a click, a key press, an
         output or device switch."""
+        # Refusal first, on what the command means, whatever this client
+        # can run: an open his words refuse or only ask about is never
+        # planned either (Codex on #716: without open.url it was).
+        meant = instant.match(
+            command,
+            platform=self.platform,
+            supports_media=True,
+            supports_now_playing=True,
+            supports_url=True,
+            supports_url_brave=True,
+        )
+        if meant is not None and meant.kind == "open" and self._NO_OPEN.search(request.replace("\u2019", "'")):
+            return self._REFUSED_OPEN
         if self.mode == "guide" or self.private_capture:
             return None
         intent = instant.match(
@@ -2092,11 +2105,6 @@ class Session:
             return intent if self._DO_VOLUME.fullmatch(intent.text) else None
         if intent.kind != "open":
             return None
-        if self._NO_OPEN.search(request.replace("\u2019", "'")):
-            # Round 35c: "how do I open X?" came back as DO open X. His words
-            # ask about opening or refuse it. Decided on the parsed intent,
-            # whatever wording the router used: the caller plans nothing.
-            return self._REFUSED_OPEN
         if self._NOT_OPEN.search(request):
             # 18 Dec round 31: "Close or brave windows." came back as
             # DO open brave windows. Nothing opens for a request to close.

@@ -2966,11 +2966,12 @@ def test_a_router_command_never_runs_past_the_guards(monkeypatch, said, reply):
     ],
 )
 def test_a_question_or_refusal_about_opening_opens_nothing_and_is_not_planned(monkeypatch, said, reply):
-    planned = []
-    caps = ["media.mpris", "open.url", "open.app_only", "system.exact"]
-    seen = asyncio.run(_decided(monkeypatch, said, reply, caps, planned))
-    assert not [c for e in seen if e["type"] == "computer.commands" for c in e["data"]["cmds"]]
-    assert not planned
+    # With and without the capabilities that would run it (Codex on #716).
+    for caps in (["media.mpris", "open.url", "open.app_only", "system.exact"], ["media.mpris"], []):
+        planned = []
+        seen = asyncio.run(_decided(monkeypatch, said, reply, caps, planned))
+        assert not [c for e in seen if e["type"] == "computer.commands" for c in e["data"]["cmds"]]
+        assert not planned
 
 
 def test_an_app_the_router_names_opens_app_only(monkeypatch):

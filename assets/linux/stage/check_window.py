@@ -579,7 +579,41 @@ def delay_photo_error(evaluate):
     })()""")
 
 
-def check_tryon(stage, show, evaluate, *, timings=False, contrast=False):
+def time_tryon(show, evaluate, preview):
+    """Time one fresh JPEG on WebKit's clock, even if it misses both callbacks."""
+    # Arm before delivery so the clock excludes canvas generation, IPC and observer setup.
+    # Match this update's JPEG, since a previous preview may still be visible.
+    assert evaluate("""(() => {
+        const stage = window.cachivacheStage;
+        const receive = stage.receive;
+        const focus = document.querySelector("#focus");
+        window.attachmentMs = null;
+        let start, source;
+        const observer = new MutationObserver(() => {
+            const now = performance.now();
+            if (source && focus.querySelector(".cc-tryon img")?.src === source) {
+                window.attachmentMs = now - start;
+                observer.disconnect();
+            }
+        });
+        observer.observe(focus, {childList: true, subtree: true});
+        stage.receive = msg => {
+            stage.receive = receive;
+            source = msg.data.image;
+            start = performance.now();
+            receive.call(stage, msg);
+        };
+        return true;
+    })()""")
+    with redirect_stderr(StringIO()) as log:
+        show(preview)
+    report = log.getvalue().strip()
+    assert re.search(r"thumbnails=[01] thumbnails_next=[01] thumbnails_expected=1$", report), report
+    wait_for(lambda: evaluate("Number.isFinite(window.attachmentMs)"))
+    return report, float(evaluate("window.attachmentMs", text=True))
+
+
+def check_tryon(stage, show, evaluate, *, timing_scheme=None, contrast=False):
     """A single private JPEG with a visible provider, no product link or purchase action."""
 
     def picture(width, height, tint=0):
@@ -615,19 +649,36 @@ def check_tryon(stage, show, evaluate, *, timings=False, contrast=False):
     def changed(**fields):
         return result | {"data": result["data"] | fields}
 
-    if timings:
-        for n in range(14):
-            log = StringIO()
-            with redirect_stderr(log):
-                show(changed(image=picture(683, 1024, n * 9)))
-            if n >= 4:
-                print(log.getvalue().strip())
-        stage.clear()
-        return
-
     confirmed = []
     stage.on_shown = lambda cid, ack: confirmed.append((cid, ack))
     sending = card("tryon", name, name=name, provider="FASHN", sending=True, ack="notice_1")
+    if timing_scheme is not None:
+        # Use distinct JPEGs across both paths and themes to avoid decoded image reuse.
+        tints = itertools.count(128 if timing_scheme == Adw.ColorScheme.FORCE_DARK else 4, 4)
+        for case in ("direct", "after_notice"):
+            samples = []
+            for n in range(14):
+                preview = changed(image=picture(683, 1024, next(tints)))
+                if case == "after_notice":
+                    ack = f"notice_{n}"
+                    with redirect_stderr(StringIO()):
+                        show(sending | {"data": sending["data"] | {"ack": ack}})
+                    assert confirmed == [("tryon", ack)]
+                    confirmed.clear()
+                report, elapsed = time_tryon(show, evaluate, preview)
+                if n >= 4:
+                    samples.append(elapsed)
+                    print(f"{timing_scheme.value_nick} {case} attachment={elapsed:.1f} ms")
+                    print(report)  # Keep the paint record intact for paint_report.py.
+            p95 = sorted(samples)[math.ceil(0.95 * len(samples)) - 1]
+            print(
+                f"{timing_scheme.value_nick} {case} n={len(samples)} "
+                f"attachment_median={statistics.median(samples):.1f} ms attachment_p95={p95:.1f} ms "
+                f"within_16ms={sum(ms <= 16 for ms in samples)}"
+            )
+            stage.clear()
+        return
+
     show(sending)
     assert confirmed == [("tryon", "notice_1")]
     # An oversized item pushes the provider line outside the viewport.
@@ -1298,7 +1349,9 @@ def main():
     parser.add_argument("--narrow", action="store_true")
     parser.add_argument("--shop-timings", action="store_true", help="Measure fresh and late shop pictures by theme")
     parser.add_argument(
-        "--tryon-timings", action="store_true", help="Log ten fresh pictures per theme after four warm-ups"
+        "--tryon-timings",
+        action="store_true",
+        help="Time ten fresh previews per theme directly and after a provider notice",
     )
     parser.add_argument("--timings-only", action="store_true", help="Skip layout assertions on the baseline")
     parser.add_argument("--contrast", action="store_true", help="Check painted controls in the fictional web view")
@@ -1385,7 +1438,8 @@ def main():
             stage.clear()
             continue
         if args.tryon_timings:
-            check_tryon(stage, show, evaluate, timings=True)
+            check_tryon(stage, show, evaluate, timing_scheme=scheme)
+            assert not actions
             continue
         if not args.timings_only:
             name = "Long Kensington Heritage double-breasted cotton trench coat with a detachable lining in honey beige"

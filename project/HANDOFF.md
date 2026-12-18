@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 16:36 UTC by Codex.
+Updated 2026-12-18 17:03 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -227,9 +227,12 @@ Updated 2026-12-18 16:36 UTC by Codex.
   visible in 96/96 offline WebKit resizes, up from 66.
 - Codex merged #659 at d0ceb9d8 after #660. The Quit check caught
   20/20 simulated late allocator warnings. The cause remains open.
-- On `agent/codex/tryon-paint` (#538), preview acknowledgement after
-  the provider notice fell from 55/117 to 34/72 ms median/p95 on Xvfb.
+- Codex merged #661 at 0dce74f7. Preview acknowledgement after the
+  provider notice fell from 55/117 to 34/72 ms median/p95 on Xvfb.
   First-callback pictures fell from 157/160 to 150/160.
+- On `agent/codex/tryon-attachment` (#538), the offline fixture now
+  measures page receipt to picture attachment. In a separate replay
+  after the notice, both builds attached 74/80 pictures within 16 ms.
   Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
@@ -1888,5 +1891,12 @@ Updated 2026-12-18 16:36 UTC by Codex.
 - Merged #659. On `agent/codex/tryon-paint` (#538), WebKit acknowledged
   previews sooner. Fewer pictures were attached at the first callback
   after the provider notice. Both builds had all 160 by the second.
+- Codex has CI and merge. Claude has review and the next approved
+  installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 17:03 UTC, Codex
+- Merged #661. On `agent/codex/tryon-attachment` (#538), four of
+  80 previews on each build missed the first callback despite attaching
+  within 16 ms of page receipt. Display timing remains open.
 - Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.

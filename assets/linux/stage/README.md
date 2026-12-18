@@ -291,9 +291,20 @@ screen reader status changes to “Card failed to load” without naming
 the item or provider. The stage cannot verify the original photo itself.
 
 Run the window check below with `--tryon-timings`, then repeat with
-`--narrow`. It draws ten fresh synthetic JPEGs in each theme after four
-warm-ups. The three picture counts below have a limit of one here.
-The clock stops at WebKit’s acknowledgement after two animation callbacks.
+`--narrow`. Each theme gets ten fresh synthetic JPEGs per case after
+four warm-ups. The `direct` case replaces a preview. The `after_notice`
+case waits for the provider notice to be acknowledged before each
+preview. Neither case contacts a provider.
+
+- `attachment` starts when the page receives the preview and ends when
+  a mutation observer sees that JPEG in the card. Both timestamps use
+  WebKit’s clock. A late picture can arrive after both callbacks.
+- The following `stage: card` line still works with `paint_report.py`.
+  Its elapsed time starts earlier, at desktop receipt, and ends when
+  the desktop hears back after two animation callbacks.
+- Each case reports median, nearest-rank p95 and the number attached
+  within 16 ms. With ten samples the p95 is the slowest sample.
+  These measurements exclude display presentation.
 
 On cloud Xvfb, four passes per build gave 80 previews per width across
 both themes. Times below run from arrival at the desktop to WebKit’s
@@ -310,6 +321,21 @@ fell from 55 / 117 ms to 34 / 72 ms. Fewer pictures were attached at the
 first callback (150/160, down from 157/160). On both builds, 159/160
 were attached within 16 ms of the preview entering the page. These
 checks cannot establish when the display showed the picture.
+
+A separate comparison using the page receipt clock replayed the
+same fixture on d0ceb9d8 and 0dce74f7 in that order, then in reverse.
+Each row pools both widths and themes, with 80 pictures per build.
+Times are median / p95 on cloud Xvfb during the offline test suite.
+
+| Path | Attachment before → after #661 | Within 16 ms | At first callback |
+| --- | --- | --- | --- |
+| Direct | 7 / 12 → 8 / 15 ms | 79 → 77 | 74 → 72 |
+| After notice | 7 / 19 → 8 / 17 ms | 74 → 74 | 72 → 72 |
+
+After the notice, four pictures on each build missed the first
+callback despite attaching within 16 ms. A callback count alone
+cannot tell us how long the picture took. All pictures were present
+at the second callback. The installed window still needs checking.
 
 ## Product pictures
 

@@ -236,6 +236,8 @@ def check_thumbnails(show, evaluate):
     assert evaluate("document.querySelectorAll('.cc-thumb svg').length === 5 && !document.querySelector('img,a')")
     wait_for(lambda: evaluate("!document.getAnimations().length"))
     empty = bounds()
+    evaluate("""getSelection().selectAllChildren(document.querySelector('#focus .cc-product-name')); true""")
+    assert evaluate("getSelection().toString() === 'Cotton jacket'")
     mixed = [dict(item, thumb=t) for t in thumbs]
     # Check a fresh load against the first frame even when decoding
     # finishes between that frame and the paint acknowledgement.
@@ -255,6 +257,8 @@ def check_thumbnails(show, evaluate):
     log = StringIO()
     with redirect_stderr(log):
         show(card("products", "Jackets", items=mixed))
+    assert evaluate("getSelection().toString() === 'Cotton jacket'"), "Late pictures cleared the selected name"
+    evaluate("getSelection().removeAllRanges(); true")
     first = evaluate("window.firstCount", text=True)
     following = evaluate("window.nextCount", text=True)
     assert first in ("0", "1") and following in ("0", "1")
@@ -266,6 +270,16 @@ def check_thumbnails(show, evaluate):
     assert evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert bounds() == empty, "Product layout moved as pictures arrived"
     check_log(mixed, 1)
+    # A changed picture must replace the old one, and a removal must
+    # bring the bag back. A price change still updates the text.
+    changed = [dict(item, thumb=jpeg(215)), *mixed[1:]]
+    show(card("products", "Jackets", items=changed))
+    wait_for(lambda: evaluate("document.querySelector('.cc-thumb img')?.naturalWidth === 215"))
+    check_log([item] * len(thumbs), 0)
+    assert evaluate("!document.querySelector('.cc-thumb img')")
+    show(card("products", "Jackets", items=[dict(item, price="£42", thumb=good), *mixed[1:]]))
+    wait_for(lambda: evaluate("document.querySelector('.cc-thumb img')?.naturalWidth === 240"))
+    assert evaluate("document.querySelector('.cc-price').textContent === '£42'")
     evaluate("window.firstThumb = document.querySelector('.cc-thumb img'); true")
     show(card("products", "Jackets", items=[dict(item, thumb=good)] * 13))
     wait_for(lambda: evaluate("document.querySelectorAll('.cc-thumb img').length === 12"))

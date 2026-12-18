@@ -229,30 +229,46 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
     }
   }
 
+  // Reuse even a pending JPEG. A different picture needs a fresh
+  // frame so a late load cannot overwrite it.
+  function productPicture(prior, thumb) {
+    const picture = prior?.pendingImage ?? prior?.querySelector("img");
+    if (thumb && picture?.getAttribute("src") === thumb) return prior;
+    if (!thumb && prior && !prior.hasAttribute("data-inline-jpeg")) return prior;
+    const frame = document.createElement("div");
+    frame.className = "cc-thumb";
+    frame.setAttribute("aria-hidden", "true");
+    glyph(frame, "products");
+    if (thumb) inlineImage(frame, thumb, 240, 16 * 1024);
+    return frame;
+  }
+
   // Never load image or url from a shop record. Only thumb may contain pixels.
   function products(panel) {
     const items = Array.isArray(data.items) ? data.items.filter(item => item?.name) : [];
     if (items.length) {
+      // The final batch of pictures can arrive after the card is ready.
+      // Keep selected text and keyboard focus if only the pictures changed.
+      if (state === "ready") {
+        const rows = items.map(({ thumb, ...row }) => row);
+        panel.shopContent = JSON.stringify([id, title, card.private, actions, { ...data, items: rows }]);
+      }
+      const picturesOnly = state === "ready" && panel.shopContent === container.firstElementChild?.shopContent;
       const list = add(panel, "ol", "cc-products");
       list.setAttribute("aria-label", header.querySelector("h2").textContent);
       const previousFrames = container.querySelectorAll(".cc-thumb");
       let remaining = 12;
       for (const [index, item] of items.entries()) {
-        const row = add(list, "li", "cc-product");
         const thumb = remaining > 0 ? item.thumb : null;
         if (thumb) remaining--;
-        // Keep the same frame while a price arrives, even before load.
-        // A different picture gets a new frame so a late load cannot overwrite it.
         const prior = previousFrames[index];
-        const picture = prior?.pendingImage ?? prior?.querySelector("img");
-        if (thumb && picture?.getAttribute("src") === thumb) {
-          row.append(prior);
-        } else {
-          const frame = add(row, "div", "cc-thumb");
-          frame.setAttribute("aria-hidden", "true");
-          glyph(frame, "products");
-          if (thumb) inlineImage(frame, thumb, 240, 16 * 1024);
+        const frame = productPicture(prior, thumb);
+        if (picturesOnly) {
+          if (frame !== prior) prior.replaceWith(frame);
+          continue;
         }
+        const row = add(list, "li", "cc-product");
+        row.append(frame);
         const details = add(row, "div", "cc-details");
         if (item.brand) add(details, "span", "cc-brand", item.brand);
         // Keep the full name in the DOM even when only two lines fit.
@@ -274,6 +290,7 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
           add(stock, "span", "cc-muted", item.in_stock === true ? "In stock" : "Stock unknown");
         }
       }
+      if (picturesOnly) return true;
     } else if (state === "ready") {
       add(panel, "p", "cc-muted", data.text || "Nothing found.");
     }
@@ -322,7 +339,7 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
   } else if (kind === "info" && data.variant === "now_playing" && data.track) {
     nowPlaying(panel);
   } else if (kind === "products") {
-    products(panel);
+    if (products(panel)) return;
   } else if (kind === "results") {
     if (data.items?.length) references(panel, data.items, false);
     else add(panel, "p", "cc-muted", "No results found.");

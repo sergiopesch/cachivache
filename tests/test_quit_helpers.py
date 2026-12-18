@@ -17,11 +17,15 @@ import quit_helpers  # noqa: E402
 pytestmark = pytest.mark.skipif(not hasattr(os, "memfd_create"), reason="Linux Quit fixture")
 
 
-def test_late_allocator_warning_fails_even_if_all_exit_codes_are_zero(monkeypatch, capsysbinary):
+@pytest.mark.parametrize(
+    "warning",
+    [b"corrupted size vs. prev_size in fastbins\n", b"corrupted double-linked list\n"],
+)
+def test_late_allocator_warning_fails_even_if_all_exit_codes_are_zero(monkeypatch, capsysbinary, warning):
     # Simulate a helper writing to the inherited descriptor after the fixture exits.
     def launch(command, *, stderr, **options):
         def collect(timeout):
-            os.write(stderr.fileno(), b"corrupted size vs. prev_size in fastbins\n")
+            os.write(stderr.fileno(), warning)
             return 1, 0.01, []
 
         monkeypatch.setattr(quit_helpers, "reap", collect)
@@ -29,7 +33,7 @@ def test_late_allocator_warning_fails_even_if_all_exit_codes_are_zero(monkeypatc
     monkeypatch.setattr(subprocess, "run", launch)
     with pytest.raises(RuntimeError, match="Allocator corruption"):
         quit_helpers.run_fixture(["fixture"], 60)
-    assert capsysbinary.readouterr().err == b"corrupted size vs. prev_size in fastbins\n"
+    assert capsysbinary.readouterr().err == warning
 
 
 def test_ordinary_stderr_keeps_helper_results(monkeypatch, capsysbinary):

@@ -172,6 +172,55 @@ from a long wait for the next frame. Neither tells us when the compositor
 displayed the pixels. Keep the original arrival and acceptance measurements
 separate. Older pages omit the pair, as does a wait over a minute.
 
+### Working card timings
+
+How long does “Checking the weather…” take to appear when a shopping
+list is already open? Compare an empty window with 12 fictional jackets
+in the rail ([light](working-with-shop-light.png), [dark](working-with-shop-dark.png)).
+Run each case on an idle machine from the repository root.
+
+```bash
+set -o pipefail
+for scenario in empty shop; do
+  for width in wide narrow; do
+    args=()
+    if [ "$width" = narrow ]; then args+=(--narrow); fi
+    echo "$scenario $width"
+    PYTHONPATH=clients/linux/desktop xvfb-run -a dbus-run-session -- \
+      /usr/bin/python3 assets/linux/stage/check_window.py \
+      --working-timings "$scenario" "${args[@]}" |
+      python3 assets/linux/stage/paint_report.py || exit 1
+  done
+done
+```
+
+Each run clears the stage before each sample and waits for the shop
+acknowledgement first in the shop case. It discards four warm-ups per
+theme, then reports 20 light and 20 dark updates. Expect 40 Working
+pairs and zero invalid records per report. The synthetic acceptance
+clock starts just before the host shows Working. It excludes the brain
+and socket. Only an installed run with a real acceptance timestamp can
+measure the full path for #506.
+
+On cloud WebKitGTK with software rendering, we ran the original style
+at `80388e21`, the trial style twice, then the original again. Each
+row pools both widths and themes. Times are median / p95 in ms.
+
+| Earlier result | Working shadow | Host to acknowledgement | Within 50 ms | Page to first callback | Within 16 ms |
+| --- | --- | --- | --- | --- | --- |
+| None | Original | 27.25 / 41.9 | 157/160 | 12 / 15 | 157/160 |
+| None | Inset only | 27.60 / 48.0 | 153/160 | 12 / 18 | 150/160 |
+| Jackets | Original | 38.50 / 50.5 | 151/160 | 12 / 16 | 153/160 |
+| Jackets | Inset only | 38.65 / 76.4 | 122/160 | 12 / 20 | 136/160 |
+
+Most of the extra misses came from the wide window with jackets.
+In a separate comparison in the same order, removing only the shop
+card’s inset shadow in the rail improved the 50 ms count from 147 to
+153 of 160 but reduced the 16 ms count from 152 to 148. We kept both
+shadows. The runs vary enough that neither change shows a reliable win
+on both clocks. The callbacks cannot establish when pixels reached
+the display.
+
 ### Summarising a stage run
 
 For #506, pipe the desktop's standard error from one approved run into
@@ -993,6 +1042,8 @@ See `check_notice_selection` in [the window check](check_window.py).
 Add `--contrast` to the window check above to test the try-on price,
 provider credit and Dismiss icon, then the weather heading, Dismiss
 icon and volume Undo label in both themes (GTK 4.10 or newer).
+When a speech notice clears, the check also measures the Working
+caption, badge and Dismiss icon.
 `--timings-only` skips the try-on check. For each set of three targets,
 the fixture asks WebKit for two in-memory images of its own synthetic
 view. It hides the targets for the second image, preserving their layout

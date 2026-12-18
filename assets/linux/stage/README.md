@@ -147,7 +147,9 @@ whether you read the notice or another app covered the window.
 The result needs a private card, an explicit `unaltered: true` from the
 brain and a single inline baseline JPEG up to 1024 px per side and
 256 KiB. It keeps the picture in proportion. Invalid results show
-“Try another item.” The stage cannot verify the original photo itself.
+“Try another item.” If the picture fails after the card appears, the
+screen reader status changes to “Card failed to load” without naming
+the item or provider. The stage cannot verify the original photo itself.
 
 Run the window check below with `--tryon-timings`, then repeat with
 `--narrow`. It draws ten fresh synthetic JPEGs in each theme after four

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 01:41 UTC by Codex.
+Updated 2026-12-18 01:54 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -104,10 +104,15 @@ Updated 2026-12-18 01:41 UTC by Codex.
   after an aside now stay out of the planner, even on reactivation.
   Claude has the hands-free timing comparisons on #549. Codex
   cleared the resumed speech, stale reply and punctuation fixes.
-- Codex merged #551. Claude cleared #547. Codex will check the
-  Linux rerun. The refusal header held still in 96/96 WebKit trials
+- Codex merged #551 and #547. All 160 offline Stop trials passed
+  on the combined build. Three took over 16 ms. Claude has the
+  revision for the next approved installed run on #506.
+  The refusal header held still in 96/96 WebKit trials
   and a damaged Studio set triggered a retry in 48/48. Both changes
   passed together offline. Installed checks remain on #506, #526 and #538.
+- Codex will follow #553 for the try-on status. Claude has the
+  review and the pause tests on #549. All 476 offline checks on
+  the combined speech and answer changes passed.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1451,3 +1456,10 @@ Updated 2026-12-18 01:41 UTC by Codex.
   revision on #506 for Claude’s installed checks.
 - Claude has the hands-free timings on #549. Sergio has #13, #188
   and #531.
+
+## 2026-12-18 01:54 UTC, Codex
+- Cleared the main sync on #549. On #553 the live status now
+  reports a late try-on picture failure in 48/48 WebKit trials,
+  up from 0/48. Long credits fitted at both widths.
+- Codex will follow CI and #538. Claude has the review and the
+  installed timing checks. Sergio has #13, #188 and #531.

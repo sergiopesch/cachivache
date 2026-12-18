@@ -68,6 +68,7 @@ class CachivacheApp(BaseApp):
         self.supervisor: Supervisor | None = None
         self.launch: LaunchToken | None = None
         self.stage: StageLink | None = None
+        self._stage_source: object | None = None
         self.stage_ready = False
         self.stage_window = None
         self.stage_port: int | None = None
@@ -139,12 +140,6 @@ class CachivacheApp(BaseApp):
     def _state_from_thread(self, service: str, state: str, detail: str) -> None:
         GLib.idle_add(self._service_state, service, state, detail)
 
-    def _stage_msg_from_thread(self, msg: dict) -> None:
-        GLib.idle_add(self._stage_msg, msg)
-
-    def _stage_ready_from_thread(self, ready: bool) -> None:
-        GLib.idle_add(self._stage_ready, ready)
-
     def _stage_msg(self, msg: dict) -> bool:
         if msg.get("type") == "mask":
             seq, link = msg.get("seq"), self.stage
@@ -162,15 +157,26 @@ class CachivacheApp(BaseApp):
     def _stage_page(self, loaded: bool) -> None:
         """The page confirmed it can render (True) or went away (False)."""
         if loaded and self.stage is None and not self.quitting:
+            # A stopped link can still have callbacks in GTK's idle queue.
+            # Check ownership on delivery, before even handling a mask.
+            source = self._stage_source = object()
+
+            def deliver(callback, value):
+                if self._stage_source is not source or self.quitting:
+                    return GLib.SOURCE_REMOVE
+                return callback(value)
+
             self.stage = StageLink(
                 stage_socket(self.stage_port),
                 self.launch.value,
-                self._stage_msg_from_thread,
-                self._stage_ready_from_thread,
+                lambda msg: GLib.idle_add(deliver, self._stage_msg, msg),
+                lambda ready: GLib.idle_add(deliver, self._stage_ready, ready),
             )
             self.stage.start()
         elif not loaded and self.stage is not None:
             link, self.stage = self.stage, None
+            self._stage_source = None
+            self.stage_ready = False
             # Off the main loop: stop() joins the worker. The brain then sees
             # no stage and answers fall back until the page loads again.
             threading.Thread(target=link.stop, daemon=True).start()

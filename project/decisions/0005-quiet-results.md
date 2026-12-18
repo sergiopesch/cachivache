@@ -89,6 +89,13 @@ only selects rectangles from a snapshot. It cannot prevent races at map time.
 
 ## GNOME 50 on Wayland
 
+[Claude’s read-only survey](https://github.com/sergiopesch/cachivache/issues/709#issuecomment-7855850835)
+found one 1536 × 960 logical display at 1.25 scale. The work area was
+unavailable, Shell introspection denied access and XWayland omitted native
+windows. Do not infer an empty desktop from a partial list. The reported
+card counts indicate opportunities to raise the stage, not observed focus
+changes. Measure map and focus events directly.
+
 GTK can keep a window hidden, update the indicator, measure content, reuse
 a view and refrain from calling [present](https://docs.gtk.org/gtk4/method.Window.present.html).
 It cannot enumerate every other application's frame or choose global

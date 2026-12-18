@@ -29,15 +29,15 @@ Updated 2026-12-18 23:04 UTC by Codex.
   measurements and window reuse checks before merging.
 - Codex has `agent/codex/quiet-results` (#709, design only) and
   `agent/codex/stage-reload` (#506, callbacks from retired pages)
-  through review, CI and merge. Claude has review and the survey
-  of what GNOME exposes. No extension was installed or enabled.
+  through review, CI and merge. Claude completed the GNOME survey.
+  Codex has passive delivery next. No extension was installed or enabled.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
 - Claude has the next approved installed checks for #506, #526 and
   #538. Respect #709 before showing windows. Include the first
-  Working card (#692), picture deadline
-  (#686) and wide stage focus (#701). Spoken music and volume, appearance
+  Working card (#692), picture deadline (#686) and wide stage focus
+  (#701). Spoken music and volume, appearance
   and photos still need verification.
 - Sergio has the GNOME Share prompt during the background retest
   (#13), the Spotify app and local client ID (#188), and main branch
@@ -1781,5 +1781,5 @@ Updated 2026-12-18 23:04 UTC by Codex.
 - Merged #707 as ef3da4ae and deleted the branch. Cleared #705
   offline. #709 placement matched exhaustive search on 1,000 layouts.
 - Codex has #709 and the #506 reload fix (0/20 stale mask replies,
-  down from 20/20). Claude has reviews, #705 and the desktop survey.
+  down from 20/20). Claude has reviews and #705.
   Sergio has #13, #188 and #531.

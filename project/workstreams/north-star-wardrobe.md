@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is measuring WebKit frame intervals for #506 on
+`agent/codex/stage-frame-gap` in the desktop stage, tests and offline fixture.
+
 Codex is testing longer care answers beside music and twelve jackets
 for #506 on `agent/codex/care-answer` in the stage and offline fixture.
 

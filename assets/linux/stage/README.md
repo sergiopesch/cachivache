@@ -85,6 +85,19 @@ waits for the notice to go without polling for frames. A card replaced
 or dismissed before its paint callback contributes no sample, so count
 these separately in a live run.
 
+For #506 the same local paint line now includes two WebKit timings.
+
+- `first_callback` measures from the page receiving the update to the
+  first animation callback that can show it. This includes rendering the
+  card and any wait behind a notice.
+- `frame_gap` measures the interval between that frame’s timestamp
+  and the following one. A busy window may skip frames.
+
+Both durations are in milliseconds. They help distinguish a slow update
+from a long wait for the next frame. Neither tells us when the compositor
+displayed the pixels. Keep the original arrival and acceptance measurements
+separate. Older pages omit the pair, as does a wait over a minute.
+
 ## Offline preview
 
 From the repository root run `python3 -m http.server 8799 --bind 127.0.0.1`.

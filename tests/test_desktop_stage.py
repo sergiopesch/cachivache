@@ -495,6 +495,23 @@ def test_replaced_or_evicted_working_card_gives_no_latency():
     assert st.from_page('{"type":"painted","card":"w_1","state":"pending","paint_seq":2}') == []
 
 
+@pytest.mark.parametrize("bad", [True, -1, 60_000_001, 1.5, "23", None, [], {}])
+def test_frame_times_are_a_pair_of_bounded_integers_only_on_the_current_paint(bad):
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("c_1"))
+    st.from_brain(dict(_card("c_1"), kind="products"))
+    report = dict(type="painted", card="c_1", state="ready", paint_seq=2, first_us=0, gap_us=16_667)
+    for key in ("first_us", "gap_us"):
+        assert st.from_page(json.dumps(report | {key: bad})) == []
+        assert st.from_page(json.dumps({k: v for k, v in report.items() if k != key})) == []
+    for change in (dict(type="evicted"), dict(paint_seq=1), dict(state="pending")):
+        assert st.from_page(json.dumps(report | change)) == []
+    sample = json.dumps(dict(report, thumbnails=1, thumbnails_next=2, thumbnails_expected=3))
+    assert st.from_page(sample) == [("painted", "c_1", "ready", 0.0, 1, 2, 3, stage_page.FrameTimes(0, 16_667))]
+    assert st.from_page(sample) == []
+
+
 def test_painted_reports_card_to_paint_time_once():
     clock = _Clock()
     st = stage_page.PageState(clock)

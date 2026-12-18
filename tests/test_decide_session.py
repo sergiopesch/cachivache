@@ -234,3 +234,56 @@ def test_a_question_about_closing_quits_nothing(monkeypatch):
     _decides(monkeypatch, ("close", {"what": "brave", "scope": "all_windows"}))
     seen, planned, asked = _go(monkeypatch, "I was wondering how to close Brave.")
     assert not any(line.startswith("quit") for line in _lines(seen))
+
+
+@pytest.mark.parametrize("question", ["try on the second one", "take my picture", "type hello", "open Calculator"])
+def test_a_models_wording_is_looked_up_and_never_run(monkeypatch, question):
+    # Codex on #699: web_answer("take my picture") reached the camera,
+    # web_answer("type hello") reached the planner.
+    _decides(monkeypatch, ("web_answer", {"question": question}))
+    reached = []
+
+    async def camera(self, t, *a):
+        reached.append("camera")
+        return await self._answer_finished(t)
+
+    monkeypatch.setattr(session_mod.Session, "_photo", camera)
+    monkeypatch.setattr(session_mod.Session, "_tryon", camera)
+    for answered in (None, answers.Outcome("do", question, ms={"route": 1.0})):
+        seen, planned, asked = _go(monkeypatch, "Is it going to rain later, do you think?", answered=answered)
+        assert asked == [question] and not planned and not reached and not _lines(seen)
+        errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+        assert errors == [session_mod.LOOKUP_FAILED]
+
+
+def test_the_camera_opens_for_a_decided_photo_but_not_for_a_question(monkeypatch):
+    _decides(monkeypatch, ("take_photo", {}))
+    reached = []
+
+    async def camera(self, t, *a):
+        reached.append(t.title)
+        return await self._answer_finished(t)
+
+    monkeypatch.setattr(session_mod.Session, "_photo", camera)
+    _go(monkeypatch, "No, I meant a picture of me, now.")
+    assert len(reached) == 1
+    _go(monkeypatch, "I was wondering how to take a picture.")
+    assert len(reached) == 1
+
+
+def test_the_real_decision_shape_reaches_the_tool(monkeypatch):
+    # The session once formatted Decision.ms (a dict) as one number and died.
+    async def classify(message, key):
+        return deciding.Fast("music_control", "none", 0.9, 0.9, 0.1, "jev")
+
+    async def tools(message, key):
+        return [deciding.Call("music_control", {"action": "pause"})]
+
+    real = deciding.decide
+
+    async def decide(text, earlier=(), **kw):
+        return await real(text, earlier, classify=classify, tools=tools, **kw)
+
+    monkeypatch.setattr(deciding, "decide", decide)
+    seen, planned, asked = _go(monkeypatch, "No, I said stop it, the music.")
+    assert _lines(seen) == ["media pause"] and not planned

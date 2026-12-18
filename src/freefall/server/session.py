@@ -14,7 +14,7 @@ import unicodedata
 import uuid
 from collections import deque
 from contextlib import AsyncExitStack, suppress
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from io import BytesIO
 
 from PIL import Image
@@ -72,8 +72,19 @@ HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
 MAX_MEMORY_CHARS = 2000
 
 
+LOOKUP_FAILED = "I couldn't look that up. Please ask it again."
 DECIDE_S = 5.0  # the decision step's whole wait; after it the older path runs
 _DECIDED = object()  # the decision step ran the task and ended it
+
+
+@dataclass(frozen=True)
+class _Lookup:
+    """What the decision step hands to the answer tier."""
+
+    request: str
+    photo: bool = False  # the camera, decided from the user's own utterance
+
+
 UNCLEAR_TITLE = "(unclear speech, nothing sent)"
 # A spoken request waiting behind an earlier one of the same utterance.
 QUEUED_TITLE = "Next request"
@@ -1650,13 +1661,15 @@ class Session:
         # tier and in every planner fallback. Unclear speech asks for a
         # repeat and sends nothing (#173).
         request = None
+        decided = None
         if spoken and self._decide_services():
             # 18 Dec: corrections ("I said…", "I meant the application") were
             # dropped below before any model read them. The decision step
             # reads the whole utterance and names the tool.
-            request = await self._decide(t)
-            if request is _DECIDED:
+            decided = await self._decide(t)
+            if decided is _DECIDED:
                 return None
+            request = decided.request if decided is not None else None
         if request is None:
             request = answers.spoken_clause(t.title) if spoken else t.title
         if request is None:
@@ -1679,10 +1692,12 @@ class Session:
             self.tasks.retitle(t.id, request)
             t.title = request
         await self.publish_tasks()
-        which = answers.early_tryon(request)
+        # A decided lookup's text is a model's wording: it is looked up, and
+        # never read as a request for the camera or a try-on (Codex, #699).
+        which = answers.early_tryon(request) if decided is None else None
         if which is not None:
             return await self._tryon(t, which)
-        if answers.early_photo(request):
+        if decided.photo if decided is not None else answers.early_photo(request):
             # Local only: the camera, the pose check and the cut-out run on
             # this machine, so no model is looked up or asked.
             return await self._photo(t)
@@ -1691,6 +1706,12 @@ class Session:
             provider = get_provider(self.cfg.answers, self.cfg)
         except Exception as exc:
             log(f"task {t.id} answer tier skipped: {redact(type(exc).__name__)}")
+            if decided is not None:
+                # A model's wording is never handed to the planner.
+                self.stopped.add(t.id)
+                self.tasks.note(LOOKUP_FAILED, t.id)
+                await self._refuse("unclear", LOOKUP_FAILED, notice_code="no_model")
+                return await self._answer_finished(t)
             if answers.follow_up(request) is not None:
                 # A follow-up means nothing to the screen planner (Codex
                 # review on #391): say the model is missing, plan nothing.
@@ -1707,7 +1728,7 @@ class Session:
         # written (#216); elsewhere it stays one say line at the end.
         stream = AnswerStream(self, request) if self.stage is not None and not self.live_masks else None
         try:
-            return await self._answer(b, t, request, provider, today, started, stream)
+            return await self._answer(b, t, request, provider, today, started, stream, lookup=decided is not None)
         finally:
             if stream is not None:
                 try:
@@ -1776,13 +1797,12 @@ class Session:
 
     @staticmethod
     def _decided_request(call) -> str | None:
-        """A decision's call as a request the answer tier already knows how
-        to run (its own early paths and router), or None."""
+        """A decision's lookup as the text the answer tier looks up (weather,
+        shops, the web), or None. Data only: `_answer(lookup=True)` never
+        runs it as a command."""
         a = call.args
         text = lambda key: " ".join(str(a.get(key) or "").split())[:300]  # noqa: E731
         match call.name:
-            case "take_photo":
-                return "take my picture"
             case "shop":
                 return f"shop for {text('query')}" if text("query") else None
             case "weather":
@@ -1852,7 +1872,11 @@ class Session:
             await self._clear_stage(True)
             await self.run_instant(t, intent)
             return _DECIDED
-        return self._decided_request(call)
+        if call.name == "take_photo":
+            # The camera only for a request, never a question asked sideways.
+            return None if answers.wondered(said) else _Lookup("take my picture", photo=True)
+        request = self._decided_request(call)
+        return _Lookup(request) if request is not None else None
 
     _OTHER_BROWSER = re.compile(r"\b(?:firefox|chrome|chromium|safari|edge|opera|tor|vivaldi)\b", re.I)
     _NOT_OPEN = re.compile(
@@ -1938,7 +1962,7 @@ class Session:
         else:
             self._last_question = held
 
-    async def _answer(self, b, t, request, provider, today, started, stream, weather=True):
+    async def _answer(self, b, t, request, provider, today, started, stream, weather=True, lookup=False):
         from ..tools import answer as answers
         from ..tools.web import SearchError, SearchKeyError
 
@@ -1996,6 +2020,14 @@ class Session:
                 with suppress(Exception):
                     await self.stage.dismiss(stream.cid)
                 stream.final = True
+        if lookup and (out is None or out.kind in ("do", "none")):
+            # The text came from the decision step, not from the user: it is
+            # looked up or nothing. It is never run as a command or planned.
+            log(f"task {t.id} decided lookup not answered: {'; '.join(why) or (out.kind if out else 'no route')}")
+            self.stopped.add(t.id)
+            self.tasks.note(LOOKUP_FAILED, t.id)
+            await self._refuse("unclear", LOOKUP_FAILED, notice_code="no_response")
+            return await self._answer_finished(t)
         if out is not None and out.kind == "none":
             # 18 Dec: complaints were planned as commands.
             return await self._not_a_request(t, out.ms.get("route", 0))
@@ -2011,7 +2043,7 @@ class Session:
                 f"-> {intent.kind if intent else 'no instant line'}"
             )
             if intent is not None:
-                return await self.run_instant(t, intent, stt_ms=b.stt_ms)
+                return await self.run_instant(t, intent, stt_ms=b.stt_ms, budget=self._left(started))
             out = None
         if out is None and subject is not None:
             # "What about in Madrid?" is never a reason to work the screen
@@ -2049,7 +2081,7 @@ class Session:
                 self.keep_question(" ".join(p for p in (word, out.query, out.text) if p))
                 return await self._answer_finished(t)
             # The weather service failed: answer from the web in the time left.
-            return await self._answer(b, t, request, provider, today, started, stream, weather=False)
+            return await self._answer(b, t, request, provider, today, started, stream, weather=False, lookup=lookup)
         if out.kind == "shop":
             if stream is not None:
                 await stream.close()  # nothing was written into it
@@ -2937,13 +2969,15 @@ class Session:
         p = self.request_pointer
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
 
-    async def run_instant(self, t, intent, decider=None, *, stt_ms=None):
+    async def run_instant(self, t, intent, decider=None, *, stt_ms=None, budget=None):
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called."""
         found = None
         found_failed = False
         try:
-            async with asyncio.timeout(self.cfg.max_seconds):
+            # `budget`: what is left of the task's one limit when a router
+            # call already used part of it.
+            async with asyncio.timeout(self.cfg.max_seconds if budget is None else max(budget, 0.0)):
                 # "Play house music": Spotify's search runs while the frame comes.
                 search = asyncio.create_task(self._spotify_find(intent.text)) if intent.kind == "music" else None
                 try:

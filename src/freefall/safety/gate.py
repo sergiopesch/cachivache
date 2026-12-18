@@ -396,13 +396,16 @@ def _asks_to_open(cmd: Command, context: str) -> bool:
     test as `_asks_for_wifi`. Opening is harmless and undone by closing the
     window (ADR 0003 rule 5); a decider call here only added 0.4 to 2 s on
     the ThinkPad (#175). Anything the grammar does not read as exactly this
-    open (a model's own open, a URL, another name) is still risk-checked."""
+    open (a model's own open, an address the grammar did not write, another
+    name) is still risk-checked. A named site from the brain's own list is
+    this grammar too (#690); whether the client may open it is checked at
+    dispatch, not here."""
     from .. import instant
 
     task = context.rsplit("\nRecent:", 1)[0].removeprefix("Task:").strip()
     if "\n" in task or "\r" in task:
         return False
-    intent = instant.match(task, platform="linux")
+    intent = instant.match(task, platform="linux", supports_url=True, supports_url_brave=True)
     if intent is None or intent.kind != "open":
         return False
     return instant.plan(intent, 1, 1) == [cmd.raw]

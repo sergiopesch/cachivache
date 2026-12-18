@@ -700,3 +700,20 @@ def test_lookups_need_the_brains_own_standby_session_from_handshake_to_words(mon
                 assert music.words == (["house music"] if order == "standby stays" else [])
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("said", ["Go to YouTube.", "Can you go into my X feed from the Brave browser?", "Open Gmail."])
+def test_a_named_website_needs_no_router_call_ahead(monkeypatch, said):
+    """Codex on #690: the peek filter must know every instant line."""
+    provider = _Provider("ACT")
+    _fake_route(monkeypatch, provider)
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *a, **k: provider)
+
+    async def run():
+        caps = ["lookups.ahead", "answers.disclosed", "open.url"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            assert s.look_ahead(said) == []
+            await asyncio.sleep(0.02)
+
+    asyncio.run(run())
+    assert provider.calls == 0

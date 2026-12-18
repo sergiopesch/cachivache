@@ -278,7 +278,9 @@ def _strict_clause(text: str) -> str | None:
     a request, when another clause qualifies or corrects it ("only if",
     "unless", "actually"), or when any clause cancels ("cancel that",
     "forget it"), since dropping that would change the request."""
-    parts = [p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())]
+    parts = _amended([p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())])
+    if parts is None:
+        return None
     text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
     # A reversal anywhere after the start ("…, cancel that") or in any of
     # several clauses sends nothing. Only a request that opens with one
@@ -354,7 +356,9 @@ def spoken_requests(text: str) -> list[str] | None:
     no hosted model sees more than one clause at a time (#173). None under
     the same rules as spoken_clause: nothing that reads as a request, a
     clause that qualifies or corrects another, or a cancellation."""
-    parts = [p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())]
+    parts = _amended([p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())])
+    if parts is None:
+        return None
     text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
     if any(m.start() > 0 for m in _CANCEL.finditer(text)) or (len(parts) > 1 and any(_CANCEL.search(p) for p in parts)):
         return None
@@ -621,6 +625,65 @@ def weather_place(clause: str, *, reason: bool = True) -> tuple[str, str, bool] 
     if not place or when not in _FORECAST_WHEN:
         return None
     return place, when, spanish
+
+
+# A slip of the tongue put right in the next sentence: "What's the weather
+# in Madrid? Wait, make that Paris." Only after a weather question in the
+# fixed grammar, and only when the whole next clause is a correction word
+# and a listed city or a recognised day: the question is asked again with
+# that city or day and the correction is spent. The city must be written
+# as a name ("No, Nice." but not "No, nice."). Anything else after a
+# question ("No, play some music", "Actually never mind", a place that is
+# not listed) still asks for a repeat.
+_FIX = re.compile(
+    r"(?:(?:um|uh|oh|ah|eh)[,\s]+)*"
+    r"(?P<lead>(?:(?:wait|no|nope|sorry|actually|espera|perdón|perdon|mejor|bueno no)[,\s]+)*)"
+    r"(?P<verb>(?:(?:make (?:that|it)|i mean|i meant|quiero decir|quise decir)[,\s]+)?)"
+    r"(?:(?:in|for|en|para)\s+)?(?P<rest>[^\W\d_][\w' -]{0,40})",
+    re.I,
+)
+
+
+# A clause that sets out to correct the weather question before it. One
+# that cannot be rebuilt ("Make that Springfield", "Quise decir Paris y pon
+# música") is never a request or an aside of its own: nothing is carried
+# out and the user is asked again. "Make it louder" is not one.
+_FIX_OPENS = re.compile(
+    r"(?i:(?:(?:um|uh|oh|ah|eh)[,\s]+)*)"
+    r"(?:(?i:(?:wait|no|nope|sorry|actually|espera|perdón|perdon|mejor|bueno no|"
+    r"i mean|i meant|quiero decir|quise decir)\b)"
+    # However it is written ("Make that paris", "Make it, tomorrow"); only
+    # "make it" before a word that changes the sound or the screen is a
+    # request of its own.
+    r"|(?i:make that\b|make it\b(?![,\s]+(?:(?:a (?:little |bit )?|much |way )?"
+    r"(?:louder|quieter|lower|higher|bigger|smaller|brighter|darker|full ?screen|stop)\b))))"
+)
+
+
+def _amended(parts: list[str]) -> list[str] | None:
+    """`parts` with a weather question and the correction that follows it
+    merged into the corrected question. None when a correction of it
+    starts and cannot be rebuilt: the whole utterance asks for a repeat."""
+    out: list[str] = []
+    for part in parts:
+        asked = weather_place(out[-1], reason=False) if out else None
+        m = _FIX.fullmatch(part.strip().rstrip("?.!").strip()) if asked else None
+        if m and (m.group("lead") or m.group("verb")):
+            place, when, spanish = asked
+            named = m.group("rest")[:1].isupper()
+            rest = " ".join(m.group("rest").split()).casefold()
+            if rest in _WHEN:
+                rest, day = place.casefold(), _WHEN[rest]
+            else:
+                rest, day = _split_when(rest) if named else ("", "")
+            if rest in _PLACES and (day or when) in _FORECAST_WHEN:
+                tail = " ".join(w for w in (_PLACES[rest], day or when) if w)
+                out[-1] = f"¿Qué tiempo hace en {tail}?" if spanish else f"What's the weather in {tail}?"
+                continue
+        if asked and _FIX_OPENS.match(part.strip()):
+            return None
+        out.append(part)
+    return out
 
 
 # Words that tie a question to the screen or to the person asking. Such a

@@ -404,3 +404,70 @@ def test_a_slow_forecast_stops_at_the_task_limit_and_starts_nothing_new(monkeypa
     assert calls == [("answer", True), "forecast"]
     assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["search"]
     assert not any(e["type"] == "computer.commands" for e in seen)
+
+
+@pytest.mark.parametrize(
+    "said,requests",
+    [
+        # ThinkPad round 15: the correction was refused as unclear.
+        ("What's the weather in Madrid? Wait, make that Paris.", ["What's the weather in Paris?"]),
+        ("What's the weather in Madrid tomorrow? No, Paris.", ["What's the weather in Paris tomorrow?"]),
+        ("What's the weather in Madrid? Actually, I meant Lisbon.", ["What's the weather in Lisbon?"]),
+        ("What's the weather in Madrid? Sorry, in Paris tomorrow.", ["What's the weather in Paris tomorrow?"]),
+        ("What's the weather in Madrid tomorrow? Sorry, today.", ["What's the weather in Madrid today?"]),
+        ("Will it rain in London? I mean Dublin.", ["What's the weather in Dublin?"]),
+        ("¿Qué tiempo hace en Madrid? No, en Barcelona.", ["¿Qué tiempo hace en Barcelona?"]),
+        ("What's the weather in Madrid? No, Paris. No, Rome.", ["What's the weather in Rome?"]),
+        (
+            "Okay so, what's the weather in Madrid? Wait, no, make that Paris. And play some jazz.",
+            ["What's the weather in Paris?", "play some jazz."],
+        ),
+        # Anything that is not a correction word and a listed city or day
+        # still asks for a repeat.
+        ("What's the weather in Madrid? Wait.", None),
+        ("What's the weather in Madrid? No.", None),
+        ("What's the weather in Madrid? No, play some music.", None),
+        ("What's the weather in Madrid? No, Springfield.", None),
+        ("What's the weather in Madrid? No, this weekend.", None),
+        ("What's the weather in Madrid? Actually never mind.", None),
+        ("What's the weather in Madrid? No, Paris and Rome.", None),
+        # Codex on #561: a correction that starts and cannot be rebuilt
+        # refuses everything, also after one that was honoured.
+        ("What's the weather in Madrid? No, Paris. Make that Paris and play music.", None),
+        ("¿Qué tiempo hace en Madrid? No, en Barcelona. Quise decir Springfield.", None),
+        ("What's the weather in Madrid? No, Paris. Make that Springfield.", None),
+        ("What's the weather in Madrid? Make it Springfield.", None),
+        ("What's the weather in Madrid? Quiero decir Paris y pon música.", None),
+        ("What's the weather in Madrid? Perdon, Springfield.", None),
+        ("What's the weather in Madrid? I meant the other one.", None),
+        ("What's the weather in Madrid? No, Paris. Nope.", None),
+        ("What's the weather in Madrid? No, Paris. Make that paris and play music.", None),
+        ("What's the weather in Madrid? No, Paris. Make it tomorrow and play music.", None),
+        ("What's the weather in Madrid? No, Paris. Make that this weekend.", None),
+        ("What's the weather in Madrid? No, Paris. Make that, Paris and play music.", None),
+        ("What's the weather in Madrid? make it, springfield", None),
+        ("What's the weather in Madrid? Make it louder.", ["What's the weather in Madrid?", "Make it louder."]),
+        (
+            "What's the weather in Madrid? Make it a bit quieter.",
+            ["What's the weather in Madrid?", "Make it a bit quieter."],
+        ),
+        # A request of its own after a valid correction still runs.
+        (
+            "What's the weather in Madrid? No, Paris. Play some jazz.",
+            ["What's the weather in Paris?", "Play some jazz."],
+        ),
+        # "nice" is not the city unless it is written as a name.
+        ("What's the weather in Madrid? No, nice.", None),
+        ("What's the weather in Madrid? No, Nice.", ["What's the weather in Nice?"]),
+        # Not a correction: the question stands as asked.
+        ("What's the weather in Madrid? Paris.", ["What's the weather in Madrid?"]),
+        ("What's the weather in Madrid? Rather nice.", None),
+        # Only a weather question in the fixed grammar is corrected this way.
+        ("Who won the race in Madrid? Wait, make that Paris.", None),
+        ("Play some jazz. No, Paris.", None),
+    ],
+)
+def test_a_city_or_day_put_right_in_the_next_sentence_is_the_question_asked(said, requests):
+    assert answers.spoken_requests(said) == requests
+    one = requests[0] if requests and len(requests) == 1 else None
+    assert answers.spoken_clause(said) == one

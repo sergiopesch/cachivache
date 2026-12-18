@@ -658,3 +658,45 @@ def test_a_task_the_commands_cannot_do_ends_with_one_sentence_and_no_done():
     )
     result = asyncio.run(brain.run("dim the lights"))
     assert result.status == "asked" and result.turns == 1 and len(provider.calls) == 1
+
+
+class NoTarget(Executor):
+    """A full-screen background client: `open` works, input has no app to go to."""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.ran = []
+
+    async def execute(self, cmd, frame):
+        res = await super().execute(cmd, frame)
+        self.ran.append(cmd.raw)
+        if cmd.verb in ("click", "press", "type"):
+            res.error = "no_target_app: no app is receiving input yet"
+        return res
+
+
+def test_input_with_no_app_to_go_to_stops_after_two_turns_and_opens_no_second_window():
+    # 18 Dec, Sergio's spoken test: "close all Brave windows" ran six turns
+    # over 23 s; every key press failed with no_target_app and each turn's
+    # open "Brave" made another window.
+    turn = 'open "Brave"\nkey ctrl+shift+q\n'
+    decider = FakeDecider({"risk": 0, "step_done": 0.0})
+    brain, provider, backend, _ = make(
+        [turn] * 6, decider=decider, max_turns=6, dry_run=False, app_response_timeout_s=0.01
+    )
+    brain.executor = NoTarget(backend, brain.clock, brain.killswitch)
+    brain.stops_on_refused_line = False  # as in a client session (WireSink)
+    result = asyncio.run(brain.run("close all Brave windows"))
+    assert result.status == "stuck" and result.turns == 2 and "no_target_app" in result.error
+    assert brain.executor.ran.count('open "Brave"') == 1
+    assert any("already opened it" in line for line in brain.confirmed)
+
+
+def test_a_done_written_beside_input_that_reached_no_app_is_not_believed():
+    turn = 'key ctrl+w\ndone "Closed the window."\n'
+    decider = FakeDecider({"risk": 0, "step_done": 0.9})
+    brain, provider, backend, _ = make([turn] * 6, decider=decider, max_turns=6, dry_run=False)
+    brain.executor = NoTarget(backend, brain.clock, brain.killswitch)
+    brain.stops_on_refused_line = False  # as in a client session (WireSink)
+    result = asyncio.run(brain.run("close that window"))
+    assert result.status == "stuck" and result.turns == 2

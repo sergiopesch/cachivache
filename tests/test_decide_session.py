@@ -170,7 +170,8 @@ def test_a_decided_lookup_goes_to_the_answer_tier_as_that_request(monkeypatch, c
     "call",
     [
         ("close", {"what": "brave", "scope": "all_windows"}),  # no direct tool yet
-        ("open_site", {"site": "https://example.com/?q=secret"}),  # only listed sites
+        ("open_site", {"site": "localhost:8080"}),  # never a host that is not a public site name
+        ("open_site", {"site": "file:///etc/passwd"}),
         ("volume", {"action": "set", "amount": 900}),
         ("volume", {"action": "set", "amount": None}),
         ("music_control", {"action": "shuffle"}),
@@ -343,3 +344,35 @@ def test_a_try_on_request_in_his_own_words_keeps_its_path(monkeypatch):
     monkeypatch.setattr(session_mod.Session, "_tryon", tryon)
     _go(monkeypatch, "try on the second one")
     assert reached == [1] and heard == []
+
+
+@pytest.mark.parametrize(
+    "site, line",
+    [
+        ("x.com", 'open "https://x.com/home"'),  # a name the brain knows keeps its own page
+        ("whatsapp.com", 'open "https://web.whatsapp.com/"'),
+        ("bbc.co.uk", 'open "https://bbc.co.uk/"'),  # any other site: its front page
+        ("https://www.example.com/a/b?q=his+words#frag", 'open "https://example.com/"'),
+    ],
+)
+def test_any_site_the_decision_names_opens_as_a_bare_https_host(monkeypatch, site, line):
+    # 18 Dec, Sergio: no hard-coded site cases. The model names the site,
+    # the address is the brain's: no path, query, port or user part survives.
+    _decides(monkeypatch, ("open_site", {"site": site}))
+    seen, planned, asked = _go(monkeypatch, "Take me to that page I like.")
+    assert _lines(seen) == [line] and not planned and not asked
+    assert seen[-1]["data"]["state"] == "done"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Close that site, I am done with it.",  # closing is never an open
+        "I wonder if that site is any good.",  # a question asked sideways
+        "Open it in Firefox.",  # another browser by name is planned
+    ],
+)
+def test_a_decided_site_keeps_the_guards_of_a_spoken_open(monkeypatch, said):
+    _decides(monkeypatch, ("open_site", {"site": "example.com"}))
+    seen, planned, asked = _go(monkeypatch, said)
+    assert not [line for line in _lines(seen) if line.startswith("open")]

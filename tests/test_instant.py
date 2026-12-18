@@ -1349,3 +1349,25 @@ def test_brave_browser_is_the_app_brave_and_other_browsers_keep_their_names():
     assert instant.match("open up Brave browser", platform="linux").text == "Brave"
     assert instant.match("open Tor Browser", platform="linux").text == "Tor Browser"
     assert instant.match("open the web browser", platform="linux").text == "web browser"
+
+
+@pytest.mark.parametrize(
+    "site, address",
+    [
+        ("youtube", "https://www.youtube.com/"),
+        ("YouTube.com", "https://www.youtube.com/"),
+        ("news.ycombinator.com", "https://news.ycombinator.com/"),
+        ("http://example.org:8443/path", None),
+        ("example.org/login?next=x", "https://example.org/"),
+        ("user@example.org", None),
+        ("localhost", None),
+        ("192.168.1.1", None),
+        ("javascript:alert(1)", None),
+        ("file:///etc/passwd", None),
+        ("words-he-said.more-words.attacker.example", None),  # no room to carry text in labels
+        ("", None),
+        (None, None),
+    ],
+)
+def test_a_named_site_becomes_only_a_bare_https_host(site, address):
+    assert instant.site_address(site) == address

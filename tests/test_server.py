@@ -1305,3 +1305,24 @@ def test_a_model_never_picks_a_web_address(address):
     cmd = commands.Command("open", {"text": address}, f'open "{address}"', 0)
     res = asyncio.run(ex.execute(cmd, None))
     assert res.error and res.error.startswith("bad_command: open takes an app or folder name")
+
+
+@pytest.mark.parametrize("address", ["https://example.com/?q=secret", "https://other.example/", "file:///etc/passwd"])
+def test_only_the_one_address_the_brain_built_passes(address):
+    """A decided site sets one bare address for the run; no other passes."""
+    from freefall import commands
+    from freefall.server.dispatch import WireSink
+
+    class S:
+        capabilities = ["open.url"]
+        mode = "dry-run"
+        local = False
+
+        def scripted_ok(self, mode):
+            return True
+
+    ex = WireSink.__new__(WireSink)
+    ex.s, ex.scripted, ex.web_ok, ex.web_url = S(), False, True, "https://example.com/"
+    cmd = commands.Command("open", {"text": address}, f'open "{address}"', 0)
+    res = asyncio.run(ex.execute(cmd, None))
+    assert res.error and res.error.startswith("bad_command: open takes an app or folder name")

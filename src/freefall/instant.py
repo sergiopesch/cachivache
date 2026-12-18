@@ -707,9 +707,7 @@ _SITE = re.compile(
 )
 
 
-_HOST = re.compile(
-    r"^(?=.{4,40}$)(?:[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?\.){1,2}[a-z]{2,12}$"
-)
+_HOST = re.compile(r"^(?=.{4,40}$)(?:[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?\.){1,2}[a-z]{2,12}$")
 
 
 def site_address(site: str) -> str | None:

@@ -106,6 +106,9 @@ These captures use sample requests and the Cachivache icons from [#271](https://
   Each run checks its own client processes across Pause and Quit. Its
   fake services also exit if the test process disappears. The test
   uses a temporary home and checks that Quit removes its launch token.
+  A separate replay holds callbacks while the page and its link are
+  replaced. Old cards, capture masks and disconnects must leave the
+  new page alone. Only its own link can confirm a new mask.
 
   To test passive delivery, explicit reveal, provider acknowledgement,
   masking and closing with synthetic results, run from the project root

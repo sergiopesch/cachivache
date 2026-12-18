@@ -20,6 +20,9 @@
 Codex is checking delayed card actions across Stop and replay on
 `agent/codex/stage-clicks` (#506, #261).
 
+Codex is checking desktop callbacks across stage reloads on
+`agent/codex/stage-reload` (#506).
+
 Codex is checking keyboard focus in the earlier results after a notice
 on `agent/codex/rail-control` (#506, #261).
 

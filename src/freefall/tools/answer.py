@@ -186,12 +186,27 @@ _CANCEL = re.compile(
 )
 
 
+# A remark about the loudness that only seeks agreement ("That is too loud,
+# isn't it?"). Said aloud it asks for nothing, yet as a question it went to
+# the router and the planner, which turned the volume down in 9 of 12 runs
+# on the ThinkPad (rounds 25 and 26). "Is it too loud?" and "That is too
+# loud, turn it down." are not this.
+_LOUD_REMARK = re.compile(
+    r"(?:that|this|it|the (?:music|sound|volume))(?:'s| is) "
+    r"(?:(?:way |far |much )?too |a bit |very |really |so |quite |rather )?(?:loud|quiet|noisy)(?: in here)?"
+    r", (?:isn't it|is it not|don't you think|right|huh|eh)\?",
+    re.I,
+)
+
+
 def _is_request(clause: str) -> bool:
     from ..instant import bare_pause
 
     # "slim jeans on Zara" has no request word but can only be a shop search.
     # A bare pause as Whisper may write it ("Paws.") is one too, so it is
     # never dropped as chatter next to a request it would undo.
+    if _LOUD_REMARK.fullmatch(clause.strip()):
+        return False
     return (
         clause.rstrip().endswith("?")
         or bare_pause(clause)

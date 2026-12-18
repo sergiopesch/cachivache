@@ -2581,3 +2581,33 @@ def test_no_other_path_takes_a_sideways_question_to_the_planner(monkeypatch, cas
         "no answer tier": ["unclear", "unclear"],
     }
     assert plans == [] and errors == expected[case]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "That is too loud, isn't it?",
+        "It's loud, isn't it?",
+        "That's way too loud, don't you think?",
+        "The music is quite loud, right?",
+        "It is very quiet in here, isn't it?",
+        "It’s too loud, isn’t it?",
+    ],
+)
+def test_a_remark_about_the_loudness_that_seeks_agreement_asks_for_nothing(said):
+    # ThinkPad rounds 25 and 26: the planner turned the volume down for these.
+    assert answers.spoken_requests(said) is None
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Is it too loud?",
+        "Paris is the capital of France, isn't it?",
+        "It's cold in London, isn't it?",
+        "That is too loud, isn't it? Turn the volume down.",
+        "Can you turn it down, it is too loud, isn't it?",
+    ],
+)
+def test_other_questions_and_a_request_beside_the_remark_stay_requests(said):
+    assert answers.spoken_requests(said)

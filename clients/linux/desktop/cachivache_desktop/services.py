@@ -307,7 +307,9 @@ class Service:
         self.proc = None
         self.pid_path.unlink(missing_ok=True)
         listening, self._hands_free = self._hands_free, False
-        if listening and drained:
+        if self.cfg.name != "client":
+            pass  # the mark is the client's: the brain or Whisper ending says nothing about it
+        elif listening and drained:
             # Ended (by the supervisor, or a crash) while still listening,
             # with every line read: the next start may listen again.
             self._mark_listening()

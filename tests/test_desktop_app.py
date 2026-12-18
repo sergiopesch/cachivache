@@ -612,6 +612,22 @@ def test_a_mark_left_by_a_failed_start_is_gone_after_the_users_off(tmp_path, mon
         assert not client.listening_path.exists()
 
 
+def test_the_mark_survives_the_other_services_ending_in_a_full_restart(tmp_path, monkeypatch):
+    # The supervisor stops the client, then the brain, then Whisper: only
+    # the client's end decides about the mark.
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    services = _cfg(tmp_path, _free_port()).services
+    client = Service(services[-1], tmp_path, False, lambda *_: None, lambda *_: None)
+    _ended(client, _HANDS_FREE_ON)
+    assert client.listening_path.is_file()
+    for cfg in services[:-1]:
+        other = Service(cfg, tmp_path, False, lambda *_: None, lambda *_: None)
+        assert other.cfg.name != "client"
+        _ended(other, b"bye\n")
+    assert client.listening_path.is_file()
+    assert Service(services[-1], tmp_path, False, lambda *_: None, lambda *_: None)._was_listening()
+
+
 def test_lines_not_read_in_time_or_a_replaced_client_leave_no_mark(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setattr(Service, "DRAIN_S", 0.05)

@@ -2451,7 +2451,7 @@ class Session:
 
     def closes_early(self, text) -> bool:
         """Whether the words of a peek are one complete instant command
-        ("Turn the volume down.", "Pause.", "Next song."), so the client may
+        ("Turn the volume down a bit.", "Pause.", "Next song."), so the client may
         stop waiting for more speech. Only a statement Whisper ended with a
         full stop or "!", whose last words are the one request in it, with
         nothing withdrawn or added after; anything asked ("Pause?", "Can you

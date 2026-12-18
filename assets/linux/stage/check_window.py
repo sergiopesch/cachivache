@@ -557,6 +557,7 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
         image=evaluate("document.createElement('canvas').toDataURL('image/jpeg')", text=True),
     )
     refusal = card("status", "That didn't work", variant="notice", text="Please try again.")
+    sending = card("tryon", "Jacket", sending=True, name="Jacket", provider="FASHN")
     cases = (
         ("working", volume),
         ("working", track),
@@ -567,28 +568,110 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
         ("searching", card("results", "Wool care", items=[dict(title="Care guide", url="https://example.org")])),
         ("working", card("camera", "Camera", phase="waiting")),
         ("working", card("profile", "Studio view", photos=[photo])),
-        ("working", card("tryon", "Jacket", sending=True, name="Jacket", provider="FASHN")),
+        ("working", sending),
         ("working", card("confirm", "Start again?", text="Replace this selection?")),
         ("working", card("did_you_mean", "Which one?", text="Coat or jacket?")),
         ("working", card("outfit", "Outfit", text="Jacket and trousers")),
         ("working", card("avatar3d", "Avatar", text="Front view")),
         ("working", card("compare", "Compare", text="Two jackets")),
     )
+    transitions = [
+        (card("status", "", variant="working", label=label) | {"state": "pending", "private": False}, result)
+        for label, result in cases
+    ]
+    # Working can be skipped during capture. The provider notice then
+    # establishes the position for both the picture and a failed result.
+    preview = card("tryon", "Jacket", provider="FASHN", generated=0.11, unaltered=True, image=photo["image"])
+    transitions.extend([(sending, preview), (sending, preview | {"state": "error"})])
     for count in range(3):
-        for label, result in cases:
+        for pending, result in transitions:
             stage.clear()
             for i in range(count):
                 show(volume | {"id": f"prior_{i}"})
-            pending = card("status", "", variant="working", label=label)
-            show(pending | {"state": "pending", "private": False})
+            show(pending)
             evaluate("document.querySelector('#focus .cc-close').focus(); true")
             start = positions()
             show(result | {"id": pending["id"]})
             assert evaluate("document.activeElement.matches('#focus .cc-close')")
             if result["state"] == "error":
                 assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
+            elif result is preview:
+                assert evaluate("!!document.querySelector('#focus .cc-tryon img')")
             end = positions()
             assert max(abs(a - b) for a, b in zip(start, end, strict=True)) <= 1, (result["title"], start, end)
+    stage.clear()
+
+
+def check_narrow_shop(stage, show, evaluate, duet):
+    """When jackets arrive last, the music and care answer are still readable."""
+    answer = card("answer", "Care", text="Brush it gently. Leave it flat to dry.")
+    items = [
+        dict(brand="North Street", name=f"Waxed cotton jacket {i}", price="£79.90", sizes=["S", "M", "L"])
+        for i in range(12)
+    ]
+    for first, second in permutations((duet, answer)):
+        stage.clear()
+        show(first)
+        show(second)
+        shop = card("products", "Jackets", items=items)
+        show(shop | {"state": "pending"})
+        wait_for(lambda: evaluate("!document.getAnimations().length"))
+        assert evaluate("""(() => {
+            const list = document.querySelector('#focus .cc-products');
+            const cards = document.querySelectorAll('article');
+            list.focus();
+            return document.activeElement === list && list.tabIndex === 0 &&
+              list.scrollHeight > list.clientHeight && document.documentElement.scrollHeight <= innerHeight &&
+              cards.length === 3 && [...cards].every(card => {
+                const r = card.getBoundingClientRect();
+                return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight;
+              });
+        })()""")
+        name = "document.querySelectorAll('#focus .cc-product-name')[5]"
+        evaluate(f"{name}.scrollIntoView({{block: 'center'}}); true")
+        top = f"{name}.getBoundingClientRect().top"
+        before = float(evaluate(top, text=True))
+        priced = [item | {"sizes": ["XXS", "XS", "S", "M", "L", "XL", "XXL"]} for item in items[:5]]
+        show(card("products", "Jackets", items=priced + items[5:]))
+        assert abs(float(evaluate(top, text=True)) - before) <= 1
+        assert evaluate("document.activeElement.matches('#focus .cc-products')")
+        notice = card("status", "Please repeat", variant="notice", text="Please say that again.")
+        show(notice | {"state": "error"})
+        stage.show({"type": "dismiss", "v": 1, "id": notice["id"]})
+        wait_for(lambda: evaluate("document.activeElement.matches('#focus .cc-products')"))
+        assert abs(float(evaluate(top, text=True)) - before) <= 1
+        # Cross the breakpoint while reading, then scroll to a different
+        # name in the expanded page before returning to a compact list.
+        stage.window.set_default_size(960, 600)
+        wait_for(lambda: evaluate("innerWidth === 960 && document.activeElement.matches('#focus article.cc-shop')"))
+        assert abs(float(evaluate(top, text=True)) - before) <= 1
+        stage.window.set_default_size(375, 700)
+        wait_for(lambda: evaluate("innerWidth === 375 && document.activeElement.matches('#focus .cc-products')"))
+        assert abs(float(evaluate(top, text=True)) - before) <= 1
+        stage.window.set_default_size(960, 600)
+        wait_for(lambda: evaluate("innerWidth === 960 && document.activeElement.matches('#focus article.cc-shop')"))
+        seventh = "document.querySelectorAll('#focus .cc-product-name')[6].getBoundingClientRect().top"
+        evaluate(f"""window.scrolled = false;
+            window.addEventListener('scroll', () => window.scrolled = true, {{once: true}});
+            window.scrollBy(0, Math.round({seventh} - 120)); true""")
+        wait_for(lambda: evaluate("window.scrolled"))
+        assert abs(float(evaluate(seventh, text=True)) - 120) <= 1
+        stage.window.set_default_size(375, 700)
+        wait_for(lambda: evaluate("innerWidth === 375 && document.activeElement.matches('#focus .cc-products')"))
+        assert abs(float(evaluate(seventh, text=True)) - 120) <= 1
+        assert evaluate("""(() => {
+            const list = document.activeElement;
+            list.scrollTop = list.scrollHeight;
+            const last = list.lastElementChild.getBoundingClientRect();
+            const box = list.getBoundingClientRect();
+            return last.top >= box.top && last.bottom <= box.bottom + 1 && window.scrollY === 0;
+        })()""")
+        stage.show({"type": "dismiss", "v": 1, "id": second["id"]})
+        wait_for(lambda: evaluate("document.querySelectorAll('#rail article').length === 1"))
+        assert evaluate("document.activeElement.matches('#focus article.cc-shop')")
+        assert evaluate(
+            "document.querySelector('#focus .cc-product:last-child').getBoundingClientRect().bottom <= innerHeight + 1"
+        )
     stage.clear()
 
 
@@ -684,6 +767,11 @@ def check_earlier_shop(stage, show, evaluate, duet):
             name = "document.querySelectorAll('.cc-product-name')[5]"
             evaluate(f"{name}.scrollIntoView({{block: 'center'}}); true")
             top = f"{name}.getBoundingClientRect().top"
+            # A narrow list promoted by a refresh stays compact. Compare
+            # the name with its own viewport when the whole card moves.
+            compact = sequence[-1] is duet and evaluate("innerWidth <= 760")
+            if compact:
+                top += " - document.querySelector('.cc-products').getBoundingClientRect().top"
             before = float(evaluate(top, text=True))
             if sequence[-1] is duet:
                 priced = [item | {"price": "£65", "sizes": ["XS", "S", "M", "L", "XL", "XXL"]} for item in items]
@@ -691,7 +779,8 @@ def check_earlier_shop(stage, show, evaluate, duet):
             else:
                 stage.show({"type": "dismiss", "v": 1, "id": answer["id"]})
             wait_for(lambda: evaluate("!!document.querySelector('#focus .cc-shop')"))
-            assert evaluate("document.activeElement.matches('#focus article.cc-shop')")
+            expected = ".cc-products" if compact else "article.cc-shop"
+            assert evaluate(f"document.activeElement.matches('#focus {expected}')")
             assert abs(float(evaluate(top, text=True)) - before) <= 1, "Expanding the list lost the sixth jacket"
             continue
         other = next(m for m in sequence[:2] if m is not shop)
@@ -911,7 +1000,9 @@ def main():
             duet = track | {"title": title, "data": track["data"] | credits}
             check_playback(show, evaluate, duet)
             check_earlier_shop(stage, show, evaluate, duet)
-            if not args.narrow:
+            if args.narrow:
+                check_narrow_shop(stage, show, evaluate, duet)
+            else:
                 check_wide_rail(stage, show, evaluate, duet)
             # A three-part request should fit whichever result finishes last.
             # The brain keeps the percentage when muted. In the rail

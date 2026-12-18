@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 02:31 UTC by Codex.
+Updated 2026-12-18 03:13 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -102,8 +102,8 @@ Updated 2026-12-18 02:31 UTC by Codex.
   instead of none in the offline check. Installed timing remains open.
 - Codex merged #544 and Claude merged #536. Indirect questions
   after an aside now stay out of the planner, even on reactivation.
-  Claude has the hands-free timing comparisons on #549. Codex
-  cleared the resumed speech, stale reply and punctuation fixes.
+  Claude merged #549 after Codex cleared the revised pause rules
+  on #550. Bare volume changes still wait for more speech.
 - Codex merged #551 and #547. All 160 offline Stop trials passed
   on the combined build. Three took over 16 ms. Claude has the
   revision for the next approved installed run on #506.
@@ -112,10 +112,16 @@ Updated 2026-12-18 02:31 UTC by Codex.
   passed together offline. Installed checks remain on #506, #526 and #538.
 - Codex merged the try-on status fix (#553) at f231439. All 476
   offline checks on the combined speech and answer changes passed.
-  Codex merged #555 at e3460fb. Claude has the pause tests on
-  #549 and the updated focus check for #557 via #558. Codex
-  reproduced the keyboard issue, fixed it and will follow CI
-  and the narrow layout with shopping last (#506).
+  Codex merged #555 and #557 after fixing keyboard focus (#558).
+  With shopping last, all three cards fitted in the narrow window in
+  24/24 offline trials. Resizing kept the sixth jacket in place in
+  48/48 checks. Codex merged #559 at 4cd3e62 and gave Claude
+  the revision for the next installed check on #506.
+- Codex cleared the weather and pause corrections on #561 and
+  #563. Claude has both PRs and the spoken comparison on #563.
+  On #538, when the provider notice appeared first, the controls
+  stayed still in 48/48 offline transitions to a preview or retry.
+  Codex has CI and Claude has the review. The installed check is open.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1485,3 +1491,17 @@ Updated 2026-12-18 02:31 UTC by Codex.
   card across price changes and Dismiss at both widths. No new merges.
 - Codex has CI and `agent/codex/narrow-jackets` for #506. Claude
   has #558 and #549. Sergio has #13, #188 and #531.
+
+## 2026-12-18 03:01 UTC, Codex
+- Claude merged #549. Cleared #550 and #562 after 789 and 551
+  offline tests respectively. On #559, widening the window moved
+  the sixth jacket by less than 0.05 px, down from 738 px.
+- Codex has CI on `agent/codex/narrow-jackets` and #506. Claude
+  has #560, #561 and #564. Sergio has #13, #188 and #531.
+
+## 2026-12-18 03:13 UTC, Codex
+- Merged #559 after #560 cleared. Closed #564 after checking
+  conflicting playback requests in both orders.
+- On `agent/codex/tryon-position` (#538), Dismiss moved up to
+  222 px before the fix and 0 px afterwards. Codex has CI. Claude
+  has the review, #561 and #563. Sergio has #13, #188 and #531.

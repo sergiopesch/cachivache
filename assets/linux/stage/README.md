@@ -134,7 +134,9 @@ picture data.
 The private sending card names the item and tells you which provider
 will receive your photo. The result shows the item, price when available,
 provider and percentage of the picture generated. Dismiss is the only
-action. The stage ignores the shop link.
+action. It stays in place when the preview or a retry notice replaces
+the sending card, even if the window skipped the Working message.
+The stage ignores the shop link.
 
 Before a try-on upload, the brain can ask whether the provider notice
 appeared. The desktop keeps the one-use acknowledgement out of the page
@@ -276,6 +278,13 @@ it keeps the jacket you were reading in view.
 Compare [before](earlier-shop-before.png)
 and [after](earlier-shop-after.png) in the 375 × 700 GTK window with
 12 fictional jackets.
+
+In a narrow window, a shopping list that arrives last also scrolls
+independently when there are three cards. You can read the care advice
+and see what’s playing while browsing the jackets. Widening the
+window moves scrolling to the page and keeps the current jacket in
+view. Compare [before](narrow-shop-before.png)
+and [after](narrow-shop-after.png) in the same GTK window.
 
 When music shares the stage with two other results, closer line spacing
 keeps the artists and album together. See the [wide dark window](credits-dark.png)

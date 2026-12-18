@@ -17,6 +17,12 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking shopping results arriving last in the narrow stage
+for #506 on `agent/codex/narrow-jackets` in the stage and offline fixture.
+
+Codex is measuring the provider notice and preview positions for #538
+on `agent/codex/tryon-position` in the stage and offline fixture.
+
 Codex is checking earlier shopping lists beside music and answers for
 #506 on `agent/codex/shop-rail` in the desktop stage and offline fixture.
 

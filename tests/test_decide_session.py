@@ -16,7 +16,7 @@ from freefall.server import Hub
 from freefall.tools import answer as answers
 from freefall.tools import decide as deciding
 
-CAPS = ("answers.disclosed", "decides.disclosed", "media.mpris", "open.url", "open.app_only")
+CAPS = ("answers.disclosed", "decides.disclosed", "media.mpris", "open.url", "open.app_only", "quit.app")
 
 
 @asynccontextmanager
@@ -146,7 +146,8 @@ def test_a_decided_lookup_goes_to_the_answer_tier_as_that_request(monkeypatch, c
 @pytest.mark.parametrize(
     "call",
     [
-        ("close", {"what": "brave", "scope": "all_windows"}),  # no direct tool yet
+        ("close", {"what": "current", "scope": "tab"}),  # one tab or window: no direct tool yet
+        ("close", {"what": "firefox", "scope": "all_windows"}),  # he did not name that app
         ("open_site", {"site": "https://example.com/?q=secret"}),  # only listed sites
         ("volume", {"action": "set", "amount": 900}),
         ("volume", {"action": "set", "amount": None}),
@@ -212,3 +213,24 @@ def test_the_session_says_where_the_utterance_goes(monkeypatch, keys, services):
 
 def test_the_setting_is_off_by_default_and_not_set_by_a_cloned_repo():
     assert Config().decide_tools is False
+
+
+@pytest.mark.parametrize("said", ["Close or brave windows.", "No, I said close Brave, all of it.", "Close Brave."])
+def test_a_decided_close_of_a_named_app_quits_it_whole(monkeypatch, said):
+    # Sergio, 18 Dec 21:50 UTC: "close Brave" may quit the whole browser.
+    _decides(monkeypatch, ("close", {"what": "brave", "scope": "all_windows"}))
+    seen, planned, asked = _go(monkeypatch, said)
+    assert _lines(seen) == ['quit "brave"'] and not planned and not asked
+
+
+def test_nothing_quits_for_a_client_that_cannot(monkeypatch):
+    _decides(monkeypatch, ("close", {"what": "brave", "scope": "all_windows"}))
+    caps = tuple(c for c in CAPS if c != "quit.app")
+    seen, planned, asked = _go(monkeypatch, "Close all the Brave windows", capabilities=caps)
+    assert not _lines(seen) or planned
+
+
+def test_a_question_about_closing_quits_nothing(monkeypatch):
+    _decides(monkeypatch, ("close", {"what": "brave", "scope": "all_windows"}))
+    seen, planned, asked = _go(monkeypatch, "I was wondering how to close Brave.")
+    assert not any(line.startswith("quit") for line in _lines(seen))

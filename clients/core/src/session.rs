@@ -220,6 +220,11 @@ impl<T: Transport> Client<T> {
                 capabilities.push(CAPABILITIES[15].to_string());
             }
         }
+        // Quitting an app acts on the whole desktop: never in a session
+        // bound to one app.
+        if self.cfg.platform.as_deref() == Some("linux") && target_app.is_none() && self.launcher.supports_quit() {
+            capabilities.push(CAPABILITIES[17].to_string());
+        }
         if self.cfg.hands_free {
             capabilities.push(CAPABILITIES[10].to_string());
         }
@@ -614,6 +619,16 @@ impl<T: Transport> Client<T> {
         }
         if let Line::Open { target } = &line {
             return self.open(target, c.app_only == Some(true));
+        }
+        if let Line::Quit { target } = &line {
+            if !matches!(self.cfg.scope, CaptureScope::FullScreen { .. }) {
+                return Err("off_target_app".into());
+            }
+            if self.cfg.mode == Mode::DryRun {
+                return Ok(json!({ "via": "dry-run", "planned": ["quit"] }));
+            }
+            let via = self.launcher.quit(target)?;
+            return Ok(json!({ "via": via }));
         }
         if let Line::Volume { change } = &line {
             if self.cfg.mode == Mode::DryRun {

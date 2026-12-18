@@ -1755,6 +1755,25 @@ class Session:
                 return f"open {a['name']}" if str(a.get("name") or "").strip() else None
         return None
 
+    def _decided_quit(self, call, said):
+        """The quit line for a decided `close`, or None. Only the whole app,
+        every window (Sergio, 18 Dec 21:50 UTC), only on a client that can,
+        and only when his own words ask to close and name the app: the
+        model's wording alone never quits anything. One window or one tab
+        has no direct tool yet."""
+        what = " ".join(str(call.args.get("what") or "").split()).lower()
+        if call.args.get("scope") != "all_windows" or "quit.app" not in self.capabilities:
+            return None
+        if not what or len(what) > instant.MAX_OPEN_CHARS or not what.isprintable() or '"' in what:
+            return None
+        from ..tools import answer as answers
+
+        if answers.wondered(said) or not self._NOT_OPEN.search(said):
+            return None
+        if not re.search(rf"\b{re.escape(what)}\b", said.lower()):
+            return None
+        return instant.Intent("quit", text=what)
+
     @staticmethod
     def _decided_request(call) -> str | None:
         """A decision's call as a request the answer tier already knows how
@@ -1814,6 +1833,14 @@ class Session:
                 await self.stage.clear()
             self.tasks.note("Hidden.", t.id)
             await self._answer_finished(t)
+            return _DECIDED
+        if call.name == "close":
+            intent = self._decided_quit(call, said)
+            if intent is None:
+                log(f"task {t.id} decide: close has no direct tool for that")
+                return None
+            await self._clear_stage(True)
+            await self.run_instant(t, intent)
             return _DECIDED
         command = self._decided_command(call)
         if command is not None:
@@ -2939,6 +2966,7 @@ class Session:
                 b = self.brain(decider=decider, model=NoModel())
                 b.executor.app_only = intent.app_only
                 b.executor.web_ok = intent.kind == "open" and instant.is_site(intent.text)
+                b.executor.quit_ok = intent.kind == "quit"
                 await self.publish_tasks()
                 b.stt_ms = stt_ms
                 with timed_turn(b, 1, instant=True):

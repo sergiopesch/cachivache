@@ -95,7 +95,7 @@ pub const BRAIN_TO_CLIENT: [&str; 16] = [
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
 /// `answers.disclosed`: the client tells the user where an answer model and
 /// web search send the request (runner prints session.created's `answers`).
-pub const CAPABILITIES: [&str; 17] = [
+pub const CAPABILITIES: [&str; 18] = [
     "ax.query",
     "ax.elements",
     "open.app_only",
@@ -131,6 +131,9 @@ pub const CAPABILITIES: [&str; 17] = [
     // This client tells the user where a whole spoken utterance goes when
     // the brain's decision step is on (`session.created` `decides`).
     "decides.disclosed",
+    // `quit "App"`: ask a running app to quit (every window), full-screen
+    // sessions only.
+    "quit.app",
 ];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]

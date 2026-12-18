@@ -154,6 +154,18 @@ pub trait Launcher {
         false
     }
 
+    /// Opt in only when `quit` is implemented.
+    fn supports_quit(&self) -> bool {
+        false
+    }
+
+    /// Ask the running app `name` to quit: a polite request the app may
+    /// answer with its own "save changes?" prompt, never a forced kill.
+    /// Returns how it was done (for `via`). Called only outside dry-run.
+    fn quit(&self, _name: &str) -> Result<&'static str, String> {
+        Err("bad_command: this client cannot quit apps yet".into())
+    }
+
     /// Launch or bring forward `name`. Returns how it was done (for `via`).
     /// Only `OpenScope::Normal` may resolve to a folder.
     fn open(&self, name: &str, scope: OpenScope) -> Result<&'static str, String>;

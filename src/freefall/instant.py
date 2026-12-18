@@ -397,6 +397,73 @@ def spoken_form(clause: str, said: str | None = None) -> str:
 
 
 _WORD = re.compile(r"[^\W\d_]{2,}")
+_FILL = re.compile(
+    r"\b(?:and|then|also|y|luego|please|thanks|thank\s+you|ok|okay|um|uh|er|so|hey|right|alright|well|now"
+    r"|anyway|anyways|cachivache|for\s+me|(?:can|could|would|will)\s+you)\b",
+    re.I,
+)
+_SOUND = re.compile(
+    r"\b(?:music|volume|sound|songs?|audio|speakers?|stereo|headphones|música|volumen)\b"
+    r"|^\s*(?:that|this|it)(?:'s|\u2019s|\s+is)\s+(?:(?:way\s+)?too|a\s+bit|very|really|so)?\s*(?:loud|quiet)\b",
+    re.I,
+)
+
+
+def bare_it(clause: str) -> bool:
+    """Whether a spoken clause is only "turn it up|down" or "make it
+    louder|quieter|softer": a sound request whose "it" is not named."""
+    plain = _SPOKEN_TRAIL.sub("", _SPOKEN_LEAD.sub("", clause.strip())).strip(" .!?,")
+    return bool(_SPOKEN_IT.match(plain))
+
+
+_IT_WAY = re.compile(
+    r"\bturn\s+(?:it|the\s+(?:volume|sound|music))\s+(up|down)\b"
+    r"|\bturn\s+(up|down)\s+the\s+(?:volume|sound|music)\b"
+    r"|\bmake\s+(?:it|the\s+(?:volume|sound|music))\s+(?:\w+\s+){0,3}?(louder|quieter|softer)\b",
+    re.I,
+)
+_IT_IN = re.compile(r"\b(?:turn|make)\s+it\b", re.I)
+_ABOUT_WORDS = re.compile(
+    rf"(?:{_SPOKEN_LEAD.pattern[1:]})?(?:what|why|how|who|when|where|which|tell\s+me|translate"
+    r"|say|type|write|spell|define|explain|search|look\s+up|traduce|escribe|qué|cómo)\b",
+    re.I,
+)
+
+
+def it_both_ways(clause: str) -> bool:
+    """ "Turn it up and then turn it down." or "Turn the volume up and then
+    turn it down." in one clause: the two undo each other (ThinkPad, 18
+    Dec: the planner ran +10 then -10). Only where an unnamed "it" is one
+    of them; two named ones are the usual clash."""
+    # Words that are quoted, asked about or to be written are not requests
+    # to act (bot review on #584: 'Translate "turn it up and turn it
+    # down" into Spanish.'). A question mark alone proves nothing: "Could
+    # you turn it up and then turn it down?" is still the clash (Codex).
+    if not _IT_IN.search(clause) or _QUOTE.search(clause) or _ABOUT_WORDS.match(clause):
+        return False
+    ways = {"up" if next(filter(None, m)).lower() in ("up", "louder") else "down" for m in _IT_WAY.findall(clause)}
+    return len(ways) == 2
+
+
+def it_is_loose(said: str, requests: list[str]) -> bool:
+    """Whether one of `requests` is a bare "turn it down" while the user
+    also said something else that is not about the sound. Then "it" may be
+    that other thing (ThinkPad, 18 Dec: "The screen is too bright. Turn it
+    down." lowered the volume through the planner, 20 of 20): nothing may
+    run. "That is too loud. Turn it down." stays a request."""
+    if not any(bare_it(r) for r in requests):
+        return False
+    rest = said.casefold()
+    for r in requests:
+        part = r.strip().strip(" .!?,").casefold()
+        at = rest.find(part)
+        if at < 0:
+            return True
+        rest = rest[:at] + " . " + rest[at + len(part) :]
+    for piece in re.split(r"[.!?,;]+", rest):
+        if _WORD.search(_FILL.sub(" ", piece)) and not _SOUND.search(piece):
+            return True
+    return False
 
 
 def _about_sound(said: str, clause: str) -> bool:

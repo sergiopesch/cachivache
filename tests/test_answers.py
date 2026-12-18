@@ -2751,3 +2751,83 @@ def test_a_second_call_that_fails_leaves_the_first_to_reply(monkeypatch):
     provider = Late(set())
     reply, _, _ = _hedged_route(provider, monkeypatch, hedge_s=0.05)
     assert reply == "ACT" and provider.calls == 2
+
+
+class _Scripted:
+    """Router calls by number (from 1): (seconds before the first delta,
+    deltas, error to raise after them or None)."""
+
+    def __init__(self, *calls):
+        self.script, self.calls, self.running = calls, 0, 0
+
+    async def stream(self, *a, **k):
+        self.calls += 1
+        wait_s, deltas, error = self.script[self.calls - 1]
+        self.running += 1
+        try:
+            await asyncio.sleep(wait_s)
+            for delta in deltas:
+                yield delta
+                await asyncio.sleep(0)
+            if error is not None:
+                raise error
+        finally:
+            self.running -= 1
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        # Codex on #627: the second call ends at once with nothing, or with
+        # blanks only; the first, still on its way, is the reply.
+        ((0.1, ["ANSWER ", "Good."], None), (0.0, [], None)),
+        ((0.1, ["ANSWER ", "Good."], None), (0.0, [" ", "\n"], None)),
+        # And the other way round: the first ends empty after the second began.
+        ((0.08, [], None), (0.1, ["ANSWER ", "Good."], None)),
+        ((0.08, ["  "], None), (0.1, ["ANSWER ", "Good."], None)),
+    ],
+)
+def test_a_call_that_ends_with_nothing_never_beats_one_that_can_still_reply(monkeypatch, calls):
+    provider = _Scripted(*calls)
+    reply, _, shown = _hedged_route(provider, monkeypatch, hedge_s=0.03)
+    assert reply == "ANSWER Good." and provider.calls == 2 and provider.running == 0
+    assert shown[-1] == "Good."
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        ((0.0, [], None), (0.0, [], None)),
+        ((0.0, [" "], None), (0.0, ["\n"], None)),
+        ((0.08, [], None), (0.0, [], None)),
+    ],
+)
+def test_empty_router_replies_are_reported_and_never_planned(monkeypatch, calls):
+    provider = _Scripted(*calls)
+    with pytest.raises(answers.RouteError, match="_NoReply"):
+        _hedged_route(provider, monkeypatch, hedge_s=0.03)
+    assert provider.calls == 2 and provider.running == 0
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        # Both fail after the second began: no third call.
+        ((0.1, [], RuntimeError("HTTP 500")), (0.0, [], RuntimeError("HTTP 500")), (0.0, ["ACT"], None)),
+        ((0.1, [], RuntimeError("HTTP 500")), (0.2, [], RuntimeError("HTTP 500")), (0.0, ["ACT"], None)),
+    ],
+)
+def test_the_router_is_called_twice_at_most_for_one_request(monkeypatch, calls):
+    provider = _Scripted(*calls)
+    with pytest.raises(answers.RouteError, match="router RuntimeError"):
+        _hedged_route(provider, monkeypatch, hedge_s=0.03)
+    assert provider.calls == 2 and provider.running == 0
+
+
+def test_a_retry_after_an_early_error_has_no_call_beside_it(monkeypatch):
+    # The first call fails at once; the retry is the second and last call,
+    # so its silence is waited out to the deadline alone.
+    provider = _Scripted((0.0, [], RuntimeError("HTTP 500")), (5.0, ["ACT"], None), (0.0, ["ACT"], None))
+    with pytest.raises(answers.RouteError, match="TimeoutError"):
+        _hedged_route(provider, monkeypatch, hedge_s=0.03, timeout_s=0.3)
+    assert provider.calls == 2 and provider.running == 0

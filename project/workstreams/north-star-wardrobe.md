@@ -20,6 +20,9 @@
 Codex is checking results after scrolling while Working is visible on
 `agent/codex/stage-working-scroll` in the Linux stage and offline fixture (#506).
 
+Codex is checking late pictures on a ready shopping list on
+`agent/codex/shop-picture-refresh` in the Linux stage and offline fixture (#506).
+
 Codex is checking new results after a long answer on
 `agent/codex/stage-next-result` in the Linux stage and offline fixture (#506).
 

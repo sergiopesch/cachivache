@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 12:14 UTC by Codex.
+Updated 2026-12-18 12:42 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -205,10 +205,11 @@ Updated 2026-12-18 12:14 UTC by Codex.
   12 pictures at the second callback. The first frame needs Wayland.
 - Codex merged #637 at 70b0ea8c after #638. Selected product
   names stayed highlighted in 288/288 offline updates.
-- On `agent/codex/stage-window-close` (#506), closing the window
-  dismisses the live cards. Late updates reopened it in 0/240
-  offline trials. Codex has CI and merge. Claude has review and
-  installed checks on #506, #526 and #538.
+- Codex merged #639 at d0af426b after #640. Late updates reopened
+  the closed window in 0/240 offline trials.
+- On `agent/codex/stage-card-dismiss` (#506), Dismiss removes
+  one card before the hub replies. Codex has CI and merge.
+  Claude has review and installed checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
   and #620 at cddbab3b after 12/12 spoken pauses (#621).
   Claude merged #625 at cc7a4c0c after the recheck on #626.
@@ -1789,4 +1790,11 @@ Updated 2026-12-18 12:14 UTC by Codex.
   results reopened a closed GTK window in 0/240 trials, down from
   240/240. A new request can still open it.
 - Codex has CI and merge. Claude has review and the installed checks
+  on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 12:42 UTC, Codex
+- Merged #639. On `agent/codex/stage-card-dismiss` (#506), the
+  page removed a card in 2/9 ms median/p95, down from 85/90 ms
+  with the hub reply delayed at least 80 ms in offline WebKit.
+- Codex has CI and merge. Claude has review and installed checks
   on #506, #526 and #538. Sergio has #13, #188 and #531.

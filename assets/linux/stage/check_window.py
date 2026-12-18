@@ -1195,6 +1195,10 @@ def main():
         evaluate("document.activeElement.click(); true")
         wait_for(lambda: bool(actions))
         assert actions.pop() == (cid, "dismiss")
+        # The button should work even while the hub is busy.
+        assert evaluate(f"!document.querySelector('[data-card-id={cid}]')")
+        assert evaluate(f"document.activeElement.matches('{expected}')"), "Focus waited for the hub"
+        assert stage.window.get_visible() == (expected != "body")
         stage.show({"type": "dismiss", "v": 1, "id": cid})
         assert evaluate(f"document.activeElement.matches('{expected}')"), f"Lost focus after dismissing {cid}"
         assert not actions
@@ -1523,6 +1527,11 @@ def main():
         evaluate("document.querySelector('#focus .cc-close').click(); true")
         wait_for(lambda: bool(actions))
         assert actions.pop() == ("forecast", "dismiss")
+        # A weather update already in flight must not cover the promoted
+        # card again while the hub is processing Dismiss.
+        stage.show(forecast)
+        assert evaluate("document.querySelector('#focus article')?.dataset.cardId === 'system'")
+        assert evaluate("!document.querySelector('[data-card-id=forecast]')")
         stage.show({"type": "dismiss", "v": 1, "id": "forecast"})
         wait_for(lambda: evaluate("document.querySelector('#focus article')?.dataset.cardId === 'system'"))
         if not args.timings_only:

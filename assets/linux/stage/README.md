@@ -76,6 +76,21 @@ its oldest card, the page reports which update left, even after paint.
 A late report for an older update cannot remove a replacement with the
 same ID. The page still reports an empty stage if Stop beats that report.
 
+### Dismissing one card
+
+Dismiss removes that card locally and sends the action to the brain.
+If there are earlier cards, you can use them straight away. Dismissing
+the last card hides the window. While the brain processes Dismiss,
+a second click or a result for the same card cannot bring it back.
+Undo still waits for the brain to report the change.
+
+An offline WebKitGTK check held back the hub reply for at least 80 ms
+and sent a result for the dismissed request. Before the reply, the
+unwanted card remained in 240/240 trials on d0af426b and 0/240 after
+the fix. Click to removal from the page took 85/90 ms before and
+2/9 ms after (median/p95). This measures the page with a simulated
+delay. The installed window still needs a display timing check.
+
 ### Closing the stage window
 
 Closing the whole window (for example with Alt+F4) dismisses all live

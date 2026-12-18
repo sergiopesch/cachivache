@@ -357,6 +357,42 @@ def test_cancelled_update_cannot_open_the_window_even_after_id_reuse():
     assert st.from_page(_shown("c_1", 2)) == []
 
 
+def test_local_dismiss_removes_only_its_card_before_the_hub_replies():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("earlier"))
+    st.from_brain(_sending())
+    click = '{"type":"card_action","card":"c_1","action":"dismiss"}'
+    reply = {"type": "dismiss", "v": 1, "id": "c_1"}
+    assert st.from_page(click) == [("run", reply), ("action", "c_1", "dismiss")]
+    assert st.from_page(click) == []  # a repeated key before WebKit removes the button
+    assert st.from_page(_shown("c_1", 2)) == []
+    assert st.from_page(_paint(2)) == []
+    assert st.from_brain(_sending()) == []  # even a new disclosure cannot revive it
+    assert st.from_page(_paint(1, card="earlier")) == [("painted", "earlier", "ready", 0.0)]
+    assert st.from_brain(reply) == []
+    assert st.from_page(click) == []  # no live card
+    st.from_brain(_card("c_1"))
+    assert st.from_page(_shown("c_1", 3)) == [("present",)]
+
+
+def test_last_button_dismiss_hides_immediately_but_undo_waits_for_the_hub():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("c_1"))
+    assert st.from_page('{"type":"card_action","card":"c_1","action":"undo"}') == [("action", "c_1", "undo")]
+    reply = {"type": "dismiss", "v": 1, "id": "c_1"}
+    assert st.from_page('{"type":"card_action","card":"c_1","action":"dismiss"}') == [
+        ("hide",),
+        ("run", reply),
+        ("action", "c_1", "dismiss"),
+    ]
+    assert not st.live and not st.arrived
+    st.from_brain(_card("new"))
+    assert st.from_page(_shown("new", 2)) == [("present",)]
+    assert st.from_brain(reply) == []  # no second hide over the new request
+
+
 def test_native_close_dismisses_the_rail_and_invalidates_a_pending_provider_paint():
     st = stage_page.PageState(_Clock())
     st.from_page('{"type":"loaded"}')
@@ -398,7 +434,8 @@ def test_close_does_not_suppress_ids_on_a_new_connection(reset):
     assert st.from_page(_shown("c_1", 2)) == [("present",)]
 
 
-def test_window_close_reaches_the_publishers_dismiss_handler(private_dir):
+@pytest.mark.parametrize("native", [True, False])
+def test_close_reaches_the_publishers_dismiss_handler(private_dir, native):
     token = os.urandom(32).hex()
     brain = _Brain(token, private_dir)
     stopped = threading.Event()
@@ -419,7 +456,9 @@ def test_window_close_reaches_the_publishers_dismiss_handler(private_dir):
             owner = object()
             assert brain.call(brain.hub.publish(working, owner=owner, on_dismiss=stopped.set)) == 1
             st.from_brain(msgs.get(timeout=5))
-            for effect in st.close_window():
+            click = '{"type":"card_action","card":"c_1","action":"dismiss"}'
+            effects = st.close_window() if native else st.from_page(click)
+            for effect in effects:
                 if effect[0] == "action":
                     assert link.send_action(*effect[1:])
             assert stopped.wait(5)

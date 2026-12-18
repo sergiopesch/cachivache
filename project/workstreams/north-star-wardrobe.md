@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking the individual Dismiss button and late card updates
+on `agent/codex/stage-card-dismiss` (#506).
+
 Codex is checking the GTK window close control and late stage updates
 on `agent/codex/stage-window-close` (#506).
 

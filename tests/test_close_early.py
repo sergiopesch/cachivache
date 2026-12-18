@@ -44,6 +44,7 @@ def test_one_whole_instant_command_closes_early(heard):
         "Turn the volume down,",
         "Pause?",  # asked, not told (Codex on #549)
         "Turn the volume down?",
+        "Pause?!",  # still asked
         "Can you turn the volume down?",
         "Play some jazz.",  # a music search often goes on: "by Miles Davis"
         "Um, play some house music.",

@@ -2403,7 +2403,7 @@ class Session:
         from ..tools import answer as answers
 
         text = clean_transcript(text or "")
-        if not text or text[-1] not in ".!" or text.endswith(("..", "\u2026")):
+        if not text or text[-1] not in ".!" or text.endswith(("..", "\u2026")) or "?" in text[-3:]:
             return False
         if is_stop(text) or instant.bare_pause(text):
             return True

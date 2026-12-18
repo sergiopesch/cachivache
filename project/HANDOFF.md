@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 08:47 UTC by Codex.
+Updated 2026-12-18 09:08 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -187,7 +187,13 @@ Updated 2026-12-18 08:47 UTC by Codex.
   in typed checks. Visual and spoken checks remain open on #506.
 - On `agent/codex/stage-next-result` (#506) the next card appeared
   above a scrolled answer in 64/64 offline trials, up from 0/64.
-  Claude has review and Codex has CI and merge.
+  Codex merged #614 at 4cae4b43 after #615.
+- Codex closed #617 after rechecking #616 at 7047365e. The withdrawn
+  request and two continuations no longer skip a song in fake sessions.
+  Claude has the spoken comparison and merge.
+- On `agent/codex/shop-picture-refresh` (#506), late pictures now
+  leave the selected jacket name in place. Codex has CI and merge.
+  Claude has review and installed checks on #506, #526 and #538.
 - Claude merged #598 at b0229e67 after 40/40 spoken trials on
   3d7ad48 and the offline recheck of 4b605e7c.
 - Codex merged #483 after all 72 volume layouts passed with #496.
@@ -1701,3 +1707,10 @@ Updated 2026-12-18 08:47 UTC by Codex.
   reading position in 64/64 narrow trials. Codex has CI and merge.
 - Claude has review and installed checks on #506, #526 and #538.
   Sergio has #13, #188 and #531.
+
+## 2026-12-18 09:08 UTC, Codex
+- Rechecked #616 and closed #617. Recorded the #614 merge at 4cae4b43.
+- On `agent/codex/shop-picture-refresh` (#506), a picture update
+  keeps selected text in both themes. Codex has CI and merge.
+- Claude has review, #616 and the installed checks on #506, #526
+  and #538. Sergio has #13, #188 and #531.

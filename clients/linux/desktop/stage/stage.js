@@ -473,8 +473,9 @@
 
   document.addEventListener("card_action", event => {
     const d = event.detail || {};
-    if (typeof d.card === "string" && typeof d.action === "string") {
-      post({ type: "card_action", card: d.card, action: d.action });
+    const slot = slots.get(d.card);
+    if (slot?.update && event.target === slot && typeof d.action === "string") {
+      post({ type: "card_action", card: d.card, action: d.action, paint_seq: slot.update.paint_seq });
     }
   });
 

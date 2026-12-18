@@ -201,6 +201,34 @@ def check_playback(show, evaluate, track):
     evaluate("document.activeElement.blur(); true")
 
 
+def working_timings(stage, show, evaluate, scheme, case):
+    """Measure the first Working caption, with or without an earlier result."""
+    shop = card("products", "Jackets", items=jacket_items())
+    working = card("status", "", variant="working", label="weather") | {"state": "pending", "private": False}
+    for sample in range(24):
+        stage.clear()
+        if case == "shop":
+            with redirect_stderr(StringIO()):
+                show(shop)
+        # Start at the host, excluding the brain and transport. The stage
+        # removes the synthetic timestamp before sending the card to WebKit.
+        with redirect_stderr(StringIO()) as log:
+            working["data"]["accepted_mono_us"] = time.monotonic_ns() // 1000
+            show(working)
+        assert evaluate("document.querySelector('#focus .cc-working h2').textContent === 'Checking the weather…'")
+        count = 12 if case == "shop" else 0
+        assert evaluate(f"document.querySelectorAll('#rail .cc-product').length === {count}")
+        report = log.getvalue().strip()
+        assert re.fullmatch(
+            r"stage: card status pending painted in [0-9]+ ms first_callback=[0-9]+\.[0-9] ms "
+            r"frame_gap=[0-9]+\.[0-9] ms\nstage: working card acceptance to paint [0-9]+\.[0-9] ms",
+            report,
+        ), "Expected one Working timing pair"
+        if sample >= 4:
+            print(f"{scheme.value_nick} working {case}")
+            print(report)
+
+
 def shop_timings(show, evaluate, scheme, batches):
     """Compare pictures in the first result with pictures filling in a priced list."""
     working = card("status", "", variant="working", label="shopping") | {
@@ -1427,6 +1455,7 @@ def check_return_to_list(stage, show, evaluate, forecast):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--narrow", action="store_true")
+    parser.add_argument("--working-timings", choices=("empty", "shop"), help="Time twenty Working cards per theme")
     parser.add_argument("--studio-timings", action="store_true", help="Time twenty fresh three-pose sets per theme")
     parser.add_argument("--shop-timings", action="store_true", help="Measure fresh and late shop pictures by theme")
     parser.add_argument(
@@ -1437,6 +1466,10 @@ def main():
     parser.add_argument("--timings-only", action="store_true", help="Skip layout assertions on the baseline")
     parser.add_argument("--contrast", action="store_true", help="Check painted controls in the fictional web view")
     args = parser.parse_args()
+    if args.working_timings and (
+        args.studio_timings or args.shop_timings or args.tryon_timings or args.timings_only or args.contrast
+    ):
+        parser.error("--working-timings can only be combined with --narrow")
     if args.studio_timings and (args.shop_timings or args.tryon_timings or args.timings_only or args.contrast):
         parser.error("--studio-timings can only be combined with --narrow")
     if args.shop_timings and (args.tryon_timings or args.timings_only or args.contrast):
@@ -1515,6 +1548,11 @@ def main():
     for scheme in (Adw.ColorScheme.FORCE_LIGHT, Adw.ColorScheme.FORCE_DARK):
         Adw.StyleManager.get_default().set_color_scheme(scheme)
         dark = scheme == Adw.ColorScheme.FORCE_DARK
+        if args.working_timings:
+            working_timings(stage, show, evaluate, scheme, args.working_timings)
+            assert not actions
+            stage.clear()
+            continue
         if args.studio_timings:
             studio_timings(show, evaluate, scheme, batches)
             assert not actions
@@ -1873,6 +1911,16 @@ def main():
             assert report.count("first_callback=") == report.count("frame_gap=") == 1, report
             assert "working card acceptance to paint" in report, report
             assert evaluate("document.querySelector('#focus .cc-working').offsetWidth > 0")
+            if args.contrast:
+                check_contrast(
+                    stage.view,
+                    evaluate,
+                    {
+                        "#focus .cc-working h2": ("Working caption", 4.5),
+                        "#focus .cc-working .cc-badge svg": ("Working icon", 3.0),
+                        "#focus .cc-working .cc-close svg": ("Working Dismiss", 3.0),
+                    },
+                )
             stage.clear()
             # A speech notice temporarily replaces the view, keeping
             # earlier cards available for both expiry and manual dismissal.

@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is measuring the Working card on an empty stage and beside a
+shopping list on `agent/codex/working-paint` (#506, #261).
+
 Codex is checking selected text when a visible card moves between the
 main result and the rail on `agent/codex/rail-selection` (#506).
 

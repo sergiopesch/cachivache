@@ -557,6 +557,7 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
         image=evaluate("document.createElement('canvas').toDataURL('image/jpeg')", text=True),
     )
     refusal = card("status", "That didn't work", variant="notice", text="Please try again.")
+    sending = card("tryon", "Jacket", sending=True, name="Jacket", provider="FASHN")
     cases = (
         ("working", volume),
         ("working", track),
@@ -567,26 +568,35 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
         ("searching", card("results", "Wool care", items=[dict(title="Care guide", url="https://example.org")])),
         ("working", card("camera", "Camera", phase="waiting")),
         ("working", card("profile", "Studio view", photos=[photo])),
-        ("working", card("tryon", "Jacket", sending=True, name="Jacket", provider="FASHN")),
+        ("working", sending),
         ("working", card("confirm", "Start again?", text="Replace this selection?")),
         ("working", card("did_you_mean", "Which one?", text="Coat or jacket?")),
         ("working", card("outfit", "Outfit", text="Jacket and trousers")),
         ("working", card("avatar3d", "Avatar", text="Front view")),
         ("working", card("compare", "Compare", text="Two jackets")),
     )
+    transitions = [
+        (card("status", "", variant="working", label=label) | {"state": "pending", "private": False}, result)
+        for label, result in cases
+    ]
+    # Working can be skipped during capture. The provider notice then
+    # establishes the position for both the picture and a failed result.
+    preview = card("tryon", "Jacket", provider="FASHN", generated=0.11, unaltered=True, image=photo["image"])
+    transitions.extend([(sending, preview), (sending, preview | {"state": "error"})])
     for count in range(3):
-        for label, result in cases:
+        for pending, result in transitions:
             stage.clear()
             for i in range(count):
                 show(volume | {"id": f"prior_{i}"})
-            pending = card("status", "", variant="working", label=label)
-            show(pending | {"state": "pending", "private": False})
+            show(pending)
             evaluate("document.querySelector('#focus .cc-close').focus(); true")
             start = positions()
             show(result | {"id": pending["id"]})
             assert evaluate("document.activeElement.matches('#focus .cc-close')")
             if result["state"] == "error":
                 assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
+            elif result is preview:
+                assert evaluate("!!document.querySelector('#focus .cc-tryon img')")
             end = positions()
             assert max(abs(a - b) for a, b in zip(start, end, strict=True)) <= 1, (result["title"], start, end)
     stage.clear()

@@ -134,7 +134,9 @@ picture data.
 The private sending card names the item and tells you which provider
 will receive your photo. The result shows the item, price when available,
 provider and percentage of the picture generated. Dismiss is the only
-action. The stage ignores the shop link.
+action. It stays in place when the preview or a retry notice replaces
+the sending card, even if the window skipped the Working message.
+The stage ignores the shop link.
 
 Before a try-on upload, the brain can ask whether the provider notice
 appeared. The desktop keeps the one-use acknowledgement out of the page

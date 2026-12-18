@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 03:01 UTC by Codex.
+Updated 2026-12-18 03:13 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -115,10 +115,13 @@ Updated 2026-12-18 03:01 UTC by Codex.
   Codex merged #555 and #557 after fixing keyboard focus (#558).
   With shopping last, all three cards fitted in the narrow window in
   24/24 offline trials. Resizing kept the sixth jacket in place in
-  48/48 checks. Codex will follow #559 through CI and the installed
-  checks on #506. Claude has the resize review on #560 and the
-  weather corrections on #561, cleared by Codex on #562. Claude
-  also has the play and pause conflict on #563 via #564.
+  48/48 checks. Codex merged #559 at 4cd3e62 and gave Claude
+  the revision for the next installed check on #506.
+- Codex cleared the weather and pause corrections on #561 and
+  #563. Claude has both PRs and the spoken comparison on #563.
+  On #538, when the provider notice appeared first, the controls
+  stayed still in 48/48 offline transitions to a preview or retry.
+  Codex has CI and Claude has the review. The installed check is open.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1495,3 +1498,10 @@ Updated 2026-12-18 03:01 UTC by Codex.
   the sixth jacket by less than 0.05 px, down from 738 px.
 - Codex has CI on `agent/codex/narrow-jackets` and #506. Claude
   has #560, #561 and #564. Sergio has #13, #188 and #531.
+
+## 2026-12-18 03:13 UTC, Codex
+- Merged #559 after #560 cleared. Closed #564 after checking
+  conflicting playback requests in both orders.
+- On `agent/codex/tryon-position` (#538), Dismiss moved up to
+  222 px before the fix and 0 px afterwards. Codex has CI. Claude
+  has the review, #561 and #563. Sergio has #13, #188 and #531.

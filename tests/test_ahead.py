@@ -157,7 +157,7 @@ class _Provider:
 
 
 def _fake_route(monkeypatch, provider):
-    async def complete(p, system, user, max_tokens):
+    async def complete(p, system, user, max_tokens, on_text=None):
         p.calls += 1
         await asyncio.sleep(0.01)
         return p.reply

@@ -27,7 +27,7 @@ from ..shop.brands import SPOKEN
 from ..types import Message
 from . import weather as weather_api
 from . import web
-from .ahead import AHEAD
+from .ahead import AHEAD, log
 
 ROUTE_PROMPT = """You route one spoken request for a desktop assistant on Linux. The user sees
 your answer on screen; nothing is spoken back. Reply with exactly one line, nothing else:
@@ -1191,7 +1191,14 @@ def _failure(exc: BaseException) -> str:
 async def _route(provider, system: str, request: str, timeout_s: float, t0: float, partial=None) -> str:
     """The router's reply. A model error gets one more try inside the same
     deadline (17 Dec: two of sixteen spoken requests lost to a router error);
-    a timeout or a second failure raises RouteError.
+    a timeout or a second failure raises RouteError. So does a reply with
+    nothing in it: an empty line is no decision and is never planned. The
+    request is sent ROUTE_CALLS times at most, counting the call started
+    beside a silent one (see _first_of_two).
+
+    Across the retry the card follows the newer call: `partial` always gets
+    the whole answer so far, so the second call's text replaces what the
+    failed one had shown; `partial.again` only restarts its timing.
 
     `partial`: an ANSWER is the router's own text, so it is shown as it is
     written (17 Dec, installed app: a two-sentence answer showed nothing
@@ -1199,6 +1206,7 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
     has begun with ANSWER, cut exactly as the finished one is. A SEARCH,
     SHOP or ACT line shows nothing."""
     failed: list[str] = []
+    made: list[int] = []
     more = {}
     if partial is not None:
 
@@ -1210,14 +1218,16 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
         more = {"on_text": growing}
     try:
         async with asyncio.timeout(timeout_s):
-            for attempt in range(2):
+            for _ in range(ROUTE_CALLS):
                 try:
-                    return await _complete(provider, system, request, ROUTE_MAX_TOKENS, **more)
+                    return await _first_of_two(provider, system, request, more.get("on_text"), t0, made)
                 except TimeoutError:
                     raise  # a slow model is not retried: named once below
                 except Exception as exc:
                     failed.append(f"{_failure(exc)}@{(perf_counter() - t0) * 1000:.0f}ms")
-                    if attempt:
+                    # Two calls for one request at most, whether the second
+                    # was this retry or the call beside a silent first one.
+                    if len(made) >= ROUTE_CALLS:
                         raise
                     again = getattr(partial, "again", None)
                     if again is not None:
@@ -1228,6 +1238,77 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
         # No decision: report it, never plan.
         raise RouteError("router " + ",".join(failed)) from None
     raise RouteError("router gave no reply")  # pragma: no cover - the loop returns or raises
+
+
+# A router call that has written nothing by now gets a second, identical
+# call beside it; the first of the two to write wins and the other is
+# cancelled. ThinkPad round 26: 6 router replies ended at the 4 s limit
+# while the usual reply takes 0.35 to 1.4 s, so one stalled call cost the
+# whole request. Same provider, same single clause, so the scope of what
+# leaves the laptop is the same (#173); it is one more disclosure of that
+# clause and one more paid call, which is why the total is capped.
+ROUTE_HEDGE_S = 1.5
+# Calls to the router for one request, the retry after a model error and
+# the call beside a silent one counted together.
+ROUTE_CALLS = 2
+
+
+class _NoReply(RuntimeError):
+    """The router's stream ended without a word."""
+
+
+async def _first_of_two(provider, system: str, request: str, on_text, t0: float, made: list[int]) -> str:
+    """The router's reply from one call, or from the quicker of two when the
+    first is silent for ROUTE_HEDGE_S and `made` (one entry per call so
+    far for this request) leaves room for another. Only the call that
+    wrote first is shown through `on_text`; blank text is not writing. A
+    call that fails or ends with nothing never ends the wait while another
+    could still reply; the first such failure is raised when none is left."""
+    tasks: list[asyncio.Task] = []
+    leader: list[int] = []
+
+    def call() -> None:
+        me = len(tasks)
+        made.append(me)
+
+        def wrote(so_far: str) -> None:
+            if not so_far.strip():
+                return
+            if not leader:
+                leader.append(me)
+                for other, task in enumerate(tasks):
+                    if other != me:
+                        task.cancel()
+            if leader[0] == me and on_text is not None:
+                on_text(so_far)
+
+        tasks.append(asyncio.ensure_future(_complete(provider, system, request, ROUTE_MAX_TOKENS, on_text=wrote)))
+
+    call()
+    try:
+        await asyncio.wait(tasks, timeout=ROUTE_HEDGE_S)
+        if not tasks[0].done() and not leader and len(made) < ROUTE_CALLS:
+            # Times only, never the words.
+            log(f"router: second call at {(perf_counter() - t0) * 1000:.0f}ms")
+            call()
+        error: BaseException | None = None
+        waiting = set(tasks)
+        while waiting:
+            done, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                if task.cancelled():
+                    continue
+                if task.exception() is not None:
+                    error = error or task.exception()
+                elif task.result().strip():
+                    return task.result()
+                else:
+                    error = error or _NoReply()
+        raise error or asyncio.CancelledError()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def _discard(task) -> None:

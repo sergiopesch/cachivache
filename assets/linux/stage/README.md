@@ -325,6 +325,13 @@ acknowledge an update went from 42/69 to 38/54 ms wide and 30.5/43
 to 30/44 ms narrow. For additions alone, narrow p95 rose from 37 to
 56 ms. The installed window still needs a timing check.
 
+The highlight also stays when the selected item gets a price, sizes
+or a sold-out label. The brand, full name and listing URL must still
+match in the same row. A different URL clears the selection even if
+the names match. In offline WebKit at both widths and in both themes,
+a backwards selection of “cotton” survived 192 of 192 updates to the
+same jacket, up from zero on 37aaa05d.
+
 When only the pictures change on a ready list, the stage updates their
 frames in place. You can select a product name and still copy it after
 the images load. A new price or a change in stock still updates the text.

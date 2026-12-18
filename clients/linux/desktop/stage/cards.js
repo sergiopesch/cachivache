@@ -277,6 +277,30 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
     return frame;
   }
 
+  function productOffer(row, item) {
+    const price = item.price || "Price unavailable";
+    if (row.shopPrice !== price) {
+      if (row.shopPrice === undefined) add(row, "strong", "cc-price", price);
+      else row.querySelector(".cc-price").textContent = price;
+      row.shopPrice = price;
+    }
+
+    const availability = JSON.stringify([item.in_stock, item.sizes]);
+    if (row.shopAvailability === availability) return;
+    row.shopAvailability = availability;
+    const sizes = Array.isArray(item.sizes) ? item.sizes.filter(size => typeof size === "string") : [];
+    const stock = row.querySelector(".cc-stock") ?? add(row, "div", "cc-stock");
+    stock.replaceChildren();
+    if (item.in_stock === false) {
+      add(stock, "span", "cc-muted", "Sold out");
+    } else if (sizes.length) {
+      add(stock, "span", "cc-muted", "Sizes");
+      for (const size of sizes) add(stock, "span", "cc-size", size);
+    } else {
+      add(stock, "span", "cc-muted", item.in_stock === true ? "In stock" : "Stock unknown");
+    }
+  }
+
   // Never load image or url from a shop record. Only thumb may contain pixels.
   function products() {
     const items = Array.isArray(data.items) ? data.items.filter(item => item?.name) : [];
@@ -298,11 +322,13 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
         if (thumb) remaining--;
         const prior = previousFrames[index];
         const frame = productPicture(prior, thumb);
-        const { thumb: ignored, ...detailsOnly } = item;
-        const content = JSON.stringify(detailsOnly);
+        // A price or stock update can arrive while the shopper copies the name.
+        // A different listing with the same name must lose the old selection.
+        const content = JSON.stringify([item.brand, item.name, item.url]);
         const old = list.children[index];
         if (old?.shopContent === content) {
           if (frame !== prior) prior.replaceWith(frame);
+          productOffer(old, item);
           continue;
         }
         const row = document.createElement("li");
@@ -320,17 +346,7 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
         const label = add(details, "strong", "cc-product-name", split ? name.slice(0, dot) : name);
         label.title = label.textContent;
         if (split) add(details, "span", "cc-muted cc-product-detail", name.slice(dot + 3));
-        add(row, "strong", "cc-price", item.price || "Price unavailable");
-        const sizes = Array.isArray(item.sizes) ? item.sizes.filter(size => typeof size === "string") : [];
-        const stock = add(row, "div", "cc-stock");
-        if (item.in_stock === false) {
-          add(stock, "span", "cc-muted", "Sold out");
-        } else if (sizes.length) {
-          add(stock, "span", "cc-muted", "Sizes");
-          for (const size of sizes) add(stock, "span", "cc-size", size);
-        } else {
-          add(stock, "span", "cc-muted", item.in_stock === true ? "In stock" : "Stock unknown");
-        }
+        productOffer(row, item);
       }
       if (reuse) {
         while (list.childElementCount > items.length) list.lastElementChild.remove();

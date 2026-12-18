@@ -1778,6 +1778,7 @@ def main():
             stage.clear()
             # A shopper can scroll while the other shops are still answering.
             items = [dict(brand="Example", name=f"Jacket {i}", price="Price unavailable") for i in range(12)]
+            items[1]["url"] = "https://shop.example/one"
             # Each shop can add a single result. Keep Dismiss and the first
             # item still as the list grows from shorter to taller than the window.
             show(card("products", "Jackets", items=[]) | {"state": "pending"})
@@ -1812,6 +1813,23 @@ def main():
             assert evaluate("document.querySelector('#focus .cc-status').textContent === 'Card ready'")
             assert evaluate("document.querySelector('#focus .cc-price').textContent === '£76'")
             assert evaluate("document.querySelector('#focus .cc-stock').textContent === 'Sold out'")
+            # The selected listing itself can acquire a price, sizes and then sell out.
+            rows = swapped[:4]
+            rows[1] = dict(rows[1], price="£54", in_stock=True, sizes=["S", "M"], image="https://shop.example/one.jpg")
+            show(card("products", "Jackets", items=rows))
+            assert evaluate("getSelection().toString() === 'Jacket 1'")
+            assert evaluate("document.querySelectorAll('#focus .cc-price')[1].textContent === '£54'")
+            assert evaluate("document.querySelectorAll('#focus .cc-stock')[1].textContent === 'SizesSM'")
+            assert evaluate("!document.querySelector('#focus .cc-product img, #focus .cc-product a')")
+            rows[1] = dict(rows[1], in_stock=False)
+            show(card("products", "Jackets", items=rows))
+            assert evaluate("getSelection().toString() === 'Jacket 1'")
+            assert evaluate("document.querySelectorAll('#focus .cc-stock')[1].textContent === 'Sold out'")
+            assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            # An identically named listing from another URL is a replacement.
+            rows[1] = dict(rows[1], url="https://shop.example/two")
+            show(card("products", "Jackets", items=rows))
+            assert evaluate("getSelection().isCollapsed")
             evaluate("getSelection().removeAllRanges(); true")
             products = card("products", "Jackets", items=items[:8])
             show(products | {"state": "pending"})

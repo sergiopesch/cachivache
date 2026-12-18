@@ -20,6 +20,9 @@
 Codex is measuring WebKit frame intervals for #506 on
 `agent/codex/stage-frame-gap` in the desktop stage, tests and offline fixture.
 
+Codex is checking late window openings after Stop for #506 on
+`agent/codex/stage-cancel-show` in the desktop stage and offline fixture.
+
 Codex is testing longer care answers beside music and twelve jackets
 for #506 on `agent/codex/care-answer` in the stage and offline fixture.
 

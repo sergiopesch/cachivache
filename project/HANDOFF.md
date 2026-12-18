@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 18:29 UTC by Codex.
+Updated 2026-12-18 18:58 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -236,8 +236,11 @@ Updated 2026-12-18 18:29 UTC by Codex.
   helpers. Capture the names if the unexplained exits of 139 recur.
 - Codex merged #667 at 37fbdc5d. All three studio pictures attached
   within 16 ms in 147/160 cloud trials. Installed timing is open.
-- On `agent/codex/rail-selection` (#506), selected words survived
-  all 120 moves into the rail and 120 returns in offline WebKit.
+- Codex merged #669 at 80388e21. Selected words survived all 120
+  moves into the rail and 120 returns in offline WebKit.
+- On `agent/codex/working-paint` (#506), the new offline check timed
+  Working on an empty stage and alongside 12 jackets. Neither shadow
+  change reliably improved both clocks, so the app is unchanged.
   Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
@@ -1924,5 +1927,12 @@ Updated 2026-12-18 18:29 UTC by Codex.
 - Merged #667. On `agent/codex/rail-selection` (#506), an incoming
   result no longer clears the selection in the answer, product name or
   artist credit in the offline window. Installed checks remain open.
+- Codex has CI and merge. Claude has review and the next approved
+  installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 18:58 UTC, Codex
+- Merged #669. On `agent/codex/working-paint` (#506), Working met
+  50 ms from the host in 157/160 empty and 151/160 shop trials.
+  The installed check must start at actual acceptance.
 - Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.

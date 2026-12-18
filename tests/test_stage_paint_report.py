@@ -48,6 +48,7 @@ def test_picture_counts_are_per_update_and_need_a_positive_denominator():
         CARD + b" thumbnails=0 thumbnails_next=0 thumbnails_expected=1",
     )
     assert "eligible=3  complete_first=1  complete_next=2" in report
+    assert "Picture deadlines  timed=0  within_16ms=0  complete_within_16ms=0  untimed=3" in report
     assert "Zero expected=1  unknown expected=1  invalid records=0" in report
 
 
@@ -66,3 +67,30 @@ def test_no_raw_text_or_false_success_from_bad_records():
     assert "eligible=0" in report
     assert "median" not in report
     assert "invalid records=0" in run_report(expected=1)
+
+
+def test_pictures_must_be_complete_and_on_time_on_the_same_update():
+    on_time = CARD + b" first_callback=16.0 ms frame_gap=17.0 ms"
+    late = CARD + b" first_callback=16.1 ms frame_gap=16.0 ms"
+    full = b" thumbnails=3 thumbnails_next=3 thumbnails_expected=3"
+    partial = b" thumbnails=2 thumbnails_next=3 thumbnails_expected=3"
+    report = run_report(
+        on_time + full,
+        on_time + partial,
+        late + full,
+        CARD + full,  # no first callback timing
+        on_time + b" thumbnails=0 thumbnails_next=0 thumbnails_expected=0",
+        on_time + b" thumbnails=3",
+        on_time + b" thumbnails=3 thumbnails_next=2 thumbnails_expected=3",
+    )
+    assert "eligible=4  complete_first=3  complete_next=4" in report
+    assert "Picture deadlines  timed=3  within_16ms=2  complete_within_16ms=1  untimed=1" in report
+    assert "invalid records=1" in report
+
+
+def test_fast_partial_and_late_complete_updates_both_miss_the_deadline():
+    report = run_report(
+        CARD + b" first_callback=8.0 ms frame_gap=10.0 ms thumbnails=0 thumbnails_next=1 thumbnails_expected=1",
+        CARD + b" first_callback=17.0 ms frame_gap=8.0 ms thumbnails=1 thumbnails_next=1 thumbnails_expected=1",
+    )
+    assert "Picture deadlines  timed=2  within_16ms=1  complete_within_16ms=0  untimed=0" in report

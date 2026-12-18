@@ -9,6 +9,7 @@
   const slots = new Map(); // card id -> slot element
   const RAIL_MAX = 8;
   let waitingForRail = false;
+  let coveredSelection;
 
   function post(msg) {
     const handler = window.webkit?.messageHandlers?.stage;
@@ -35,6 +36,7 @@
     // A painted notice can leave before its timer fires. The host still
     // needs to know that this slot no longer keeps the window open.
     post({ type: "evicted", ...slot.update });
+    if (coveredSelection?.slot === slot) coveredSelection = null;
     slots.delete(slot.dataset.slotFor);
     slot.remove();
   }
@@ -143,17 +145,37 @@
     }
   }
 
+  // Focusing Dismiss clears the notice's own selection before the
+  // click arrives. Once the reader chooses new words, forget the old ones.
+  function forgetIfReselected() {
+    if (coveredSelection && !getSelection().isCollapsed) coveredSelection = null;
+  }
+  document.addEventListener("selectionchange", forgetIfReselected);
+
+  // Hiding the rail leaves a live range in WebKit until the reader
+  // focuses Dismiss. Save only a range confined to one surviving card.
+  function coverRailSelection() {
+    const selection = getSelection();
+    if (selection.isCollapsed) return;
+    for (const slot of rail.children) {
+      const saved = selectionIn(slot);
+      if (saved) {
+        coveredSelection = saved;
+        selection.removeAllRanges();
+        return;
+      }
+    }
+  }
+
   function toFocus(slot) {
     const current = focus.firstElementChild;
-    const covered = rail.firstElementChild;
+    const notice = slot.querySelector(".cc-notice");
     // Keep the selection through consecutive notices, but drop it on a new result.
-    if (covered?.coveredSelection &&
-        (covered === slot || !slot.querySelector(".cc-notice") || !getSelection().isCollapsed)) {
-      delete covered.coveredSelection;
-    }
+    if (!notice || coveredSelection?.slot === slot) coveredSelection = null;
+    if (notice) coverRailSelection();
     if (current === slot) {
       if (narrow.matches && slot.querySelector(".cc-products")) updateListFocus();
-      if (slot.previousControl && !slot.querySelector(".cc-notice")) {
+      if (slot.previousControl && !notice) {
         restoreControl(slot.previousControl, slot);
         delete slot.previousControl;
       }
@@ -165,11 +187,10 @@
     // A notice hides the whole rail. WebKit cannot focus a hidden
     // control, so remember it for expiry while this notice is on top.
     const superseded = current?.querySelector(".cc-notice");
-    const notice = slot.querySelector(".cc-notice");
     const selected = (current && !superseded && selectionIn(current)) ||
       (slot.parentNode === rail && selectionIn(slot));
     if (notice) {
-      if (selected && selected.slot === current) current.coveredSelection = selected;
+      if (selected && selected.slot === current) coveredSelection = selected;
       if (superseded) slot.previousControl = current.previousControl;
       else if (current?.contains(active) || rail.contains(active)) slot.previousControl = active;
     }
@@ -330,14 +351,16 @@
     // hides the rail before toFocus can see which control had focus.
     const active = document.activeElement;
     const reading = active?.matches(".cc-products") && slot.contains(active);
+    // A refresh can replace selected notice text before selectionchange.
+    forgetIfReselected();
     const target = renderCard(slot, withDismiss(msg), {
       deferFocus: reading || slot.parentNode === rail,
       // A decoder error can hide the rail well after this render. Save
       // the control being used at failure time, before WebKit blurs it.
       beforePhotoNotice() {
-        if (slot.parentNode === focus && rail.contains(document.activeElement)) {
-          slot.previousControl = document.activeElement;
-        }
+        if (slot.parentNode !== focus) return;
+        coverRailSelection();
+        if (rail.contains(document.activeElement)) slot.previousControl = document.activeElement;
       },
     });
     // Working can be skipped. Keep the position set by the loading
@@ -413,8 +436,8 @@
     const next = wasFocus && rail.firstElementChild;
     if (next) rememberShop(next);
     // Check before removing the notice: the reader may have selected it instead.
-    const saved = getSelection().isCollapsed && next?.coveredSelection;
-    if (next) delete next.coveredSelection;
+    const saved = wasFocus && getSelection().isCollapsed && coveredSelection;
+    if (wasFocus || coveredSelection?.slot === slot) coveredSelection = null;
     const restore = slot.contains(document.activeElement);
     const neighbour = slot.nextElementSibling ?? slot.previousElementSibling;
     slot.remove();
@@ -453,6 +476,7 @@
     },
     clear() {
       waitingForRail = false;
+      coveredSelection = null;
       slots.clear();
       focus.replaceChildren();
       rail.replaceChildren();

@@ -1037,6 +1037,38 @@ direction in 72 of 72 trials, up from zero. The check covered expiry,
 Dismiss and two successive notices in both themes at both widths.
 See `check_notice_selection` in [the window check](check_window.py).
 
+#### Copying from an earlier card
+
+You can also finish copying from an earlier result. For example, select
+“dried mud” in the care answer while the volume card is in front. When
+a speech notice covers both cards, WebKit has no active selection.
+Dismiss the notice and the same words are selected again. Keyboard
+focus returns to the volume card, leaving Undo alone.
+
+| After Dismiss | Before | After |
+| --- | --- | --- |
+| Light | [Lost selection](rail-notice-before-light.png) | [Selected words](rail-notice-after-light.png) |
+| Dark | [Lost selection](rail-notice-before-dark.png) | [Selected words](rail-notice-after-dark.png) |
+
+Only the original nodes and offsets are kept in the page. Choosing
+text on the notice, removing the selected card, clearing the stage or
+receiving another result cancels the saved selection. A late photo
+error can also cover earlier results. The same rule applies when that
+notice closes. No text goes to the host or clipboard.
+
+For the offline comparison, select part of an answer, a product name
+or an artist credit in the rail, alternating selection direction.
+Show a speech notice, focus its Dismiss button and activate it. Check
+both endpoints and the focused article. Run one warm-up and five trials
+per kind in each theme and width, first at `02cb0e9a`, twice with the
+fix and once more at `02cb0e9a`. See `check_covered_rail` in the
+[window check](check_window.py) for expiry, replacement and cancellation.
+
+On cloud WebKit, 120/120 selections survived Dismiss, up from 0/120.
+Notice receipt to first callback took 6 / 15 ms, previously 9 / 16 ms
+(median / p95). Acknowledgement took 25.5 / 44 ms, previously 27 / 41 ms.
+The slower tail needs checking in the installed window.
+
 ### Painted controls
 
 Add `--contrast` to the window check above to test the try-on price,

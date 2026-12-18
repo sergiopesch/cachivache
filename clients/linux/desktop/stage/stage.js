@@ -120,15 +120,15 @@
     if (!previous || document.activeElement !== document.body) return;
     if (!previous.isConnected) return focusArticle(slot);
     previous.focus({ preventScroll: true });
-    // WebKit resets the hidden rail to the top. Reveal a clipped button
+    // WebKit resets the hidden rail to the top. Reveal a clipped control
     // and its focus ring before paint, without scrolling the whole page.
-    if (!narrow.matches && rail.contains(previous) && previous.matches("button")) {
-      const button = previous.getBoundingClientRect();
+    if (!narrow.matches && rail.contains(previous) && previous.matches("button, .cc-products")) {
+      const control = previous.getBoundingClientRect();
       const bounds = rail.getBoundingClientRect();
       const top = bounds.top + 8, bottom = bounds.bottom - 8; // rail padding
-      if (button.top >= top && button.bottom <= bottom) return;
+      if (control.top >= top && control.bottom <= bottom) return;
       const card = previous.closest("article").getBoundingClientRect();
-      const box = card.height <= bottom - top ? card : button;
+      const box = card.height <= bottom - top ? card : control;
       if (box.bottom > bottom) rail.scrollTop += Math.ceil(box.bottom - bottom);
       else if (box.top < top) rail.scrollTop -= Math.ceil(top - box.top);
     }

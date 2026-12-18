@@ -37,10 +37,16 @@ check "keeps the Spotify client ID out of output" '! grep -q example-id <<<"$out
 out="$(run_keys reject $'\n\nexample-id' 2>&1)"; rc=$?
 check "reports Spotify store failure without the value" '[ $rc -ne 0 ] && grep -q "Could NOT save: SPOTIFY_CLIENT_ID" <<<"$out" && ! grep -q example-id <<<"$out"'
 
+# The optional decision-model keys are the sixth and seventh prompts.
+out="$(CALLS="$T/extra" run_keys ok $'\n\n\n\n\nor-example\nts-example' 2>&1)"; rc=$?
+check "saves only the OpenRouter and TypeSafe keys" '[ $rc -eq 0 ] && [ "$(grep "^store " "$T/extra" | tr "\n" " ")" = "store OPENROUTER_API_KEY store TYPESAFE_API_KEY " ]'
+check "keeps those keys out of output" '! grep -q -e or-example -e ts-example <<<"$out"'
+
 w() { env -i PATH="$PATH" CACHIVACHE_SYSTEM_PYTHON="$T/ok" "$@" bash "$S/with-keys.sh" env 2>/dev/null; }
 check "loads saved keys" 'w | grep -q "^OPENAI_API_KEY=SYNTH-OPENAI_API_KEY$"'
 check "loads the Spotify client ID" 'w | grep -q "^SPOTIFY_CLIENT_ID=SYNTH-SPOTIFY_CLIENT_ID$"'
-for pair in SPOTIFY_CLIENT_ID:SPOTIFY_CLIENT_ID OPENAI_API_KEY:OPENAI_API_KEY GEMINI_API_KEY:GOOGLE_API_KEY ANTHROPIC_API_KEY:CLAUDE_API_KEY BRAVE_SEARCH_API_KEY:BRAVE_API_KEY OPENROUTER_API_KEY:OPENROUTER_API_KEY; do
+check "loads the TypeSafe key" 'w | grep -q "^TYPESAFE_API_KEY=SYNTH-TYPESAFE_API_KEY$"'
+for pair in SPOTIFY_CLIENT_ID:SPOTIFY_CLIENT_ID OPENAI_API_KEY:OPENAI_API_KEY GEMINI_API_KEY:GOOGLE_API_KEY ANTHROPIC_API_KEY:CLAUDE_API_KEY BRAVE_SEARCH_API_KEY:BRAVE_API_KEY OPENROUTER_API_KEY:OPENROUTER_API_KEY TYPESAFE_API_KEY:TYPESAFE_API_KEY; do
   saved="${pair%%:*}"; alias="${pair#*:}"
   check "$alias set wins over saved $saved" "! w $alias=mine | grep -q '^$saved=SYNTH'"
 done

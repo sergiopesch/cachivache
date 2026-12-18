@@ -1776,24 +1776,35 @@ class Session:
                 return f"open {a['name']}" if str(a.get("name") or "").strip() else None
         return None
 
-    def _decided_quit(self, call, said):
+    async def _decided_quit(self, t, call, said, decision):
         """The quit line for a decided `close`, or None. Only the whole app,
-        every window (Sergio, 18 Dec 21:50 UTC), only on a client that can,
-        and only when his own words ask to close and name the app: the
-        model's wording alone never quits anything. One window or one tab
-        has no direct tool yet."""
+        every window (Sergio, 18 Dec 21:50 UTC), on a client that can.
+        Quitting loses unsaved text, so one model's word is not enough:
+        the tool caller and the classifier must both have heard a close
+        (`decide.agreed`), his own words must name the app, and a separate
+        yes-or-no question about exactly this app and "every window" must
+        come back a clear yes. Anything less quits nothing. One window or
+        one tab has no direct tool yet."""
+        from ..tools import answer as answers
+        from ..tools import decide as deciding
+
         what = " ".join(str(call.args.get("what") or "").split()).lower()
         if call.args.get("scope") != "all_windows" or "quit.app" not in self.capabilities:
             return None
-        if not what or len(what) > instant.MAX_OPEN_CHARS or not what.isprintable() or '"' in what:
+        if not what or len(what) > instant.MAX_OPEN_CHARS or not instant._OPEN_NAME.match(what):
             return None
-        from ..tools import answer as answers
-
-        if answers.wondered(said) or not self._NOT_OPEN.search(said):
+        if answers.wondered(said) or not deciding.agreed(decision, "close"):
             return None
         if not re.search(rf"\b{re.escape(what)}\b", said.lower()):
             return None
-        return instant.Intent("quit", text=what)
+        yes = await deciding.sure(
+            said,
+            deciding.Q_QUIT.format(what=what),
+            openai_key=self.cfg.api_key("openai"),
+            typesafe_key=self.cfg.api_key("typesafe"),
+        )
+        log(f"task {t.id} decide: quit confirmed={yes}")
+        return instant.Intent("quit", text=what) if yes else None
 
     @staticmethod
     def _decided_request(call) -> str | None:
@@ -1855,7 +1866,7 @@ class Session:
             await self._answer_finished(t)
             return _DECIDED
         if call.name == "close":
-            intent = self._decided_quit(call, said)
+            intent = await self._decided_quit(t, call, said, decision)
             if intent is None:
                 log(f"task {t.id} decide: close has no direct tool for that")
                 return None

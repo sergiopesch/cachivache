@@ -529,19 +529,7 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         };
         let entry = std::fs::read_to_string(&app.path).unwrap_or_default();
         let key = quit_key(&app.id, &entry);
-        let pids = quit_targets(&running(), &key, std::process::id());
-        if pids.is_empty() {
-            return Err(format!("unknown_app: {} is not running", app.name));
-        }
-        for pid in pids {
-            // SIGTERM only: the app closes its own windows and may ask about
-            // unsaved work. Nothing here ever forces it.
-            // SAFETY: kill(2) with a pid read from /proc and a fixed signal.
-            if unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) } != 0 {
-                return Err(format!("bad_command: {} did not take the request to quit", app.name));
-            }
-        }
-        Ok("sigterm")
+        quit_running(&key, &app.name)
     }
 
     fn supports_desktop_id(&self) -> bool {
@@ -701,8 +689,9 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
 /// service the desktop started them in.
 #[derive(Debug, Clone, PartialEq)]
 pub enum QuitKey {
-    /// A snap (`Exec` runs `/snap/bin/<name>`): `snap.<name>.<app>-<uuid>.scope`.
-    Snap(String),
+    /// A snap command (`Exec` runs `/snap/bin/<snap>[.<app>]`): its scope is
+    /// `snap.<snap>.<app>-<uuid>.scope`.
+    Snap { snap: String, app: String },
     /// Anything else: `app-[gnome-]<desktop id>-<n>.scope` or `app-<id>.service`.
     DesktopId(String),
 }
@@ -710,14 +699,20 @@ pub enum QuitKey {
 /// The key for the desktop entry `id` with the file text `entry`.
 pub fn quit_key(id: &str, entry: &str) -> QuitKey {
     let exec = entry.lines().find_map(|l| l.strip_prefix("Exec=")).unwrap_or_default();
-    // The first word may be `env` and `VAR=value` words (user entries do
-    // that): any word naming /snap/bin/<name> decides.
-    for word in exec.split_whitespace() {
-        if let Some(snap) = word.strip_prefix("/snap/bin/") {
-            let name = snap.split('.').next().unwrap_or(snap);
-            if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-                return QuitKey::Snap(name.to_string());
-            }
+    // The program is the first word that is not `env` or a `VAR=value` word
+    // (user entries start that way). Only that word counts: a /snap/bin
+    // path among the arguments names something else.
+    let program = exec
+        .split_whitespace()
+        .find(|w| !(w.rsplit('/').next() == Some("env") || (w.contains('=') && !w.starts_with('/'))));
+    let part = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if let Some(command) = program.and_then(|w| w.strip_prefix("/snap/bin/")) {
+        let (snap, app) = command.split_once('.').unwrap_or((command, command));
+        if part(snap) && part(app) {
+            return QuitKey::Snap {
+                snap: snap.to_string(),
+                app: app.to_string(),
+            };
         }
     }
     QuitKey::DesktopId(id.to_string())
@@ -726,10 +721,14 @@ pub fn quit_key(id: &str, entry: &str) -> QuitKey {
 /// Whether the last part of a process's cgroup path belongs to `key`.
 pub fn in_quit_group(unit: &str, key: &QuitKey) -> bool {
     match key {
-        QuitKey::Snap(name) => unit
+        // Exactly this snap and this command of it: `snap.suite.viewer-…`
+        // is another app of the same snap.
+        QuitKey::Snap { snap, app } => unit
             .strip_prefix("snap.")
-            .and_then(|u| u.strip_prefix(name.as_str()))
-            .is_some_and(|u| u.starts_with('.') && u.ends_with(".scope")),
+            .and_then(|u| u.strip_prefix(snap.as_str()))
+            .and_then(|u| u.strip_prefix('.'))
+            .and_then(|u| u.strip_prefix(app.as_str()))
+            .is_some_and(|u| u.starts_with('-') && u.ends_with(".scope")),
         QuitKey::DesktopId(id) => {
             // systemd writes `-` inside a unit name part as `\x2d`.
             let escaped = id.replace('-', "\\x2d");
@@ -765,62 +764,170 @@ pub struct Proc {
 }
 
 /// The processes to ask: in the app's group, not a shell wrapper, crash
-/// handler or helper, and not below another such process. Never `me`.
+/// handler or helper, and with no such process anywhere above them (the
+/// walk goes through wrappers and helpers too). Never `me`.
 pub fn quit_targets(procs: &[Proc], key: &QuitKey, me: u32) -> Vec<u32> {
     let wrapper = |exe: &str| matches!(exe, "bash" | "sh" | "dash" | "env" | "snap" | "") || exe.contains("crashpad");
-    let main: Vec<&Proc> = procs
+    let group: Vec<&Proc> = procs
         .iter()
-        .filter(|p| p.pid != me && p.pid > 1 && in_quit_group(&p.unit, key) && !p.helper && !wrapper(&p.exe))
+        .filter(|p| p.pid > 1 && in_quit_group(&p.unit, key))
         .collect();
-    main.iter()
-        .filter(|p| !main.iter().any(|q| q.pid == p.ppid))
+    let main = |p: &Proc| p.pid != me && !p.helper && !wrapper(&p.exe);
+    let below_a_main = |p: &Proc| {
+        let mut at = p.ppid;
+        // Bounded: a /proc snapshot can hold a stale loop.
+        for _ in 0..64 {
+            match group.iter().find(|q| q.pid == at) {
+                Some(q) if main(q) => return true,
+                Some(q) => at = q.ppid,
+                None => return false,
+            }
+        }
+        true
+    };
+    group
+        .iter()
+        .filter(|p| main(p) && !below_a_main(p))
         .map(|p| p.pid)
         .collect()
 }
 
+/// Ask the one running instance behind `key` to quit. More than one is not
+/// guessed at: nothing is signalled.
+#[cfg(target_os = "linux")]
+fn quit_running(key: &QuitKey, name: &str) -> Result<&'static str, String> {
+    let procs = running();
+    let pid = match quit_targets(&procs, key, std::process::id())[..] {
+        [] => return Err(format!("unknown_app: {name} is not running")),
+        [pid] => pid,
+        _ => {
+            return Err(format!(
+                "bad_command: more than one {name} is running, so none was closed"
+            ));
+        }
+    };
+    let seen = procs
+        .iter()
+        .find(|p| p.pid == pid)
+        .ok_or("bad_command: process list changed")?;
+    // A handle on the process itself: a pid reused between the look and the
+    // signal cannot receive it.
+    // SAFETY: pidfd_open(2) with a pid and no flags; the result is checked.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0) } as libc::c_int;
+    if fd < 0 {
+        return Err(format!("unknown_app: {name} is not running"));
+    }
+    // Still the same process now that the handle pins it?
+    let same = read_proc(pid, &std::path::PathBuf::from(format!("/proc/{pid}"))).is_some_and(|now| now == *seen);
+    // SIGTERM only: the app closes its own windows and may ask about
+    // unsaved work. Nothing here ever forces it.
+    // SAFETY: pidfd_send_signal(2) on the descriptor opened above.
+    let send = || unsafe {
+        libc::syscall(
+            libc::SYS_pidfd_send_signal,
+            fd,
+            libc::SIGTERM,
+            std::ptr::null::<libc::siginfo_t>(),
+            0,
+        )
+    };
+    let sent = same && send() == 0;
+    // SAFETY: closing the descriptor opened above, once.
+    unsafe { libc::close(fd) };
+    if sent {
+        Ok("sigterm")
+    } else {
+        Err(format!("bad_command: {name} did not take the request to quit"))
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn quit_running(_key: &QuitKey, _name: &str) -> Result<&'static str, String> {
+    Err("bad_command: quitting an app needs Linux".into())
+}
+
 /// This user's processes. Unreadable entries are skipped.
+#[cfg(target_os = "linux")]
 fn running() -> Vec<Proc> {
-    use std::os::unix::fs::MetadataExt;
-    // SAFETY: getuid(2) has no failure mode.
-    let uid = unsafe { libc::getuid() };
     let Ok(dir) = std::fs::read_dir("/proc") else {
         return Vec::new();
     };
     dir.flatten()
-        .filter_map(|e| {
-            let pid: u32 = e.file_name().to_str()?.parse().ok()?;
-            let base = e.path();
-            if std::fs::metadata(&base).ok()?.uid() != uid {
-                return None;
-            }
-            let stat = std::fs::read_to_string(base.join("stat")).ok()?;
-            // "pid (comm) state ppid …": comm may hold spaces and brackets.
-            let ppid = stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()?;
-            let exe = std::fs::read_link(base.join("exe"))
-                .ok()
-                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-                .unwrap_or_default();
-            // Chromium rewrites its command line joined by spaces.
-            let cmdline = std::fs::read(base.join("cmdline")).unwrap_or_default();
-            let helper = String::from_utf8_lossy(&cmdline)
-                .split(['\0', ' '])
-                .any(|w| w.starts_with("--type="));
-            let cgroup = std::fs::read_to_string(base.join("cgroup")).ok()?;
-            let unit = cgroup.lines().last()?.rsplit('/').next()?.to_string();
-            Some(Proc {
-                pid,
-                ppid,
-                exe,
-                helper,
-                unit,
-            })
-        })
+        .filter_map(|e| read_proc(e.file_name().to_str()?.parse().ok()?, &e.path()))
         .collect()
+}
+
+/// One /proc entry, or None when it is gone, unreadable or another user's.
+#[cfg(target_os = "linux")]
+fn read_proc(pid: u32, base: &Path) -> Option<Proc> {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: getuid(2) has no failure mode.
+    let uid = unsafe { libc::getuid() };
+    if std::fs::metadata(base).ok()?.uid() != uid {
+        return None;
+    }
+    let stat = std::fs::read_to_string(base.join("stat")).ok()?;
+    // "pid (comm) state ppid …": comm may hold spaces and brackets.
+    let ppid = stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()?;
+    let exe = std::fs::read_link(base.join("exe"))
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_default();
+    // Chromium rewrites its command line joined by spaces.
+    let cmdline = std::fs::read(base.join("cmdline")).unwrap_or_default();
+    let helper = String::from_utf8_lossy(&cmdline)
+        .split(['\0', ' '])
+        .any(|w| w.starts_with("--type="));
+    let cgroup = std::fs::read_to_string(base.join("cgroup")).ok()?;
+    let unit = cgroup.lines().last()?.rsplit('/').next()?.to_string();
+    Some(Proc {
+        pid,
+        ppid,
+        exe,
+        helper,
+        unit,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn snap(snap: &str, app: &str) -> QuitKey {
+        QuitKey::Snap {
+            snap: snap.into(),
+            app: app.into(),
+        }
+    }
+
+    #[test]
+    fn a_sibling_app_of_the_same_snap_and_a_worker_under_a_shell_are_left_alone() {
+        // Codex on #703.
+        let key = quit_key("suite_editor", "Exec=/snap/bin/suite.editor %U\n");
+        assert_eq!(key, snap("suite", "editor"));
+        let procs = [
+            proc(10, 1, "editor", false, "snap.suite.editor-aaa.scope"),
+            proc(11, 10, "sh", false, "snap.suite.editor-aaa.scope"),
+            proc(12, 11, "worker", false, "snap.suite.editor-aaa.scope"),
+            proc(13, 1, "viewer", false, "snap.suite.viewer-bbb.scope"),
+        ];
+        assert_eq!(quit_targets(&procs, &key, 1), vec![10]);
+        // A /snap/bin path among the arguments is not the program.
+        assert_eq!(
+            quit_key("x", "Exec=/usr/bin/mytool --open /snap/bin/brave\n"),
+            QuitKey::DesktopId("x".into())
+        );
+        assert_eq!(
+            quit_key("x", "Exec=env A=1 B=/snap/bin/brave /usr/bin/mytool\n"),
+            QuitKey::DesktopId("x".into())
+        );
+        // Two instances are two targets: the caller refuses to choose.
+        let two = [
+            proc(20, 1, "editor", false, "snap.suite.editor-aaa.scope"),
+            proc(21, 1, "editor", false, "snap.suite.editor-ccc.scope"),
+        ];
+        assert_eq!(quit_targets(&two, &key, 1).len(), 2);
+    }
 
     fn proc(pid: u32, ppid: u32, exe: &str, helper: bool, unit: &str) -> Proc {
         Proc {
@@ -835,16 +942,16 @@ mod tests {
     #[test]
     fn a_snap_is_found_by_its_scope_even_behind_env() {
         let user = "[Desktop Entry]\nExec=/usr/bin/env ACCESSIBILITY_ENABLED=1 /snap/bin/brave --flag %U\n";
-        assert_eq!(quit_key("brave_brave", user), QuitKey::Snap("brave".into()));
+        assert_eq!(quit_key("brave_brave", user), snap("brave", "brave"));
         assert_eq!(
             quit_key("brave_brave", "Exec=/snap/bin/brave %U\n"),
-            QuitKey::Snap("brave".into())
+            snap("brave", "brave")
         );
         assert_eq!(
             quit_key("org.gnome.Nautilus", "Exec=nautilus --new-window %U\n"),
             QuitKey::DesktopId("org.gnome.Nautilus".into())
         );
-        let brave = QuitKey::Snap("brave".into());
+        let brave = snap("brave", "brave");
         assert!(in_quit_group("snap.brave.brave-8e070ddc-0000.scope", &brave));
         for other in [
             "snap.brave-beta.brave-1.scope",
@@ -889,11 +996,11 @@ mod tests {
             proc(200, 1875, "ghostty", false, "app-com.mitchellh.ghostty.service"),
             proc(300, 1875, "brave", false, "session-2.scope"),
         ];
-        let key = QuitKey::Snap("brave".into());
+        let key = snap("brave", "brave");
         assert_eq!(quit_targets(&procs, &key, 1), vec![106680]);
         // Never this process, even if it somehow sat in the group.
         assert!(quit_targets(&procs, &key, 106680).is_empty());
-        assert!(quit_targets(&procs, &QuitKey::Snap("spotify".into()), 1).is_empty());
+        assert!(quit_targets(&procs, &snap("spotify", "spotify"), 1).is_empty());
         // A child that is a main process too (no --type=) is left to its parent.
         let nested = [
             proc(10, 1, "app", false, "app-x-1.scope"),

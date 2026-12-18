@@ -221,23 +221,60 @@ def test_the_setting_is_off_by_default_and_not_set_by_a_cloned_repo():
     assert Config().decide_tools is False
 
 
+def _sure(monkeypatch, yes, asked=None):
+    async def sure(text, question, earlier=(), **kw):
+        if asked is not None:
+            asked.append(question)
+        return yes
+
+    monkeypatch.setattr(deciding, "sure", sure)
+
+
+CLOSE_BRAVE = ("close", {"what": "brave", "scope": "all_windows"})
+
+
 @pytest.mark.parametrize("said", ["Close or brave windows.", "No, I said close Brave, all of it.", "Close Brave."])
-def test_a_decided_close_of_a_named_app_quits_it_whole(monkeypatch, said):
+def test_a_close_both_readers_heard_and_the_check_confirms_quits_the_app(monkeypatch, said):
     # Sergio, 18 Dec 21:50 UTC: "close Brave" may quit the whole browser.
-    _decides(monkeypatch, ("close", {"what": "brave", "scope": "all_windows"}))
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close")
+    questions = []
+    _sure(monkeypatch, True, questions)
     seen, planned, asked = _go(monkeypatch, said)
     assert _lines(seen) == ['quit "brave"'] and not planned and not asked
+    assert len(questions) == 1 and '"brave"' in questions[0]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # Codex on #703: a mistaken close decision for each of these.
+        "Hide Brave.",
+        "Don't close Brave.",
+        "No cierres Brave.",
+        "Close just this tab in Brave.",
+        "How do I close Brave?",
+        "Close Firefox but leave Brave open.",
+    ],
+)
+@pytest.mark.parametrize("fast, yes", [("close", False), ("ignore", True), (None, True)])
+def test_a_mistaken_close_quits_nothing_unless_every_check_agrees(monkeypatch, said, fast, yes):
+    _decides(monkeypatch, CLOSE_BRAVE, fast=fast)
+    _sure(monkeypatch, yes)
+    seen, planned, asked = _go(monkeypatch, said)
+    assert not any(line.startswith("quit") for line in _lines(seen))
 
 
 def test_nothing_quits_for_a_client_that_cannot(monkeypatch):
-    _decides(monkeypatch, ("close", {"what": "brave", "scope": "all_windows"}))
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close")
+    _sure(monkeypatch, True)
     caps = tuple(c for c in CAPS if c != "quit.app")
     seen, planned, asked = _go(monkeypatch, "Close all the Brave windows", capabilities=caps)
     assert not _lines(seen) or planned
 
 
 def test_a_question_about_closing_quits_nothing(monkeypatch):
-    _decides(monkeypatch, ("close", {"what": "brave", "scope": "all_windows"}))
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close")
+    _sure(monkeypatch, True)
     seen, planned, asked = _go(monkeypatch, "I was wondering how to close Brave.")
     assert not any(line.startswith("quit") for line in _lines(seen))
 

@@ -205,3 +205,25 @@ def test_the_classifier_is_waited_for_when_the_tool_caller_names_a_sensitive_too
         calls_s=0.01,
     )
     assert out.source == "luna" and out.fast == sure
+
+
+def test_a_check_is_yes_only_for_a_clear_yes_and_any_failure_is_a_no():
+    def ask(p=None, error=None):
+        async def call(message, question, key):
+            if error:
+                raise error
+            return p
+
+        return call
+
+    def sure(**kw):
+        return asyncio.run(decide.sure("close brave", "q?", openai_key="o", typesafe_key="t", **kw))
+
+    assert sure(ask=ask(0.97)) is True
+    assert sure(ask=ask(0.6)) is False and sure(ask=ask(None)) is False
+    # The first reader's answer stands: a clear no is not asked again.
+    assert sure(ask=ask(0.1), fallback=ask(0.99)) is False
+    # It failed: the second is asked; both failing is a no.
+    assert sure(ask=ask(error=RuntimeError("secret text")), fallback=ask(0.95)) is True
+    assert sure(ask=ask(error=RuntimeError("x")), fallback=ask(error=RuntimeError("y"))) is False
+    assert asyncio.run(decide.sure("close brave", "q?", openai_key=None)) is False

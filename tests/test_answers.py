@@ -2623,6 +2623,18 @@ def test_other_questions_and_a_request_beside_the_remark_stay_requests(said):
         ("And that is too loud isn't it?", None),
         ("That is too loud, isn't it? Turn the volume down.", ["Turn the volume down."]),
         ("Turn the volume down. That is too loud, isn't it?", ["Turn the volume down."]),
+        # Codex's recheck: the remark's own "also", "then" or "don't you
+        # think" never qualifies or cancels the request beside it.
+        ("What time is it? Also, it's loud, isn't it?", ["What time is it?"]),
+        ("What time is it? Then it's loud, isn't it?", ["What time is it?"]),
+        ("Also, it's loud, isn't it? What time is it?", ["What time is it?"]),
+        ("What time is it? It's loud, don't you think?", ["What time is it?"]),
+        ("It's loud, don't you think? What time is it?", ["What time is it?"]),
+        # A real withdrawal or a real "don't" beside it still refuses.
+        ("Turn the volume down. It's loud, isn't it? Never mind.", None),
+        ("Turn the volume down. It's loud, isn't it? Cancel that.", None),
+        ("It's loud, isn't it? Don't turn it down.", None),
+        ("Turn the volume down. It's loud, isn't it? Actually, don't.", None),
     ],
 )
 def test_the_loudness_remark_is_dropped_whole_and_only_the_request_is_left(said, requests):

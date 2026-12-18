@@ -278,6 +278,22 @@ def _split(text: str) -> list[str]:
     return [p.strip(" ,").translate(_SHOW) for p in pieces if p and p.strip(" ,")]
 
 
+def _without_remarks(text: str) -> str:
+    """The transcript without clauses that are wholly a loudness remark
+    (_LOUD_REMARK, also behind a joiner: "Also, it's loud, isn't it?").
+    They go before anything else is judged, so the "also" or "don't you
+    think" in one never qualifies or cancels the request beside it (Codex
+    on #625). Every other clause is kept as said: a real qualifier, a
+    withdrawal and anything quoted still count."""
+    parts = _split(text.strip())
+    kept = [p for p in parts if not _LOUD_REMARK.fullmatch(_JOINER.sub("", _plain(p).strip()))]
+    return text if len(kept) == len(parts) else " ".join(kept)
+
+
+def _plain(text: str) -> str:
+    return text.replace("\u2019", "'").replace("\u2018", "'")
+
+
 def spoken_clause(text: str) -> str | None:
     """The one request in a spoken transcript, or None (see _strict_clause).
     Also found when chatter runs into it or a joiner leads it ("…, um, play
@@ -300,6 +316,7 @@ def _strict_clause(text: str) -> str | None:
     a request, when another clause qualifies or corrects it ("only if",
     "unless", "actually"), or when any clause cancels ("cancel that",
     "forget it"), since dropping that would change the request."""
+    text = _without_remarks(text)
     parts = _amended([p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())])
     if parts is None:
         return None
@@ -378,6 +395,7 @@ def spoken_requests(text: str) -> list[str] | None:
     no hosted model sees more than one clause at a time (#173). None under
     the same rules as spoken_clause: nothing that reads as a request, a
     clause that qualifies or corrects another, or a cancellation."""
+    text = _without_remarks(text)
     amended = _amend([p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())])
     if amended is None:
         return None

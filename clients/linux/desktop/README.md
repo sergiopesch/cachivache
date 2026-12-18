@@ -21,6 +21,20 @@ clients/linux/desktop/install.sh --uninstall
   requests with their times, and the state of each part.
 - **A notification** when a part fails, with the reason.
 
+### Viewing results
+
+A card arriving in the background leaves your current window alone.
+When the menu says **Show Cachivache · Results available**, open
+Cachivache and select **Results** in its header. The cards use that
+same window. Select **Results** again to return to status. Closing
+the window while viewing results dismisses them. A capture mask hides
+the window and clears the cards, including any provider notice. Replayed
+cards never bring the window forward.
+
+This applies to cards received by the desktop renderer. It does not
+control browser launches, notification fallbacks or where GNOME places
+the status window you open.
+
 The status window follows GNOME’s light, dark and high-contrast settings.
 These captures use sample requests and the Cachivache icons from [#271](https://github.com/sergiopesch/cachivache/pull/271).
 
@@ -87,6 +101,14 @@ These captures use sample requests and the Cachivache icons from [#271](https://
   Each run checks its own client processes across Pause and Quit. Its
   fake services also exit if the test process disappears. The test
   uses a temporary home and checks that Quit removes its launch token.
+
+  To test passive delivery, explicit reveal, provider acknowledgement,
+  masking and closing with synthetic results, run from the project root
+  with WebKitGTK 6.0 on an isolated display.
+
+  ```sh
+  PYTHONPATH=clients/linux/desktop xvfb-run -a dbus-run-session -- /usr/bin/python3 assets/linux/stage/check_quiet.py
+  ```
 
   With WebKitGTK 6.0 installed, run the following check from the repository
   root. It waits for the renderer to load, clicks Quit in the tray and

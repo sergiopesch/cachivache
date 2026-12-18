@@ -689,6 +689,13 @@ The checks also exercise a private status message.
 
 ## Live stage window
 
+The desktop app now embeds the stage in its [Results view](../../../clients/linux/desktop/README.md#viewing-results).
+The standalone window below is still used for renderer checks. On isolated
+Xvfb, 20 Working-to-answer trials mapped that window 20 times in standalone
+mode and zero times through the desktop callback. This measures GTK maps,
+not installed Wayland placement. Hidden cards can wait for an explicit
+reveal, so their paint times include that wait.
+
 The [light](window-light.png) and [dark](window-dark.png) captures show
 the GTK window with fictional music, volume and weather data. Cards that
 replace a working caption or a loading placeholder start at the top.

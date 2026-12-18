@@ -45,10 +45,19 @@ def _sync_contrast(view, *_):
 
 
 class StageWindow:
-    def __init__(self, app: Gtk.Application, on_action: OnAction, on_page: OnPage, on_shown: OnShown | None = None):
+    def __init__(
+        self,
+        app: Gtk.Application,
+        on_action: OnAction,
+        on_page: OnPage,
+        on_shown: OnShown | None = None,
+        *,
+        on_results=None,
+    ):
         self.on_action = on_action
         self.on_page = on_page
         self.on_shown = on_shown
+        self.on_results = on_results
         self.state = PageState(time.monotonic)
 
         self.session = WebKit.NetworkSession.new_ephemeral()  # nothing kept on disk
@@ -82,8 +91,11 @@ class StageWindow:
         self.view.load_uri(START_URI)
 
     def _close_request(self, _window) -> bool:
-        self._apply(self.state.close_window())
+        self.dismiss_all()
         return True  # keep the prewarmed window for the next request
+
+    def dismiss_all(self) -> None:
+        self._apply(self.state.close_window())
 
     def close(self) -> None:
         """Release the prewarmed stage on final quit, never on Dismiss."""
@@ -133,10 +145,15 @@ class StageWindow:
             what = effect[0]
             if what == "run":
                 self.view.evaluate_javascript(receive_script(effect[1]), -1, None, None, None, None, None)
-            elif what == "present":
-                self.window.present()
-            elif what == "hide":
-                self.window.set_visible(False)
+            elif what in ("present", "hide"):
+                if self.on_results is not None:
+                    # In the desktop app, only an explicit user action can
+                    # reveal the view inside the existing status window.
+                    self.on_results(what == "present")
+                elif what == "present":
+                    self.window.present()  # standalone renderer fixtures
+                else:
+                    self.window.set_visible(False)
             elif what == "clear":
                 self.view.evaluate_javascript(
                     "window.cachivacheStage && window.cachivacheStage.clear();", -1, None, None, None, None, None
@@ -160,7 +177,8 @@ class StageWindow:
                     f"stage: card {effect[1]} {effect[2]} painted in {elapsed:.0f} ms{timing}{suffix}", file=sys.stderr
                 )
             elif what == "disclosed" and self.on_shown is not None:
-                surface = self.window.get_surface()
+                root = self.view.get_root()
+                surface = root.get_surface() if root else None
                 if (
                     self.view.get_mapped()
                     and surface is not None
@@ -199,10 +217,12 @@ class StageWindow:
         self._apply(self.state.disconnected())
 
 
-def create(app, on_action: OnAction, on_page: OnPage, on_shown: OnShown | None = None) -> StageWindow | None:
+def create(
+    app, on_action: OnAction, on_page: OnPage, on_shown: OnShown | None = None, *, on_results
+) -> StageWindow | None:
     if WebKit is None:
         print("stage off: WebKitGTK 6.0 (gir1.2-webkit-6.0) is not installed", file=sys.stderr)
         return None
     if not isinstance(app, Gtk.Application):  # tray-only app (no GTK 4 / libadwaita)
         return None
-    return StageWindow(app, on_action, on_page, on_shown)
+    return StageWindow(app, on_action, on_page, on_shown, on_results=on_results)

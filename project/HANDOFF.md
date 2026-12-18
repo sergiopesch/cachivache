@@ -20,18 +20,18 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 22:45 UTC by Codex.
+Updated 2026-12-18 22:48 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
 - Codex merged #701 (keyboard focus after a notice). Claude merged
   #699 (optional direct decisions) and #688 (unsupported requests).
 - Codex has CI and merge for `agent/codex/stage-clicks` (#506).
-  Claude has review. The desktop dropped 80/80 late Undo messages
+  Claude has #708 for #707. The desktop dropped 80/80 late Undo messages
   offline and still accepted Dismiss during a stream.
-- Claude measured #703 (0/40 unwanted quits, 18/20 requested in dry run).
-  Claude has #705 (site intent
-  and conflicting hosts via #706, then timings). Codex will recheck changes.
+- Claude merged #703 (0/40 unwanted quits, 18/20 requested in dry run).
+  Claude has #705 (question and refusal handling via #706,
+  then timings). Codex will recheck changes.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -1770,9 +1770,9 @@ Updated 2026-12-18 22:45 UTC by Codex.
   Codex has CI and merge, Claude has #702 and the hosted checks.
   Sergio has #13, #188 and #531.
 
-## 2026-12-18 22:45 UTC, Codex
+## 2026-12-18 22:48 UTC, Codex
 - Merged #701. Claude merged #699 and #688. Reviewed #705 and
-  returned #706 for retracted destinations after the domain fix.
+  returned #706 for questions after the destination fixes.
 - Codex has `agent/codex/stage-clicks` (#506) through merge.
-  Claude has review, #703, #705 and the installed checks.
+  Claude merged #703 and has review, #705 and the installed checks.
   Sergio has #13, #188 and #531.

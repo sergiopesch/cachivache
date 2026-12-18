@@ -10,6 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 import test_answers as ta
 import test_tryon as tt
@@ -152,6 +153,7 @@ def _run(
     answer=None,
     window=True,
     parse=tt.tops,
+    silent=False,
 ):
     from freefall.server.stage import StageHub
     from test_stage import TOKEN, _next
@@ -175,13 +177,21 @@ def _run(
         tryon, "wear", lambda photo, product, p, parse, asked="": real(photo, product, p, parse, asked, fetch=fetch)
     )
 
-    async def read_all(reader):
-        lines = []
-        try:
-            while True:
-                lines.append(await _next(reader, timeout=0.3))
-        except asyncio.TimeoutError:
-            return lines
+    async def window_reads(reader, writer, lines):
+        """The stage window: keeps every line and, unless silent, answers
+        "shown" for a card that asks for it (as a window that painted it)."""
+        while True:
+            try:
+                msg = await _next(reader, timeout=5)
+            except asyncio.TimeoutError:
+                return
+            if msg is None:
+                return
+            lines.append(msg)
+            ack = msg.get("data", {}).get("ack") if msg.get("type") == "card" else None
+            if ack and not silent:
+                writer.write(json.dumps({"type": "shown", "card": msg["id"], "ack": ack}).encode() + b"\n")
+                await writer.drain()
 
     async def go():
         stage = StageHub(TOKEN)
@@ -192,11 +202,13 @@ def _run(
             path = Path(tmp) / "stage.sock"
             async with await stage.serve(path):
                 reader = writer = None
+                shown: list = []
                 if window:
                     reader, writer = await asyncio.open_unix_connection(str(path), limit=1 << 20)
                     writer.write(json.dumps({"type": "hello", "v": 1, "token": TOKEN}).encode() + b"\n")
                     await writer.drain()
                     assert (await _next(reader))["type"] == "ready"
+                    reading = asyncio.ensure_future(window_reads(reader, writer, shown))
                 cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
                 async with ta._session(cfg, "dry-run") as (ws, s):
                     s.stage = stage
@@ -207,8 +219,9 @@ def _run(
                     s.mode = mode
                     await ta._send(ws, "input.text.append", text=text)
                     seen = await ta._events(ws)
-                shown = await read_all(reader) if window else []
                 if window:
+                    await asyncio.sleep(0.3)  # the last card and any notice arrive
+                    reading.cancel()
                     writer.close()
                 return seen, shown
 
@@ -288,6 +301,32 @@ def test_without_the_clothing_map_model_nothing_is_sent_or_said_to_be(monkeypatc
 
 def test_a_photo_the_model_cannot_map_is_never_sent(monkeypatch):
     seen, cards, using = _run(monkeypatch, "try it on", parse=lambda studio, matte, category: None)
+    assert using.got is None and "cannot tell where the clothing is" in cards[-1]["data"]["text"]
+
+
+def test_a_window_that_never_says_it_drew_the_sending_card_gets_no_upload(monkeypatch):
+    """Codex review on #524: a connected but stalled window is not a
+    disclosure. The line being written is not enough; without "shown"
+    nothing is sent and the card comes down."""
+    from freefall.server import session
+
+    monkeypatch.setattr(session, "TRYON_SHOWN_S", 0.2)
+    seen, cards, using = _run(monkeypatch, "try it on", silent=True)
+    assert using.got is None
+    assert [c["kind"] for c in cards] == ["tryon", "status"] and "nothing was sent" in cards[-1]["data"]["text"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        lambda studio, matte, category: Image.new("L", studio.size, 0),
+        lambda studio, matte, category: Image.new("L", (1, 1), 255),
+        lambda studio, matte, category: Image.new("RGB", studio.size, (255, 255, 255)),
+        lambda studio, matte, category: "everything",
+    ],
+)
+def test_a_map_that_maps_nothing_usable_is_refused_before_the_upload(monkeypatch, bad):
+    seen, cards, using = _run(monkeypatch, "try it on", parse=bad)
     assert using.got is None and "cannot tell where the clothing is" in cards[-1]["data"]["text"]
 
 

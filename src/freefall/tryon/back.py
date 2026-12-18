@@ -107,6 +107,29 @@ def body_box(matte: Image.Image) -> tuple[int, int, int, int]:
     return box
 
 
+MAP_MIN = 0.10  # the map must cover this share of the band's body, or it is not a garment's
+
+
+def mapped(garment, matte: Image.Image, category: str) -> Image.Image:
+    """``garment`` if it can say where the clothing of ``category`` is in the
+    photo ``matte`` belongs to: an L image of that size covering a real part
+    of the band's body. Raises Misaligned otherwise. Called before a
+    provider is asked, so a photo that cannot be mapped is never sent."""
+    if category not in BANDS:
+        raise TryOnError("try-on: say what kind of garment it is (tops, bottoms or one-pieces)")
+    no = Misaligned("try-on: I cannot tell where the clothing is in this photo")
+    if not isinstance(garment, Image.Image) or garment.mode != "L" or garment.size != matte.size:
+        raise no
+    x0, y0, x1, y1 = body_box(matte)
+    top, bottom = (y0 + round(f * (y1 - y0)) for f in BANDS[category])
+    cut = (0, top, matte.size[0], max(top + 1, bottom))
+    body = matte.crop(cut).point(lambda v: 255 if v >= BODY_FROM else 0)
+    on = ImageChops.multiply(garment.crop(cut).point(lambda v: 255 if v >= 250 else 0), body)
+    if on.histogram()[255] < MAP_MIN * max(1, body.histogram()[255]):
+        raise no
+    return garment
+
+
 def frame(studio: Image.Image, matte: Image.Image, size: tuple[int, int] = SIZE) -> Framed:
     """The studio photo cut to ``size``'s shape around the body, on white."""
     if studio.mode != "RGB" or matte.mode != "L" or matte.size != studio.size:
@@ -172,8 +195,9 @@ def back(
     outside that garment or repainted what the map says is not clothing."""
     if garment is None:
         raise NoMap(NO_MAP)
-    if garment.mode != "L" or garment.size != studio.size:
-        raise ValueError("the garment map must be L and the photo's size")
+    if studio.mode != "RGB" or matte.mode != "L" or matte.size != studio.size:
+        raise ValueError("back needs the RGB studio photo and its L matte, one size")
+    mapped(garment, matte, category)
     if category not in BANDS:
         # "auto" would let the proposal say where the garment is.
         raise TryOnError("try-on: say what kind of garment it is (tops, bottoms or one-pieces)")

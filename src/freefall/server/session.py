@@ -5,6 +5,7 @@ from functools import partial
 import contextlib
 import json
 import math
+import secrets
 import struct
 import sys
 import time
@@ -63,6 +64,7 @@ REFUSED_MESSAGES = {
     "frame": "No new screen frame arrived after the cards were hidden, so the screen was not captured.",
 }
 STAGE_MASK_SETTLE_S = 0.05  # compositor frame after the stage confirmed it is hidden
+TRYON_SHOWN_S = 2.0  # for the window to say it painted the card naming the try-on provider
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
@@ -2014,9 +2016,27 @@ class Session:
             text = str(exc)
             return await refuse(text[0].upper() + text[1:])
         # Before anything leaves the machine: a window must really be showing
-        # which provider his photo goes to. No delivery, no upload.
-        if not await publish(tryon_sending_card(product, using.name, cid), first=True):
-            return await refuse("Try-on needs the Cachivache window: open the desktop app.")
+        # which provider his photo goes to. A written socket is not that; the
+        # window must answer that it painted this card. No answer, no upload.
+        ack = secrets.token_hex(8)
+        seen = self.stage.expect_shown(cid, ack)
+        try:
+            if not await publish(tryon_sending_card(product, using.name, cid, ack), first=True):
+                return await refuse("Try-on needs the Cachivache window: open the desktop app.")
+            try:
+                async with asyncio.timeout(TRYON_SHOWN_S):
+                    await seen
+            except TimeoutError:
+                with suppress(Exception):
+                    await self.stage.dismiss(cid)
+                if closed:
+                    log(f"task {t.id} try-on: closed before anything was sent")
+                    return await self._answer_finished(t)
+                return await refuse(
+                    "The Cachivache window did not show where your photo would go, so nothing was sent."
+                )
+        finally:
+            seen.cancel()
         await self.label("Trying on")
         if closed:
             log(f"task {t.id} try-on: closed before anything was sent")

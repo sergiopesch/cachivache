@@ -99,8 +99,8 @@ function renderCard(container, card, { deferFocus = false } = {}) {
 
   // Decode only the brain's bounded JPEGs. Keep the glyph until a
   // successful load, including when the decoder rejects a damaged file.
-  function inlineImage(frame, src, side, bytes) {
-    if (!isInlineJpeg(src, side, bytes)) return;
+  function inlineImage(frame, src, side, bytes, baselineOnly = false) {
+    if (!isInlineJpeg(src, side, bytes, baselineOnly)) return false;
     const image = new Image();
     image.alt = "";
     image.decoding = "async";
@@ -113,6 +113,28 @@ function renderCard(container, card, { deferFocus = false } = {}) {
       if (image.naturalWidth <= side && image.naturalHeight <= side) frame.replaceChildren(image);
     };
     image.src = src;
+    return true;
+  }
+
+  function studio(panel) {
+    const photos = data.photos;
+    if (card.private !== true || !Array.isArray(photos) || !photos.length || photos.length > 3) return false;
+    const poses = new Map([["front", "Front"], ["side", "Side"], ["back", "Back"]]);
+    const strip = document.createElement("div");
+    strip.className = "cc-studio";
+    for (const photo of photos) {
+      if (photo?.unaltered !== true || !poses.has(photo.pose)) return false;
+      const view = add(strip, "figure", "");
+      const frame = add(view, "div", "cc-portrait");
+      glyph(frame, "camera");
+      if (!inlineImage(frame, photo.image, 720, 96 * 1024, true)) return false;
+      add(view, "figcaption", "", poses.get(photo.pose));
+      poses.delete(photo.pose);
+    }
+    panel.append(strip);
+    const mode = data.saved === true ? "Saved" : data.dry_run === false ? "Not saved" : "Dry run · Nothing saved";
+    add(panel, "p", "cc-muted", mode);
+    return true;
   }
 
   function nowPlaying(panel) {
@@ -217,7 +239,7 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     glyph(symbol, icon);
     add(header, "h2", "", caption);
   } else {
-    glyph(symbol, data.variant === "now_playing" ? "music" : kind);
+    glyph(symbol, kind === "profile" ? "camera" : data.variant === "now_playing" ? "music" : kind);
     add(header, "h2", "", title || data.place || data.query || data.what || "Cachivache");
   }
 
@@ -228,6 +250,11 @@ function renderCard(container, card, { deferFocus = false } = {}) {
       const skeleton = add(panel, "div", "cc-loading");
       skeleton.setAttribute("aria-hidden", "true");
     }
+  } else if (kind === "profile") {
+    if (state !== "ready" || !studio(panel)) {
+      panel.classList.add("cc-notice");
+      add(panel, "p", "cc-message", "Try taking the photos again.");
+    }
   } else if (state === "error") {
     add(panel, "p", "cc-message", data.text || "Couldn’t load this card. Please try again.");
   } else if (kind === "info" && data.variant === "weather" && data.now) {
@@ -236,14 +263,6 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     camera(panel);
   } else if (kind === "info" && data.variant === "now_playing" && data.track) {
     nowPlaying(panel);
-  } else if (kind === "tryon" && card.private === true) {
-    // Functional rendering until the designed card lands (#538). The line of
-    // text always shows: before the picture it says where his photo is going.
-    if (data.unaltered === true && typeof data.image === "string") {
-      const frame = add(panel, "div", "cc-tryon");
-      inlineImage(frame, data.image, 1024, 256 * 1024);
-    }
-    add(panel, "p", "cc-message", data.text);
   } else if (kind === "products") {
     products(panel);
   } else if (kind === "results") {
@@ -295,7 +314,8 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     status = add(container, "span", "cc-status");
     status.setAttribute("role", "status");
   }
-  const message = state === "pending" ? "Loading" : state === "error" ? "Card failed to load" : "Card ready";
+  const failed = state === "error" || panel.classList.contains("cc-notice");
+  const message = state === "pending" ? "Loading" : failed ? "Card failed to load" : "Card ready";
   if (!update) status.textContent = "";
   requestAnimationFrame(() => {
     if (panel.parentNode === container && status.textContent !== message) status.textContent = message;
@@ -323,7 +343,7 @@ function workingLabel(label) {
 
 // Limit the compressed payload and the frame dimensions before asking the
 // browser to decode it. Accept baseline and progressive JPEGs from the brain.
-function isInlineJpeg(value, side, maxBytes) {
+function isInlineJpeg(value, side, maxBytes, baselineOnly = false) {
   const prefix = "data:image/jpeg;base64,";
   if (typeof value !== "string" || !value.startsWith(prefix)) return false;
   if (value.length > prefix.length + 4 * Math.ceil(maxBytes / 3)) return false;
@@ -342,7 +362,7 @@ function isInlineJpeg(value, side, maxBytes) {
     const marker = bytes.charCodeAt(i + 1);
     const length = word(i + 2);
     if (length < 2 || i + 2 + length > bytes.length) return false;
-    if (marker === 0xc0 || marker === 0xc2) {
+    if (marker === 0xc0 || (!baselineOnly && marker === 0xc2)) {
       const height = word(i + 5), width = word(i + 7);
       return length >= 8 && height > 0 && height <= side && width > 0 && width <= side;
     }

@@ -305,11 +305,13 @@ def provider_name(key: str) -> str:
     return _PROVIDERS.get(key, "a hosted model")
 
 
-def tryon_sending_card(product, provider: str, cid: str | None = None) -> dict:
-    """Shown, and confirmed delivered, before his photo leaves the machine:
-    which provider it goes to and for which item. The try-on replaces it."""
+def tryon_sending_card(product, provider: str, cid: str | None = None, ack: str | None = None) -> dict:
+    """Shown before his photo leaves the machine: which provider it goes to
+    and for which item. ``ack`` asks the window to answer "shown" once it
+    has painted this card (protocol/stage.v1.json), and nothing is sent
+    until it does. The try-on replaces the card."""
     by = provider_name(provider)
-    return {
+    card = {
         "id": cid or card_id(),
         "kind": "tryon",
         "state": "ready",
@@ -324,6 +326,9 @@ def tryon_sending_card(product, provider: str, cid: str | None = None) -> dict:
         "actions": [],
         "private": True,
     }
+    if ack:
+        card["data"]["ack"] = ack
+    return card
 
 
 def tryon_card(product, worn, cid: str | None = None) -> dict:

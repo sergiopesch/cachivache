@@ -143,13 +143,13 @@ async def wear(photo, product, using: Provider, parse, asked: str = "", fetch=ga
     included) when there is no result that keeps the photo."""
     t0 = time.monotonic()
     category = kind(product.name, asked)
+
+    def where():
+        return back.mapped(parse(photo.studio, photo.matte, category), photo.matte, category)
+
     framed, worn, cloth = await asyncio.gather(
-        asyncio.to_thread(back.frame, photo.studio, photo.matte),
-        asyncio.to_thread(parse, photo.studio, photo.matte, category),
-        fetch(product),
+        asyncio.to_thread(back.frame, photo.studio, photo.matte), asyncio.to_thread(where), fetch(product)
     )
-    if worn is None:
-        raise back.Misaligned("try-on: I cannot tell where the clothing is in this photo")
     person = await asyncio.to_thread(_jpeg, framed.image)
     t1 = time.monotonic()
     raw = await using.wear(person, cloth, category)

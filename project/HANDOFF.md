@@ -1355,7 +1355,9 @@ Updated 2026-12-17 23:13 UTC by Codex.
   Front and back poses need a local face check. Try-on declines ("needs the clothing map
   model") until a local human-parsing model is installed and wired into `tryon/run.parser`:
   guessing the garment from colours repainted a hand (Codex on #524), so there is no fallback.
-  Both are downloads, so Sergio's yes.
+  Both are downloads, so Sergio's yes. Try-on also waits for the window to answer `shown` for
+  the card that names the provider (`protocol/stage.v1.json` Shown, `data.ack`); the desktop
+  stage does not send it yet (Codex offered to add it), so until then nothing is uploaded.
 - For Codex: #538 (draw the try-on card), #526 (studio view, in #532), #523 (Sergio's 3D
   resources: which fit the avatar, and what the capture should record for them), and the retest
   on #525.

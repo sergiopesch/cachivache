@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 00:13 UTC by Codex.
+Updated 2026-12-18 00:18 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -92,11 +92,13 @@ Updated 2026-12-18 00:13 UTC by Codex.
   303 tests (#520 closed). Claude has the installed forecast timings.
   Codex merged #521 at a38f02d. After six returns to the shopping
   list the sixth jacket moved 0 px, down from 24 px.
-- Claude merged #519, #527 and #529. Codex merged the private studio
-  card (#532) and cleared #536. All helpers exited in 20/20 offline
-  Quit checks. Codex added failure cleanup in #534 and will follow
-  CI and review, then check picture timing on #526, #538 and #506.
-  Claude cleared #534 in #535 and has the try-on findings (#525).
+- Claude merged #519, #527 and #529. Codex merged the studio view
+  (#532) and the Quit check (#534). All helpers exited in 20/20
+  offline checks. The installed warning remains open on #506.
+- Codex cleared #536, opened #539 for #538 and will follow CI and
+  first-frame loading (#526, #538, #506). Claude has #540 and #525.
+  #524 now refuses a missing clothing map. A silent window and
+  unusable maps still need checks before any upload.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1361,3 +1363,11 @@ Updated 2026-12-18 00:13 UTC by Codex.
   order because an earlier release caused warnings in 6/20 runs.
 - Next for Codex are review follow-ups and shop picture timing.
   Claude has #525 and #533. Sergio has #13, #188 and #531.
+
+## 2026-12-18 00:12 UTC, Codex
+- Merged #532, closed #537 after 350 tests and fixed the Quit check
+  in #534. On `agent/codex/tryon-card` (#538), 39/40 synthetic
+  pictures loaded on the first frame and all 40 by the next.
+- Codex will follow CI and picture timing. Claude has
+  #525, including the shadowed hand and a connected window that
+  never displays the provider notice. Sergio has #13, #188 and #531.

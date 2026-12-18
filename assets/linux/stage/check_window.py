@@ -357,6 +357,107 @@ def check_studio(stage, show, evaluate):
     stage.clear()
 
 
+def check_tryon(stage, show, evaluate, *, timings=False):
+    """A single private JPEG with a visible provider, no product link or purchase action."""
+
+    def picture(width, height, tint=0):
+        return evaluate(
+            f"""(() => {{
+                const c = document.createElement("canvas");
+                c.width = {width}; c.height = {height};
+                const ctx = c.getContext("2d");
+                ctx.fillStyle = "white";
+                ctx.fillRect(0, 0, c.width, c.height);
+                ctx.fillStyle = "rgb({tint}, 45, 156)";
+                ctx.fillRect(46, 60, c.width - 93, c.height - 120);
+                return c.toDataURL("image/jpeg");
+            }})()""",
+            text=True,
+        )
+
+    name = "Bomber jacket · <em>Blue</em>"
+    result = card(
+        "tryon",
+        name,
+        name=name,
+        brand="Zara",
+        price="£59.99",
+        url="https://example.invalid/shop",
+        provider="FASHN",
+        generated=0.11,
+        unaltered=True,
+        image=picture(683, 1024),
+    )
+    result["actions"] = [{"id": "buy", "label": "Buy"}]
+
+    def changed(**fields):
+        return result | {"data": result["data"] | fields}
+
+    if timings:
+        for n in range(14):
+            log = StringIO()
+            with redirect_stderr(log):
+                show(changed(image=picture(683, 1024, n * 9)))
+            if n >= 4:
+                print(log.getvalue().strip())
+        stage.clear()
+        return
+
+    sending = card("tryon", name, name=name, provider="FASHN", sending=True)
+    show(sending)
+    assert evaluate("""(() => {
+        const note = document.querySelector('#focus [data-private=true] .cc-message');
+        return note && note.textContent.includes('your photo') && note.textContent.includes('FASHN')
+            && !document.querySelector('img, a');
+    })()""")
+    for msg in (result, changed(image=picture(1024, 580), provider="OpenAI")):
+        evaluate("""(() => {
+          const focus = document.querySelector("#focus");
+          window.lookBounds = () => JSON.stringify([...focus.querySelectorAll(".cc-portrait, .cc-credit, .cc-close")]
+            .map(el => [el.offsetTop, el.offsetLeft, el.offsetWidth, el.offsetHeight]));
+          const observer = new MutationObserver(() => {
+            observer.disconnect();
+            window.beforeLook = lookBounds();
+          });
+          observer.observe(focus, {childList: true, subtree: true});
+        })()""")
+        log = StringIO()
+        with redirect_stderr(log):
+            show(msg)
+        assert log.getvalue().strip().endswith(" thumbnails_next=1 thumbnails_expected=1"), log.getvalue()
+        assert evaluate("""(() => {
+            const look = document.querySelector("#focus .cc-tryon");
+            return look && lookBounds() === beforeLook && look.closest('[data-private=true]')
+                && getComputedStyle(look.querySelector('img')).objectFit === 'contain'
+                && look.textContent.includes("£59.99") && look.textContent.includes("11%")
+                && look.querySelector('.cc-credit').getBoundingClientRect().bottom <= innerHeight
+                && document.documentElement.scrollWidth <= innerWidth
+                && !document.querySelector("a, em, [data-action=buy]");
+        })()""")
+        assert evaluate("document.querySelector('.cc-item strong').textContent", text=True) == name
+        assert msg["data"]["provider"] in evaluate("document.querySelector('.cc-credit').textContent", text=True)
+        evaluate("document.querySelector('#focus .cc-close').focus(); true")
+    evaluate("delete window.lookBounds; delete window.beforeLook")
+    for msg in (
+        result | {"state": "error"},
+        result | {"private": False},
+        changed(unaltered=False),
+        changed(unaltered=1),
+        changed(sending=True),
+        sending | {"private": False},
+        changed(image=""),
+        changed(image="https://example.invalid/photo.jpg"),
+        changed(image=picture(1025, 600)),
+        changed(image=result["data"]["image"] + "A" * 350000),
+        changed(provider=""),
+        changed(generated=1.1),
+    ):
+        show(msg)
+        assert evaluate("""!!document.querySelector('#focus .cc-notice') && !document.querySelector('img, a, [data-action=buy]')
+            && document.activeElement.matches('#focus .cc-close')""")
+    stage.clear()
+
+
 def check_working_position(stage, show, evaluate, track, volume, forecast):
     """Keep the first line, badge and focused Dismiss at the same coordinates."""
 
@@ -419,6 +520,9 @@ def check_return_to_list(stage, show, evaluate, forecast):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--narrow", action="store_true")
+    parser.add_argument(
+        "--tryon-timings", action="store_true", help="Log ten fresh pictures per theme after four warm-ups"
+    )
     parser.add_argument("--timings-only", action="store_true", help="Skip layout assertions on the baseline")
     parser.add_argument("--contrast", action="store_true", help="Check painted controls in the fictional web view")
     args = parser.parse_args()
@@ -491,6 +595,9 @@ def main():
     for scheme in (Adw.ColorScheme.FORCE_LIGHT, Adw.ColorScheme.FORCE_DARK):
         Adw.StyleManager.get_default().set_color_scheme(scheme)
         dark = scheme == Adw.ColorScheme.FORCE_DARK
+        if args.tryon_timings:
+            check_tryon(stage, show, evaluate, timings=True)
+            continue
         if not args.timings_only:
             name = "Long Kensington Heritage double-breasted cotton trench coat with a detachable lining in honey beige"
             detail = "Women, Cotton Gabardine"
@@ -520,6 +627,7 @@ def main():
             stage.clear()
             check_working_position(stage, show, evaluate, track, volume, forecast)
             check_studio(stage, show, evaluate)
+            check_tryon(stage, show, evaluate)
             check_return_to_list(stage, show, evaluate, forecast)
             check_thumbnails(show, evaluate)
             stage.clear()

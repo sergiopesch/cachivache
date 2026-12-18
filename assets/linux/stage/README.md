@@ -124,6 +124,23 @@ landscape panel, and measures the frames and captions before and after
 loading. The local paint log uses the same three counts as the product
 card below, with a limit of three. It contains no picture data.
 
+## Try-on
+
+The private sending card names the item and tells you which provider
+will receive your photo. The result shows the item, price when available,
+provider and percentage of the picture generated. Dismiss is the only
+action. The stage ignores the shop link.
+
+The result needs a private card, an explicit `unaltered: true` from the
+brain and a single inline baseline JPEG up to 1024 px per side and
+256 KiB. It keeps the picture in proportion. Invalid results show
+“Try another item.” The stage cannot verify the original photo itself.
+
+Run the window check below with `--tryon-timings`, then repeat with
+`--narrow`. It draws ten fresh synthetic JPEGs in each theme after four
+warm-ups. The three picture counts below have a limit of one here.
+The clock stops at WebKit’s acknowledgement after two animation callbacks.
+
 ## Product pictures
 
 The stage reserves a space beside each item so the list stays still as

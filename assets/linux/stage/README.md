@@ -1095,6 +1095,46 @@ direction in 72 of 72 trials, up from zero. The check covered expiry,
 Dismiss and two successive notices in both themes at both widths.
 See `check_notice_selection` in [the window check](check_window.py).
 
+#### Returning to a button after a notice
+
+In the wide window, move keyboard focus to Undo on an earlier
+volume card, then let a speech notice expire. Previously the button
+could still respond to Enter even though the entire card had scrolled
+out of view. The stage now scrolls just the earlier results column to
+show the focused button. It brings back the whole card when it fits.
+This leaves the foreground result in place.
+
+| Theme | Before | After |
+| --- | --- | --- |
+| Light | [Undo below the window](rail-control-before-light.png) | [Undo visible](rail-control-after-light.png) |
+| Dark | [Undo below the window](rail-control-before-dark.png) | [Undo visible](rail-control-after-dark.png) |
+
+Run [the window check](check_window.py) at its default width.
+`check_rail_controls` checks both Undo and Dismiss when a notice expires,
+follows another notice, replaces Working or gives way to a new result.
+In the isolated 960 × 600 window both buttons returned in view in
+16 of 16 cases across two themes, up from zero. The fixture checks
+focus without activating the buttons.
+
+#### Returning to a shopping list after a notice
+
+Tab to an earlier list of jackets in the wide window and scroll down
+inside it. When a speech notice expires, the same jacket should still
+be in view. The focus outline shows which list the arrow keys scroll.
+Previously the keys still worked, but the list was below the window.
+Only the column of earlier results moves to reveal the list.
+
+| Theme | Before | After |
+| --- | --- | --- |
+| Light | [List out of view](rail-control-before-light.png) | [List visible](rail-products-after-light.png) |
+| Dark | [List out of view](rail-control-before-dark.png) | [List visible](rail-products-after-dark.png) |
+
+Run [the window check](check_window.py) at its default width.
+`check_rail_controls` repeats the four notice cases above partway down
+the list and at its end. At 960 × 600 the same list had keyboard focus,
+kept its exact scroll offset and was visible in 16 of 16 trials across
+both themes, up from zero. All items in the screenshots are fictional.
+
 #### Copying from an earlier card
 
 You can also finish copying from an earlier result. For example, select

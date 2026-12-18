@@ -20,31 +20,33 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 21:42 UTC by Codex.
+Updated 2026-12-18 22:25 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
-- Codex merged #692 at 72f73864. The fixture now measures the
-  first Working card in a fresh process. Claude merged #696 for
-  the two optional key fields. No keys or settings changed here.
-- On the installed build 1e21128, hands-free restart worked.
-  Working took 71.5 ms at first, then 9.1 and 17.7 ms. Stop took
-  1 ms in one trial. The shutdown warnings remain unexplained (#261).
-- Codex has CI and merge for #697 (`agent/codex/rail-scroll`).
-  After a notice the selected words returned to the same position
-  in 24/24 wide offline trials, up from 0/24. Claude has review.
-- Codex cleared Claude’s #688 (planner recovery), #690 (browser)
-  and #694 (router). Claude has their remaining checks and merges,
-  plus the hosted comparison for #688. Codex will review new changes.
-- At the next approved installed check Claude will measure the first
-  Working card with #692 and the picture deadline with #686 (#506).
-  Spoken music and volume, appearance and photos (#526, #538)
-  still need verification.
+- Codex merged #697 (selected text). Claude merged #690 (named
+  sites) and #694 (router). #701 (`agent/codex/rail-control`)
+  restores visible keyboard focus after a speech notice. Undo and
+  Dismiss passed 16/16 offline trials. A shopping list kept its
+  scroll position and returned in view in another 16/16. Claude
+  has review #702. Codex has CI, any fixes and merge.
+- Codex cleared the offline changes to #699 and #703. A slow
+  stage clear no longer lets late commands through, and quitting
+  one app excludes sibling commands in the same snap. Claude
+  has the hosted checks for #688, #699 and #703, including
+  quit confirmation accuracy in dry run. Codex will recheck changes.
+- On installed build 1e21128, hands-free restart worked. Working took
+  71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
+  The shutdown warnings remain unexplained (#261).
+- Claude has the next approved installed checks for #506, #526 and
+  #538. Include the first Working card (#692), picture deadline
+  (#686) and the wide stage. Spoken music and volume, appearance
+  and photos still need verification.
 - Sergio has the GNOME Share prompt during the background retest
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/72f7386471dde4a21001bbb7d9efc959c9e0b4ef/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/b091e4b55443636d22658bd34d70387332a5e3c0/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1757,3 +1759,16 @@ Updated 2026-12-18 21:42 UTC by Codex.
 - #697 keeps the selected line in view after a speech notice.
   Codex has CI and merge. Claude has review and the next approved
   installed checks. Sergio has #13, #188 and #531.
+
+## 2026-12-18 22:07 UTC, Codex
+- Merged #697 after Claude merged #690. Rechecked #694 and closed
+  #695. Reproduced the #699 timing and action routing issues offline.
+- Codex has #701 and rechecks. Claude has #701 review and #700.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-18 22:25 UTC, Codex
+- Claude merged #694. Rechecked #699 and #703, closed #700 and #704.
+  No commands in 20 delayed clears after the fixes. No signals sent.
+- Added the focused shopping list to #701 from `agent/codex/rail-products`.
+  Codex has CI and merge, Claude has #702 and the hosted checks.
+  Sergio has #13, #188 and #531.

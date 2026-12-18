@@ -7,6 +7,7 @@ its services. The D-Bus tray and the whole app run in the Linux e2e job
 from __future__ import annotations
 
 import io
+import os
 import socket
 import subprocess
 import sys
@@ -510,3 +511,194 @@ def test_ordered_client_output_cannot_become_a_log_status_or_last_error(tmp_path
     assert lines == [("client", "stdout", "Ready. Hold Super+T to talk again.")]
     assert not client.last_error
     assert "Ready." not in client.log_path.read_text()
+
+
+def _client_service(tmp_path):
+    return Service(_cfg(tmp_path, _free_port()).services[-1], tmp_path, False, lambda *_: None, lambda *_: None)
+
+
+_HANDS_FREE_ON = "Listening… hands-free, just speak. Press Super+T again to stop listening.\n".encode()
+
+
+class _Ended:
+    """A client process that has ended, for Service._reap."""
+
+    stdout = stderr = None
+
+    def wait(self, *_):
+        return 0
+
+
+def _ended(client, lines: bytes, *, stopping=True, pumps=()):
+    """Feed the client's last lines, then record its end as _reap does."""
+    client.proc = proc = _Ended()
+    proc.stderr = io.BytesIO(lines)
+    client._open_log()
+    client._pump("stderr", proc.stderr)
+    client.stopping = stopping
+    client._reap(proc, pumps)
+
+
+def test_hands_free_listening_comes_back_after_a_restart_but_not_after_the_users_off_tap(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    client = _client_service(tmp_path)
+    assert not client._was_listening()
+    # A restart: the supervisor stops the client, which prints nothing more.
+    _ended(client, _HANDS_FREE_ON)
+    assert client.listening_path.is_file()
+    again = _client_service(tmp_path)
+    assert again._was_listening(), "the next start listens hands-free again"
+    assert not again._was_listening() and not client.listening_path.exists(), "once"
+
+    # While the client runs there is no mark at all.
+    client = _client_service(tmp_path)
+    client._open_log()
+    client._pump("stderr", io.BytesIO(_HANDS_FREE_ON))
+    client._close_log()
+    assert not client.listening_path.exists()
+
+    # The user's own off tap ends it for the next start too, also when the
+    # line is still in the pipe as the supervisor stops the client.
+    client = _client_service(tmp_path)
+    _ended(client, _HANDS_FREE_ON + b"Stopped listening.\n")
+    assert not _client_service(tmp_path)._was_listening()
+    client = _client_service(tmp_path)
+    _ended(client, _HANDS_FREE_ON + "✗ the microphone stopped; stopped listening\n".encode())
+    assert not _client_service(tmp_path)._was_listening()
+
+
+def test_a_mark_that_cannot_be_used_up_restores_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    client = _client_service(tmp_path)
+    _ended(client, _HANDS_FREE_ON)
+    assert client.listening_path.is_file()
+
+    def refuse(path, *a, **k):
+        raise PermissionError(path)
+
+    monkeypatch.setattr(os, "unlink", refuse)
+    assert not _client_service(tmp_path)._was_listening()
+
+
+def test_a_mark_left_by_a_failed_start_is_gone_after_the_users_off(tmp_path, monkeypatch):
+    # Codex on #680: the mark survived a start that could not remove it,
+    # then the user turned listening on and off, and the next restart
+    # listened again.
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    _ended(_client_service(tmp_path), _HANDS_FREE_ON)
+    unlink = os.unlink
+    with monkeypatch.context() as m:
+        m.setattr(os, "unlink", lambda *a, **k: (_ for _ in ()).throw(PermissionError()))
+        second = _client_service(tmp_path)
+        assert not second._was_listening() and second.listening_path.exists()
+    assert os.unlink is unlink
+    _ended(second, _HANDS_FREE_ON + b"Stopped listening.\n")
+    assert not second.listening_path.exists()
+    assert not _client_service(tmp_path)._was_listening()
+
+    # The same for an end that was not listening at all, or not fully read.
+    for lines, pumps in ((b"Ready.\n", ()), (_HANDS_FREE_ON, "stuck")):
+        client = _client_service(tmp_path)
+        assert client._mark_listening()
+        if pumps == "stuck":
+            monkeypatch.setattr(Service, "DRAIN_S", 0.05)
+            release = threading.Event()
+            reader = threading.Thread(target=release.wait, daemon=True)
+            reader.start()
+            _ended(client, lines, pumps=(reader,))
+            release.set()
+        else:
+            _ended(client, lines)
+        assert not client.listening_path.exists()
+
+
+def test_lines_not_read_in_time_or_a_replaced_client_leave_no_mark(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(Service, "DRAIN_S", 0.05)
+    release = threading.Event()
+    stuck = threading.Thread(target=release.wait, daemon=True)
+    stuck.start()
+    try:
+        # A reader still busy: an Off may be among what it has not read.
+        client = _client_service(tmp_path)
+        _ended(client, _HANDS_FREE_ON, pumps=(stuck,))
+        assert client.proc is None and not client.listening_path.exists()
+
+        # Another client was started while the old one's lines were read:
+        # the old end touches nothing of the new one.
+        client = _client_service(tmp_path)
+        client.proc = old = _Ended()
+        old.stderr = io.BytesIO(_HANDS_FREE_ON)
+        client._open_log()
+        client._pump("stderr", old.stderr)
+        newer = _Ended()
+        # A late line of the old client says nothing about the new one.
+        client.proc = newer
+        client._hands_free = False
+        client._pump("stderr", io.BytesIO(_HANDS_FREE_ON))
+        assert not client._hands_free
+        client.proc, client._hands_free = old, True
+
+        class Swap(threading.Thread):
+            def join(self, timeout=None):
+                client.proc = newer
+
+            def is_alive(self):
+                return False
+
+        client._reap(old, (Swap(),))
+        assert client.proc is newer and client._log is not None and not client.listening_path.exists()
+        client._close_log()
+    finally:
+        release.set()
+
+
+def test_only_a_plain_fresh_mark_of_ours_restores_listening(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    client = _client_service(tmp_path)
+    mark = client.listening_path
+    mark.parent.mkdir(parents=True)
+    # A directory.
+    mark.mkdir()
+    assert not client._was_listening()
+    mark.rmdir()
+    # A link to a fresh file: not followed, and replaced by a real mark.
+    target = tmp_path / "elsewhere"
+    target.write_text("")
+    mark.symlink_to(target)
+    assert not client._was_listening() and target.exists() and not mark.is_symlink()
+    mark.symlink_to(target)
+    before = target.stat().st_mtime_ns
+    assert client._mark_listening() and mark.is_file() and not mark.is_symlink()
+    assert target.stat().st_mtime_ns == before
+    assert client._was_listening()
+    # A named pipe never blocks the supervisor.
+    os.mkfifo(mark)
+    assert client._mark_listening() and mark.is_file()
+    mark.unlink()
+    os.mkfifo(mark)
+    assert not client._was_listening()
+    # A time in the future, and one too long ago.
+    for shift in (120, -Service.LISTEN_AGAIN_S - 5):
+        assert client._mark_listening()
+        at = time.time() + shift
+        os.utime(mark, (at, at))
+        assert not client._was_listening() and not mark.exists()
+
+
+def test_the_client_is_started_listening_when_hands_free_was_on(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    seen = {}
+
+    def popen(command, *, env, **_):
+        seen.update(env)
+        raise OSError("not started in this test")
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    # A flag inherited from the launch environment does not count.
+    monkeypatch.setenv("CACHIVACHE_LISTEN_ON_START", "1")
+    client = _client_service(tmp_path)
+    client.cfg.command = ["true"]
+    assert not client.start() and "CACHIVACHE_LISTEN_ON_START" not in seen
+    client._mark_listening()
+    assert not client.start() and seen.get("CACHIVACHE_LISTEN_ON_START") == "1"

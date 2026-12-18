@@ -211,6 +211,14 @@ impl<T: Transport> Client<T> {
             capabilities.push(CAPABILITIES[5].to_string());
             capabilities.push(CAPABILITIES[9].to_string()); // media now
         }
+        // A web address goes to the whole desktop's browser: never in a
+        // session bound to one app.
+        if self.cfg.platform.as_deref() == Some("linux") && target_app.is_none() && self.launcher.supports_url() {
+            capabilities.push(CAPABILITIES[14].to_string());
+            if self.launcher.supports_url_brave() {
+                capabilities.push(CAPABILITIES[15].to_string());
+            }
+        }
         if self.cfg.hands_free {
             capabilities.push(CAPABILITIES[10].to_string());
         }

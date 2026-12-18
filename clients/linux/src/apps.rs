@@ -342,6 +342,89 @@ impl AppIndex {
     }
 }
 
+/// True when the first line of `gio mime x-scheme-handler/https` names a
+/// Brave desktop entry as the default ("…: brave_brave.desktop").
+pub fn default_is_brave(gio_mime: &str) -> bool {
+    gio_mime
+        .lines()
+        .next()
+        .and_then(|line| line.rsplit(": ").next())
+        .map(|id| id.trim().to_lowercase())
+        .is_some_and(|id| {
+            id.ends_with(".desktop") && (id.starts_with("brave_brave") || id.starts_with("brave-browser"))
+        })
+}
+
+/// A plain https address that is safe to hand to `gio open`: a host with a
+/// dot, then only path and query characters. No user info, port, spaces or
+/// control characters, so it cannot read as an option or another scheme.
+pub fn web_url(s: &str) -> bool {
+    let Some(rest) = s.strip_prefix("https://") else {
+        return false;
+    };
+    if s.len() > 200 {
+        return false;
+    }
+    let (host, tail) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    let host_ok = host.contains('.')
+        && host.split('.').all(|part| {
+            !part.is_empty()
+                && !part.starts_with('-')
+                && !part.ends_with('-')
+                && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        });
+    host_ok
+        && tail
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._~/?=&%+#".contains(c))
+}
+
+/// How long a handshake waits for `gio mime` (usually about 10 ms).
+const MIME_WAIT: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// What a quick helper printed, or None when it failed, printed too much or
+/// was still running after `wait` (it is then killed and reaped here).
+pub fn helper_output(program: &str, args: &[&str], wait: std::time::Duration) -> Option<String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut pipe = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        // The cap keeps a helper that never stops printing from growing this.
+        let _ = pipe.by_ref().take(64 * 1024).read_to_end(&mut out);
+        let _ = tx.send(out);
+    });
+    let start = std::time::Instant::now();
+    let out = rx.recv_timeout(wait).ok();
+    // The pipe can close a moment before the helper exits: give the exit
+    // the rest of the same deadline before giving up on it.
+    let mut status = None;
+    while out.is_some() {
+        match child.try_wait() {
+            Ok(Some(st)) => {
+                status = Some(st);
+                break;
+            }
+            Ok(None) if start.elapsed() < wait => std::thread::sleep(std::time::Duration::from_millis(2)),
+            _ => break,
+        }
+    }
+    if status.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let out = out?;
+    (status?.success() && out.len() < 64 * 1024).then(|| String::from_utf8_lossy(&out).into_owned())
+}
+
 /// How long the session waits for `gio` to hand an app over. Kept short:
 /// the session thread also polls the stop shortcut between commands.
 const GIO_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
@@ -417,6 +500,17 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         let data_home = std::env::var("XDG_DATA_HOME").ok();
         let data_dirs = std::env::var("XDG_DATA_DIRS").ok();
         has_brave_snap(&app_dirs(Path::new(&home), data_home.as_deref(), data_dirs.as_deref()))
+    }
+
+    fn supports_url(&self) -> bool {
+        true
+    }
+
+    fn supports_url_brave(&self) -> bool {
+        // `gio mime` names the handler `gio open` will use for an address.
+        // Asked on every full-screen handshake, so it gets a short deadline:
+        // a slow or hung helper only means the capability is left out.
+        helper_output("gio", &["mime", "x-scheme-handler/https"], MIME_WAIT).is_some_and(|out| default_is_brave(&out))
     }
 
     fn supports_desktop_id(&self) -> bool {
@@ -533,6 +627,16 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
     }
 
     fn open(&self, name: &str, scope: OpenScope) -> Result<&'static str, String> {
+        // A web address: the default browser takes it (a new tab in the
+        // window that is already open). Never for a session bound to one app.
+        if name.starts_with("https://") {
+            if scope == OpenScope::Private || !web_url(name) {
+                return Err("bad_command: open takes an app, a folder or a plain https address".into());
+            }
+            run_helper("gio", &["open".into(), name.into()], GIO_WAIT)
+                .map_err(|e| format!("{e} (opening a web address)"))?;
+            return Ok("gio-url");
+        }
         let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("no HOME")?;
         let data_home = std::env::var("XDG_DATA_HOME").ok();
         let data_dirs = std::env::var("XDG_DATA_DIRS").ok();
@@ -638,6 +742,75 @@ mod tests {
     fn gio_supports_app_only_launches() {
         use freefall_client_core::backend::Launcher;
         assert!(GioLauncher::default().supports_app_only());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_slow_helper_is_given_up_on_at_the_deadline() {
+        use std::time::{Duration, Instant};
+        assert_eq!(
+            helper_output("sh", &["-c", "echo hello"], Duration::from_secs(2)).as_deref(),
+            Some("hello\n")
+        );
+        assert_eq!(
+            helper_output("sh", &["-c", "echo no; exit 3"], Duration::from_secs(2)),
+            None
+        );
+        assert_eq!(
+            helper_output("no-such-helper-xyz", &[], Duration::from_millis(50)),
+            None
+        );
+        let t0 = Instant::now();
+        assert_eq!(
+            helper_output("sh", &["-c", "sleep 5; echo late"], Duration::from_millis(100)),
+            None
+        );
+        assert!(t0.elapsed() < Duration::from_secs(2), "{:?}", t0.elapsed());
+    }
+
+    #[test]
+    fn brave_is_the_default_only_when_the_first_line_names_it() {
+        let head = "Default application for \u{201c}x-scheme-handler/https\u{201d}: ";
+        assert!(default_is_brave(&format!(
+            "{head}brave_brave.desktop\nRegistered applications:\n\tfirefox.desktop\n"
+        )));
+        assert!(default_is_brave(&format!("{head}brave-browser.desktop\n")));
+        assert!(!default_is_brave(&format!(
+            "{head}firefox_firefox.desktop\nRegistered applications:\n\tbrave_brave.desktop\n"
+        )));
+        assert!(!default_is_brave(
+            "No default applications for \u{201c}x-scheme-handler/https\u{201d}\n"
+        ));
+        assert!(!default_is_brave(""));
+    }
+
+    #[test]
+    fn only_a_plain_https_address_is_a_web_address() {
+        for ok in [
+            "https://x.com/home",
+            "https://www.youtube.com/",
+            "https://web.whatsapp.com",
+            "https://a.b/c?d=e&f=%20#g",
+        ] {
+            assert!(web_url(ok), "{ok}");
+        }
+        for bad in [
+            "http://x.com",
+            "https://",
+            "https://localhost/",
+            concat!("https://user", "@", "x.com/"),
+            "https://x.com:8443/",
+            "https://x.com/a b",
+            "https://-x.com/",
+            "https://x..com/",
+            "https://x.com/\u{7}",
+            "https://x.com/'a'",
+            "file:///etc/passwd",
+            "x.com",
+        ] {
+            assert!(!web_url(bad), "{bad}");
+        }
+        assert!(!web_url(&format!("https://x.com/{}", "a".repeat(200))));
     }
 
     #[test]

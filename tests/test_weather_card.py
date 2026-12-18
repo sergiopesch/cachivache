@@ -433,23 +433,80 @@ def test_a_slow_forecast_stops_at_the_task_limit_and_starts_nothing_new(monkeypa
         ("What's the weather in Madrid? No, Paris and Rome.", None),
         # Codex on #561: a correction that starts and cannot be rebuilt
         # refuses everything, also after one that was honoured.
-        ("What's the weather in Madrid? No, Paris. Make that Paris and play music.", None),
+        (
+            "What's the weather in Madrid? No, Paris. Make that Paris and play music.",
+            ["What's the weather in Paris?", "play music."],
+        ),
         ("¿Qué tiempo hace en Madrid? No, en Barcelona. Quise decir Springfield.", None),
         ("What's the weather in Madrid? No, Paris. Make that Springfield.", None),
         ("What's the weather in Madrid? Make it Springfield.", None),
-        ("What's the weather in Madrid? Quiero decir Paris y pon música.", None),
+        (
+            "What's the weather in Madrid? Quiero decir Paris y pon música.",
+            ["What's the weather in Paris?", "pon música."],
+        ),
         ("What's the weather in Madrid? Perdon, Springfield.", None),
         ("What's the weather in Madrid? I meant the other one.", None),
         ("What's the weather in Madrid? No, Paris. Nope.", None),
         ("What's the weather in Madrid? No, Paris. Make that paris and play music.", None),
-        ("What's the weather in Madrid? No, Paris. Make it tomorrow and play music.", None),
+        (
+            "What's the weather in Madrid? No, Paris. Make it tomorrow and play music.",
+            ["What's the weather in Paris tomorrow?", "play music."],
+        ),
         ("What's the weather in Madrid? No, Paris. Make that this weekend.", None),
-        ("What's the weather in Madrid? No, Paris. Make that, Paris and play music.", None),
+        (
+            "What's the weather in Madrid? No, Paris. Make that, Paris and play music.",
+            ["What's the weather in Paris?", "play music."],
+        ),
         ("What's the weather in Madrid? make it, springfield", None),
         ("What's the weather in Madrid? Make it louder.", ["What's the weather in Madrid?", "Make it louder."]),
         (
             "What's the weather in Madrid? Make it a bit quieter.",
             ["What's the weather in Madrid?", "Make it a bit quieter."],
+        ),
+        # ThinkPad round 17: Whisper joins the correction and the next
+        # request with a comma. Only an action from the closed list follows.
+        (
+            "What's the weather in Madrid? No, Paris, and play some jazz.",
+            ["What's the weather in Paris?", "play some jazz."],
+        ),
+        (
+            "What's the weather in Madrid tomorrow? Sorry, Lisbon and then turn the volume down.",
+            ["What's the weather in Lisbon tomorrow?", "turn the volume down."],
+        ),
+        ("What's the weather in Madrid? No, Paris, and book a table.", None),
+        ("What's the weather in Madrid? No, Paris and Rome.", None),
+        ("What's the weather in Madrid? No, Paris, and play it again.", None),
+        ("What's the weather in Madrid? No, Paris, and play some jazz and open Firefox.", None),
+        ("What's the weather in Madrid? No, Springfield, and play some jazz.", None),
+        # Codex on #573: one action only, and nothing after it.
+        ("What's the weather in Madrid? No, Paris, and play some music, open Firefox.", None),
+        ("What's the weather in Madrid? No, Paris, and play some music, book a table.", None),
+        ("What's the weather in Madrid? No, Paris, and play some music. Turn the volume down. Pause.", None),
+        ("What's the weather in Madrid? No, Paris, and play some music. Pause.", None),
+        ("What's the weather in Madrid? No, Paris, and play some music,open Firefox.", None),
+        (
+            "Turn the volume up. Play some music. What's the weather in Madrid? No, Paris, and turn the volume down.",
+            None,
+        ),
+        (
+            "Turn the volume up and play some music. What's the weather in Madrid? No, Paris, and turn the volume down.",
+            None,
+        ),
+        ("Turn the volume up. What's the weather in Madrid? No, Paris, and turn the volume down.", None),
+        (
+            "I was thinking, turn the volume up and play some music. "
+            "What's the weather in Madrid? No, Paris, and turn the volume down.",
+            None,
+        ),
+        (
+            "Then turn the volume up. Then play some music. "
+            "What's the weather in Madrid? No, Paris, and turn the volume down.",
+            None,
+        ),
+        # Chatter before the question does not count as a request.
+        (
+            "It looks grey outside. What's the weather in Madrid? No, Paris, and play some jazz.",
+            ["What's the weather in Paris?", "play some jazz."],
         ),
         # A request of its own after a valid correction still runs.
         (

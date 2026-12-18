@@ -294,6 +294,17 @@ is fictional.
 | --- | --- |
 | ![The music card runs below the window](three-before.png) | ![All three cards fit and the forecast is outlined](three-after.png) |
 
+With a six-hour forecast, a duet and twelve jackets, the weather
+summary wraps beside the temperature. Scroll the jacket list to
+see the last item. The forecast and playback status stay in view.
+In a wide window the main shopping list still scrolls with the page.
+
+The same fictional results in a 375 × 700 WebKitGTK window appear below.
+
+| Before | After |
+| --- | --- |
+| ![The album runs off the bottom and playback status is hidden](forecast-shop-before.png) | ![All six hours, the first jacket and the full music card fit](forecast-shop-after.png) |
+
 When a new result moves the shopping list to the rail, the jacket
 you were reading stays in view. Press Tab to reach the list and use
 the arrow keys to browse it. The heading, Dismiss button and

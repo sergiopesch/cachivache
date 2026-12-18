@@ -10,7 +10,9 @@ KEYS=("OPENAI_API_KEY|OpenAI API key (sk-...) for understanding free-form reques
       "BRAVE_SEARCH_API_KEY|Brave Search API key for web and image search"
       "SPOTIFY_CLIENT_ID|Spotify Web API client ID (optional). Leave the client secret in the dashboard."
       "CHANNEL3_API_KEY|Channel3 API key (optional) for prices and sizes on shop cards"
-      "FASHN_API_KEY|FASHN API key (optional) for trying shop items on your photo")
+      "FASHN_API_KEY|FASHN API key (optional) for trying shop items on your photo"
+      "OPENROUTER_API_KEY|OpenRouter API key (optional): one key to try other decision models (Jev, Claude, Gemini, Qwen)"
+      "TYPESAFE_API_KEY|TypeSafe API key (optional) for the Jev classifier, called directly")
 gui() { [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v zenity >/dev/null; }
 say() { if gui && zenity --info --title=Cachivache --text="$1" 2>/dev/null; then :; else echo -e "$1"; fi; }
 

@@ -375,6 +375,11 @@ def test_ambiguous_quotation_marks_send_nothing_anywhere(said, monkeypatch):
         # Dec: about 2.0 s through the planner).
         ("That is too loud. Turn it down.", ["volume -10"]),
         ("It's a bit quiet. Okay, turn it up.", ["volume +10"]),
+        # One sentence with a comma (round 24, refused 20 of 20).
+        ("That is too loud, turn it down.", ["volume -10"]),
+        ("It's too quiet, turn it up a bit.", ["volume +10"]),
+        ("Okay, that's way too loud, can you turn it down please.", ["volume -10"]),
+        ("That is too loud, make it a bit quieter.", ["volume -10"]),
         ("That's way too loud. Make it quieter please.", ["volume -10"]),
     ],
 )
@@ -405,6 +410,13 @@ def test_said_aloud_it_is_the_sound_and_the_volume_moves_at_once(said, lines):
         "That is too loud. The screen is too bright. Turn it down.",
         # Codex on #598: a leftover letter or number may be the target or a
         # level.
+        "That is too loud, turn it up.",
+        "That is too loud, turn it down, never mind.",
+        "That is too loud, turn it down, I changed my mind.",
+        "That is too loud, turn it down a bit not now.",
+        "The fan is too loud, turn it down.",
+        "That is too loud, turn it down and open the calculator.",
+        "That is too loud, turn it down. 50%.",
         "That is too loud. Turn it down. A/C.",
         "That is too loud. Turn it down. 50%.",
         "That is too loud. Turn it down. Now 40%.",
@@ -430,6 +442,42 @@ def test_it_after_talk_about_something_else_never_moves_the_volume(said):
             assert not [line for line in _lines(seen) if line.startswith("volume")]
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # Codex on #608: an amount where the instant phrase has none.
+        "That is too loud, make it quieter a bit.",
+        "That is too loud, make it softer slightly.",
+        "This is too quiet, make it louder a little.",
+        "That is too loud, make it a bit quieter a bit.",
+        "That is too loud, turn it down a bit a little.",
+        "That is too loud, turn it up.",
+        "That is too loud, turn it down, never mind.",
+        "That is too loud, turn it down. 50%.",
+    ],
+)
+def test_a_one_sentence_remark_that_is_not_the_instant_phrase_stays_refused(said):
+    planned = []
+    assert instant.heard_play(said) == said
+
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+
+            async def plan(b, t, *a, **kw):
+                planned.append(t.title)
+
+            s.plan = plan
+            await s.start(said, user=True, stt_ms=4)
+            seen = await _events(
+                ws, lambda e: e["type"] == "task.updated" and e["data"]["state"] in ("done", "stopped")
+            )
+            assert seen[-1]["data"]["state"] == "stopped" and not _lines(seen)
+
+    asyncio.run(run())
+    assert not planned
 
 
 def test_it_alone_with_an_amount_may_close_early_and_a_bare_step_waits():

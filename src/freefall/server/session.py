@@ -1791,7 +1791,7 @@ class Session:
     )
     _SAID_HOST = re.compile(r"(?<![\w@.-])(?:[a-z0-9-]+\.)+[a-z]{2,12}(?![\w-])", re.I)
 
-    def _decided_site(self, call, said, decision):
+    async def _decided_site(self, t, call, said, decision):
         """The open line for a decided `open_site`, or None. The model names
         the site (any site, as a name or a domain); the address is the
         brain's: `https://<host>/` and nothing else of the model's. A valid
@@ -1818,8 +1818,21 @@ class Session:
         spoken = {h.lower() for h in self._SAID_HOST.findall(heard)}
         if len(spoken) > 1 or (spoken and instant.site_address(next(iter(spoken))) != url):
             return None
-        if not instant.is_site(url) and decision.source == "luna" and not deciding.agreed(decision, "open_site"):
-            return None
+        if not instant.is_site(url):
+            # Any host at all: the wording guards above cannot be complete,
+            # so both readers must have chosen open_site and a separate
+            # yes-or-no question about exactly this host must come back yes.
+            if not deciding.agreed(decision, "open_site"):
+                return None
+            yes = await deciding.sure(
+                said,
+                deciding.Q_SITE.format(host=url.split("/")[2]),
+                openai_key=self.cfg.api_key("openai"),
+                typesafe_key=self.cfg.api_key("typesafe"),
+            )
+            log(f"task {t.id} decide: site confirmed={yes}")
+            if not yes:
+                return None
         return instant.Intent("open", text=url, web=True)
 
     async def _decided_quit(self, t, call, said, decision):
@@ -1915,7 +1928,14 @@ class Session:
             await self._answer_finished(t)
             return _DECIDED
         if call.name == "open_site":
-            intent = self._decided_site(call, said, decision)
+            try:
+                # The confirming question shares the task's one limit.
+                async with asyncio.timeout(self._left(began)):
+                    intent = await self._decided_site(t, call, said, decision)
+            except TimeoutError:
+                intent = None
+            if self._spent(began):
+                return await self._out_of_time(t)
             if intent is None:
                 log(f"task {t.id} decide: open_site has no address this client may open")
                 return None

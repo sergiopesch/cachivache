@@ -453,6 +453,7 @@ def test_any_site_the_decision_names_opens_as_a_bare_https_host(monkeypatch, sit
     # 18 Dec, Sergio: no hard-coded site cases. The model names the site,
     # the address is the brain's: no path, query, port or user part survives.
     _decides(monkeypatch, ("open_site", {"site": site}), fast=BOTH)
+    _sure(monkeypatch, True)
     seen, planned, asked = _go(monkeypatch, "Take me to that page I like.")
     assert _lines(seen) == [line] and not planned and not asked
     assert seen[-1]["data"]["state"] == "done"
@@ -485,6 +486,7 @@ def _opens(seen):
 )
 def test_a_decided_site_fails_closed_on_his_own_words(monkeypatch, said):
     _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, True)
     seen, planned, asked = _go(monkeypatch, said)
     assert not _opens(seen)
 
@@ -500,6 +502,7 @@ def test_a_decided_site_fails_closed_on_his_own_words(monkeypatch, said):
 )
 def test_a_plain_request_for_the_site_still_opens_it(monkeypatch, said):
     _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, True)
     seen, planned, asked = _go(monkeypatch, said)
     assert _opens(seen) == ['open "https://example.org/"'] and not planned
 
@@ -512,6 +515,7 @@ def test_a_plain_request_for_the_site_still_opens_it(monkeypatch, said):
     ],
 )
 def test_a_site_off_the_list_needs_both_readers(monkeypatch, fast):
+    _sure(monkeypatch, True)
     _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=fast)
     seen, planned, asked = _go(monkeypatch, "Take me to that page I like.")
     assert not _opens(seen)
@@ -519,3 +523,17 @@ def test_a_site_off_the_list_needs_both_readers(monkeypatch, fast):
     _decides(monkeypatch, ("open_site", {"site": "youtube"}), fast=fast)
     seen, planned, asked = _go(monkeypatch, "Take me to that page I like.")
     assert _opens(seen) == ['open "https://www.youtube.com/"']
+
+
+def test_a_site_off_the_list_needs_a_yes_about_exactly_that_host(monkeypatch):
+    questions = []
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, False, questions)
+    seen, planned, asked = _go(monkeypatch, "Take me to that page I like.")
+    assert not _opens(seen)
+    assert len(questions) == 1 and '"example.org"' in questions[0]
+    # A listed site asks nothing more (round 33 timings stand).
+    questions.clear()
+    _decides(monkeypatch, ("open_site", {"site": "youtube.com"}))
+    seen, planned, asked = _go(monkeypatch, "Take me to that page I like.")
+    assert _opens(seen) == ['open "https://www.youtube.com/"'] and not questions

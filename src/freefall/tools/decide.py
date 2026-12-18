@@ -331,6 +331,12 @@ Q_QUIT = (
     "means a different app, or wants this one kept open."
 )
 
+Q_SITE = (
+    'Does he ask, now, for the website "{host}" to be opened? '
+    "Answer no if he says not to, only asks how it is done or asks about the site, "
+    "names a different site, or took the request back."
+)
+
 
 async def sure(
     text: str,

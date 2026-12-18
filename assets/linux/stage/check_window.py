@@ -122,13 +122,26 @@ def check_answer(show, evaluate):
         )
         current = positions()
         assert current == start, (start, current)
-    assert evaluate("!!document.querySelector('#focus .cc-sources')")
+        assert evaluate("document.querySelector('#focus .cc-message').textContent", text=True) == text
+        if n == 1:
+            evaluate("""
+                (() => {
+                    const words = document.querySelector('#focus .cc-message').firstChild;
+                    getSelection().setBaseAndExtent(words, 9, words, 20);
+                })()
+            """)
+        assert evaluate("getSelection().toString() === 'flat to dry'"), "Streaming cleared the selected words"
+    assert evaluate("document.querySelectorAll('#focus .cc-sources').length === 1")
     evaluate("window.scrollTo(0, document.documentElement.scrollHeight); true")
     wait_for(lambda: evaluate("window.scrollY > 0"))
     offset = evaluate("window.scrollY", text=True)
     show(answer | {"data": {"text": "Leave it flat to dry. " * 52, "sources": sources}})
     assert evaluate("window.scrollY", text=True) == offset
     assert evaluate("document.activeElement.matches('#focus .cc-close')")
+    # A retry can replace a partial answer under the same ID.
+    show(answer | {"data": {"text": "Check the label first."}})
+    assert evaluate("document.querySelector('#focus .cc-message').textContent === 'Check the label first.'")
+    assert evaluate("!document.querySelector('#focus .cc-sources') && getSelection().isCollapsed")
 
 
 def check_playback(show, evaluate, track):

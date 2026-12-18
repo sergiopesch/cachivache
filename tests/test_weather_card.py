@@ -441,6 +441,16 @@ def test_a_slow_forecast_stops_at_the_task_limit_and_starts_nothing_new(monkeypa
         ("What's the weather in Madrid? Perdon, Springfield.", None),
         ("What's the weather in Madrid? I meant the other one.", None),
         ("What's the weather in Madrid? No, Paris. Nope.", None),
+        ("What's the weather in Madrid? No, Paris. Make that paris and play music.", None),
+        ("What's the weather in Madrid? No, Paris. Make it tomorrow and play music.", None),
+        ("What's the weather in Madrid? No, Paris. Make that this weekend.", None),
+        ("What's the weather in Madrid? No, Paris. Make that, Paris and play music.", None),
+        ("What's the weather in Madrid? make it, springfield", None),
+        ("What's the weather in Madrid? Make it louder.", ["What's the weather in Madrid?", "Make it louder."]),
+        (
+            "What's the weather in Madrid? Make it a bit quieter.",
+            ["What's the weather in Madrid?", "Make it a bit quieter."],
+        ),
         # A request of its own after a valid correction still runs.
         (
             "What's the weather in Madrid? No, Paris. Play some jazz.",

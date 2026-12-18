@@ -652,7 +652,11 @@ _FIX_OPENS = re.compile(
     r"(?i:(?:(?:um|uh|oh|ah|eh)[,\s]+)*)"
     r"(?:(?i:(?:wait|no|nope|sorry|actually|espera|perdón|perdon|mejor|bueno no|"
     r"i mean|i meant|quiero decir|quise decir)\b)"
-    r"|(?i:make (?:that|it)\s+(?:(?:in|for)\s+)?)[A-Z\u00c0-\u00dd])"
+    # However it is written ("Make that paris", "Make it, tomorrow"); only
+    # "make it" before a word that changes the sound or the screen is a
+    # request of its own.
+    r"|(?i:make that\b|make it\b(?![,\s]+(?:(?:a (?:little |bit )?|much |way )?"
+    r"(?:louder|quieter|lower|higher|bigger|smaller|brighter|darker|full ?screen|stop)\b))))"
 )
 
 

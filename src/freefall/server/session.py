@@ -1471,9 +1471,31 @@ class Session:
         self.job = asyncio.create_task(
             self.answer_or_plan(b, t, spoken=stt_ms is not None, fresh=user, accepted=time.monotonic())
             if answers
-            else self._fresh_stage(user, lambda: self.plan(b, t))
+            else self._fresh_stage(user, lambda: self._plan_told(b, t, user))
         )
         return self.describe(t)
+
+    async def _plan_told(self, b, t, user):
+        """The planner without the answer tier (a task activated again from
+        the list, a named provider, no answer model): the user's own
+        question asked sideways is not planned from here either."""
+        from ..tools import answer as answers
+
+        if user and answers.wondered(t.title):
+            return await self._asked_not_told(t, "no answer tier")
+        return await self.plan(b, t)
+
+    async def _asked_not_told(self, t, why):
+        """ "I was wondering how to pause and open Firefox" asks; it does not
+        tell. When nothing answers it (the router read it as something to
+        do, no answer model, the task activated again), nothing is done on
+        the computer from a sentence of that form."""
+        message = "I couldn't tell if that was a question or a request. Please say it directly."
+        log(f"task {t.id} wondering not planned: {why}")
+        self.stopped.add(t.id)
+        self.tasks.note(message, t.id)
+        await self._refuse("unclear", message)
+        return await self._answer_finished(t)
 
     def _new_task(self, text):
         """The task for a request that starts now: a new one, or the queued
@@ -1626,6 +1648,8 @@ class Session:
                 self.tasks.note(FOLLOW_UP_NO_MODEL, t.id)
                 await self._refuse("unclear", FOLLOW_UP_NO_MODEL)
                 return await self._answer_finished(t)
+            if answers.wondered(request):
+                return await self._asked_not_told(t, "no answer model")
             return await self.plan(b, t, request=request)
         today = time.strftime("%A %d %B %Y, %H:%M %Z")
         started = time.monotonic()
@@ -1732,6 +1756,8 @@ class Session:
             self.tasks.note(message, t.id)
             await self._refuse("unclear", message)
             return await self._answer_finished(t)
+        if out is None and answers.wondered(request):
+            return await self._asked_not_told(t, "; ".join(why) or "no route")
         if out is None:
             log(f"task {t.id} to the planner: {'; '.join(why) or 'no route'}")
             return await self.plan(b, t, budget=self.cfg.max_seconds - (time.monotonic() - started), request=request)

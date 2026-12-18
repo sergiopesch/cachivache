@@ -6,6 +6,9 @@
 - Branch: one `agent/<agent>/speed-<topic>` branch per improvement
 - Paths in scope: `clients/`, `src/freefall/`, `scripts/`, `tests/`
 
+Codex is isolating lookup expiry from runner load in `tests/test_ahead.py`
+on `agent/codex/speed-lookup-expiry` after the #541 integration run.
+
 ## Outcome
 
 Sergio decided on 2026-12-15 that the assistant has to be "really really fast" and that we

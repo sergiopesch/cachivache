@@ -1664,7 +1664,11 @@ class Session:
         decided = None
         # One limit for the whole request: deciding, then acting or answering.
         began = time.monotonic()
-        if spoken and self._decide_services():
+        clause = answers.spoken_clause(t.title) if spoken else None
+        # The decision step has no try-on tool yet: a request the try-on
+        # grammar reads in his own words keeps its path (bot review, #699).
+        tryon = clause is not None and answers.early_tryon(clause) is not None
+        if spoken and not tryon and self._decide_services():
             # 18 Dec: corrections ("I said…", "I meant the application") were
             # dropped below before any model read them. The decision step
             # reads the whole utterance and names the tool.

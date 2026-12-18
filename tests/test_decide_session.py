@@ -416,3 +416,18 @@ def test_a_stage_clear_that_uses_up_the_limit_quits_nothing(monkeypatch):
     ran = []
     seen, planned, asked = _go(monkeypatch, "Close Brave.", limit=0.05, slow_clear=0.1, ran=ran)
     assert ran == [] and not _lines(seen)
+
+
+def test_a_try_on_request_in_his_own_words_keeps_its_path(monkeypatch):
+    # Bot review on #699: there is no try-on tool, so the decision step is not asked.
+    heard = []
+    _decides(monkeypatch, ("ignore", {"reason": "unclear"}), heard=heard)
+    reached = []
+
+    async def tryon(self, t, which):
+        reached.append(which)
+        return await self._answer_finished(t)
+
+    monkeypatch.setattr(session_mod.Session, "_tryon", tryon)
+    _go(monkeypatch, "try on the second one")
+    assert reached == [1] and heard == []

@@ -1193,8 +1193,8 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
     deadline (17 Dec: two of sixteen spoken requests lost to a router error);
     a timeout or a second failure raises RouteError. So does a reply with
     nothing in it: an empty line is no decision and is never planned. The
-    request is sent ROUTE_CALLS times at most, counting the call started
-    beside a silent one (see _first_of_two).
+    request is sent ROUTE_CALLS times at most, counting the calls started
+    beside silent ones (see _first_of_two), in ROUTE_TRIES tries.
 
     Across the retry the card follows the newer call: `partial` always gets
     the whole answer so far, so the second call's text replaces what the
@@ -1225,8 +1225,9 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
                     raise  # a slow model is not retried: named once below
                 except Exception as exc:
                     failed.append(f"{_failure(exc)}@{(perf_counter() - t0) * 1000:.0f}ms")
-                    # Two calls for one request at most, whether the second
-                    # was this retry or the call beside a silent first one.
+                    # Two tries after a model error at most, and never more
+                    # than ROUTE_CALLS calls for one request, counting the
+                    # calls started beside silent ones.
                     if attempt == ROUTE_TRIES - 1 or len(made) >= ROUTE_CALLS:
                         raise
                     again = getattr(partial, "again", None)
@@ -1245,8 +1246,9 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
 # cancelled. ThinkPad round 26: 6 router replies ended at the 4 s limit
 # while the usual reply takes 0.35 to 1.4 s, so one stalled call cost the
 # whole request. Same provider, same single clause, so the scope of what
-# leaves the laptop is the same (#173); it is one more disclosure of that
-# clause and one more paid call, which is why the total is capped.
+# leaves the laptop is the same (#173); each extra call is one more
+# disclosure of that clause and one more paid call (two extra at most),
+# which is why the total is capped.
 # 18 Dec, Sergio's spoken test on the installed app: 7 of about 15 router
 # calls needed the second call and 3 requests still failed, so the wait is
 # shorter (a reply that is coming has begun well inside it: the usual

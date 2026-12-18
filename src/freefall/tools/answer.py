@@ -1193,8 +1193,8 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
     deadline (17 Dec: two of sixteen spoken requests lost to a router error);
     a timeout or a second failure raises RouteError. So does a reply with
     nothing in it: an empty line is no decision and is never planned. The
-    request is sent ROUTE_CALLS times at most, counting the call started
-    beside a silent one (see _first_of_two).
+    request is sent ROUTE_CALLS times at most, counting the calls started
+    beside silent ones (see _first_of_two), in ROUTE_TRIES tries.
 
     Across the retry the card follows the newer call: `partial` always gets
     the whole answer so far, so the second call's text replaces what the
@@ -1218,16 +1218,17 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
         more = {"on_text": growing}
     try:
         async with asyncio.timeout(timeout_s):
-            for _ in range(ROUTE_CALLS):
+            for attempt in range(ROUTE_TRIES):
                 try:
                     return await _first_of_two(provider, system, request, more.get("on_text"), t0, made)
                 except TimeoutError:
                     raise  # a slow model is not retried: named once below
                 except Exception as exc:
                     failed.append(f"{_failure(exc)}@{(perf_counter() - t0) * 1000:.0f}ms")
-                    # Two calls for one request at most, whether the second
-                    # was this retry or the call beside a silent first one.
-                    if len(made) >= ROUTE_CALLS:
+                    # Two tries after a model error at most, and never more
+                    # than ROUTE_CALLS calls for one request, counting the
+                    # calls started beside silent ones.
+                    if attempt == ROUTE_TRIES - 1 or len(made) >= ROUTE_CALLS:
                         raise
                     again = getattr(partial, "again", None)
                     if again is not None:
@@ -1245,12 +1246,19 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
 # cancelled. ThinkPad round 26: 6 router replies ended at the 4 s limit
 # while the usual reply takes 0.35 to 1.4 s, so one stalled call cost the
 # whole request. Same provider, same single clause, so the scope of what
-# leaves the laptop is the same (#173); it is one more disclosure of that
-# clause and one more paid call, which is why the total is capped.
-ROUTE_HEDGE_S = 1.5
+# leaves the laptop is the same (#173); each extra call is one more
+# disclosure of that clause and one more paid call (two extra at most),
+# which is why the total is capped.
+# 18 Dec, Sergio's spoken test on the installed app: 7 of about 15 router
+# calls needed the second call and 3 requests still failed, so the wait is
+# shorter (a reply that is coming has begun well inside it: the usual
+# whole reply takes about 0.5 s) and a still silent pair gets one more.
+ROUTE_HEDGE_S = 0.9
 # Calls to the router for one request, the retry after a model error and
 # the call beside a silent one counted together.
-ROUTE_CALLS = 2
+ROUTE_CALLS = 3
+# Tries after a model error (a second error ends the request).
+ROUTE_TRIES = 2
 
 
 class _NoReply(RuntimeError):
@@ -1258,8 +1266,8 @@ class _NoReply(RuntimeError):
 
 
 async def _first_of_two(provider, system: str, request: str, on_text, t0: float, made: list[int]) -> str:
-    """The router's reply from one call, or from the quicker of two when the
-    first is silent for ROUTE_HEDGE_S and `made` (one entry per call so
+    """The router's reply from one call, or from the quickest of several: one
+    more starts each time every call so far is silent for ROUTE_HEDGE_S and `made` (one entry per call so
     far for this request) leaves room for another. Only the call that
     wrote first is shown through `on_text`; blank text is not writing. A
     call that fails or ends with nothing never ends the wait while another
@@ -1286,15 +1294,23 @@ async def _first_of_two(provider, system: str, request: str, on_text, t0: float,
 
     call()
     try:
-        await asyncio.wait(tasks, timeout=ROUTE_HEDGE_S)
-        if not tasks[0].done() and not leader and len(made) < ROUTE_CALLS:
-            # Times only, never the words.
-            log(f"router: second call at {(perf_counter() - t0) * 1000:.0f}ms")
-            call()
         error: BaseException | None = None
         waiting = set(tasks)
         while waiting:
-            done, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+            # While every call so far is silent and the cap leaves room,
+            # the wait ends after ROUTE_HEDGE_S and one more call starts.
+            room = not leader and len(made) < ROUTE_CALLS
+            done, waiting = await asyncio.wait(
+                waiting, timeout=ROUTE_HEDGE_S if room else None, return_when=asyncio.FIRST_COMPLETED
+            )
+            if not done:
+                if not leader and len(made) < ROUTE_CALLS:
+                    # Times only, never the words.
+                    nth = "second" if len(made) == 1 else "third"
+                    log(f"router: {nth} call at {(perf_counter() - t0) * 1000:.0f}ms")
+                    call()
+                    waiting.add(tasks[-1])
+                continue
             for task in done:
                 if task.cancelled():
                     continue

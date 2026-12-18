@@ -341,9 +341,8 @@ class Brain:
         # Apps this run already opened (lower case): a second `open` of the
         # same one would be a second window (18 Dec: one per turn).
         self._opens: set[str] = set()
-        # Turns in which a line found no app to send input to.
-        self._turn_no_target = False
-        self._no_target_turns = 0
+        # Input found no app to go to, and none has reached one since.
+        self._no_target = False
 
     # ------------------------------------------------------------------ utils
     def _log(self, type_: str, **fields) -> None:
@@ -755,16 +754,19 @@ class Brain:
             return
         if "draw_checked" not in timing.extra and self.refuses_draw(cmd, timing, assessment):
             return
-        if cmd.verb == "open" and cmd.args["text"].strip().lower() in self._opens:
+        if cmd.verb == "open" and self._no_target and cmd.args["text"].strip().lower() in self._opens:
+            # Opening it gave input nowhere to go; opening it again only
+            # makes another window (18 Dec: one per turn, six turns).
             self._not_run(cmd)
             if assessment is not None:
                 assessment.cancel()
             timing.dispatched_t = self.clock.now()
-            timing.extra["verdict"] = "deny"
+            timing.extra["verdict"] = "allow"
+            timing.extra["error"] = "no_target_app: already opened in this task"
             self.confirmed.append(f"{cmd.as_written} (skipped: this task already opened it)")
             self.feedback.append(
-                f"{cmd.as_written} was not run: this task already opened it, and opening it again "
-                "makes another window. If it still cannot be used, say why and stop."
+                f"{cmd.as_written} was not run: this task already opened it and input still reached no app. "
+                "Opening it again makes another window. Say why the task cannot be done and stop."
             )
             self.print(f"  SKIPPED {cmd.raw}: already opened")
             self._log("open_again_skipped", line=cmd.raw)
@@ -865,6 +867,8 @@ class Brain:
         if cmd.verb == "open" and res.error is None:
             self._opened = cmd.args["text"]
             self._opens.add(cmd.args["text"].strip().lower())
+        if cmd.verb in MUTATING and res.error is None:
+            self._no_target = False  # input reached an app, or an app was opened for it
         if cmd.verb in MUTATING and not self.cfg.dry_run:
             if cmd.verb in OFF_SCREEN_VERBS and res.error is None and res.acked:
                 self._off_screen_ok = True
@@ -873,7 +877,7 @@ class Brain:
         if res.error:
             timing.extra["error"] = res.error
             if res.error.startswith("no_target_app"):
-                self._turn_no_target = True
+                self._no_target = True
             self._not_run(cmd)
             if cmd.verb in draw.ALL_DRAW_VERBS:
                 self.draw_budget.release(cmd)  # not on screen: its kept slot is free
@@ -1471,7 +1475,7 @@ class Brain:
             if (
                 self._turn_mutated
                 # Input that reached no app changed nothing worth judging.
-                and not self._turn_no_target
+                and not self._no_target
                 and self.cfg.early_done_threshold is not None
                 and self.decider is not None
                 and not self.cfg.dry_run
@@ -1484,7 +1488,6 @@ class Brain:
             self._inspected = self._showed = self._refused_turn = False
             self._turn_verbs = set()
             self._turn_actions, self._repeat_blocked = [], 0
-            self._turn_no_target = False
             changes0 = getattr(self.ring, "changes", None)
             turn_task = asyncio.create_task(self._turn(turn))
             if early is not None:
@@ -1522,20 +1525,10 @@ class Brain:
                 result.status = "done"
                 result.summary = self._done_summary or " ".join(self.said[-2:]) or "answered"
                 break
-            if self._turn_no_target:
-                self._no_target_turns += 1
-                # A done written beside input that reached no app claims
-                # something that did not happen.
+            if self._no_target:
+                # A done written while input has reached no app claims
+                # something that did not happen (18 Dec: "Opened X in Brave").
                 self._done_summary = None
-                if self._no_target_turns >= 2:
-                    # The model was told once (the failure is its feedback)
-                    # and still has no app that takes input: more turns only
-                    # repeat it (18 Dec: six turns, 20 s, a window per turn).
-                    # Whatever it wrote beside it, nothing was carried out.
-                    result.status = "stuck"
-                    result.error = "no app took the input in two turns (no_target_app)"
-                    self._log("no_target_stop", turn=turn)
-                    break
             if self._done_summary is None and self._asked():
                 # The model needs the user (the prompt says: use say). Another
                 # turn would only ask again on the same screen; the user

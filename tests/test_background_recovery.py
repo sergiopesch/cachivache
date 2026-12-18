@@ -14,6 +14,7 @@ No TCP, model or OS input: real WebSocket frames against a fake planner.
 """
 
 import asyncio
+import json
 import runpy
 
 import pytest
@@ -93,6 +94,37 @@ def test_refusals_in_a_row_are_capped(monkeypatch):
                 c = (await until(ws, "computer.commands"))["cmds"][0]
                 await refuse(ws, c, "no_target_app")
             await until(ws, "task.updated", state="stopped")
+
+    asyncio.run(run())
+    assert len(seen) == MAX_RECOVERIES + 1
+
+
+def test_an_open_between_refusals_does_not_clear_the_cap(monkeypatch):
+    # 18 Dec, Sergio's spoken test: open "Brave" worked, the key press was
+    # refused, and that pair ran six turns (23 s, a window per turn) because
+    # each successful open cleared the count of refusals.
+    seen = []
+    planner(monkeypatch, [['open "Brave"', f"press ctrl+{k}"] for k in "lkjhg"], seen)
+
+    async def run():
+        async with client("background", platform="linux") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.max_turns = 10
+            await send(ws, "input.text.append", text="close all Brave windows")
+            first = (await until(ws, "computer.commands"))["cmds"][0]
+            assert first["line"] == 'open "Brave"'
+            await ack(ws, first)
+            press = (await until(ws, "computer.commands"))["cmds"][0]
+            assert press["line"] == "press ctrl+l"
+            await refuse(ws, press, "no_target_app")
+            # The second and third open are never sent: each counts as a
+            # refusal, and the third refusal in a row ends the task.
+            async with asyncio.timeout(8):  # two idle waits of 1.5 s between the turns
+                while True:
+                    event = json.loads(await ws.recv())
+                    assert event["type"] != "computer.commands", event
+                    if event["type"] == "task.updated" and event["data"].get("state") == "stopped":
+                        break
 
     asyncio.run(run())
     assert len(seen) == MAX_RECOVERIES + 1

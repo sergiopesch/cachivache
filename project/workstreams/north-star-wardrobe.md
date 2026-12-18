@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking first-frame picture counts on fresh and updated shop
+lists in the offline WebKit fixture on `agent/codex/shop-frame-check` (#506).
+
 Codex is measuring the cost of painting late shop pictures in the Linux
 stage on `agent/codex/shop-paint-cost` (#506).
 

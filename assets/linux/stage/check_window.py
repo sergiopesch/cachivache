@@ -426,8 +426,7 @@ def check_camera_dismiss(stage, show, evaluate, actions):
     stage.clear()
 
 
-def check_studio(stage, show, evaluate):
-    """Use only synthetic colour panels. The last camera card becomes the private studio view."""
+def studio_photos(evaluate, tint=81):
     photos = []
     for pose, width, height in (("front", 405, 720), ("side", 310, 620), ("back", 700, 410)):
         image = evaluate(
@@ -436,12 +435,32 @@ def check_studio(stage, show, evaluate):
                 c.width = {width}; c.height = {height};
                 const pen = c.getContext("2d");
                 pen.fillStyle = "white"; pen.fillRect(0, 0, c.width, c.height);
-                pen.fillStyle = "#515aba"; pen.fillRect(24, 24, c.width - 48, c.height - 48);
+                pen.fillStyle = "rgb({tint}, 90, 186)"; pen.fillRect(24, 24, c.width - 48, c.height - 48);
                 return c.toDataURL("image/jpeg");
             }})()""",
             text=True,
         )
         photos.append(dict(pose=pose, image=image, width=width, height=height, unaltered=True))
+    return photos
+
+
+def studio_timings(show, evaluate, scheme, batches):
+    """Measure the full set after the final camera step using fresh synthetic JPEGs."""
+    done = card("camera", "Dry run: no photo saved", phase="done", saving=False)
+    for n in range(24):
+        photos = studio_photos(evaluate, 4 * next(batches))
+        with redirect_stderr(StringIO()):
+            show(done)
+        preview = card("profile", "Studio view", photos=photos, saved=False) | {"id": "camera"}
+        report, elapsed = time_pictures(show, evaluate, preview)
+        if n >= 4:
+            print(f"{scheme.value_nick} studio attachment={elapsed:.1f} ms")
+            print(report)
+
+
+def check_studio(stage, show, evaluate, *, contrast=False):
+    """Use only synthetic colour panels. The last camera card becomes the private studio view."""
+    photos = studio_photos(evaluate)
 
     def profile(items):
         return card("profile", "Studio view", photos=items, saved=False) | {"id": "camera"}
@@ -454,6 +473,16 @@ def check_studio(stage, show, evaluate):
     evaluate("document.querySelector('#focus .cc-close').focus(); true")
     close = "document.querySelector('#focus .cc-close').getBoundingClientRect().top"
     lens = "document.querySelector('#focus .cc-lens').getBoundingClientRect().top"
+    if contrast:
+        check_contrast(
+            stage.view,
+            evaluate,
+            {
+                "#focus .cc-camera .cc-message": ("Camera hint", 4.5),
+                "#focus .cc-mode": ("Shutter mode", 4.5),
+                "#focus .cc-close svg": ("Camera Dismiss", 3.0),
+            },
+        )
     close_top = float(evaluate(close, text=True))
     lens_top = float(evaluate(lens, text=True))
     for update in (
@@ -506,6 +535,18 @@ def check_studio(stage, show, evaluate):
     evaluate(
         "delete window.studioBounds; delete window.beforeStudioLoad; delete window.firstStudio; delete window.nextStudio"
     )
+    if contrast:
+        check_contrast(
+            stage.view,
+            evaluate,
+            {
+                "#focus .cc-studio figure:first-child figcaption": ("Front caption", 4.5),
+                "#focus .cc-studio figure:nth-child(2) figcaption": ("Side caption", 4.5),
+                "#focus .cc-studio figure:last-child figcaption": ("Back caption", 4.5),
+                "#focus .cc-muted": ("Studio save status", 4.5),
+                "#focus .cc-close svg": ("Studio Dismiss", 3.0),
+            },
+        )
     # A bounded baseline frame header with no scan passes the size check
     # but fails in WebKit. Never leave just the other pose labelled Saved.
     damaged = "data:image/jpeg;base64,/9j/wAAICAABAAEA"
@@ -579,19 +620,21 @@ def delay_photo_error(evaluate):
     })()""")
 
 
-def time_tryon(show, evaluate, preview):
-    """Time one fresh JPEG on WebKit's clock, even if it misses both callbacks."""
+def time_pictures(show, evaluate, preview):
+    """Time attachment of the last fresh JPEG on WebKit's clock, even if it misses both callbacks."""
     # Arm before delivery so the clock excludes canvas generation, IPC and observer setup.
-    # Match this update's JPEG, since a previous preview may still be visible.
+    # Match this update's JPEGs, since a previous preview may still be visible.
     assert evaluate("""(() => {
         const stage = window.cachivacheStage;
         const receive = stage.receive;
         const focus = document.querySelector("#focus");
         window.attachmentMs = null;
-        let start, source;
+        let start, sources;
         const observer = new MutationObserver(() => {
             const now = performance.now();
-            if (source && focus.querySelector(".cc-tryon img")?.src === source) {
+            const images = focus.querySelectorAll(".cc-portrait img");
+            if (sources && images.length === sources.length &&
+                sources.every((src, i) => images[i].src === src)) {
                 window.attachmentMs = now - start;
                 observer.disconnect();
             }
@@ -599,7 +642,7 @@ def time_tryon(show, evaluate, preview):
         observer.observe(focus, {childList: true, subtree: true});
         stage.receive = msg => {
             stage.receive = receive;
-            source = msg.data.image;
+            sources = msg.kind === "profile" ? msg.data.photos.map(photo => photo.image) : [msg.data.image];
             start = performance.now();
             receive.call(stage, msg);
         };
@@ -608,7 +651,9 @@ def time_tryon(show, evaluate, preview):
     with redirect_stderr(StringIO()) as log:
         show(preview)
     report = log.getvalue().strip()
-    assert re.search(r"thumbnails=[01] thumbnails_next=[01] thumbnails_expected=1$", report), report
+    expected = len(preview["data"]["photos"]) if preview["kind"] == "profile" else 1
+    counts = re.search(r"thumbnails=(\d+) thumbnails_next=(\d+) thumbnails_expected=(\d+)$", report)
+    assert counts and int(counts[1]) <= int(counts[2]) <= int(counts[3]) == expected, report
     wait_for(lambda: evaluate("Number.isFinite(window.attachmentMs)"))
     return report, float(evaluate("window.attachmentMs", text=True))
 
@@ -665,7 +710,7 @@ def check_tryon(stage, show, evaluate, *, timing_scheme=None, contrast=False):
                         show(sending | {"data": sending["data"] | {"ack": ack}})
                     assert confirmed == [("tryon", ack)]
                     confirmed.clear()
-                report, elapsed = time_tryon(show, evaluate, preview)
+                report, elapsed = time_pictures(show, evaluate, preview)
                 if n >= 4:
                     samples.append(elapsed)
                     print(f"{timing_scheme.value_nick} {case} attachment={elapsed:.1f} ms")
@@ -1347,6 +1392,7 @@ def check_return_to_list(stage, show, evaluate, forecast):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--narrow", action="store_true")
+    parser.add_argument("--studio-timings", action="store_true", help="Time twenty fresh three-pose sets per theme")
     parser.add_argument("--shop-timings", action="store_true", help="Measure fresh and late shop pictures by theme")
     parser.add_argument(
         "--tryon-timings",
@@ -1356,6 +1402,8 @@ def main():
     parser.add_argument("--timings-only", action="store_true", help="Skip layout assertions on the baseline")
     parser.add_argument("--contrast", action="store_true", help="Check painted controls in the fictional web view")
     args = parser.parse_args()
+    if args.studio_timings and (args.shop_timings or args.tryon_timings or args.timings_only or args.contrast):
+        parser.error("--studio-timings can only be combined with --narrow")
     if args.shop_timings and (args.tryon_timings or args.timings_only or args.contrast):
         parser.error("--shop-timings can only be combined with --narrow")
     app = Adw.Application(application_id="org.example.StageCheck", flags=Gio.ApplicationFlags.NON_UNIQUE)
@@ -1432,6 +1480,11 @@ def main():
     for scheme in (Adw.ColorScheme.FORCE_LIGHT, Adw.ColorScheme.FORCE_DARK):
         Adw.StyleManager.get_default().set_color_scheme(scheme)
         dark = scheme == Adw.ColorScheme.FORCE_DARK
+        if args.studio_timings:
+            studio_timings(show, evaluate, scheme, batches)
+            assert not actions
+            stage.clear()
+            continue
         if args.shop_timings:
             shop_timings(show, evaluate, scheme, batches)
             assert not actions
@@ -1490,7 +1543,7 @@ def main():
             stage.clear()
             check_working_position(stage, show, evaluate, track, volume, forecast)
             check_camera_dismiss(stage, show, evaluate, actions)
-            check_studio(stage, show, evaluate)
+            check_studio(stage, show, evaluate, contrast=args.contrast)
             check_tryon(stage, show, evaluate, contrast=args.contrast)
             check_shop_page_end(stage, show, evaluate)
             check_return_to_list(stage, show, evaluate, forecast)

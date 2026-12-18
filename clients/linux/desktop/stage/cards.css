@@ -47,10 +47,10 @@
   }
   /* Answers grow with each update. Keep the inset edge without the outer blur. */
   :where(html:not(.cc-high-contrast)) .cc-answer { box-shadow: var(--cc-lens); }
-  /* Avoid repainting shadows as pictures fill in. Keep the usual
-     glass on the provider notice until the try-on preview arrives. */
+  /* Skip the blur through camera updates and the studio reveal, and
+     while other pictures fill in. Keep the usual glass on notices. */
   :where(html:not(.cc-high-contrast)) .cc-shop,
-  :where(html:not(.cc-high-contrast)) .cc-card:has(> .cc-tryon) { box-shadow: none; }
+  :where(html:not(.cc-high-contrast)) .cc-card:has(> .cc-camera, > .cc-studio, > .cc-tryon) { box-shadow: none; }
 }
 /* WebKitGTK 2.52 matches neither value of this preference. */
 @media (prefers-reduced-transparency: reduce) {

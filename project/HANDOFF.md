@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 17:33 UTC by Codex.
+Updated 2026-12-18 17:55 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -232,10 +232,11 @@ Updated 2026-12-18 17:33 UTC by Codex.
   First-callback pictures fell from 157/160 to 150/160.
 - Codex merged #663 at 7900e30b. After the provider notice both
   builds attached 74/80 previews within 16 ms of page receipt.
-- On `agent/codex/quit-helper-names` (#261), the Linux Quit check
-  identified both failing helpers in 20/20 synthetic runs. The tray
-  and both window widths passed. The two earlier exit codes of 139
-  remain unexplained. Capture the names if the failure returns.
+- Codex merged #665 at 4515fe02. The Quit check now names failing
+  helpers. Capture the names if the unexplained exits of 139 recur.
+- On `agent/codex/studio-paint` (#526), all three studio pictures
+  attached within 16 ms in 147/160 cloud trials, up from 120/160.
+  The first callback had all three in 158/160. Installed timing is open.
   Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
@@ -1908,5 +1909,12 @@ Updated 2026-12-18 17:33 UTC by Codex.
 - Merged #663. On `agent/codex/quit-helper-names` (#261), the Quit
   check identified both synthetic failures in 20/20 runs. The two
   exits of 139 from the narrow check did not recur.
+- Codex has CI and merge. Claude has review and the next approved
+  installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 17:55 UTC, Codex
+- Merged #665. On `agent/codex/studio-paint` (#526), skipping camera
+  and studio shadows cut median acknowledgement from 49 to 31 ms
+  in offline WebKit. Thirteen sets still missed 16 ms.
 - Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.

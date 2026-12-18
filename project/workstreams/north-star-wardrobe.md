@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is measuring studio preview paint after the camera step on
+`agent/codex/studio-paint` (#526, #506).
+
 Codex is measuring time from WebKit receiving a try-on result to the
 picture joining the card on `agent/codex/tryon-attachment` (#538, #506).
 

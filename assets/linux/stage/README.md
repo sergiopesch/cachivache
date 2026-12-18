@@ -256,6 +256,41 @@ card below, with a limit of three. If the notice removes a loaded pose
 between samples, the log gives only the first count. It contains no
 picture data.
 
+### Studio picture timings
+
+In normal contrast, the camera and studio cards keep their tint and
+border but skip the shadow during capture and preview. These narrow
+WebKit examples use drawings and a dry run.
+
+| Card | Light | Dark |
+| --- | --- | --- |
+| Camera | [Before](camera-narrow-before-light.png) · [After](camera-narrow-after-light.png) | [Before](camera-narrow-before-dark.png) · [After](camera-narrow-after-dark.png) |
+| Studio | [Before](studio-narrow-before-light.png) · [After](studio-narrow-after-light.png) | [Before](studio-narrow-before-dark.png) · [After](studio-narrow-after-dark.png) |
+
+Run the [window check](#live-stage-window) with `--studio-timings`,
+then repeat with `--narrow`. Each theme gets four warm-ups and 20 fresh
+sets of three synthetic JPEGs. Each set replaces a completed camera card.
+WebKit measures `attachment` from page receipt until a mutation observer
+sees all three expected pictures in order, even if the last one arrives
+after both callbacks. The following `stage: card` line gives the time
+from desktop receipt to acknowledgement and the picture counts for
+[`paint_report.py`](#summarising-a-stage-run).
+
+On cloud Xvfb we ran the same check on 4515fe02, twice without the
+shadows, then again on 4515fe02. Each row covers 80 sets across both
+themes. Times are median / p95 in milliseconds.
+
+| Window | Shadows | Attachment | Within 16 ms | All at first callback | Acknowledgement |
+| --- | --- | --- | --- | --- | --- |
+| 960 × 600 | On | 14.5 / 28 | 53/80 | 67/80 | 56 / 71 |
+| 960 × 600 | Off | 13 / 16 | 77/80 | 79/80 | 32 / 42 |
+| 375 × 700 | On | 14 / 21 | 67/80 | 77/80 | 41 / 71 |
+| 375 × 700 | Off | 13 / 20 | 70/80 | 79/80 | 31 / 46 |
+
+Both builds had every set by the second callback. With shadows off,
+13 sets still took longer than 16 ms to attach. Neither measurement
+shows when the display presented the pixels.
+
 ## Try-on
 
 The private sending card names the item and tells you which provider

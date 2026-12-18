@@ -5,6 +5,7 @@ from functools import partial
 import contextlib
 import json
 import math
+import re
 import secrets
 import struct
 import sys
@@ -1105,6 +1106,8 @@ class Session:
                         # A Stop anywhere in the brain since this session
                         # opened has moved the count on.
                         heard.add_done_callback(partial(self._heard_so_far, stops=self._stops_at_create))
+                        if "speech.close_early" in self.capabilities:
+                            heard.add_done_callback(partial(self._heard_whole, peeked=len(pcm)))
             case "input.text.append":
                 self.request_pointer = _point(d.get("pointer"))
                 replay = d.get("replay", False)
@@ -2435,6 +2438,86 @@ class Session:
             and not self.private_capture
             and spotify.shared() is not None
         )
+
+    # Instant lines that are whole as soon as they are heard: no model, no
+    # dictation, and no open-ended words. A music search is left out: "Play
+    # some jazz." often goes on ("by Miles Davis") and "Play some." reads
+    # as one too (Codex on #549).
+    _WHOLE_KINDS = frozenset({"volume", "media"})
+    _HOW_MUCH = re.compile(
+        r"\b(?:a (?:little )?bit|a little|a lot|a touch|a tad|slightly|much|way|more|un poco|un poquito|mucho|bastante)\b",
+        re.I,
+    )
+
+    def closes_early(self, text) -> bool:
+        """Whether the words of a peek are one complete instant command
+        ("Turn the volume down.", "Pause.", "Next song."), so the client may
+        stop waiting for more speech. Only a statement Whisper ended with a
+        full stop or "!", whose last words are the one request in it, with
+        nothing withdrawn or added after; anything asked ("Pause?", "Can you
+        turn it down?"), a music search, and anything the answer model or
+        the planner would take wait out the pause as before."""
+        from ..tools import answer as answers
+
+        text = clean_transcript(text or "")
+        if not text or text[-1] not in ".!" or text.endswith(("..", "\u2026")) or "?" in text[-3:]:
+            return False
+        if is_stop(text) or instant.bare_pause(text):
+            return True
+        text = instant.heard_play(text, music=True)
+        clauses = answers.spoken_requests(text) or []
+        if len(clauses) != 1:
+            return False
+        clause = clauses[0]
+        if '"' in clause or "\u201c" in clause or "\u201d" in clause:
+            return False
+
+        def matched(words):
+            return instant.match(
+                words,
+                platform=self.platform or "linux",
+                supports_media=True,
+                supports_now_playing=True,
+                supports_music_search=True,
+            )
+
+        # The request is the last thing said: "Turn it down. Or maybe not."
+        # and "Turn it down. It is late." are still going somewhere.
+        if not text.rstrip(" .!").casefold().endswith(clause.rstrip(" .!").casefold()):
+            return False
+        intent = matched(clause) or matched(instant.spoken_form(clause))
+        if intent is None or intent.kind not in self._WHOLE_KINDS:
+            return False
+        if intent.kind == "media":
+            # "Play." is often the start of "play some jazz"; "what is
+            # playing" is asked.
+            return intent.text in ("pause", "next", "previous")
+        if intent.text.startswith("output"):
+            return False
+        if intent.text[:1] in "+-":
+            # A bare "turn the volume down" often goes on ("… to twenty
+            # percent"). ThinkPad, 18 Dec: closed early, a 350 to 400 ms
+            # pause there ran -10 and lost the amount 19 times in 20; main
+            # never did. It is whole only once it says how much.
+            return bool(self._HOW_MUCH.search(clause))
+        return True
+
+    def _heard_whole(self, task, *, peeked):
+        """The words of a peek are in and they are a complete instant
+        command: tell the peek's client, which may close the utterance now
+        instead of waiting out its pause. Nothing is run from here; the
+        request still arrives as usual and reuses this transcript."""
+        if task.cancelled() or task.exception() is not None or self.ws is None:
+            return
+        try:
+            whole = self.closes_early(task.result())
+        except Exception as exc:
+            log(f"close early: skipped ({redact(type(exc).__name__)})")
+            return
+        if whole:
+            sent = asyncio.ensure_future(self.emit("input.audio.complete", peeked=peeked))
+            # The peek's client may be gone already: that is not an error.
+            sent.add_done_callback(lambda t: t.cancelled() or t.exception())
 
     def _heard_so_far(self, task, *, stops):
         """The words of a peek are in: start the lookups its request will

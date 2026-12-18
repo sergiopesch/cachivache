@@ -337,7 +337,12 @@ mod tests {
         let stops = Stops::default();
         // Start-up, with a token and Background mode: no session yet.
         assert!(!stops.reaches_brain());
-        assert_eq!(PeekFor::of(&a, true, stops.reaches_brain()), PeekFor::default());
+        // Closing a complete command early sends nothing anywhere: always asked.
+        let quiet = PeekFor {
+            close: true,
+            ..PeekFor::default()
+        };
+        assert_eq!(PeekFor::of(&a, true, stops.reaches_brain()), quiet);
 
         let (mut c, mut brain, stops) = standby_with(&stops);
         let quit = Arc::new(AtomicBool::new(false));
@@ -367,7 +372,7 @@ mod tests {
         // Between sessions (reconnect delay): down again, so a peek
         // uploaded now asks for nothing and an idle Stop has nothing to cancel.
         assert!(!stops.reaches_brain());
-        assert_eq!(PeekFor::of(&a, true, stops.reaches_brain()), PeekFor::default());
+        assert_eq!(PeekFor::of(&a, true, stops.reaches_brain()), quiet);
 
         // A restored standby session enables lookups again.
         let (mut c, _brain, stops) = standby_with(&stops);
@@ -389,7 +394,8 @@ mod tests {
             watcher.join().unwrap(),
             PeekFor {
                 lookups: true,
-                media: true
+                media: true,
+                close: true,
             }
         );
         // A lost stop shortcut: never again.

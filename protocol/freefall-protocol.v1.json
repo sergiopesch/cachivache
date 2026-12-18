@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "open.app_only", "open.desktop_id", "answers.disclosed", "media.mpris", "media.now", "open.brave_snap", "capture.after_ts", "system.exact", "speech.hands_free", "requests.queue", "lookups.ahead", "live", "voice.out", "draw", "draw.visible"],
+  "x-capabilities": ["ax.query", "ax.elements", "open.app_only", "open.desktop_id", "answers.disclosed", "media.mpris", "media.now", "open.brave_snap", "capture.after_ts", "system.exact", "speech.hands_free", "requests.queue", "lookups.ahead", "speech.close_early", "live", "voice.out", "draw", "draw.visible"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "bad_command", "draw_limit", "draw_secure_field", "draw_paused", "unknown_app", "launch_failed", "volume_failed", "bluetooth_failed", "wifi_failed", "media_failed"],
   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay", "gio-launch", "gio-open", "wpctl", "bluez-connect", "bluez-disconnect", "bluez-already-connected", "bluez-already-disconnected", "nmcli", "mpris"],
   "x-draw": {
@@ -76,7 +76,7 @@
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "error",
-          "live.state", "live.transcript", "live.activity", "ax.query"
+          "live.state", "live.transcript", "live.activity", "ax.query", "input.audio.complete"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -114,7 +114,8 @@
         {"if": {"properties": {"type": {"const": "live.state"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveState"}}}},
         {"if": {"properties": {"type": {"const": "live.transcript"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveTranscript"}}}},
         {"if": {"properties": {"type": {"const": "live.activity"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveActivity"}}}},
-        {"if": {"properties": {"type": {"const": "ax.query"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/AXQuery"}}}}
+        {"if": {"properties": {"type": {"const": "ax.query"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/AXQuery"}}}},
+        {"if": {"properties": {"type": {"const": "input.audio.complete"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/InputAudioComplete"}}}}
       ]
     },
     "BrainEnvelope": {
@@ -423,6 +424,13 @@
         "ttl_ms": {"type": "integer", "minimum": 0}
       },
       "examples": [{"shape": "rect", "params": {"x": 10, "y": 10, "w": 40, "h": 20}, "color": "#4285ff", "ttl_ms": 1200}]
+    },
+    "InputAudioComplete": {
+      "x-events": ["input.audio.complete"], "x-direction": "brain-to-client",
+      "description": "Linux hands-free, on a peek's own session whose session.create carried speech.close_early: the words of the input.audio.peek of this byte length are one complete instant command (volume, pause, next and the like; a statement, never a question or a music search), so the client may close the utterance before its usual pause ends, for that very peek only and if it has heard no speech since. Nothing is run from it; the request follows as usual.",
+      "type": "object", "required": ["peeked"], "additionalProperties": false,
+      "properties": {"peeked": {"type": "integer", "minimum": 2, "maximum": 4294967295}},
+      "examples": [{"peeked": 96000}]
     },
     "Say": {
       "x-events": ["say"], "x-direction": "brain-to-client", "x-swift": "SayEvent",

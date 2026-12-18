@@ -1397,7 +1397,7 @@ class Session:
         if key is None and provider is None:
 
             def matched(words):
-                return instant.match(
+                found = instant.match(
                     words,
                     last_scroll=self.last_scroll,
                     now=self.clock.now(),
@@ -1413,6 +1413,11 @@ class Session:
                     supports_url_brave="open.url_brave" in self.capabilities,
                     supports_music_search=self.music_search_ok(),
                 )
+                if found is not None and found.kind == "open" and stt_ms is not None and self._read_first(text):
+                    # The phrase rule only sees "open <name>" somewhere in the
+                    # sentence. The decision step reads the whole of it.
+                    return None
+                return found
 
             if stt_ms is not None:
                 # A misheard "um" for every spoken request; "Playhouse music"
@@ -1745,6 +1750,30 @@ class Session:
                         # half-written answer is left on the stage.
                         with suppress(Exception):
                             await self.stage.dismiss(stream.cid)
+
+    # Words that make "open <name>" more than a bare command to open that
+    # app: a site rather than a program (the phrase rule would look for an
+    # app called "BBC website").
+    _SITE_WORD = re.compile(r"\b(?:web\w*|site|page|homepage|sitio|p[aá]gina)\b", re.I)
+
+    def _read_first(self, said: str) -> bool:
+        """Whether a spoken sentence the phrase rules read as an `open` goes
+        to the decision step instead (round 35: "how do I open X?" opened X,
+        "open X in Firefox" opened Firefox, "open the X website" looked for
+        an app of that name). Only when the decision step can run; the bare
+        command keeps its shortcut, measured at 1 to 3 ms."""
+        from ..tools import answer as answers
+
+        if not self._decide_services():
+            return False
+        heard = said.replace("\u2019", "'").replace("\u2018", "'")
+        return bool(
+            answers.wondered(heard)
+            or self._NO_OPEN.search(heard)
+            or self._NOT_OPEN.search(heard)
+            or self._SITE_WORD.search(heard)
+            or (self._OTHER_BROWSER.search(heard) and len(heard.split()) > 3)
+        )
 
     def _decide_services(self) -> list[str]:
         """The services a whole utterance goes to for the decision step, or

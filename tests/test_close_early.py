@@ -17,16 +17,16 @@ _SPEECH = b"\x00\x10\x00\xf0" * 12000
 @pytest.mark.parametrize(
     "heard",
     [
-        "Turn the volume down.",
+        "Turn the volume down a bit.",
         "Turn the music down a bit, please.",
-        "That is too loud. Okay, turn the music down.",
-        "Volume up!",
+        "That is too loud. Okay, turn the music down a little.",
+        "Set the volume to twenty percent.",
+        "Mute.",
         "Pause.",
         "Stop.",
         "Pause the music.",
         "Next song.",
-        "Um, turn the volume up.",
-        "Sube el volumen.",
+        "Um, turn the volume up a bit.",
     ],
 )
 def test_one_whole_instant_command_closes_early(heard):
@@ -42,6 +42,13 @@ def test_one_whole_instant_command_closes_early(heard):
         "Turn the volume down...",
         "Turn the volume down\u2026",
         "Turn the volume down,",
+        # ThinkPad, 18 Dec: a bare up or down often goes on ("to twenty percent").
+        "Turn the volume down.",
+        "That is too loud. Okay, turn the music down.",
+        "Volume up!",
+        "Sube el volumen.",
+        "Play.",  # often the start of "play some jazz"
+        "Resume.",
         "Pause?",  # asked, not told (Codex on #549)
         "Turn the volume down?",
         "Pause?!",  # still asked
@@ -75,6 +82,7 @@ def test_anything_else_waits_out_the_pause(heard):
 class _S:
     platform = "linux"
     _WHOLE_KINDS = Session._WHOLE_KINDS
+    _HOW_MUCH = Session._HOW_MUCH
 
 
 def _session():
@@ -114,8 +122,8 @@ async def _answers(ws, wait=0.2):
 @pytest.mark.parametrize(
     "text, caps, told",
     [
-        ("Turn the volume down.", ["speech.close_early"], True),
-        ("Turn the volume down.", [], False),  # a client that did not ask is told nothing
+        ("Turn the volume down a bit.", ["speech.close_early"], True),
+        ("Turn the volume down a bit.", [], False),  # a client that did not ask is told nothing
         ("What's the weather in Paris?", ["speech.close_early"], False),
         ("Turn the volume down and", ["speech.close_early"], False),
     ],

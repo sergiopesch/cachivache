@@ -81,8 +81,10 @@ on one side and not here fails the tests.
   as a Stop.
 - Closing early: when a peek's `session.create` carries
   `speech.close_early` and its words are one complete instant command of a
-  kind that is whole as soon as it is heard (volume, pause, next and the
-  like, or a bare stop), the brain answers on that same session with
+  kind that is whole as soon as it is heard (pause, next, previous, mute, a
+  volume level, or an up or down that says how much, or a bare stop; not a
+  bare "turn the volume down", which often goes on "to twenty percent",
+  nor a bare "play"), the brain answers on that same session with
   `input.audio.complete` and the peek's byte length. The words must be a
   statement ending in a full stop or "!", with the one request as its
   last words and nothing withdrawn or added after it. Never for anything

@@ -5,6 +5,7 @@ from functools import partial
 import contextlib
 import json
 import math
+import re
 import secrets
 import struct
 import sys
@@ -2443,6 +2444,10 @@ class Session:
     # some jazz." often goes on ("by Miles Davis") and "Play some." reads
     # as one too (Codex on #549).
     _WHOLE_KINDS = frozenset({"volume", "media"})
+    _HOW_MUCH = re.compile(
+        r"\b(?:a (?:little )?bit|a little|a lot|a touch|a tad|slightly|much|way|more|un poco|un poquito|mucho|bastante)\b",
+        re.I,
+    )
 
     def closes_early(self, text) -> bool:
         """Whether the words of a peek are one complete instant command
@@ -2481,7 +2486,21 @@ class Session:
         if not text.rstrip(" .!").casefold().endswith(clause.rstrip(" .!").casefold()):
             return False
         intent = matched(clause) or matched(instant.spoken_form(clause))
-        return intent is not None and intent.kind in self._WHOLE_KINDS
+        if intent is None or intent.kind not in self._WHOLE_KINDS:
+            return False
+        if intent.kind == "media":
+            # "Play." is often the start of "play some jazz"; "what is
+            # playing" is asked.
+            return intent.text in ("pause", "next", "previous")
+        if intent.text.startswith("output"):
+            return False
+        if intent.text[:1] in "+-":
+            # A bare "turn the volume down" often goes on ("… to twenty
+            # percent"). ThinkPad, 18 Dec: closed early, a 350 to 400 ms
+            # pause there ran -10 and lost the amount 19 times in 20; main
+            # never did. It is whole only once it says how much.
+            return bool(self._HOW_MUCH.search(clause))
+        return True
 
     def _heard_whole(self, task, *, peeked):
         """The words of a peek are in and they are a complete instant

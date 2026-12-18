@@ -1154,6 +1154,148 @@ def test_without_a_partial_callback_answer_is_unchanged():
     assert out.text == "Cloudy." and "first_text" not in out.ms
 
 
+def test_a_direct_answer_is_reported_as_the_router_writes_it():
+    """17 Dec, installed app: a two-sentence answer showed only Working
+    for 2.6 s, then all of it at once. It is the router's own line."""
+    text = "A jet engine draws air in, compresses it, burns fuel in it and pushes the hot gas out the back."
+    provider = FakeProvider(script=[f"ANSWER {text}\n"], chunk=7)
+    seen = []
+    out = asyncio.run(
+        answers.answer(
+            "how does a jet engine work",
+            provider,
+            None,
+            today="Wednesday",
+            partial=lambda text, results: seen.append((text, results)),
+        )
+    )
+    assert (out.kind, out.text) == ("answer", text)
+    texts = [t for t, _ in seen]
+    assert len(texts) > 3 and texts[-1] == text and all(r == [] for _, r in seen)
+    assert all(t and not t.upper().startswith("ANSWER") for t in texts)  # never the route word, never empty
+    assert all(b.startswith(a) for a, b in zip(texts, texts[1:]))
+    assert 0 <= out.ms["first_text"] <= out.ms["route"]
+
+
+@pytest.mark.parametrize("line", ["ACT\n", "SHOP black jacket on Zara\n", "ANSWERS are not a route\n", "answer\n"])
+def test_no_other_route_line_is_ever_shown_while_it_is_written(line):
+    provider = FakeProvider(script=[line], chunk=3)
+    seen = []
+    out = asyncio.run(
+        answers.answer("open the calculator", provider, None, today="x", partial=lambda *a: seen.append(a))
+    )
+    assert seen == [] and (out is None or out.kind == "shop")
+    assert out is None or "first_text" not in out.ms
+
+
+def test_an_answer_begun_by_a_failed_router_try_does_not_stay_when_the_second_try_plans(monkeypatch):
+    """The first try writes "ANSWER Half" and fails; the second says ACT.
+    The half answer leaves the stage before anything is planned."""
+
+    from freefall.server import session as session_mod
+
+    async def fake_answer(request, provider, key, partial=None, **kw):
+        partial("Half an", [])
+        await asyncio.sleep(0.2)
+        return None
+
+    planned = []
+
+    async def plan(self, b, t, **kw):
+        # What the stage holds when planning begins.
+        planned.append(self.stage is not None and bool(self.stage.cards))
+        return await self._answer_finished(t)
+
+    monkeypatch.setattr(session_mod.Session, "plan", plan)
+    seen, shown, replay = _stage_session_answer(monkeypatch, True, fake_answer)
+    assert planned == [False]
+    kinds = [m["type"] for m in shown]
+    assert kinds[:2] == ["card", "dismiss"] and shown[0]["data"]["text"] == "Half an"
+    assert shown[1]["id"] == shown[0]["id"]
+    assert not any(m.get("type") == "card" and m["data"].get("text") == "Half an" for m in replay)
+
+
+def test_a_forecast_that_fails_still_streams_its_web_answer(monkeypatch):
+    """Codex on #527: the clean-up for a half answer closed the unused
+    stream of a weather route, so the web fallback showed only its end."""
+    from freefall.server import session as session_mod
+
+    calls = []
+
+    async def fake_answer(request, provider, key, partial=None, weather=True, **kw):
+        calls.append(weather)
+        if weather:
+            return answers.Outcome("weather", "", "London", ms={"route": 1.0})
+        partial("Grey all", WEATHER)
+        await asyncio.sleep(0.2)
+        return answers.Outcome("search", SUMMARY, "weather London", WEATHER, {"route": 1.0})
+
+    async def no_forecast(self, t, out):
+        return False
+
+    monkeypatch.setattr(session_mod.Session, "_weather", no_forecast)
+    seen, shown, _ = _stage_session_answer(monkeypatch, True, fake_answer)
+    texts = [m["data"]["text"] for m in shown if m.get("type") == "card"]
+    assert calls == [True, False] and texts == ["Grey all", SUMMARY]
+
+
+def test_the_first_text_time_belongs_to_the_route_that_answered():
+    """Codex on #527: a first router try wrote "ANSWER partial" and failed;
+    the search that followed reported that try's time as its own."""
+
+    class Flaky:
+        name, model = "fake", "router"
+
+        def __init__(self):
+            self.calls = 0
+
+        async def stream(self, *a, **k):
+            self.calls += 1
+            if self.calls == 1:
+                yield "ANSWER partial"
+                raise RuntimeError("stream broke")
+            if self.calls == 2:
+                yield "SEARCH weather London"
+                return
+            await asyncio.sleep(0.1)
+            yield "Cloudy."
+
+    async def search(q, key):
+        return WEATHER
+
+    seen = []
+    out = asyncio.run(
+        answers.answer(
+            "is it cloudy in London", Flaky(), "key", today="x", search=search, partial=lambda *a: seen.append(a)
+        )
+    )
+    assert out.kind == "search" and out.text == "Cloudy."
+    assert seen[0] == ("partial", []) and seen[1] == ("", WEATHER)
+    assert out.ms["first_text"] >= 90  # the web answer's own first token
+
+
+def test_a_second_router_try_that_answers_reports_its_own_first_text():
+    """Codex on #527: "ANSWER I", an error, then "ANSWER Second" 100 ms
+    later reported the failed try's time."""
+
+    class Flaky:
+        name, model = "fake", "router"
+        calls = 0
+
+        async def stream(self, *a, **k):
+            self.calls += 1
+            if self.calls == 1:
+                yield "ANSWER I"
+                raise RuntimeError("stream broke")
+            await asyncio.sleep(0.1)
+            yield "ANSWER Second"
+
+    seen = []
+    out = asyncio.run(answers.answer("say something", Flaky(), None, today="x", partial=lambda *a: seen.append(a[0])))
+    assert out.text == "Second" and seen == ["I", "Second"]
+    assert 90 <= out.ms["first_text"] <= out.ms["route"]
+
+
 def _streaming(steps, final=SUMMARY, fail=None):
     async def fake_answer(request, provider, key, partial=None, **kw):
         for text in steps:

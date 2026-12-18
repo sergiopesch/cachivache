@@ -25,6 +25,7 @@ from time import perf_counter
 from ..providers.base import ProviderError
 from ..shop.brands import SPOKEN
 from ..types import Message
+from . import weather as weather_api
 from . import web
 from .ahead import AHEAD
 
@@ -98,12 +99,16 @@ def _quick(provider) -> dict:
     return {"effort": effort} if isinstance(effort, str) and effort else {}
 
 
-async def _complete(provider, system: str, user: str, max_tokens: int) -> str:
+async def _complete(provider, system: str, user: str, max_tokens: int, *, on_text=None) -> str:
+    """The model's whole reply. `on_text`, when given, is called (never
+    awaited) with the reply so far each time it grows."""
     parts = []
     async for delta in provider.stream(
         [Message("system", system), Message("user", user)], images=(), max_tokens=max_tokens, **_quick(provider)
     ):
         parts.append(delta)
+        if on_text is not None and delta:
+            on_text("".join(parts))
     return "".join(parts).strip()
 
 
@@ -849,22 +854,40 @@ def _failure(exc: BaseException) -> str:
     return why
 
 
-async def _route(provider, system: str, request: str, timeout_s: float, t0: float) -> str:
+async def _route(provider, system: str, request: str, timeout_s: float, t0: float, partial=None) -> str:
     """The router's reply. A model error gets one more try inside the same
     deadline (17 Dec: two of sixteen spoken requests lost to a router error);
-    a timeout or a second failure raises RouteError."""
+    a timeout or a second failure raises RouteError.
+
+    `partial`: an ANSWER is the router's own text, so it is shown as it is
+    written (17 Dec, installed app: a two-sentence answer showed nothing
+    but Working for 2.6 s). Called with the answer so far once the reply
+    has begun with ANSWER, cut exactly as the finished one is. A SEARCH,
+    SHOP or ACT line shows nothing."""
     failed: list[str] = []
+    more = {}
+    if partial is not None:
+
+        def growing(so_far: str) -> None:
+            kind, text = route(so_far)
+            if kind == "answer":
+                partial(text, [])
+
+        more = {"on_text": growing}
     try:
         async with asyncio.timeout(timeout_s):
             for attempt in range(2):
                 try:
-                    return await _complete(provider, system, request, ROUTE_MAX_TOKENS)
+                    return await _complete(provider, system, request, ROUTE_MAX_TOKENS, **more)
                 except TimeoutError:
                     raise  # a slow model is not retried: named once below
                 except Exception as exc:
                     failed.append(f"{_failure(exc)}@{(perf_counter() - t0) * 1000:.0f}ms")
                     if attempt:
                         raise
+                    again = getattr(partial, "again", None)
+                    if again is not None:
+                        again()  # what the failed try wrote is not the next try's
     except Exception as exc:
         if isinstance(exc, TimeoutError):
             failed.append(f"TimeoutError@{(perf_counter() - t0) * 1000:.0f}ms")
@@ -914,14 +937,22 @@ def look_ahead(
     in the question's own words. answer() takes them by the same keys.
     Nothing is answered, shown or planned here. Returns the kinds started.
 
-    Not started: a forecast for a listed city (no hosted call to save), a
-    shop search (the shop cache is its own), and a follow-up, which needs the
-    previous question and is rare as a first clause."""
+    A weather question about a listed city starts its forecast instead
+    (tools/weather.py `fetch`), unless a fresh one is already kept.
+
+    Not started: a shop search (the shop cache is its own), and a follow-up,
+    which needs the previous question and is rare as a first clause."""
     if follow_up(request) is not None:
         return []
-    if weather and weather_place(request):
-        return []
     started: list[str] = []
+    place = weather_place(request) if weather else None
+    if place:
+        # Only the listed city's name leaves, never the words. Nothing is
+        # kept from it unless the request is accepted (weather.keep).
+        city = place[0]
+        if not weather_api.fresh(city) and AHEAD.start(("forecast", city), lambda: weather_api.fetch(city)):
+            started.append("forecast")
+        return started
     guess = early_query(request) if brave_key else None
     if guess:
         if AHEAD.start(("search", guess), lambda: search(guess, brave_key)):
@@ -1027,17 +1058,32 @@ async def answer(
         # decides: the two waits overlap instead of adding up.
         words = early_search(request) if early_questions and brave_key and subject is None else None
         maybe = asyncio.create_task(find(words)) if words else None
+        growing = None
+        if partial is not None:
+
+            def growing(text, results):
+                # The router's own ANSWER, as it is written (see _route).
+                ms.setdefault("first_text", (perf_counter() - t0) * 1000)
+                partial(text, results)
+
+            # A second try starts its text again: the figure is its own.
+            growing.again = lambda: ms.pop("first_text", None)
+
         try:
             # The router call may already be running from the words so far.
             reply = await AHEAD.get(
                 ("route", request),
-                lambda: _route(provider, ROUTE_PROMPT.format(today=today), request, route_timeout_s, t0),
+                lambda: _route(provider, ROUTE_PROMPT.format(today=today), request, route_timeout_s, t0, growing),
             )
         except BaseException:
             await _discard(maybe)
             raise
     ms["route"] = (perf_counter() - t0) * 1000
     kind, text = route(reply)
+    if kind != "answer":
+        # A failed first try may have begun an ANSWER: its time is not the
+        # time of whatever the route became.
+        ms.pop("first_text", None)
     if kind != "search":
         await _discard(maybe)
     if kind == "answer":

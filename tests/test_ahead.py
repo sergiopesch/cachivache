@@ -6,10 +6,10 @@ import contextlib
 import pytest
 
 from freefall.tools import answer as answers
-from freefall.tools import spotify, web
+from freefall.tools import spotify, weather, web
 from freefall.tools.ahead import AHEAD, MAX_ENTRIES, Ahead
 
-from test_server import ack, client, until
+from test_server import ack, client, send, until
 
 
 @pytest.fixture(autouse=True)
@@ -104,6 +104,36 @@ def test_a_stop_while_waiting_for_a_lookup_cancels_it():
     asyncio.run(run())
 
 
+def test_a_lookup_for_words_taken_back_never_serves_the_next_utterance():
+    """ThinkPad, 17 Dec: "What's the weather in Berlin? Never mind." and
+    the same question 1.5 s later was answered from the first one's
+    lookup. Each utterance takes only what was started on its own words."""
+
+    async def run():
+        ahead, calls = Ahead(), []
+
+        async def lookup():
+            calls.append(len(calls))
+            return calls[-1]
+
+        ahead.start(("forecast", "Berlin"), lookup)  # a peek of the first utterance
+        ahead.heard()  # its end: "never mind", nothing takes it
+        await asyncio.sleep(0)
+        assert len(ahead) == 1  # still its own, until the next utterance
+        # The next utterance says it again: its peek asks afresh.
+        assert ahead.start(("forecast", "Berlin"), lookup)
+        ahead.heard()
+        assert await ahead.get(("forecast", "Berlin"), lookup) == 1 and calls == [0, 1]
+        # With no peek of its own, the next utterance finds nothing held.
+        ahead.start(("spotify", "jazz"), lookup)
+        ahead.heard()
+        ahead.heard()
+        assert len(ahead) == 0
+        assert await ahead.get(("spotify", "jazz"), lookup) == 2  # cancelled before it ran; asked now
+
+    asyncio.run(run())
+
+
 class _Provider:
     name = "fake"
     model = "router"
@@ -161,7 +191,8 @@ async def _answer_text(p, system, user, max_tokens):
 @pytest.mark.parametrize(
     "request_,kinds",
     [
-        ("What's the weather in London?", []),  # a forecast card: no hosted call to save
+        ("What's the weather in London?", ["forecast"]),  # the city's forecast, not the router
+        ("What's the weather in London this weekend?", ["search"]),  # no forecast card: the web search
         ("Show me black jackets from Zara", []),  # the shop cache is its own
         ("And tomorrow?", []),  # a follow-up needs the previous question
         ("Open the calculator and type hello", ["route"]),  # not a plain question: router only
@@ -173,6 +204,11 @@ def test_what_is_and_is_not_started_ahead(monkeypatch, request_, kinds):
 
     async def search(q, key):
         return []
+
+    async def fetch(place):
+        return None
+
+    monkeypatch.setattr(weather, "fetch", fetch)
 
     async def run():
         assert answers.look_ahead(request_, provider, "k", today="t", search=search, early_questions=True) == kinds
@@ -225,6 +261,26 @@ def test_the_spotify_search_starts_on_a_peek_and_the_request_reuses_it(monkeypat
                 await s.start(heard, user=True, stt_ms=4)
                 await until(ws, "computer.commands")
                 assert music.words == searched  # one search, not two
+
+    asyncio.run(run())
+
+
+def test_typed_text_never_takes_a_lookup_started_on_speech(monkeypatch):
+    """Codex on #519: a search left by words taken back was reused by the
+    same request typed within its 20 s."""
+    music = _Music()
+    monkeypatch.setattr(spotify, "_shared", [music])
+
+    async def run():
+        caps = ["open.app_only", "media.mpris", "answers.disclosed", "lookups.ahead"]
+        async with client(platform="linux", capabilities=caps) as (ws, s):
+            s.cfg.answers = ""
+            assert s.look_ahead("Play some house music.") == ["spotify"]
+            await asyncio.sleep(0.03)
+            AHEAD.heard()  # the utterance ended without taking it
+            await send(ws, "input.text.append", text="Play some house music.")
+            await until(ws, "computer.commands")
+            assert music.words == ["house music", "house music"] and len(AHEAD) == 0
 
     asyncio.run(run())
 

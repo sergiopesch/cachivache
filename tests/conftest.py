@@ -120,7 +120,7 @@ def _no_weather_service(request, monkeypatch):
     """Tests stay offline: the forecast service is down unless a test (like
     tests/test_weather_card.py) supplies its own replies, so weather
     questions fall back to the web path the older tests expect."""
-    if request.node.fspath.basename == "test_weather_card.py":
+    if request.node.fspath.basename in ("test_weather_card.py", "test_forecast_ahead.py"):
         yield
         return
     from freefall.tools import weather
@@ -129,4 +129,5 @@ def _no_weather_service(request, monkeypatch):
         raise weather.WeatherError("offline test")
 
     monkeypatch.setattr(weather, "forecast", down)
+    monkeypatch.setattr(weather, "fetch", down)  # the same lookup, made at a pause
     yield

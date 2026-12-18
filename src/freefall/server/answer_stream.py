@@ -45,6 +45,10 @@ class AnswerStream:
         self._publishing = False
         self._task: asyncio.Task | None = None
 
+    def written(self) -> bool:
+        """Some update was given to it, shown yet or not."""
+        return self._task is not None
+
     def dismissed(self) -> bool:
         """The streamed card was shown and then taken down on purpose: the
         user closed it, or another answer replaced it. A card dropped because

@@ -1152,6 +1152,31 @@ def test_pause_with_other_words_is_not_bare(text):
     assert not instant.bare_pause(text)
 
 
+@pytest.mark.parametrize("text", ["I'm pause.", "I'm, pause.", "I’m pause.", "I'm pause it.", "Um, pause.", "Pause."])
+def test_um_pause_heard_as_im_pause_is_a_bare_pause(text):
+    # ThinkPad round 26: the transcript made at the pause read "I'm pause."
+    # 12 of 12 and the request went to the router and the planner.
+    assert instant.heard_bare_pause(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I'm paused.",
+        "I'm pausing.",
+        "I'm pause the video.",
+        "I'm pause, never mind.",
+        "That was nice. I'm pause.",
+        "I'm pause. Play some music.",
+        '"I\'m pause."',
+        "I'm stop.",
+        "I'm fine.",
+    ],
+)
+def test_im_pause_with_other_words_is_not_a_bare_pause(text):
+    assert not instant.heard_bare_pause(text)
+
+
 @pytest.mark.parametrize(
     "said,step",
     [

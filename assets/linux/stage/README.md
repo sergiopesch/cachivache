@@ -226,9 +226,9 @@ snapshots. The shop and products are fictional.
 | ![The selection disappeared](shop-selection-before-light.png) | ![Waxed cotton jacket remains selected](shop-selection-after-light.png) |
 | [Before in dark mode](shop-selection-before-dark.png) | [After in dark mode](shop-selection-after-dark.png) |
 
-At standard contrast the list and rows use their borders without inset
-shadows. These 375 × 700 WebKitGTK captures show the same fictional
-jackets with Dismiss focused.
+The first change (#610) removed the inset shadows from the list and
+rows at standard contrast. These 375 × 700 WebKitGTK captures show
+the same fictional jackets with Dismiss focused.
 
 | Before | After |
 | --- | --- |
@@ -241,6 +241,33 @@ list. Median time from GTK arrival to paint acknowledgement fell from
 234 to 174 ms wide but rose from 226 to 263 ms narrow. The comparison
 includes both themes and all 80 wide and 160 narrow updates per build.
 The narrow p95 needs checking on the installed window (#506).
+
+At standard contrast, tints now separate products and sizes. The list
+keeps its outer edge. High contrast retains the individual outlines.
+Switching contrast keeps the sizes in place. These 375 × 700 snapshots
+show the selected name after 12 fictional pictures arrived.
+
+| Before | After |
+| --- | --- |
+| ![Outlined products and sizes](shop-surface-before-light.png) | ![Tinted products and sizes](shop-surface-after-light.png) |
+| [Before in dark mode](shop-surface-before-dark.png) | [After in dark mode](shop-surface-after-dark.png) |
+
+On cloud Xvfb, 40 late batches per width and build gave these times
+from GTK arrival to WebKit acknowledgement. The last column counts
+updates with all 12 JPEGs attached by the first callback.
+
+| Width | Median, ms | p95, ms | All 12 at first callback |
+| --- | ---: | ---: | ---: |
+| Wide | 93 → 76 | 118 → 127 | 34 → 34 |
+| Narrow | 118.5 → 71 | 180 → 102 | 39 → 24 |
+
+All 12 were attached by the next callback in every run. The first
+callback itself arrived sooner at the narrow median (48.5 → 42 ms).
+In a repeat timing the last image attachment, narrow acknowledgement
+again improved at the median (139.5 → 109.5 ms) but p95 rose from
+184 to 218 ms. All 12 were present at the first callback in 25/40
+updates, down from 35/40. Check first-frame completeness and p95
+at both widths on the installed app (#506).
 
 A product card records three counts in the local paint log. For example,
 `thumbnails=7 thumbnails_next=10 thumbnails_expected=12` means seven

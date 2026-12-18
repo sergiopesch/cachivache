@@ -1405,17 +1405,20 @@ class Brain:
                 self.print(f"released held input: {' '.join(e.describe() for e in released)}")
             raise
 
+    # A done summary that is itself the statement that the task could not
+    # be done ("Unable to select the requested artist"). A summary that
+    # claims an effect ("muted"), whatever else was said, is not one.
     _CANNOT = re.compile(
-        r"\b(?:can(?:'|’)?t|cannot|can\s+not|unable|couldn(?:'|’)?t|could\s+not|not\s+able|not\s+possible|"
-        r"no\s+way\s+to|(?:don(?:'|’)?t|do\s+not)\s+have|not\s+supported|(?:isn(?:'|’)?t|not)\s+available)\b",
+        r"^\W*(?:unable\s+to|cannot|can(?:'|’)?t|can\s+not|could\s+not|couldn(?:'|’)?t|not\s+able\s+to|"
+        r"not\s+possible|no\s+way\s+to)\b",
         re.I,
     )
 
     def _gave_up(self, summary: str) -> bool:
-        """Whether this task's own words say it could not be done: the done
-        summary or a say line of this task."""
+        """Whether this task ended by saying it could not be done: the done
+        summary says so outright, and the model told the user in this task."""
         mine = self.said[getattr(self, "_said_before", 0) :]
-        return bool(mine) and any(self._CANNOT.search(t) for t in (summary, *mine))
+        return bool(mine) and bool(self._CANNOT.match(summary or ""))
 
     async def _run(self, task: str) -> RunResult:
         self.task = task

@@ -1242,13 +1242,14 @@ _MUSIC_KW = {"supports_music_search": True, "supports_media": True, "platform": 
         ("Let's play some Guns and Roses.", "guns and roses"),
         ("Okay, let's play some Guns and Roses.", "guns and roses"),
         ("Play Simon and Garfunkel.", "simon and garfunkel"),
-        ("play Florence and the Machine", "florence and the machine"),
+        ("play florence and the machine", "florence and the machine"),
         ("Play Hall and Oates on Spotify", "hall and oates"),
+        ("Play Earth, Wind and Fire.", "earth, wind and fire"),
         ("Play some rock and roll.", "rock and roll"),
-        ("play drum and bass", "drum and bass"),
-        # A second request after "and" is never part of a name, short or
-        # long (Codex on #684), and a name not written as one keeps the
-        # path it had.
+        ("play drum and bass music", "drum and bass music"),
+        ("play guns and roses", "guns and roses"),
+        # Anything else joined by "and" keeps the path it had, however it
+        # is written (Codex on #684).
         ("play some rock and turn it up", None),
         ("play jazz and open the calculator", None),
         ("play jazz and then stop", None),
@@ -1258,10 +1259,15 @@ _MUSIC_KW = {"supports_music_search": True, "supports_media": True, "platform": 
         ("play jazz and lock screen", None),
         ("play jazz and delete emails", None),
         ("play jazz and reboot", None),
-        ("Play jazz and Open Spotify", None),
-        ("play guns and roses", None),
+        ("Play Queen and I changed my mind", None),
+        ("Play Queen and I need a doctor", None),
+        ("Play Queen and Stop", None),
+        ("Play Queen and Open Spotify", None),
+        ("Play rock and rolling down", None),
         ("Play Guns and Roses and turn it up", None),
+        ("Play Guns and Roses and Queen", None),
         ("Play something and I will tell you", None),
+        ("Play Tom and Jerry", None),
     ],
 )
 def test_an_and_inside_a_name_is_still_one_music_search(said, query):

@@ -150,6 +150,31 @@
 .cc-portrait img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .cc-studio figcaption { margin-top: 6px; font-size: var(--cc-small); font-weight: 650; }
 
+/* Keep the provider beside the result even when the picture is still decoding. */
+.cc-tryon {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--cc-pad);
+}
+.cc-tryon .cc-portrait { aspect-ratio: 2 / 3; max-height: 58vh; }
+.cc-item { display: grid; gap: 4px; }
+.cc-item strong { font-size: var(--cc-lead); line-height: 1.25; }
+.cc-item .cc-price { text-align: start; color: var(--cc-glyph); font-weight: 650; }
+.cc-credit span { display: block; }
+.cc-item .cc-credit {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--cc-line);
+  color: var(--cc-muted);
+  font-size: var(--cc-small);
+}
+@container (width < 400px) {
+  .cc-tryon { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .cc-tryon .cc-portrait { max-height: 40vh; }
+  .cc-item strong { font-size: 1rem; }
+}
+
 .cc-camera {
   display: flex;
   align-items: center;

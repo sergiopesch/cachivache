@@ -133,7 +133,7 @@
     // may hold animation frames back. "painted" below is for timing only.
     post({ type: "shown" });
     const paint = { card: msg.id, state: msg.state, paint_seq: msg.paint_seq };
-    const pictures = msg.kind === "products" || msg.kind === "profile";
+    const pictures = ["products", "profile", "tryon"].includes(msg.kind);
     slot.pendingPaint = paint;
     slot.resumePaint = null;
     requestAnimationFrame(function beforePaint() {

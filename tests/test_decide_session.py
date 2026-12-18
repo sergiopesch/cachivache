@@ -364,3 +364,24 @@ def test_a_decision_that_outlasts_the_task_limit_runs_nothing(monkeypatch):
     _decides(monkeypatch, ("music_control", {"action": "pause"}), wait=0.01)
     seen, planned, asked = _go(monkeypatch, "No, I said pause the music.", limit=5)
     assert _lines(seen) == ["media pause"]
+
+
+def test_a_close_decided_after_the_task_limit_quits_nothing(monkeypatch):
+    # Codex on #703: an expired decision must emit no quit line.
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close", wait=0.15)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Close Brave.", limit=0.05)
+    assert not _lines(seen) and not planned
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["timeout"]
+
+
+def test_a_confirming_check_that_outlasts_the_limit_quits_nothing(monkeypatch):
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close")
+
+    async def slow(text, question, earlier=(), **kw):
+        await asyncio.sleep(0.3)
+        return True
+
+    monkeypatch.setattr(deciding, "sure", slow)
+    seen, planned, asked = _go(monkeypatch, "Close Brave.", limit=0.1)
+    assert not _lines(seen) and not planned

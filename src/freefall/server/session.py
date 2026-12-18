@@ -1871,12 +1871,19 @@ class Session:
             await self._answer_finished(t)
             return _DECIDED
         if call.name == "close":
-            intent = await self._decided_quit(t, call, said, decision)
+            try:
+                # The confirming question shares the task's one limit.
+                async with asyncio.timeout(self._left(began)):
+                    intent = await self._decided_quit(t, call, said, decision)
+            except TimeoutError:
+                intent = None
+            if self._spent(began):
+                return await self._out_of_time(t)
             if intent is None:
                 log(f"task {t.id} decide: close has no direct tool for that")
                 return None
             await self._clear_stage(True)
-            await self.run_instant(t, intent)
+            await self.run_instant(t, intent, budget=self._left(began))
             return _DECIDED
         command = self._decided_command(call)
         if command is not None:

@@ -72,7 +72,7 @@ async def matter():
         return _loaded[key]
 
 
-async def photos(show, *, armed: bool = False, camera: Camera | None = None, faces=None) -> shoot.Session:
+async def photos(show, *, armed: bool = False, camera: Camera | None = None, faces=None, note=None) -> shoot.Session:
     """One hands-free session. Raises NotReady or camera.CameraError; a
     cancelled session (Stop) closes the camera on the way out."""
     full = await matter()
@@ -80,6 +80,6 @@ async def photos(show, *, armed: bool = False, camera: Camera | None = None, fac
     cam = camera or Camera()
     await cam.open()
     try:
-        return await shoot.run(cam, full, Shutter(armed=armed), show, preview_matter=preview, faces=faces)
+        return await shoot.run(cam, full, Shutter(armed=armed), show, preview_matter=preview, faces=faces, note=note)
     finally:
         await cam.close()

@@ -22,7 +22,7 @@ from PIL import Image
 
 from . import cutout, look
 from .camera import CameraError
-from .capture import Shutter, View
+from .capture import Look, Shutter, View
 
 LIMIT_S = 120.0  # a session nobody finishes stops by itself, and the camera with it
 RETAKES_MAX = 3  # failed cut-outs of one session before it gives up
@@ -66,6 +66,7 @@ async def run(
     faces=None,
     limit: float = LIMIT_S,
     clock=time.monotonic,
+    note=None,
 ) -> Session:
     """Run the shutter on ``camera`` until every pose is taken, it is stopped,
     the camera fails or ``limit`` seconds pass.
@@ -73,16 +74,34 @@ async def run(
     ``camera`` has ``await next() -> Frame``; ``matter`` mattes the kept
     photo and ``preview_matter`` (default: the same) the small preview
     frames; ``show(view)`` is awaited whenever the camera card changes.
-    The caller opens and closes the camera, and cancels this to stop."""
+    ``note(line)``, when given, gets one short line whenever the card
+    changes and for every shot: phase, pose, hint and the numbers the checks
+    measured, never a frame. The caller opens and closes the camera, and
+    cancels this to stop."""
     preview_matter = preview_matter or matter
     out = Session()
     started = clock()
     shown: View | None = None
 
+    seen: Look | None = None
+
+    def tell(line: str) -> None:
+        if note is not None:
+            note(f"{clock() - started:5.1f}s {line}")
+
     async def put(view: View) -> None:
         nonlocal shown
         if view != shown:
             shown = view
+            if seen is None:
+                tell(f"{view.phase} {view.step}/{view.of} {view.pose or '-'} hint={view.hint!r}")
+            else:
+                tell(
+                    f"{view.phase} {view.step}/{view.of} {view.pose or '-'} hint={view.hint!r}"
+                    + (f" count={view.countdown}" if view.phase == "countdown" else "")
+                    + f" saw={seen.pose or ('nobody' if not seen.person else 'unsure')} framed={int(seen.framed)}"
+                    f" aspect={seen.aspect:.2f} light={seen.light:.2f} sharp={seen.sharp:.2f} frames={out.frames}"
+                )
             await show(view)
 
     await put(shutter.view)
@@ -128,6 +147,7 @@ async def run(
                 out.ended = "stopped"
                 break
             out.retakes += 1
+            tell(f"retake {out.retakes}: the cut-out of {shot.pose} failed its check or did not decode")
             if out.retakes > RETAKES_MAX:
                 await put(shutter.stop())
                 out.ended = "retakes"
@@ -143,6 +163,7 @@ async def run(
         ms = (time.perf_counter() - t0) * 1000
         out.photos = [p for p in out.photos if p.pose != shot.pose]
         out.photos.append(Photo(shot.pose, capture, studio, matte, check, shot.save, ms))
+        tell(f"taken {shot.pose} cut={ms:.0f}ms size={capture.width}x{capture.height}")
         await put(view)
     return out
 

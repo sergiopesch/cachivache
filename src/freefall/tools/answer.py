@@ -54,9 +54,11 @@ DO <command>
   A correction or a rephrasing of an earlier request is that request ("I said play some jazz",
   "change it to hip hop" is DO play hip hop; "I meant WhatsApp the application" is
   DO open WhatsApp; "let's stop the music" is DO pause the music).
+  Closing, quitting or hiding something is never DO: there is no such command (ACT).
 NONE
-  Not a request to the assistant: a remark, a complaint about the assistant, a thought said
-  aloud, or half a sentence. Never ACT for these.
+  Nothing in it is a request to the assistant: a remark, a complaint about the assistant, a
+  thought said aloud, or half a sentence. Never ACT for these. If any part of it asks for
+  something, route that part instead.
 ACT
   The request asks to do something else on the computer (close, click, type, write, change a
   setting, send, buy, delete), mentions what is on the screen, or you are unsure.

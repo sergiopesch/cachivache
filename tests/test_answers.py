@@ -2932,6 +2932,9 @@ def test_a_router_command_outside_the_fixed_ones_is_planned_like_any_action(monk
         # The user named a browser that the router's form dropped.
         ("Can you go to YouTube in Brave?", "DO go to YouTube"),
         ("Can you go to YouTube in Firefox?", "DO go to YouTube"),
+        # Round 31: a request to close must never open anything.
+        ("Close or brave windows.", "DO open brave windows"),
+        ("Close all the YouTube tabs", "DO go to YouTube"),
     ],
 )
 def test_a_router_command_never_runs_past_the_guards(monkeypatch, said, reply):

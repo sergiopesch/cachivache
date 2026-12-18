@@ -1706,6 +1706,7 @@ class Session:
                             await self.stage.dismiss(stream.cid)
 
     _OTHER_BROWSER = re.compile(r"\b(?:firefox|chrome|chromium|safari|edge|opera|tor|vivaldi)\b", re.I)
+    _NOT_OPEN = re.compile(r"\b(?:clos\w+|quit\w*|exit\w*|hid\w+|shut\w*|kill\w*)\b", re.I)
     _DO_VOLUME = re.compile(r"[+-]?\d{1,3}|mute|unmute")
 
     def _routed_intent(self, command, request):
@@ -1735,6 +1736,10 @@ class Session:
         if intent.kind == "volume":
             return intent if self._DO_VOLUME.fullmatch(intent.text) else None
         if intent.kind != "open":
+            return None
+        if self._NOT_OPEN.search(request):
+            # 18 Dec round 31: "Close or brave windows." came back as
+            # DO open brave windows. Nothing opens for a request to close.
             return None
         if instant.is_site(intent.text):
             # The router's form drops the browser the user named: Brave

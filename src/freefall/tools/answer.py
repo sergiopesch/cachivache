@@ -122,6 +122,12 @@ _BREAK = re.compile(
 # Filler people open a spoken clause with. It never decides what a clause is:
 # "Well, turn the music up" is a request and "Okay, only if…" a condition.
 _FILLER = r"(?:(?:please|hey|ok|okay|so|and|um|uh|er|oh|well|right|alright|now|anyway|anyways|vale|bueno|pues|cachivache|freefall)[,.\s]+)*"
+# A question asked sideways: "I was wondering what's the weather in Lisbon".
+# Something must follow the question word: "I wonder if" alone asks nothing.
+_WONDER = (
+    r"(?:i was (?:just )?wondering|i wonder|i'm wondering|im wondering),? "
+    r"(?:what|what's|whats|how|how's|who|who's|when|where|which|if|whether)\b(?=\s+\S+\s+\S)"
+)
 _REQUEST = re.compile(
     r"^" + _FILLER + r"(?:(?:can|could|would|will) you (?:please )?)?"
     r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|did|can|"
@@ -133,18 +139,41 @@ _REQUEST = re.compile(
     r"qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cuánto|cuanto|cuánta|cuanta|cómo|como|"
     r"por qué|dime|dame|muéstrame|muestrame|enséñame|enseñame|busca|buscar|abre|abrir|cierra|pon|"
     r"ponme|sube|baja|reproduce|toca|para|pausa|silencia|conecta|desconecta|convierte|calcula|traduce|"
-    r"quiero|necesito|puedes|podrías|podrias)\b",
+    r"quiero|necesito|puedes|podrías|podrias|"
+    # A question asked sideways ("I was wondering what's the weather in
+    # Lisbon"; ThinkPad, 17 Dec: refused as unclear 20 of 20).
+     + _WONDER + r")\b",
     re.I,
 )
+_WONDERED = re.compile(r"^" + _FILLER + _WONDER, re.I)
+
+
+def wondered(clause: str) -> bool:
+    """A question asked sideways ("I was wondering how to pause and open
+    Firefox"). It is a question by its form: it may be answered, searched or
+    forecast, and is never a reason to act on the computer (ThinkPad, 18
+    Dec: the router said ACT for that one 7 times in 10 and the planner
+    paused the music and opened Firefox)."""
+    said = clause.strip().replace("\u2019", "'").replace("\u2018", "'")
+    if _WONDERED.match(said):
+        return True
+    # Behind an aside too ("It is late. I was wondering how to…"): the one
+    # request in it is what would be carried out. Read only to decide.
+    request = spoken_clause(said)
+    return bool(request and _WONDERED.match(request.strip()))
+
+
 # A clause that qualifies or corrects another (a condition, an exception, a
 # change of mind) is never an aside to drop: speech with one asks for a repeat.
-_QUALIFIER = re.compile(
-    r"^" + _FILLER + r"(?:if|only|unless|but|except|after|before|once|until|as long as|"
+_QUALIFIER_WORDS = (
+    r"(?:if|only|unless|but|except|after|before|once|until|as long as|"
     r"provided|actually|no|not|nope|wait|instead|rather|then|also|sorry|i mean|i meant|scratch that|never mind|"
     r"si|solo si|sólo si|a menos que|pero|excepto|salvo|después|antes|cuando|hasta|bueno no|perdón|"
-    r"mejor|en realidad|espera|olvídalo|olvidalo|luego|también|tambien)\b",
-    re.I,
+    r"mejor|en realidad|espera|olvídalo|olvidalo|luego|también|tambien)\b"
 )
+_QUALIFIER = re.compile(r"^" + _FILLER + _QUALIFIER_WORDS, re.I)
+# The same words anywhere in a stretch of speech with no punctuation.
+_QUALIFIES = re.compile(r"\b" + _QUALIFIER_WORDS, re.I)
 
 
 # Cancellations and reversals (see spoken_clause for where they count).
@@ -285,7 +314,10 @@ _THINKING = re.compile(
 # A sentence that opens as a question is one question, whatever it mentions.
 _ASKS = re.compile(
     r"^" + _FILLER + r"(?:what|what's|whats|who|who's|whose|when|where|which|why|how|is|are|was|were|will|do|does|"
-    r"did|should|translate|qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cómo|como|por qué|traduce)\b",
+    r"did|should|translate|qué|que|quién|quien|cuándo|cuando|dónde|donde|cuál|cual|cómo|como|por qué|traduce|"
+    # Asked sideways it is still one question ("I was wondering how to
+    # pause and open Firefox" is not a request to open Firefox).
+     + _WONDER + r")\b",
     re.I,
 )
 
@@ -301,7 +333,9 @@ def _halves(part: str) -> list[str]:
         # weather question in the fixed grammar is known to end where a
         # request follows it ("…in London tomorrow and play some music?").
         left, _, right = part.rpartition(" and ")
-        if left and weather_place(left) and _ACTION.match(right) and not _POINTS_BACK.search(right):
+        # Without a reason: in "… because we might go out and play some
+        # music" the last words belong to the reason, not to a request.
+        if left and weather_place(left, reason=False) and _ACTION.match(right) and not _POINTS_BACK.search(right):
             return [left, right]
         return [part]
     pieces = [p.strip(" ,") for p in _AND.split(part) if p and p.strip(" ,")]
@@ -517,37 +551,76 @@ _WHEN = {
 }
 _WEATHER_EN = re.compile(
     r"(?:what(?:'s| is)|how(?:'s| is)) the weather(?: like)?(?: going to be(?: like)?)? (?:in|for) (?P<rest>.+)"
-    r"|will it (?:rain|snow) in (?P<rest2>.+)",
+    r"|will it (?:rain|snow) in (?P<rest2>.+)"
+    # After a lead-in: "I wonder what the weather is like in Paris".
+    r"|(?:what|how) the weather(?:'s| is)(?: like)? (?:in|for) (?P<rest3>.+)",
     re.I,
 )
+# How a spoken weather question is wrapped: filler and a lead-in before it,
+# a reason after it. Neither changes the city or the day asked about.
+_WEATHER_LEAD = re.compile(
+    r"^(?:(?:please|hey|ok|okay|so|um|uh|well|cachivache|oye|por favor)[,\s]+)*"
+    r"(?:(?:i was (?:just )?wondering|i wonder|i'm wondering|im wondering|do you know|can you tell me|"
+    r"could you tell me|tell me)[,\s]+(?:if |whether )?)?",
+    re.I,
+)
+# Only a plain reason is dropped. One that goes on to anything else (a
+# comma, a joiner, a correction, a second question: "… because we might go
+# out, actually make that Paris", "… porque quiero salir, pon música") is
+# kept, so the whole clause goes to the router or is asked again.
+_WEATHER_REASON = re.compile(
+    r",?\s+(?:because|'cause|cause|cos|porque|ya que)\s"
+    r"(?:(?!\b(?:and|then|also|but|or|actually|instead|please|y|o|luego|pero|también|tambien|mejor)\b)[^,;:?¿!¡.])+$",
+    re.I,
+)
+
+
+def _weather_question(clause: str, *, reason: bool = True):
+    """(match, Spanish?) of the weather grammar in a spoken clause, or None.
+    `reason=False`: a trailing reason is not dropped (the question must
+    end at the city or the day)."""
+    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip().replace("\u2019", "'")
+    text = _WEATHER_LEAD.sub("", text, count=1)
+    plain = text
+    why = _WEATHER_REASON.search(text) if reason else None
+    # Speech often has no punctuation: a reason holding any word that
+    # corrects or qualifies ("… wait make that Paris", "… no en Barcelona")
+    # is not dropped either.
+    if why and not _QUALIFIES.search(why.group()):
+        plain = text[: why.start()].rstrip("?.!, ")
+    for candidate in dict.fromkeys((plain, text)):
+        for grammar, spanish in ((_WEATHER_EN, False), (_WEATHER_ES, True)):
+            m = grammar.fullmatch(candidate)
+            if m:
+                rest = next((v for v in m.groupdict().values() if v), "")
+                return " ".join(rest.split()).casefold(), spanish
+    return None
+
+
 _WEATHER_ES = re.compile(r"(?:qué tiempo (?:hace|hará|va a hacer)|(?:va a llover|lloverá)) en (?P<rest>.+)", re.I)
 
 
 _FORECAST_WHEN = frozenset({"", "today", "hoy", "tomorrow", "mañana"})
 
 
-def weather_place(clause: str) -> tuple[str, str, bool] | None:
+def weather_place(clause: str, *, reason: bool = True) -> tuple[str, str, bool] | None:
     """(listed city, day word or "", Spanish?) for a weather question in the
     narrow grammar about a listed city, else None. Same grammar as early_query."""
-    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
-    text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
-    for grammar, spanish in ((_WEATHER_EN, False), (_WEATHER_ES, True)):
-        m = grammar.fullmatch(text)
-        if not m:
-            continue
-        rest = " ".join((m.groupdict().get("rest") or m.groupdict().get("rest2") or "").split()).casefold()
-        when = ""
-        for phrase in sorted(_WHEN, key=len, reverse=True):
-            if rest.endswith(" " + phrase):
-                rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
-                break
-        place = _PLACES.get(rest)
-        # The forecast covers now and tomorrow; "tonight" or "this weekend"
-        # stay on the web path rather than show the wrong hours.
-        if not place or when not in _FORECAST_WHEN:
-            return None
-        return place, when, spanish
-    return None
+    found = _weather_question(clause, reason=reason)
+    if found is None:
+        return None
+    rest, spanish = found
+    when = ""
+    for phrase in sorted(_WHEN, key=len, reverse=True):
+        if rest.endswith(" " + phrase):
+            rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
+            break
+    place = _PLACES.get(rest)
+    # The forecast covers now and tomorrow; "tonight" or "this weekend"
+    # stay on the web path rather than show the wrong hours.
+    if not place or when not in _FORECAST_WHEN:
+        return None
+    return place, when, spanish
 
 
 # Words that tie a question to the screen or to the person asking. Such a
@@ -603,21 +676,17 @@ def early_query(clause: str) -> str | None:
     weather question in a fixed grammar about a listed city qualifies, and
     the query is rebuilt from the city's listed name and a recognised day;
     anything else waits for the router."""
-    text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
-    text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
-    for grammar, word in ((_WEATHER_EN, "weather"), (_WEATHER_ES, "tiempo")):
-        m = grammar.fullmatch(text)
-        if not m:
-            continue
-        rest = " ".join((m.groupdict().get("rest") or m.groupdict().get("rest2") or "").split()).casefold()
-        when = ""
-        for phrase in sorted(_WHEN, key=len, reverse=True):
-            if rest.endswith(" " + phrase):
-                rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
-                break
-        place = _PLACES.get(rest)
-        return " ".join(p for p in (word, place, when) if p) if place else None
-    return None
+    found = _weather_question(clause)
+    if found is None:
+        return None
+    rest, spanish = found
+    when = ""
+    for phrase in sorted(_WHEN, key=len, reverse=True):
+        if rest.endswith(" " + phrase):
+            rest, when = rest[: -len(phrase) - 1], _WHEN[phrase]
+            break
+    place = _PLACES.get(rest)
+    return " ".join(p for p in ("tiempo" if spanish else "weather", place, when) if p) if place else None
 
 
 # A short follow-up to the previous question: "what about in Madrid?",

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 04:06 UTC by Codex.
+Updated 2026-12-18 04:09 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -119,8 +119,8 @@ Updated 2026-12-18 04:06 UTC by Codex.
   the revision for the next installed check on #506.
 - Claude merged the weather correction (#561) and Pause (#563).
   The silent ThinkPad check recognised Pause in 20/20 trials, up
-  from 7/20. Codex cleared #568. Claude has the spoken checks and
-  the queue limit on #573 after the recheck on #574.
+  from 7/20. Codex cleared #568 and #573. Claude has both PRs
+  and the spoken checks. Conflicting corrections now ask for clarity.
 - Codex merged #565 at ff1932f after #566 cleared. The try-on
   controls stayed still in 48/48 offline transitions. On #526 the
   countdown and Dismiss stayed in place through 24/24 sequences.
@@ -1525,8 +1525,8 @@ Updated 2026-12-18 04:06 UTC by Codex.
 - Codex has CI on `agent/codex/care-answer`. Claude has review,
   #563 and #568. Sergio has #13, #188 and #531.
 
-## 2026-12-18 04:06 UTC, Codex
-- Merged #571. Claude merged #563. Rechecked #568 and returned
-  #573 via #574 after a spoken lead-in hid a conflicting action.
+## 2026-12-18 04:09 UTC, Codex
+- Merged #571. Claude merged #563. Cleared #568 and closed #574
+  after #573 caught conflicting actions even before the queue limit.
 - Codex has CI on `agent/codex/stage-frame-gap` for #506.
   Claude has review and the spoken checks. Sergio has #13, #188 and #531.

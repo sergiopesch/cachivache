@@ -1332,6 +1332,53 @@ def check_narrow_shop(stage, show, evaluate, duet):
     stage.clear()
 
 
+def check_rail_controls(stage, show, evaluate, notice, forecast, volume, track):
+    """Focus can return to a hidden control when WebKit resets the hidden rail."""
+    shop = card("products", "Jackets", items=jacket_items())
+    for earlier, selector, offset in (
+        (volume, "[data-card-id=system] [data-action=undo]", 0),
+        (volume, "[data-card-id=system] [data-action=dismiss]", 0),
+        (shop, ".cc-products", 245),
+        (shop, ".cc-products", 10000),
+    ):
+        for case in ("expiry", "twice", "working", "replacement"):
+            stage.clear()
+            show(earlier)
+            show(care_answer())
+            show(card("answer", "Storage", text="Hang the dry jacket somewhere cool.") | {"id": "storage"})
+            show(track)
+            show(forecast)
+            if case == "working":
+                show(card("status", "", variant="working") | {"id": notice["id"], "state": "pending"})
+            assert evaluate(f"""
+                window.earlierControl = document.querySelector('#rail {selector}');
+                earlierControl.focus();
+                earlierControl.scrollTop = {offset};
+                window.savedOffset = earlierControl.scrollTop;
+                document.querySelector('#rail').scrollTop = 10000;
+                document.activeElement === earlierControl && (!{offset} || savedOffset > 0)
+                    && document.querySelector('#rail').scrollTop > 0
+            """)
+            show(notice)
+            current = notice
+            if case == "twice":
+                current = notice | {"id": "next"}
+                show(current)
+            if case == "replacement":
+                show(forecast | {"id": "replacement"})
+            else:
+                stage.show({"type": "dismiss", "v": 1, "id": current["id"]})
+            assert evaluate("""(() => {
+                const control = earlierControl.getBoundingClientRect();
+                const rail = document.querySelector('#rail').getBoundingClientRect();
+                return document.activeElement === earlierControl && control.height > 0
+                    && earlierControl.scrollTop === savedOffset
+                    && control.top >= Math.max(0, rail.top) && control.bottom <= Math.min(innerHeight, rail.bottom);
+            })()"""), (case, selector, offset)
+            evaluate("delete window.earlierControl; delete window.savedOffset")
+    stage.clear()
+
+
 def check_wide_rail(stage, show, evaluate, duet):
     """Reading a tall result must not push the other two results off screen."""
     stage.clear()
@@ -2133,6 +2180,8 @@ def main():
                 stage.clear()
             check_rail_selection(stage, show, evaluate, dismiss_focused, volume, track)
             check_notice_selection(stage, show, evaluate, dismiss_focused, notice, forecast)
+            if not args.narrow:
+                check_rail_controls(stage, show, evaluate, notice, forecast, volume, track)
             check_covered_rail(stage, show, evaluate, dismiss_focused, notice, forecast)
             if not args.narrow:
                 check_scrolled_rail_selection(stage, show, evaluate, dismiss_focused, notice, forecast, volume, track)

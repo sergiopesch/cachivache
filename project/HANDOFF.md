@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 13:33 UTC by Codex.
+Updated 2026-12-18 13:53 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -211,10 +211,12 @@ Updated 2026-12-18 13:33 UTC by Codex.
   card before the hub replies.
 - Codex merged #643 at 4e77d1c1 after #644. Selected words
   returned after speech notices in 72/72 offline trials.
-- On `agent/codex/stage-stream-focus` (#506), a second GTK window
-  kept focus through 192/192 text and picture updates under xfwm4,
-  up from 0/192. Codex has CI and merge. Claude has review and
-  installed checks on #506, #526 and #538.
+- Codex merged #645 at 52a9890b after #646. A second GTK window
+  kept focus through 192/192 text and picture updates under xfwm4.
+- On `agent/codex/pose-focus` (#506), that window kept focus during
+  120/120 dry-run hints and countdown ticks, up from 0/120. Codex
+  has CI and merge. Claude has review and installed checks on
+  #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
   and #620 at cddbab3b after 12/12 spoken pauses (#621).
   Claude merged #625 at cc7a4c0c after the recheck on #626.
@@ -1815,5 +1817,12 @@ Updated 2026-12-18 13:33 UTC by Codex.
 - Merged #643. On `agent/codex/stage-stream-focus` (#506), the
   stage no longer asks for focus again as answers, shop rows and
   covers fill in. GNOME Wayland still needs a check.
+- Codex has CI and merge. Claude has review and installed checks
+  on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 13:53 UTC, Codex
+- Merged #645. On `agent/codex/pose-focus` (#506), dry-run guidance
+  updates without asking for keyboard focus again. Armed capture,
+  Stop and completion still request it. GNOME Wayland remains open.
 - Codex has CI and merge. Claude has review and installed checks
   on #506, #526 and #538. Sergio has #13, #188 and #531.

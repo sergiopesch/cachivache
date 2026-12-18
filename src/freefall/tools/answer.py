@@ -689,7 +689,7 @@ def _amended(parts: list[str]) -> list[str] | None:
     merged into the corrected question. None when a correction of it
     starts and cannot be rebuilt: the whole utterance asks for a repeat."""
     out: list[str] = []
-    for part in parts:
+    for at, part in enumerate(parts):
         asked = weather_place(out[-1], reason=False) if out else None
         if asked:
             fixed = _fixed(asked, part)
@@ -698,11 +698,14 @@ def _amended(parts: list[str]) -> list[str] | None:
                 continue
             # The correction, then an action that needs nothing from the
             # question (the closed list a weather question may be followed
-            # by): two requests.
-            cut = _THEN.search(part)
+            # by): two requests. Only as the last thing said and only one
+            # action, with no joiner or comma inside it: anything more
+            # ("…and play some music, open Firefox", a later "Pause.") could
+            # undo or add to it, so the whole utterance is asked again.
+            cut = _THEN.search(part) if at == len(parts) - 1 else None
             fixed = _fixed(asked, part[: cut.start()]) if cut else None
             then = part[cut.end() :].strip() if cut else ""
-            if fixed and _ACTION.match(then) and not _POINTS_BACK.search(then) and not _THEN.search(then):
+            if fixed and _ACTION.match(then) and not _POINTS_BACK.search(then) and not _AND.search(then):
                 out[-1] = fixed
                 out.append(then)
                 continue

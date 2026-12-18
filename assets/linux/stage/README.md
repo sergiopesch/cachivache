@@ -385,6 +385,8 @@ Cancelling while Working is visible and closing the forecast must both
 return focus to the list’s Dismiss button and keep the jacket within 1 px.
 The check also follows the sixth name into the rail and verifies that
 scrolling to the last or first jacket there changes where you return.
+With an older answer below the list, Dismiss brings the last jacket
+into view even if the answer fills another screen.
 
 To simulate a lost connection, the fixture queues a music card and clears
 the stage before WebKit responds. A late message must leave the window

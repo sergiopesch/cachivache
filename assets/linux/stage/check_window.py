@@ -874,6 +874,25 @@ def check_return_to_list(stage, show, evaluate, forecast):
             )
     stage.clear()
 
+    # On narrow screens the previous answer sits below the expanded
+    # shop. The end of the page can be a whole screen past the list.
+    show(card("answer", "Care", text="Let the jacket dry away from radiators. " * 32))
+    show(card("products", "Jackets", items=items))
+    show(forecast)
+    assert evaluate("""(() => {
+        const list = document.querySelector('#rail .cc-products');
+        list.focus();
+        list.scrollTop = list.scrollHeight;
+        return list.scrollTop > 0 && document.activeElement === list;
+    })()""")
+    stage.show({"type": "dismiss", "v": 1, "id": forecast["id"]})
+    wait_for(lambda: evaluate("document.activeElement.matches('#focus article.cc-shop')"))
+    assert evaluate("""(() => {
+        const last = document.querySelector('#focus .cc-product:last-child').getBoundingClientRect();
+        return !!document.querySelector('#rail .cc-answer') && last.top >= 0 && last.bottom <= innerHeight + 1;
+    })()"""), "Restoring the list scrolled past the last jacket into the older answer"
+    stage.clear()
+
 
 def main():
     parser = argparse.ArgumentParser()

@@ -193,13 +193,14 @@
       const anchor = slot.productAnchor;
       delete slot.productAnchor;
       const name = anchor && slot.querySelectorAll(".cc-product-name")[anchor.index];
-      const list = slot.querySelector(".cc-products[tabindex]");
-      if (list) {
+      const list = slot.querySelector(".cc-products");
+      if (list?.hasAttribute("tabindex")) {
         // The list itself can move from the rail to the top of the window.
         const top = list.getBoundingClientRect().top + (anchor?.offset ?? 0);
         list.scrollTop = name ? list.scrollTop + name.getBoundingClientRect().top - top : slot.listTop ?? 0;
-      } else if (slot.atEnd) {
-        window.scrollTo(0, document.documentElement.scrollHeight);
+      } else if (list && slot.atEnd) {
+        // Older cards can extend the page below the shop on narrow screens.
+        list.scrollIntoView({ block: "end" });
       } else {
         const top = name ? window.scrollY + name.getBoundingClientRect().top - anchor.top : slot.readingTop;
         window.scrollTo(0, Math.round(top));

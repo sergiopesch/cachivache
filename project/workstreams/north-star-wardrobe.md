@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is measuring the cost of painting the try-on preview on
+`agent/codex/tryon-paint` (#538, #506).
+
 Codex is checking stage shutdown diagnostics in the standalone Linux
 Quit fixture on `agent/codex/stage-quit-stderr` (#261, #359).
 

@@ -166,6 +166,8 @@ class Intent:
     app_only: bool = False  # open: never select a same-named folder
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
     remember_outcome: bool = False  # preserve planner follow-ups for newly instant requests
+    web: bool = False  # open: `text` is an address the brain itself built
+    vouched: bool = False  # open: both readers of the decision step chose this open
 
 
 def _wifi_name_ok(network: str) -> bool:
@@ -704,6 +706,32 @@ _SITE = re.compile(
     r"(?:\s+(?:in|on|from|with|using)\s+(?:(?:my|the)\s+)?(?:(?P<brave>brave)(?:\s+(?:web\s+)?browser)?|(?:web\s+)?browser))?"
     r"(?:[, ]+please)?[.?!]*$"
 )
+
+
+_HOST = re.compile(r"^(?=.{4,40}$)(?:[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?\.){1,2}[a-z]{2,12}$")
+
+
+def site_address(site: str) -> str | None:
+    """The address for a site a model named, as a name from the brain's
+    list or as a domain. A known bare name gives the list's page; so does
+    that name's own domain when the page lives on it or under it (x.com ->
+    the feed, whatsapp.com -> WhatsApp Web; x.org and amazon.com are other
+    sites and stay themselves). Any other host is kept exactly, as
+    `https://<host>/`. No path, query, port or user part is ever kept."""
+    s = " ".join(str(site or "").lower().split())
+    if s in _SITES:
+        return _SITES[s]
+    s = re.sub(r"^https?://", "", s)
+    s = re.split(r"[/?#]", s, maxsplit=1)[0].rstrip(".")
+    if not _HOST.match(s):
+        return None
+    bare = s.removeprefix("www.")
+    page = _SITES.get(bare.split(".", 1)[0])
+    if page is not None and bare.count(".") == 1:
+        host = page.split("/")[2]
+        if host == bare or host.endswith("." + bare):
+            return page
+    return f"https://{s}/"
 
 
 def is_site(address: str) -> bool:

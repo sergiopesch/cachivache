@@ -660,6 +660,30 @@ _FIX_OPENS = re.compile(
 )
 
 
+def _fixed(asked: tuple[str, str, bool], text: str) -> str | None:
+    """The weather question `asked` again with the city or day that the
+    correction `text` names, or None when `text` is not such a correction."""
+    m = _FIX.fullmatch(text.strip().rstrip("?.!").strip())
+    if not m or not (m.group("lead") or m.group("verb")):
+        return None
+    place, when, spanish = asked
+    named = m.group("rest")[:1].isupper()
+    rest = " ".join(m.group("rest").split()).casefold()
+    if rest in _WHEN:
+        rest, day = place.casefold(), _WHEN[rest]
+    else:
+        rest, day = _split_when(rest) if named else ("", "")
+    if rest not in _PLACES or (day or when) not in _FORECAST_WHEN:
+        return None
+    tail = " ".join(w for w in (_PLACES[rest], day or when) if w)
+    return f"¿Qué tiempo hace en {tail}?" if spanish else f"What's the weather in {tail}?"
+
+
+# Whisper often writes a correction and the request after it as one
+# sentence: "No, Paris, and play some jazz." (ThinkPad round 17).
+_THEN = re.compile(r",?\s+(?:and then|and also|and|then|y luego|y)\s+", re.I)
+
+
 def _amended(parts: list[str]) -> list[str] | None:
     """`parts` with a weather question and the correction that follows it
     merged into the corrected question. None when a correction of it
@@ -667,21 +691,23 @@ def _amended(parts: list[str]) -> list[str] | None:
     out: list[str] = []
     for part in parts:
         asked = weather_place(out[-1], reason=False) if out else None
-        m = _FIX.fullmatch(part.strip().rstrip("?.!").strip()) if asked else None
-        if m and (m.group("lead") or m.group("verb")):
-            place, when, spanish = asked
-            named = m.group("rest")[:1].isupper()
-            rest = " ".join(m.group("rest").split()).casefold()
-            if rest in _WHEN:
-                rest, day = place.casefold(), _WHEN[rest]
-            else:
-                rest, day = _split_when(rest) if named else ("", "")
-            if rest in _PLACES and (day or when) in _FORECAST_WHEN:
-                tail = " ".join(w for w in (_PLACES[rest], day or when) if w)
-                out[-1] = f"¿Qué tiempo hace en {tail}?" if spanish else f"What's the weather in {tail}?"
+        if asked:
+            fixed = _fixed(asked, part)
+            if fixed:
+                out[-1] = fixed
                 continue
-        if asked and _FIX_OPENS.match(part.strip()):
-            return None
+            # The correction, then an action that needs nothing from the
+            # question (the closed list a weather question may be followed
+            # by): two requests.
+            cut = _THEN.search(part)
+            fixed = _fixed(asked, part[: cut.start()]) if cut else None
+            then = part[cut.end() :].strip() if cut else ""
+            if fixed and _ACTION.match(then) and not _POINTS_BACK.search(then) and not _THEN.search(then):
+                out[-1] = fixed
+                out.append(then)
+                continue
+            if _FIX_OPENS.match(part.strip()):
+                return None
         out.append(part)
     return out
 

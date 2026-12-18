@@ -621,7 +621,10 @@ def test_typed_it_keeps_the_planner():
     assert not instant.it_both_ways("Turn it up.") and instant.it_both_ways("turn it down and turn it up")
 
 
-@pytest.mark.parametrize("said", ["Newt.", "newt", "Okay, Newt.", "Um, newt."])
+@pytest.mark.parametrize(
+    "said",
+    ["Newt.", "newt", "Okay, Newt.", "Um, newt.", "Nute.", "Newt the sound.", "Nute the sound.", "Newt the volume"],
+)
 def test_a_lone_newt_is_how_whisper_writes_mute(said):
     async def run():
         async with client(platform="linux", capabilities=CAPS) as (ws, s):
@@ -635,6 +638,37 @@ def test_a_lone_newt_is_how_whisper_writes_mute(said):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("said", ["Un-yout.", "Un-ute.", "Un-Ut.", "Unute.", "Un-Yout.", "Okay, un-ute the sound."])
+def test_the_ways_whisper_writes_unmute(said):
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            assert not s.closes_early(said)
+            await s.start(said, user=True, stt_ms=4)
+            seen = await _events(ws, lambda e: e["type"] == "computer.commands")
+            assert _lines(seen) == ["volume unmute"]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "said,lines",
+    [
+        ("Okay, so I'm turn it down.", ["volume -10"]),
+        ("So, I'm turn the volume up.", ["volume +10"]),
+    ],
+)
+def test_an_um_heard_as_im_after_an_opener_is_still_an_um(said, lines):
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            seen = await _events(ws, lambda e: e["type"] == "computer.commands")
+            assert _lines(seen) == lines
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize(
     "said",
     [
@@ -644,6 +678,12 @@ def test_a_lone_newt_is_how_whisper_writes_mute(said):
         "Newt!",
         "Newt. Never mind.",
         "I saw a newt.",
+        "Newt the sound. Never mind.",
+        "I saw a newt the other day.",
+        "Un-ute. Never mind.",
+        "Unit.",
+        "Okay, so I'm tired.",
+        "So I'm turning it down myself.",
         "Newt. Play some music.",
         "The newt is green.",
         'Type "Newt."',

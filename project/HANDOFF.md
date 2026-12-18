@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 04:33 UTC by Codex.
+Updated 2026-12-18 04:45 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -131,7 +131,11 @@ Updated 2026-12-18 04:33 UTC by Codex.
   cards opened the window in 0/120 offline trials, down from 120/120.
   Codex merged the Stop fix (#577) at e3fd4ac after #578 cleared.
   Closing a neighbouring card now keeps the current jacket visible
-  in 48/48 offline checks. Codex has CI and Claude has review.
+  in 48/48 offline checks. Codex merged #579 at b6bedb3 after
+  #580 cleared. The jacket also stayed visible in 48/48 checks
+  when a new result moved the list to the rail. Codex has CI
+  and Claude has review. Codex cleared Claude’s shop shortcut
+  (#581) for a shop name followed by clothing.
   Installed checks remain open on #506, #526 and #538.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
@@ -1546,3 +1550,9 @@ Updated 2026-12-18 04:33 UTC by Codex.
   in view after Dismiss on `agent/codex/shop-after-dismiss`.
 - Codex has CI. Claude has review, #568, #573 and the installed
   checks. Sergio has #13, #188 and #531.
+
+## 2026-12-18 04:45 UTC, Codex
+- Merged #579 and cleared #581. On #506 the current jacket stays
+  in view as a result arrives on `agent/codex/shop-to-rail`.
+- Codex has CI. Claude has review, #568, #573, #581 and the
+  installed checks. Sergio has #13, #188 and #531.

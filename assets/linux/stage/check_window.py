@@ -844,6 +844,13 @@ def check_return_to_list(stage, show, evaluate, forecast):
     for ready in (False, True):
         show(pending | {"state": "pending", "private": False})
         assert evaluate("window.scrollY === 0 && document.activeElement.matches('#rail .cc-close')")
+        assert evaluate("""(() => {
+            const list = document.querySelector('#rail .cc-products');
+            const box = list.getBoundingClientRect();
+            const row = list.querySelectorAll('.cc-product-name')[5].getBoundingClientRect();
+            return list.tabIndex === 0 && row.top >= Math.max(0, box.top) - 1 &&
+                row.bottom <= Math.min(innerHeight, box.bottom) + 1;
+        })()"""), "Moving to the rail hid the sixth jacket"
         if ready:
             show(forecast | {"id": pending["id"]})
         stage.show({"type": "dismiss", "v": 1, "id": pending["id"]})
@@ -851,6 +858,20 @@ def check_return_to_list(stage, show, evaluate, forecast):
         wait_for(lambda: evaluate("!document.getAnimations().length"))
         assert abs(float(evaluate(top, text=True))) <= 1, "Returning to the list moved the sixth jacket"
         assert evaluate("document.activeElement.matches('#focus .cc-close')")
+    # Browsing the compact list overrides the page position, even at the top.
+    for end in ("list.scrollHeight", "0"):
+        show(forecast)
+        evaluate(
+            f"(() => {{ const list = document.querySelector('#rail .cc-products'); list.scrollTop = {end}; }})(); true"
+        )
+        stage.show({"type": "dismiss", "v": 1, "id": forecast["id"]})
+        wait_for(lambda: evaluate("!!document.querySelector('#focus .cc-shop')"))
+        if end == "0":
+            assert evaluate("window.scrollY === 0")
+        else:
+            assert evaluate(
+                "document.querySelector('.cc-product:last-child').getBoundingClientRect().bottom <= innerHeight + 1"
+            )
     stage.clear()
 
 

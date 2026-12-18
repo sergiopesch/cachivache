@@ -611,6 +611,26 @@ def test_done_after_changing_nothing_and_saying_why_ends_the_task_at_once():
     assert not any("step_done" in c["questions"] for c in decider.calls)
 
 
+def test_a_claim_of_success_without_any_action_is_still_checked():
+    # Codex on #684: a say line is no proof that nothing was needed.
+    decider = FakeDecider({"risk": 0, "step_done": 0.0})
+    brain, provider, backend, _ = make(['say "I did it."\ndone "muted"\n'] * 3, decider=decider)
+    brain.cfg.dry_run = False
+    result = asyncio.run(brain.run("Mute the music"))
+    assert any("step_done" in c["questions"] for c in decider.calls)
+    assert result.verified_p is not None
+
+
+def test_a_say_line_of_an_earlier_task_does_not_end_the_next_one():
+    decider = FakeDecider({"risk": 0, "step_done": 0.9})
+    brain, provider, backend, _ = make(['say "I can\'t do that here."\ndone "unable"\n', 'done "b"\n'], decider=decider)
+    brain.cfg.dry_run = False
+    first = asyncio.run(brain.run("play some Guns and Roses"))
+    assert first.status == "done" and first.verified_p is None
+    second = asyncio.run(brain.run("something else"))
+    assert second.verified_p == 0.9
+
+
 def test_a_failed_system_action_is_still_checked():
     class Failing(Acking):
         async def execute(self, cmd, frame):

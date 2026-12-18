@@ -1241,16 +1241,26 @@ _MUSIC_KW = {"supports_music_search": True, "supports_media": True, "platform": 
         # 18 Dec, Sergio's spoken test: the planner got this and ran 20 s.
         ("Let's play some Guns and Roses.", "guns and roses"),
         ("Okay, let's play some Guns and Roses.", "guns and roses"),
-        ("play Simon and Garfunkel", "simon and garfunkel"),
+        ("Play Simon and Garfunkel.", "simon and garfunkel"),
         ("play Florence and the Machine", "florence and the machine"),
-        ("play Hall and Oates on Spotify", "hall and oates"),
-        # A second request after "and" is never part of a name.
+        ("Play Hall and Oates on Spotify", "hall and oates"),
+        ("Play some rock and roll.", "rock and roll"),
+        ("play drum and bass", "drum and bass"),
+        # A second request after "and" is never part of a name, short or
+        # long (Codex on #684), and a name not written as one keeps the
+        # path it had.
         ("play some rock and turn it up", None),
         ("play jazz and open the calculator", None),
         ("play jazz and then stop", None),
         ("play jazz and what time is it", None),
         ("play some music and dim the lights", None),
-        ("play Guns and Roses and Queen", None),
+        ("play jazz and dim lights", None),
+        ("play jazz and lock screen", None),
+        ("play jazz and delete emails", None),
+        ("play jazz and reboot", None),
+        ("Play jazz and Open Spotify", None),
+        ("play guns and roses", None),
+        ("Play Guns and Roses and turn it up", None),
         ("Play something and I will tell you", None),
     ],
 )

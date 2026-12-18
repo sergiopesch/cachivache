@@ -459,20 +459,23 @@ def heard_play(text: str, *, music: bool = True, final: bool = True) -> str:
 # "Guns and Roses", "Simon and Garfunkel", "Florence and the Machine": an
 # "and" inside a name is not a second request (18 Dec, Sergio's spoken
 # test: "Let's play some Guns and Roses." went to the planner, which cannot
-# search music, and ran 20 s). Only between two short runs of words, the
-# second of which does not begin like a request or a sentence.
-_AND_NEXT = (
-    r"(?:turn|set|make|open|close|play|put|pause|stop|skip|mute|unmute|show|search|find|look|tell|take|go|type|"
-    r"click|scroll|zoom|connect|disconnect|start|launch|switch|raise|lower|increase|decrease|add|buy|order|send|"
-    r"call|text|email|read|write|check|get|give|let|let's|lets|keep|then|also|after|what|what's|who|where|when|"
-    r"why|how|is|are|can|could|would|will|do|does|did|please|i|i'm|we|you|it|this|that|if|maybe|not|no|yes)"
-)
-_name_and = re.compile(rf"(?<=\w)\s+and\s+(?!{_AND_NEXT}\b)(?=(?:the\s+)?[\w'’.&-]+(?:\s+(?!the\b)[\w'’.&-]+)?$)")
+# search music, and ran 20 s). Only what reads as a name: a capitalised
+# word on each side as speech-to-text writes names, or a genre said with
+# "and". Anything else joined by "and" keeps the path it had (Codex on
+# #684: "play jazz and dim lights" is two requests).
+_NAME_AND = re.compile(r"\b[A-Z][\w'’.-]*\s+and\s+(?:the\s+)?[A-Z][\w'’.-]*")
+_GENRE_AND = ("rock and roll", "drum and bass", "rhythm and blues", "r and b", "country and western")
 
 
-def music_query(low: str) -> str | None:
+def _and_names(cased: str | None) -> list[str]:
+    names = [" ".join(m.group(0).lower().split()) for m in _NAME_AND.finditer(cased or "")]
+    return [*names, *_GENRE_AND]
+
+
+def music_query(low: str, cased: str | None = None) -> str | None:
     """The words to search Spotify for in an exact "play <something>"
-    request, or None. Bare "play music" is media_op's (resume)."""
+    request, or None. Bare "play music" is media_op's (resume). `cased`:
+    the same request as it was written, for names with "and" in them."""
     low = _POLITE_ES.sub("", low.strip()).strip(" .!,?¿¡")
     low = _MEDIA_TRAIL.sub("", _MEDIA_LEAD.sub("", low))
     low = re.sub(r"^(?:let'?s|i\s+want\s+to)\s+", "", low)
@@ -481,7 +484,10 @@ def music_query(low: str) -> str | None:
         if not m:
             continue
         q = " ".join(m.group("q").split())
-        if not q or len(q) > 80 or len(q.split()) > 6 or _NOT_MUSIC.search(_name_and.sub(" ", q)):
+        plain = q
+        for name in _and_names(cased):
+            plain = plain.replace(name, name.replace(" and ", " "))
+        if not q or len(q) > 80 or len(q.split()) > 6 or _NOT_MUSIC.search(plain):
             return None
         return q
     return None
@@ -680,7 +686,7 @@ def match(
         and isinstance(text, str)
         and "\n" not in text.strip()
         and len(text) <= 200
-        and (q := music_query(_clean(text).lower())) is not None
+        and (q := music_query(_clean(text).lower(), _clean(text))) is not None
     ):
         return Intent("music", text=q)
     return intent

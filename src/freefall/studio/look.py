@@ -8,8 +8,10 @@ wall or a blurry background never blocks the shutter.
 
 Which way he faces comes from a ``Facing`` check. The silhouette alone tells
 a side view (a narrow outline) from front or back, but not front from back;
-that needs a face detector, plugged in as ``faces``. Without one, only side
-views are recognised and the shutter waits, which is the safe failure.
+that needs a face detector, plugged in as ``faces``. Without one a
+full-width outline is reported as ``FACING`` and the shutter takes it as the
+front or back pose it asked for (capture.py): the card tells him which way to
+stand, and a photo taken the wrong way round shows in the studio view.
 
 PIL only, nothing leaves the machine, and no frame is kept.
 """

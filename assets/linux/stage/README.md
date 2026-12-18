@@ -284,6 +284,41 @@ the correct acknowledgement arrives.
 Use the count to check loading without a screenshot. It cannot confirm
 which pixels were visible on the monitor.
 
+### Shop picture timings
+
+Run from the checkout root with the [window check dependencies](#live-stage-window).
+This opens a separate test window on Xvfb. It uses fictional jackets
+and local JPEGs, with no connection to the running app or a shop.
+
+```sh
+for width in '' '--narrow'; do
+  GDK_BACKEND=x11 GSETTINGS_BACKEND=memory LIBGL_ALWAYS_SOFTWARE=1 \
+    PYTHONPATH=clients/linux/desktop xvfb-run -a dbus-run-session -- \
+    /usr/bin/python3 assets/linux/stage/check_window.py --shop-timings $width
+done
+```
+
+In `together`, the first result replaces Working with prices and
+12 pictures. In `late`, the prices arrive first. The check selects
+the first name and focuses Dismiss, then verifies both after the
+pictures arrive. Each batch uses fresh 240 × 180 JPEGs generated
+before the timed update.
+
+Each line gives the WebKit viewport, theme and case. After two warm-ups,
+the check reports 20 updates. Median and nearest-rank p95 run from
+GTK receipt of the update with pictures to the paint acknowledgement.
+`complete_first` and `complete_next` count **updates with all 12 pictures**
+at each callback, including rows below the fold. After timing, the check
+waits for any remaining pictures and fails if they never load.
+
+For #506, record the stage revision and keep widths and themes separate.
+The stage assets come from the desktop package on `PYTHONPATH`. An
+approved Wayland check against the installed package uses its app
+directory and the session display instead of the checkout and Xvfb.
+Follow the ThinkPad rules in [AGENTS.md](../../../AGENTS.md) first.
+A successful run measures callbacks and cannot establish when the
+monitor displayed the pictures.
+
 ## Now playing
 
 Append `?music` to see the [light](music-light.png) and [dark](music-dark.png)

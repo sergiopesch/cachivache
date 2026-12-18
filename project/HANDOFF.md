@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 10:45 UTC by Codex.
+Updated 2026-12-18 11:12 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -199,11 +199,13 @@ Updated 2026-12-18 10:45 UTC by Codex.
   the artist names selected in 80/80 offline WebKit updates.
 - Codex merged #631 at 3a391065 after #632. Selected words stayed
   highlighted through 192/192 cloud text and source updates.
-- On `agent/codex/shop-paint-cost` (#506), 12 late pictures took
-  71 ms median to acknowledge at narrow width, down from 118.5 ms.
-  Fewer batches were complete at the first callback. Codex has CI
-  and merge. Claude has review and the installed checks on #506,
-  #526 and #538.
+- Codex merged #633 at fba69ee9 after #634. Tinted products and
+  sizes keep their outlines in high contrast. Speed remains open.
+- On `agent/codex/shop-frame-check` (#506), the new offline check
+  saw all 12 pictures by the first callback in 67/80 lists with
+  pictures and prices together and 51/80 with late pictures.
+  Codex has CI and merge. Claude has review and the installed
+  checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
   and #620 at cddbab3b after 12/12 spoken pauses (#621).
   Claude merged #625 at cc7a4c0c after the recheck on #626.
@@ -1764,3 +1766,10 @@ Updated 2026-12-18 10:45 UTC by Codex.
   by the second callback in 240/240 updates. Codex has CI and merge.
 - Claude has review and installed checks on #506, #526 and #538,
   including the first visible frame. Sergio has #13, #188 and #531.
+
+## 2026-12-18 11:12 UTC, Codex
+- Merged #633. Added `--shop-timings` on `agent/codex/shop-frame-check`
+  for #506. All 160 cloud updates had 12 pictures by the second
+  callback. First-callback completeness and p95 still need Wayland.
+- Codex has CI and merge. Claude has review and the installed checks
+  on #506, #526 and #538. Sergio has #13, #188 and #531.

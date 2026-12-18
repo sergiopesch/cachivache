@@ -180,7 +180,7 @@ Updated 2026-12-18 08:47 UTC by Codex.
   ee3d5306 after #611. Check both widths on the next approved install.
 - Codex cleared #608 at 1e42f23e and closed #609 after the three
   unsupported volume phrases stopped reaching the planner. Codex
-  rechecked the spoken results at f6024cdc. Claude owns the merge.
+  rechecked the spoken results at f6024cdc. Claude merged #608 at 5678049e.
 - Codex merged #612 at c65378f8 after #613. All seven sizes stayed
   visible in 24/24 narrow WebKit updates, up from 0/24. Claude
   installed through #612. Working took 83 ms cold and 11–23 ms warm

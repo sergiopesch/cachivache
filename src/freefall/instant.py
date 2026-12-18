@@ -712,20 +712,30 @@ _HOST = re.compile(r"^(?=.{4,40}$)(?:[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?\.){1,2
 
 def site_address(site: str) -> str | None:
     """The address for a site a model named, as a name from the brain's
-    list or as a domain: only ever `https://<host>/`, or the list's own page
-    for a name it knows (x.com -> the feed, whatsapp.com -> WhatsApp Web).
-    No path, query, port or user part a model wrote is ever kept."""
+    list or as a domain. A known bare name gives the list's page; so does
+    that name's own domain when the page lives on it or under it (x.com ->
+    the feed, whatsapp.com -> WhatsApp Web; x.org and amazon.com are other
+    sites and stay themselves). Any other host is kept exactly, as
+    `https://<host>/`. No path, query, port or user part is ever kept."""
     s = " ".join(str(site or "").lower().split())
     if s in _SITES:
         return _SITES[s]
     s = re.sub(r"^https?://", "", s)
-    s = re.split(r"[/?#]", s, maxsplit=1)[0].removeprefix("www.").rstrip(".")
+    s = re.split(r"[/?#]", s, maxsplit=1)[0].rstrip(".")
     if not _HOST.match(s):
         return None
-    labels = s.split(".")
-    if len(labels) == 2 and labels[0] in _SITES:
-        return _SITES[labels[0]]
+    bare = s.removeprefix("www.")
+    page = _SITES.get(bare.split(".", 1)[0])
+    if page is not None and bare.count(".") == 1:
+        host = page.split("/")[2]
+        if host == bare or host.endswith("." + bare):
+            return page
     return f"https://{s}/"
+
+
+def site_host(address: str) -> str:
+    """The host of an address this module built, without a leading www."""
+    return address.split("/")[2].removeprefix("www.")
 
 
 def is_site(address: str) -> bool:

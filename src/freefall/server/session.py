@@ -1780,21 +1780,43 @@ class Session:
                 return f"open {a['name']}" if str(a.get("name") or "").strip() else None
         return None
 
-    def _decided_site(self, call, said):
+    # His words refuse the open or ask about it. Guards on a decided open,
+    # not routes: nothing here ever causes an action.
+    _NO_OPEN = re.compile(
+        r"\b(?:don'?t|do not|never|not to|no\s+(?:(?:lo|la|me|te)\s+)?(?:abr|vay|llev|pong|entr)\w+)\b"
+        r"|^\W*(?:how|why|what(?:'s| is| are)|where|when|should|shall|is|are|does|do i|cómo|como|por qué|qué|que|dónde|donde|debería)\b",
+        re.I,
+    )
+    _SAID_HOST = re.compile(r"(?<![\w@.-])(?:[a-z0-9-]+\.)+[a-z]{2,12}(?![\w-])", re.I)
+
+    def _decided_site(self, call, said, decision):
         """The open line for a decided `open_site`, or None. The model names
         the site (any site, as a name or a domain); the address is the
-        brain's: `https://<host>/` and nothing else of the model's. The same
-        guards as a router DO: never for a question asked sideways or a
-        request to close, a named other browser is planned, Brave named
-        needs Brave to be the default."""
+        brain's: `https://<host>/` and nothing else of the model's. A valid
+        host is not consent, so this fails closed: never for a question or a
+        refusal, never when his words ask to close, a named other browser is
+        planned, Brave named needs Brave to be the default, a host he spoke
+        must be the host that opens, and a site off the brain's list needs
+        both readers to have chosen open_site."""
         from ..tools import answer as answers
+        from ..tools import decide as deciding
 
         url = instant.site_address(call.args.get("site"))
         if url is None or "open.url" not in self.capabilities:
             return None
-        if answers.wondered(said) or self._NOT_OPEN.search(said) or self._OTHER_BROWSER.search(said):
+        heard = said.replace("\u2019", "'").replace("\u2018", "'")
+        if answers.wondered(heard) or self._NO_OPEN.search(heard):
             return None
-        if re.search(r"\bbrave\b", said, re.I) and "open.url_brave" not in self.capabilities:
+        if self._NOT_OPEN.search(heard) or self._OTHER_BROWSER.search(heard):
+            return None
+        if re.search(r"\bbrave\b", heard, re.I) and "open.url_brave" not in self.capabilities:
+            return None
+        spoken = {h.lower().removeprefix("www.") for h in self._SAID_HOST.findall(heard)}
+        if spoken and instant.site_host(url) not in spoken:
+            listed = instant.site_address(next(iter(spoken))) if len(spoken) == 1 else None
+            if listed != url:
+                return None
+        if not instant.is_site(url) and decision.source == "luna" and not deciding.agreed(decision, "open_site"):
             return None
         return instant.Intent("open", text=url, web=True)
 
@@ -1861,7 +1883,7 @@ class Session:
             await self._answer_finished(t)
             return _DECIDED
         if call.name == "open_site":
-            intent = self._decided_site(call, said)
+            intent = self._decided_site(call, said, decision)
             if intent is None:
                 log(f"task {t.id} decide: open_site has no address this client may open")
                 return None

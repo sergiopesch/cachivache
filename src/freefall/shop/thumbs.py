@@ -6,7 +6,8 @@ https only, no credentials or port, no redirects, no cookies, from a closed
 list of the shops' own image hosts and the product-data API's, decoded with
 Pillow and re-encoded as a baseline JPEG data URL (metadata dropped). A
 picture over a bound is no picture, never a cut one. Nothing here holds the
-card: items show first and the pictures arrive as one refresh.
+card: priced items can start their downloads as the list fills. Any
+remaining pictures arrive as one refresh.
 """
 
 from __future__ import annotations
@@ -88,11 +89,18 @@ def _bounded(thumbs: dict[str, str]) -> dict[str, str]:
 
 
 async def fetch(
-    products: list[Product], *, http=None, timeout: float = TIMEOUT_S, all_s: float = ALL_S
+    products: list[Product],
+    *,
+    http=None,
+    timeout: float = TIMEOUT_S,
+    all_s: float = ALL_S,
+    early: asyncio.Queue[Product | None] | None = None,
 ) -> dict[str, str]:
     """product url -> thumbnail data URL for the first ``MAX_THUMBS``
     products that have a picture on an allowed host. Failures are simply
-    missing."""
+    missing. When streaming, ``early`` carries stable rows already on the
+    card. None marks the final list in ``products`` and starts its usual
+    batch timeout, so a slow search cannot use up a late row's time."""
     gate = asyncio.Semaphore(AT_ONCE)
     pictures: dict[str, str] = {}
 
@@ -121,24 +129,36 @@ async def fetch(
     # Different products can share an image. Give each URL one place in
     # the queue, in card order. A picture already shown must survive the
     # batch deadline even if all download slots are busy.
-    rows = products[:MAX_THUMBS]
     tasks = []
-    for url in dict.fromkeys(p.images[0] for p in rows if p.images):
-        if not cover.allowed(url, HOSTS):
-            continue
+    seen: set[str] = set()
+
+    def enqueue(p: Product) -> None:
+        if not p.images:
+            return
+        url = p.images[0]
+        if url in seen or not cover.allowed(url, HOSTS):
+            return
+        seen.add(url)
         if url in _cache:
             pictures[url] = _cache[url]
             _cache.move_to_end(url)
         elif _gave_up(url) is None:
             tasks.append(asyncio.create_task(one(url)))
-    if tasks:
-        try:
+
+    try:
+        if early is not None:
+            while (product := await early.get()) is not None:
+                enqueue(product)
+        rows = products[:MAX_THUMBS]
+        for row in rows:
+            enqueue(row)
+        if tasks:
             await asyncio.wait(tasks, timeout=all_s)
-        finally:
-            # Also when this batch is itself cancelled (a newer card took its
-            # place): no worker outlives it, no queued download starts.
-            for task in tasks:
-                task.cancel()
+    finally:
+        # Stop or dismissal can also arrive while the search is still running.
+        for task in tasks:
+            task.cancel()
+        if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
     # Count the bytes for every row, including shared pictures.
     return _bounded({p.url: pictures[p.images[0]] for p in rows if p.images and p.images[0] in pictures})

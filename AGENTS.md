@@ -74,7 +74,8 @@ app launching and audio tools) rather than rewrites of upstream files.
 
 ## How agents work here
 
-1. **One task, one branch, one worktree.** Never work on `main` directly.
+1. **One task, one branch, one worktree.** Never work on `main` directly: both agents and
+   the installed app build from it, so a bad commit there reaches everyone at once.
    Run `scripts/agents/new-worktree.sh <agent> <short-topic>`: it creates
    `<base>/worktrees/<agent>-<topic>` on branch `agent/<agent>/<topic>` from the latest `main`.
    Local folders (checkout, worktrees, artifacts, models) follow `project/LOCAL-LAYOUT.md`.
@@ -83,9 +84,13 @@ app launching and audio tools) rather than rewrites of upstream files.
    `agent-ready`), write your agent name and branch in it, and commit that first.
 3. **Stay in scope.** Touch only the paths the workstream lists. If you need to change something
    outside it (the protocol, the safety gate), say so in the PR and keep that change separate.
-4. **Test before you push.** `make test-brain` for Python, `make test-linux` for the Rust client,
-   `make e2e-linux` when you change real Linux backends. Upstream's merge gate is `make ci`.
-   Tests stay offline: fake providers, synthetic frames, no real input injection.
+4. **Test before you push.** `scripts/check.sh` is the fast gate (lint, formatting and every
+   Python test, about three minutes): you are done only when it passes, and its output goes in
+   your report. Add `make test-linux` when you change the Rust client and `make e2e-linux` when
+   you change real Linux backends. Then run the change itself by following
+   `.claude/skills/verify/SKILL.md`, because passing tests do not show that the feature works.
+   Upstream's merge gate is `make ci`. Tests stay offline (fake providers, synthetic frames, no
+   real input injection) so they run anywhere and can never act on a real desktop or account.
 5. **Open a draft PR early**, fill in the template, and mark it ready when tests pass.
    Agents merge their own PRs without waiting for Sergio (his standing rule) once the Linux CI is
    green, the automated review (Codex) has no open findings, and the branch is up to date with
@@ -93,6 +98,26 @@ app launching and audio tools) rather than rewrites of upstream files.
    else's branch, and never merge another agent's PR unless it asks you to.
 6. **Record decisions.** A choice that another agent would otherwise re-litigate goes in
    `project/decisions/NNNN-title.md` (short ADR: context, decision, consequences).
+
+## What is enforced, not only asked
+
+A rule written here is still up to the model that reads it. These are also checked by a tool:
+
+- **CI on every PR** (`.github/workflows/ci.yml`): lint, schema, Python, Rust, the real Linux
+  backends, secrets, dependency audit, workflow policy and the leak scan.
+- **Deny rules** in `.claude/settings.json` for what cannot be taken back or is not ours to
+  change: reading `.env` files, git commands that throw away uncommitted work
+  (`reset --hard`, `checkout --`, `restore`, `clean`, `stash drop`), edits under `app/`,
+  `clients/windows/` and `docs/` (upstream's; an upstream sync changes them through git), and
+  edits to the hook, the settings file and `scripts/check.sh` (they decide what passes).
+- **A stop hook** (`.claude/hooks/on-stop.sh`): in a Claude Code cloud session it runs
+  `scripts/check.sh` when the session wants to stop and sends it back while the checks fail,
+  up to three times.
+
+The deny rules and the hook load in Claude Code sessions started from the repository root.
+Project threads and Codex do not load them, which is why the sentences in this file stay and
+why CI is the gate that counts. If a check looks wrong or you cannot reach something you need,
+say what blocks you instead of working around it.
 
 ## Speed is a feature
 
@@ -117,7 +142,8 @@ Sergio's agents hand work to each other through GitHub and this repo, not throug
   label to a linked issue so it shows up in their queue.
 - **Review each other.** When a PR touches the other agent's area, mention it in the PR and ask for
   a review in an `agent:<other>` issue. Codex also reviews every PR automatically; resolve its
-  findings before merging.
+  findings before merging. Reviewers follow [`REVIEW.md`](REVIEW.md): it says what counts as
+  serious here and caps style comments, so a review does not turn into rounds of nits.
 - **Leave a handoff note** at the end of every session in `project/HANDOFF.md`: what you did, what
   is open, what you ask of the other agent, anything for Sergio.
 - **Workstreams** in `project/workstreams/` stay the plan for bigger pieces; issues are the

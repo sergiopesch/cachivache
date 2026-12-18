@@ -148,7 +148,7 @@ impl Listener {
     pub fn start(
         mut source: Command,
         p: crate::vad::Params,
-    ) -> Result<(Listener, mpsc::Receiver<crate::vad::Heard>), String> {
+    ) -> Result<(Listener, mpsc::Receiver<(crate::vad::Heard, Instant)>), String> {
         let mut child = source
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -179,7 +179,9 @@ impl Listener {
                                 // time from here to the transcript can be measured.
                                 eprintln!("heard: {:.2} s of audio", u.len() as f64 / 2.0 / f64::from(voice::RATE));
                             }
-                            if tx.send(h).is_err() {
+                            // With the moment it was heard: speech that waits
+                            // behind a long request must not act long after.
+                            if tx.send((h, Instant::now())).is_err() {
                                 return;
                             }
                         }
@@ -389,10 +391,11 @@ mod tests {
             crate::vad::Params::default(),
         )
         .unwrap();
-        let crate::vad::Heard::Peek(peek, _) = rx.recv_timeout(Duration::from_secs(5)).expect("a peek") else {
+        let (crate::vad::Heard::Peek(peek, _), _) = rx.recv_timeout(Duration::from_secs(5)).expect("a peek") else {
             panic!("the hangover's peek comes first");
         };
-        let crate::vad::Heard::Utterance(u, peeked) = rx.recv_timeout(Duration::from_secs(5)).expect("one utterance")
+        let (crate::vad::Heard::Utterance(u, peeked), _) =
+            rx.recv_timeout(Duration::from_secs(5)).expect("one utterance")
         else {
             panic!("then the utterance");
         };

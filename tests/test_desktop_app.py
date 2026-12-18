@@ -580,6 +580,38 @@ def test_a_mark_that_cannot_be_used_up_restores_nothing(tmp_path, monkeypatch):
     assert not _client_service(tmp_path)._was_listening()
 
 
+def test_a_mark_left_by_a_failed_start_is_gone_after_the_users_off(tmp_path, monkeypatch):
+    # Codex on #680: the mark survived a start that could not remove it,
+    # then the user turned listening on and off, and the next restart
+    # listened again.
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    _ended(_client_service(tmp_path), _HANDS_FREE_ON)
+    unlink = os.unlink
+    with monkeypatch.context() as m:
+        m.setattr(os, "unlink", lambda *a, **k: (_ for _ in ()).throw(PermissionError()))
+        second = _client_service(tmp_path)
+        assert not second._was_listening() and second.listening_path.exists()
+    assert os.unlink is unlink
+    _ended(second, _HANDS_FREE_ON + b"Stopped listening.\n")
+    assert not second.listening_path.exists()
+    assert not _client_service(tmp_path)._was_listening()
+
+    # The same for an end that was not listening at all, or not fully read.
+    for lines, pumps in ((b"Ready.\n", ()), (_HANDS_FREE_ON, "stuck")):
+        client = _client_service(tmp_path)
+        assert client._mark_listening()
+        if pumps == "stuck":
+            monkeypatch.setattr(Service, "DRAIN_S", 0.05)
+            release = threading.Event()
+            reader = threading.Thread(target=release.wait, daemon=True)
+            reader.start()
+            _ended(client, lines, pumps=(reader,))
+            release.set()
+        else:
+            _ended(client, lines)
+        assert not client.listening_path.exists()
+
+
 def test_lines_not_read_in_time_or_a_replaced_client_leave_no_mark(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setattr(Service, "DRAIN_S", 0.05)

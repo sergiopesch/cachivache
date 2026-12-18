@@ -241,8 +241,16 @@ class Service:
             # The user's own off tap or Stop, or the microphone was lost.
             # The client prints neither when the supervisor stops it, so
             # this holds during a shutdown too: an Off still in the pipe
-            # wins over the restart.
+            # wins over the restart. A mark an earlier start could not use
+            # up goes too.
             self._hands_free = False
+            self._drop_mark()
+
+    def _drop_mark(self) -> None:
+        try:
+            os.unlink(self.listening_path)
+        except OSError:
+            pass  # still there: _was_listening restores only what it can remove
 
     def _mark_listening(self) -> bool:
         """Leave the mark for the next start: a new plain file, never an
@@ -303,6 +311,8 @@ class Service:
             # Ended (by the supervisor, or a crash) while still listening,
             # with every line read: the next start may listen again.
             self._mark_listening()
+        else:
+            self._drop_mark()  # nothing left over from an earlier end counts
         if self.stopping:
             self._set("stopped")
         else:

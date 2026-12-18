@@ -213,6 +213,19 @@ the stage keeps the original image request. A changed picture gets a
 new frame so the earlier image cannot replace it when it finishes.
 A failed load leaves the bag visible and can be retried on an update.
 
+When only the pictures change on a ready list, the stage updates their
+frames in place. You can select a product name and still copy it after
+the images load. A new price or a change in stock still updates the text.
+
+In both captures the first name was selected before four pictures
+arrived. WebKitGTK includes the selection highlight in these 375 × 700
+snapshots. The shop and products are fictional.
+
+| Before | After |
+| --- | --- |
+| ![The selection disappeared](shop-selection-before-light.png) | ![Waxed cotton jacket remains selected](shop-selection-after-light.png) |
+| [Before in dark mode](shop-selection-before-dark.png) | [After in dark mode](shop-selection-after-dark.png) |
+
 At standard contrast the list and rows use their borders without inset
 shadows. These 375 × 700 WebKitGTK captures show the same fictional
 jackets with Dismiss focused.

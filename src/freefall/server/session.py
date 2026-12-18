@@ -1818,11 +1818,21 @@ class Session:
         spoken = {h.lower() for h in self._SAID_HOST.findall(heard)}
         if len(spoken) > 1 or (spoken and instant.site_address(next(iter(spoken))) != url):
             return None
+        # The classifier, asked separately which site, may have named one of
+        # its few itself. A different concrete site is a conflict: nothing
+        # opens directly. Only the same site, or "another website" for a
+        # host that is none of its own, counts as its agreement on the site.
+        f = decision.fast if decision.source == "luna" else None
+        theirs = instant.site_address(f.site) if f is not None and f.route == "open_site" else None
+        if f is not None and f.site not in ("other", "none") and theirs is not None and theirs != url:
+            return None
+        named = {instant.site_address(k) for k in deciding.SITES if k not in ("other", "none")}
+        same_site = f is not None and (theirs == url or (f.site == "other" and url not in named))
         if not instant.is_site(url):
             # Any host at all: the wording guards above cannot be complete,
             # so both readers must have chosen open_site and a separate
             # yes-or-no question about exactly this host must come back yes.
-            if not deciding.agreed(decision, "open_site"):
+            if not (deciding.agreed(decision, "open_site") and same_site):
                 return None
             yes = await deciding.sure(
                 said,
@@ -1833,9 +1843,9 @@ class Session:
             log(f"task {t.id} decide: site confirmed={yes}")
             if not yes:
                 return None
-        # Both readers chose it (or the classifier alone, sure of a listed
-        # site): the gate needs no third hosted opinion on a bare front page.
-        vouched = decision.source != "luna" or deciding.agreed(decision, "open_site")
+        # Both readers chose this open and this site (or the classifier alone,
+        # sure of a listed site): the gate needs no third hosted opinion.
+        vouched = decision.source != "luna" or (deciding.agreed(decision, "open_site") and same_site)
         return instant.Intent("open", text=url, web=True, vouched=vouched)
 
     async def _decided_quit(self, t, call, said, decision):

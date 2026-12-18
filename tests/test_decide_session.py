@@ -609,6 +609,9 @@ def test_a_bare_spoken_open_keeps_its_shortcut(monkeypatch):
         "Open YouTube tomorrow",
         "Open the calculator or the files",
         "Abre YouTube mañana",
+        "Open YouTube next Friday",  # a known site with a tail is not an app of that name
+        "Open YouTube next week",
+        "Open YouTube without sound",
     ],
 )
 def test_a_sentence_that_is_more_than_the_bare_open_is_read_by_the_decision_step(monkeypatch, said):

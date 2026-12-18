@@ -1791,6 +1791,12 @@ class Session:
             # The listed site was the whole target; anything said after it
             # that is not a name ("tomorrow", "or Gmail") still needs reading.
             return bool(self._NOT_A_NAME.search(heard.split(None, 1)[1] if " " in heard.strip() else ""))
+        words = intent.text.lower().split()
+        if len(words) > 1 and any(" ".join(words[:n]) in instant._SITES for n in (1, 2) if n < len(words)):
+            # A site the brain knows followed by more words ("YouTube next
+            # Friday", "YouTube without sound") is a qualified request for
+            # that site, not an app of that whole name.
+            return True
         return bool(self._NOT_A_NAME.search(intent.text))
 
     def _decide_services(self) -> list[str]:

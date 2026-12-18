@@ -727,6 +727,21 @@ to the same place when it expires. Closing it manually at the end of
 the list keeps the last product in view and focuses the article.
 The next request must start at the top.
 
+On a full-page list, scroll to the end and watch the final jacket
+as its sizes arrive. The new lines wrap upwards. Scrolling up or
+adding a jacket leaves you where you were. If an older answer sits
+below the list, the check aligns the last jacket with the bottom of
+the window and verifies that it stays there.
+
+In these 375 × 700 WebKitGTK captures, the last size used to fall
+118 px below the window. Across both widths and themes the last size
+stayed visible in 144 of 144 offline updates, up from 24 on 1ec563b1.
+
+| Before | After |
+| --- | --- |
+| ![Only four tall sizes fit](page-sizes-before-light.png) | ![All twelve sizes fit through UK 26 Tall](page-sizes-after-light.png) |
+| [Before in dark mode](page-sizes-before-dark.png) | [After in dark mode](page-sizes-after-dark.png) |
+
 At the bottom of a compact list, new sizes can wrap onto a second line.
 The list now keeps that line in view. When another shop adds a result,
 the jacket you were reading stays in place. The fixture checks both

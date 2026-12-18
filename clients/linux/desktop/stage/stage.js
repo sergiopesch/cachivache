@@ -217,15 +217,32 @@
     }
   }
 
+  // A full-page list can end at the viewport edge or just above the
+  // page padding. Scrolling into an older answer below it is different.
+  function shopPageEnd(slot) {
+    const list = slot.querySelector(".cc-products:not([tabindex])");
+    if (!list) return;
+    const bottom = list.getBoundingClientRect().bottom;
+    const atEnd = (!narrow.matches || !rail.childElementCount) &&
+      window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+    if (Math.abs(bottom - innerHeight) <= 1 || atEnd) {
+      return { bottom, count: list.childElementCount };
+    }
+  }
+
   // WebKit can scroll a just-focused article back to its heading. Restore
   // the reading position after the last focus change, including manual dismissal.
-  function restoreReadingPosition(slot) {
+  function restoreReadingPosition(slot, pageEnd) {
     if (slot?.readingTop != null) {
       const anchor = slot.productAnchor;
       delete slot.productAnchor;
       const name = anchor && slot.querySelectorAll(".cc-product-name")[anchor.index];
       const list = slot.querySelector(".cc-products");
-      if (list && slot.endCount === list.childElementCount) {
+      if (pageEnd && list?.childElementCount === pageEnd.count) {
+        // Let late sizes wrap upwards. Appending a new product instead
+        // keeps the first visible name in place, as it does mid-list.
+        window.scrollBy(0, Math.round(list.getBoundingClientRect().bottom - pageEnd.bottom));
+      } else if (list && slot.endCount === list.childElementCount) {
         // Older cards can extend the page below the expanded shop.
         if (list.hasAttribute("tabindex")) list.scrollTop = list.scrollHeight;
         else list.scrollIntoView({ block: "end" });
@@ -274,6 +291,8 @@
     // A price update can bring a list back from the rail. Measure it
     // before another card changes its width or hides it behind a notice.
     if (current?.readingTop > 0 && current.querySelector(".cc-product")) current.productAnchor = productAnchor(current);
+    const pageEnd = current === slot && msg.kind === "products" && slot.readingTop > 0
+      ? shopPageEnd(slot) : null;
     if (narrow.matches) rememberShop(current);
     if (slot.parentNode === rail) rememberShop(slot);
     // Working can become a result under the same ID while the reader
@@ -308,7 +327,7 @@
     const list = reading && slot.querySelector(".cc-products[tabindex]");
     if (list) list.focus({ preventScroll: true });
     else target?.focus();
-    restoreReadingPosition(slot);
+    restoreReadingPosition(slot, pageEnd);
     // Visibility: sent at once, in order with "empty", because a hidden view
     // may hold animation frames back. This alone never confirms disclosure.
     const update = { card: msg.id, state: msg.state, paint_seq: msg.paint_seq };

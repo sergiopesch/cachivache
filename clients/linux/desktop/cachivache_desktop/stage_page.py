@@ -147,7 +147,7 @@ class PageState:
         # Between a mask and the next card nothing may show the window: a late
         # "shown" can only belong to a card from before the mask.
         self.masked = False
-        # IDs awaiting the hub's dismissal after a native window close.
+        # IDs awaiting the hub's dismissal after closing a card or the window.
         self.closing: set[str] = set()
 
     def close_window(self) -> list[tuple]:
@@ -178,7 +178,7 @@ class PageState:
             if not isinstance(cid, str) or not _ID.fullmatch(cid) or msg.get("state") not in _STATES:
                 return []
             if cid in self.closing:
-                return []  # a refresh already on its way when the user closed the window
+                return []  # a refresh already on its way when the user closed the card
             self.masked = False
             # Two updates can share both id and state before the first paint.
             # Only the local page needs the sequence, never the stage hub.
@@ -294,12 +294,19 @@ class PageState:
             if arrival.accepted is not None:
                 effects.append(("working_latency", now - arrival.accepted))
             return effects
-        if msg["card"] in self.closing:
-            return []  # a click from the cleared page
-        # A local Dismiss can precede its round trip through the hub.
-        if msg["action"] == "dismiss" and (arrival := self.arrived.get(msg["card"])) and arrival.ack:
-            self.arrived[msg["card"]] = arrival._replace(ack=None)
-        return [("action", msg["card"], msg["action"])]
+        cid, action = msg["card"], msg["action"]
+        if cid in self.closing:
+            return []  # the user already dismissed this card
+        if action == "dismiss":
+            if cid not in self.live:
+                return []
+            # The hub always offers Dismiss. Apply its normal removal now,
+            # then ignore refreshes until the hub confirms it. Other actions
+            # (including Undo) still wait for the brain to update the card.
+            effects = self.from_brain({"type": "dismiss", "v": 1, "id": cid})
+            self.closing.add(cid)
+            return [*effects, ("action", cid, action)]
+        return [("action", cid, action)]
 
     def gone(self) -> list[tuple]:
         """The web process died or the page started loading again."""

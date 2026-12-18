@@ -403,6 +403,12 @@ def test_said_aloud_it_is_the_sound_and_the_volume_moves_at_once(said, lines):
         "That is too loud. Turn it up.",
         "It is too quiet. Turn it down.",
         "That is too loud. The screen is too bright. Turn it down.",
+        # Codex on #598: a leftover letter or number may be the target or a
+        # level.
+        "That is too loud. Turn it down. A/C.",
+        "That is too loud. Turn it down. 50%.",
+        "That is too loud. Turn it down. Now 40%.",
+        "Turn it down. 50%.",
         "The fan is too loud. Turn it down.",
     ],
 )

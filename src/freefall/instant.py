@@ -496,7 +496,9 @@ def _about_sound(said: str, clause: str) -> bool:
         too = _TOO.match(piece)
         if too and (too.group(1) == "loud") == down:
             continue
-        if _WORD.search(piece):
+        # Anything else left over, a lone letter or a number included
+        # ("A/C.", "50%."), may be another target or a level (Codex on #598).
+        if re.search(r"\w", _FILL.sub(" ", piece)):
             return False
     return True
 

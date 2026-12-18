@@ -1296,6 +1296,43 @@ def check_narrow_shop(stage, show, evaluate, duet):
     stage.clear()
 
 
+def check_rail_controls(stage, show, evaluate, notice, forecast, volume, track):
+    """Focus can return to an invisible button when WebKit resets the hidden rail."""
+    for action in ("undo", "dismiss"):
+        for case in ("expiry", "twice", "working", "replacement"):
+            stage.clear()
+            show(volume)
+            show(care_answer())
+            show(card("answer", "Storage", text="Hang the dry jacket somewhere cool.") | {"id": "storage"})
+            show(track)
+            show(forecast)
+            if case == "working":
+                show(card("status", "", variant="working") | {"id": notice["id"], "state": "pending"})
+            assert evaluate(f"""
+                window.earlierButton = document.querySelector('#rail [data-card-id=system] [data-action={action}]');
+                earlierButton.focus();
+                document.querySelector('#rail').scrollTop = 10000;
+                document.activeElement === earlierButton && document.querySelector('#rail').scrollTop > 0
+            """)
+            show(notice)
+            current = notice
+            if case == "twice":
+                current = notice | {"id": "next"}
+                show(current)
+            if case == "replacement":
+                show(forecast | {"id": "replacement"})
+            else:
+                stage.show({"type": "dismiss", "v": 1, "id": current["id"]})
+            assert evaluate("""(() => {
+                const button = earlierButton.getBoundingClientRect();
+                const rail = document.querySelector('#rail').getBoundingClientRect();
+                return document.activeElement === earlierButton && button.height > 0
+                    && button.top >= Math.max(0, rail.top) && button.bottom <= Math.min(innerHeight, rail.bottom);
+            })()"""), (case, action)
+            evaluate("delete window.earlierButton")
+    stage.clear()
+
+
 def check_wide_rail(stage, show, evaluate, duet):
     """Reading a tall result must not push the other two results off screen."""
     stage.clear()
@@ -2097,6 +2134,8 @@ def main():
                 stage.clear()
             check_rail_selection(stage, show, evaluate, dismiss_focused, volume, track)
             check_notice_selection(stage, show, evaluate, dismiss_focused, notice, forecast)
+            if not args.narrow:
+                check_rail_controls(stage, show, evaluate, notice, forecast, volume, track)
             check_covered_rail(stage, show, evaluate, dismiss_focused, notice, forecast)
             check_photo_notice_focus(stage, show, evaluate, volume, forecast)
             assert not actions

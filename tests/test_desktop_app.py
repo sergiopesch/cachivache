@@ -7,6 +7,7 @@ its services. The D-Bus tray and the whole app run in the Linux e2e job
 from __future__ import annotations
 
 import io
+import os
 import socket
 import subprocess
 import sys
@@ -510,3 +511,57 @@ def test_ordered_client_output_cannot_become_a_log_status_or_last_error(tmp_path
     assert lines == [("client", "stdout", "Ready. Hold Super+T to talk again.")]
     assert not client.last_error
     assert "Ready." not in client.log_path.read_text()
+
+
+def _client_service(tmp_path):
+    return Service(_cfg(tmp_path, _free_port()).services[-1], tmp_path, False, lambda *_: None, lambda *_: None)
+
+
+def test_hands_free_listening_comes_back_after_a_restart_but_not_after_the_users_off_tap(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    on = "Listening… hands-free, just speak. Press Super+T again to stop listening.\n".encode()
+    client = _client_service(tmp_path)
+    assert not client._was_listening()
+    client._open_log()
+    try:
+        client._pump("stderr", io.BytesIO(on))
+        # A restart: the supervisor stops the client, which says it stopped.
+        client.stopping = True
+        client._pump("stderr", io.BytesIO(b"Stopped listening.\n"))
+    finally:
+        client._close_log()
+    assert _client_service(tmp_path)._was_listening(), "the next start listens hands-free again"
+
+    # The user's own off tap ends it for the next start too.
+    client = _client_service(tmp_path)
+    client._open_log()
+    try:
+        client._pump("stderr", io.BytesIO(on + b"Stopped listening.\n"))
+    finally:
+        client._close_log()
+    assert not _client_service(tmp_path)._was_listening()
+
+
+def test_an_old_hands_free_mark_does_not_open_the_microphone(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    client = _client_service(tmp_path)
+    client._mark_listening()
+    old = time.time() - Service.LISTEN_AGAIN_S - 5
+    os.utime(client.listening_path, (old, old))
+    assert not client._was_listening() and not client.listening_path.exists()
+
+
+def test_the_client_is_started_listening_when_hands_free_was_on(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    seen = {}
+
+    def popen(command, *, env, **_):
+        seen.update(env)
+        raise OSError("not started in this test")
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    client = _client_service(tmp_path)
+    client.cfg.command = ["true"]
+    assert not client.start() and "CACHIVACHE_LISTEN_ON_START" not in seen
+    client._mark_listening()
+    assert not client.start() and seen.get("CACHIVACHE_LISTEN_ON_START") == "1"

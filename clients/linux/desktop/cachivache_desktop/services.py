@@ -66,6 +66,12 @@ class Service:
             self._redact = {"stdout": Redactor(keep_transcripts), "stderr": Redactor(keep_transcripts)}
         self.pid_path = state_dir() / f"{cfg.name}.pid"
         self.adopted_pgid: int | None = None  # ours from an earlier run of the app
+        # Hands-free listening that a restart ended comes back by itself
+        # (18 Dec: a restart left the app in hold mode and what was said
+        # after it was never heard). The file exists while the client
+        # listens hands-free and is removed when the user turns it off.
+        self.listening_path = state_dir() / "hands-free"
+        self._hands_free = False
         self._reaper: threading.Thread | None = None
 
     # -- state ------------------------------------------------------------
@@ -134,6 +140,8 @@ class Service:
             # One pipe keeps the request and Stop ahead of the completion
             # line. Older clients still use the ordinary stdout reader.
             env["CACHIVACHE_ORDERED_OUTPUT"] = "1"
+            if self._was_listening():
+                env["CACHIVACHE_LISTEN_ON_START"] = "1"
         try:
             self.proc = subprocess.Popen(
                 self.cfg.command,
@@ -201,9 +209,44 @@ class Service:
                 line = line.removeprefix("@cachivache-output ")
             elif stream == "stderr" and line.strip():
                 self.last_error = line.strip()
+            if self.cfg.name == "client" and channel == "stderr":
+                self._note_listening(line)
             self._write_log(channel, line)
             self.on_line(self.cfg.name, channel, line)
         pipe.close()
+
+    # How long after the client ended its hands-free listening is restored.
+    LISTEN_AGAIN_S = 600.0
+
+    def _note_listening(self, line: str) -> None:
+        if line.startswith("Listening… hands-free"):
+            self._hands_free = True
+            self._mark_listening()
+        elif line.startswith(("Stopped listening.", "✗ the microphone stopped")) and not self.stopping:
+            # The user's own off tap or Stop (not this supervisor's stop).
+            self._hands_free = False
+            self.listening_path.unlink(missing_ok=True)
+
+    def _mark_listening(self) -> None:
+        try:
+            self.listening_path.parent.mkdir(parents=True, exist_ok=True)
+            self.listening_path.touch(mode=0o600)
+            os.utime(self.listening_path)
+        except OSError:
+            pass
+
+    def _was_listening(self) -> bool:
+        """Whether the client was listening hands-free when it last ended,
+        at most LISTEN_AGAIN_S ago. An older mark is dropped: the microphone
+        does not open by itself hours later."""
+        try:
+            age = time.time() - self.listening_path.stat().st_mtime
+        except OSError:
+            return False
+        if 0 <= age <= self.LISTEN_AGAIN_S:
+            return True
+        self.listening_path.unlink(missing_ok=True)
+        return False
 
     def _reap(self, proc: subprocess.Popen[bytes]) -> None:
         code = proc.wait()
@@ -213,6 +256,9 @@ class Service:
         self._close_log()
         self.proc = None
         self.pid_path.unlink(missing_ok=True)
+        if self._hands_free:
+            self._hands_free = False
+            self._mark_listening()  # the restore window counts from this end
         if self.stopping:
             self._set("stopped")
         else:

@@ -78,7 +78,18 @@ def main():
         wait_for(lambda: app.has_results)
         assert not stage.view.get_mapped() and not status.get_mapped()
         present.assert_not_called()
+        deadline = time.monotonic() + 2.5
+        wait_for(lambda: time.monotonic() >= deadline)
+        assert not reported
+        app.show_window()
+        wait_for(lambda: status.get_mapped())
+        assert not stage.view.get_mapped() and not reported
+        status.results.set_active(True)
+        wait_for(lambda: bool(reported))
+        assert reported.pop() == ("tryon", "synthetic")
         stage.clear()
+        status.close()
+        present.reset_mock()
         assert not reported
         stage.show(result)
         wait_for(lambda: app.has_results)

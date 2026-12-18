@@ -65,7 +65,7 @@ REFUSED_MESSAGES = {
     "frame": "No new screen frame arrived after the cards were hidden, so the screen was not captured.",
 }
 STAGE_MASK_SETTLE_S = 0.05  # compositor frame after the stage confirmed it is hidden
-TRYON_SHOWN_S = 2.0  # for the window to say it painted the card naming the try-on provider
+TRYON_SHOWN_S = 30.0  # time to open Results and paint the provider notice, within the task budget
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
@@ -2372,6 +2372,8 @@ class Session:
         def on_dismiss() -> None:
             nonlocal closed
             closed = True  # he closed the card: nothing is sent, or what was sent is not shown
+            if not seen.done():
+                seen.set_result(False)  # stop waiting for an explicit reveal
             if job is not None:
                 job.cancel()
 
@@ -2404,8 +2406,11 @@ class Session:
             if not await publish(tryon_sending_card(product, using.name, cid, ack), first=True):
                 return await refuse("Try-on needs the Cachivache window: open the desktop app.")
             try:
-                async with asyncio.timeout(TRYON_SHOWN_S):
-                    await seen
+                async with asyncio.timeout(min(TRYON_SHOWN_S, self._left(started))):
+                    disclosed = await seen
+                if not disclosed or closed:
+                    log(f"task {t.id} try-on: closed before anything was sent")
+                    return await self._answer_finished(t)
             except TimeoutError:
                 with suppress(Exception):
                     await self.stage.dismiss(cid)

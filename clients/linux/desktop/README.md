@@ -31,6 +31,11 @@ the window while viewing results dismisses them. A capture mask hides
 the window and clears the cards, including any provider notice. Replayed
 cards never bring the window forward.
 
+For a live try-on, open **Results** within 30 seconds (or the remaining
+task time, if shorter). Your photo stays local until the provider notice
+has appeared in the visible window. Dismiss before that or let the
+request expire to cancel the upload.
+
 This applies to cards received by the desktop renderer. It does not
 control browser launches, notification fallbacks or where GNOME places
 the status window you open.

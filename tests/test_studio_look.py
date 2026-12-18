@@ -150,3 +150,20 @@ def test_a_preview_jpeg_decodes_small_and_gives_the_same_answer():
         f"p95 {fast[18] * 1e3:.1f} (n=20)"
     )
     assert statistics.median(fast) < statistics.median(full)
+
+
+def test_a_near_black_frame_asks_for_light_whatever_the_matte_says():
+    """Seen on the ThinkPad at night: the matte picked something out of a
+    black frame and the card asked him to face the camera."""
+    from PIL import Image
+
+    from freefall.studio import look as lk
+    from freefall.studio.capture import HINTS, Shutter
+
+    frame = Image.new("RGB", (192, 256), (18, 18, 20))
+    matte = Image.new("L", (192, 256), 0)
+    matte.paste(255, (60, 20, 130, 240))
+    seen = lk.look(0.0, frame, matte)
+    assert seen.person and seen.light < lk.DARK and not seen.framed
+    view, shot = Shutter(armed=False).see(seen)
+    assert view.hint == HINTS["light"] and shot is None

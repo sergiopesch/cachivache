@@ -184,12 +184,14 @@ class Shutter:
         want = self.poses[self._i]
         if not look.person:
             return "nobody"
+        # Light first: in a dark or blown-out frame the framing and the pose
+        # cannot be judged, and "more light" is the only hint that helps.
+        if not LIGHT_RANGE[0] <= look.light <= LIGHT_RANGE[1]:
+            return "light"
         if not look.framed:
             return "frame"
         if look.pose != want:
             return want
-        if not LIGHT_RANGE[0] <= look.light <= LIGHT_RANGE[1]:
-            return "light"
         if look.sharp < SHARP_MIN:
             return "blur"
         if self._anchor is not None:

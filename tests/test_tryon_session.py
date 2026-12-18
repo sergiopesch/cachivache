@@ -41,7 +41,7 @@ JEANS = Product(brand="Uniqlo", name="Slim Fit Jeans", url="https://www.uniqlo.c
         ("try the first one on", 0),
         ("try the last jacket on me", -1),
         ("can you try on number three?", 2),
-        ("put the second one on me", 1),
+        ("try on the first hoodie", 0),
         ("let me try on the third jacket", 2),
         ("pruébame el primero", 0),
         ("quiero probarme la segunda", 1),
@@ -52,7 +52,24 @@ def test_try_on_requests_in_the_fixed_grammar(said, which):
     assert answers.early_tryon(said) == which and answers.spoken_clause(said) is not None
 
 
-@pytest.mark.parametrize("said", ["try again", "try on", "try harder", "put it on the list", "try on the Zara one"])
+@pytest.mark.parametrize(
+    "said",
+    [
+        "try again",
+        "try on",
+        "try harder",
+        "put it on the list",
+        "put it on me",
+        "put the second one on me",
+        "try on the Zara one",
+        "try on the first song",
+        "try the last track on",
+        "ponme",
+        "ponme el primero",
+        "pruébame",
+        "probarme",
+    ],
+)
 def test_other_requests_are_not_try_on_requests(said):
     assert answers.early_tryon(said) is None
 
@@ -125,7 +142,7 @@ def test_provider_prefers_the_dedicated_key(monkeypatch):
     assert tryon.provider(Config()).name == "fashn"
 
 
-def _run(monkeypatch, text, mode="background", photos=True, products=(JACKET, JEANS), using=None):
+def _run(monkeypatch, text, mode="background", photos=True, products=(JACKET, JEANS), using=None, answer=None):
     from freefall.server.stage import StageHub
     from test_stage import TOKEN, _next
 
@@ -138,7 +155,7 @@ def _run(monkeypatch, text, mode="background", photos=True, products=(JACKET, JE
         return b"\xff\xd8\xffcloth"
 
     using = using or Wears()
-    monkeypatch.setattr(answers, "answer", never)
+    monkeypatch.setattr(answers, "answer", answer or never)
     monkeypatch.setattr(tryon, "provider", lambda cfg: using)
     monkeypatch.setattr(tryon, "garment", fetch)
     real = tryon.wear
@@ -213,6 +230,20 @@ def test_a_try_on_that_cannot_keep_the_photo_or_run_is_a_notice(monkeypatch, kw,
     assert (notice["kind"], notice["state"]) == ("status", "error") and words in notice["data"]["text"]
     if "mode" in kw or "photos" in kw or "products" in kw:
         assert using.got is None  # nothing left the machine
+
+
+@pytest.mark.parametrize("said", ["ponme", "ponme el primero", "try on the first song"])
+@pytest.mark.parametrize("mode", ["background", "dry-run"])
+def test_speech_that_is_not_a_clothing_try_on_never_reaches_the_provider(monkeypatch, said, mode):
+    """Codex review on #524: incomplete or unrelated speech must not send the photo."""
+
+    async def answer(request, provider, key, **kw):
+        return answers.Outcome("answer", "ok", "", [], {"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", answer)
+    using = Wears()
+    seen, cards, using = _run(monkeypatch, said, mode=mode, using=using, answer=answer)
+    assert using.got is None and not [c for c in cards if c["kind"] == "tryon"]
 
 
 def test_garment_pictures_come_only_from_allowed_hosts():

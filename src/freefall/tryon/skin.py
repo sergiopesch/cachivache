@@ -68,3 +68,80 @@ def skin(photo: Image.Image, matte: Image.Image, head: tuple[int, int, int, int]
     near = ImageChops.multiply(near, matte.point(lambda v: 255 if v >= BODY_FROM else 0))
     # Drop specks, then cover the outline of what is left.
     return near.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(7))
+
+
+# ----------------------------------------------------------------- clothing
+
+# Where the garment he is wearing is sampled, as shares of the body box:
+# rows from..to and columns from..to. The middle of the chest for a top,
+# both thighs for trousers: places that are clothing in a standing photo.
+PATCHES = {
+    "tops": ((0.27, 0.42, 0.38, 0.62),),
+    "bottoms": ((0.60, 0.72, 0.28, 0.44), (0.60, 0.72, 0.56, 0.72)),
+    "one-pieces": ((0.27, 0.42, 0.38, 0.62), (0.60, 0.72, 0.28, 0.44), (0.60, 0.72, 0.56, 0.72)),
+}
+BIN_MIN = 0.02  # a colour must fill this share of the sample to count as the garment's
+RIM = 7  # odd: pixels of the body's outline that may belong to the garment beside them
+CLOTHING_MIN = 0.35  # the garment's colours must cover this share of the band's body, or the map is not trusted
+
+
+def _bins(photo: Image.Image, blur: float = 1.5) -> Image.Image:
+    """Every pixel's colour as one of 256 coarse bins (3 bits red, 3 green, 2 blue)."""
+    r, g, b = (photo.filter(ImageFilter.GaussianBlur(blur)) if blur else photo).split()
+    return ImageChops.add(
+        ImageChops.add(r.point(lambda v: (v >> 5) << 5), g.point(lambda v: (v >> 5) << 2)), b.point(lambda v: v >> 6)
+    )
+
+
+def clothing(
+    photo: Image.Image,
+    matte: Image.Image,
+    box: tuple[int, int, int, int],
+    band: tuple[int, int],
+    category: str,
+    bare: Image.Image | None,
+) -> Image.Image | None:
+    """An L mask of the photo's size: 255 on body pixels in ``band`` (rows
+    top..bottom) that have the colours of the garment he is wearing there,
+    sampled from the photo at fixed places of the body ``box``. ``bare`` (the
+    skin map) is taken out. None when the garment's colours do not account
+    for most of the band's body: then nothing says where clothing is.
+
+    A positive map on purpose: a hand in shadow, a watch, a bag strap or
+    anything else that is not the sampled garment is simply not clothing."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    body = matte.point(lambda v: 255 if v >= BODY_FROM else 0)
+    if bare is not None:
+        body = ImageChops.multiply(body, ImageChops.invert(bare))
+    binned = _bins(photo)
+    counts = [0] * 256
+    total = 0
+    for r0, r1, c0, c1 in PATCHES[category]:
+        cut = (x0 + round(c0 * w), y0 + round(r0 * h), x0 + round(c1 * w), y0 + round(r1 * h))
+        if cut[2] <= cut[0] or cut[3] <= cut[1]:
+            continue
+        hist = binned.crop(cut).histogram(body.crop(cut))
+        counts = [a + n for a, n in zip(counts, hist)]
+        total += sum(hist)
+    if total < SAMPLE_MIN:
+        return None
+    worn = {i for i, n in enumerate(counts) if n >= BIN_MIN * total}
+    inside = Image.new("L", photo.size, 0)
+    inside.paste(255, (0, band[0], photo.size[0], band[1]))
+    inside = ImageChops.multiply(inside, body)
+    found = ImageChops.multiply(binned.point(lambda v: 255 if v in worn else 0), inside)
+    found = found.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(5))
+    found = ImageChops.multiply(found, inside)
+    if found.histogram()[255] < CLOTHING_MIN * max(1, inside.histogram()[255]):
+        return None
+    # The blur that steadies the colours also smears the garment's outline
+    # into the background. On the body's outer rim, beside the garment, take
+    # the pixels whose own (unblurred) colour is the garment's. The rim of
+    # anything else (a hand next to it) has other colours and is left alone.
+    whole = matte.point(lambda v: 255 if v >= BODY_FROM else 0)
+    rim = ImageChops.multiply(whole, ImageChops.invert(whole.filter(ImageFilter.MinFilter(RIM))))
+    sharp = _bins(photo, 0).point(lambda v: 255 if v in worn else 0)
+    edge = ImageChops.multiply(ImageChops.multiply(rim, found.filter(ImageFilter.MaxFilter(RIM))), inside)
+    edge = ImageChops.multiply(edge, sharp)
+    return ImageChops.lighter(found, edge)

@@ -20,19 +20,22 @@ as it is. Instead:
 4. Everything else is the studio photo's own pixels, and ``Kept`` counts it:
    ``altered`` (pixels outside the band's region that differ) must be 0.
 
-Skin is never generated. Inside the band, clothing may be taken only where
-an independent map says clothing can be: ``garment`` when the caller has one
-(a parsing model's), otherwise everything except the photo's own skin
-(tryon/skin.py: body pixels with the tone of his face). Hands, forearms and
-an open collar stay as photographed, and a proposal that would repaint a
-large area of skin (long sleeves over bare arms) is refused, not shown with
-his arms patched in. With no face tone to go by (a back view) there is no
-skin map and no compositing at all.
+Only clothing is generated. Inside the band, pixels may be taken only where
+an independent map says clothing is: ``garment`` when the caller has one (a
+parsing model's), otherwise the garment he is wearing in the photo, found
+by its own colours sampled at the chest or thighs (tryon/skin.py), minus
+everything with the tone of his face. It is a positive map: a hand in
+shadow, a watch or anything else that is not that garment stays as
+photographed. A proposal that would repaint a large area of such pixels
+(long sleeves over bare arms) is refused, not shown with his arms patched
+in, and when the garment's colours do not account for most of the band
+there is no compositing at all.
 
-Known limit, said plainly: clothing of his skin's tone counts as skin and
-stays as photographed, and an item that covers more skin than what he wears
-in the photo cannot be tried on until a local human-parsing model exists.
-That model is a download and so Sergio's decision.
+Known limit, said plainly: an item that covers more of him than what he
+wears in the photo cannot be tried on, and busy patterns or strong shadows
+can make the map too small to trust (then the try-on is refused). A local
+human-parsing model would lift both; it is a download and so Sergio's
+decision.
 
 Pillow only. Nothing here calls a provider or writes a file.
 """
@@ -230,18 +233,32 @@ def back(
         safe = garment.resize(small, Image.Resampling.BILINEAR).point(lambda v: 255 if v >= 250 else 0)
         # The map is the authority: what it leaves out simply stays the photo.
         bare = Image.new("L", small, 0)
+        exact = ImageChops.lighter(
+            garment.point(lambda v: 255 if v >= 250 else 0),
+            ImageChops.invert(matte.point(lambda v: 255 if v >= BODY_FROM else 0)),
+        )
     else:
-        from .skin import skin
+        from .skin import clothing, skin
 
-        found = skin(studio, matte, (x0, y0, x1, neck))
-        if found is None:
+        tone = skin(studio, matte, (x0, y0, x1, neck))
+        if tone is None:
             raise Misaligned("try-on: I cannot tell skin from clothing in this photo")
-        bare = found.resize(small, Image.Resampling.BILINEAR).point(lambda v: 255 if v else 0)
-        safe = ImageChops.invert(bare)
+        worn = clothing(studio, matte, (x0, y0, x1, y1), (top, bottom), category, tone)
+        if worn is None:
+            raise Misaligned("try-on: I cannot tell where the clothing is in this photo")
+        # Clothing may be generated on the garment he is wearing (its own
+        # colours, sampled from the photo) and on the white beside the body
+        # where a bulkier item would reach. Every other body pixel is his.
+        worn_small = worn.resize(small, Image.Resampling.BILINEAR).point(lambda v: 255 if v >= 128 else 0)
+        safe = ImageChops.lighter(worn_small, ImageChops.invert(body_small))
+        # Measured away from outlines, which the small copy cannot place exactly.
+        bare = ImageChops.multiply(body_small, ImageChops.invert(worn_small)).filter(ImageFilter.MinFilter(3))
+        # The exact limit, at the photo's own size: the garment he wears, or off the body.
+        exact = ImageChops.lighter(worn, ImageChops.invert(matte.point(lambda v: 255 if v >= BODY_FROM else 0)))
     repainted = ImageChops.multiply(ImageChops.multiply(changed, bare), ImageChops.multiply(band, below_neck))
     skin_share = repainted.histogram()[255] / max(1, body_small.histogram()[255])
     if skin_share > SKIN_MAX:
-        raise Misaligned(f"try-on: the item would cover skin I must not redraw ({skin_share:.0%} of the body)")
+        raise Misaligned(f"try-on: the item would cover parts of you I must not redraw ({skin_share:.0%} of the body)")
     region = ImageChops.multiply(ImageChops.multiply(allowed, band), safe)
     seam = max(1, round(0.012 * height / WORK)) * 2 + 1
     mask = ImageChops.multiply(changed.filter(ImageFilter.MaxFilter(seam)), region)
@@ -262,6 +279,7 @@ def back(
     # outline and skin map, no proposal in it). Outside it the result must
     # be the photo. Nearest-neighbour up, so it never grows into skin.
     limit = ImageChops.multiply(region.resize((w, h), Image.Resampling.NEAREST), gate.point(lambda v: 255 if v else 0))
+    limit = ImageChops.multiply(limit, exact)
     mask = ImageChops.multiply(mask, limit)
 
     out = Image.composite(prop, studio, mask)

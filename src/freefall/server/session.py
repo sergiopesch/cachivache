@@ -1900,6 +1900,10 @@ class Session:
         if not await publish(camera_card(Shutter(armed=False).view, cid), first=True):
             return await refuse("Photos need the Cachivache window: open the desktop app.")
         await self.label("Camera")
+        if closed:
+            # Closed while the label went out, before any capture existed to
+            # cancel: the camera is never opened.
+            return await ended_quietly("Capture closed.")
         job = asyncio.ensure_future(live.photos(show, armed=False))
         try:
             done = await job

@@ -185,8 +185,67 @@ def test_a_top_with_a_repainted_hand_never_changes_the_hand():
     d = ImageDraw.Draw(new)
     d.rectangle(TORSO, fill=(170, 30, 30))
     d.rectangle(HAND, fill=(0, 250, 0))
-    with pytest.raises(back.Misaligned, match="skin"):
+    with pytest.raises(back.Misaligned, match="must not redraw"):
         back.back(studio, matte, f, back.frame(new, matte).image, "tops")
+
+
+@pytest.mark.parametrize("fill", [(105, 86, 72), (60, 45, 40), (230, 200, 180), (20, 20, 20), (120, 120, 120)])
+def test_a_hand_of_any_tone_is_not_clothing(fill):
+    """Codex's third reproduction (#524): a hand in shadow misses the face
+    tone. It is still not the garment he wears, so it is never generated."""
+    studio, matte = photo()
+    ImageDraw.Draw(studio).rectangle(HAND, fill=fill)
+    ImageDraw.Draw(matte).rectangle(HAND, fill=255)
+    f = back.frame(studio, matte)
+    new = studio.copy()
+    d = ImageDraw.Draw(new)
+    d.rectangle(TORSO, fill=(170, 30, 30))
+    d.rectangle(HAND, fill=(0, 250, 0))
+    with pytest.raises(back.Misaligned, match="must not redraw"):
+        back.back(studio, matte, f, back.frame(new, matte).image, "tops")
+    # With the hand only touched up, the top changes and the hand stays his.
+    new = studio.copy()
+    d = ImageDraw.Draw(new)
+    d.rectangle(TORSO, fill=(170, 30, 30))
+    d.rectangle((HAND[0] + 10, HAND[1] + 10, HAND[0] + 30, HAND[1] + 40), fill=(0, 250, 0))
+    out, kept = back.back(studio, matte, f, back.frame(new, matte).image, "tops")
+    assert kept.altered == 0 and same(out, studio, HAND) and out.getpixel((300, 340))[0] > 140
+
+
+def test_clothing_is_found_by_the_colours_he_is_wearing():
+    from freefall.tryon import skin
+
+    studio, matte = with_hand()
+    d = ImageDraw.Draw(studio)
+    d.rectangle((TORSO[0], 300, TORSO[2], 330), fill=(240, 240, 240))  # a stripe across the chest sample
+    box = (175, 100, 370, 800)
+    tone = skin.skin(studio, matte, (HEAD[0], HEAD[1], HEAD[2], 205))
+    worn = skin.clothing(studio, matte, box, (205, 534), "tops", tone)
+    assert worn.getpixel((300, 400)) == 255 and worn.getpixel((300, 315)) == 255  # the top and its stripe
+    assert worn.getpixel((200, 385)) == 0 and worn.getpixel((300, 650)) == 0  # hand; legs are outside the band
+    assert worn.getpixel((100, 400)) == 0
+
+
+def test_a_band_the_garments_colours_do_not_explain_is_not_trusted():
+    from freefall.tryon import skin
+
+    studio, matte = photo()
+    d = ImageDraw.Draw(studio)
+    for i, y in enumerate(range(TORSO[1], TORSO[3], 20)):  # every stripe another colour
+        d.rectangle((TORSO[0], y, TORSO[2], y + 19), fill=((i * 53) % 256, (i * 97) % 256, (i * 151) % 256))
+    d.rectangle((280, 275, 320, 330), fill=(40, 60, 150))  # only a small badge has the sampled colour
+    tone = skin.skin(studio, matte, (HEAD[0], HEAD[1], HEAD[2], 205))
+    worn = skin.clothing(studio, matte, (230, 100, 370, 800), (205, 534), "tops", tone)
+    f = back.frame(studio, matte)
+    if worn is None:
+        with pytest.raises(back.Misaligned):
+            back.back(studio, matte, f, worn_top(studio, matte), "tops")
+
+
+def worn_top(studio, matte):
+    new = studio.copy()
+    ImageDraw.Draw(new).rectangle(TORSO, fill=(170, 30, 30))
+    return back.frame(new, matte).image
 
 
 def test_a_hand_the_provider_only_touched_up_stays_the_photos_hand():

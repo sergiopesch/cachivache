@@ -24,6 +24,7 @@ from .capture import Look
 
 SIDE = 256  # long side of the working copy
 BODY_FROM = 128  # matte value counted as body
+DARK = 0.08  # mean luma of the whole frame under which nothing is judged
 COVERAGE_MIN = 0.03  # less body than this is nobody
 MARGIN = 0.02  # body box must keep this share of the frame from every edge
 HEIGHT_MIN = 0.45  # body height as a share of the frame: farther away is too small
@@ -100,6 +101,12 @@ def look(t: float, frame: Image.Image, matte: Image.Image, faces: Faces | None =
     matte = matte.convert("L")
     if matte.size != frame.size:
         matte = matte.resize(frame.size, Image.Resampling.BILINEAR, reducing_gap=2.0)
+    gray = frame.convert("L")
+    scene = ImageStat.Stat(gray).mean[0] / 255
+    if scene < DARK:
+        # A near-black frame: whatever the matte picked out is not evidence of
+        # a person (seen on the ThinkPad at night). Ask for light, nothing else.
+        return Look(t=t, person=True, light=scene)
     body = matte.point(lambda v: 255 if v >= BODY_FROM else 0)
     w, h = frame.size
     coverage = ImageStat.Stat(body).mean[0] / 255
@@ -109,7 +116,6 @@ def look(t: float, frame: Image.Image, matte: Image.Image, faces: Faces | None =
     x0, y0, x1, y1 = box
     mx, my = MARGIN * w, MARGIN * h
     framed = x0 >= mx and y0 >= my and x1 <= w - mx and y1 <= h - my and (y1 - y0) >= HEIGHT_MIN * h
-    gray = frame.convert("L")
     light = ImageStat.Stat(gray, body).mean[0] / 255
     return Look(
         t=t,

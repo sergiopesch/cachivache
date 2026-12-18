@@ -844,19 +844,21 @@ _ORD = {
 _ORD_EN = r"first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|last"
 _NUM_EN = r"one|two|three|four|five|six|[1-6]"
 _THING_EN = (
-    rf"(?:(?P<it>it|that|this|that one|this one)|the (?P<ord>{_ORD_EN})(?: one| item| [a-z-]+)?"
+    rf"(?:(?P<it>it|that|this|that one|this one)|the (?P<ord>{_ORD_EN})(?: (?P<noun>[a-z-]+(?: [a-z-]+)?))?"
     rf"|(?:number|item) (?P<num>{_NUM_EN}))"
 )
+# Only "try … on": the words for putting clothes on to see them. Not "put"
+# or "ponme" (music, lists), and never a bare verb with nothing to try.
 _TRYON_EN = re.compile(
     r"(?:can you |could you |can i |let me |i want to |i'd like to |i would like to |let's |lets )?"
-    rf"(?:try {_THING_EN} on(?: me)?|try on {_THING_EN.replace('P<', 'P<b_')}|put {_THING_EN.replace('P<', 'P<c_')} on me)",
+    rf"(?:try {_THING_EN} on(?: me)?|try on {_THING_EN.replace('P<', 'P<b_')})",
     re.I,
 )
 _ORD_ES = r"primero|primera|primer|segundo|segunda|tercero|tercera|tercer|cuarto|cuarta|quinto|quinta|último|última|ultimo|ultima"
 _TRYON_ES = re.compile(
     r"(?:quiero |quisiera |puedo |déjame |dejame )?"
-    r"(?:(?:pruébame|pruebame|probarme|ponme)(?P<it>lo|la)?|(?:pruébamelo|pruebamelo))"
-    rf"(?: (?:el|la) (?:(?P<ord>{_ORD_ES})|número (?P<num>uno|dos|tres|cuatro|cinco|[1-6])))?",
+    r"(?:(?:pruébame|pruebame|probarme)(?P<it>lo|la)"
+    rf"|(?:pruébame|pruebame|probarme) (?:el|la) (?:(?P<ord>{_ORD_ES})|número (?P<num>uno|dos|tres|cuatro|cinco|[1-6])))",
     re.I,
 )
 
@@ -864,14 +866,20 @@ _TRYON_ES = re.compile(
 def early_tryon(clause: str) -> int | None:
     """Which product of the last shop card to try on (0 = first, -1 = last),
     for a request in a fixed grammar ("try on the second one", "try it on",
-    "pruébame el primero"); None for anything else. Such a request can only
-    start a try-on, so no router is asked."""
+    "try the last jacket on", "pruébame el primero"); None for anything
+    else. A thing named after the position must be "one", "item" or clothing
+    ("try on the first song" is not a try-on). Such a request can only start
+    a try-on, so no router is asked; because it sends his photo to the
+    try-on provider, anything short of this grammar is not one."""
     text = clause.strip().lstrip("¿¡").rstrip("?.!").strip()
     text = re.sub(r"^(?:(?:please|hey|ok|okay|so|um|uh|cachivache|oye|por favor)[,\s]+)+", "", text, flags=re.I)
     text = re.sub(r"[,\s]+(?:please|por favor)$", "", text, flags=re.I)
     m = _TRYON_EN.fullmatch(text)
     if m:
-        for pre in ("", "b_", "c_"):
+        for pre in ("", "b_"):
+            noun = m.group(pre + "noun")
+            if noun and noun.casefold() not in ("one", "item") and not _garment(noun):
+                return None
             word = m.group(pre + "ord") or m.group(pre + "num")
             if word:
                 return _ORD[word.casefold()]

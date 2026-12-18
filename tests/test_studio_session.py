@@ -64,7 +64,7 @@ async def _ready():
     return object()
 
 
-def _run(monkeypatch, photos, text="take my picture", window=True, during=None, answer=None):
+def _run(monkeypatch, photos, text="take my picture", window=True, during=None, answer=None, before=None):
     if getattr(live.matter, "__module__", "") == live.__name__:
         monkeypatch.setattr(live, "matter", _ready)  # a loaded model, unless the test set its own
     from freefall.server.stage import StageHub
@@ -105,6 +105,8 @@ def _run(monkeypatch, photos, text="take my picture", window=True, during=None, 
                 cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
                 async with ta._session(cfg, "dry-run") as (ws, s):
                     s.stage = stage
+                    if before:
+                        await before(stage, win)
                     await ta._send(ws, "input.text.append", text=text)
                     if during:
                         await during(stage, win)
@@ -201,6 +203,39 @@ def test_closing_the_camera_card_stops_the_capture_and_nothing_more_is_shown(mon
     assert "dismiss" in kinds and "card" not in kinds[kinds.index("dismiss") :]
     assert seen[-1]["data"]["state"] == "done"
     assert not [e for e in seen if e["type"] == "error"]
+
+
+def test_a_card_closed_before_the_capture_starts_never_opens_the_camera(monkeypatch):
+    """Codex review on #524: Dismiss can land while the label goes out,
+    before there is a capture to cancel."""
+    from freefall.server.session import Session
+
+    async def photos(show, **kw):
+        raise AssertionError("the camera was opened after the card was closed")
+
+    real = Session.label
+    hold = {}
+
+    async def label(self, text):
+        if text == "Camera":
+            # The window dismisses the camera card now; wait until the hub has taken it down.
+            reader, writer = hold["win"]
+            cid = next(iter(self.stage.cards))
+            writer.write(json.dumps({"type": "card_action", "card": cid, "action": "dismiss"}).encode() + b"\n")
+            await writer.drain()
+            async with asyncio.timeout(2):
+                while cid in self.stage.cards:
+                    await asyncio.sleep(0.01)
+        return await real(self, text)
+
+    monkeypatch.setattr(Session, "label", label)
+
+    async def during(stage, win):
+        hold["win"] = win
+
+    hold_run = _run  # the window must be known before the request is sent
+    seen, shown = hold_run(monkeypatch, photos, during=None, before=during)
+    assert seen[-1]["data"]["state"] == "done" and not [e for e in seen if e["type"] == "error"]
 
 
 def test_with_no_window_connected_the_camera_never_opens(monkeypatch):

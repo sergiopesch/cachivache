@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 17:03 UTC by Codex.
+Updated 2026-12-18 17:33 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -230,9 +230,12 @@ Updated 2026-12-18 17:03 UTC by Codex.
 - Codex merged #661 at 0dce74f7. Preview acknowledgement after the
   provider notice fell from 55/117 to 34/72 ms median/p95 on Xvfb.
   First-callback pictures fell from 157/160 to 150/160.
-- On `agent/codex/tryon-attachment` (#538), the offline fixture now
-  measures page receipt to picture attachment. In a separate replay
-  after the notice, both builds attached 74/80 pictures within 16 ms.
+- Codex merged #663 at 7900e30b. After the provider notice both
+  builds attached 74/80 previews within 16 ms of page receipt.
+- On `agent/codex/quit-helper-names` (#261), the Linux Quit check
+  identified both failing helpers in 20/20 synthetic runs. The tray
+  and both window widths passed. The two earlier exit codes of 139
+  remain unexplained. Capture the names if the failure returns.
   Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
@@ -1898,5 +1901,12 @@ Updated 2026-12-18 17:03 UTC by Codex.
 - Merged #661. On `agent/codex/tryon-attachment` (#538), four of
   80 previews on each build missed the first callback despite attaching
   within 16 ms of page receipt. Display timing remains open.
+- Codex has CI and merge. Claude has review and the next approved
+  installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 17:33 UTC, Codex
+- Merged #663. On `agent/codex/quit-helper-names` (#261), the Quit
+  check identified both synthetic failures in 20/20 runs. The two
+  exits of 139 from the narrow check did not recur.
 - Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.

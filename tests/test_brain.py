@@ -596,51 +596,6 @@ def test_done_after_confirmed_system_actions_only_skips_the_screen_check():
     assert not any("step_done" in c["questions"] for c in decider.calls)
 
 
-def test_done_after_changing_nothing_and_saying_why_ends_the_task_at_once():
-    # 18 Dec: "play some Guns and Roses" reached the planner, which has no
-    # music search. It said so and ended; the screen check scored p=0.00 and
-    # sent it round until the turn limit, 20 s later.
-    decider = FakeDecider({"risk": 0, "step_done": 0.0})
-    lines = 'say "I can\'t pick an artist with these controls."\ndone "Unable to select the requested artist"\n'
-    brain, provider, backend, _ = make([lines], decider=decider)
-    brain.cfg.dry_run = False
-    result = asyncio.run(brain.run("play some Guns and Roses"))
-    assert result.status == "done" and result.summary.startswith("Unable") and result.verified_p is None
-    assert len(provider.calls) == 1
-    assert not any("step_done" in c["questions"] for c in decider.calls)
-
-
-def test_a_claim_of_success_without_any_action_is_still_checked():
-    # Codex on #684: a say line is no proof that nothing was needed.
-    decider = FakeDecider({"risk": 0, "step_done": 0.0})
-    brain, provider, backend, _ = make(['say "I did it."\ndone "muted"\n'] * 3, decider=decider)
-    brain.cfg.dry_run = False
-    result = asyncio.run(brain.run("Mute the music"))
-    assert any("step_done" in c["questions"] for c in decider.calls)
-    assert result.verified_p is not None
-
-
-def test_an_inability_mentioned_beside_a_claim_of_success_is_still_checked():
-    decider = FakeDecider({"risk": 0, "step_done": 0.0})
-    lines = 'say "I cannot see the indicator but I muted the music."\ndone "muted"\n'
-    brain, provider, backend, _ = make([lines] * 3, decider=decider)
-    brain.cfg.dry_run = False
-    result = asyncio.run(brain.run("Mute the music"))
-    assert any("step_done" in c["questions"] for c in decider.calls) and result.verified_p is not None
-
-
-def test_a_say_line_of_an_earlier_task_does_not_end_the_next_one():
-    decider = FakeDecider({"risk": 0, "step_done": 0.9})
-    brain, provider, backend, _ = make(
-        ['say "I can\'t do that here."\ndone "Unable to do that"\n', 'done "b"\n'], decider=decider
-    )
-    brain.cfg.dry_run = False
-    first = asyncio.run(brain.run("play some Guns and Roses"))
-    assert first.status == "done" and first.verified_p is None
-    second = asyncio.run(brain.run("something else"))
-    assert second.verified_p == 0.9
-
-
 def test_a_failed_system_action_is_still_checked():
     class Failing(Acking):
         async def execute(self, cmd, frame):

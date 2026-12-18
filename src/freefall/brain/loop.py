@@ -1405,26 +1405,10 @@ class Brain:
                 self.print(f"released held input: {' '.join(e.describe() for e in released)}")
             raise
 
-    # A done summary that is itself the statement that the task could not
-    # be done ("Unable to select the requested artist"). A summary that
-    # claims an effect ("muted"), whatever else was said, is not one.
-    _CANNOT = re.compile(
-        r"^\W*(?:unable\s+to|cannot|can(?:'|’)?t|can\s+not|could\s+not|couldn(?:'|’)?t|not\s+able\s+to|"
-        r"not\s+possible|no\s+way\s+to)\b",
-        re.I,
-    )
-
-    def _gave_up(self, summary: str) -> bool:
-        """Whether this task ended by saying it could not be done: the done
-        summary says so outright, and the model told the user in this task."""
-        mine = self.said[getattr(self, "_said_before", 0) :]
-        return bool(mine) and bool(self._CANNOT.match(summary or ""))
-
     async def _run(self, task: str) -> RunResult:
         self.task = task
         # A done after confirmed off-screen actions only is trusted (see below).
         self._off_screen_ok = self._screen_acted = False
-        self._said_before = len(self.said)  # say lines of earlier tasks are not this task's
         start = self.clock.now()
         if self.tasks.active() is None:
             self.tasks.add(task, activate=True)
@@ -1526,22 +1510,6 @@ class Brain:
                     # so a screenshot check could only doubt them and repeat
                     # the action (17 Dec: "turn the music lower" ran twice).
                     self._log("done_trusted", turn=turn, reason="confirmed system actions only")
-                    result.status, result.summary, result.verified_p = "done", summary, None
-                    break
-                if (
-                    not self.cfg.dry_run
-                    and not self._off_screen_ok
-                    and not self._screen_acted
-                    and self._gave_up(summary)
-                ):
-                    # The model changed nothing in this task and said it
-                    # cannot do it ("I can't select that artist with the
-                    # controls I have"). There is no effect for a screenshot
-                    # to show: the check can only say "not done" and send
-                    # the model round again (18 Dec, Sergio's spoken test:
-                    # six turns and 20 s for one request, ended at the turn
-                    # limit). A claim of success is still checked.
-                    self._log("done_trusted", turn=turn, reason="nothing was changed, the model said it cannot")
                     result.status, result.summary, result.verified_p = "done", summary, None
                     break
                 p = await self._verify_done(summary) if self.cfg.verify_done else None

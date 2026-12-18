@@ -20,8 +20,9 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 #focus:has(:not(.cc-from-working) > .cc-notice) { max-width: 460px; }
 #focus:has(.cc-notice) + #rail,
 #rail:empty { display: none; }
-.cc-notice { --cc-gap: 10px; --cc-radius: 24px; }
-:not(.cc-from-working) > .cc-notice { --cc-pad: 20px; }
+.cc-notice { --cc-radius: 24px; }
+/* A notice replacing a placeholder keeps the first line at the same inset. */
+:not(.cc-from-working) > .cc-notice { --cc-pad: 20px; --cc-gap: 10px; }
 .cc-notice .cc-message { font-size: 1rem; color: var(--cc-muted); }
 #rail {
   display: grid;
@@ -42,6 +43,8 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 /* A working caption and its result share a top edge. Align the controls
    with the first line even if the heading wraps or reserves two lines. */
 #focus .cc-from-working .cc-card .cc-header { align-items: flex-start; }
+/* The placeholder cannot tell whether a track or "Nothing playing" will arrive. */
+.cc-from-working .cc-playing h2 { min-block-size: 2lh; }
 #focus .cc-from-working .cc-card h2 {
   box-sizing: border-box;
   padding-block-start: max(0px, 18px - .5lh);

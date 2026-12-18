@@ -106,7 +106,7 @@ def test_after_search_is_chosen_nothing_goes_to_the_planner():
     async def slow_search(query, key):
         await asyncio.sleep(1)
 
-    with pytest.raises(web.SearchError, match="no Brave Search key"):
+    with pytest.raises(web.SearchKeyError, match="no Brave Search key"):
         run(answers.answer("weather", FakeProvider(script="SEARCH weather\n"), None, today=TODAY))
     with pytest.raises(web.SearchError, match="in time"):
         run(
@@ -132,6 +132,60 @@ def test_after_search_is_chosen_nothing_goes_to_the_planner():
 def test_a_direct_answer_needs_no_search():
     out = run(answers.answer("12 inches in cm", FakeProvider(script="ANSWER 30.48 cm\n"), None, today=TODAY))
     assert (out.kind, out.text) == ("answer", "30.48 cm")
+
+
+@pytest.mark.parametrize(
+    "status, code",
+    [
+        (None, None),
+        (401, None),
+        (403, None),
+        (422, "SUBSCRIPTION_TOKEN_INVALID"),
+        (422, "VALIDATION"),
+        (429, None),
+        (503, None),
+    ],
+)
+def test_search_failure_prompt_distinguishes_key_problems_from_temporary_errors(monkeypatch, status, code):
+    import httpx
+
+    class Client:
+        async def get(self, *args, **kwargs):
+            assert status is not None, "A missing key must not start a search"
+            return httpx.Response(status, json={"error": {"code": code, "detail": "private response body"}})
+
+    monkeypatch.setattr(web, "client", lambda url: Client())
+    answer = answers.answer
+
+    async def search(*a, **kw):
+        key = "synthetic" if status is not None else None
+        return await answer("sample", FakeProvider(script="SEARCH sample\n"), key, today=TODAY, search=web.search)
+
+    seen, shown, _ = _stage_session_answer(monkeypatch, True, search)
+    (notice,) = [m for m in shown if m["type"] == "card"]
+    assert notice["state"] == "error"
+    if status in (None, 401, 403) or code == "SUBSCRIPTION_TOKEN_INVALID":
+        assert notice["title"] == "Cachivache keys" and notice["data"]["text"] == "Check your Brave Search key."
+    else:
+        assert notice["title"] == "Web search failed" and notice["data"]["text"] == "Try again later."
+    assert not any(e["type"] in ("computer.commands", "error") for e in seen)
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["private", "[]", '{"error":null}', '{"error":{"code":"VALIDATION","detail":"SUBSCRIPTION_TOKEN_INVALID"}}'],
+)
+def test_other_422_responses_keep_only_the_status(monkeypatch, body):
+    import httpx
+
+    class Client:
+        async def get(self, *args, **kwargs):
+            return httpx.Response(422, text=body)
+
+    monkeypatch.setattr(web, "client", lambda url: Client())
+    with pytest.raises(web.SearchError, match=r"^Brave Search: HTTP 422$") as caught:
+        run(web.search("sample", "synthetic"))
+    assert not isinstance(caught.value, web.SearchKeyError)
 
 
 def test_a_search_failure_is_reported_not_retried_through_a_browser():
@@ -1405,7 +1459,7 @@ def test_a_failed_answer_takes_its_half_written_card_down(monkeypatch):
     answer, notice = cards[0], cards[-1]
     assert answer["kind"] == "answer" and {"type": "dismiss", "id": answer["id"]} in shown
     assert (notice["kind"], notice["state"]) == ("status", "error")
-    assert notice["data"]["text"].startswith("Web search failed")
+    assert notice["title"] == "Web search failed" and notice["data"]["text"] == "Try again later."
     assert not [e for e in seen if e["type"] == "error"]
     assert [m["kind"] for m in replay if m.get("type") == "card"] == ["status"]
 
@@ -2069,10 +2123,14 @@ class _Window:
 
 
 @pytest.mark.parametrize(
-    "capabilities,carded",
-    [(("answers.disclosed",), True), (("answers.disclosed", "speech.hands_free"), False)],
+    "capabilities,connected,carded",
+    [
+        (("answers.disclosed",), True, True),
+        (("answers.disclosed",), False, False),
+        (("answers.disclosed", "speech.hands_free"), True, False),
+    ],
 )
-def test_unclear_speech_is_a_short_lived_card_unless_heard_hands_free(monkeypatch, capabilities, carded):
+def test_unclear_speech_is_a_short_lived_card_unless_heard_hands_free(monkeypatch, capabilities, connected, carded):
     """With the stage up a refusal is a small card that leaves by itself, and
     no notification (#410). Hands-free speech that was no request stays quiet:
     the error event goes out as before and the client ignores it."""
@@ -2086,7 +2144,8 @@ def test_unclear_speech_is_a_short_lived_card_unless_heard_hands_free(monkeypatc
     async def go():
         hub = StageHub(TOKEN)
         window = _Window()
-        hub.stages.add(_Stage(writer=window))
+        if connected:
+            hub.stages.add(_Stage(writer=window))
         cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
         async with _session(cfg, "dry-run", capabilities) as (ws, s):
             s.stage = hub
@@ -2104,11 +2163,60 @@ def test_unclear_speech_is_a_short_lived_card_unless_heard_hands_free(monkeypatc
         assert not errors
         (card,) = cards
         assert (card["kind"], card["state"], card["data"]["variant"]) == ("status", "error", "notice")
-        assert card["data"]["text"].startswith("I heard more than one thing")
+        assert card["data"]["text"] == "Please say one request."
         assert gone == [card["id"]] and not left
     else:
         assert [e["data"]["code"] for e in errors] == ["unclear"]
-        assert not cards
+        assert errors[0]["data"]["message"].startswith("I heard more than one thing")
+        assert not cards and not left
+
+
+@pytest.mark.parametrize(
+    "said,reason,title,prompt",
+    [
+        ("I was wondering how to pause and open Firefox.", None, "Question or command?", "Ask your question directly."),
+        ("What about in Madrid?", None, "Missing context", "Ask the full question."),
+        ("What about in Madrid?", "missing", "Answers unavailable", "Ask the full question."),
+        ("Who is Ada Lovelace?", "failed", "No response", "Please try again."),
+    ],
+)
+def test_speech_notice_gives_one_short_next_step(monkeypatch, said, reason, title, prompt):
+    from freefall.server import session as session_mod
+    from freefall.server.stage import StageHub, _Stage
+
+    from test_stage import TOKEN
+
+    real = session_mod.get_provider
+
+    def provider(spec, cfg):
+        if spec == "fake:router" and reason == "missing":
+            raise ValueError("no such model")
+        return real(spec, cfg)
+
+    async def answer(*a, **kw):
+        if reason == "failed":
+            raise answers.RouteError("private diagnostic")
+        return None
+
+    monkeypatch.setattr(session_mod, "get_provider", provider)
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def go():
+        hub = StageHub(TOKEN)
+        window = _Window()
+        hub.stages.add(_Stage(writer=window))
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            s.stage = hub
+            await s.start(said, user=True, stt_ms=5)
+            seen = await _events(ws)
+            assert not any(e["type"] in ("error", "computer.commands") for e in seen)
+            return [m for m in window.got if m["type"] == "card"]
+
+    working, notice = asyncio.run(go())
+    assert _is_working(working) and working["id"] == notice["id"]
+    assert notice["title"] == title and notice["data"] == {"variant": "notice", "text": prompt}
+    assert len(notice["data"]["text"].split()) <= 5
 
 
 def test_a_failed_search_is_a_card_hands_free_too(monkeypatch):
@@ -2138,7 +2246,7 @@ def test_a_failed_search_is_a_card_hands_free_too(monkeypatch):
 
     seen, cards = asyncio.run(go())
     assert not [e for e in seen if e["type"] == "error"]
-    assert cards[-1]["data"]["text"].startswith("Web search failed") and cards[-1]["title"] == "That didn't work"
+    assert cards[-1]["title"] == "Web search failed" and cards[-1]["data"]["text"] == "Try again later."
 
 
 def test_a_request_shows_a_working_card_at_once_and_the_answer_takes_its_place(monkeypatch):

@@ -358,15 +358,17 @@ class Session:
         )
         return delivered > 0
 
-    async def _refuse(self, code: str, message: str, *, heard: bool = False) -> None:
+    async def _refuse(self, code: str, message: str, *, heard: bool = False, notice_code: str | None = None) -> None:
         """Tell the user a request was refused or failed: a small card that
         leaves by itself when a stage takes it, else the `error` event (the
         client's notification). `heard`: speech that held no single request;
-        a client listening hands-free ignores that quietly, so no card."""
+        a client listening hands-free ignores that quietly, so no card.
+        A more specific notice code selects the stage prompt only. The
+        fallback notification keeps its original code and full message."""
         if self.stage is not None and not (heard and "speech.hands_free" in self.capabilities):
             from .cards import notice_card
 
-            card = notice_card(code, message, self._result_id())
+            card = notice_card(notice_code or code, message, self._result_id())
             try:
                 async with self._showing() as stage_ok:
                     shown = stage_ok and await self.show_card(card, keep_undelivered=False)
@@ -1409,6 +1411,8 @@ class Session:
                     found = [(r, self._spoken_intent(matched)(r)) for r in several]
                     kinds = [(i.kind if i.kind != "media" else i.text) for _, i in found if i]
                     kinds += ["pause" for r, i in found if i is None and instant.bare_pause(r)]
+                    # "Turn it up and then turn it down": both are the sound.
+                    kinds += ["volume" for r, i in found if i is None and instant.bare_it(r)]
                     # Two that undo or replace each other ("turn it down…
                     # turn it up", "play jazz… play rock") are not a list:
                     # the usual path asks for a repeat.
@@ -1417,6 +1421,10 @@ class Session:
                         or {"play", "pause"} <= set(kinds)
                         or {"music", "pause"} <= set(kinds)
                     )
+                    # "Play some music. The screen is too bright. Turn it
+                    # down.": the "it" may be the screen, so nothing runs.
+                    # Nor when one of them undoes itself (Codex on #584).
+                    clash = clash or instant.it_is_loose(text, several) or any(instant.it_both_ways(r) for r in several)
                     if not clash:
                         return await self.start_chain(several, mode, decider, stt_ms=stt_ms)
                     # Also when they came in one sentence ("turn it down and
@@ -1446,6 +1454,20 @@ class Session:
                     # its "it" may point at another of them.
                     said = None if getattr(self, "_one_of_several", False) else text
                     intent = matched(clause) or matched(instant.spoken_form(clause, said))
+                    if (
+                        intent is None
+                        and said is not None
+                        and (instant.it_is_loose(text, [clause]) or instant.it_both_ways(clause))
+                    ):
+                        # "The screen is too bright. Turn it down." The
+                        # planner would get only the clause and guess the
+                        # volume; "turn it up and then turn it down" undoes
+                        # itself. Ask for a repeat instead.
+                        t = self._new_task(text)
+                        self.user_tasks.add(t.id)
+                        self.current = t.id
+                        self.job = asyncio.create_task(self._unclear(t))
+                        return self.describe(t)
                 if intent is not None:
                     # Only the accepted clause is the task: its title is what a
                     # later task.activate hands to the planner.
@@ -1500,7 +1522,7 @@ class Session:
         log(f"task {t.id} wondering not planned: {why}")
         self.stopped.add(t.id)
         self.tasks.note(message, t.id)
-        await self._refuse("unclear", message)
+        await self._refuse("unclear", message, notice_code="indirect")
         return await self._answer_finished(t)
 
     def _new_task(self, text):
@@ -1658,7 +1680,7 @@ class Session:
                 # review on #391): say the model is missing, plan nothing.
                 self.stopped.add(t.id)
                 self.tasks.note(FOLLOW_UP_NO_MODEL, t.id)
-                await self._refuse("unclear", FOLLOW_UP_NO_MODEL)
+                await self._refuse("unclear", FOLLOW_UP_NO_MODEL, notice_code="no_model")
                 return await self._answer_finished(t)
             if answers.wondered(request):
                 return await self._asked_not_told(t, "no answer model")
@@ -1700,7 +1722,7 @@ class Session:
 
     async def _answer(self, b, t, request, provider, today, started, stream, weather=True):
         from ..tools import answer as answers
-        from ..tools.web import SearchError
+        from ..tools.web import SearchError, SearchKeyError
 
         previous = self.previous_question()
         subject = answers.follow_up(request)
@@ -1728,7 +1750,7 @@ class Session:
             log(f"task {t.id} not planned: {exc}")
             self.stopped.add(t.id)
             self.tasks.note(ROUTE_FAILED, t.id)
-            await self._refuse("unclear", ROUTE_FAILED)
+            await self._refuse("unclear", ROUTE_FAILED, notice_code="no_response")
             return await self._answer_finished(t)
         except Exception as exc:
             reason = (
@@ -1742,7 +1764,8 @@ class Session:
             log(f"task {t.id} answer: {message}")
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self._refuse("search", message)
+            notice = "search_key" if isinstance(exc, SearchKeyError) else "search"
+            await self._refuse("search", message, notice_code=notice)
             return await self._answer_finished(t)
         if stream is not None and stream.written() and (out is None or out.kind not in ("answer", "search")):
             # Only an ANSWER or a search writes into the card. If a first
@@ -1766,7 +1789,7 @@ class Session:
             log(f"task {t.id} follow-up not planned: {'; '.join(why) or 'no route'} previous={previous is not None}")
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self._refuse("unclear", message)
+            await self._refuse("unclear", message, notice_code="follow_up")
             return await self._answer_finished(t)
         if out is None and answers.wondered(request):
             return await self._asked_not_told(t, "; ".join(why) or "no route")
@@ -2118,17 +2141,14 @@ class Session:
         Only the item words reach Brave, the shops and (with its key saved) the
         product-data API; nothing is bought."""
         from ..shop import search as shop
-        from ..tools.web import SearchError
+        from ..tools.web import MISSING_KEY
         from .cards import products_card
 
         key = self.cfg.api_key("brave")
         if not key:
-            message = str(
-                SearchError("no Brave Search key (save BRAVE_SEARCH_API_KEY with the Cachivache keys window)")
-            )
             self.stopped.add(t.id)
-            self.tasks.note(message, t.id)
-            await self._refuse("search", message)
+            self.tasks.note(MISSING_KEY, t.id)
+            await self._refuse("search", MISSING_KEY, notice_code="search_key")
             return await self._answer_finished(t)
         brands, what = shop.parse_query(out.query)
         # Prices and sizes for shops whose pages give none. Saving the key in
@@ -2211,7 +2231,7 @@ class Session:
             log(f"task {t.id} {message}")
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self._refuse("search", message)
+            await self._refuse("search", message, notice_code="shop")
             return await self._answer_finished(t)
         except BaseException:
             await take_down()  # stopped: same clean-up, then let the Stop through

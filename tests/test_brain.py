@@ -642,3 +642,19 @@ def test_a_system_line_no_client_confirmed_is_still_checked():
     result = asyncio.run(brain.run("turn the music lower"))
     assert result.verified_p == 0.9
     assert any("step_done" in c["questions"] for c in decider.calls)
+
+
+def test_a_task_the_commands_cannot_do_ends_with_one_sentence_and_no_done():
+    # 18 Dec, Sergio's spoken test: the planner said it could not pick an
+    # artist and wrote done; the screen check scored that p=0.00 and it went
+    # round six turns (20 s) to the turn limit. The prompt now asks for the
+    # sentence alone, which ends the run in one turn like a question does.
+    from freefall.brain.prompt import system_prompt
+
+    rules = system_prompt()
+    assert "cannot do the task" in rules and "Do not write done" in rules
+    brain, provider, backend, _ = make(
+        'say "I can\'t dim the lights with these controls."\n', max_turns=6, dry_run=False, app_response_timeout_s=0.01
+    )
+    result = asyncio.run(brain.run("dim the lights"))
+    assert result.status == "asked" and result.turns == 1 and len(provider.calls) == 1

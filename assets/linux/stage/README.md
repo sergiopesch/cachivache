@@ -150,6 +150,11 @@ invalid picture leaves the bag in place. The live stage check uses
 local test images and checks the row positions, limits and replacement
 of a previous picture.
 
+Once the window receives a priced item, its picture can load while
+the search continues. An unpriced item waits until the list is ready
+because the catalogue may replace it. The list never waits for pictures.
+Any that finish late arrive together in one update.
+
 A repeat search can show cached pictures with the first results. The
 shop fetches each missing picture once per list, even when several items
 share it. Each row still counts towards the size limit. If a shop times

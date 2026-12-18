@@ -99,10 +99,22 @@
     }
   }
 
+  // A replacement action must not inherit a held key. Only restore the
+  // original control, and leave a new keyboard selection alone.
+  function restoreControl(previous, slot) {
+    if (!previous || document.activeElement !== document.body) return;
+    if (previous.isConnected) previous.focus({ preventScroll: true });
+    else focusArticle(slot);
+  }
+
   function toFocus(slot) {
     const current = focus.firstElementChild;
     if (current === slot) {
       if (narrow.matches && slot.querySelector(".cc-products")) updateListFocus();
+      if (slot.previousControl && !slot.querySelector(".cc-notice")) {
+        restoreControl(slot.previousControl, slot);
+        delete slot.previousControl;
+      }
       return;
     }
     // Moving a slot between parents can drop keyboard focus to the body.
@@ -139,12 +151,7 @@
       showProduct(list, name, anchor.top);
       earlier.railTop = list.scrollTop;
     }
-    // The notice hid the focused control. If a refresh replaced it,
-    // focus the article so a held key cannot trigger a new action.
-    if (superseded && !notice && active === document.body && current.previousControl) {
-      if (current.previousControl.isConnected) current.previousControl.focus({ preventScroll: true });
-      else focusArticle(slot);
-    }
+    if (superseded && !notice && active === document.body) restoreControl(current.previousControl, slot);
     if (active?.isConnected && active !== document.body && document.activeElement === document.body) {
       active.focus({ preventScroll: slot.readingTop != null });
     }
@@ -249,7 +256,16 @@
     // hides the rail before toFocus can see which control had focus.
     const active = document.activeElement;
     const reading = active?.matches(".cc-products") && slot.contains(active);
-    const target = renderCard(slot, withDismiss(msg), { deferFocus: reading || slot.parentNode === rail });
+    const target = renderCard(slot, withDismiss(msg), {
+      deferFocus: reading || slot.parentNode === rail,
+      // A decoder error can hide the rail well after this render. Save
+      // the control being used at failure time, before WebKit blurs it.
+      beforePhotoNotice() {
+        if (slot.parentNode === focus && rail.contains(document.activeElement)) {
+          slot.previousControl = document.activeElement;
+        }
+      },
+    });
     // Working can be skipped. Keep the position set by the loading
     // placeholder, camera or provider notice when the result arrives.
     if (slot.querySelector(".cc-working, .cc-loading, .cc-camera, .cc-disclosure")) {
@@ -327,9 +343,8 @@
     if (!wasFocus) updateListFocus();
     if (!slots.size) post({ type: "empty" });
     else if (restore) focusArticle(neighbour ?? focus);
-    else if (wasFocus && slot.previousControl?.isConnected && slot.querySelector(".cc-notice")
-             && document.activeElement === document.body) {
-      slot.previousControl.focus({ preventScroll: true });
+    else if (wasFocus && slot.previousControl && slot.querySelector(".cc-notice")) {
+      restoreControl(slot.previousControl, focus);
     }
     if (wasFocus || expanding) restoreReadingPosition(focus.firstElementChild);
   }

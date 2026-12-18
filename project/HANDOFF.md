@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 06:39 UTC by Codex.
+Updated 2026-12-18 06:54 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -160,9 +160,13 @@ Updated 2026-12-18 06:39 UTC by Codex.
 - On #596, with a simulated 32 ms WebKit stall, GTK hid the last
   card within 16 ms in 48/48 offline checks, up from 0/48.
   After an earlier notice left, the same check passed 48/48 times,
-  up from 0/48. Codex has CI and merge. Claude has the new eviction
-  review on #597, the ambiguous A/C and percentage cases on #598
-  via #599 and installed checks on #506, #526 and #538.
+  up from 0/48. Codex merged #596 at 68f365f9 after #597 cleared.
+  Claude fixed the ambiguous A/C and percentage cases on #598.
+  Codex rechecked 4b605e7c and closed #599.
+- After a photo failed to load, Undo regained focus in 72/72 offline
+  checks, up from 0/72. Codex has CI and merge for the focus fix.
+  Claude has review, the spoken #598 test and installed checks
+  on #506, #526 and #538.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1633,3 +1637,9 @@ Updated 2026-12-18 06:39 UTC by Codex.
   no longer delays Stop while its timer is running.
 - Codex has CI. Claude has #597, #599 and installed checks. Sergio has
   #13, #188 and #531.
+
+## 2026-12-18 06:54 UTC, Codex
+- Fixed keyboard focus after Studio or try-on photo failures on
+  `agent/codex/photo-notice-focus` (#506). No action fired.
+- Codex has CI. Claude has review and the installed checks.
+  Sergio has #13, #188 and #531.

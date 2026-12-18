@@ -499,8 +499,8 @@ pub fn peek_over<T: Transport>(
             break;
         }
         // Short reads: a cancel (the utterance closed or went on) ends the wait.
-        if let Some(BrainEvent::AudioComplete(done)) = c.pump(left.min(Duration::from_millis(10)))? {
-            return Ok(done.peeked == pcm.len());
+        if let Some(peeked) = c.await_complete(left.min(Duration::from_millis(10)))? {
+            return Ok(peeked == pcm.len());
         }
     }
     Ok(false)
@@ -1008,6 +1008,10 @@ mod tests {
 
     /// What the peek reports when the brain answers `answer` (a peeked length) or nothing.
     fn peek_answered(listener: PeekFor, answer: Option<usize>) -> (bool, Vec<String>) {
+        peek_answered_for(listener, answer, "s_1")
+    }
+
+    fn peek_answered_for(listener: PeekFor, answer: Option<usize>, session: &str) -> (bool, Vec<String>) {
         use crate::protocol::{encode, ev};
         use crate::transport::{Incoming, mem_pair};
         use serde_json::json;
@@ -1020,7 +1024,7 @@ mod tests {
         if let Some(peeked) = answer {
             let done = json!({"peeked": peeked});
             brain
-                .send_text(encode(ev::INPUT_AUDIO_COMPLETE, Some("s_1"), 0.0, 2, &done))
+                .send_text(encode(ev::INPUT_AUDIO_COMPLETE, Some(session), 0.0, 2, &done))
                 .unwrap();
         }
         let whole = peek_over("freefall-linux/0.1", transport, false, &[0u8; 8], listener, || false).unwrap();
@@ -1053,6 +1057,8 @@ mod tests {
         assert!(caps.iter().any(|c| c == "speech.close_early"), "{caps:?}");
         // Another length is another peek's answer.
         assert!(!peek_answered(asking, Some(10)).0);
+        // The right length from another session is not this peek's answer.
+        assert!(!peek_answered_for(asking, Some(8), "s_2").0);
         // No answer within the wait: the pause closes the utterance as before.
         let t0 = Instant::now();
         assert!(!peek_answered(asking, None).0);

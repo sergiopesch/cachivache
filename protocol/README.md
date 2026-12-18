@@ -81,14 +81,21 @@ on one side and not here fails the tests.
   as a Stop.
 - Closing early: when a peek's `session.create` carries
   `speech.close_early` and its words are one complete instant command of a
-  kind that is whole as soon as it is heard (volume, music, pause and the
-  like; a finished sentence, one request, nothing withdrawn, never a
-  question, dictation or anything a model would take), the brain answers
-  on that same session with `input.audio.complete` and the peek's byte
-  length. The client may then close the utterance at once instead of
-  waiting out its pause, but only if it has heard no speech since that
-  peek; the request follows as usual with `peeked` and is decided again
-  from its own audio. Nothing is run, shown or sent anywhere from the
+  kind that is whole as soon as it is heard (volume, pause, next and the
+  like, or a bare stop), the brain answers on that same session with
+  `input.audio.complete` and the peek's byte length. The words must be a
+  statement ending in a full stop or "!", with the one request as its
+  last words and nothing withdrawn or added after it. Never for anything
+  asked (a transcript ending in "?"), a music search ("Play some jazz."
+  often goes on), dictation, opening an app, or anything a model would
+  take. The client may then close the utterance early instead of waiting
+  out its pause, but only for that very peek (a client keeps its own
+  serial number for each peek; an equal length is not the same peek, and
+  an answer for another session is ignored), only if it has heard no
+  speech since, with audio already read heard first, and not before its
+  own bound of quiet (the Linux listener: 300 ms; its pause is 450 ms).
+  The request follows as usual with `peeked` and is decided again from
+  its own audio. Nothing is run, shown or sent anywhere from the
   answer itself, and a client that gets none closes at its usual pause.
 - Live uses continuous `audio_in` between Live start and stop. It needs
   no `input.audio.end`. When the brain ends Live (including double Esc)

@@ -30,6 +30,10 @@ pub struct Params {
     /// a [`Heard::Peek`], so the brain can start transcribing it while the
     /// hangover runs. 0, or not shorter than the hangover: no peeks.
     pub peek_ms: u32,
+    /// Quiet audio in a row before an utterance the brain called a complete
+    /// command may close ([`Vad::finish`]): never sooner, however fast the
+    /// answer came. Below the hangover, or it changes nothing.
+    pub close_ms: u32,
     /// Utterances with less voiced audio than this are dropped (a cough, a click).
     pub min_voiced_ms: u32,
     /// Longest utterance; a longer one is cut here and sent.
@@ -45,6 +49,7 @@ impl Default for Params {
             hangover_ms: 450,
             preroll_ms: 300,
             peek_ms: 150,
+            close_ms: 300,
             min_voiced_ms: 300,
             max_ms: 20_000,
         }
@@ -68,8 +73,9 @@ pub fn rms_dbfs(frame: &[i16]) -> f32 {
 /// What the detector reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Heard {
-    /// The utterance so far, after [`Params::peek_ms`] of quiet: it may still go on.
-    Peek(Vec<u8>),
+    /// The utterance so far, after [`Params::peek_ms`] of quiet: it may still
+    /// go on. With its serial number, which no other peek of this detector has.
+    Peek(Vec<u8>, u64),
     /// A finished utterance, and the byte length of its last peek when no
     /// voiced audio came after that peek (the peek's bytes are its start).
     Utterance(Vec<u8>, Option<usize>),
@@ -79,6 +85,10 @@ pub struct Vad {
     p: Params,
     /// Byte length of the last peek of the open utterance, while only quiet followed it.
     peeked: Option<usize>,
+    /// Peeks offered so far; the last one's serial number.
+    peeks: u64,
+    /// The brain called the last peek a complete command, and only quiet followed.
+    whole: bool,
     noise_db: f32,
     active: bool,
     run_voiced: u32,
@@ -110,6 +120,8 @@ impl Vad {
         Vad {
             p,
             peeked: None,
+            peeks: 0,
+            whole: false,
             noise_db: -60.0,
             active: false,
             run_voiced: 0,
@@ -134,7 +146,7 @@ impl Vad {
             .into_iter()
             .filter_map(|h| match h {
                 Heard::Utterance(u, _) => Some(u),
-                Heard::Peek(_) => None,
+                Heard::Peek(..) => None,
             })
             .collect()
     }
@@ -194,11 +206,13 @@ impl Vad {
             self.run_quiet = 0;
             self.voiced_total += 1;
             self.peeked = None; // it went on: an earlier peek is only a part
+            self.whole = false;
         } else {
             self.run_quiet += 1;
         }
         let too_long = self.buf.len() >= self.p.max_ms as usize * voice::RATE as usize / 1000;
-        if self.run_quiet >= frames(self.p.hangover_ms) || too_long {
+        let early = self.whole && self.run_quiet >= frames(self.p.close_ms);
+        if self.run_quiet >= frames(self.p.hangover_ms) || too_long || early {
             return self.close();
         }
         let peek = frames(self.p.peek_ms);
@@ -209,7 +223,8 @@ impl Vad {
         {
             let bytes = voice::to_bytes(&self.buf);
             self.peeked = Some(bytes.len());
-            return Some(Heard::Peek(bytes));
+            self.peeks += 1;
+            return Some(Heard::Peek(bytes, self.peeks));
         }
         None
     }
@@ -222,16 +237,18 @@ impl Vad {
         }
     }
 
-    /// Close the open utterance now, without waiting out the hangover: the
-    /// brain read the peek of `peeked` bytes as one complete instant command.
-    /// Only while that peek is still the last thing heard: once speech went
-    /// on after it, or another utterance is open, nothing is closed.
-    pub fn finish(&mut self, peeked: usize) -> Option<Heard> {
-        if self.active && self.peeked == Some(peeked) {
-            self.close()
-        } else {
-            None
+    /// The brain read peek number `id`, of `peeked` bytes, as one complete
+    /// instant command: its utterance may close without waiting out the
+    /// hangover. Taken only while that very peek is the last thing heard of
+    /// the open utterance; once speech went on after it, or for any other
+    /// peek (an equal length is not the same peek), it changes nothing.
+    /// The close itself comes with a later quiet frame, after
+    /// [`Params::close_ms`] of quiet: audio already read is heard first.
+    pub fn finish(&mut self, id: u64, peeked: usize) -> bool {
+        if self.active && id == self.peeks && self.peeked == Some(peeked) {
+            self.whole = true;
         }
+        self.whole
     }
 
     fn close(&mut self) -> Option<Heard> {
@@ -243,6 +260,7 @@ impl Vad {
         let buf = std::mem::take(&mut self.buf);
         let voiced = std::mem::take(&mut self.voiced_total);
         let peeked = self.peeked.take();
+        self.whole = false;
         if voiced < frames(self.p.min_voiced_ms) {
             return None;
         }
@@ -292,7 +310,7 @@ mod tests {
         assert!(v.feed_heard(&hiss(1000)).is_empty());
         assert!(v.feed_heard(&tone(1200, 8000.0)).is_empty());
         let out = v.feed_heard(&hiss(1000));
-        let [Heard::Peek(peek), Heard::Utterance(whole, Some(n))] = &out[..] else {
+        let [Heard::Peek(peek, _), Heard::Utterance(whole, Some(n))] = &out[..] else {
             panic!("{out:?}");
         };
         assert_eq!(*n, peek.len());
@@ -302,36 +320,76 @@ mod tests {
         assert!((0.25..0.35).contains(&rest), "{rest}");
     }
 
+    /// One utterance up to its peek: 600 ms of voice and 160 ms of quiet.
+    fn peeked(v: &mut Vad) -> (Vec<u8>, u64) {
+        let mut out = v.feed_heard(&tone(600, 8000.0));
+        out.extend(v.feed_heard(&hiss(160)));
+        let [Heard::Peek(peek, id)] = &out[..] else {
+            panic!("expected one peek, got {out:?}");
+        };
+        (peek.clone(), *id)
+    }
+
     #[test]
-    fn a_complete_command_closes_at_once_unless_speech_went_on() {
+    fn a_complete_command_closes_after_its_bound_of_quiet_and_not_before() {
         let mut v = Vad::new(Params::default());
         v.feed_heard(&hiss(400));
-        let mut out = v.feed_heard(&tone(600, 8000.0));
-        out.extend(v.feed_heard(&hiss(200)));
-        let [Heard::Peek(peek)] = &out[..] else {
-            panic!("expected one peek, got {out:?}");
+        let (peek, id) = peeked(&mut v);
+        // The answer is in at 160 ms of quiet: nothing closes before 300 ms.
+        assert!(v.finish(id, peek.len()));
+        assert!(v.feed_heard(&hiss(120)).is_empty()); // 280 ms
+        let out = v.feed_heard(&hiss(20)); // 300 ms: closed, 150 ms before the hangover
+        let [Heard::Utterance(whole, Some(n))] = &out[..] else {
+            panic!("expected the utterance, got {out:?}");
         };
-        // Another length is another peek: nothing closes.
-        assert_eq!(v.finish(peek.len() + 2), None);
-        // 200 ms into the 450 ms pause: closed now, with its peek's length.
-        let Some(Heard::Utterance(whole, Some(n))) = v.finish(peek.len()) else {
-            panic!("expected the utterance");
-        };
-        assert_eq!(n, peek.len());
-        assert_eq!(&whole[..n], &peek[..]);
+        assert_eq!(*n, peek.len());
+        assert_eq!(&whole[..*n], &peek[..]);
         assert!(!v.active());
-        // Closed: the rest of the pause gives nothing more, and a second answer nothing.
+        // Closed: the rest of the pause gives nothing more, a second answer nothing.
         assert!(v.feed_heard(&hiss(600)).is_empty());
-        assert_eq!(v.finish(peek.len()), None);
+        assert!(!v.finish(id, peek.len()));
+    }
 
-        // He went on after the pause: the answer about the first part closes nothing.
-        let mut out = v.feed_heard(&tone(600, 8000.0));
-        out.extend(v.feed_heard(&hiss(200)));
-        let [Heard::Peek(first)] = &out[..] else {
-            panic!("expected one peek, got {out:?}");
+    /// Codex on #549: the answer and resumed speech in the same read. The
+    /// audio is heard first, so the utterance stays open and whole.
+    #[test]
+    fn speech_resumed_as_the_answer_arrives_keeps_the_utterance_open() {
+        let mut v = Vad::new(Params::default());
+        v.feed_heard(&hiss(400));
+        let (peek, id) = peeked(&mut v);
+        assert!(v.feed_heard(&tone(20, 8000.0)).is_empty()); // he goes on
+        assert!(!v.finish(id, peek.len())); // the answer about the first part
+        assert!(v.active());
+        // And an answer taken before he goes on is dropped when he does.
+        let mut out = v.feed_heard(&tone(400, 8000.0));
+        out.extend(v.feed_heard(&hiss(160)));
+        let [Heard::Peek(second, id2)] = &out[..] else {
+            panic!("expected the second peek, got {out:?}");
         };
+        assert!(v.finish(*id2, second.len()));
         assert!(v.feed_heard(&tone(200, 8000.0)).is_empty());
-        assert_eq!(v.finish(first.len()), None);
+        let out = v.feed_heard(&hiss(320));
+        assert!(
+            matches!(&out[..], [Heard::Peek(..)]),
+            "only a new peek, no early close: {out:?}"
+        );
+        assert!(v.active());
+    }
+
+    /// Codex on #549: two utterances whose peeks have the same length. An
+    /// answer about the first must not close the second.
+    #[test]
+    fn an_answer_about_another_peek_of_the_same_length_closes_nothing() {
+        let mut v = Vad::new(Params::default());
+        v.feed_heard(&hiss(400));
+        let (first, id1) = peeked(&mut v);
+        assert_eq!(v.feed_heard(&hiss(700)).len(), 1); // closed by its own pause, then quiet again
+        let (second, id2) = peeked(&mut v);
+        assert_eq!(first.len(), second.len());
+        assert_ne!(id1, id2);
+        assert!(!v.finish(id1, first.len())); // the late answer about the first
+        assert!(!v.finish(id2, second.len() + 2)); // the right peek, another length
+        assert!(v.feed_heard(&hiss(160)).is_empty()); // 320 ms of quiet: still open
         assert!(v.active());
     }
 
@@ -342,10 +400,10 @@ mod tests {
         v.feed_heard(&tone(1200, 8000.0));
         // A 0.3 s pause: peeked, then the speaker goes on.
         let out = v.feed_heard(&hiss(300));
-        assert!(matches!(&out[..], [Heard::Peek(_)]), "{out:?}");
+        assert!(matches!(&out[..], [Heard::Peek(..)]), "{out:?}");
         assert!(v.feed_heard(&tone(600, 8000.0)).is_empty());
         let out = v.feed_heard(&hiss(1000));
-        let [Heard::Peek(second), Heard::Utterance(whole, Some(n))] = &out[..] else {
+        let [Heard::Peek(second, _), Heard::Utterance(whole, Some(n))] = &out[..] else {
             panic!("{out:?}");
         };
         // Only the last peek counts, and it covers both parts.

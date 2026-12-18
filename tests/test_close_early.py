@@ -25,8 +25,7 @@ _SPEECH = b"\x00\x10\x00\xf0" * 12000
         "Stop.",
         "Pause the music.",
         "Next song.",
-        "Play some jazz.",
-        "Um, play some house music.",
+        "Um, turn the volume up.",
         "Sube el volumen.",
     ],
 )
@@ -43,6 +42,17 @@ def test_one_whole_instant_command_closes_early(heard):
         "Turn the volume down...",
         "Turn the volume down\u2026",
         "Turn the volume down,",
+        "Pause?",  # asked, not told (Codex on #549)
+        "Turn the volume down?",
+        "Can you turn the volume down?",
+        "Play some jazz.",  # a music search often goes on: "by Miles Davis"
+        "Um, play some house music.",
+        "Play some jazz by.",
+        "Play some jazz on.",
+        "Play some.",
+        "Play some jazz. Or maybe not.",
+        "Turn the volume down. Or maybe not.",  # withdrawn after
+        "Turn the volume down. It is late.",  # still talking
         "Turn the volume down and play some jazz.",  # two requests
         "Play some jazz. Turn it up.",
         "Play some jazz. Never mind.",  # withdrawn

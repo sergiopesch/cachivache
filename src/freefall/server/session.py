@@ -2387,19 +2387,23 @@ class Session:
         )
 
     # Instant lines that are whole as soon as they are heard: no model, no
-    # dictation, nothing that usually goes on after a pause.
-    _WHOLE_KINDS = frozenset({"volume", "media", "music"})
+    # dictation, and no open-ended words. A music search is left out: "Play
+    # some jazz." often goes on ("by Miles Davis") and "Play some." reads
+    # as one too (Codex on #549).
+    _WHOLE_KINDS = frozenset({"volume", "media"})
 
     def closes_early(self, text) -> bool:
         """Whether the words of a peek are one complete instant command
-        ("Turn the volume down.", "Pause.", "Play some jazz."), so the
-        client may stop waiting for more speech. Only a finished sentence
-        that is one request and nothing else to carry out counts; anything
-        the answer model or the planner would take never does."""
+        ("Turn the volume down.", "Pause.", "Next song."), so the client may
+        stop waiting for more speech. Only a statement Whisper ended with a
+        full stop or "!", whose last words are the one request in it, with
+        nothing withdrawn or added after; anything asked ("Pause?", "Can you
+        turn it down?"), a music search, and anything the answer model or
+        the planner would take wait out the pause as before."""
         from ..tools import answer as answers
 
         text = clean_transcript(text or "")
-        if not text or text[-1] not in ".!?" or text.endswith(("..", "\u2026")):
+        if not text or text[-1] not in ".!" or text.endswith(("..", "\u2026")):
             return False
         if is_stop(text) or instant.bare_pause(text):
             return True
@@ -2420,6 +2424,10 @@ class Session:
                 supports_music_search=True,
             )
 
+        # The request is the last thing said: "Turn it down. Or maybe not."
+        # and "Turn it down. It is late." are still going somewhere.
+        if not text.rstrip(" .!").casefold().endswith(clause.rstrip(" .!").casefold()):
+            return False
         intent = matched(clause) or matched(instant.spoken_form(clause))
         return intent is not None and intent.kind in self._WHOLE_KINDS
 

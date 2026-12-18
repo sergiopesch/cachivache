@@ -686,7 +686,20 @@ def test_a_lone_newt_is_how_whisper_writes_mute(said):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("said", ["Un-yout.", "Un-ute.", "Un-Ut.", "Unute.", "Un-Yout.", "Okay, un-ute the sound."])
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Un-yout.",
+        "Un-ute.",
+        "Un-Ut.",
+        "Unute.",
+        "Un-Yout.",
+        "Okay, un-ute the sound.",
+        "Un-Newt.",
+        "Un-neut.",
+        "Un-newt the sound.",
+    ],
+)
 def test_the_ways_whisper_writes_unmute(said):
     async def run():
         async with client(platform="linux", capabilities=CAPS) as (ws, s):
@@ -704,6 +717,9 @@ def test_the_ways_whisper_writes_unmute(said):
     [
         ("Okay, so I'm turn it down.", ["volume -10"]),
         ("So, I'm turn the volume up.", ["volume +10"]),
+        # Round 25: "Um, next song." is written "I'm next song.".
+        ("I'm next song.", ["media next"]),
+        ("I'm previous track.", ["media previous"]),
         ("Okay, so I'm turn it down, please.", ["volume -10"]),
     ],
 )
@@ -711,6 +727,9 @@ def test_an_um_heard_as_im_after_an_opener_is_still_an_um(said, lines):
     async def run():
         async with client(platform="linux", capabilities=CAPS) as (ws, s):
             s.cfg.answers = "fake:router"
+            if "next" in said or "previous" in said:
+                # Never at a pause: more may follow (Codex on #616).
+                assert not s.closes_early(said)
             await s.start(said, user=True, stt_ms=4)
             seen = await _events(ws, lambda e: e["type"] == "computer.commands")
             assert _lines(seen) == lines
@@ -734,6 +753,16 @@ def test_an_um_heard_as_im_after_an_opener_is_still_an_um(said, lines):
         # Codex on #604: other languages' words, and a request with more
         # after it, stay as heard.
         "Un yute.",
+        "Un newt.",
+        "Unnewt.",
+        "An un-newt of a thing.",
+        "I'm next.",
+        "I'm next in line for the song.",
+        "I'm next song writer of the year.",
+        # Codex on #616: a continuation in its own sentence.
+        "I'm next song. I changed my mind.",
+        "I'm next song. Writer of the year.",
+        "I'm next track. And field.",
         "Unut.",
         "Un ute.",
         "Okay, so I'm turn it down. A/C.",
@@ -765,7 +794,7 @@ def test_a_newt_among_other_words_or_greeted_stays_a_newt(said):
             async def plan(b, t, *a, **kw):
                 planned.append(t.title)
 
-            if "I'm turn" in said or said.lower().startswith("un"):
+            if "I'm" in said or said.lower().startswith("un"):
                 s.plan = plan
             assert not s.closes_early(said)
             await s.start(said, user=True, stt_ms=4)
@@ -778,7 +807,9 @@ def test_a_newt_among_other_words_or_greeted_stays_a_newt(said):
                         seen.append(json.loads(await ws.recv()))
             except TimeoutError:
                 pass
-            assert not [line for line in _lines(seen) if line.startswith("volume")]
+            # "Newt. Play some music." may still play; nothing else may act.
+            acts = ("volume",) if "Play" in said else ("volume", "media")
+            assert not [line for line in _lines(seen) if line.startswith(acts)]
 
     asyncio.run(run())
     assert not planned

@@ -972,7 +972,7 @@ class Session:
             if not text:
                 await self.emit("error", code="audio", message="No speech heard")
                 return
-            bare = instant.bare_pause(text)
+            bare = instant.heard_bare_pause(text)
             if is_stop(text) or bare:
                 # Nothing running and music under our control: a bare "stop" or
                 # "pause" means the music (hands-free, the user hears it), and
@@ -2586,7 +2586,7 @@ class Session:
         if self.mode == "guide" or self.private_capture or self.live is not None:
             return []
         text = clean_transcript(text or "")
-        if not text or is_stop(text) or instant.bare_pause(text):
+        if not text or is_stop(text) or instant.heard_bare_pause(text):
             return []
         # Then the same checks as the request itself (start, music_search_ok):
         # the answer model and web search only for a client that tells the

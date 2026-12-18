@@ -2611,3 +2611,22 @@ def test_a_remark_about_the_loudness_that_seeks_agreement_asks_for_nothing(said)
 )
 def test_other_questions_and_a_request_beside_the_remark_stay_requests(said):
     assert answers.spoken_requests(said)
+
+
+@pytest.mark.parametrize(
+    ("said", "requests"),
+    [
+        # Codex on #625: behind a joiner, without the comma, in both orders.
+        ("What time is it? And it's loud, isn't it?", ["What time is it?"]),
+        ("It's loud, isn't it? And what time is it?", ["what time is it?"]),
+        ("That is too loud isn't it?", None),
+        ("And that is too loud isn't it?", None),
+        ("That is too loud, isn't it? Turn the volume down.", ["Turn the volume down."]),
+        ("Turn the volume down. That is too loud, isn't it?", ["Turn the volume down."]),
+    ],
+)
+def test_the_loudness_remark_is_dropped_whole_and_only_the_request_is_left(said, requests):
+    assert answers.spoken_requests(said) == requests
+    clause = answers.spoken_clause(said)
+    # The single-clause entry point keeps a leading joiner ("And what…").
+    assert (clause and clause.removeprefix("And ")) == (requests[0] if requests else None)

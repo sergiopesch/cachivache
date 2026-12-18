@@ -194,7 +194,7 @@ _CANCEL = re.compile(
 _LOUD_REMARK = re.compile(
     r"(?:that|this|it|the (?:music|sound|volume))(?:'s| is) "
     r"(?:(?:way |far |much )?too |a bit |very |really |so |quite |rather )?(?:loud|quiet|noisy)(?: in here)?"
-    r", (?:isn't it|is it not|don't you think|right|huh|eh)\?",
+    r",? (?:isn't it|is it not|don't you think|right|huh|eh)\?",
     re.I,
 )
 
@@ -205,7 +205,9 @@ def _is_request(clause: str) -> bool:
     # "slim jeans on Zara" has no request word but can only be a shop search.
     # A bare pause as Whisper may write it ("Paws.") is one too, so it is
     # never dropped as chatter next to a request it would undo.
-    if _LOUD_REMARK.fullmatch(clause.strip()):
+    # Also behind a joiner ("And it's loud, isn't it?"), which would
+    # otherwise pass as a follow-up question (Codex on #625).
+    if _LOUD_REMARK.fullmatch(_JOINER.sub("", clause.strip())):
         return False
     return (
         clause.rstrip().endswith("?")

@@ -63,7 +63,8 @@ def _decides(monkeypatch, *calls, fail=None, heard=None):
             heard.append((text, kw.get("openai_key"), kw.get("typesafe_key")))
         if fail is not None:
             raise fail
-        return deciding.Decision([deciding.Call(n, a) for n, a in calls], "tools", 123.0)
+        # The real shape: one time per call made (tools/decide.py).
+        return deciding.Decision([deciding.Call(n, a) for n, a in calls], "tools", {"classify": 140.0, "tools": 510.0})
 
     monkeypatch.setattr(deciding, "decide", decide)
 

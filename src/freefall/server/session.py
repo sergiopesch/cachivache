@@ -1795,12 +1795,14 @@ class Session:
             log(f"task {t.id} decide failed: {exc if isinstance(exc, deciding.DecideError) else 'timeout'}")
             return None
         calls = [c for c in decision.calls if c.name != "ignore"]
+        took = max(decision.ms.values(), default=0.0)  # the two calls overlap
         log(
-            f"task {t.id} decide: {decision.source} {decision.ms:.0f}ms -> "
+            f"task {t.id} decide: {decision.source} {took:.0f}ms "
+            f"({' '.join(f'{k}={v:.0f}' for k, v in decision.ms.items())}) -> "
             f"{','.join(c.name for c in decision.calls) or 'nothing'}"
         )
         if not calls:
-            await self._not_a_request(t, decision.ms)
+            await self._not_a_request(t, took)
             return _DECIDED
         call = calls[0]
         if len(calls) > 1:

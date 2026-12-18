@@ -1442,7 +1442,10 @@ class Session:
                 # A clause cut inside a quotation ('Type "Hello. World."') is
                 # not the whole request: no instant line from a fragment.
                 if clause and not (clause.count('"') % 2 or clause.count("\u201c") != clause.count("\u201d")):
-                    intent = matched(clause) or matched(instant.spoken_form(clause, text))
+                    # One of several requests is not the whole utterance:
+                    # its "it" may point at another of them.
+                    said = None if getattr(self, "_one_of_several", False) else text
+                    intent = matched(clause) or matched(instant.spoken_form(clause, said))
                 if intent is not None:
                     # Only the accepted clause is the task: its title is what a
                     # later task.activate hands to the planner.
@@ -1521,7 +1524,11 @@ class Session:
         if said alone (instant line, answer or planner) and sees only its
         own clause. A request that fails, or a Stop, ends the chain: the
         ones after it are stopped, never run."""
-        first = await self.start(requests[0], mode, decider=decider, user=True, stt_ms=stt_ms)
+        self._one_of_several = True
+        try:
+            first = await self.start(requests[0], mode, decider=decider, user=True, stt_ms=stt_ms)
+        finally:
+            self._one_of_several = False
         # No await since start() made the job: these are listed before the
         # first request can publish or finish.
         # Under a neutral title until its turn: the task list is part of the
@@ -1540,6 +1547,7 @@ class Session:
                         break
                     self._adopt = self.chain_rest[0]
                     self._chain_later = True
+                    self._one_of_several = True
                     try:
                         started = await self.start(request, mode, decider=decider, user=True, stt_ms=stt_ms)
                     except (ValueError, DryRunOnly) as exc:  # refused before it began
@@ -1547,6 +1555,7 @@ class Session:
                         break
                     finally:
                         self._adopt = None
+                        self._one_of_several = False
                     previous = started["task_id"]
                 await asyncio.gather(self.job, return_exceptions=True)
             finally:

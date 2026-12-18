@@ -1178,8 +1178,12 @@ def test_other_things_done_to_it_are_not_the_sound(said):
 @pytest.mark.parametrize(
     "said,clause,sound",
     [
-        ("The music is too quiet. Make it louder.", "Make it louder.", True),
-        ("That is way too loud. Okay, turn it down a bit please.", "Okay, turn it down a bit please.", True),
+        ("Okay. Well, make it louder please.", "make it louder please.", True),
+        # Even words about the sound do not settle it: another subject may
+        # follow them.
+        ("The music is too quiet. Make it louder.", "Make it louder.", False),
+        ("The music is fine. The screen is too bright. Turn it down a bit.", "Turn it down a bit.", False),
+        ("The volume is fine but the brightness is too low. Turn it up a bit.", "Turn it up a bit.", False),
         ("Okay so, um, turn it down.", "turn it down.", True),
         # Codex on #568: "it" is whatever was just talked about.
         ("The screen is too bright. Turn it down.", "Turn it down.", False),
@@ -1188,6 +1192,6 @@ def test_other_things_done_to_it_are_not_the_sound(said):
         ("This jacket is too stiff. Make it softer.", "Make it softer.", False),
     ],
 )
-def test_it_is_the_sound_only_when_nothing_else_was_talked_about(said, clause, sound):
+def test_it_is_the_sound_only_when_nothing_else_was_said(said, clause, sound):
     intent = instant.match(instant.spoken_form(clause, said), platform="linux")
     assert (intent is not None and intent.kind == "volume") is sound

@@ -381,9 +381,9 @@ def spoken_form(clause: str, said: str | None = None) -> str:
     plain = _SPOKEN_TRAIL.sub("", _SPOKEN_LEAD.sub("", clause.strip())).strip(" .!?,")
     # Said aloud, "it" is the sound: "turn it up", "make it a bit louder"
     # (ThinkPad, 18 Dec: "Make it louder." took the planner and three
-    # hosted calls). Only when that is all that was said, or the rest of
-    # it is about the sound: after "The screen is too bright." the same
-    # words mean something else and keep the planner (Codex on #568).
+    # hosted calls). Only when that is all that was said: after "The
+    # screen is too bright." or as one of several requests the same words
+    # may mean something else and keep the planner (Codex on #568).
     # Typed text keeps the planner too, which can see the screen.
     m = _SPOKEN_IT.match(plain)
     if m and said is not None and _about_sound(said, clause):
@@ -392,25 +392,19 @@ def spoken_form(clause: str, said: str | None = None) -> str:
     return plain
 
 
-_SOUND = re.compile(
-    r"\b(?:music|volume|sound|song|songs|audio|loud|louder|quiet|quieter|noisy|speakers?|"
-    r"hear|música|musica|volumen|sonido|canción|cancion)\b",
-    re.I,
-)
-_NOT_SOUND = re.compile(r"[^\W\d_]{2,}")
+_WORD = re.compile(r"[^\W\d_]{2,}")
 
 
 def _about_sound(said: str, clause: str) -> bool:
-    """Whether the words around `clause` in `said` leave "it" as the sound:
-    nothing but filler, or words that name the sound."""
+    """Whether `clause` is all that was said, give or take filler. Any other
+    words may be what "it" points at (Codex on #568: "The music is fine.
+    The screen is too bright. Turn it down a bit.")."""
     low, part = said.casefold(), clause.strip().casefold()
     at = low.rfind(part)
     if at < 0:
         return False
     rest = low[:at] + " " + low[at + len(part) :]
-    if _SOUND.search(rest):
-        return True
-    return not _NOT_SOUND.search(_SPOKEN_LEAD.sub("", rest.strip(" .!?,") + " "))
+    return not _WORD.search(_SPOKEN_LEAD.sub("", rest.strip(" .!?,") + " "))
 
 
 _SPOKEN_IT = re.compile(

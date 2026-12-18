@@ -444,6 +444,42 @@ def test_it_after_talk_about_something_else_never_moves_the_volume(said):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize(
+    "said",
+    [
+        # Codex on #608: an amount where the instant phrase has none.
+        "That is too loud, make it quieter a bit.",
+        "That is too loud, make it softer slightly.",
+        "This is too quiet, make it louder a little.",
+        "That is too loud, make it a bit quieter a bit.",
+        "That is too loud, turn it down a bit a little.",
+        "That is too loud, turn it up.",
+        "That is too loud, turn it down, never mind.",
+        "That is too loud, turn it down. 50%.",
+    ],
+)
+def test_a_one_sentence_remark_that_is_not_the_instant_phrase_stays_refused(said):
+    planned = []
+    assert instant.heard_play(said) == said
+
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+
+            async def plan(b, t, *a, **kw):
+                planned.append(t.title)
+
+            s.plan = plan
+            await s.start(said, user=True, stt_ms=4)
+            seen = await _events(
+                ws, lambda e: e["type"] == "task.updated" and e["data"]["state"] in ("done", "stopped")
+            )
+            assert seen[-1]["data"]["state"] == "stopped" and not _lines(seen)
+
+    asyncio.run(run())
+    assert not planned
+
+
 def test_it_alone_with_an_amount_may_close_early_and_a_bare_step_waits():
     async def run():
         async with client(platform="linux", capabilities=CAPS) as (ws, s):

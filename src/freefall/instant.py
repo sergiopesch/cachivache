@@ -371,6 +371,11 @@ def _too_comma(text: str) -> str:
     m = _TOO_COMMA.match(text)
     if not m or (m.group(2).lower() == "loud") != ((m.group(4) or m.group(5)).lower() in ("down", "quieter", "softer")):
         return text
+    # The second part must be the very phrase the instant path reads
+    # ("make it quieter a bit" is not): anything else would reach the
+    # planner as a clause on its own (Codex on #608).
+    if not bare_it(m.group(3)):
+        return text
     return f"{m.group(1)}. {m.group(3)[0].upper()}{m.group(3)[1:]}"
 
 

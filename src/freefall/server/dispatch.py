@@ -328,6 +328,9 @@ class WireSink(Executor):
         # Set only for an instant line whose address is on the brain's own
         # list (instant.site_url): a model never picks a web address.
         self.web_ok = False
+        # The one address the brain itself built for this run (a bare
+        # https host for a site the decision step named), or None.
+        self.web_url = None
         # True only while the brain runs its own `quit` line for a request
         # that named the app: a model never quits one.
         self.quit_ok = False
@@ -346,7 +349,9 @@ class WireSink(Executor):
         if cmd.verb == "media" and cmd.args.get("op") == "now" and "media.now" not in s.capabilities:
             return ExecResult(cmd, error="bad_command: this client cannot say what is playing")
         if cmd.verb == "open" and "://" in cmd.args.get("text", ""):
-            if not (self.web_ok and "open.url" in s.capabilities and instant.is_site(cmd.args["text"])):
+            address = cmd.args["text"]
+            ours = instant.is_site(address) or address == getattr(self, "web_url", None)
+            if not (self.web_ok and "open.url" in s.capabilities and ours):
                 return ExecResult(cmd, error="bad_command: open takes an app or folder name, not an address")
         if cmd.verb == "quit" and not (self.quit_ok and "quit.app" in s.capabilities):
             return ExecResult(cmd, error="bad_command: only a spoken request that names the app quits it")

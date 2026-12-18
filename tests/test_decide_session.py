@@ -59,7 +59,8 @@ async def _events(ws, until=("done", "stopped")):
 
 def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
     """The decision step's answer. `fast`: the route the classifier chose on
-    its own (None: it gave no answer)."""
+    its own, or (route, site) with its answer to "which site" (None: it gave
+    no answer)."""
 
     async def decide(text, earlier=(), **kw):
         if heard is not None:
@@ -67,7 +68,8 @@ def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
         await asyncio.sleep(wait)
         if fail is not None:
             raise fail
-        second = deciding.Fast(fast, "none", 0.9, 0.95, 0.1, "jev") if fast else None
+        route, site = (fast, "none") if isinstance(fast, str) else fast or (None, None)
+        second = deciding.Fast(route, site, 0.9, 0.95, 0.1, "jev") if route else None
         # The real shape: one time per call made (tools/decide.py).
         return deciding.Decision(
             [deciding.Call(n, a) for n, a in calls], "luna", {"classify": 140.0, "tools": 510.0}, second
@@ -171,7 +173,8 @@ def test_a_decided_lookup_goes_to_the_answer_tier_as_that_request(monkeypatch, c
     [
         ("close", {"what": "current", "scope": "tab"}),  # one tab or window: no direct tool yet
         ("close", {"what": "firefox", "scope": "all_windows"}),  # he did not name that app
-        ("open_site", {"site": "https://example.com/?q=secret"}),  # only listed sites
+        ("open_site", {"site": "localhost:8080"}),  # never a host that is not a public site name
+        ("open_site", {"site": "file:///etc/passwd"}),
         ("volume", {"action": "set", "amount": 900}),
         ("volume", {"action": "set", "amount": None}),
         ("music_control", {"action": "shuffle"}),
@@ -431,3 +434,156 @@ def test_a_try_on_request_in_his_own_words_keeps_its_path(monkeypatch):
     monkeypatch.setattr(session_mod.Session, "_tryon", tryon)
     _go(monkeypatch, "try on the second one")
     assert reached == [1] and heard == []
+
+
+BOTH = ("open_site", "other")  # the classifier chose open_site too, for a site that is none of its few
+
+
+@pytest.mark.parametrize(
+    "site, line",
+    [
+        ("x.com", 'open "https://x.com/home"'),  # a name the brain knows keeps its own page
+        ("whatsapp.com", 'open "https://web.whatsapp.com/"'),
+        ("bbc.co.uk", 'open "https://bbc.co.uk/"'),  # any other site: its front page
+        ("x.org", 'open "https://x.org/"'),  # not X: another site stays itself
+        ("amazon.com", 'open "https://amazon.com/"'),
+        ("www.shop.example", 'open "https://www.shop.example/"'),  # the host is kept exactly
+        ("https://www.example.com/a/b?q=his+words#frag", 'open "https://www.example.com/"'),
+    ],
+)
+def test_any_site_the_decision_names_opens_as_a_bare_https_host(monkeypatch, site, line):
+    # 18 Dec, Sergio: no hard-coded site cases. The model names the site,
+    # the address is the brain's: no path, query, port or user part survives.
+    _decides(monkeypatch, ("open_site", {"site": site}), fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Take me to that page I like.")
+    assert _lines(seen) == [line] and not planned and not asked
+    assert seen[-1]["data"]["state"] == "done"
+
+
+def _opens(seen):
+    return [line for line in _lines(seen) if line.startswith("open")]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Close that site, I am done with it.",  # closing is never an open
+        "I wonder if that site is any good.",  # a question asked sideways
+        "Open it in Firefox.",  # another browser by name is planned
+        "Don't open example.org.",  # a refusal
+        "Please do not go to example.org now.",
+        "No abras example.org.",
+        "No me lleves a example.org.",
+        "How do I open example.org?",  # a question about opening
+        "Cómo abro example.org?",
+        "Llévame a different.example.",  # he named another host than the model's
+        "Take me to second.example, not example.org.",  # two hosts: which one is not the brain's call
+        "Take me to example.org, actually second.example instead.",
+        "Please show me www.example.org.",  # another host than the model's bare one
+        "No quiero que abras example.org.",
+        "Please explain how to open example.org.",
+        "Explícame cómo abrir example.org.",
+        "Do I need to open example.org?",
+        "Como abro example.org?",
+        "I said no, please avoid opening example.org.",
+    ],
+)
+def test_a_decided_site_fails_closed_on_his_own_words(monkeypatch, said):
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, said)
+    assert not _opens(seen)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Llévame a example.org.",
+        "Take me to example.org, please.",
+        "Could I see example.org now?",
+        "No, I said that site.",
+    ],
+)
+def test_a_plain_request_for_the_site_still_opens_it(monkeypatch, said):
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, said)
+    assert _opens(seen) == ['open "https://example.org/"'] and not planned
+
+
+@pytest.mark.parametrize(
+    "fast",
+    [
+        None,  # the classifier gave no answer
+        "web_answer",  # it read a question
+    ],
+)
+def test_a_site_off_the_list_needs_both_readers(monkeypatch, fast):
+    _sure(monkeypatch, True)
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=fast)
+    seen, planned, asked = _go(monkeypatch, "Take me to that page I like.")
+    assert not _opens(seen)
+    # A listed site keeps opening on the tool caller alone, as measured in round 33.
+    _decides(monkeypatch, ("open_site", {"site": "youtube"}), fast=fast)
+    seen, planned, asked = _go(monkeypatch, "Take me to that page I like.")
+    assert _opens(seen) == ['open "https://www.youtube.com/"']
+
+
+def test_a_site_off_the_list_needs_a_yes_about_exactly_that_host(monkeypatch):
+    questions = []
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, False, questions)
+    seen, planned, asked = _go(monkeypatch, "Take me to that page I like.")
+    assert not _opens(seen)
+    assert len(questions) == 1 and '"example.org"' in questions[0]
+    # A listed site asks nothing more (round 33 timings stand).
+    questions.clear()
+    _decides(monkeypatch, ("open_site", {"site": "youtube.com"}))
+    seen, planned, asked = _go(monkeypatch, "Take me to that page I like.")
+    assert _opens(seen) == ['open "https://www.youtube.com/"'] and not questions
+
+
+def test_a_site_both_readers_chose_is_vouched_for_at_the_gate(monkeypatch):
+    from freefall.safety.gate import SafetyGate
+
+    seen_lines = []
+    real = SafetyGate.assess
+
+    async def assess(self, cmd, frame, context, **kw):
+        seen_lines.append((cmd.raw, self.brain_line))
+        return await real(self, cmd, frame, context, **kw)
+
+    monkeypatch.setattr(SafetyGate, "assess", assess)
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, True)
+    _go(monkeypatch, "Take me to that page I like.")
+    assert seen_lines == [('open "https://example.org/"', 'open "https://example.org/"')]
+    # The same listed site from both readers: vouched for.
+    seen_lines.clear()
+    _decides(monkeypatch, ("open_site", {"site": "youtube.com"}), fast=("open_site", "youtube"))
+    _go(monkeypatch, "Take me to that page I like.")
+    assert seen_lines == [('open "https://www.youtube.com/"', 'open "https://www.youtube.com/"')]
+    # The tool caller alone, or a classifier that named no site or only
+    # "another website" for one of its own: opened, but not vouched for.
+    for fast in (None, ("open_site", "none"), ("open_site", "other")):
+        seen_lines.clear()
+        _decides(monkeypatch, ("open_site", {"site": "youtube.com"}), fast=fast)
+        _go(monkeypatch, "Take me to that page I like.")
+        assert seen_lines == [('open "https://www.youtube.com/"', None)]
+
+
+@pytest.mark.parametrize("site", ["gmail", "example.org"])
+def test_a_site_the_classifier_contradicts_does_not_open_directly(monkeypatch, site):
+    # Codex on e0b192b8: the two readers agreed on the tool, not the place.
+    _decides(monkeypatch, ("open_site", {"site": site}), fast=("open_site", "youtube"))
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Take me to that page I like.")
+    assert not _opens(seen)
+
+
+def test_an_off_list_site_needs_the_classifier_to_have_meant_another_site(monkeypatch):
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=("open_site", "none"))
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Take me to that page I like.")
+    assert not _opens(seen)

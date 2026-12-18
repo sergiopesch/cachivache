@@ -227,3 +227,12 @@ def test_a_check_is_yes_only_for_a_clear_yes_and_any_failure_is_a_no():
     assert sure(ask=ask(error=RuntimeError("secret text")), fallback=ask(0.95)) is True
     assert sure(ask=ask(error=RuntimeError("x")), fallback=ask(error=RuntimeError("y"))) is False
     assert asyncio.run(decide.sure("close brave", "q?", openai_key=None)) is False
+
+
+def test_the_classifier_is_waited_for_when_the_tool_caller_names_a_site():
+    # Bot review on #705: the site's direct path reads both readers; a tool
+    # caller that answers first must not lose the classifier's answer.
+    calls = [Call("open_site", {"site": "example.org"})]
+    other = Fast("open_site", "other", **SURE)
+    out, _ = _run("take me to that page", fast=other, calls=calls, fast_s=0.05, calls_s=0.01)
+    assert out.source == "luna" and out.calls == calls and out.fast == other

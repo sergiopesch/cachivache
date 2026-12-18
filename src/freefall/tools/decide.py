@@ -44,8 +44,9 @@ SYSTEM = (
     "If he is complaining, thinking aloud, talking to someone else, or the sentence is an unfinished "
     "fragment with no clear request, call ignore. "
     'A correction of an earlier request ("I said...", "I meant...") is that request again. '
-    "Speech errors are common: 'ex feed' or 'my ex' means the X (Twitter) feed, 'what's up' can mean "
-    "WhatsApp. Websites open with open_site; installed programs with open_app. His browser is Brave. "
+    "The transcript often mishears the names of sites, apps and artists as ordinary words; when a "
+    "sentence only makes sense as a request with such a name, act on the name it sounds like. "
+    "Websites open with open_site; installed programs with open_app. "
     "A question about the news or any fact is web_answer, even when he also names the browser."
 )
 
@@ -83,8 +84,8 @@ TOOLS: list[tuple[str, str, dict]] = [
     ),
     (
         "open_site",
-        "Open a website in his Brave browser (X feed, YouTube, WhatsApp Web, Gmail, any address).",
-        _schema({"site": {"type": "string", "description": "site name or address, e.g. 'x', 'youtube'"}}),
+        "Open a website in his browser.",
+        _schema({"site": {"type": "string", "description": "the site's domain, e.g. 'x.com' or 'youtube.com'"}}),
     ),
     ("open_app", "Open an installed program by name (Brave, WhatsApp, Files, Terminal...).", _schema({"name": _STR})),
     (
@@ -118,10 +119,13 @@ TOOLS: list[tuple[str, str, dict]] = [
 ]
 NAMES = frozenset(name for name, _, _ in TOOLS)
 ROUTES = {name: text for name, text, _ in TOOLS}
+# The classifier's own short list is only a head start for the commonest
+# sites (it answers in about 0.15 s); any other site comes from the tool
+# caller as a domain. It is never the limit of what opens.
 SITES = {
-    "x": "X / Twitter feed (may be misheard as 'ex feed' or 'my ex')",
+    "x": "X (Twitter)",
     "youtube": "YouTube",
-    "whatsapp": "WhatsApp (may be misheard as 'what's up')",
+    "whatsapp": "WhatsApp",
     "gmail": "Gmail",
     "other": "another website",
     "none": "no website is asked for",
@@ -151,6 +155,10 @@ FAST_ROUTES = frozenset({"hide_card"})
 # classifier and the tool caller, asked separately, must both name the tool
 # (`agreed`), or the session falls back to the older, stricter path.
 SENSITIVE = frozenset({"close", "take_photo"})
+# Calls whose direct path reads the classifier's answer too (agreement on
+# the tool, and for open_site on the site): decide() waits for it, within
+# the classifier's own short limit, when the tool caller answers first.
+SECOND_READER = SENSITIVE | {"open_site"}
 FAST_SITES = frozenset(SITES) - {"other", "none"}
 
 CLASSIFY_TIMEOUT_S = 0.6  # a classifier slower than the tool caller is no use
@@ -329,6 +337,12 @@ Q_QUIT = (
     "means a different app, or wants this one kept open."
 )
 
+Q_OPEN_SITE = (
+    'Does he want the website "{host}" on his screen now (to open it, go to it, see it or read it)? '
+    "Answer no if he says not to, only asks how it is done or asks a question about the site, "
+    "names a different site, or took the request back."
+)
+
 
 async def sure(
     text: str,
@@ -458,7 +472,7 @@ async def decide(
         ms["tools"] = (perf_counter() - t0) * 1000
         if not calls:
             raise DecideError("tool call empty")
-        if fast is None and any(c.name in SENSITIVE for c in calls):
+        if fast is None and any(c.name in SECOND_READER for c in calls):
             # The second reader's word is needed: its own short limit applies.
             fast = await quick
             ms["classify"] = (perf_counter() - t0) * 1000

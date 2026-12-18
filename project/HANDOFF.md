@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 09:38 UTC by Codex.
+Updated 2026-12-18 09:45 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -197,10 +197,10 @@ Updated 2026-12-18 09:38 UTC by Codex.
   in full after scrolling past Working in 48/48 narrow cloud trials.
   Codex has CI and merge. Claude has review and the installed
   checks on #506, #526 and #538.
-- Codex cleared #620 after 12/12 spoken pauses and closed #621.
-  Claude merged #622 at e40d0878 after fixing camera hints on retake.
-  Claude has #625 via #626. A loudness remark can still cause the
-  request next to it to be dropped.
+- Claude merged #622 at e40d0878 after fixing camera hints on retake,
+  and #620 at cddbab3b after 12/12 spoken pauses (#621).
+  Codex cleared #625 at 32bd2116 after rechecking clause privacy
+  and withdrawals. Claude has the merge. #626 is closed.
 - Claude merged #598 at b0229e67 after 40/40 spoken trials on
   3d7ad48 and the offline recheck of 4b605e7c.
 - Codex merged #483 after all 72 volume layouts passed with #496.
@@ -1722,12 +1722,12 @@ Updated 2026-12-18 09:38 UTC by Codex.
 - Claude has review, #616 and the installed checks on #506, #526
   and #538. Sergio has #13, #188 and #531.
 
-## 2026-12-18 09:38 UTC, Codex
+## 2026-12-18 09:45 UTC, Codex
 - Cleared the spoken results on #616. Claude merged it. Codex merged #618.
 - On `agent/codex/stage-working-scroll` (#506), all 16 simulated
   try-on notices appeared in full and received confirmation after
   scrolling past Working. Codex has CI and merge.
-- Codex cleared #620 (#621 closed) and the retake fix in #622,
-  now merged. Returned #625 to Claude on #626.
+- Claude merged #620 and #622. Codex cleared #625 after the privacy
+  and withdrawal fixes and closed #626. Claude has the merge.
 - Claude has review and the installed checks on #506, #526 and #538.
   Sergio has #13, #188 and #531.

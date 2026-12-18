@@ -1218,7 +1218,7 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
         more = {"on_text": growing}
     try:
         async with asyncio.timeout(timeout_s):
-            for _ in range(ROUTE_CALLS):
+            for attempt in range(ROUTE_TRIES):
                 try:
                     return await _first_of_two(provider, system, request, more.get("on_text"), t0, made)
                 except TimeoutError:
@@ -1227,7 +1227,7 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
                     failed.append(f"{_failure(exc)}@{(perf_counter() - t0) * 1000:.0f}ms")
                     # Two calls for one request at most, whether the second
                     # was this retry or the call beside a silent first one.
-                    if len(made) >= ROUTE_CALLS:
+                    if attempt == ROUTE_TRIES - 1 or len(made) >= ROUTE_CALLS:
                         raise
                     again = getattr(partial, "again", None)
                     if again is not None:
@@ -1247,10 +1247,16 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
 # whole request. Same provider, same single clause, so the scope of what
 # leaves the laptop is the same (#173); it is one more disclosure of that
 # clause and one more paid call, which is why the total is capped.
-ROUTE_HEDGE_S = 1.5
+# 18 Dec, Sergio's spoken test on the installed app: 7 of about 15 router
+# calls needed the second call and 3 requests still failed, so the wait is
+# shorter (a reply that is coming has begun well inside it: the usual
+# whole reply takes about 0.5 s) and a still silent pair gets one more.
+ROUTE_HEDGE_S = 0.9
 # Calls to the router for one request, the retry after a model error and
 # the call beside a silent one counted together.
-ROUTE_CALLS = 2
+ROUTE_CALLS = 3
+# Tries after a model error (a second error ends the request).
+ROUTE_TRIES = 2
 
 
 class _NoReply(RuntimeError):
@@ -1258,8 +1264,8 @@ class _NoReply(RuntimeError):
 
 
 async def _first_of_two(provider, system: str, request: str, on_text, t0: float, made: list[int]) -> str:
-    """The router's reply from one call, or from the quicker of two when the
-    first is silent for ROUTE_HEDGE_S and `made` (one entry per call so
+    """The router's reply from one call, or from the quickest of several: one
+    more starts each time every call so far is silent for ROUTE_HEDGE_S and `made` (one entry per call so
     far for this request) leaves room for another. Only the call that
     wrote first is shown through `on_text`; blank text is not writing. A
     call that fails or ends with nothing never ends the wait while another

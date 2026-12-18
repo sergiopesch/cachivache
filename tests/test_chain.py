@@ -686,7 +686,20 @@ def test_a_lone_newt_is_how_whisper_writes_mute(said):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("said", ["Un-yout.", "Un-ute.", "Un-Ut.", "Unute.", "Un-Yout.", "Okay, un-ute the sound."])
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Un-yout.",
+        "Un-ute.",
+        "Un-Ut.",
+        "Unute.",
+        "Un-Yout.",
+        "Okay, un-ute the sound.",
+        "Un-Newt.",
+        "Un-neut.",
+        "Un-newt the sound.",
+    ],
+)
 def test_the_ways_whisper_writes_unmute(said):
     async def run():
         async with client(platform="linux", capabilities=CAPS) as (ws, s):
@@ -704,6 +717,9 @@ def test_the_ways_whisper_writes_unmute(said):
     [
         ("Okay, so I'm turn it down.", ["volume -10"]),
         ("So, I'm turn the volume up.", ["volume +10"]),
+        # Round 25: "Um, next song." is written "I'm next song.".
+        ("I'm next song.", ["media next"]),
+        ("I'm previous track.", ["media previous"]),
         ("Okay, so I'm turn it down, please.", ["volume -10"]),
     ],
 )
@@ -734,6 +750,12 @@ def test_an_um_heard_as_im_after_an_opener_is_still_an_um(said, lines):
         # Codex on #604: other languages' words, and a request with more
         # after it, stay as heard.
         "Un yute.",
+        "Un newt.",
+        "Unnewt.",
+        "An un-newt of a thing.",
+        "I'm next.",
+        "I'm next in line for the song.",
+        "I'm next song writer of the year.",
         "Unut.",
         "Un ute.",
         "Okay, so I'm turn it down. A/C.",

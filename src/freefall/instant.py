@@ -300,7 +300,7 @@ _PLAYHOUSE = re.compile(
 # that is never an adjective ("I'm open", "I'm set" stay), or before the
 # thinking-aloud opener, and "unplay", which is not a word.
 _HEARD_UM = re.compile(
-    r"^(\s*)i['’]?m,?\s+(?=(?:so\s+)?(?:play|turn|pause|show|find|search|skip|raise)\b|so\s+i\s+was\s+(?:just\s+)?thinking\b)",
+    r"^(\s*)i['’]?m,?\s+(?=(?:so\s+)?(?:play|turn|pause|show|find|search|skip|raise)\b|(?:next|previous)\s+(?:song|track)(?:,?\s+please)?[.!]?\s*$|so\s+i\s+was\s+(?:just\s+)?thinking\b)",
     re.I,
 )
 # The same after an opener ("Ok, so, um, turn it down." heard as "Okay, so
@@ -349,8 +349,9 @@ _HEARD_NEWT = re.compile(
 # "Unmute." comes out as "Un-yout.", "Un-ute.", "Un-Ut." or "Unute."
 # (rounds 22 and 23, 40 of 40). Only those spellings: "Un yute." is
 # Spanish and "Unut." Turkish (Codex on #604).
+# Round 25 wrote it "Un-Newt." or "Un-neut." 19 times of 20.
 _HEARD_UNMUTE = re.compile(
-    r"(?:(?:ok|okay|um|uh)[,.]?\s+)?(?:un-(?:yout|ute|ut)|unute)(?P<what>\s+the\s+(?:sound|volume))?\.?", re.I
+    r"(?:(?:ok|okay|um|uh)[,.]?\s+)?(?:un-(?:yout|ute|ut|newt|neut)|unute)(?P<what>\s+the\s+(?:sound|volume))?\.?", re.I
 )
 
 

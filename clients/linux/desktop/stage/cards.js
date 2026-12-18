@@ -265,18 +265,19 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
   }
 
   // Never load image or url from a shop record. Only thumb may contain pixels.
-  function products(panel) {
+  function products() {
     const items = Array.isArray(data.items) ? data.items.filter(item => item?.name) : [];
     if (items.length) {
-      // The final batch of pictures can arrive after the card is ready.
-      // Keep selected text and keyboard focus if only the pictures changed.
-      if (state === "ready") {
-        const rows = items.map(({ thumb, ...row }) => row);
-        panel.shopContent = JSON.stringify([id, title, card.private, actions, { ...data, items: rows }]);
-      }
-      const picturesOnly = state === "ready" && panel.shopContent === container.firstElementChild?.shopContent;
-      const list = add(panel, "ol", "cc-products");
-      list.setAttribute("aria-label", header.querySelector("h2").textContent);
+      // Keep selected text in unchanged rows as more shops answer. Dismiss
+      // is the only action shared by the pending and ready layouts.
+      const heading = header.querySelector("h2").textContent;
+      const priorPanel = container.firstElementChild;
+      const actionState = actions.every(action => action.id === "dismiss") ? null : state;
+      panel.shopContext = JSON.stringify([id, heading, card.private, actions, actionState, data.undoable]);
+      const reuse = priorPanel?.shopContext === panel.shopContext;
+      if (reuse) panel = priorPanel;
+      const list = reuse ? panel.querySelector(".cc-products") : add(panel, "ol", "cc-products");
+      if (!reuse) list.setAttribute("aria-label", heading);
       const previousFrames = container.querySelectorAll(".cc-thumb");
       let remaining = 12;
       for (const [index, item] of items.entries()) {
@@ -284,11 +285,18 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
         if (thumb) remaining--;
         const prior = previousFrames[index];
         const frame = productPicture(prior, thumb);
-        if (picturesOnly) {
+        const { thumb: ignored, ...detailsOnly } = item;
+        const content = JSON.stringify(detailsOnly);
+        const old = list.children[index];
+        if (old?.shopContent === content) {
           if (frame !== prior) prior.replaceWith(frame);
           continue;
         }
-        const row = add(list, "li", "cc-product");
+        const row = document.createElement("li");
+        row.className = "cc-product";
+        row.shopContent = content;
+        if (old) old.replaceWith(row);
+        else list.append(row);
         row.append(frame);
         const details = add(row, "div", "cc-details");
         if (item.brand) add(details, "span", "cc-brand", item.brand);
@@ -311,14 +319,24 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
           add(stock, "span", "cc-muted", item.in_stock === true ? "In stock" : "Stock unknown");
         }
       }
-      if (picturesOnly) return true;
+      if (reuse) {
+        while (list.childElementCount > items.length) list.lastElementChild.remove();
+        const busy = String(state === "pending");
+        if (panel.getAttribute("aria-busy") !== busy) {
+          panel.setAttribute("aria-busy", busy);
+          if (state === "pending") add(panel, "p", "cc-searching", "Checking shops…");
+          else panel.querySelector(".cc-searching")?.remove();
+          requestAnimationFrame(announce);
+        }
+        return true;
+      }
     } else if (state === "ready") {
       add(panel, "p", "cc-muted", data.text || "Nothing found.");
     }
     if (state === "pending") add(panel, "p", "cc-searching", "Checking shops…");
   }
 
-  const panel = document.createElement("article");
+  let panel = document.createElement("article");
   // Keep the reader's selection as the answer grows. A retry can
   // replace the text under the same ID, so only extend an exact prefix.
   if (kind === "answer" && state === "ready" && typeof data.text === "string") {
@@ -360,6 +378,7 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
     add(header, "h2", "", kind === "tryon" ? "Try-on" : title || data.place || data.query || data.what || "Cachivache");
   }
 
+  let status = container.querySelector(":scope > .cc-status");
   // Products fill in while the shops answer: show what has arrived so far.
   const filling = kind === "products" && data.items?.length > 0;
   if (state === "pending" && !filling) {
@@ -380,7 +399,7 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
   } else if (kind === "info" && data.variant === "now_playing" && data.track) {
     if (nowPlaying(panel)) return;
   } else if (kind === "products") {
-    if (products(panel)) return;
+    if (products()) return;
   } else if (kind === "results") {
     if (data.items?.length) references(panel, data.items, false);
     else add(panel, "p", "cc-muted", "No results found.");
@@ -422,7 +441,6 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
   panel.dataset.cardId = id;
   // The live region must survive progressive updates outside aria-busy.
   // Keep private content out of the status, including the card title.
-  let status = container.querySelector(":scope > .cc-status");
   if (status && previous !== status) {
     previous.replaceWith(panel);
   } else {

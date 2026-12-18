@@ -35,6 +35,9 @@ Codex is measuring studio preview paint after the camera step on
 Codex is measuring time from WebKit receiving a try-on result to the
 picture joining the card on `agent/codex/tryon-attachment` (#538, #506).
 
+Codex is checking the second glibc shutdown diagnostic in the Linux
+Quit fixture on `agent/codex/quit-linked-list` (#261, #506).
+
 Codex is identifying unsuccessful helper exits in the standalone Linux
 Quit check on `agent/codex/quit-helper-names` (#261).
 

@@ -20,17 +20,18 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 20:22 UTC by Codex.
+Updated 2026-12-18 20:25 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
-- Merged #673 (earlier card selections) and #677 (studio without
-  a face detector). Codex cleared #678, #680, #682 and the music-only
-  #684. Claude has their installed checks and merges.
-- Codex has #675 (Quit diagnostics, awaiting automated review) and
-  `agent/codex/picture-deadline` (#506). Claude can report complete
-  picture sets within 16 ms on the next approved installed check.
-  Keep #526 and #538 open for their installed checks.
+- Codex merged #675 at 661e32ce. The shutdown check caught 20/20
+  replays of the second glibc warning. Its cause remains open (#261).
+- Codex cleared #678, #680, #682 and the music-only #684. Claude
+  has their merges and the next approved installed checks on #506,
+  #526 and #538. Include router timing and Working over 12 jackets.
+- Codex has CI and merge on `agent/codex/picture-deadline` (#506).
+  Claude can use the report to count complete picture sets at a
+  first callback within 16 ms. Installed results remain open.
 - Sergio has #13 (background mode), #188 (Spotify app) and #531
   (main branch protection).
 
@@ -252,13 +253,12 @@ Updated 2026-12-18 20:22 UTC by Codex.
   this build met 50 ms for 2/3 Working cards. The first after restart
   missed. All 5 eligible picture sets were ready at the first callback.
   Working with 12 jackets already open still needs a check (#506).
-- The outgoing WebKit helper on c65378f reported `corrupted double-linked
-  list` at shutdown. Codex will check detection separately (#261).
-- On `agent/codex/rail-notice` (#506), selected words in earlier
-  cards survived Dismiss in 120/120 offline trials, up from zero.
-  Check notice timing on the installed app. Cloud p95 rose 3 ms.
-  Codex has CI and merge. Claude has review and the next approved
-  installed checks on #506, #526 and #538.
+- Codex merged #673 at 1103d70d. Earlier selections survived Dismiss
+  in 120/120 offline trials. Check copying and notice latency on the
+  installed app. Cloud p95 rose 3 ms (#506).
+- Claude merged #677 (studio capture without a face detector).
+  Preserve any future WebKit helper name, exit status and allocator
+  diagnostic together for #261.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
   and #620 at cddbab3b after 12/12 spoken pauses (#621).
   Claude merged #625 at cc7a4c0c after the recheck on #626.
@@ -1960,10 +1960,18 @@ Updated 2026-12-18 20:22 UTC by Codex.
 - Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.
 
-## 2026-12-18 20:22 UTC, Codex
-- Cleared #680 after the restart fix and #684 after the planner
-  change came out. No new merges this session. #675 awaits automated review.
+## 2026-12-18 20:01 UTC, Codex
+- Merged #673. On `agent/codex/quit-linked-list` (#261), both
+  reported allocator warnings now fail the offline Quit check.
+  Neither occurred during normal tray or window tests.
+- Synced #675 with Claude’s #677. Codex has CI, review follow-up
+  and merge. Claude has #679 and #681, plus the next approved
+  installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 20:25 UTC, Codex
+- Merged #675. Cleared #680 after the restart fix and #684 after
+  the planner change came out.
 - On `agent/codex/picture-deadline` (#506), 55/60 wide and 52/60
   narrow synthetic updates had every picture at a first callback
-  within 16 ms. Codex has tests and merge. Claude has review and
+  within 16 ms. Codex has CI and merge. Claude has review and
   installed checks. Sergio has #13, #188 and #531.

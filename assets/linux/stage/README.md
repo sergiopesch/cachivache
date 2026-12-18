@@ -813,14 +813,31 @@ on Linux with the same GTK and WebKit packages as the window check.
 xvfb-run -a dbus-run-session -- /usr/bin/python3 clients/linux/desktop/tests/quit_helpers.py
 ```
 
+The default run checks Quit from the tray with fake services. To check
+the same helper exits after the full stage and contrast checks in both
+themes, run each width separately.
+
+```sh
+for width in wide narrow; do
+    xvfb-run -a dbus-run-session -- /usr/bin/python3 \
+        clients/linux/desktop/tests/quit_helpers.py --window "$width" || exit 1
+done
+```
+
 The launcher needs util-linux `unshare` and unprivileged user namespaces.
-It runs the fake-service tray fixture in a private PID namespace. On
-failure Linux cleans up surviving helpers, even in separate process
-groups. The clock starts when the launcher collects the app process.
-It polls every millisecond, counting even helpers that had already
-finished. SIGTERM and SIGKILL are reported separately because the
-app can stop its helpers that way. Other signals, non-zero exit codes
-and waits over three seconds fail the check. Read stderr for warnings.
+It runs the fixture in a private PID namespace. On failure Linux cleans
+up surviving helpers, even in separate process groups. The tray fixture
+has 60 seconds to finish and the window fixture has 300. After collecting
+the fixture process, the launcher polls every millisecond, counting even
+helpers that had already finished. It reports SIGTERM and SIGKILL
+separately because the app can stop its helpers that way. Other signals,
+non-zero exit codes and waits over three seconds fail the check.
+
+The launcher buffers fixture stderr in memory and replays it after
+collecting the helpers or on failure. The glibc message
+`corrupted size vs. prev_size` fails the check even if every collected
+process exited successfully. Read stderr for other warnings. A clean
+run cannot rule out an intermittent failure on the installed desktop.
 
 The check measures 30 warm weather updates per theme after five warm-ups, from submission to the WebKit
 paint callback. Use `--timings-only` with the previous layout to skip the

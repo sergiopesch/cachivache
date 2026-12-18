@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking stage shutdown diagnostics in the standalone Linux
+Quit fixture on `agent/codex/stage-quit-stderr` (#261, #359).
+
 Codex is checking the last jacket across window resizes on
 `agent/codex/shop-end-resize` (#506).
 

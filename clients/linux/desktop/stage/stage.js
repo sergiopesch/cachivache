@@ -39,10 +39,18 @@
 
   // Only a list sharing the rail scrolls independently. Let Tab
   // reach it for arrow keys and Page Down until it expands again.
-  function updateListFocus() {
+  function updateListFocus(active = document.activeElement) {
     for (const list of document.querySelectorAll(".cc-products")) {
       if (rail.contains(list) && rail.children.length > 1) list.tabIndex = 0;
-      else list.removeAttribute("tabindex");
+      else {
+        // A move between parents can drop focus before tabindex goes away.
+        if (list === active) {
+          const card = list.closest("article");
+          card.tabIndex = -1;
+          card.focus({ preventScroll: true });
+        }
+        list.removeAttribute("tabindex");
+      }
     }
   }
 
@@ -72,7 +80,7 @@
       evict(old);
       if (restore) focusArticle(rail.lastElementChild);
     }
-    updateListFocus();
+    updateListFocus(active);
     // The notice hid the focused control. If a refresh replaced it,
     // focus the article so a held key cannot trigger a new action.
     if (superseded && !notice && active === document.body && current.previousControl) {

@@ -664,7 +664,7 @@ def check_earlier_shop(stage, show, evaluate, duet):
               const viewport = {top: 0, left: 0, bottom: innerHeight, right: innerWidth};
               if (cards.length !== 3 || !Array.from(cards).every(c => inside(c, viewport)) ||
                   document.documentElement.scrollHeight > innerHeight + 1 ||
-                  list.tabIndex !== 0 || list.scrollHeight <= list.clientHeight ||
+                  list.getAttribute('aria-label') !== 'Jackets' || list.tabIndex !== 0 || list.scrollHeight <= list.clientHeight ||
                   !inside(list.firstElementChild, list.getBoundingClientRect())) return false;
               list.focus();
               list.scrollTop = list.scrollHeight;
@@ -691,11 +691,13 @@ def check_earlier_shop(stage, show, evaluate, duet):
             else:
                 stage.show({"type": "dismiss", "v": 1, "id": answer["id"]})
             wait_for(lambda: evaluate("!!document.querySelector('#focus .cc-shop')"))
+            assert evaluate("document.activeElement.matches('#focus article.cc-shop')")
             assert abs(float(evaluate(top, text=True)) - before) <= 1, "Expanding the list lost the sixth jacket"
             continue
         other = next(m for m in sequence[:2] if m is not shop)
         stage.show({"type": "dismiss", "v": 1, "id": other["id"]})
         wait_for(lambda: evaluate("document.querySelectorAll('#rail article').length === 1"))
+        assert evaluate("document.activeElement.matches('#rail article.cc-shop')")
         assert evaluate(
             "!document.querySelector('.cc-products[tabindex]') && document.querySelector('.cc-products').scrollTop === 0"
         )

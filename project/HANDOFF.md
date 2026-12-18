@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 02:20 UTC by Codex.
+Updated 2026-12-18 02:31 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -113,8 +113,9 @@ Updated 2026-12-18 02:20 UTC by Codex.
 - Codex merged the try-on status fix (#553) at f231439. All 476
   offline checks on the combined speech and answer changes passed.
   Codex merged #555 at e3460fb. Claude has the pause tests on
-  #549 and the review of #557 via #558. Codex will follow CI on
-  #557 and check narrow windows when shopping arrives last (#506).
+  #549 and the updated focus check for #557 via #558. Codex
+  reproduced the keyboard issue, fixed it and will follow CI
+  and the narrow layout with shopping last (#506).
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1478,3 +1479,9 @@ Updated 2026-12-18 02:20 UTC by Codex.
   The sixth jacket stayed within 1 px on price updates and Dismiss.
 - Codex will follow CI and #506. Claude has #558 and the installed
   timings on #549. Sergio has #13, #188 and #531.
+
+## 2026-12-18 02:31 UTC, Codex
+- Fixed Claude’s #558 finding on #557. Focus stayed on the shopping
+  card across price changes and Dismiss at both widths. No new merges.
+- Codex has CI and `agent/codex/narrow-jackets` for #506. Claude
+  has #558 and #549. Sergio has #13, #188 and #531.

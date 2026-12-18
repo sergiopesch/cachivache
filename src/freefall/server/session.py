@@ -2016,7 +2016,7 @@ class Session:
                 f"-> {intent.kind if intent else 'no instant line'}"
             )
             if intent is not None:
-                return await self.run_instant(t, intent, stt_ms=b.stt_ms)
+                return await self.run_instant(t, intent, stt_ms=b.stt_ms, budget=self._left(started))
             out = None
         if out is None and subject is not None:
             # "What about in Madrid?" is never a reason to work the screen
@@ -2942,13 +2942,15 @@ class Session:
         p = self.request_pointer
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
 
-    async def run_instant(self, t, intent, decider=None, *, stt_ms=None):
+    async def run_instant(self, t, intent, decider=None, *, stt_ms=None, budget=None):
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called."""
         found = None
         found_failed = False
         try:
-            async with asyncio.timeout(self.cfg.max_seconds):
+            # `budget`: what is left of the task's one limit when a router
+            # call already used part of it.
+            async with asyncio.timeout(self.cfg.max_seconds if budget is None else max(budget, 0.0)):
                 # "Play house music": Spotify's search runs while the frame comes.
                 search = asyncio.create_task(self._spotify_find(intent.text)) if intent.kind == "music" else None
                 try:

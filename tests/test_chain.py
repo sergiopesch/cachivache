@@ -656,6 +656,7 @@ def test_the_ways_whisper_writes_unmute(said):
     [
         ("Okay, so I'm turn it down.", ["volume -10"]),
         ("So, I'm turn the volume up.", ["volume +10"]),
+        ("Okay, so I'm turn it down, please.", ["volume -10"]),
     ],
 )
 def test_an_um_heard_as_im_after_an_opener_is_still_an_um(said, lines):
@@ -690,6 +691,10 @@ def test_an_um_heard_as_im_after_an_opener_is_still_an_um(said, lines):
         "Okay, so I'm turn it down. A/C.",
         "Okay, so I'm turn it down. Now 40%.",
         "Okay, so I'm turn it down. 50%.",
+        "Okay, so I'm turn it down, I changed my mind.",
+        "Okay, so I'm turn it down, not now.",
+        "Okay, so I'm turn it down not now.",
+        "So I'm turn it off.",
         "Okay, so I'm tired.",
         "So I'm turning it down myself.",
         "Newt. Play some music.",

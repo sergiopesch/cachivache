@@ -382,7 +382,18 @@ def heard_play(text: str, *, music: bool = True, final: bool = True) -> str:
                 return f"{said}{(m.group('what') or '').lower()}."
     quote = _QUOTE.search(text)
     if final and not quote:
-        text = _HEARD_SO_UM.sub(lambda m: f"{m.group(1)}um, ", text)
+        # Only when what is left is one whole instant request, give or
+        # take a polite ending: "…turn it down, I changed my mind." stays
+        # as heard and is refused, never planned (Codex on #604).
+        so_um = _HEARD_SO_UM.sub(lambda m: f"{m.group(1)}um, ", text)
+        if so_um != text and match(
+            spoken_form(so_um, so_um),
+            platform="linux",
+            supports_media=True,
+            supports_now_playing=True,
+            supports_music_search=music,
+        ):
+            text = so_um
     head, tail = (text[: quote.start()], text[quote.start() :]) if quote else (text, "")
     return " ".join(fix(part) for part in re.split(r"(?<=[.!?;])\s+", head)) + tail
 

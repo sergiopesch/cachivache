@@ -119,6 +119,7 @@ class PageState:
     Each method returns effects in order, for the window to apply:
       ("run", msg)            hand a brain message to the page
       ("present",) ("hide",)  window visibility
+      ("clear",)             remove the cards from WebKit
       ("page", bool)          page usable (renderer loaded) or gone: the app
                               starts or stops its link to the brain on this
       ("action", card, id)    a checked click to forward to the brain
@@ -146,6 +147,21 @@ class PageState:
         # Between a mask and the next card nothing may show the window: a late
         # "shown" can only belong to a card from before the mask.
         self.masked = False
+        # IDs awaiting the hub's dismissal after a native window close.
+        self.closing: set[str] = set()
+
+    def close_window(self) -> list[tuple]:
+        """Close the whole stage, including the rail. Hide before sending
+        Dismiss so a queued paint cannot reopen it or confirm a provider."""
+        cards = tuple(self.live)
+        self.closing.update(cards)
+        return self.mask() + [("clear",)] + [("action", cid, "dismiss") for cid in cards]
+
+    def disconnected(self) -> list[tuple]:
+        # No more replies from this link. The next connection replays
+        # whatever the hub still has, possibly from a new brain.
+        self.closing.clear()
+        return self.mask() + ([("clear",)] if self.loaded else [])
 
     def mask(self) -> list[tuple]:
         """The brain is about to capture the screen: hide now, forget queued
@@ -161,6 +177,8 @@ class PageState:
             cid = msg.get("id")
             if not isinstance(cid, str) or not _ID.fullmatch(cid) or msg.get("state") not in _STATES:
                 return []
+            if cid in self.closing:
+                return []  # a refresh already on its way when the user closed the window
             self.masked = False
             # Two updates can share both id and state before the first paint.
             # Only the local page needs the sequence, never the stage hub.
@@ -212,6 +230,9 @@ class PageState:
             )
         elif msg.get("type") == "dismiss":
             cid = msg.get("id")
+            if isinstance(cid, str) and cid in self.closing:
+                self.closing.remove(cid)
+                return []  # the local slot was already cleared
             if isinstance(cid, str) and cid in self.live:
                 del self.live[cid]
                 self.arrived.pop(cid, None)
@@ -273,6 +294,8 @@ class PageState:
             if arrival.accepted is not None:
                 effects.append(("working_latency", now - arrival.accepted))
             return effects
+        if msg["card"] in self.closing:
+            return []  # a click from the cleared page
         # A local Dismiss can precede its round trip through the hub.
         if msg["action"] == "dismiss" and (arrival := self.arrived.get(msg["card"])) and arrival.ack:
             self.arrived[msg["card"]] = arrival._replace(ack=None)
@@ -282,6 +305,7 @@ class PageState:
         """The web process died or the page started loading again."""
         was = self.loaded
         self.loaded = False
+        self.closing.clear()
         self.pending.clear()
         self.arrived.clear()
         self.live.clear()

@@ -733,11 +733,6 @@ def site_address(site: str) -> str | None:
     return f"https://{s}/"
 
 
-def site_host(address: str) -> str:
-    """The host of an address this module built, without a leading www."""
-    return address.split("/")[2].removeprefix("www.")
-
-
 def is_site(address: str) -> bool:
     """True for an address on the brain's own list, and nothing else."""
     return address in _SITES.values()

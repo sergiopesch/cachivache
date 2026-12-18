@@ -387,6 +387,12 @@ def _opens(seen):
         "How do I open example.org?",  # a question about opening
         "Cómo abro example.org?",
         "Llévame a different.example.",  # he named another host than the model's
+        "Take me to second.example, not example.org.",  # two hosts: which one is not the brain's call
+        "Take me to example.org, actually second.example instead.",
+        "Please show me www.example.org.",  # another host than the model's bare one
+        "No quiero que abras example.org.",
+        "Please explain how to open example.org.",
+        "Explícame cómo abrir example.org.",
     ],
 )
 def test_a_decided_site_fails_closed_on_his_own_words(monkeypatch, said):
@@ -400,7 +406,7 @@ def test_a_decided_site_fails_closed_on_his_own_words(monkeypatch, said):
     [
         "Llévame a example.org.",
         "Take me to example.org, please.",
-        "Could I see www.example.org now?",
+        "Could I see example.org now?",
         "No, I said that site.",
     ],
 )

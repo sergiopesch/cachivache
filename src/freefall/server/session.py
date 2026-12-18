@@ -1783,8 +1783,10 @@ class Session:
     # His words refuse the open or ask about it. Guards on a decided open,
     # not routes: nothing here ever causes an action.
     _NO_OPEN = re.compile(
-        r"\b(?:don'?t|do not|never|not to|no\s+(?:(?:lo|la|me|te)\s+)?(?:abr|vay|llev|pong|entr)\w+)\b"
-        r"|^\W*(?:how|why|what(?:'s| is| are)|where|when|should|shall|is|are|does|do i|cómo|como|por qué|qué|que|dónde|donde|debería)\b",
+        r"\b(?:don'?t|do not|never|not to|no\s+(?:quiero|quisiera|hace falta)"
+        r"|no\s+(?:\w+\s+){0,2}(?:abr|vay|llev|pong|entr)\w+"
+        r"|how (?:to|do|can|would|should)|explain|tell me how|cómo|como se|explica\w*)\b"
+        r"|^\W*(?:why|what(?:'s| is| are)|where|when|should|shall|is|are|does|por qué|qué|dónde|donde|debería)\b",
         re.I,
     )
     _SAID_HOST = re.compile(r"(?<![\w@.-])(?:[a-z0-9-]+\.)+[a-z]{2,12}(?![\w-])", re.I)
@@ -1811,11 +1813,11 @@ class Session:
             return None
         if re.search(r"\bbrave\b", heard, re.I) and "open.url_brave" not in self.capabilities:
             return None
-        spoken = {h.lower().removeprefix("www.") for h in self._SAID_HOST.findall(heard)}
-        if spoken and instant.site_host(url) not in spoken:
-            listed = instant.site_address(next(iter(spoken))) if len(spoken) == 1 else None
-            if listed != url:
-                return None
+        # A host he spoke is the destination: exactly one, and the address
+        # built from it must be the address built from the model's.
+        spoken = {h.lower() for h in self._SAID_HOST.findall(heard)}
+        if len(spoken) > 1 or (spoken and instant.site_address(next(iter(spoken))) != url):
+            return None
         if not instant.is_site(url) and decision.source == "luna" and not deciding.agreed(decision, "open_site"):
             return None
         return instant.Intent("open", text=url, web=True)

@@ -628,13 +628,17 @@ def care_answer():
     )
 
 
-def check_narrow_shop(stage, show, evaluate, duet):
-    """When jackets arrive last, the music and care answer are still readable."""
-    answer = care_answer()
-    items = [
+def jacket_items():
+    return [
         dict(brand="North Street", name=f"Waxed cotton jacket {i}", price="£79.90", sizes=["S", "M", "L"])
         for i in range(12)
     ]
+
+
+def check_narrow_shop(stage, show, evaluate, duet):
+    """When jackets arrive last, the music and care answer are still readable."""
+    answer = care_answer()
+    items = jacket_items()
     for first, second in permutations((duet, answer)):
         stage.clear()
         show(first)
@@ -748,10 +752,7 @@ def check_wide_rail(stage, show, evaluate, duet):
 
 def check_earlier_shop(stage, show, evaluate, duet):
     """Keep the third card on screen while browsing a long list in either rail position."""
-    items = [
-        dict(brand="North Street", name=f"Waxed cotton jacket {i}", price="£79.90", sizes=["S", "M", "L"])
-        for i in range(12)
-    ]
+    items = jacket_items()
     shop = card("products", "Jackets", items=items)
     answer = care_answer()
     for sequence in permutations((shop, duet, answer)):
@@ -1100,12 +1101,17 @@ def main():
             # the longer label and the original level need two rows.
             muted = volume | {"title": "Volume", "data": {"what": "Volume", "from": "100%", "to": "Muted (100%)"}}
             unmuted = volume | {"title": "Volume", "data": {"what": "Volume", "from": "Muted (100%)", "to": "100%"}}
-            cases = [(song, change) for song in (track, duet) for change in (volume, muted, unmuted)]
+            cases = [(song, change, forecast) for song in (track, duet) for change in (volume, muted, unmuted)]
+            shop = card("products", "Jackets", items=jacket_items())
+            # Long conditions wrap in the rail. Keep the icon beside the reading.
+            now = forecast["data"]["now"] | {"summary": "Heavy rain showers"}
+            showers = forecast | {"data": forecast["data"] | {"now": now}}
+            cases.extend((duet, change, weather) for change in (care_answer(), shop) for weather in (forecast, showers))
             if args.narrow:
                 # Both levels can wrap onto separate rows while the output stays muted.
                 levels = {"what": "Volume", "from": "Muted (40%)", "to": "Muted (30%)"}
-                cases.append((duet, volume | {"title": "Volume", "data": levels}))
-            for sequence in chain.from_iterable(permutations((song, change, forecast)) for song, change in cases):
+                cases.append((duet, volume | {"title": "Volume", "data": levels}, forecast))
+            for sequence in chain.from_iterable(map(permutations, cases)):
                 stage.clear()
                 for message in sequence:
                     show(message)
@@ -1128,19 +1134,39 @@ def main():
                     assert json.loads(labels) == [", ".join(credits["artists"]), credits["album"]]
                 assert [box[0] for box in boxes] == [message["id"] for message in reversed(sequence)]
                 assert evaluate(
-                    """Array.from(document.querySelectorAll(".cc-hours li")).every(
+                    """document.querySelectorAll(".cc-hours li").length === 6
+                    && document.querySelector(".cc-now") !== null
+                    && Array.from(document.querySelectorAll(".cc-hours li")).every(
                       hour => hour.offsetTop === hour.parentNode.firstElementChild.offsetTop
                         && hour.scrollWidth <= hour.clientWidth)
                     && Array.from(document.querySelectorAll(".cc-track-copy > *")).every(
                       item => item.clientHeight > 0 && item.scrollWidth <= item.clientWidth
                         && item.scrollHeight <= item.clientHeight)
-                    && document.documentElement.scrollHeight <= innerHeight
                     && document.querySelector("#rail").scrollHeight <= document.querySelector("#rail").clientHeight
-                    && document.querySelector(".cc-change").scrollWidth
-                      <= document.querySelector(".cc-change").clientWidth"""
+                    && Array.from(document.querySelectorAll(".cc-change, .cc-now, .cc-message")).every(
+                      el => el.scrollWidth <= el.clientWidth)"""
                 ), bounds
-                for _, left, top, right, bottom in boxes:
-                    assert 0 <= left < right <= width and 0 <= top < bottom <= height, bounds
+                if shop not in sequence:
+                    selector = ".cc-message" if any(m["kind"] == "answer" for m in sequence) else ".cc-change"
+                    assert evaluate(f"!!document.querySelector('{selector}')"), bounds
+                # On a wide page the foreground shop scrolls with the page.
+                full_page = not args.narrow and sequence[-1] is shop
+                if not full_page:
+                    assert evaluate("document.documentElement.scrollHeight <= innerHeight"), bounds
+                if shop in sequence and not full_page:
+                    assert evaluate("""(() => {
+                        const list = document.querySelector('.cc-products');
+                        list.focus();
+                        list.scrollTop = list.scrollHeight;
+                        const last = list.lastElementChild.getBoundingClientRect();
+                        const box = list.getBoundingClientRect();
+                        return list.children.length === 12 && list.tabIndex === 0 &&
+                            document.activeElement === list && window.scrollY === 0 &&
+                            last.top >= box.top - 1 && last.bottom <= box.bottom + 1;
+                    })()"""), bounds
+                for i, (_, left, top, right, bottom) in enumerate(boxes):
+                    assert 0 <= left < right <= width and 0 <= top < min(bottom, height), bounds
+                    assert bottom <= height or (i == 0 and full_page), bounds
                 assert boxes[1][4] <= boxes[2][2], bounds
             stage.clear()
             show(track)

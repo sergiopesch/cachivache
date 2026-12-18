@@ -491,7 +491,30 @@ def check_tryon(stage, show, evaluate, *, timings=False):
         assert evaluate("document.querySelector('.cc-item strong').textContent", text=True) == name
         assert msg["data"]["provider"] in evaluate("document.querySelector('.cc-credit').textContent", text=True)
         evaluate("document.querySelector('#focus .cc-close').focus(); true")
-    evaluate("delete window.lookBounds; delete window.beforeLook")
+    # A damaged JPEG may pass the header check and fail after the first
+    # announcement. Delay the callback to exercise that order every time.
+    damaged = changed(image="data:image/jpeg;base64,/9j/wAAICAABAAEA")
+    evaluate("""(() => {
+        const observer = new MutationObserver(() => {
+            observer.disconnect();
+            const image = document.querySelector('#focus .cc-portrait').pendingImage;
+            window.failLook = image.onerror;
+            image.onerror = null;
+        });
+        observer.observe(document.querySelector('#focus'), {childList: true, subtree: true});
+    })()""")
+    show(damaged)
+    assert evaluate("document.querySelector('#focus .cc-status').textContent === 'Card ready'")
+    assert evaluate("""failLook();
+        document.querySelector('#focus .cc-status').textContent === 'Card failed to load'
+        && document.querySelector('#focus .cc-message').textContent === 'Try another item.'
+        && !document.querySelector('.cc-tryon, img, .cc-credit')
+        && document.activeElement.matches('#focus .cc-close')""")
+    show(result)
+    assert evaluate("""failLook();
+        document.querySelector('#focus .cc-status').textContent === 'Card ready'
+        && !!document.querySelector('#focus .cc-tryon') && !document.querySelector('.cc-notice')""")
+    evaluate("delete window.failLook; delete window.lookBounds; delete window.beforeLook")
     for msg in (
         result | {"state": "error"},
         result | {"private": False},

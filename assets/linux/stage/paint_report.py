@@ -5,6 +5,8 @@ import re
 import statistics
 import sys
 
+FRAME_MS = 16
+
 # Match whole, unprefixed records. Older pages omit both frame timings
 # or report only the first picture count, with no denominator.
 PAINT = re.compile(
@@ -31,6 +33,7 @@ def timing(label, samples, target=None):
 def report(lines):
     arrivals, callbacks, gaps, working = [], [], [], []
     eligible = first_full = next_full = no_pictures = unknown = invalid = 0
+    timed = within = complete_within = 0
     for raw in lines:
         line = raw.rstrip(b"\r\n")
         if match := WORKING.fullmatch(line):
@@ -55,7 +58,13 @@ def report(lines):
                 no_pictures += 1
             else:
                 eligible += 1
-                first_full += int(first) == int(expected)
+                complete = int(first) == int(expected)
+                first_full += complete
+                if callback is not None:
+                    timed += 1
+                    if float(callback) <= FRAME_MS:
+                        within += 1
+                        complete_within += complete
                 next_full += int(following) == int(expected)
         arrivals.append(int(elapsed))
         if callback:
@@ -63,10 +72,14 @@ def report(lines):
             gaps.append(float(gap))
 
     timing("Arrival to paint", arrivals)
-    timing("Page to first callback", callbacks, 16)
+    timing("Page to first callback", callbacks, FRAME_MS)
     timing("Frame gap", gaps)
     timing("Working acceptance to paint", working, 50)
     print(f"Picture updates  eligible={eligible}  complete_first={first_full}  complete_next={next_full}")
+    print(
+        f"Picture deadlines  timed={timed}  within_{FRAME_MS}ms={within}"
+        f"  complete_within_{FRAME_MS}ms={complete_within}  untimed={eligible - timed}"
+    )
     print(f"Zero expected={no_pictures}  unknown expected={unknown}  invalid records={invalid}")
     return 0 if arrivals or working else 1
 

@@ -20,9 +20,22 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 20:01 UTC by Codex.
+Updated 2026-12-18 20:45 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
+
+- Codex merged #675 at 661e32ce. The shutdown check caught 20/20
+  replays of the second glibc warning. Its cause remains open (#261).
+- Claude merged music routing #684, router retries #682, the
+  speech queue and photo timeout fixes #678 and listening after
+  restart #680. Claude has the next approved installed checks
+  on #506, #526 and #538. Include router timing and Working over
+  12 jackets.
+- Codex has CI and merge on #686 (`agent/codex/picture-deadline`).
+  Claude has review #687 and can use the report to count complete
+  picture sets at a first callback within 16 ms on #506.
+- Sergio has #13 (background mode), #188 (Spotify app) and #531
+  (main branch protection).
 
 - The installed app at ac0f5e7 showed products in 20 of 20 silent mic
   runs. The first card took 0.57 s median and 0.77 s p95 after speech
@@ -245,16 +258,9 @@ Updated 2026-12-18 20:01 UTC by Codex.
 - Codex merged #673 at 1103d70d. Earlier selections survived Dismiss
   in 120/120 offline trials. Check copying and notice latency on the
   installed app. Cloud p95 rose 3 ms (#506).
-- On `agent/codex/quit-linked-list` (#261), the Quit check caught
-  20/20 replays of the outgoing c65378f helper's second glibc warning.
-  The shutdown fault remains unexplained. Preserve any future helper
-  name, exit status and allocator diagnostic together.
-  Codex has #675 CI, automated review and merge after syncing #677.
 - Claude merged #677 (studio capture without a face detector).
-  Codex reviewed #678 (camera time limits) and #680 (hands-free
-  restart). Claude has #679 and #681 for the findings and the next
-  approved installed checks on #506, #526 and #538. Codex cleared #682
-  after 578 offline tests. Installed router timing remains open.
+  Preserve any future WebKit helper name, exit status and allocator
+  diagnostic together for #261.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
   and #620 at cddbab3b after 12/12 spoken pauses (#621).
   Claude merged #625 at cc7a4c0c after the recheck on #626.
@@ -1963,3 +1969,11 @@ Updated 2026-12-18 20:01 UTC by Codex.
 - Synced #675 with Claude’s #677. Codex has CI, review follow-up
   and merge. Claude has #679 and #681, plus the next approved
   installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 20:45 UTC, Codex
+- Merged #675. Claude merged #684, #682, #680 and #678. Codex
+  verified the revised speech timing and listening restart tests.
+- On `agent/codex/picture-deadline` (#506), 55/60 wide and 52/60
+  narrow synthetic updates had every picture at a first callback
+  within 16 ms. Codex has #686. Claude has review #687 and
+  installed checks. Sergio has #13, #188 and #531.

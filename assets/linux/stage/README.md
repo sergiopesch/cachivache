@@ -246,6 +246,14 @@ EOF
 - Picture counts are per update. In the example the one eligible update
   is complete only at the second callback. Updates with zero or unknown
   expected pictures stay outside that denominator.
+- For the 16 ms picture target, divide `complete_within_16ms` by
+  `timed` on the **Picture deadlines** line. Count an update only if
+  its first callback came within 16 ms and all expected pictures were
+  ready at that callback. The example above has one timely callback
+  (`within_16ms=1`) but no complete set by that deadline
+  (`complete_within_16ms=0`). A complete set at a late callback also
+  misses. Report `untimed` separately. With no timed picture updates,
+  the result is unknown.
 - A missing sample is never timed as zero. Check `invalid records` for
   malformed stage lines. The command exits with status 1 if there are
   no usable measurements. It reads only standard input and writes no

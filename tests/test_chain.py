@@ -454,6 +454,69 @@ def test_it_in_one_of_several_requests_is_not_rewritten(said, never):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize(
+    "said,lines",
+    [
+        ("What's the weather in Madrid? No, Paris, and play some music.", ["media play"]),
+        # Codex on #573: a second action or a later request refuses it all.
+        ("What's the weather in Madrid? No, Paris, and play some music, open Firefox.", []),
+        ("What's the weather in Madrid? No, Paris, and play some music. Turn the volume down. Pause.", []),
+        ("What's the weather in Madrid? No, Paris, and play some music. Pause.", []),
+        ("What's the weather in Madrid? No, Paris, and play some music,open Firefox.", []),
+        (
+            "Turn the volume up. Play some music. What's the weather in Madrid? No, Paris, and turn the volume down.",
+            [],
+        ),
+        (
+            "Turn the volume up and play some music. What's the weather in Madrid? No, Paris, and turn the volume down.",
+            [],
+        ),
+        (
+            "I was thinking, turn the volume up and play some music. "
+            "What's the weather in Madrid? No, Paris, and turn the volume down.",
+            [],
+        ),
+        (
+            "Then turn the volume up. Then play some music. "
+            "What's the weather in Madrid? No, Paris, and turn the volume down.",
+            [],
+        ),
+    ],
+)
+def test_a_weather_correction_joined_to_an_action_runs_only_when_it_is_the_last_thing_said(monkeypatch, said, lines):
+    from freefall.tools import weather
+
+    async def forecast(place, when="", spanish=False):
+        raise weather.WeatherError("offline")
+
+    monkeypatch.setattr(weather, "forecast", forecast)
+
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            seen = []
+            try:
+                async with asyncio.timeout(1.5):
+                    while True:
+                        event = json.loads(await ws.recv())
+                        seen.append(event)
+                        if event["type"] == "computer.commands":
+                            for cmd in event["data"]["cmds"]:
+                                await ack(ws, cmd)
+            except TimeoutError:
+                pass
+            await s.stop()
+            # The forecast is offline here, so the fake planner answers the
+            # weather task; only what the spoken actions would send counts.
+            got = [line for line in _lines(seen) if line.split()[0] in ("media", "volume") or "Firefox" in line]
+            assert got == lines
+            if not lines:
+                assert any(e["type"] == "error" and e["data"]["code"] == "unclear" for e in seen)
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("said", ["Newt.", "newt", "Okay, Newt.", "Um, newt."])
 def test_a_lone_newt_is_how_whisper_writes_mute(said):
     async def run():

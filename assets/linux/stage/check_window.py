@@ -726,8 +726,13 @@ def check_scrolled_answer(stage, show, evaluate, volume, track):
     stage.on_shown = lambda cid, ack: confirmed.append((cid, ack))
     working = card("status", "", variant="working", label="music") | {"state": "pending", "private": False}
     sending = card("tryon", "Jacket", name="Jacket", provider="FASHN", sending=True, ack="after_scroll")
-    for sequence in ((track,), (working, track | {"id": working["id"]}), (sending,)):
-        for message in sequence:
+    disclosure = sending | {"id": working["id"], "data": sending["data"] | {"ack": "after_working"}}
+    for sequence in ((track,), (working, track | {"id": working["id"]}), (sending,), (working, disclosure)):
+        for index, message in enumerate(sequence):
+            if index:
+                # While Working is visible, read the earlier answer again.
+                evaluate("window.scrollTo(0, document.body.scrollHeight); true")
+                wait_for(lambda: evaluate("document.querySelector('.cc-working').getBoundingClientRect().bottom < 0"))
             show(message)
             assert evaluate("""(() => {
                 const box = document.querySelector('#focus article').getBoundingClientRect();
@@ -741,7 +746,7 @@ def check_scrolled_answer(stage, show, evaluate, volume, track):
         wait_for(lambda: evaluate("!!document.querySelector('#focus [data-card-id=system]')"))
         assert evaluate("window.scrollY", text=True) == offset, "Dismiss lost the earlier answer"
         assert evaluate("document.activeElement.matches('#focus .cc-close')")
-    assert confirmed == [("tryon", "after_scroll")]
+    assert confirmed == [("tryon", "after_scroll"), (working["id"], "after_working")]
     stage.on_shown = None
     stage.clear()
 

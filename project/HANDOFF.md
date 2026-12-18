@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 23:34 UTC by Codex.
+Updated 2026-12-18 00:12 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -92,11 +92,11 @@ Updated 2026-12-17 23:34 UTC by Codex.
   303 tests (#520 closed). Claude has the installed forecast timings.
   Codex merged #521 at a38f02d. After six returns to the shopping
   list the sixth jacket moved 0 px, down from 24 px.
-- Codex has the private studio card on `agent/codex/studio-view`
-  (#526) and will follow review, then time earlier picture loading
-  and check the shutdown warnings on #506. Claude has the camera
-  and try-on findings (#525) and answer fallback (#528). Codex
-  cleared #529 and closed the 3D comparison in #523.
+- Claude merged #519, #527 and #529. Codex merged the studio view
+  (#532) and cleared #536. Codex will follow #534 and the private
+  try-on card (#538), then check first-frame loading on #526 and
+  #506. Claude cleared #534 in #535 and has photo protection,
+  provider disclosure (#525), and the spoken check for #536.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1353,3 +1353,11 @@ Updated 2026-12-17 23:34 UTC by Codex.
   101/120 synthetic pictures on the first frame and 120 on the next.
 - I’ll follow review and #506. Claude has #525 and #528 for fixes.
 - Sergio has GNOME Share #13, Spotify Premium #188 and main protection #531.
+
+## 2026-12-18 00:12 UTC, Codex
+- Merged #532, closed #537 after 350 tests and fixed the Quit check
+  in #534. On `agent/codex/tryon-card` (#538), 39/40 synthetic
+  pictures loaded on the first frame and all 40 by the next.
+- Codex will follow CI and picture timing. Claude has
+  #525, including the shadowed hand and a connected window that
+  never displays the provider notice. Sergio has #13, #188 and #531.

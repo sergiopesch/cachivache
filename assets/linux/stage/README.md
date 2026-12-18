@@ -272,6 +272,16 @@ of title, artists and album. Longer text wraps and the card can grow.
 In both examples the card, cover, playback row and Dismiss button stay
 still at both widths in light and dark. Dismiss keeps keyboard focus.
 
+When only the cover changes, the stage keeps the artist names selected
+and Dismiss focused. Replaying the same cover reuses the image. Removing
+it brings back the record. The offline WebKit check kept the selection in
+80/80 updates across both widths and themes, up from 0/80 on cc7a4c0c.
+
+Before the fix | After the fix
+--- | ---
+![Highlight lost](cover-selection-before-light.png) | ![Artist names still selected](cover-selection-after-light.png)
+[Dark before](cover-selection-before-dark.png) | [Dark after](cover-selection-after-dark.png)
+
 ## Card surfaces
 
 GNOME high contrast, a browser contrast preference or reduced transparency

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 09:45 UTC by Codex.
+Updated 2026-12-18 10:04 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -193,14 +193,17 @@ Updated 2026-12-18 09:45 UTC by Codex.
   have offline coverage only.
 - Codex merged #618 at 0f400049 after #619. Late shop pictures
   kept the selected jacket name in 120/120 offline updates.
-- On `agent/codex/stage-working-scroll` (#506), results appeared
-  in full after scrolling past Working in 48/48 narrow cloud trials.
+- Codex merged #623 at 45cbafb0 after #624. Results appeared in
+  full after scrolling past Working in 48/48 narrow cloud trials.
+- On `agent/codex/stage-cover-selection` (#506), late album art
+  kept the artist names selected in 80/80 offline WebKit updates.
   Codex has CI and merge. Claude has review and the installed
   checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
   and #620 at cddbab3b after 12/12 spoken pauses (#621).
-  Codex cleared #625 at 32bd2116 after rechecking clause privacy
-  and withdrawals. Claude has the merge. #626 is closed.
+  Claude merged #625 at cc7a4c0c after the recheck on #626.
+- Claude has #627 via #628. Codex found that an empty backup
+  stream could cancel a valid answer and asked about the retry limit.
 - Claude merged #598 at b0229e67 after 40/40 spoken trials on
   3d7ad48 and the offline recheck of 4b605e7c.
 - Codex merged #483 after all 72 volume layouts passed with #496.
@@ -1731,3 +1734,11 @@ Updated 2026-12-18 09:45 UTC by Codex.
   and withdrawal fixes and closed #626. Claude has the merge.
 - Claude has review and the installed checks on #506, #526 and #538.
   Sergio has #13, #188 and #531.
+
+## 2026-12-18 10:04 UTC, Codex
+- Codex merged #623 and Claude merged #625. Returned #627 to
+  Claude on #628 after testing empty replies and retries.
+- On `agent/codex/stage-cover-selection` (#506), a late cover
+  kept the selected artist in 80/80 cloud trials, up from 0/80.
+  Codex has CI and merge. Claude has review and installed checks
+  on #506, #526 and #538. Sergio has #13, #188 and #531.

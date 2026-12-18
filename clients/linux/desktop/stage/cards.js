@@ -195,11 +195,29 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
   }
 
   function nowPlaying(panel) {
+    // A late cover must not replace selected credits or the focused button.
+    // Compare every other field, including privacy and available actions.
+    const { artwork, ...track } = data;
+    let old;
+    if (state === "ready") {
+      panel.trackContent = JSON.stringify([id, title, card.private, actions, track]);
+      const prior = container.firstElementChild;
+      if (prior?.trackContent === panel.trackContent) {
+        old = prior.querySelector(".cc-cover");
+        const image = old.pendingImage ?? old.querySelector("img");
+        if (artwork && image?.getAttribute("src") === artwork) return true;
+      }
+    }
     const row = add(panel, "div", "cc-track");
     const cover = add(row, "div", "cc-cover");
     cover.setAttribute("aria-hidden", "true");
     add(cover, "span", "cc-record");
-    inlineImage(cover, data.artwork, 320, 96 * 1024);
+    inlineImage(cover, artwork, 320, 96 * 1024);
+    if (old) {
+      // A late decode for the previous cover can only touch its detached frame.
+      old.replaceWith(cover);
+      return true;
+    }
     const copy = add(row, "div", "cc-track-copy");
     if (Array.isArray(data.artists) && data.artists.length) {
       add(copy, "strong", "cc-artist", data.artists.join(", "));
@@ -340,7 +358,7 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
   } else if (kind === "camera" && ["waiting", "steady", "countdown", "done", "stopped"].includes(data.phase)) {
     camera(panel);
   } else if (kind === "info" && data.variant === "now_playing" && data.track) {
-    nowPlaying(panel);
+    if (nowPlaying(panel)) return;
   } else if (kind === "products") {
     if (products(panel)) return;
   } else if (kind === "results") {

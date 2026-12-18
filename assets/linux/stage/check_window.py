@@ -558,15 +558,17 @@ def check_tryon(stage, show, evaluate, *, timings=False):
 def check_working_position(stage, show, evaluate, track, volume, forecast):
     """Keep the first line, badge and focused Dismiss at the same coordinates."""
 
-    def positions():
-        script = """(() => {
+    def positions(include_body):
+        script = """(includeBody => {
             const header = document.querySelector("#focus .cc-header");
             const line = document.createRange();
             line.selectNodeContents(header.querySelector("h2"));
-            return JSON.stringify([line.getClientRects()[0], header.querySelector(".cc-badge").getBoundingClientRect(),
-                header.querySelector(".cc-close").getBoundingClientRect()].flatMap(r => [r.x, r.y]));
-        })()"""
-        return json.loads(evaluate(script, text=True))
+            const rects = [line.getClientRects()[0], header.querySelector(".cc-badge").getBoundingClientRect(),
+                header.querySelector(".cc-close").getBoundingClientRect()];
+            if (includeBody) rects.push(header.nextElementSibling.getBoundingClientRect());
+            return JSON.stringify(rects.flatMap(r => [r.x, r.y]));
+        })"""
+        return json.loads(evaluate(f"{script}({json.dumps(include_body)})", text=True))
 
     # Exercise all stage.v1 kinds, including the plain text previews.
     photo = dict(
@@ -597,6 +599,11 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
         (card("status", "", variant="working", label=label) | {"state": "pending", "private": False}, result)
         for label, result in cases
     ]
+    # A plain loading placeholder has a body. Check its position too,
+    # keeping the title and variant but withholding the result data.
+    for _, result in cases:
+        data = {key: value for key, value in result["data"].items() if key == "variant"}
+        transitions.append((result | {"state": "pending", "data": data}, result))
     # Working can be skipped during capture. The provider notice then
     # establishes the position for both the picture and a failed result.
     preview = card("tryon", "Jacket", provider="FASHN", generated=0.11, unaltered=True, image=photo["image"])
@@ -608,14 +615,15 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
                 show(volume | {"id": f"prior_{i}"})
             show(pending)
             evaluate("document.querySelector('#focus .cc-close').focus(); true")
-            start = positions()
+            check_body = pending["state"] == "pending" and pending["data"].get("variant") != "working"
+            start = positions(check_body)
             show(result | {"id": pending["id"]})
             assert evaluate("document.activeElement.matches('#focus .cc-close')")
             if result["state"] == "error":
                 assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
             elif result is preview:
                 assert evaluate("!!document.querySelector('#focus .cc-tryon img')")
-            end = positions()
+            end = positions(check_body)
             assert max(abs(a - b) for a, b in zip(start, end, strict=True)) <= 1, (result["title"], start, end)
     stage.clear()
 

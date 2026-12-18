@@ -304,6 +304,7 @@ function renderCard(container, card, { deferFocus = false } = {}) {
   if (state === "pending" && !filling) {
     if (!working) {
       const skeleton = add(panel, "div", "cc-loading");
+      if (kind === "info" && data.variant === "now_playing") skeleton.classList.add("cc-track-loading");
       skeleton.setAttribute("aria-hidden", "true");
     }
   } else if (kind === "tryon") {

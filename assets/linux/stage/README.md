@@ -251,9 +251,19 @@ The checks also exercise a private status message.
 
 The [light](window-light.png) and [dark](window-dark.png) captures show
 the GTK window with fictional music, volume and weather data. Cards that
-replace a working caption start at the top. Most other cards sit in the
-centre when shown alone. Earlier cards keep their full contrast
+replace a working caption or a loading placeholder start at the top.
+Most other cards sit in the centre when shown alone. Earlier cards keep their full contrast
 and move below the current one when the window is 760 pixels wide or narrower.
+
+In this 375 × 700 WebKitGTK window, the focused Dismiss button used to
+move up 128 px as the six-hour forecast arrived. It now stays in place.
+The offline check also tracks the first title line, badge and start of the
+content when the title and card variant stay the same.
+
+| Fictional weather | Before | After |
+| --- | --- | --- |
+| Loading | ![Centred placeholder](weather-before-loading.png) | ![Placeholder at the top](weather-after-loading.png) |
+| Forecast | ![Dismiss moved up](weather-before-forecast.png) | ![Dismiss stayed in place](weather-after-forecast.png) |
 
 In a wide window, earlier cards stay in view as you scroll through a
 shopping list or long answer. The column scrolls separately if it fills

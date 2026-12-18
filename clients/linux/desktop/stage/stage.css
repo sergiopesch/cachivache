@@ -20,8 +20,9 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 #focus:has(:not(.cc-from-working) > .cc-notice) { max-width: 460px; }
 #focus:has(.cc-notice) + #rail,
 #rail:empty { display: none; }
-.cc-notice { --cc-gap: 10px; --cc-radius: 24px; }
-:not(.cc-from-working) > .cc-notice { --cc-pad: 20px; }
+.cc-notice { --cc-radius: 24px; }
+/* A notice replacing a placeholder keeps the first line at the same inset. */
+:not(.cc-from-working) > .cc-notice { --cc-pad: 20px; --cc-gap: 10px; }
 .cc-notice .cc-message { font-size: 1rem; color: var(--cc-muted); }
 #rail {
   display: grid;

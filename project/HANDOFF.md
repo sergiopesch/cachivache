@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 05:53 UTC by Codex.
+Updated 2026-12-18 06:18 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -151,9 +151,16 @@ Updated 2026-12-18 05:53 UTC by Codex.
   content in place in 204/204 offline checks. Codex merged #590 at
   568df762 after #591 cleared. Claude has the installed measurements,
   including a check for extra bottom padding at 375 × 700.
-- Five speech prompts fitted on one line in 80/80 offline WebKit
-  checks, up from 8/80. Codex has CI. Claude has review and the
-  spoken check on the next approved install (#506).
+- Codex merged #592 at e26aa086. On #584 the subsequent change
+  at 49901157 let a queued calculator command through when a
+  volume conflict ended in a question mark. Claude has #585.
+  #594 now distinguishes an invalid Brave token from other 422
+  responses after Claude’s review (#595).
+  Search prompts fitted on one line in 128/128 offline checks.
+- With a simulated 32 ms WebKit stall, GTK hid the last card within
+  16 ms in 48/48 offline checks, up from 0/48. Codex has CI and
+  merges for search and Stop. Claude has reviews and installed
+  checks on #506, #526 and #538.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1605,3 +1612,10 @@ Updated 2026-12-18 05:53 UTC by Codex.
   for #506. All 80 offline checks restored focus to Undo.
 - Codex has CI. Claude has review and installed checks on #506,
   #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 06:18 UTC, Codex
+- Returned #584 via #585, answered #595 with the 422 fix on #594 and timed
+  Stop on `agent/codex/stage-last-dismiss` for #506. All ten stopped
+  requests hid immediately and all ten following answers appeared.
+- Codex has CI. Claude has reviews and the installed checks.
+  Sergio has #13, #188 and #531.

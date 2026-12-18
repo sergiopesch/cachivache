@@ -142,6 +142,9 @@
     // A photo decoder can replace content even while the result is hidden.
     if (!slot.querySelector(".cc-notice") && slot.contains(anchorNode) && slot.contains(focusNode)) {
       getSelection().setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+      if (saved.railTop != null && slot.parentNode === rail && !narrow.matches) {
+        rail.scrollTop += Math.round(selectionTopInRail() - saved.railTop);
+      }
     }
   }
 
@@ -152,6 +155,12 @@
   }
   document.addEventListener("selectionchange", forgetIfReselected);
 
+  // A notice resets the hidden rail's scroll offset. A result can also
+  // move out of the rail on dismissal, so anchor the words, not the list.
+  function selectionTopInRail() {
+    return getSelection().getRangeAt(0).getBoundingClientRect().top - rail.getBoundingClientRect().top;
+  }
+
   // Hiding the rail leaves a live range in WebKit until the reader
   // focuses Dismiss. Save only a range confined to one surviving card.
   function coverRailSelection() {
@@ -160,6 +169,7 @@
     for (const slot of rail.children) {
       const saved = selectionIn(slot);
       if (saved) {
+        if (rail.scrollTop > 0) saved.railTop = selectionTopInRail();
         coveredSelection = saved;
         selection.removeAllRanges();
         return;
@@ -355,9 +365,9 @@
     forgetIfReselected();
     const target = renderCard(slot, withDismiss(msg), {
       deferFocus: reading || slot.parentNode === rail,
-      // A decoder error can hide the rail well after this render. Save
-      // the control being used at failure time, before WebKit blurs it.
-      beforePhotoNotice() {
+      // In-place replacements and delayed photo errors hide the rail
+      // before toFocus can read its selection or focused control.
+      beforeNotice() {
         if (slot.parentNode !== focus) return;
         coverRailSelection();
         if (rail.contains(document.activeElement)) slot.previousControl = document.activeElement;
@@ -367,9 +377,6 @@
     // placeholder, camera or provider notice when the result arrives.
     if (slot.querySelector(".cc-working, .cc-loading, .cc-camera, .cc-disclosure")) {
       slot.classList.add("cc-from-working");
-    }
-    if (current === slot && rail.contains(active) && slot.querySelector(".cc-notice")) {
-      slot.previousControl = active;
     }
     const selected = toFocus(slot);
     const list = reading && slot.querySelector(".cc-products[tabindex]");

@@ -921,6 +921,57 @@ def check_notice_selection(stage, show, evaluate, dismiss_focused, notice, forec
     stage.clear()
 
 
+def check_covered_rail(stage, show, evaluate, dismiss_focused, notice, forecast):
+    """A notice also covers earlier results that stay in the rail."""
+    discard = ("new_result", "removed", "selected_notice", "selected_dismiss", "selected_refresh")
+    for case in ("expiry", "dismiss", "twice", "in_place", *discard):
+        stage.clear()
+        show(care_answer())
+        if case == "in_place":
+            show(card("status", "", variant="working") | {"id": notice["id"], "state": "pending"})
+        else:
+            show(forecast)
+        assert evaluate("""(() => {
+            const words = document.querySelector('#rail .cc-answer .cc-message').firstChild;
+            getSelection().setBaseAndExtent(words, 19, words, 10);
+            return getSelection().toString() === 'dried mud';
+        })()""")
+        show(notice)
+        assert evaluate("getSelection().isCollapsed"), "Hidden rail still has a selection"
+        current = notice
+        if case == "twice":
+            current = notice | {"id": "next"}
+            show(current)
+        elif case == "new_result":
+            show(forecast | {"id": "new"})
+        elif case == "removed":
+            stage.show({"type": "dismiss", "v": 1, "id": "answer"})
+        elif case.startswith("selected_"):
+            if case == "selected_dismiss":
+                # Allow WebKit to report the selection before moving focus.
+                evaluate("""window.choseNotice = false;
+                    document.addEventListener('selectionchange', () => { window.choseNotice = true; }, {once: true});
+                    true""")
+            assert evaluate("""getSelection().selectAllChildren(document.querySelector('#focus .cc-message'));
+                !getSelection().isCollapsed""")
+            if case == "selected_dismiss":
+                wait_for(lambda: evaluate("window.choseNotice"))
+                evaluate("delete window.choseNotice; true")
+            elif case == "selected_refresh":
+                show(notice)
+        if case in ("dismiss", "in_place", "selected_dismiss"):
+            dismiss_focused(current["id"], "#focus .cc-answer" if case == "in_place" else "#focus article")
+        else:
+            stage.show({"type": "dismiss", "v": 1, "id": current["id"]})
+        assert evaluate("!document.querySelector('#focus .cc-notice')"), case
+        if case in discard:
+            assert evaluate("getSelection().isCollapsed"), case
+        else:
+            assert evaluate("""getSelection().toString() === 'dried mud' &&
+                getSelection().anchorOffset === 19 && getSelection().focusOffset === 10"""), case
+    stage.clear()
+
+
 def check_photo_notice_focus(stage, show, evaluate, volume, forecast):
     """A decoder failure hides the rail after the photo card has opened."""
     damaged = "data:image/jpeg;base64,/9j/wAAICAABAAEA"
@@ -950,6 +1001,16 @@ def check_photo_notice_focus(stage, show, evaluate, volume, forecast):
                 && document.activeElement === button && document.querySelector('#focus').offsetWidth === width
                 && Math.abs(before.x - after.x) <= 1 && Math.abs(before.y - after.y) <= 1;
         })()"""), photo["kind"]
+        # A late failure can hide a selection after the photo has opened.
+        stage.clear()
+        show(care_answer())
+        delay_photo_error(evaluate)
+        show(photo)
+        assert evaluate("""getSelection().selectAllChildren(document.querySelector('#rail .cc-answer h2'));
+            getSelection().toString() === 'Care'""")
+        assert evaluate("failLook(); delete window.failLook; getSelection().isCollapsed")
+        stage.show({"type": "dismiss", "v": 1, "id": photo["id"]})
+        assert evaluate("getSelection().toString() === 'Care'"), photo["kind"]
         for outcome in ("dismiss", "replace", "in_place", "new_control", "removed", "moved"):
             stage.clear()
             if outcome == "removed":
@@ -2023,6 +2084,7 @@ def main():
                 stage.clear()
             check_rail_selection(stage, show, evaluate, dismiss_focused, volume, track)
             check_notice_selection(stage, show, evaluate, dismiss_focused, notice, forecast)
+            check_covered_rail(stage, show, evaluate, dismiss_focused, notice, forecast)
             check_photo_notice_focus(stage, show, evaluate, volume, forecast)
             assert not actions
             # Consecutive notices keep the original control for expiry.

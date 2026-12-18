@@ -361,9 +361,10 @@ def spoken_requests(text: str) -> list[str] | None:
     no hosted model sees more than one clause at a time (#173). None under
     the same rules as spoken_clause: nothing that reads as a request, a
     clause that qualifies or corrects another, or a cancellation."""
-    parts = _amended([p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())])
-    if parts is None:
+    amended = _amend([p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())])
+    if amended is None:
         return None
+    parts, split_off = amended
     text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
     if any(m.start() > 0 for m in _CANCEL.finditer(text)) or (len(parts) > 1 and any(_CANCEL.search(p) for p in parts)):
         return None
@@ -395,6 +396,11 @@ def spoken_requests(text: str) -> list[str] | None:
                 continue
             part = part[cut.end() :]
         requests.extend(_halves(part))
+    # A correction split from the action after it stands only when the two
+    # are all that was asked: counted here, on the requests as extracted,
+    # before the cap could drop one that clashes (Codex on #573).
+    if split_off and len(requests) != 2:
+        return None
     return requests[:MAX_REQUESTS] or None
 
 
@@ -693,7 +699,16 @@ def _amended(parts: list[str]) -> list[str] | None:
     """`parts` with a weather question and the correction that follows it
     merged into the corrected question. None when a correction of it
     starts and cannot be rebuilt: the whole utterance asks for a repeat."""
+    amended = _amend(parts)
+    return amended[0] if amended else None
+
+
+def _amend(parts: list[str]) -> tuple[list[str], bool] | None:
+    """(_amended's parts, whether the last one is an action split off a
+    correction). With such a split the utterance may hold nothing else
+    that is a request: spoken_requests checks that on what it extracts."""
     out: list[str] = []
+    joined = False
     for at, part in enumerate(parts):
         asked = weather_place(out[-1], reason=False) if out else None
         if asked:
@@ -707,21 +722,19 @@ def _amended(parts: list[str]) -> list[str] | None:
             # action, with no joiner or comma inside it: anything more
             # ("…and play some music, open Firefox", a later "Pause.") could
             # undo or add to it, so the whole utterance is asked again.
-            # Nor after any earlier request: with it the list could pass
-            # MAX_REQUESTS and lose the one that clashes.
-            alone = at == len(parts) - 1 and not any(_is_request(p) for p in out[:-1])
-            cut = _THEN.search(part) if alone else None
+            cut = _THEN.search(part) if at == len(parts) - 1 else None
             fixed = _fixed(asked, part[: cut.start()]) if cut else None
             then = part[cut.end() :].strip() if cut else ""
             one = "," not in then and not _AND.search(then)
             if fixed and one and _ACTION.match(then) and not _POINTS_BACK.search(then):
                 out[-1] = fixed
                 out.append(then)
+                joined = True
                 continue
             if _FIX_OPENS.match(part.strip()):
                 return None
         out.append(part)
-    return out
+    return out, joined
 
 
 # Words that tie a question to the screen or to the person asking. Such a

@@ -493,6 +493,16 @@ def test_a_slow_forecast_stops_at_the_task_limit_and_starts_nothing_new(monkeypa
             None,
         ),
         ("Turn the volume up. What's the weather in Madrid? No, Paris, and turn the volume down.", None),
+        (
+            "I was thinking, turn the volume up and play some music. "
+            "What's the weather in Madrid? No, Paris, and turn the volume down.",
+            None,
+        ),
+        (
+            "Then turn the volume up. Then play some music. "
+            "What's the weather in Madrid? No, Paris, and turn the volume down.",
+            None,
+        ),
         # Chatter before the question does not count as a request.
         (
             "It looks grey outside. What's the weather in Madrid? No, Paris, and play some jazz.",

@@ -71,8 +71,10 @@ GTK visibility, since a brief opening would escape a final check.
 If the card is already visible and the brain dismisses its last card,
 GTK hides the window before sending the dismissal to WebKit. This keeps
 a busy page from delaying Stop. When another card remains, the window
-stays open. The page can still report an empty stage if it dropped an
-older card from the rail that the brain still tracks.
+stays open. When a result replaces a notice or a full rail drops
+its oldest card, the page reports which update left, even after paint.
+A late report for an older update cannot remove a replacement with the
+same ID. The page still reports an empty stage if Stop beats that report.
 
 When the result replaces a working caption, the first line, badge and
 Dismiss button stay in place. Compare [Searching…](pending-search-light.png)

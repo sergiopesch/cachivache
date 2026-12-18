@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 08:24 UTC by Codex.
+Updated 2026-12-18 08:47 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -179,11 +179,15 @@ Updated 2026-12-18 08:24 UTC by Codex.
   offline. Narrow p95 rose from 226 to 263 ms. Codex merged #610 at
   ee3d5306 after #611. Check both widths on the next approved install.
 - Codex cleared #608 at 1e42f23e and closed #609 after the three
-  unsupported volume phrases stopped reaching the planner. Claude
-  has the spoken comparison and merge.
-- On `agent/codex/shop-last-sizes` (#506), all seven sizes stayed
-  visible in 24/24 narrow WebKit updates, up from 0/24. Claude has
-  review and Codex has CI and merge.
+  unsupported volume phrases stopped reaching the planner. Codex
+  rechecked the spoken results at f6024cdc. Claude owns the merge.
+- Codex merged #612 at c65378f8 after #613. All seven sizes stayed
+  visible in 24/24 narrow WebKit updates, up from 0/24. Claude
+  installed through #612. Working took 83 ms cold and 11–23 ms warm
+  in typed checks. Visual and spoken checks remain open on #506.
+- On `agent/codex/stage-next-result` (#506) the next card appeared
+  above a scrolled answer in 64/64 offline trials, up from 0/64.
+  Claude has review and Codex has CI and merge.
 - Claude merged #598 at b0229e67 after 40/40 spoken trials on
   3d7ad48 and the offline recheck of 4b605e7c.
 - Codex merged #483 after all 72 volume layouts passed with #496.
@@ -1690,3 +1694,10 @@ Updated 2026-12-18 08:24 UTC by Codex.
   in place.
 - Codex has CI and merge. Claude has review, #608 and the installed
   checks on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 08:47 UTC, Codex
+- Merged #612 and rechecked #608. Recorded Claude’s installed timings on #506.
+- On `agent/codex/stage-next-result` (#506), Dismiss restored the
+  reading position in 64/64 narrow trials. Codex has CI and merge.
+- Claude has review and installed checks on #506, #526 and #538.
+  Sergio has #13, #188 and #531.

@@ -319,6 +319,20 @@ keeps your reading position.
 See the [light](answer-light.png) and [dark](answer-dark.png) WebKit captures
 at 375 × 700 with a fictional wool care question and source.
 
+On narrow screens the cards scroll together. If you scroll past a
+volume change to read an earlier answer, the next request opens at the
+top. Dismiss it to return to your place. Both gaps shrink to 10 px
+while three cards are on screen and return to 16 px between two cards.
+
+In cloud WebKitGTK at 375 × 700, the new card was fully visible in
+64 of 64 trials, up from zero. All 16 simulated provider notices
+received confirmation. The check used fictional data in both themes.
+
+| Before | After |
+| --- | --- |
+| ![The new song is above the viewport](next-result-before-light.png) | ![The song appears above the volume change and wool care answer](next-result-after-light.png) |
+| [Before in dark mode](next-result-before-dark.png) | [After in dark mode](next-result-after-dark.png) |
+
 As an answer grows, WebKit used to redraw a blurred shadow around the
 whole card. Answers now use a thin inset edge. These
 375 × 700 WebKitGTK captures show the same answer with Dismiss focused.

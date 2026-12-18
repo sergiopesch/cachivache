@@ -134,14 +134,25 @@ def test_a_direct_answer_needs_no_search():
     assert (out.kind, out.text) == ("answer", "30.48 cm")
 
 
-@pytest.mark.parametrize("status", [None, 401, 403, 429, 503])
-def test_search_failure_prompt_distinguishes_key_problems_from_temporary_errors(monkeypatch, status):
+@pytest.mark.parametrize(
+    "status, code",
+    [
+        (None, None),
+        (401, None),
+        (403, None),
+        (422, "SUBSCRIPTION_TOKEN_INVALID"),
+        (422, "VALIDATION"),
+        (429, None),
+        (503, None),
+    ],
+)
+def test_search_failure_prompt_distinguishes_key_problems_from_temporary_errors(monkeypatch, status, code):
     import httpx
 
     class Client:
         async def get(self, *args, **kwargs):
             assert status is not None, "A missing key must not start a search"
-            return httpx.Response(status, text="private response body")
+            return httpx.Response(status, json={"error": {"code": code, "detail": "private response body"}})
 
     monkeypatch.setattr(web, "client", lambda url: Client())
     answer = answers.answer
@@ -153,11 +164,28 @@ def test_search_failure_prompt_distinguishes_key_problems_from_temporary_errors(
     seen, shown, _ = _stage_session_answer(monkeypatch, True, search)
     (notice,) = [m for m in shown if m["type"] == "card"]
     assert notice["state"] == "error"
-    if status in (None, 401, 403):
+    if status in (None, 401, 403) or code == "SUBSCRIPTION_TOKEN_INVALID":
         assert notice["title"] == "Cachivache keys" and notice["data"]["text"] == "Check your Brave Search key."
     else:
         assert notice["title"] == "Web search failed" and notice["data"]["text"] == "Try again later."
     assert not any(e["type"] in ("computer.commands", "error") for e in seen)
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["private", "[]", '{"error":null}', '{"error":{"code":"VALIDATION","detail":"SUBSCRIPTION_TOKEN_INVALID"}}'],
+)
+def test_other_422_responses_keep_only_the_status(monkeypatch, body):
+    import httpx
+
+    class Client:
+        async def get(self, *args, **kwargs):
+            return httpx.Response(422, text=body)
+
+    monkeypatch.setattr(web, "client", lambda url: Client())
+    with pytest.raises(web.SearchError, match=r"^Brave Search: HTTP 422$") as caught:
+        run(web.search("sample", "synthetic"))
+    assert not isinstance(caught.value, web.SearchKeyError)
 
 
 def test_a_search_failure_is_reported_not_retried_through_a_browser():

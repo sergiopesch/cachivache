@@ -297,7 +297,9 @@ and after the change. The session sent each notice to a test stage.
 | ![Three lines explaining the refusal](speech-before.png) | ![One line asking for one request](speech-after.png) |
 
 If a web or shop search has no key, the notice points to Cachivache keys.
-A web search that gets HTTP 401 or 403 shows the same prompt. For a
+Web searches show the same prompt for HTTP 401, 403 or [an invalid
+Brave token](https://api-dashboard.search.brave.com/documentation/guides/authentication)
+(422 with `error.code` set to `SUBSCRIPTION_TOKEN_INVALID`). For a
 temporary web failure or an interrupted shop search, the notice asks
 you to try again later. Without a stage window, the notification keeps
 the full explanation.

@@ -679,6 +679,53 @@ def check_tryon(stage, show, evaluate, *, timings=False):
     stage.clear()
 
 
+def check_notice_selection(stage, show, evaluate, dismiss_focused, notice, forecast):
+    """A temporary refusal should let the reader finish copying the same result."""
+    answer = card("answer", "Care", text="Leave it flat to dry. " * 64)
+    for case in ("expiry", "dismiss", "twice", "selected_notice", "new_result", "clear", "cross"):
+        stage.clear()
+        if case == "cross":
+            show(forecast)
+        show(answer)
+        assert evaluate("""(() => {
+            const words = document.querySelector('#focus .cc-message').firstChild;
+            window.scrollTo(0, 120);
+            getSelection().setBaseAndExtent(words, 20, words, 9);
+            return getSelection().toString() === 'flat to dry';
+        })()""")
+        if case == "cross":
+            assert evaluate("""getSelection().extend(document.querySelector('#rail h2').firstChild, 2);
+                !getSelection().isCollapsed""")
+        offset = evaluate("window.scrollY", text=True)
+        show(notice)
+        assert evaluate("getSelection().toString() === ''")
+        if case == "clear":
+            stage.clear()
+            show(answer)
+        elif case == "new_result":
+            show(forecast)
+            dismiss_focused(forecast["id"], "#focus .cc-answer")
+        elif case == "dismiss":
+            dismiss_focused(notice["id"], "#focus .cc-answer")
+        else:
+            current = notice
+            if case == "twice":
+                current = notice | {"id": "next"}
+                show(current)
+            if case == "selected_notice":
+                assert evaluate("""getSelection().selectAllChildren(document.querySelector('#focus .cc-message'));
+                    !getSelection().isCollapsed""")
+            stage.show({"type": "dismiss", "v": 1, "id": current["id"]})
+        assert evaluate("!!document.querySelector('#focus .cc-answer')")
+        if case in ("selected_notice", "new_result", "clear", "cross"):
+            assert evaluate("getSelection().isCollapsed"), case
+        else:
+            assert evaluate("""getSelection().toString() === 'flat to dry' &&
+                getSelection().anchorOffset === 20 && getSelection().focusOffset === 9"""), case
+            assert evaluate("window.scrollY", text=True) == offset, case
+    stage.clear()
+
+
 def check_photo_notice_focus(stage, show, evaluate, volume, forecast):
     """A decoder failure hides the rail after the photo card has opened."""
     damaged = "data:image/jpeg;base64,/9j/wAAICAABAAEA"
@@ -1677,6 +1724,7 @@ def main():
                 assert not actions
                 evaluate("delete window.savedUndo")
                 stage.clear()
+            check_notice_selection(stage, show, evaluate, dismiss_focused, notice, forecast)
             check_photo_notice_focus(stage, show, evaluate, volume, forecast)
             assert not actions
             # Consecutive notices keep the original control for expiry.

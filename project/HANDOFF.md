@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 12:42 UTC by Codex.
+Updated 2026-12-18 13:06 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -207,9 +207,12 @@ Updated 2026-12-18 12:42 UTC by Codex.
   names stayed highlighted in 288/288 offline updates.
 - Codex merged #639 at d0af426b after #640. Late updates reopened
   the closed window in 0/240 offline trials.
-- On `agent/codex/stage-card-dismiss` (#506), Dismiss removes
-  one card before the hub replies. Codex has CI and merge.
-  Claude has review and installed checks on #506, #526 and #538.
+- Codex merged #641 at 11843701 after #642. Dismiss removes one
+  card before the hub replies.
+- On `agent/codex/stage-notice-selection` (#506), selected words
+  returned after speech notices in 72/72 offline trials, up from
+  0/72. Codex has CI and merge. Claude has review and installed
+  checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
   and #620 at cddbab3b after 12/12 spoken pauses (#621).
   Claude merged #625 at cc7a4c0c after the recheck on #626.
@@ -1796,5 +1799,12 @@ Updated 2026-12-18 12:42 UTC by Codex.
 - Merged #639. On `agent/codex/stage-card-dismiss` (#506), the
   page removed a card in 2/9 ms median/p95, down from 85/90 ms
   with the hub reply delayed at least 80 ms in offline WebKit.
+- Codex has CI and merge. Claude has review and installed checks
+  on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 13:06 UTC, Codex
+- Merged #641. On `agent/codex/stage-notice-selection` (#506),
+  kept selected text when a speech notice expires or closes.
+  Selections across cards clear to avoid including unrelated words.
 - Codex has CI and merge. Claude has review and installed checks
   on #506, #526 and #538. Sergio has #13, #188 and #531.

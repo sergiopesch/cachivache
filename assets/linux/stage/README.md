@@ -730,6 +730,21 @@ paint callback. Use `--timings-only` with the previous layout to skip the
 new positioning checks. Software rendering on Xvfb cannot establish the
 installed app’s performance on Wayland.
 
+### Copying text after a speech notice
+
+If “Please say one request” covers the result while you’re selecting
+text, you can finish copying when the notice expires or you dismiss it.
+WebKit used to lose the selection when the card moved into the hidden
+rail. The stage keeps the selection endpoints on the original card.
+Selecting the notice instead, getting a different result or clearing
+the stage cancels restoration. A selection spanning the foreground
+and an earlier card clears so it cannot grow to include the notice.
+
+In the offline GTK window, the same words stayed selected in the same
+direction in 72 of 72 trials, up from zero. The check covered expiry,
+Dismiss and two successive notices in both themes at both widths.
+See `check_notice_selection` in [the window check](check_window.py).
+
 ### Painted controls
 
 Add `--contrast` to the window check above to test the weather heading,

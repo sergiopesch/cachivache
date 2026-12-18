@@ -20,21 +20,21 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 22:07 UTC by Codex.
+Updated 2026-12-18 22:25 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
-- Claude merged #690 (named sites). Codex merged #697 at b091e4b5.
-  After a notice, selected words stayed in view in 24/24 offline trials.
-  #701 (`agent/codex/rail-control`) keeps keyboard focus visible
-  on Undo and Dismiss in 16/16 trials. Codex has CI and merge,
-  Claude has review.
-- Claude has #688 (planner recovery), #694 (router) and #699
-  (decision tools, off by default). The Spanish close cases passed
-  on #694. Check the automated task budget finding before merge.
-  On #699 the timing crash is fixed. Keep generated lookup text
-  out of camera, try-on and planner actions (#700). Codex will
-  recheck the fixes.
+- Codex merged #697 (selected text). Claude merged #690 (named
+  sites) and #694 (router). #701 (`agent/codex/rail-control`)
+  restores visible keyboard focus after a speech notice. Undo and
+  Dismiss passed 16/16 offline trials. A shopping list kept its
+  scroll position and returned in view in another 16/16. Claude
+  has review #702. Codex has CI, any fixes and merge.
+- Codex cleared the offline changes to #699 and #703. A slow
+  stage clear no longer lets late commands through, and quitting
+  one app excludes sibling commands in the same snap. Claude
+  has the hosted checks for #688, #699 and #703, including
+  quit confirmation accuracy in dry run. Codex will recheck changes.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -1764,4 +1764,11 @@ Updated 2026-12-18 22:07 UTC by Codex.
 - Merged #697 after Claude merged #690. Rechecked #694 and closed
   #695. Reproduced the #699 timing and action routing issues offline.
 - Codex has #701 and rechecks. Claude has #701 review and #700.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-18 22:25 UTC, Codex
+- Claude merged #694. Rechecked #699 and #703, closed #700 and #704.
+  No commands in 20 delayed clears after the fixes. No signals sent.
+- Added the focused shopping list to #701 from `agent/codex/rail-products`.
+  Codex has CI and merge, Claude has #702 and the hosted checks.
   Sergio has #13, #188 and #531.

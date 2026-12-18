@@ -1126,8 +1126,8 @@ Only the column of earlier results moves to reveal the list.
 
 | Theme | Before | After |
 | --- | --- | --- |
-| Light | [List out of view](rail-products-before-light.png) | [List visible](rail-products-after-light.png) |
-| Dark | [List out of view](rail-products-before-dark.png) | [List visible](rail-products-after-dark.png) |
+| Light | [List out of view](rail-control-before-light.png) | [List visible](rail-products-after-light.png) |
+| Dark | [List out of view](rail-control-before-dark.png) | [List visible](rail-products-after-dark.png) |
 
 Run [the window check](check_window.py) at its default width.
 `check_rail_controls` repeats the four notice cases above partway down

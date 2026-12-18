@@ -714,6 +714,38 @@ def jacket_items():
     ]
 
 
+def check_scrolled_answer(stage, show, evaluate, volume, track):
+    """A new request starts above the earlier answer on a shared, narrow page."""
+    stage.clear()
+    show(card("answer", "Care", text="Leave the jacket on a broad hanger to dry. " * 32))
+    show(volume)
+    evaluate("document.querySelector('#focus .cc-close').focus(); window.scrollTo(0, document.body.scrollHeight); true")
+    wait_for(lambda: evaluate("window.scrollY > innerHeight / 2"))
+    offset = evaluate("window.scrollY", text=True)
+    confirmed = []
+    stage.on_shown = lambda cid, ack: confirmed.append((cid, ack))
+    working = card("status", "", variant="working", label="music") | {"state": "pending", "private": False}
+    sending = card("tryon", "Jacket", name="Jacket", provider="FASHN", sending=True, ack="after_scroll")
+    for sequence in ((track,), (working, track | {"id": working["id"]}), (sending,)):
+        for message in sequence:
+            show(message)
+            assert evaluate("""(() => {
+                const box = document.querySelector('#focus article').getBoundingClientRect();
+                return window.scrollY === 0 && box.top >= 0 && box.bottom <= innerHeight;
+            })()"""), "New request appeared above the visible page"
+        assert evaluate("""(() => {
+            const [result, first, second] = [...document.querySelectorAll('article')].map(x => x.getBoundingClientRect());
+            return first.top - result.bottom === second.top - first.bottom;
+        })()"""), "The space between cards changed as the third card appeared"
+        stage.show({"type": "dismiss", "v": 1, "id": sequence[0]["id"]})
+        wait_for(lambda: evaluate("!!document.querySelector('#focus [data-card-id=system]')"))
+        assert evaluate("window.scrollY", text=True) == offset, "Dismiss lost the earlier answer"
+        assert evaluate("document.activeElement.matches('#focus .cc-close')")
+    assert confirmed == [("tryon", "after_scroll")]
+    stage.on_shown = None
+    stage.clear()
+
+
 def check_narrow_shop(stage, show, evaluate, duet):
     """When jackets arrive last, the music and care answer are still readable."""
     answer = care_answer()
@@ -1198,6 +1230,7 @@ def main():
             check_playback(show, evaluate, duet)
             check_earlier_shop(stage, show, evaluate, duet)
             if args.narrow:
+                check_scrolled_answer(stage, show, evaluate, volume, track)
                 check_narrow_shop(stage, show, evaluate, duet)
             else:
                 check_wide_rail(stage, show, evaluate, duet)

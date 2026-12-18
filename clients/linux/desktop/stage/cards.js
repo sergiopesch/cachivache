@@ -176,8 +176,10 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     photo.alt = "Your photo with the selected item";
     photo.onerror = () => {
       delete frame.pendingImage;
+      if (look.parentNode !== panel || panel.parentNode !== container) return;
       look.remove();
       tryOnNotice(panel);
+      announce();
     };
     const item = add(look, "div", "cc-item");
     if (data.brand) add(item, "p", "cc-muted", data.brand);

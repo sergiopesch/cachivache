@@ -62,6 +62,12 @@ includes a title, query or transcript. The result reuses the same card ID,
 even when the kind changes. Dismissing a cancelled request leaves earlier
 cards in place.
 
+If Stop dismisses a card before WebKit asks GTK to open the window,
+the desktop ignores the late request. The bundled page includes the
+card ID, state and update number in its local `shown` message. Install
+the page and host together. The window check watches every change in
+GTK visibility, since a brief opening would escape a final check.
+
 When the result replaces a working caption, the first line, badge and
 Dismiss button stay in place. Compare [Searching…](pending-search-light.png)
 with [the answer](result-search-light.png) or [a refusal](refusal-search-light.png)

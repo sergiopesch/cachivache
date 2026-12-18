@@ -963,6 +963,19 @@ def main():
             assert evaluate("document.querySelectorAll('article').length === 0")
             assert not stage.window.get_visible(), "Late shown reopened a disconnected stage"
             assert not stage.state.arrived
+            # Stop can dismiss a card while its visibility message is
+            # still on the way. An empty DOM alone would miss a brief flash.
+            visible = []
+            handler = stage.window.connect(
+                "notify::visible", lambda window, _, seen=visible: seen.append(window.get_visible())
+            )
+            working = card("status", "Working", variant="working") | {"state": "pending"}
+            for message in (working, track):
+                stage.show(message)
+                stage.show({"type": "dismiss", "v": 1, "id": message["id"]})
+                assert evaluate("!document.querySelector('article')")
+                assert not any(visible) and not stage.window.get_visible() and not stage.state.arrived
+            stage.window.disconnect(handler)
             # Working labels come from the renderer, never the request.
             show(volume)
             for label, expected in (

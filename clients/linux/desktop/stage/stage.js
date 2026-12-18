@@ -230,8 +230,8 @@
     restoreReadingPosition(slot);
     // Visibility: sent at once, in order with "empty", because a hidden view
     // may hold animation frames back. This alone never confirms disclosure.
-    post({ type: "shown" });
     const paint = { card: msg.id, state: msg.state, paint_seq: msg.paint_seq };
+    post({ type: "shown", ...paint });
     const pictures = ["products", "profile", "tryon"].includes(msg.kind);
     slot.pendingPaint = paint;
     slot.resumePaint = null;

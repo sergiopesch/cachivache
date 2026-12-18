@@ -1312,6 +1312,28 @@ def main():
                 assert evaluate("!document.querySelector('article')")
                 assert not any(visible) and not stage.window.get_visible() and not stage.state.arrived
             stage.window.disconnect(handler)
+            # Native window close covers the rail too. Race the WebKit reply
+            # and a second update before the hub confirms either dismissal.
+            show(volume)
+            show(track)
+            stage.show(track)
+            stage.window.close()
+            assert not stage.window.get_visible()
+            assert actions == [(volume["id"], "dismiss"), (track["id"], "dismiss")]
+            actions.clear()
+            visible = []
+            handler = stage.window.connect(
+                "notify::visible", lambda window, _, seen=visible: seen.append(window.get_visible())
+            )
+            stage.show(track)
+            assert evaluate("!document.querySelector('article')")
+            assert not any(visible) and not stage.state.arrived
+            stage.window.disconnect(handler)
+            show(forecast)
+            for message in (volume, track):
+                stage.show({"type": "dismiss", "v": 1, "id": message["id"]})
+            assert stage.window.get_visible() and evaluate("document.querySelectorAll('article').length === 1")
+            stage.clear()
             # A visible last card must hide in the same GTK turn, before
             # evaluating any more JavaScript or waiting for a page reply.
             for message in (working, track):

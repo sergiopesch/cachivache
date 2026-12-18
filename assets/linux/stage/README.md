@@ -76,6 +76,29 @@ its oldest card, the page reports which update left, even after paint.
 A late report for an older update cannot remove a replacement with the
 same ID. The page still reports an empty stage if Stop beats that report.
 
+### Closing the stage window
+
+Closing the whole window (for example with Alt+F4) dismisses all live
+cards, including earlier cards in the rail. Use a card’s Dismiss button
+to close just that card. The window hides immediately, clears the page
+and sends the regular Dismiss actions to the brain. That lets the
+publisher stop work, such as a pending search. Closing the window
+doesn’t undo an action that already ran.
+
+A picture, a result or a paint report on its way for one of those
+cards can’t open the window again while the brain confirms dismissal.
+A fresh request can open it immediately. If the link drops, the brain
+decides which cards are still live when the desktop reconnects.
+
+In 240 offline GTK trials at both widths and in both themes, a late
+update reopened the window 240 times on 70b0ea8c and zero times with
+this change. The native close call took 0.30/0.76 ms before and
+0.37/1.55 ms after (median/p95, with a local action recorder).
+This measures the call, excluding the round trip to the brain and
+time for the compositor to remove the window.
+
+### Working card updates
+
 When the result replaces a working caption, the first line, badge and
 Dismiss button stay in place. Compare [Searching…](pending-search-light.png)
 with [the answer](result-search-light.png) or [a refusal](refusal-search-light.png)

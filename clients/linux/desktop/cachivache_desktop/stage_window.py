@@ -74,12 +74,16 @@ class StageWindow:
 
         self.window = Gtk.ApplicationWindow(application=app, title="Cachivache")
         self.window.set_default_size(960, 600)
-        self.window.set_hide_on_close(True)  # stays prewarmed
+        self.window.connect("close-request", self._close_request)
         self.window.set_child(self.view)
         self._contrast_handler = Adw.StyleManager.get_default().connect_object(
             "notify::high-contrast", _sync_contrast, self.view
         )
         self.view.load_uri(START_URI)
+
+    def _close_request(self, _window) -> bool:
+        self._apply(self.state.close_window())
+        return True  # keep the prewarmed window for the next request
 
     def close(self) -> None:
         """Release the prewarmed stage on final quit, never on Dismiss."""
@@ -89,6 +93,7 @@ class StageWindow:
         manager.disconnect_by_func(self._from_page)
         self.view.disconnect_by_func(self._terminated)
         self.view.disconnect_by_func(self._load_changed)
+        self.window.disconnect_by_func(self._close_request)
         self.window.destroy()
 
     # -- page plumbing ------------------------------------------------------
@@ -132,6 +137,10 @@ class StageWindow:
                 self.window.present()
             elif what == "hide":
                 self.window.set_visible(False)
+            elif what == "clear":
+                self.view.evaluate_javascript(
+                    "window.cachivacheStage && window.cachivacheStage.clear();", -1, None, None, None, None, None
+                )
             elif what == "page":
                 self.on_page(effect[1])
             elif what == "action":
@@ -187,13 +196,7 @@ class StageWindow:
         self.view.evaluate_javascript("window.cachivacheStage.clear(); true;", -1, None, None, None, finished, None)
 
     def clear(self) -> None:
-        # The link dropped. As for a capture, ignore late "shown" and
-        # "painted" messages until the brain sends another card.
-        self._apply(self.state.mask())
-        if self.state.loaded:
-            self.view.evaluate_javascript(
-                "window.cachivacheStage && window.cachivacheStage.clear();", -1, None, None, None, None, None
-            )
+        self._apply(self.state.disconnected())
 
 
 def create(app, on_action: OnAction, on_page: OnPage, on_shown: OnShown | None = None) -> StageWindow | None:

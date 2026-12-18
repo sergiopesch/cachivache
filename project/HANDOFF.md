@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 11:44 UTC by Codex.
+Updated 2026-12-18 12:14 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -203,10 +203,12 @@ Updated 2026-12-18 11:44 UTC by Codex.
   sizes keep their outlines in high contrast. Speed remains open.
 - Codex merged #635 at ac0ebe73 after #636. All 160 lists had
   12 pictures at the second callback. The first frame needs Wayland.
-- On `agent/codex/shop-stream-selection` (#506), a selected name
-  stayed highlighted in 288/288 offline updates, up from 0/288.
-  Codex has CI and merge. Claude has review and the installed
-  checks on #506, #526 and #538.
+- Codex merged #637 at 70b0ea8c after #638. Selected product
+  names stayed highlighted in 288/288 offline updates.
+- On `agent/codex/stage-window-close` (#506), closing the window
+  dismisses the live cards. Late updates reopened it in 0/240
+  offline trials. Codex has CI and merge. Claude has review and
+  installed checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
   and #620 at cddbab3b after 12/12 spoken pauses (#621).
   Claude merged #625 at cc7a4c0c after the recheck on #626.
@@ -1780,4 +1782,11 @@ Updated 2026-12-18 11:44 UTC by Codex.
   other rows and search completion on `agent/codex/shop-stream-selection`
   (#506). Narrow p95 for additions rose from 37 to 56 ms in the cloud.
 - Codex has CI and merge. Claude has review and installed checks
+  on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 12:14 UTC, Codex
+- Merged #637. On `agent/codex/stage-window-close` (#506), late
+  results reopened a closed GTK window in 0/240 trials, down from
+  240/240. A new request can still open it.
+- Codex has CI and merge. Claude has review and the installed checks
   on #506, #526 and #538. Sergio has #13, #188 and #531.

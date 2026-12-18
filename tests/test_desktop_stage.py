@@ -357,6 +357,79 @@ def test_cancelled_update_cannot_open_the_window_even_after_id_reuse():
     assert st.from_page(_shown("c_1", 2)) == []
 
 
+def test_native_close_dismisses_the_rail_and_invalidates_a_pending_provider_paint():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("earlier"))
+    st.from_page(_shown("earlier", 1))
+    st.from_page(_paint(1, card="earlier"))
+    st.from_brain(_sending())
+    assert st.close_window() == [
+        ("hide",),
+        ("clear",),
+        ("action", "earlier", "dismiss"),
+        ("action", "c_1", "dismiss"),
+    ]
+    assert not st.live and not st.arrived
+    assert st.from_page(_shown("c_1", 2)) == []
+    assert st.from_page(_paint(2)) == []  # no disclosure acknowledgement
+    assert st.from_page('{"type":"card_action","card":"earlier","action":"undo"}') == []
+    assert st.from_brain(_sending()) == []
+    st.mask()  # a capture may replay the same cards before the hub replies
+    assert st.from_brain(_card("earlier")) == []
+    st.from_brain(_card("fresh"))
+    assert st.from_page(_shown("fresh", 3)) == [("present",)]
+    assert st.from_brain({"type": "dismiss", "id": "c_1"}) == []
+    assert st.from_brain({"type": "dismiss", "id": "earlier"}) == []
+    assert not st.closing
+    st.from_brain(_card("c_1"))
+    assert st.from_page(_shown("c_1", 4)) == [("present",)]
+
+
+@pytest.mark.parametrize("reset", ["gone", "disconnected"])
+def test_close_does_not_suppress_ids_on_a_new_connection(reset):
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("c_1"))
+    st.close_window()
+    getattr(st, reset)()
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("c_1"))
+    assert st.from_page(_shown("c_1", 2)) == [("present",)]
+
+
+def test_window_close_reaches_the_publishers_dismiss_handler(private_dir):
+    token = os.urandom(32).hex()
+    brain = _Brain(token, private_dir)
+    stopped = threading.Event()
+    try:
+        with _link(brain.path, token) as (link, msgs, ready):
+            assert ready.get(timeout=5)
+            st = stage_page.PageState(_Clock())
+            st.from_page('{"type":"loaded"}')
+            working = dict(
+                id="c_1",
+                kind="status",
+                state="pending",
+                title="",
+                data={"variant": "working"},
+                actions=[],
+                private=False,
+            )
+            owner = object()
+            assert brain.call(brain.hub.publish(working, owner=owner, on_dismiss=stopped.set)) == 1
+            st.from_brain(msgs.get(timeout=5))
+            for effect in st.close_window():
+                if effect[0] == "action":
+                    assert link.send_action(*effect[1:])
+            assert stopped.wait(5)
+            assert st.from_brain(msgs.get(timeout=5)) == []
+            assert not st.closing
+            assert brain.call(brain.hub.publish(working, owner=owner, replace_only=True)) == 0
+    finally:
+        brain.close()
+
+
 def test_last_dismissal_hides_before_webkit_even_after_paint_and_replacement():
     st = stage_page.PageState(_Clock())
     st.from_page('{"type":"loaded"}')

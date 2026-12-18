@@ -517,32 +517,108 @@ def _client_service(tmp_path):
     return Service(_cfg(tmp_path, _free_port()).services[-1], tmp_path, False, lambda *_: None, lambda *_: None)
 
 
+_HANDS_FREE_ON = "Listening… hands-free, just speak. Press Super+T again to stop listening.\n".encode()
+
+
+class _Ended:
+    """A client process that has ended, for Service._reap."""
+
+    stdout = stderr = None
+
+    def wait(self, *_):
+        return 0
+
+
+def _ended(client, lines: bytes, *, stopping=True, pumps=()):
+    """Feed the client's last lines, then record its end as _reap does."""
+    client.proc = proc = _Ended()
+    proc.stderr = io.BytesIO(lines)
+    client._open_log()
+    client._pump("stderr", proc.stderr)
+    client.stopping = stopping
+    client._reap(proc, pumps)
+
+
 def test_hands_free_listening_comes_back_after_a_restart_but_not_after_the_users_off_tap(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    on = "Listening… hands-free, just speak. Press Super+T again to stop listening.\n".encode()
     client = _client_service(tmp_path)
     assert not client._was_listening()
-    client._open_log()
-    try:
-        client._pump("stderr", io.BytesIO(on))
-        # A restart: the supervisor stops the client, which prints nothing more.
-        client.stopping = True
-    finally:
-        client._close_log()
-    assert _client_service(tmp_path)._was_listening(), "the next start listens hands-free again"
+    # A restart: the supervisor stops the client, which prints nothing more.
+    _ended(client, _HANDS_FREE_ON)
+    assert client.listening_path.is_file()
+    again = _client_service(tmp_path)
+    assert again._was_listening(), "the next start listens hands-free again"
+    assert not again._was_listening() and not client.listening_path.exists(), "once"
 
-    # The user's own off tap ends it for the next start too, even when the
-    # line is read only after the supervisor began to stop the client.
-    for stopping in (False, True):
+    # While the client runs there is no mark at all.
+    client = _client_service(tmp_path)
+    client._open_log()
+    client._pump("stderr", io.BytesIO(_HANDS_FREE_ON))
+    client._close_log()
+    assert not client.listening_path.exists()
+
+    # The user's own off tap ends it for the next start too, also when the
+    # line is still in the pipe as the supervisor stops the client.
+    client = _client_service(tmp_path)
+    _ended(client, _HANDS_FREE_ON + b"Stopped listening.\n")
+    assert not _client_service(tmp_path)._was_listening()
+    client = _client_service(tmp_path)
+    _ended(client, _HANDS_FREE_ON + "✗ the microphone stopped; stopped listening\n".encode())
+    assert not _client_service(tmp_path)._was_listening()
+
+
+def test_a_mark_that_cannot_be_used_up_restores_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    client = _client_service(tmp_path)
+    _ended(client, _HANDS_FREE_ON)
+    assert client.listening_path.is_file()
+
+    def refuse(path, *a, **k):
+        raise PermissionError(path)
+
+    monkeypatch.setattr(os, "unlink", refuse)
+    assert not _client_service(tmp_path)._was_listening()
+
+
+def test_lines_not_read_in_time_or_a_replaced_client_leave_no_mark(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(Service, "DRAIN_S", 0.05)
+    release = threading.Event()
+    stuck = threading.Thread(target=release.wait, daemon=True)
+    stuck.start()
+    try:
+        # A reader still busy: an Off may be among what it has not read.
         client = _client_service(tmp_path)
+        _ended(client, _HANDS_FREE_ON, pumps=(stuck,))
+        assert client.proc is None and not client.listening_path.exists()
+
+        # Another client was started while the old one's lines were read:
+        # the old end touches nothing of the new one.
+        client = _client_service(tmp_path)
+        client.proc = old = _Ended()
+        old.stderr = io.BytesIO(_HANDS_FREE_ON)
         client._open_log()
-        try:
-            client._pump("stderr", io.BytesIO(on))
-            client.stopping = stopping
-            client._pump("stderr", io.BytesIO(b"Stopped listening.\n"))
-        finally:
-            client._close_log()
-        assert not _client_service(tmp_path)._was_listening()
+        client._pump("stderr", old.stderr)
+        newer = _Ended()
+        # A late line of the old client says nothing about the new one.
+        client.proc = newer
+        client._hands_free = False
+        client._pump("stderr", io.BytesIO(_HANDS_FREE_ON))
+        assert not client._hands_free
+        client.proc, client._hands_free = old, True
+
+        class Swap(threading.Thread):
+            def join(self, timeout=None):
+                client.proc = newer
+
+            def is_alive(self):
+                return False
+
+        client._reap(old, (Swap(),))
+        assert client.proc is newer and client._log is not None and not client.listening_path.exists()
+        client._close_log()
+    finally:
+        release.set()
 
 
 def test_only_a_plain_fresh_mark_of_ours_restores_listening(tmp_path, monkeypatch):
@@ -550,39 +626,32 @@ def test_only_a_plain_fresh_mark_of_ours_restores_listening(tmp_path, monkeypatc
     client = _client_service(tmp_path)
     mark = client.listening_path
     mark.parent.mkdir(parents=True)
-    # A directory, fresh or old.
+    # A directory.
     mark.mkdir()
     assert not client._was_listening()
-    old = time.time() - Service.LISTEN_AGAIN_S - 5
-    os.utime(mark, (old, old))
-    assert not client._was_listening()
     mark.rmdir()
-    # A link to a fresh file.
+    # A link to a fresh file: not followed, and replaced by a real mark.
     target = tmp_path / "elsewhere"
     target.write_text("")
     mark.symlink_to(target)
     assert not client._was_listening() and target.exists() and not mark.is_symlink()
     mark.symlink_to(target)
     before = target.stat().st_mtime_ns
-    client._mark_listening()  # never writes through a link
-    assert mark.is_symlink() and target.stat().st_mtime_ns == before
-    assert not client._was_listening()
-    # A time in the future.
-    client._mark_listening()
-    ahead = time.time() + 120
-    os.utime(mark, (ahead, ahead))
-    assert not client._was_listening() and not mark.exists()
-    client._mark_listening()
+    assert client._mark_listening() and mark.is_file() and not mark.is_symlink()
+    assert target.stat().st_mtime_ns == before
     assert client._was_listening()
-
-
-def test_an_old_hands_free_mark_does_not_open_the_microphone(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    client = _client_service(tmp_path)
-    client._mark_listening()
-    old = time.time() - Service.LISTEN_AGAIN_S - 5
-    os.utime(client.listening_path, (old, old))
-    assert not client._was_listening() and not client.listening_path.exists()
+    # A named pipe never blocks the supervisor.
+    os.mkfifo(mark)
+    assert client._mark_listening() and mark.is_file()
+    mark.unlink()
+    os.mkfifo(mark)
+    assert not client._was_listening()
+    # A time in the future, and one too long ago.
+    for shift in (120, -Service.LISTEN_AGAIN_S - 5):
+        assert client._mark_listening()
+        at = time.time() + shift
+        os.utime(mark, (at, at))
+        assert not client._was_listening() and not mark.exists()
 
 
 def test_the_client_is_started_listening_when_hands_free_was_on(tmp_path, monkeypatch):

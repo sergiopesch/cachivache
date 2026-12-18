@@ -1171,6 +1171,12 @@ def test_um_pause_heard_as_im_pause_is_a_bare_pause(text):
         '"I\'m pause."',
         "I'm stop.",
         "I'm fine.",
+        # Codex on #620.
+        "I'm pause that.",
+        "I'm pause now.",
+        "I'm so pause.",
+        "Okay, I'm pause.",
+        "I'm pause, please.",
     ],
 )
 def test_im_pause_with_other_words_is_not_a_bare_pause(text):

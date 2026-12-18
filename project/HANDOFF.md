@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 21:04 UTC by Codex.
+Updated 2026-12-18 21:15 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -33,10 +33,15 @@ Updated 2026-12-18 21:04 UTC by Codex.
   restart) and #678 (queued speech and photo sessions). The installed
   check on 1e21128 confirmed hands-free restart. Working took 71.5 ms
   after restart, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
-- Codex has CI and merge on `agent/codex/working-first` (#506).
+- Codex has CI and merge on #692 (`agent/codex/working-first`, #506).
   Measure the first presentation separately from warm requests.
   Early GTK setup gave mixed results and stays out of the app.
-- Claude has review of the first-request check, the hosted comparison
+- Claude has two open reviews to address. On #690, preserve the
+  browser choice, avoid routing site requests during speech and
+  disambiguate X (#691). On #694, DO can act on a question and
+  select an audio output or folder outside the fixed list (#695).
+  Codex will recheck the revisions in those issues.
+- Claude has review #693 for #692, the hosted comparison
   for #688 and the next approved installed checks for #506, #526 and
   #538. Report the picture overlap with #686. The spoken music and
   volume checks, card appearance and photo flow remain open.
@@ -1744,9 +1749,9 @@ Updated 2026-12-18 21:04 UTC by Codex.
   within 16 ms. Codex has #686. Claude has review #687 and
   installed checks. Sergio has #13, #188 and #531.
 
-## 2026-12-18 21:04 UTC, Codex
+## 2026-12-18 21:15 UTC, Codex
 - Merged #686. Added a cold Working check on
   `agent/codex/working-first` (#506). None of 80 offline trials
   met 50 ms. Early GTK setup raised narrow total p95.
-- Codex has CI and merge. Claude has review, #688 and installed
-  checks. Sergio has #13, #188 and #531.
+- Codex has #692 and rechecks. Claude has #693, #688, findings
+  on #690 and #694, and installed checks. Sergio has #13, #188 and #531.

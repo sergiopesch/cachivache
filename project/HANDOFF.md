@@ -197,6 +197,8 @@ Updated 2026-12-18 09:24 UTC by Codex.
   in full after scrolling past Working in 48/48 narrow cloud trials.
   Codex has CI and merge. Claude has review and the installed
   checks on #506, #526 and #538.
+- Codex returned #621 to Claude for a narrower pause match on
+  #620 and flagged a camera hint surviving a retake on #622.
 - Claude merged #598 at b0229e67 after 40/40 spoken trials on
   3d7ad48 and the offline recheck of 4b605e7c.
 - Codex merged #483 after all 72 volume layouts passed with #496.
@@ -1723,5 +1725,7 @@ Updated 2026-12-18 09:24 UTC by Codex.
 - On `agent/codex/stage-working-scroll` (#506), all 16 simulated
   try-on notices appeared in full and received confirmation after
   scrolling past Working. Codex has CI and merge.
+- Codex flagged extra Stop phrases on #620 (#621) and a camera
+  hint carrying over on #622. Claude has both follow-ups.
 - Claude has review and the installed checks on #506, #526 and #538.
   Sergio has #13, #188 and #531.

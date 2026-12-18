@@ -691,6 +691,79 @@ def check_wide_rail(stage, show, evaluate, duet):
     stage.clear()
 
 
+def check_earlier_shop(stage, show, evaluate, duet):
+    """Keep the third card on screen while browsing a long list in either rail position."""
+    items = [
+        dict(brand="North Street", name=f"Waxed cotton jacket {i}", price="£79.90", sizes=["S", "M", "L"])
+        for i in range(12)
+    ]
+    shop = card("products", "Jackets", items=items)
+    answer = card("answer", "Care", text="Brush it gently. Leave it flat to dry.")
+    for sequence in permutations((shop, duet, answer)):
+        if sequence[-1] is shop:
+            continue
+        stage.clear()
+        for message in sequence:
+            show(message)
+        wait_for(lambda: evaluate("!document.getAnimations().length"))
+        assert evaluate("""
+            (() => {
+              const cards = document.querySelectorAll('article');
+              const list = document.querySelector('#rail .cc-products');
+              const inside = (item, box) => {
+                const r = item.getBoundingClientRect();
+                return r.top >= box.top - 1 && r.bottom <= box.bottom + 1 &&
+                       r.left >= box.left - 1 && r.right <= box.right + 1;
+              };
+              const viewport = {top: 0, left: 0, bottom: innerHeight, right: innerWidth};
+              if (cards.length !== 3 || !Array.from(cards).every(c => inside(c, viewport)) ||
+                  document.documentElement.scrollHeight > innerHeight + 1 ||
+                  list.getAttribute('aria-label') !== 'Jackets' || list.tabIndex !== 0 || list.scrollHeight <= list.clientHeight ||
+                  !inside(list.firstElementChild, list.getBoundingClientRect())) return false;
+              list.focus();
+              list.scrollTop = list.scrollHeight;
+              return document.activeElement === list && window.scrollY === 0 &&
+                     inside(list.lastElementChild, list.getBoundingClientRect());
+            })()
+        """), [message["kind"] for message in sequence]
+        offset = evaluate("document.querySelector('#rail .cc-products').scrollTop", text=True)
+        notice = card("status", "Please repeat", variant="notice", text="Please say that again.")
+        show(notice | {"state": "error"})
+        assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
+        stage.show({"type": "dismiss", "v": 1, "id": "status"})
+        wait_for(lambda: evaluate("document.activeElement.matches('#rail .cc-products')"))
+        assert evaluate("document.querySelector('#rail .cc-products').scrollTop", text=True) == offset
+        if sequence[-1] is duet or sequence[1] is shop:
+            # A price refresh or Dismiss can bring this list to the foreground.
+            name = "document.querySelectorAll('.cc-product-name')[5]"
+            evaluate(f"{name}.scrollIntoView({{block: 'center'}}); true")
+            top = f"{name}.getBoundingClientRect().top"
+            # A narrow list promoted by a refresh stays compact. Compare
+            # the name with its own viewport when the whole card moves.
+            compact = sequence[-1] is duet and evaluate("innerWidth <= 760")
+            if compact:
+                top += " - document.querySelector('.cc-products').getBoundingClientRect().top"
+            before = float(evaluate(top, text=True))
+            if sequence[-1] is duet:
+                priced = [item | {"price": "£65", "sizes": ["XS", "S", "M", "L", "XL", "XXL"]} for item in items]
+                show(card("products", "Jackets", items=priced))
+            else:
+                stage.show({"type": "dismiss", "v": 1, "id": answer["id"]})
+            wait_for(lambda: evaluate("!!document.querySelector('#focus .cc-shop')"))
+            expected = ".cc-products" if compact else "article.cc-shop"
+            assert evaluate(f"document.activeElement.matches('#focus {expected}')")
+            assert abs(float(evaluate(top, text=True)) - before) <= 1, "Expanding the list lost the sixth jacket"
+            continue
+        other = next(m for m in sequence[:2] if m is not shop)
+        stage.show({"type": "dismiss", "v": 1, "id": other["id"]})
+        wait_for(lambda: evaluate("document.querySelectorAll('#rail article').length === 1"))
+        assert evaluate("document.activeElement.matches('#rail article.cc-shop')")
+        assert evaluate(
+            "!document.querySelector('.cc-products[tabindex]') && document.querySelector('.cc-products').scrollTop === 0"
+        )
+    stage.clear()
+
+
 def check_return_to_list(stage, show, evaluate, forecast):
     """A fresh shopping list keeps its place through later requests and cancellations."""
     items = [dict(name=f"Jacket {i}") for i in range(12)]
@@ -897,6 +970,7 @@ def main():
             )
             duet = track | {"title": title, "data": track["data"] | credits}
             check_playback(show, evaluate, duet)
+            check_earlier_shop(stage, show, evaluate, duet)
             if args.narrow:
                 check_narrow_shop(stage, show, evaluate, duet)
             else:

@@ -18,7 +18,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from .stage_page import SCHEME, START_URI, PageState, allowed_navigation, asset, receive_script  # noqa: E402
 
@@ -28,6 +28,7 @@ try:
 except (ValueError, ImportError):
     WebKit = None
 
+OnShown = Callable[[str, str], None]
 OnAction = Callable[[str, str], None]
 OnPage = Callable[[bool], None]  # True: page loaded and renderer present; False: page gone
 
@@ -44,9 +45,10 @@ def _sync_contrast(view, *_):
 
 
 class StageWindow:
-    def __init__(self, app: Gtk.Application, on_action: OnAction, on_page: OnPage):
+    def __init__(self, app: Gtk.Application, on_action: OnAction, on_page: OnPage, on_shown: OnShown | None = None):
         self.on_action = on_action
         self.on_page = on_page
+        self.on_shown = on_shown
         self.state = PageState(time.monotonic)
 
         self.session = WebKit.NetworkSession.new_ephemeral()  # nothing kept on disk
@@ -141,6 +143,15 @@ class StageWindow:
                     suffix += f" thumbnails_next={effect[5]} thumbnails_expected={effect[6]}"
                 elapsed = effect[3] * 1000
                 print(f"stage: card {effect[1]} {effect[2]} painted in {elapsed:.0f} ms{suffix}", file=sys.stderr)
+            elif what == "disclosed" and self.on_shown is not None:
+                surface = self.window.get_surface()
+                if (
+                    self.view.get_mapped()
+                    and surface is not None
+                    and surface.get_mapped()
+                    and not surface.get_state() & Gdk.ToplevelState.MINIMIZED
+                ):
+                    self.on_shown(effect[1], effect[2])
             elif what == "working_latency":
                 print(f"stage: working card acceptance to paint {effect[1] * 1000:.1f} ms", file=sys.stderr)
 
@@ -178,10 +189,10 @@ class StageWindow:
             )
 
 
-def create(app, on_action: OnAction, on_page: OnPage) -> StageWindow | None:
+def create(app, on_action: OnAction, on_page: OnPage, on_shown: OnShown | None = None) -> StageWindow | None:
     if WebKit is None:
         print("stage off: WebKitGTK 6.0 (gir1.2-webkit-6.0) is not installed", file=sys.stderr)
         return None
     if not isinstance(app, Gtk.Application):  # tray-only app (no GTK 4 / libadwaita)
         return None
-    return StageWindow(app, on_action, on_page)
+    return StageWindow(app, on_action, on_page, on_shown)

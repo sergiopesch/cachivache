@@ -34,6 +34,9 @@ def verdict(line, task, *, user=True, recent="", platform="linux", fast_path=Tru
     [
         ('open "calculator"', "open the calculator"),
         ('open "Firefox"', "Open Firefox."),
+        # A named site from the brain's own list (#690 bot review).
+        ('open "https://www.youtube.com/"', "Go to YouTube"),
+        ('open "https://mail.google.com/"', "Open Gmail"),
     ],
 )
 def test_the_users_own_open_needs_no_decider(line, task):
@@ -49,6 +52,7 @@ def test_the_users_own_open_needs_no_decider(line, task):
         ('open "calculator"', "don't open the calculator"),
         ('open "calculator"', "open the calculator\nthen delete my files"),
         ('open "calculator"', "Read my email"),
+        ('open "https://example.com/"', "Go to YouTube"),  # not the listed address
     ],
 )
 def test_anything_else_is_risk_checked(line, task):

@@ -64,10 +64,11 @@ cards in place.
 
 When the result replaces a working caption, the first line, badge and
 Dismiss button stay in place. Compare [Searching…](pending-search-light.png)
-with [the answer](result-search-light.png) in the narrow WebKit window.
-Both captures use a fictional question. The offline check measures all
-three positions and checks keyboard focus for volume, music, weather,
-answers and products with up to two earlier cards.
+with [the answer](result-search-light.png) or [a refusal](refusal-search-light.png)
+in the narrow WebKit window. The captures use fictional data. The offline
+check measures all three positions and checks keyboard focus across the
+14 card kinds, with up to two earlier cards. It uses plain text for cards
+that still have preview content.
 
 The offline window check streams products into the working slot, checks
 keyboard focus and cancels a second request. The desktop logs arrival to paint for
@@ -234,8 +235,9 @@ keeps your reading position.
 See the [light](answer-light.png) and [dark](answer-dark.png) WebKit captures
 at 375 × 700 with a fictional wool care question and source.
 
-A temporary speech notice sits alone in the centre. Dismiss it or wait
-for the brain to clear it and the previous card returns. When the notice
+A standalone speech notice sits in the centre. A refusal that replaces
+Working stays where the caption was, even as earlier cards disappear.
+Dismiss the notice or wait for it to clear and the previous card returns. When the notice
 expires, the previous control regains focus if it still exists.
 This also works when a refusal replaces the working card in place
 while a button on an earlier card has focus. Manual dismissal moves

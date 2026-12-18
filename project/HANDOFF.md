@@ -202,8 +202,8 @@ Updated 2026-12-18 11:12 UTC by Codex.
 - Codex merged #633 at fba69ee9 after #634. Tinted products and
   sizes keep their outlines in high contrast. Speed remains open.
 - On `agent/codex/shop-frame-check` (#506), the new offline check
-  saw all 12 pictures by the first callback in 67/80 lists with
-  pictures and prices together and 51/80 with late pictures.
+  saw all 12 pictures by the first callback in 62/80 lists with
+  pictures and prices together and 54/80 with late pictures.
   Codex has CI and merge. Claude has review and the installed
   checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,

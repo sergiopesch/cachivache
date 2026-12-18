@@ -307,6 +307,10 @@ before the timed update.
 Each line gives the WebKit viewport, theme and case. After two warm-ups,
 the check reports 20 updates. Median and nearest-rank p95 run from
 GTK receipt of the update with pictures to the paint acknowledgement.
+Within the page, `first_callback_median` measures from receipt in
+JavaScript to the first eligible callback. `frame_gap_median` uses
+the timestamps of the two consecutive animation frames. These clocks
+start at different points, so the medians need not add up.
 `complete_first` and `complete_next` count **updates with all 12 pictures**
 at each callback, including rows below the fold. After timing, the check
 waits for any remaining pictures and fails if they never load.

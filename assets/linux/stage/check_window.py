@@ -216,6 +216,8 @@ def shop_timings(show, evaluate, scheme, batches):
     rows = [dict(name=f"Jacket {i + 1}", brand="North Street", price="£65", sizes=["S", "M", "L"]) for i in range(12)]
     for case in ("together", "late"):
         times = []
+        callbacks = []
+        gaps = []
         first = following = 0
         for sample in range(22):
             # Give every picture its own bit pattern, even across themes. Generate outside the timed update.
@@ -249,7 +251,8 @@ def shop_timings(show, evaluate, scheme, batches):
                 show(card("products", "Jackets", items=items))
             report = log.getvalue().strip()
             match = re.fullmatch(
-                r"stage: card products ready painted in (\d+) ms .*"
+                r"stage: card products ready painted in (\d+) ms "
+                r"first_callback=(\d+\.\d+) ms frame_gap=(\d+\.\d+) ms "
                 r"thumbnails=(\d+) thumbnails_next=(\d+) thumbnails_expected=12",
                 report,
             )
@@ -260,15 +263,18 @@ def shop_timings(show, evaluate, scheme, batches):
                 assert evaluate("""getSelection().toString() === 'Jacket 1'
                     && document.activeElement.matches('#focus .cc-close')""")
             if sample >= 2:
-                elapsed, before, after = map(int, match.groups())
-                times.append(elapsed)
-                first += before == 12
-                following += after == 12
+                elapsed, callback, gap, before, after = match.groups()
+                times.append(int(elapsed))
+                callbacks.append(float(callback))
+                gaps.append(float(gap))
+                first += int(before) == 12
+                following += int(after) == 12
         viewport = evaluate("innerWidth + 'x' + innerHeight", text=True)
         p95 = sorted(times)[math.ceil(0.95 * len(times)) - 1]
         print(
             f"{viewport} {scheme.value_nick} {case} n={len(times)} median={statistics.median(times)} ms "
-            f"p95={p95} ms complete_first={first} complete_next={following}"
+            f"p95={p95} ms first_callback_median={statistics.median(callbacks):.1f} ms "
+            f"frame_gap_median={statistics.median(gaps):.1f} ms complete_first={first} complete_next={following}"
         )
 
 

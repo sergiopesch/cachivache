@@ -1286,15 +1286,23 @@ async def _first_of_two(provider, system: str, request: str, on_text, t0: float,
 
     call()
     try:
-        await asyncio.wait(tasks, timeout=ROUTE_HEDGE_S)
-        if not tasks[0].done() and not leader and len(made) < ROUTE_CALLS:
-            # Times only, never the words.
-            log(f"router: second call at {(perf_counter() - t0) * 1000:.0f}ms")
-            call()
         error: BaseException | None = None
         waiting = set(tasks)
         while waiting:
-            done, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+            # While every call so far is silent and the cap leaves room,
+            # the wait ends after ROUTE_HEDGE_S and one more call starts.
+            room = not leader and len(made) < ROUTE_CALLS
+            done, waiting = await asyncio.wait(
+                waiting, timeout=ROUTE_HEDGE_S if room else None, return_when=asyncio.FIRST_COMPLETED
+            )
+            if not done:
+                if not leader and len(made) < ROUTE_CALLS:
+                    # Times only, never the words.
+                    nth = "second" if len(made) == 1 else "third"
+                    log(f"router: {nth} call at {(perf_counter() - t0) * 1000:.0f}ms")
+                    call()
+                    waiting.add(tasks[-1])
+                continue
             for task in done:
                 if task.cancelled():
                     continue

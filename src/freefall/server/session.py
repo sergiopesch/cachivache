@@ -2473,7 +2473,7 @@ class Session:
             return False
         if is_stop(text) or instant.bare_pause(text):
             return True
-        text = instant.heard_play(text, music=True)
+        text = instant.heard_play(text, music=True, final=False)
         clauses = answers.spoken_requests(text) or []
         if len(clauses) != 1:
             return False
@@ -2577,7 +2577,7 @@ class Session:
         answers_ok = bool(self.cfg.answers) and "answers.disclosed" in self.capabilities
         if not music_ok and not answers_ok:
             return []
-        text = instant.heard_play(text, music=music_ok)
+        text = instant.heard_play(text, music=music_ok, final=False)
         started: list[str] = []
         provider = None
         for clause in answers.spoken_requests(text) or []:

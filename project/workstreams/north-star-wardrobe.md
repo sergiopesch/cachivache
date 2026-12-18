@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking keyboard focus during dry-run pose guidance
+on `agent/codex/pose-focus` (#506).
+
 Codex is checking window focus during streaming answers and picture
 updates on `agent/codex/stage-stream-focus` (#506).
 

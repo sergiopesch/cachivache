@@ -483,6 +483,21 @@ def test_a_slow_forecast_stops_at_the_task_limit_and_starts_nothing_new(monkeypa
         ("What's the weather in Madrid? No, Paris, and play some music, book a table.", None),
         ("What's the weather in Madrid? No, Paris, and play some music. Turn the volume down. Pause.", None),
         ("What's the weather in Madrid? No, Paris, and play some music. Pause.", None),
+        ("What's the weather in Madrid? No, Paris, and play some music,open Firefox.", None),
+        (
+            "Turn the volume up. Play some music. What's the weather in Madrid? No, Paris, and turn the volume down.",
+            None,
+        ),
+        (
+            "Turn the volume up and play some music. What's the weather in Madrid? No, Paris, and turn the volume down.",
+            None,
+        ),
+        ("Turn the volume up. What's the weather in Madrid? No, Paris, and turn the volume down.", None),
+        # Chatter before the question does not count as a request.
+        (
+            "It looks grey outside. What's the weather in Madrid? No, Paris, and play some jazz.",
+            ["What's the weather in Paris?", "play some jazz."],
+        ),
         # A request of its own after a valid correction still runs.
         (
             "What's the weather in Madrid? No, Paris. Play some jazz.",

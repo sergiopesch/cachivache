@@ -371,6 +371,15 @@ def test_ambiguous_quotation_marks_send_nothing_anywhere(said, monkeypatch):
         ("What's the weather in Madrid? No, Paris, and play some music, open Firefox.", []),
         ("What's the weather in Madrid? No, Paris, and play some music. Turn the volume down. Pause.", []),
         ("What's the weather in Madrid? No, Paris, and play some music. Pause.", []),
+        ("What's the weather in Madrid? No, Paris, and play some music,open Firefox.", []),
+        (
+            "Turn the volume up. Play some music. What's the weather in Madrid? No, Paris, and turn the volume down.",
+            [],
+        ),
+        (
+            "Turn the volume up and play some music. What's the weather in Madrid? No, Paris, and turn the volume down.",
+            [],
+        ),
     ],
 )
 def test_a_weather_correction_joined_to_an_action_runs_only_when_it_is_the_last_thing_said(monkeypatch, said, lines):

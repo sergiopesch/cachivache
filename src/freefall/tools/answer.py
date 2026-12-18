@@ -707,10 +707,14 @@ def _amended(parts: list[str]) -> list[str] | None:
             # action, with no joiner or comma inside it: anything more
             # ("…and play some music, open Firefox", a later "Pause.") could
             # undo or add to it, so the whole utterance is asked again.
-            cut = _THEN.search(part) if at == len(parts) - 1 else None
+            # Nor after any earlier request: with it the list could pass
+            # MAX_REQUESTS and lose the one that clashes.
+            alone = at == len(parts) - 1 and not any(_is_request(p) for p in out[:-1])
+            cut = _THEN.search(part) if alone else None
             fixed = _fixed(asked, part[: cut.start()]) if cut else None
             then = part[cut.end() :].strip() if cut else ""
-            if fixed and _ACTION.match(then) and not _POINTS_BACK.search(then) and not _AND.search(then):
+            one = "," not in then and not _AND.search(then)
+            if fixed and one and _ACTION.match(then) and not _POINTS_BACK.search(then):
                 out[-1] = fixed
                 out.append(then)
                 continue

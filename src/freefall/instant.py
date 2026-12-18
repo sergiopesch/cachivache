@@ -382,7 +382,7 @@ def heard_play(text: str, *, music: bool = True, final: bool = True) -> str:
                 return f"{said}{(m.group('what') or '').lower()}."
     quote = _QUOTE.search(text)
     if final and not quote:
-        # Only when what is left is one whole instant request, give or
+        # Only when what is left is one whole volume or music-control line, give or
         # take a polite ending: "…turn it down, I changed my mind." stays
         # as heard and is refused, never planned (Codex on #604).
         so_um = _HEARD_SO_UM.sub(lambda m: f"{m.group(1)}um, ", text)
@@ -391,7 +391,9 @@ def heard_play(text: str, *, music: bool = True, final: bool = True) -> str:
             platform="linux",
             supports_media=True,
             supports_now_playing=True,
-            supports_music_search=music,
+            # Never a free-text music search: "…play jazz not now." would
+            # search for "jazz not" (Codex on #604).
+            supports_music_search=False,
         ):
             text = so_um
     head, tail = (text[: quote.start()], text[quote.start() :]) if quote else (text, "")

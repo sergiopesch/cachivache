@@ -674,3 +674,33 @@ def test_a_picture_finishing_during_ready_publish_still_reaches_the_window(monke
     monkeypatch.setattr(StageHub, "publish", hold_ready)
     ready = _picture_search(monkeypatch, stream, fetch)
     assert [c["data"]["items"][0].get("thumb") for c in ready] == [None, art]
+
+
+@pytest.mark.parametrize(
+    "said, line",
+    [
+        ("Burberry trench coats", "trench coats on Burberry"),
+        ("Burberry, trench coats.", "trench coats on Burberry"),  # as Whisper wrote it (ThinkPad, 18 Dec)
+        ("Zara slim jeans", "slim jeans on Zara"),
+        ("Burberry crinch coat", "trench coat on Burberry"),
+    ],
+)
+def test_a_shop_followed_only_by_clothing_is_a_shop_request(said, line):
+    assert answers.early_shop(said) == line and answers._is_request(said)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Burberry",
+        "Zara is expensive",
+        "Zara jackets are nice",
+        "Burberry perfume",
+        "Zara home",
+        "Burberry, the trench coats",
+        "trench coats",
+        "sneakers",
+    ],
+)
+def test_a_shop_with_anything_else_or_clothing_alone_is_not(said):
+    assert answers.early_shop(said) is None and not answers._is_request(said)

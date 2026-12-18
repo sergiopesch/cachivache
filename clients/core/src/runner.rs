@@ -592,9 +592,9 @@ fn wait_for<T: Transport>(
                 }
             }
             Some(BrainEvent::Label(l)) if l.label == "Camera" => {
-                // A shorter limit was asked for on purpose (`--seconds 5`):
-                // it stays.
-                if budget >= USUAL_LIMIT {
+                // A limit asked for on purpose (`--seconds 5`, `--seconds 60`)
+                // stays as asked.
+                if budget == USUAL_LIMIT {
                     budget = budget.max(CAMERA_SESSION);
                 }
             }
@@ -722,7 +722,7 @@ mod tests {
         assert_eq!(run(Some("Working")), Err(TASK_TIMEOUT.into()));
         // A short limit asked for on purpose is kept, camera or not.
         assert_eq!(run_for(Some("Camera"), 5), Err(TASK_TIMEOUT.into()));
-        assert_eq!(run_for(Some("Camera"), 60), Ok(()));
+        assert_eq!(run_for(Some("Camera"), 20), Err(TASK_TIMEOUT.into()));
     }
 
     #[test]

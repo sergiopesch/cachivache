@@ -581,6 +581,19 @@ def test_it_after_talk_about_the_sound_is_still_a_request(said):
     assert not instant.it_is_loose(said, [answers.spoken_clause(said)])
 
 
+@pytest.mark.parametrize(
+    "said",
+    [
+        'Translate "turn it up and turn it down" into Spanish.',
+        "What is the difference between turn it up and turn it down?",
+        "Translate turn it up and turn it down into Spanish.",
+        "Okay, how do you say turn it up and then turn it down in French",
+    ],
+)
+def test_words_asked_about_or_quoted_are_not_a_clash(said):
+    assert not instant.it_both_ways(said)
+
+
 def test_typed_it_keeps_the_planner():
     assert instant.bare_it("Turn it down.") and not instant.bare_it("Turn it off.")
     assert not instant.it_both_ways("Turn it up.") and instant.it_both_ways("turn it down and turn it up")

@@ -48,6 +48,7 @@ from .timing import ms, timed_turn
 HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
+CAMERA_SHOWN_S = 30.0  # bounded wait for visible pose instructions before opening the camera
 STAGE_FRAME_TIMEOUT_S = 5.0  # for a frame grabbed after the stage hid its cards
 # Waits before each `media now` read that fills a Playing card: the first at
 # once (the song before the switch), then while Spotify starts the new item
@@ -66,7 +67,6 @@ REFUSED_MESSAGES = {
 }
 STAGE_MASK_SETTLE_S = 0.05  # compositor frame after the stage confirmed it is hidden
 TRYON_SHOWN_S = 2.0  # for the window to say it painted the card naming the try-on provider
-CAMERA_SHOWN_S = 30.0  # bounded wait for visible pose instructions before opening the camera
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour

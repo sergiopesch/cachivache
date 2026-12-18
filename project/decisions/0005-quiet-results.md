@@ -5,7 +5,7 @@ This specifies the Linux desktop behaviour. It does not enable an extension or c
 
 ## What happens when a result arrives
 
-Leave the active app, keyboard focus and window stack alone. Add a small solid
+For background delivery, leave the active app, keyboard focus and window stack alone. Add a small solid
 dot to the existing top bar mark. Keep the microphone, mute and error state
 legible. The menu has a stable **Show results (2)** row and a separate
 **Show status** row. The number counts distinct live unread results. A stream
@@ -33,13 +33,20 @@ Do not substitute a notification.
 | Select Show status | Reuse the status view if safe. Never open results as a side effect. |
 | Start at login, reconnect, repeat a launcher invocation in background mode, or finish a task | Stay quiet. None of these renews an earlier request. |
 
-**Open decision on #709.** Claude has asked Sergio whether a direct
-question is itself a request to see the answer. Keep a single policy
-switch for asked results. Off keeps the answer in the indicator until
-requested. On allows a single reveal attempt for the first answer to
-the accepted request. Both modes leave Working quiet and require safe
-placement. Neither grants permission to raise a browser for a lookup.
-A view essential to a requested action follows its own row above.
+**Decision on #709, 18 December.** Show the first result of a spoken
+request once. This includes a direct answer, forecast, shopping list,
+camera instructions, studio view or try-on notice. Working, retries,
+background updates and replays stay quiet. A lookup grants no permission
+to bring a browser forward.
+
+For the interim GTK path (#714 and #720), the brain marks the first
+requested result with `data.reveal_mono_us`, matching the live Working
+card's ID and `data.accepted_mono_us`. The hub strips both marks from
+replays. Consume the request once, including when it expires. Select
+Results before showing the shared status window. Avoid requesting
+activation. Until the extension can handle placement, GNOME decides
+where this requested window appears and whether it gets focus. GTK
+alone cannot promise the placement and focus guarantees below.
 
 Use a trusted local action or a final, unambiguous user request from the
 voice path. A model's card type, text, partial transcript or action label
@@ -110,10 +117,10 @@ a view and refrain from calling [present](https://docs.gtk.org/gtk4/method.Windo
 It cannot enumerate every other application's frame or choose global
 coordinates for a normal Wayland toplevel. A size request, a monitor's
 bounds or a popup positioned relative to a parent cannot guarantee free
-space. Mutter does not provide layer-shell here. Do not map first and move
-afterwards. Without a verified placement path, keep results pending.
+space. Mutter does not provide layer-shell here. For the extension, do not map first and move
+afterwards. Without verified space, keep the requested result pending.
 
-A small optional Shell extension would own geometry and placement. Keep the
+Sergio approved building a small Shell extension to own geometry and placement. Keep the
 window list inside Shell. Use the current workspace's work area and visible
 Meta windows, observing compositor changes. A private, versioned local
 interface needs only a one-use request identifier, the named app view,
@@ -129,8 +136,8 @@ focus was preserved. Before using a GTK toplevel, demonstrate that Shell
 can identify it, prevent premature display and activation, verify the final
 bounds and withdraw it before overlap. If this cannot be guaranteed, do
 not reveal it. A Shell-owned, non-focusable indicator is sufficient for the
-waiting state. Enabling or installing an extension requires Sergio's prior
-approval. No changes to GNOME settings are part of this proposal.
+waiting state. Installing or enabling it on the ThinkPad requires separate
+approval from Sergio and a planned logout and login. No changes to GNOME settings are part of this proposal.
 
 ## Implementation and verification
 

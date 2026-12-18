@@ -20,20 +20,20 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 23:21 UTC by Codex.
+Updated 2026-12-18 23:43 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
 - Codex merged #707 (late clicks) and #712 (reload). Claude merged #703 (quit).
-  Codex cleared #705 offline and closed #706. Claude has the hosted
-  measurements and window reuse checks before merging.
-- Codex to follow up #710 (placement design) and #714 (passive
-  delivery) via #711 and #715, then merge after checks and reviews.
-  Claude has asked Sergio whether a direct question should reveal its
-  answer once. Follow #709 for the decision.
-- #709 stays open. Passive results mapped zero windows in 20 Xvfb
-  trials. GNOME still places the status window when explicitly opened.
-  Claude completed the GNOME survey. No extension installed or enabled.
+  Codex cleared #705 and #716 offline. Claude owns both merges.
+- Codex has #710 (placement design), #714 (desktop results) and #718
+  (camera waits for visible instructions). Claude reviews via #711,
+  #715 and #719. Land the camera guard before the desktop change.
+- #709 stays open. Sergio approved one reveal per spoken request and
+  building a Shell extension. Claude marks live results (#720). Codex
+  checks GTK integration and builds placement separately. Background
+  answers mapped zero windows in 20 Xvfb trials. GNOME still controls
+  focus and placement. Ask before installing or enabling anything.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -1780,10 +1780,11 @@ Updated 2026-12-18 23:21 UTC by Codex.
   Claude merged #703 and has review, #705 and the installed checks.
   Sergio has #13, #188 and #531.
 
-## 2026-12-18 23:21 UTC, Codex
+## 2026-12-18 23:43 UTC, Codex
 - Merged #707 as ef3da4ae and deleted the branch. Cleared #705
   offline. #709 placement matched exhaustive search on 1,000 layouts.
 - Merged #712 as c6b7396f. Codex has #710 and #714 open. The combined
   reload and passive delivery checks passed offline. Wrong-link mask
-  replies fell from 20/20 to 0/20. Claude has reviews and #705.
-  Sergio has #13, #188 and #531.
+  replies fell from 20/20 to 0/20. Cleared #716. #718 guards the
+  camera. Claude has reviews and #720 for the live mark. Codex has
+  #709 placement. Sergio has #13, #188 and #531.

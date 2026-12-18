@@ -160,6 +160,10 @@ on one side and not here fails the tests.
   `open.url_brave` adds that the default handler for https is Brave
   (`gio mime x-scheme-handler/https` at session start): only then does a
   request that names Brave use the shortcut.
+- `decides.disclosed`: the client tells the user which services
+  `session.created` `decides` names. With the decision step on
+  (`decide_tools`), the brain sends a whole spoken utterance (text only)
+  to those services only for a client that advertises this.
 - A full-screen Linux client may also advertise `open.desktop_id` alongside
   `open.app_only`. With both capabilities, the brain can offer an explicit
   choice after an ambiguous lookup and send `open "Firefox (firefox.desktop)"`

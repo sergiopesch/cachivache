@@ -322,6 +322,22 @@ fixture drops its stage reference and checks that GTK and WebKit release
 the window, view, ephemeral session and web context. These checks cover
 the host process. A helper can still report a shutdown error separately.
 
+To check the helper processes too, run this from the repository root
+on Linux with the same GTK and WebKit packages as the window check.
+
+```sh
+xvfb-run -a dbus-run-session -- /usr/bin/python3 clients/linux/desktop/tests/quit_helpers.py
+```
+
+The launcher needs util-linux `unshare` and unprivileged user namespaces.
+It runs the fake-service tray fixture in a private PID namespace. On
+failure Linux cleans up surviving helpers, even in separate process
+groups. The clock starts when the launcher collects the app process.
+It polls every millisecond, counting even helpers that had already
+finished. SIGTERM and SIGKILL are reported separately because the
+app can stop its helpers that way. Other signals, non-zero exit codes
+and waits over three seconds fail the check. Read stderr for warnings.
+
 The check measures 30 warm weather updates per theme after five warm-ups, from submission to the WebKit
 paint callback. Use `--timings-only` with the previous layout to skip the
 new positioning checks. Software rendering on Xvfb cannot establish the

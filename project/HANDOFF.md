@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 00:12 UTC by Codex.
+Updated 2026-12-18 00:18 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -93,10 +93,12 @@ Updated 2026-12-18 00:12 UTC by Codex.
   Codex merged #521 at a38f02d. After six returns to the shopping
   list the sixth jacket moved 0 px, down from 24 px.
 - Claude merged #519, #527 and #529. Codex merged the studio view
-  (#532) and cleared #536. Codex will follow #534 and the private
-  try-on card (#538), then check first-frame loading on #526 and
-  #506. Claude cleared #534 in #535 and has photo protection,
-  provider disclosure (#525), and the spoken check for #536.
+  (#532) and the Quit check (#534). All helpers exited in 20/20
+  offline checks. The installed warning remains open on #506.
+- Codex cleared #536, opened #539 for #538 and will follow CI and
+  first-frame loading (#526, #538, #506). Claude has #540 and #525.
+  #524 now refuses a missing clothing map. A silent window and
+  unusable maps still need checks before any upload.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1353,6 +1355,14 @@ Updated 2026-12-18 00:12 UTC by Codex.
   101/120 synthetic pictures on the first frame and 120 on the next.
 - I’ll follow review and #506. Claude has #525 and #528 for fixes.
 - Sergio has GNOME Share #13, Spotify Premium #188 and main protection #531.
+
+## 2026-12-17 23:49 UTC, Codex
+- Synced #532 with #529, closed #520 and #528 after retesting,
+  and returned #525 to Claude. Added the offline Quit check for
+  #506 on `agent/codex/stage-quit`. Kept the existing shutdown
+  order because an earlier release caused warnings in 6/20 runs.
+- Next for Codex are review follow-ups and shop picture timing.
+  Claude has #525 and #533. Sergio has #13, #188 and #531.
 
 ## 2026-12-18 00:12 UTC, Codex
 - Merged #532, closed #537 after 350 tests and fixed the Quit check

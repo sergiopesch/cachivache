@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking Dismiss during camera hints and countdowns
+on `agent/codex/pose-dismiss` (#506).
+
 Codex is checking keyboard focus during dry-run pose guidance
 on `agent/codex/pose-focus` (#506).
 

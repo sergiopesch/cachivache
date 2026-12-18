@@ -400,6 +400,37 @@ def check_thumbnails(show, evaluate):
     evaluate("delete window.firstThumb")
 
 
+def check_camera_dismiss(stage, show, evaluate, actions):
+    """A tick between taking the button and activating it must not lose Dismiss."""
+    stage.clear()
+    show(card("camera", "Front · 1 of 3", phase="waiting", saving=False, hint="Step into view"))
+    evaluate("window.poseClose = document.querySelector('#focus .cc-close'); poseClose.focus(); true")
+    show(card("camera", "Front · 1 of 3", phase="steady", saving=False, hint="Hold still"))
+    show(card("camera", "Front · 1 of 3", phase="countdown", saving=False, countdown=2))
+    assert evaluate("""document.activeElement === poseClose &&
+        document.querySelector('#focus .cc-lens').textContent === '2'""")
+    show(card("camera", "Side · 2 of 3", phase="waiting", saving=False, hint="Turn to your side"))
+    assert evaluate("""document.activeElement === poseClose &&
+        document.querySelector('#focus h2').textContent === 'Side · 2 of 3' &&
+        document.querySelector('#focus .cc-message').textContent === 'Turn to your side'""")
+    evaluate("poseClose.click(); true")
+    wait_for(lambda: bool(actions))
+    assert actions == [("camera", "dismiss")]
+    actions.clear()
+    assert evaluate("!document.querySelector('#focus article')")
+    stage.show({"type": "dismiss", "v": 1, "id": "camera"})
+
+    # A shutter mode change must retire the old control.
+    show(card("camera", "Front", phase="waiting", saving=False))
+    evaluate("window.poseClose = document.querySelector('#focus .cc-close'); true")
+    show(card("camera", "Front", phase="countdown", saving=True, countdown=1))
+    assert evaluate("""!poseClose.isConnected &&
+        document.querySelector('#focus .cc-mode').textContent === 'Auto shutter on'""")
+    evaluate("poseClose.click(); delete window.poseClose")
+    assert evaluate("!!document.querySelector('#focus .cc-camera')") and not actions
+    stage.clear()
+
+
 def check_studio(stage, show, evaluate):
     """Use only synthetic colour panels. The last camera card becomes the private studio view."""
     photos = []
@@ -1338,6 +1369,7 @@ def main():
             ), "Product and size borders or layout changed unexpectedly in high contrast"
             stage.clear()
             check_working_position(stage, show, evaluate, track, volume, forecast)
+            check_camera_dismiss(stage, show, evaluate, actions)
             check_studio(stage, show, evaluate)
             check_tryon(stage, show, evaluate)
             check_return_to_list(stage, show, evaluate, forecast)

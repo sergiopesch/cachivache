@@ -96,6 +96,19 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
     if (typeof data.saving === "boolean") {
       add(copy, "p", "cc-mode", data.saving ? "Auto shutter on" : "Dry run · No photos saved");
     }
+    // A tick can land between pressing Dismiss and releasing it.
+    // Keep the button connected only during the same capture mode.
+    if (typeof data.saving === "boolean" && actions.every(action => action.id === "dismiss")) {
+      panel.cameraContext = JSON.stringify([id, card.private, data.saving, data.variant, actions]);
+      const prior = container.firstElementChild;
+      if (prior?.cameraContext === panel.cameraContext) {
+        const heading = prior.querySelector("h2");
+        const caption = header.querySelector("h2").textContent;
+        if (heading.textContent !== caption) heading.textContent = caption;
+        prior.querySelector(".cc-camera").replaceWith(row);
+        return true;
+      }
+    }
   }
 
   // Decode only the brain's bounded JPEGs. Keep the glyph until a
@@ -395,7 +408,7 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
   } else if (kind === "info" && data.variant === "weather" && data.now) {
     weather(panel);
   } else if (kind === "camera" && ["waiting", "steady", "countdown", "done", "stopped"].includes(data.phase)) {
-    camera(panel);
+    if (camera(panel)) return;
   } else if (kind === "info" && data.variant === "now_playing" && data.track) {
     if (nowPlaying(panel)) return;
   } else if (kind === "products") {

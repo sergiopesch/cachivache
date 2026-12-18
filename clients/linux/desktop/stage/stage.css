@@ -68,9 +68,9 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 }
 @media (max-width: 760px) {
   #stage:has(#focus .cc-answer, #focus .cc-shop, #focus .cc-from-working .cc-card) { justify-content: flex-start; }
-  #stage { flex-direction: column; gap: 16px; padding: 12px; }
+  #stage { flex-direction: column; gap: 0; padding: 12px; }
   #focus, #rail { flex: none; width: 100%; max-width: 660px; }
-  #rail { margin: 0; padding: 0; max-height: none; overflow: visible; }
+  #rail { margin: 16px 0 0; padding: 0; max-height: none; overflow: visible; }
 }
 
 /* Keep the latest result distinct when earlier cards are present. */
@@ -110,10 +110,10 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 }
 
 @media (max-width: 760px) {
+  /* WebKit can keep the compact gap on the stage after Dismiss.
+     Let the rail set both gaps when its second card arrives or leaves. */
+  #rail:has(> :nth-child(2)) { margin-top: 10px; gap: 10px; }
   #stage:has(#rail > :nth-child(2)) {
-    gap: 10px;
-
-    #rail { gap: 10px; }
     #focus .cc-products { max-height: clamp(180px, 30vh, 220px); overflow-y: auto; }
     #focus .cc-products:focus-visible { outline: 2px solid var(--cc-ink); outline-offset: 2px; }
     .cc-card { --cc-pad: 14px; --cc-gap: 8px; }

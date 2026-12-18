@@ -246,7 +246,10 @@
     // the same utterance moves it to the rail. Keep each card's position
     // on its own slot so clearing the stage also forgets it.
     const current = focus.firstElementChild;
-    if (current?.querySelector(".cc-product, .cc-answer")) current.readingTop = window.scrollY;
+    // On narrow screens earlier cards share the page scroll. The reader
+    // can be far down an answer even when the foreground card is short.
+    const switching = narrow.matches && current && current !== slot;
+    if (switching || current?.querySelector(".cc-product, .cc-answer")) current.readingTop = window.scrollY;
     // A price update can bring a list back from the rail. Measure it
     // before another card changes its width or hides it behind a notice.
     if (current?.readingTop > 0 && current.querySelector(".cc-product")) current.productAnchor = productAnchor(current);
@@ -254,6 +257,7 @@
     if (slot.parentNode === rail) rememberShop(slot);
     // Restoring focus to a rail control can scroll a new card out of view.
     if (msg.kind === "products" || msg.kind === "answer") slot.readingTop ??= 0;
+    else if (switching) slot.readingTop = 0;
     // A refusal can replace Working in place. Rendering the notice
     // hides the rail before toFocus can see which control had focus.
     const active = document.activeElement;

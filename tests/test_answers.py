@@ -2326,3 +2326,64 @@ def test_router_and_answer_ask_for_the_lowest_reasoning_effort_the_model_has():
         assert route["max_tokens"] == answers.ROUTE_MAX_TOKENS
         assert {k: v for k, v in route.items() if k == "effort"} == expected
         assert {k: v for k, v in summary.items() if k == "effort"} == expected
+
+
+@pytest.mark.parametrize(
+    "said, planned",
+    [
+        ("I was wondering how to pause and open Firefox.", False),
+        ("Um, I wonder if you could open Firefox for me.", False),
+        ("Open Firefox and go to the news.", True),  # told, not wondered: the planner as before
+    ],
+)
+def test_a_sideways_question_the_router_reads_as_an_action_is_never_acted_on(monkeypatch, said, planned):
+    """ThinkPad, 18 Dec, #536: "I was wondering how to pause and open
+    Firefox." went router ACT -> planner 7 times in 10, which paused the
+    music and opened Firefox. A sentence of that form asks; nothing is done."""
+    from freefall.server import session as session_mod
+
+    from test_server import HEADER, client, send
+
+    class Heard:
+        async def transcribe(self, pcm, rate):
+            return said
+
+    async def act(request, provider, key, **kw):
+        return None  # the router said ACT
+
+    plans = []
+
+    async def plan(self, b, t, **kw):
+        plans.append(kw.get("request"))
+        return await self._answer_finished(t)
+
+    monkeypatch.setattr(session_mod, "make_stt", lambda *a, **k: Heard())
+    monkeypatch.setattr(answers, "answer", act)
+    monkeypatch.setattr(session_mod.Session, "plan", plan)
+
+    async def run():
+        async with client(platform="linux", capabilities=["answers.disclosed"]) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 12000)
+            await send(ws, "input.audio.end")
+            errors = []
+            async with asyncio.timeout(5):
+                while True:
+                    ev = json.loads(await ws.recv())
+                    if ev["type"] == "error":
+                        errors.append(ev["data"]["code"])
+                    if ev["type"] == "task.updated" and ev["data"]["state"] in ("done", "stopped", "failed"):
+                        break
+            return errors
+
+    errors = asyncio.run(run())
+    assert bool(plans) is planned
+    assert errors == ([] if planned else ["unclear"])
+
+
+def test_wondered_reads_only_the_sideways_form():
+    assert answers.wondered("Okay so, um, I was wondering how to pause and open Firefox")
+    assert answers.wondered("I wonder if you could open Firefox")
+    assert not answers.wondered("How do I pause and open Firefox?")
+    assert not answers.wondered("Open Firefox, I wonder what is on")
+    assert not answers.wondered("I wonder if")

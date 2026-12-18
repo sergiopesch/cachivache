@@ -145,6 +145,18 @@ _REQUEST = re.compile(
      + _WONDER + r")\b",
     re.I,
 )
+_WONDERED = re.compile(r"^" + _FILLER + _WONDER, re.I)
+
+
+def wondered(clause: str) -> bool:
+    """A question asked sideways ("I was wondering how to pause and open
+    Firefox"). It is a question by its form: it may be answered, searched or
+    forecast, and is never a reason to act on the computer (ThinkPad, 18
+    Dec: the router said ACT for that one 7 times in 10 and the planner
+    paused the music and opened Firefox)."""
+    return bool(_WONDERED.match(clause.strip().replace("\u2019", "'").replace("\u2018", "'")))
+
+
 # A clause that qualifies or corrects another (a condition, an exception, a
 # change of mind) is never an aside to drop: speech with one asks for a repeat.
 _QUALIFIER_WORDS = (

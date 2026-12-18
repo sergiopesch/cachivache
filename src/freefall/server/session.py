@@ -1723,6 +1723,16 @@ class Session:
             self.tasks.note(message, t.id)
             await self._refuse("unclear", message)
             return await self._answer_finished(t)
+        if out is None and answers.wondered(request):
+            # "I was wondering how to pause and open Firefox" asks; it does
+            # not tell. The router sometimes reads it as something to do:
+            # nothing is done from a sentence of that form.
+            message = "I couldn't tell if that was a question or a request. Please say it directly."
+            log(f"task {t.id} wondering not planned: {'; '.join(why) or 'no route'}")
+            self.stopped.add(t.id)
+            self.tasks.note(message, t.id)
+            await self._refuse("unclear", message)
+            return await self._answer_finished(t)
         if out is None:
             log(f"task {t.id} to the planner: {'; '.join(why) or 'no route'}")
             return await self.plan(b, t, budget=self.cfg.max_seconds - (time.monotonic() - started), request=request)

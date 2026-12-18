@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking how often every picture is ready at a first callback
+within 16 ms on `agent/codex/picture-deadline` (#506).
+
 Codex is checking selected text in earlier results through speech
 notices on `agent/codex/rail-notice` (#506, #261).
 

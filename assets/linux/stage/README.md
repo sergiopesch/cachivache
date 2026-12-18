@@ -61,14 +61,19 @@ the stage forward. Later updates to that same result still paint without
 another request for keyboard focus. The first priced or unpriced row
 counts as a result even if the list is still pending.
 
+The first camera card also comes forward. During a dry run, pose hints
+and countdown ticks can then update while you work in another window.
+An armed shutter, Stop and completion still ask for focus.
+
 A new card, an error, a provider notice or a card with actions still
 requests presentation. So does a result returning after a capture mask
 or dismissal. A window manager decides which requests to honour.
 
 With a second GTK window active on Xvfb under xfwm4, the second window
 kept focus through 192 of 192 updates, up from zero on 4e77d1c1.
-The check covered both widths and themes. GNOME Wayland focus behaviour
-still needs an installed check.
+It also kept focus during all 120 dry-run pose updates, up from zero
+on 52a9890b. Both checks covered both widths and themes. GNOME Wayland
+focus behaviour still needs an installed check.
 
 ### Working state
 

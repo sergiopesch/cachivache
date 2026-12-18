@@ -875,6 +875,34 @@ def test_passive_updates_still_paint_without_taking_focus_again(kind, data, extr
     assert st.from_page(_shown("c_2", 4)) == [("present",)]
 
 
+def test_only_ongoing_dry_run_pose_updates_leave_focus_alone():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+
+    def show(phase, saving=False, **fields):
+        card = dict(_card("c_1"), kind="camera", private=True, data={"phase": phase, "saving": saving})
+        card.update(fields)
+        st.from_brain(card)
+        effects = st.from_page(_shown("c_1", st.paint_seq))
+        assert st.from_page(_paint(st.paint_seq)) == [("painted", "c_1", "ready", 0.0)]
+        return effects
+
+    assert show("waiting") == [("present",)]
+    assert show("steady") == []
+    assert show("countdown") == []
+    assert show("waiting") == []  # the next pose
+    st.mask()
+    assert show("countdown") == [("present",)]
+    assert show("countdown", actions=[{"id": "again", "label": "Again"}]) == [("present",)]
+    assert show("waiting", saving=True) == [("present",)]
+    assert show("steady", saving=True) == [("present",)]
+    assert show("waiting", saving=None) == [("present",)]
+    assert show("waiting") == [("present",)]
+    assert show("done") == [("present",)]
+    assert show("steady") == [("present",)]
+    assert show("stopped") == [("present",)]
+
+
 def test_first_shop_rows_present_but_finishing_the_list_does_not():
     st = stage_page.PageState(_Clock())
     st.from_page('{"type":"loaded"}')

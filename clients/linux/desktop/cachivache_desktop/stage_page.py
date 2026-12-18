@@ -124,6 +124,10 @@ def _result_stream(msg: dict) -> str | None:
         return "products"
     if msg["state"] != "ready":
         return None  # only shop rows are visible while pending
+    # Dry-run hints and ticks belong to the same hands-free session.
+    # Still raise the stage for an armed shutter, completion or Stop.
+    if kind == "camera" and data.get("saving") is False and data.get("phase") in ("waiting", "steady", "countdown"):
+        return "camera"
     if kind == "answer" and data.get("text"):
         return "answer"
     if kind == "info" and data.get("variant") == "now_playing" and data.get("track"):
@@ -299,7 +303,7 @@ class PageState:
                 if self.masked:
                     return []
                 # GTK present also requests keyboard focus. Once the result is
-                # visible, let words and pictures fill in without raising it.
+                # visible, let updates paint without raising it.
                 stream = (msg["card"], arrival.stream) if arrival.stream else None
                 if stream and stream == self._presented_stream:
                     return []

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 14:22 UTC by Codex.
+Updated 2026-12-18 14:41 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -215,10 +215,12 @@ Updated 2026-12-18 14:22 UTC by Codex.
   kept focus through 192/192 text and picture updates under xfwm4.
 - Codex merged #647 at d06bfaa9 after #648. A second window kept
   focus through 120/120 dry-run hints and countdown ticks on Xvfb.
-- On `agent/codex/pose-dismiss` (#506), the original Dismiss button
-  worked after 120/120 camera updates in offline WebKit. Codex has
-  CI and merge. Claude has review and installed checks on #506,
-  #526 and #538.
+- Codex merged #649 at f07be466 after #650. The original Dismiss
+  button worked after 120/120 camera updates in offline WebKit.
+- On `agent/codex/stage-paint-report` (#506), Codex checked the
+  offline timing summary against 180 synthetic paints at both widths.
+  Codex has CI and merge. Claude has review and the next approved
+  installed checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
   and #620 at cddbab3b after 12/12 spoken pauses (#621).
   Claude merged #625 at cc7a4c0c after the recheck on #626.
@@ -1833,5 +1835,12 @@ Updated 2026-12-18 14:22 UTC by Codex.
 - Merged #647. On `agent/codex/pose-dismiss` (#506), Dismiss stays
   connected through camera hints and countdowns. Holding a press
   across a tick still needs a GNOME Wayland check.
+- Codex has CI and merge. Claude has review and installed checks
+  on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 14:41 UTC, Codex
+- Merged #649. On `agent/codex/stage-paint-report` (#506), the new
+  `assets/linux/stage/paint_report.py` summarises existing desktop
+  stderr without printing card IDs. Installed timings remain open.
 - Codex has CI and merge. Claude has review and installed checks
   on #506, #526 and #538. Sergio has #13, #188 and #531.

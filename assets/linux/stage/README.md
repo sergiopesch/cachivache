@@ -146,7 +146,7 @@ that still have preview content.
 
 The offline window check streams products into the working slot, checks
 keyboard focus and cancels a second request. The desktop logs arrival to paint for
-each card. For the 100 ms target, look for `stage: working card acceptance
+each card. For the current 50 ms target (#506), look for `stage: working card acceptance
 to paint` in the desktop's standard error. It includes delivery and time
 waiting for GTK, which adding `accepted_ms` to the paint time would miss.
 
@@ -171,6 +171,36 @@ Both durations are in milliseconds. They help distinguish a slow update
 from a long wait for the next frame. Neither tells us when the compositor
 displayed the pixels. Keep the original arrival and acceptance measurements
 separate. Older pages omit the pair, as does a wait over a minute.
+
+### Summarising a stage run
+
+For #506, pipe the desktop's standard error from one approved run into
+`python3 assets/linux/stage/paint_report.py`. Use plain lines starting
+with `stage:` (message only, without journal timestamps). Keep separate
+runs for different builds or scenarios. Share just the summary, together
+with the revision, scenario and whether this was the installed window.
+
+To try the report without a desktop or log file, run this from the repository root.
+
+```sh
+python3 assets/linux/stage/paint_report.py <<'EOF'
+stage: card demo pending painted in 22 ms first_callback=6.0 ms frame_gap=16.0 ms
+stage: working card acceptance to paint 28.1 ms
+stage: card demo ready painted in 31 ms first_callback=15.0 ms frame_gap=16.0 ms thumbnails=2 thumbnails_next=3 thumbnails_expected=3
+EOF
+```
+
+- Each clock has its own sample count, median and nearest-rank p95.
+  The 16 ms count uses the first page callback. The 50 ms count uses
+  Working acceptance through acknowledgement. Both use the rounded log
+  values. Neither proves when GNOME showed the pixels.
+- Picture counts are per update. In the example the one eligible update
+  is complete only at the second callback. Updates with zero or unknown
+  expected pictures stay outside that denominator.
+- A missing sample is never timed as zero. Check `invalid records` for
+  malformed stage lines. The command exits with status 1 if there are
+  no usable measurements. It reads only standard input and writes no
+  files. It never prints IDs or other log text.
 
 ## Offline preview
 

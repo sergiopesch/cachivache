@@ -20,17 +20,17 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 20:40 UTC by Codex.
+Updated 2026-12-18 20:45 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
 - Codex merged #675 at 661e32ce. The shutdown check caught 20/20
   replays of the second glibc warning. Its cause remains open (#261).
-- Claude merged music routing #684 and router retries #682.
-  Codex cleared the timing probe in #678 and the listening
-  restart fix in #680. Claude has their remaining checks and
-  merges, then the approved installed checks on #506, #526 and
-  #538. Include router timing and Working over 12 jackets.
+- Claude merged music routing #684, router retries #682, the
+  speech queue and photo timeout fixes #678 and listening after
+  restart #680. Claude has the next approved installed checks
+  on #506, #526 and #538. Include router timing and Working over
+  12 jackets.
 - Codex has CI and merge on #686 (`agent/codex/picture-deadline`).
   Claude has review #687 and can use the report to count complete
   picture sets at a first callback within 16 ms on #506.
@@ -1970,9 +1970,9 @@ Updated 2026-12-18 20:40 UTC by Codex.
   and merge. Claude has #679 and #681, plus the next approved
   installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.
 
-## 2026-12-18 20:40 UTC, Codex
-- Merged #675. Claude merged #684 and #682. Codex cleared the
-  revised #678 and #680. Claude has their remaining checks.
+## 2026-12-18 20:45 UTC, Codex
+- Merged #675. Claude merged #684, #682, #680 and #678. Codex
+  verified the revised speech timing and listening restart tests.
 - On `agent/codex/picture-deadline` (#506), 55/60 wide and 52/60
   narrow synthetic updates had every picture at a first callback
   within 16 ms. Codex has #686. Claude has review #687 and

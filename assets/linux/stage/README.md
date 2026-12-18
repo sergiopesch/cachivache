@@ -742,6 +742,23 @@ stayed visible in 144 of 144 offline updates, up from 24 on 1ec563b1.
 | ![Only four tall sizes fit](page-sizes-before-light.png) | ![All twelve sizes fit through UK 26 Tall](page-sizes-after-light.png) |
 | [Before in dark mode](page-sizes-before-dark.png) | [After in dark mode](page-sizes-after-dark.png) |
 
+With two earlier cards, scroll to the last jacket at 960 × 600,
+narrow the window to 375 × 700 and widen it again. The last row
+should stay visible as scrolling switches between the page and the
+list. Scroll back up to the seventh jacket and repeat. Its name
+should stay in place. If the shop cuts the list to three jackets,
+the compact list should start at the top with keyboard focus.
+
+Across both themes on cloud WebKitGTK, the last row stayed visible
+in 96 of 96 resizes, up from 66 on d7042d96. Starting wide and
+narrowing put the last row 320 px below the list in all 24 attempts
+before the fix. The twelve sample jackets are numbered 0 to 11.
+
+| Before | After |
+| --- | --- |
+| ![The list cuts off jacket 9](resize-end-before-light.png) | ![Jacket 11 and its sizes fit](resize-end-after-light.png) |
+| [Before in dark mode](resize-end-before-dark.png) | [After in dark mode](resize-end-after-dark.png) |
+
 At the bottom of a compact list, new sizes can wrap onto a second line.
 The list now keeps that line in view. When another shop adds a result,
 the jacket you were reading stays in place. The fixture checks both

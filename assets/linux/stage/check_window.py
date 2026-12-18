@@ -994,6 +994,26 @@ def check_narrow_shop(stage, show, evaluate, duet):
         assert abs(float(evaluate(top, text=True)) - before) <= 1
         stage.window.set_default_size(960, 600)
         wait_for(lambda: evaluate("innerWidth === 960 && document.activeElement.matches('#focus article.cc-shop')"))
+        # The first visible name at the bottom of the wide page can be
+        # several jackets above the last one. Keep the end through both
+        # resizes, then let the reader scroll back up to the seventh.
+        evaluate("""window.scrolled = false;
+            window.addEventListener('scroll', () => window.scrolled = true, {once: true});
+            window.scrollTo(0, document.documentElement.scrollHeight); true""")
+        wait_for(lambda: evaluate("window.scrolled"))
+        stage.window.set_default_size(375, 700)
+        wait_for(lambda: evaluate("innerWidth === 375 && document.activeElement.matches('#focus .cc-products')"))
+        assert evaluate("""(() => {
+            const list = document.activeElement;
+            const row = list.lastElementChild.getBoundingClientRect();
+            const box = list.getBoundingClientRect();
+            return row.top >= box.top - 1 && row.bottom <= box.bottom + 1 && window.scrollY === 0;
+        })()"""), "Narrowing the window hid the last jacket"
+        stage.window.set_default_size(960, 600)
+        wait_for(lambda: evaluate("innerWidth === 960 && document.activeElement.matches('#focus article.cc-shop')"))
+        assert evaluate(
+            "document.querySelector('#focus .cc-product:last-child').getBoundingClientRect().bottom <= innerHeight + 1"
+        ), "Widening the window hid the last jacket"
         seventh = "document.querySelectorAll('#focus .cc-product-name')[6].getBoundingClientRect().top"
         evaluate(f"""window.scrolled = false;
             window.addEventListener('scroll', () => window.scrolled = true, {{once: true}});
@@ -1003,6 +1023,15 @@ def check_narrow_shop(stage, show, evaluate, duet):
         stage.window.set_default_size(375, 700)
         wait_for(lambda: evaluate("innerWidth === 375 && document.activeElement.matches('#focus .cc-products')"))
         assert abs(float(evaluate(seventh, text=True)) - 120) <= 1
+        # A shorter catalogue can fit the page without scrolling, then
+        # need keyboard scrolling again when the list becomes compact.
+        stage.window.set_default_size(960, 600)
+        wait_for(lambda: evaluate("innerWidth === 960 && document.activeElement.matches('#focus article.cc-shop')"))
+        show(card("products", "Jackets", items=items[:3]))
+        wait_for(lambda: evaluate("window.scrollY === 0"))
+        stage.window.set_default_size(375, 700)
+        wait_for(lambda: evaluate("innerWidth === 375 && document.activeElement.matches('#focus .cc-products')"))
+        assert evaluate("document.activeElement.scrollTop === 0")
         # Read the last jacket while a shop is still adding results.
         show(card("products", "Jackets", items=items[:-1]))
         assert evaluate("""(() => {

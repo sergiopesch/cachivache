@@ -39,6 +39,10 @@
     slot.remove();
   }
 
+  function scrolledToEnd(viewport) {
+    return viewport.scrollTop > 0 && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1;
+  }
+
   // With three results, narrow windows scroll the foreground list
   // independently too. Keep Tab in step with the CSS breakpoint.
   const narrow = matchMedia("(max-width: 760px)");
@@ -53,6 +57,10 @@
     // WebKit can reset the page scroll after CSS switches but before
     // the media query reports the change. Ignore that synthetic position.
     if ((getComputedStyle(list).overflowY === "auto") !== narrow.matches) return;
+    // At the bottom, the first visible name on the page can be several
+    // rows above the last jacket. Follow the end only for this list length.
+    const viewport = narrow.matches ? list : document.scrollingElement;
+    list.resizeEndCount = scrolledToEnd(viewport) ? list.childElementCount : 0;
     // Restoring a name also fires scroll. Keep it even if widening
     // exposed a previous row above it, until the reader scrolls again.
     const anchor = list.resizeAnchor;
@@ -65,14 +73,19 @@
   narrow.addEventListener("change", () => {
     updateListFocus();
     const list = focus.querySelector(".cc-products");
-    const anchor = list?.resizeAnchor;
-    if (!anchor || rail.children.length < 2) return;
-    const name = list.querySelectorAll(".cc-product-name")[anchor.index];
+    if (!list || rail.children.length < 2) return;
+    const anchor = list.resizeAnchor;
+    const atEnd = list.resizeEndCount === list.childElementCount;
+    const name = anchor && list.querySelectorAll(".cc-product-name")[anchor.index];
     if (narrow.matches) {
-      window.scrollTo(0, 0);
-      showProduct(list, name, anchor.top);
+      if (atEnd || name) window.scrollTo(0, 0);
+      if (atEnd) list.scrollTop = list.scrollHeight;
+      else if (name) showProduct(list, name, anchor.top);
+      else list.scrollTop = 0; // WebKit can retain the previous compact offset.
       if (document.activeElement === list.closest("article")) list.focus({ preventScroll: true });
-    } else {
+    } else if (atEnd) {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+    } else if (name) {
       window.scrollBy(0, Math.round(name.getBoundingClientRect().top - anchor.top));
     }
   });
@@ -211,8 +224,7 @@
       slot.listTop = list.scrollTop;
       // Late sizes can wrap below the last name. Follow the bottom
       // only while the reader is still looking at the last result.
-      const atEnd = list.scrollHeight - list.clientHeight - list.scrollTop <= 1;
-      slot.endCount = atEnd ? list.childElementCount : 0;
+      slot.endCount = scrolledToEnd(list) ? list.childElementCount : 0;
       slot.readingTop ??= window.scrollY;
     }
   }

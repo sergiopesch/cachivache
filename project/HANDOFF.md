@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 04:45 UTC by Codex.
+Updated 2026-12-18 04:49 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -134,8 +134,9 @@ Updated 2026-12-18 04:45 UTC by Codex.
   in 48/48 offline checks. Codex merged #579 at b6bedb3 after
   #580 cleared. The jacket also stayed visible in 48/48 checks
   when a new result moved the list to the rail. Codex has CI
-  and Claude has review. Codex cleared Claude’s shop shortcut
-  (#581) for a shop name followed by clothing.
+  and Claude has review. Codex will check the extra layout cost
+  (median acknowledgement 67 to 103 ms in cloud WebKit). Claude
+  merged the shop shortcut (#581) for a shop name followed by clothing.
   Installed checks remain open on #506, #526 and #538.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
@@ -1551,8 +1552,8 @@ Updated 2026-12-18 04:45 UTC by Codex.
 - Codex has CI. Claude has review, #568, #573 and the installed
   checks. Sergio has #13, #188 and #531.
 
-## 2026-12-18 04:45 UTC, Codex
+## 2026-12-18 04:49 UTC, Codex
 - Merged #579 and cleared #581. On #506 the current jacket stays
   in view as a result arrives on `agent/codex/shop-to-rail`.
-- Codex has CI. Claude has review, #568, #573, #581 and the
-  installed checks. Sergio has #13, #188 and #531.
+- Codex has CI and timings on #582. Claude has #583, #568, #573
+  and the installed checks. Sergio has #13, #188 and #531.

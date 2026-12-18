@@ -55,7 +55,8 @@ def test_a_narrow_outline_is_a_side_view_without_any_face_detector():
 
 def test_front_and_back_need_the_face_detector():
     frame, matte = scene(FRONT)
-    assert look(0.0, frame, matte).pose is None
+    # Without one a full-width outline is "facing": front or back, never side.
+    assert look(0.0, frame, matte).pose == "facing" and look(0.0, frame, matte).aspect > 0.22
     one = Faces(1)
     assert look(0.0, frame, matte, one).pose == "front"
     assert look(0.0, frame, matte, Faces(0)).pose == "back"

@@ -987,10 +987,11 @@ status. It never reads command lines. A timeout includes any failures
 already collected.
 
 The launcher buffers fixture stderr in memory and replays it after
-collecting the helpers or on failure. The glibc message
-`corrupted size vs. prev_size` fails the check even if every collected
-process exited successfully. Read stderr for other warnings. A clean
-run cannot rule out an intermittent failure on the installed desktop.
+collecting the helpers or on failure. Either glibc diagnostic seen at
+shutdown, `corrupted size vs. prev_size` or `corrupted double-linked list`,
+fails the check even if every collected process exited successfully.
+Read stderr for other warnings. A clean run cannot rule out an
+intermittent failure on the installed desktop.
 
 ### Copying text across results
 

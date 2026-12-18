@@ -8,8 +8,10 @@ wall or a blurry background never blocks the shutter.
 
 Which way he faces comes from a ``Facing`` check. The silhouette alone tells
 a side view (a narrow outline) from front or back, but not front from back;
-that needs a face detector, plugged in as ``faces``. Without one, only side
-views are recognised and the shutter waits, which is the safe failure.
+that needs a face detector, plugged in as ``faces``. Without one a
+full-width outline is reported as ``FACING`` and the shutter takes it as the
+front or back pose it asked for (capture.py): the card tells him which way to
+stand, and a photo taken the wrong way round shows in the studio view.
 
 PIL only, nothing leaves the machine, and no frame is kept.
 """
@@ -28,7 +30,13 @@ DARK = 0.08  # mean luma of the whole frame under which nothing is judged
 COVERAGE_MIN = 0.03  # less body than this is nobody
 MARGIN = 0.02  # body box must keep this share of the frame from every edge
 HEIGHT_MIN = 0.45  # body height as a share of the frame: farther away is too small
-SIDE_ASPECT = 0.30  # body box width / height under this reads as a side view
+# Body box width / height under this reads as a side view. A standing adult
+# seen from the front is about 0.26 to 0.35 wide for his height (shoulders,
+# arms at the sides) and about 0.15 to 0.19 from the side (chest depth, feet),
+# so the line sits between. Provisional like SHARP_SCALE: the capture log
+# prints the measured value at every change, to set it from Sergio's photos.
+SIDE_ASPECT = 0.22
+FACING = "facing"  # a full-width outline with no face detector to say front or back
 SHARP_SCALE = 60.0  # provisional: calibrate on the real camera (ThinkPad)
 ERODE = 7  # odd: pixels of outline left out of the sharpness measure  # Laplacian variance giving a sharpness of 0.5
 
@@ -84,7 +92,10 @@ def facing(frame: Image.Image, box: tuple[int, int, int, int], faces: Faces | No
     if (x1 - x0) / max(1, y1 - y0) < SIDE_ASPECT:
         return "side"
     if faces is None:
-        return None
+        # Front and back have the same outline. Without a detector the
+        # shutter takes this as whichever of the two it asked for: the card
+        # says "Face the camera" or "Turn your back", and he does.
+        return FACING
     # The head is in the top part of the body box; look there only.
     head = frame.crop((x0, y0, x1, y0 + max(1, (y1 - y0) // 3)))
     n = faces.count(head)
@@ -126,4 +137,5 @@ def look(t: float, frame: Image.Image, matte: Image.Image, faces: Faces | None =
         y=(y0 + y1) / 2 / h,
         sharp=sharpness(gray, body),
         light=light,
+        aspect=(x1 - x0) / max(1, y1 - y0),
     )

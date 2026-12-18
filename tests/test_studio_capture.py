@@ -263,3 +263,14 @@ def test_a_retake_or_a_stalled_preview_starts_the_hint_afresh():
     assert v.hint == HINTS["nobody"]
     v, _ = sh.see(Look(5.05, **edge))
     assert v.hint == HINTS["nobody"]  # the stall did not count as "stayed"
+
+
+def test_a_full_width_outline_is_the_front_or_back_that_was_asked_for_never_the_side():
+    wide = dict(person=True, pose="facing", framed=True, x=0.5, y=0.5)
+    for pose in ("front", "back"):
+        sh = Shutter(armed=False, poses=(pose,), hold=0.1, countdown=0.2)
+        shots = [s for i in range(10) if (s := sh.see(Look(i * 0.05, **wide))[1])]
+        assert [s.pose for s in shots] == [pose]
+    sh = Shutter(armed=False, poses=("side",), hold=0.1, countdown=0.2)
+    assert all(sh.see(Look(i * 0.05, **wide)) == (sh.view, None) for i in range(10))
+    assert sh.view.hint == HINTS["side"] and not sh.shots

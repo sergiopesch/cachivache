@@ -379,6 +379,44 @@ pub fn web_url(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "-._~/?=&%+#".contains(c))
 }
 
+/// How long a handshake waits for `gio mime` (usually about 10 ms).
+const MIME_WAIT: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// What a quick helper printed, or None when it failed, printed too much or
+/// was still running after `wait` (it is then killed and reaped here).
+pub fn helper_output(program: &str, args: &[&str], wait: std::time::Duration) -> Option<String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut pipe = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        // The cap keeps a helper that never stops printing from growing this.
+        let _ = pipe.by_ref().take(64 * 1024).read_to_end(&mut out);
+        let _ = tx.send(out);
+    });
+    match rx.recv_timeout(wait) {
+        Ok(out) => {
+            // The pipe closed: the helper is done or about to be.
+            let _ = child.kill();
+            let ok = child.wait().is_ok_and(|st| st.success());
+            (ok && out.len() < 64 * 1024).then(|| String::from_utf8_lossy(&out).into_owned())
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            None
+        }
+    }
+}
+
 /// How long the session waits for `gio` to hand an app over. Kept short:
 /// the session thread also polls the stop shortcut between commands.
 const GIO_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
@@ -462,12 +500,9 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
 
     fn supports_url_brave(&self) -> bool {
         // `gio mime` names the handler `gio open` will use for an address.
-        std::process::Command::new("gio")
-            .args(["mime", "x-scheme-handler/https"])
-            .stdin(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .output()
-            .is_ok_and(|out| out.status.success() && default_is_brave(&String::from_utf8_lossy(&out.stdout)))
+        // Asked on every full-screen handshake, so it gets a short deadline:
+        // a slow or hung helper only means the capability is left out.
+        helper_output("gio", &["mime", "x-scheme-handler/https"], MIME_WAIT).is_some_and(|out| default_is_brave(&out))
     }
 
     fn supports_desktop_id(&self) -> bool {
@@ -699,6 +734,30 @@ mod tests {
     fn gio_supports_app_only_launches() {
         use freefall_client_core::backend::Launcher;
         assert!(GioLauncher::default().supports_app_only());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_slow_helper_is_given_up_on_at_the_deadline() {
+        use std::time::{Duration, Instant};
+        assert_eq!(
+            helper_output("sh", &["-c", "echo hello"], Duration::from_secs(2)).as_deref(),
+            Some("hello\n")
+        );
+        assert_eq!(
+            helper_output("sh", &["-c", "echo no; exit 3"], Duration::from_secs(2)),
+            None
+        );
+        assert_eq!(
+            helper_output("no-such-helper-xyz", &[], Duration::from_millis(50)),
+            None
+        );
+        let t0 = Instant::now();
+        assert_eq!(
+            helper_output("sh", &["-c", "sleep 5; echo late"], Duration::from_millis(100)),
+            None
+        );
+        assert!(t0.elapsed() < Duration::from_secs(2), "{:?}", t0.elapsed());
     }
 
     #[test]

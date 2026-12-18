@@ -248,7 +248,11 @@ def now_playing(low: str) -> bool:
 # ("cancel", "never mind", "abort", "cancela") never touch playback (Codex
 # review on #389), and a phrase that names the music ("para la música") is an
 # ordinary media request.
-_BARE_PAUSE = re.compile(r"^(?:pause|pause it|pause that|pausa|stop|stop it|stop that|stop stop|para|páralo|paralo)$")
+# "paws": how Whisper base writes a lone "Pause." about half the time
+# (ThinkPad, 18 Dec: refused as unclear 30 of 30 for one clip).
+_BARE_PAUSE = re.compile(
+    r"^(?:pause|paws|pause it|pause that|pausa|stop|stop it|stop that|stop stop|para|páralo|paralo)$"
+)
 
 
 def bare_pause(text: str) -> bool:

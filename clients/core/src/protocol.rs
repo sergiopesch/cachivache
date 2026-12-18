@@ -49,6 +49,7 @@ pub mod ev {
     pub const LIVE_TRANSCRIPT: &str = "live.transcript";
     pub const LIVE_ACTIVITY: &str = "live.activity";
     pub const AX_QUERY: &str = "ax.query";
+    pub const INPUT_AUDIO_COMPLETE: &str = "input.audio.complete";
 }
 
 pub const CLIENT_TO_BRAIN: [&str; 19] = [
@@ -72,7 +73,7 @@ pub const CLIENT_TO_BRAIN: [&str; 19] = [
     ev::ANSWER_INSERT,
     ev::DRAW_EVENT,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 15] = [
+pub const BRAIN_TO_CLIENT: [&str; 16] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -88,12 +89,13 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
     ev::LIVE_TRANSCRIPT,
     ev::LIVE_ACTIVITY,
     ev::AX_QUERY,
+    ev::INPUT_AUDIO_COMPLETE,
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
 /// `answers.disclosed`: the client tells the user where an answer model and
 /// web search send the request (runner prints session.created's `answers`).
-pub const CAPABILITIES: [&str; 13] = [
+pub const CAPABILITIES: [&str; 14] = [
     "ax.query",
     "ax.elements",
     "open.app_only",
@@ -116,6 +118,10 @@ pub const CAPABILITIES: [&str; 13] = [
     // in Guide: the brain may start that request's lookups on these words.
     // Without it a peek is transcribed and nothing else.
     "lookups.ahead",
+    // Sent only on a hands-free peek: the brain may answer it with
+    // `input.audio.complete` when its words are one complete instant
+    // command, and the listener then closes the utterance at once.
+    "speech.close_early",
 ];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -443,6 +449,13 @@ pub struct TaskUpdated {
     pub origin: Option<String>,
 }
 
+/// `input.audio.complete`: the byte length of the peek the brain read.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AudioComplete {
+    pub peeked: usize,
+}
+
 /// A decoded brain event. Events this skeleton does not act on stay `Other`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum BrainEvent {
@@ -454,6 +467,8 @@ pub enum BrainEvent {
     Error(ErrorEvent),
     AxQuery(AxQuery),
     TaskUpdated(TaskUpdated),
+    /// The words of a hands-free peek are one complete instant command.
+    AudioComplete(AudioComplete),
     Other(String),
 }
 
@@ -476,6 +491,7 @@ impl BrainEvent {
             ev::SAY => BrainEvent::Say(data(&env)?),
             ev::ERROR => BrainEvent::Error(data(&env)?),
             ev::AX_QUERY => BrainEvent::AxQuery(data(&env)?),
+            ev::INPUT_AUDIO_COMPLETE => BrainEvent::AudioComplete(data(&env)?),
             ev::TASK_UPDATED => BrainEvent::TaskUpdated(data(&env)?),
             other if BRAIN_TO_CLIENT.contains(&other) => BrainEvent::Other(other.to_string()),
             other => return Err(format!("unknown event {other}")),

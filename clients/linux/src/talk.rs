@@ -1024,14 +1024,20 @@ mod tests {
         };
         let stats = |mut v: Vec<f64>| {
             v.sort_by(f64::total_cmp);
-            (v[v.len() / 2], v[(v.len() * 95).div_ceil(100) - 1], v.len())
+            (
+                (v[(v.len() - 1) / 2] + v[v.len() / 2]) / 2.0,
+                v[(v.len() * 95).div_ceil(100) - 1],
+                v.len(),
+            )
         };
-        let mut alone = Vec::new();
+        let (mut alone, mut skipped) = (Vec::new(), 0);
         for _ in 0..40 {
-            alone.extend(case(Duration::ZERO, 1).0);
+            let (w, s) = case(Duration::ZERO, 1);
+            alone.extend(w);
+            skipped += s;
         }
         let (m, p, n) = stats(alone);
-        println!("alone: wait median {m:.1} ms p95 {p:.1} ms n={n} skipped 0");
+        println!("alone: wait median {m:.1} ms p95 {p:.1} ms n={n} skipped {skipped}");
         let (mut behind, mut skipped) = (Vec::new(), 0);
         for _ in 0..20 {
             let (w, s) = case(Duration::from_millis(300), 3);

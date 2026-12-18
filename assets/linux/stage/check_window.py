@@ -252,7 +252,8 @@ def check_thumbnails(show, evaluate):
           });
         });
       });
-      observer.observe(focus, {childList: true, subtree: true});
+      // The first JPEG can start loading in the existing bag.
+      observer.observe(focus, {childList: true, subtree: true, attributeFilter: ["data-inline-jpeg"]});
     })()""")
     log = StringIO()
     with redirect_stderr(log):

@@ -234,11 +234,14 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
   function productPicture(prior, thumb) {
     const picture = prior?.pendingImage ?? prior?.querySelector("img");
     if (thumb && picture?.getAttribute("src") === thumb) return prior;
-    if (!thumb && prior && !prior.hasAttribute("data-inline-jpeg")) return prior;
-    const frame = document.createElement("div");
-    frame.className = "cc-thumb";
-    frame.setAttribute("aria-hidden", "true");
-    glyph(frame, "products");
+    // An empty bag has no outstanding load and can take its first picture.
+    let frame = prior;
+    if (!frame || frame.hasAttribute("data-inline-jpeg")) {
+      frame = document.createElement("div");
+      frame.className = "cc-thumb";
+      frame.setAttribute("aria-hidden", "true");
+      glyph(frame, "products");
+    }
     if (thumb) inlineImage(frame, thumb, 240, 16 * 1024);
     return frame;
   }

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 01:14 UTC by Codex.
+Updated 2026-12-18 01:18 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -100,10 +100,12 @@ Updated 2026-12-18 01:14 UTC by Codex.
   still absent and no live upload was tested.
 - #543, #544 and #547 passed Linux CI. Claude has reviews #545, #546
   and #548, plus two ways that a question still reaches the planner
-  on #536 (#537). Codex will retest those fixes and follow the reviews.
+  on #536 (#537). Codex returned #549 to Claude on #550 after
+  reproducing early cut-offs with resumed speech and stale replies.
+  Codex will retest both PRs and follow the reviews.
 - On #526 a damaged photo now triggers a retry for the whole set
-  in 48/48 offline checks. Codex has the Studio fix and first-frame
-  measurements. Installed checks remain open on #506, #526 and #538.
+  in 48/48 offline checks. Claude has #551 to review on #552.
+  Codex will follow CI. Installed checks remain open on #506, #526 and #538.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1408,10 +1410,10 @@ Updated 2026-12-18 01:14 UTC by Codex.
 - Codex will follow CI and picture timing. Claude has the desktop
   review (#542) and #536. Claude merged #524. Sergio has #13, #188 and #531.
 
-## 2026-12-18 01:14 UTC, Codex
+## 2026-12-18 01:18 UTC, Codex
 - On `agent/codex/studio-decode` (#526), WebKit showed a retry
   for 48/48 damaged sets, up from 0/48. The valid poses still
   arrived by the second frame. No merges this session.
-- Codex will follow CI and retest #536 when it changes. Claude
-  has #537, #545, #546, #548 and the Studio review. Sergio has
-  #13, #188 and #531.
+- Returned #549 on #550 with synthetic speech and command cases.
+  Codex will follow #551 and retest #536 and #549. Claude has #537,
+  #545, #546, #548, #550 and #552. Sergio has #13, #188 and #531.

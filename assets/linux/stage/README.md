@@ -264,6 +264,17 @@ Most other cards sit in the centre when shown alone. Earlier cards keep
 their full contrast and move below the current one when the window is
 760 pixels wide or narrower.
 
+If a Studio or try-on photo fails to load after a newer result appears,
+the earlier card shows its message in the side column. In this 960 × 600
+WebKitGTK window, the message used to shrink the answer from 600 to 280 px
+and move Dismiss 320 px to the left. The answer now keeps its width and
+the focused button stays in place.
+
+| Before | After |
+| --- | --- |
+| ![The wool care answer wraps in a narrow column](rail-photo-before-light.png) | ![The answer keeps its width beside the try-on message](rail-photo-after-light.png) |
+| [Before in dark mode](rail-photo-before-dark.png) | [After in dark mode](rail-photo-after-dark.png) |
+
 In this 375 × 700 WebKitGTK window, the focused Dismiss button used to
 move up 128 px as the six-hour forecast arrived. It now stays in place.
 The offline check also tracks the first title line, badge and start of the
@@ -291,6 +302,22 @@ already contains text. If you scroll down a long answer, the next update
 keeps your reading position.
 See the [light](answer-light.png) and [dark](answer-dark.png) WebKit captures
 at 375 × 700 with a fictional wool care question and source.
+
+As an answer grows, WebKit used to redraw a blurred shadow around the
+whole card. Answers now use the same inset edge as shopping lists. These
+375 × 700 WebKitGTK captures show the same answer with Dismiss focused.
+
+| Before | After |
+| --- | --- |
+| ![Wool care answer with an outer shadow](answer-shadow-before-light.png) | ![Wool care answer with an inset edge](answer-shadow-after-light.png) |
+| [Before in dark mode](answer-shadow-before-dark.png) | [After in dark mode](answer-shadow-after-dark.png) |
+
+Across 128 updates per width and build on cloud Xvfb, the median time
+from stage arrival to paint acknowledgement fell from 38 to 29 ms in
+the wide window and from 34 to 29 ms in the narrow window. The 95th
+percentile fell from 82 to 39 ms wide and from 87 to 35 ms narrow.
+These timings include the wait for the next WebKit frame. The installed
+window still needs a separate check.
 
 The speech card gives one short next step. For example, if a follow-up
 has no clear context, it says “Ask the full question.” If no window takes

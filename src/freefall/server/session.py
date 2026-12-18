@@ -5,6 +5,7 @@ from functools import partial
 import contextlib
 import json
 import math
+import secrets
 import struct
 import sys
 import time
@@ -63,6 +64,7 @@ REFUSED_MESSAGES = {
     "frame": "No new screen frame arrived after the cards were hidden, so the screen was not captured.",
 }
 STAGE_MASK_SETTLE_S = 0.05  # compositor frame after the stage confirmed it is hidden
+TRYON_SHOWN_S = 2.0  # for the window to say it painted the card naming the try-on provider
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
@@ -1605,6 +1607,13 @@ class Session:
             self.tasks.retitle(t.id, request)
             t.title = request
         await self.publish_tasks()
+        which = answers.early_tryon(request)
+        if which is not None:
+            return await self._tryon(t, which)
+        if answers.early_photo(request):
+            # Local only: the camera, the pose check and the cut-out run on
+            # this machine, so no model is looked up or asked.
+            return await self._photo(t)
         await self.label("Thinking")
         try:
             provider = get_provider(self.cfg.answers, self.cfg)
@@ -1838,6 +1847,233 @@ class Session:
         self.remember(t, card["data"]["text"])
         return True
 
+    async def _photo(self, t):
+        """ "Take my picture" (ADR 0004 step B): the camera card leads him
+        through three poses hands-free, then the studio view shows the
+        photos cut out on white. The camera is read on this machine, frames
+        stay in memory and nothing is sent anywhere. Until the profile store
+        exists the shutter is never armed: the photos are shown, not saved."""
+        from ..studio import live
+        from ..studio.camera import CameraError
+        from .cards import camera_card, studio_card
+
+        cid = self._result_id()
+        t0 = time.monotonic()
+        closed = False
+        job: asyncio.Task | None = None
+
+        def on_dismiss() -> None:
+            # He closed the camera card: the capture ends with it. The camera
+            # is released as the cancelled session unwinds, and nothing more
+            # of this request is published.
+            nonlocal closed
+            closed = True
+            if job is not None:
+                job.cancel()
+
+        async def publish(card, first: bool = False) -> bool:
+            if closed:
+                return False
+            async with self._showing() as stage_ok:
+                # After the first card only ever a replacement: a card he
+                # dismissed (or another request cleared) never comes back.
+                return bool(
+                    stage_ok
+                    and not closed
+                    and await self.show_card(
+                        card, keep_undelivered=False, replace_only=not first, on_dismiss=on_dismiss
+                    )
+                )
+
+        async def show(view) -> None:
+            if not await publish(camera_card(view, cid)):
+                raise asyncio.CancelledError  # no window shows the card any more: stop the camera
+
+        async def refuse(message: str):
+            log(f"task {t.id} photo: {message}")
+            self.stopped.add(t.id)
+            self.tasks.note(message, t.id)
+            await self._refuse("camera", message)
+            return await self._answer_finished(t)
+
+        async def ended_quietly(why: str):
+            log(f"task {t.id} photo: {why}")
+            self.tasks.note(why, t.id)
+            return await self._answer_finished(t)
+
+        if self.stage is None:
+            return await refuse("Photos need the Cachivache window: open the desktop app.")
+        from ..studio.capture import Shutter
+
+        try:
+            await live.matter()  # before any card: a studio that cannot run shows only its notice
+        except live.NotReady as exc:
+            return await refuse(str(exc))
+        # The camera opens only once a window has really taken the card.
+        if not await publish(camera_card(Shutter(armed=False).view, cid), first=True):
+            return await refuse("Photos need the Cachivache window: open the desktop app.")
+        await self.label("Camera")
+        if closed:
+            # Closed while the label went out, before any capture existed to
+            # cancel: the camera is never opened.
+            return await ended_quietly("Capture closed.")
+        job = asyncio.ensure_future(live.photos(show, armed=False))
+        try:
+            done = await job
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise  # Stop: the capture was cancelled with this task and closes the camera
+            # The card was closed, or no window shows it any more: the
+            # capture ended itself and the camera is released.
+            return await ended_quietly("Capture closed.")
+        except (live.NotReady, CameraError) as exc:
+            with suppress(Exception):
+                await self.stage.dismiss(cid)  # the camera card gives way to the notice
+            return await refuse(str(exc) if isinstance(exc, live.NotReady) else f"The camera did not work: {exc}")
+        looks = sorted(done.look_ms)
+        log(
+            f"task {t.id} photo: ended={done.ended} photos={len(done.photos)} frames={done.frames}"
+            f" look_ms={looks[len(looks) // 2]:.0f}/{looks[int(0.95 * (len(looks) - 1))]:.0f}"
+            f" cut_ms={'/'.join(f'{p.ms:.0f}' for p in done.photos) or '-'}"
+            f" retakes={done.retakes} total={time.monotonic() - t0:.1f}s"
+            if looks
+            else f"task {t.id} photo: ended={done.ended} no frames"
+        )
+        if done.ended == "done" and done.photos:
+            card = studio_card(done.photos, cid)
+            if not await publish(card):
+                return await ended_quietly("Capture closed.")
+            self.stage.photos = list(done.photos)  # this launch only, in memory, for try-on
+            self.tasks.note(card["data"]["text"], t.id)
+        else:
+            why = {
+                "timeout": "No photos taken: nobody held the poses in time.",
+                "retakes": "No photos taken: the cut-out kept failing its check.",
+            }.get(done.ended, "Capture stopped.")
+            self.tasks.note(why, t.id)
+            self.stage.dismiss_later(cid, NOTICE_S)
+        return await self._answer_finished(t)
+
+    async def _tryon(self, t, which: int):
+        """ "Try on the second one" (ADR 0004 step D): this launch's front
+        photo and that product of the last shop card go to the try-on
+        provider, and the answer is put back into the photo so only the
+        garment's area is generated. His photo leaves the machine here, to
+        the provider whose key he saved, so it never happens in dry run."""
+        from ..tryon import run as tryon
+        from ..tryon.base import TryOnError
+        from .cards import tryon_card
+
+        async def refuse(message: str):
+            log(f"task {t.id} try-on: {message}")
+            self.stopped.add(t.id)
+            self.tasks.note(message, t.id)
+            await self._refuse("tryon", message)
+            return await self._answer_finished(t)
+
+        if self.stage is None:
+            return await refuse("Try-on needs the Cachivache window: open the desktop app.")
+        photo = next((p for p in self.stage.photos if p.pose == "front"), None)
+        if photo is None:
+            return await refuse('Take your picture first: say "take my picture".')
+        products = self.stage.products
+        if not products or not -len(products) <= which < min(len(products), 12):
+            return await refuse('Find something to try first, for example "find me a black jacket".')
+        product = products[which]
+        if self.mode == "dry-run":
+            return await refuse("Dry run: your photo was not sent for a try-on.")
+        from .cards import tryon_sending_card
+
+        started = time.monotonic()
+        cid = self._result_id()
+        closed = False
+        job: asyncio.Task | None = None
+
+        def on_dismiss() -> None:
+            nonlocal closed
+            closed = True  # he closed the card: nothing is sent, or what was sent is not shown
+            if job is not None:
+                job.cancel()
+
+        async def publish(card, first: bool = False) -> bool:
+            if closed:
+                return False
+            async with self._showing() as stage_ok:
+                return bool(
+                    stage_ok
+                    and not closed
+                    and await self.show_card(
+                        card, keep_undelivered=False, replace_only=not first, on_dismiss=on_dismiss
+                    )
+                )
+
+        try:
+            # No clothing map, no try-on: checked before a provider is named
+            # or anything is shown as being sent.
+            parse = tryon.parser()
+            using = tryon.provider(self.cfg)
+        except TryOnError as exc:
+            text = str(exc)
+            return await refuse(text[0].upper() + text[1:])
+        # Before anything leaves the machine: a window must really be showing
+        # which provider his photo goes to. A written socket is not that; the
+        # window must answer that it painted this card. No answer, no upload.
+        ack = secrets.token_hex(8)
+        seen = self.stage.expect_shown(cid, ack)
+        try:
+            if not await publish(tryon_sending_card(product, using.name, cid, ack), first=True):
+                return await refuse("Try-on needs the Cachivache window: open the desktop app.")
+            try:
+                async with asyncio.timeout(TRYON_SHOWN_S):
+                    await seen
+            except TimeoutError:
+                with suppress(Exception):
+                    await self.stage.dismiss(cid)
+                if closed:
+                    log(f"task {t.id} try-on: closed before anything was sent")
+                    return await self._answer_finished(t)
+                return await refuse(
+                    "The Cachivache window did not show where your photo would go, so nothing was sent."
+                )
+        finally:
+            seen.cancel()
+        await self.label("Trying on")
+        if closed:
+            log(f"task {t.id} try-on: closed before anything was sent")
+            return await self._answer_finished(t)
+
+        async def wear():
+            async with asyncio.timeout(self._left(started)):
+                return await tryon.wear(photo, product, using, parse)
+
+        job = asyncio.ensure_future(wear())
+        try:
+            worn = await job
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise
+            log(f"task {t.id} try-on: closed")
+            return await self._answer_finished(t)
+        except (TimeoutError, TryOnError) as exc:
+            with suppress(Exception):
+                await self.stage.dismiss(cid)  # the notice takes the sending card's place
+            if isinstance(exc, TimeoutError):
+                return await refuse("The try-on took too long.")
+            text = str(exc)
+            return await refuse(text[0].upper() + text[1:] if text else "The try-on failed.")
+        card = tryon_card(product, worn, cid)
+        if not await publish(card):
+            log(f"task {t.id} try-on: closed before the result")
+            return await self._answer_finished(t)
+        ms = worn.ms
+        log(
+            f"task {t.id} try-on: provider={worn.provider} kind={worn.category} generated={worn.kept.share:.1%}"
+            f" head_diff={worn.kept.head_diff:.1f} shift={worn.kept.shift}"
+            f" prepare={ms['prepare']:.0f}ms provider={ms['provider']:.0f}ms back={ms['back']:.0f}ms total={ms['total']:.0f}ms"
+        )
+        self.tasks.note(card["data"]["text"], t.id)
+        return await self._answer_finished(t)
+
     async def _shop(self, t, out):
         """Product cards for a shopping request (ADR 0004 step C): the three
         shops searched at once, the card filled as each product page is read.
@@ -1900,6 +2136,8 @@ class Session:
                     first_ms = (time.monotonic() - t0) * 1000
                 if shown:
                     shown = await show("pending", True)
+            if self.stage is not None:
+                self.stage.products = list(found)  # what "try on the second one" counts in
             if shown:
                 shown = final = await show("ready", True)
         except Exception as exc:

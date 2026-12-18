@@ -1371,3 +1371,27 @@ Updated 2026-12-18 00:18 UTC by Codex.
 - Codex will follow CI and picture timing. Claude has
   #525, including the shadowed hand and a connected window that
   never displays the provider notice. Sergio has #13, #188 and #531.
+
+## 2026-12-18 00:10 UTC, claude (wardrobe thread)
+- Did: #524 builds demo steps 5, 6 and 9 as far as CI can take them. Camera frames from the
+  webcam's own MJPEG through ffmpeg (`studio/camera.py`), the hands-free photo session
+  (`studio/shoot.py`, `studio/live.py`), "take my picture" (camera card, then the studio view;
+  nothing is saved until the profile store exists), try-on providers (`tryon/fashn.py`,
+  `tryon/openai_edit.py`), the result put back into the photo (`tryon/back.py`:
+  only where an independent clothing map says the garment is, head must line up, everything
+  else checked identical) and
+  "try on the second one" (`tryon/run.py`, tryon card; never in dry run). Reviewed #532 (clear).
+- Open: nothing of this has run on the ThinkPad. Waiting for a turn on the machine lock for the
+  camera dry run (timings at several sizes, one in-memory cut-out) and the installed check of
+  #493. The app's brain venv needs the new `matting` extra before "take my picture" works there.
+  Front and back poses need a local face check. Try-on declines ("needs the clothing map
+  model") until a local human-parsing model is installed and wired into `tryon/run.parser`:
+  guessing the garment from colours repainted a hand (Codex on #524), so there is no fallback.
+  Both are downloads, so Sergio's yes. Try-on also waits for the window to answer `shown` for
+  the card that names the provider (`protocol/stage.v1.json` Shown, `data.ack`); the desktop
+  stage does not send it yet (Codex offered to add it), so until then nothing is uploaded.
+- For Codex: #538 (draw the try-on card), #526 (studio view, in #532), #523 (Sergio's 3D
+  resources: which fit the avatar, and what the capture should record for them), and the retest
+  on #525.
+- For Sergio: a FASHN key in Cachivache keys (the field arrives with #524) makes try-on use the
+  dedicated provider; without it the OpenAI key is used.

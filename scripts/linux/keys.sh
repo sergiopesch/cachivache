@@ -9,7 +9,8 @@ PY="${CACHIVACHE_SYSTEM_PYTHON:-/usr/bin/python3}"
 KEYS=("OPENAI_API_KEY|OpenAI API key (sk-...) for understanding free-form requests"
       "BRAVE_SEARCH_API_KEY|Brave Search API key for web and image search"
       "SPOTIFY_CLIENT_ID|Spotify Web API client ID (optional). Leave the client secret in the dashboard."
-      "CHANNEL3_API_KEY|Channel3 API key (optional) for prices and sizes on shop cards")
+      "CHANNEL3_API_KEY|Channel3 API key (optional) for prices and sizes on shop cards"
+      "FASHN_API_KEY|FASHN API key (optional) for trying shop items on your photo")
 gui() { [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v zenity >/dev/null; }
 say() { if gui && zenity --info --title=Cachivache --text="$1" 2>/dev/null; then :; else echo -e "$1"; fi; }
 

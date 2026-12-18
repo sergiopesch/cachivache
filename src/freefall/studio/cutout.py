@@ -91,8 +91,9 @@ def check_unaltered(capture: Image.Image, studio: Image.Image, alpha: Image.Imag
     return Check(solid=solid, edge=edge, altered=altered, coverage=(solid + edge) / total if total else 0.0)
 
 
-def studio(capture: Image.Image, matter: Matter) -> tuple[Image.Image, Check]:
-    """Matte the capture, cut it out onto white and check it. Raises
+def cut(capture: Image.Image, matter: Matter) -> tuple[Image.Image, Image.Image, Check]:
+    """Matte the capture, cut it out onto white and check it: the studio
+    image, the cleaned matte it was made with, and the check. Raises
     Unaltered when the check fails, so a bad cut-out is never shown."""
     capture = capture.convert("RGB")  # our own copy: the caller's image is never touched
     # The model gets a copy too: whatever it does to its input in place
@@ -105,4 +106,10 @@ def studio(capture: Image.Image, matter: Matter) -> tuple[Image.Image, Check]:
     check = check_unaltered(capture, out, alpha)
     if not check.ok:
         raise Unaltered(f"studio check failed: {check.altered} altered solid pixels, coverage {check.coverage:.1%}")
+    return out, alpha, check
+
+
+def studio(capture: Image.Image, matter: Matter) -> tuple[Image.Image, Check]:
+    """``cut`` without the matte."""
+    out, _, check = cut(capture, matter)
     return out, check

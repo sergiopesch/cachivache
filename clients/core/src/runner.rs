@@ -534,6 +534,8 @@ const SPOKEN_STOP: &str = "spoken stop";
 /// A photo session guides, counts down and takes three poses by itself:
 /// the brain ends it within two minutes, and Stop ends it at once.
 const CAMERA_SESSION: Duration = Duration::from_secs(150);
+/// The limit a request has when none was given (`Args::seconds`).
+const USUAL_LIMIT: Duration = Duration::from_secs(30);
 
 /// [`wait_for_task`]; for speech (`spoken`), the brain pausing before any
 /// task started means the user said stop: [`SPOKEN_STOP`]. Once the brain
@@ -590,7 +592,11 @@ fn wait_for<T: Transport>(
                 }
             }
             Some(BrainEvent::Label(l)) if l.label == "Camera" => {
-                budget = budget.max(CAMERA_SESSION);
+                // A shorter limit was asked for on purpose (`--seconds 5`):
+                // it stays.
+                if budget >= USUAL_LIMIT {
+                    budget = budget.max(CAMERA_SESSION);
+                }
             }
             Some(BrainEvent::Label(l)) if spoken && !started && l.label == "Paused" => {
                 return Err(SPOKEN_STOP.into());
@@ -680,7 +686,7 @@ mod tests {
         use crate::transport::mem_pair;
         use serde_json::json;
 
-        let run = |label: Option<&str>| {
+        let run_for = |label: Option<&str>, budget: u64| {
             let (transport, mut brain) = mem_pair();
             let (backends, _h) = fakes::backends(Some(FAKE_TARGET));
             let mut c = Client::new(ClientConfig::new("test"), transport, backends);
@@ -708,11 +714,15 @@ mod tests {
             // The first event is read at once; every later look at the
             // clock is past the 30 s limit and inside the session's own.
             let mut clock = [0u64].into_iter().chain(std::iter::repeat(31)).map(Duration::from_secs);
-            wait_for_task(&mut c, Duration::from_secs(30), || clock.next().unwrap())
+            wait_for_task(&mut c, Duration::from_secs(budget), || clock.next().unwrap())
         };
+        let run = |label| run_for(label, 30);
         assert_eq!(run(Some("Camera")), Ok(()));
         assert_eq!(run(None), Err(TASK_TIMEOUT.into()));
         assert_eq!(run(Some("Working")), Err(TASK_TIMEOUT.into()));
+        // A short limit asked for on purpose is kept, camera or not.
+        assert_eq!(run_for(Some("Camera"), 5), Err(TASK_TIMEOUT.into()));
+        assert_eq!(run_for(Some("Camera"), 60), Ok(()));
     }
 
     #[test]

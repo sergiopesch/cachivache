@@ -1411,6 +1411,8 @@ class Session:
                     found = [(r, self._spoken_intent(matched)(r)) for r in several]
                     kinds = [(i.kind if i.kind != "media" else i.text) for _, i in found if i]
                     kinds += ["pause" for r, i in found if i is None and instant.bare_pause(r)]
+                    # "Turn it up and then turn it down": both are the sound.
+                    kinds += ["volume" for r, i in found if i is None and instant.bare_it(r)]
                     # Two that undo or replace each other ("turn it down…
                     # turn it up", "play jazz… play rock") are not a list:
                     # the usual path asks for a repeat.
@@ -1419,6 +1421,10 @@ class Session:
                         or {"play", "pause"} <= set(kinds)
                         or {"music", "pause"} <= set(kinds)
                     )
+                    # "Play some music. The screen is too bright. Turn it
+                    # down.": the "it" may be the screen, so nothing runs.
+                    # Nor when one of them undoes itself (Codex on #584).
+                    clash = clash or instant.it_is_loose(text, several) or any(instant.it_both_ways(r) for r in several)
                     if not clash:
                         return await self.start_chain(several, mode, decider, stt_ms=stt_ms)
                     # Also when they came in one sentence ("turn it down and
@@ -1448,6 +1454,20 @@ class Session:
                     # its "it" may point at another of them.
                     said = None if getattr(self, "_one_of_several", False) else text
                     intent = matched(clause) or matched(instant.spoken_form(clause, said))
+                    if (
+                        intent is None
+                        and said is not None
+                        and (instant.it_is_loose(text, [clause]) or instant.it_both_ways(clause))
+                    ):
+                        # "The screen is too bright. Turn it down." The
+                        # planner would get only the clause and guess the
+                        # volume; "turn it up and then turn it down" undoes
+                        # itself. Ask for a repeat instead.
+                        t = self._new_task(text)
+                        self.user_tasks.add(t.id)
+                        self.current = t.id
+                        self.job = asyncio.create_task(self._unclear(t))
+                        return self.describe(t)
                 if intent is not None:
                     # Only the accepted clause is the task: its title is what a
                     # later task.activate hands to the planner.

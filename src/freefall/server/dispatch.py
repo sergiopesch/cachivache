@@ -6,7 +6,7 @@ import uuid
 from io import BytesIO
 
 from PIL import Image
-from .. import draw
+from .. import draw, instant
 from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import Brain
@@ -325,6 +325,9 @@ class WireSink(Executor):
         # Set when a scripted planner drives this sink: its lines never leave dry-run.
         self.scripted = scripted
         self.app_only = False
+        # Set only for an instant line whose address is on the brain's own
+        # list (instant.site_url): a model never picks a web address.
+        self.web_ok = False
         self.clipboard_said = False
 
     async def execute(self, cmd, frame):
@@ -339,6 +342,9 @@ class WireSink(Executor):
             return ExecResult(cmd, error="bad_command: this client cannot control music")
         if cmd.verb == "media" and cmd.args.get("op") == "now" and "media.now" not in s.capabilities:
             return ExecResult(cmd, error="bad_command: this client cannot say what is playing")
+        if cmd.verb == "open" and "://" in cmd.args.get("text", ""):
+            if not (self.web_ok and "open.url" in s.capabilities and instant.is_site(cmd.args["text"])):
+                return ExecResult(cmd, error="bad_command: open takes an app or folder name, not an address")
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:
             # The brain refuses these first; this holds even if a caller skips it.
             return ExecResult(cmd, error="guide_mode: Guide never acts")

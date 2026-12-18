@@ -342,6 +342,30 @@ impl AppIndex {
     }
 }
 
+/// A plain https address that is safe to hand to `gio open`: a host with a
+/// dot, then only path and query characters. No user info, port, spaces or
+/// control characters, so it cannot read as an option or another scheme.
+pub fn web_url(s: &str) -> bool {
+    let Some(rest) = s.strip_prefix("https://") else {
+        return false;
+    };
+    if s.len() > 200 {
+        return false;
+    }
+    let (host, tail) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    let host_ok = host.contains('.')
+        && host.split('.').all(|part| {
+            !part.is_empty()
+                && !part.starts_with('-')
+                && !part.ends_with('-')
+                && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        });
+    host_ok
+        && tail
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._~/?=&%+#".contains(c))
+}
+
 /// How long the session waits for `gio` to hand an app over. Kept short:
 /// the session thread also polls the stop shortcut between commands.
 const GIO_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
@@ -417,6 +441,10 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         let data_home = std::env::var("XDG_DATA_HOME").ok();
         let data_dirs = std::env::var("XDG_DATA_DIRS").ok();
         has_brave_snap(&app_dirs(Path::new(&home), data_home.as_deref(), data_dirs.as_deref()))
+    }
+
+    fn supports_url(&self) -> bool {
+        true
     }
 
     fn supports_desktop_id(&self) -> bool {
@@ -533,6 +561,16 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
     }
 
     fn open(&self, name: &str, scope: OpenScope) -> Result<&'static str, String> {
+        // A web address: the default browser takes it (a new tab in the
+        // window that is already open). Never for a session bound to one app.
+        if name.starts_with("https://") {
+            if scope == OpenScope::Private || !web_url(name) {
+                return Err("bad_command: open takes an app, a folder or a plain https address".into());
+            }
+            run_helper("gio", &["open".into(), name.into()], GIO_WAIT)
+                .map_err(|e| format!("{e} (opening a web address)"))?;
+            return Ok("gio-url");
+        }
         let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("no HOME")?;
         let data_home = std::env::var("XDG_DATA_HOME").ok();
         let data_dirs = std::env::var("XDG_DATA_DIRS").ok();
@@ -638,6 +676,35 @@ mod tests {
     fn gio_supports_app_only_launches() {
         use freefall_client_core::backend::Launcher;
         assert!(GioLauncher::default().supports_app_only());
+    }
+
+    #[test]
+    fn only_a_plain_https_address_is_a_web_address() {
+        for ok in [
+            "https://x.com/home",
+            "https://www.youtube.com/",
+            "https://web.whatsapp.com",
+            "https://a.b/c?d=e&f=%20#g",
+        ] {
+            assert!(web_url(ok), "{ok}");
+        }
+        for bad in [
+            "http://x.com",
+            "https://",
+            "https://localhost/",
+            concat!("https://user", "@", "x.com/"),
+            "https://x.com:8443/",
+            "https://x.com/a b",
+            "https://-x.com/",
+            "https://x..com/",
+            "https://x.com/\u{7}",
+            "https://x.com/'a'",
+            "file:///etc/passwd",
+            "x.com",
+        ] {
+            assert!(!web_url(bad), "{bad}");
+        }
+        assert!(!web_url(&format!("https://x.com/{}", "a".repeat(200))));
     }
 
     #[test]

@@ -150,6 +150,13 @@ on one side and not here fails the tests.
   either capability is missing. Gio advertises the alias only if the Snap
   entry is visible at session start. Native-only installations stay with
   the planner. Private lookup is unchanged.
+- A full-screen Linux client advertising `open.url` accepts
+  `open "https://…"`: a plain https address (host with a dot, no user
+  info, port or spaces, at most 200 characters) handed to the default
+  browser, which shows it in the window that is already open. The brain
+  sends only addresses from its own list of named sites (never one a
+  model or the speaker wrote). A session bound to one app never
+  advertises it and refuses such a line.
 - A full-screen Linux client may also advertise `open.desktop_id` alongside
   `open.app_only`. With both capabilities, the brain can offer an explicit
   choice after an ambiguous lookup and send `open "Firefox (firefox.desktop)"`

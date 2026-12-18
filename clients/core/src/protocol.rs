@@ -95,7 +95,7 @@ pub const BRAIN_TO_CLIENT: [&str; 16] = [
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
 /// `answers.disclosed`: the client tells the user where an answer model and
 /// web search send the request (runner prints session.created's `answers`).
-pub const CAPABILITIES: [&str; 14] = [
+pub const CAPABILITIES: [&str; 15] = [
     "ax.query",
     "ax.elements",
     "open.app_only",
@@ -122,6 +122,9 @@ pub const CAPABILITIES: [&str; 14] = [
     // `input.audio.complete` when its words are one complete instant
     // command, and the listener then closes the utterance at once.
     "speech.close_early",
+    // `open "https://…"` opens a web address in the user's default browser
+    // (a tab in the window that is already open), full-screen sessions only.
+    "open.url",
 ];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]

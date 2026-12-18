@@ -1393,6 +1393,7 @@ class Session:
                     supports_desktop_id="open.desktop_id" in self.capabilities,
                     supports_media="media.mpris" in self.capabilities,
                     supports_now_playing="media.now" in self.capabilities,
+                    supports_url="open.url" in self.capabilities,
                     supports_music_search=self.music_search_ok(),
                 )
 
@@ -2728,6 +2729,7 @@ class Session:
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
                 b = self.brain(decider=decider, model=NoModel())
                 b.executor.app_only = intent.app_only
+                b.executor.web_ok = intent.kind == "open" and instant.is_site(intent.text)
                 await self.publish_tasks()
                 b.stt_ms = stt_ms
                 with timed_turn(b, 1, instant=True):

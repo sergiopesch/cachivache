@@ -1266,3 +1266,42 @@ def test_a_spoken_stop_while_a_task_runs_still_stops_it(monkeypatch):
             await until(ws, "task.updated", state="stopped")
 
     asyncio.run(run())
+
+
+def test_a_named_website_is_one_open_line_with_the_brains_own_address(monkeypatch):
+    def no_model(*a, **k):
+        pytest.fail("a listed site needs no model")
+
+    monkeypatch.setattr("freefall.server.session.get_provider", no_model)
+
+    async def run():
+        async with client("dry-run", platform="linux", capabilities=["open.url"]) as (ws, s):
+            await send(ws, "input.text.append", text="Can you go into my X feed from the Brave browser?")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == 'open "https://x.com/home"'
+            await ack(ws, cmd)
+            await until(ws, "task.updated", state="done")
+            await asyncio.wait_for(s.job, 2)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("address", ["https://x.com/home", "https://example.com/?q=secret", "file:///etc/passwd"])
+def test_a_model_never_picks_a_web_address(address):
+    """Only the instant path's own listed address reaches a client."""
+    from freefall import commands
+    from freefall.server.dispatch import WireSink
+
+    class S:
+        capabilities = ["open.url"]
+        mode = "dry-run"
+        local = False
+
+        def scripted_ok(self, mode):
+            return True
+
+    ex = WireSink.__new__(WireSink)
+    ex.s, ex.scripted, ex.web_ok = S(), False, False
+    cmd = commands.Command("open", {"text": address}, f'open "{address}"', 0)
+    res = asyncio.run(ex.execute(cmd, None))
+    assert res.error and res.error.startswith("bad_command: open takes an app or folder name")

@@ -378,6 +378,8 @@ fn linux_advertises_app_only_and_keeps_plain_open_unchanged() {
             .unwrap()
             .contains(&json!("open.brave_snap"))
     );
+    // A web address may open only from a full-screen session.
+    assert!(create["capabilities"].as_array().unwrap().contains(&json!("open.url")));
     let mut app = cmd("c1", r#"open "Spotify""#);
     app["app_only"] = json!(true);
     command(&mut brain, &mut c, json!([app, cmd("c2", r#"open "Spotify.desktop""#)]));

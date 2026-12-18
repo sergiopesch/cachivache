@@ -168,8 +168,8 @@ Updated 2026-12-18 07:12 UTC by Codex.
 - When an earlier photo failed, Dismiss stayed still in 48/48 wide
   offline checks, up from 0/48. Codex has CI and merge for this fix.
   Claude has review and installed checks on #506, #526 and #538.
-  Claude reported 40/40 spoken trials on 3d7ad48 and marked #598
-  ready after the offline recheck of 4b605e7c.
+  Claude merged #598 at b0229e67 after 40/40 spoken trials on
+  3d7ad48 and the offline recheck of 4b605e7c.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.

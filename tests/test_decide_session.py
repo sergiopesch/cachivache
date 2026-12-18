@@ -76,7 +76,7 @@ def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
     monkeypatch.setattr(deciding, "decide", decide)
 
 
-def _go(monkeypatch, said, *, spoken=True, answered=None, limit=None, **kw):
+def _go(monkeypatch, said, *, spoken=True, answered=None, limit=None, slow_clear=0.0, ran=None, **kw):
     """Say `said`; returns (events, planned, requests the answer tier got)."""
     planned, asked = [], []
 
@@ -97,6 +97,20 @@ def _go(monkeypatch, said, *, spoken=True, answered=None, limit=None, **kw):
             s.plan = plan
             if limit is not None:
                 s.cfg.max_seconds = limit
+            if slow_clear:
+
+                async def clear(user=True):
+                    await asyncio.sleep(slow_clear)
+
+                s._clear_stage = clear
+            if ran is not None:
+                run = s.run_instant
+
+                async def run_instant(*a, **k):
+                    ran.append(1)
+                    return await run(*a, **k)
+
+                s.run_instant = run_instant
             await s.start(said, user=True, stt_ms=5 if spoken else None)
             return await _events(ws)
 
@@ -305,3 +319,12 @@ def test_a_decision_that_outlasts_the_task_limit_runs_nothing(monkeypatch):
     _decides(monkeypatch, ("music_control", {"action": "pause"}), wait=0.01)
     seen, planned, asked = _go(monkeypatch, "No, I said pause the music.", limit=5)
     assert _lines(seen) == ["media pause"]
+
+
+def test_a_stage_clear_that_uses_up_the_limit_sends_nothing(monkeypatch):
+    # Codex on #699: the action must not start after the limit.
+    _decides(monkeypatch, ("music_control", {"action": "pause"}))
+    ran = []
+    seen, planned, asked = _go(monkeypatch, "No, I said pause the music.", limit=0.05, slow_clear=0.1, ran=ran)
+    assert ran == [] and not _lines(seen)
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["timeout"]

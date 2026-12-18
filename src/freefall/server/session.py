@@ -1848,6 +1848,9 @@ class Session:
                 log(f"task {t.id} decide: {call.name} has no instant line")
                 return None
             await self._clear_stage(True)
+            if self._spent(began):
+                # Clearing the stage used what was left: nothing is sent.
+                return await self._out_of_time(t)
             await self.run_instant(t, intent, budget=self._left(began))
             return _DECIDED
         if call.name == "take_photo":

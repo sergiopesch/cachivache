@@ -1200,6 +1200,8 @@ def test_a_sideways_question_is_never_split_into_requests(said):
         "what's the weather in Lisbon because we might go out, actually make that Paris",
         "what's the weather in Lisbon because we might go out, please play some jazz",
         "qué tiempo hace en Madrid porque quiero salir, pon música",
+        "what's the weather in London because we might go out wait make that Paris",
+        "qué tiempo hace en Madrid porque quiero salir no en Barcelona",
     ],
 )
 def test_a_weather_question_with_more_after_its_reason_is_neither_forecast_nor_searched_early(said):

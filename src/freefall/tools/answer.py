@@ -142,13 +142,15 @@ _REQUEST = re.compile(
 )
 # A clause that qualifies or corrects another (a condition, an exception, a
 # change of mind) is never an aside to drop: speech with one asks for a repeat.
-_QUALIFIER = re.compile(
-    r"^" + _FILLER + r"(?:if|only|unless|but|except|after|before|once|until|as long as|"
+_QUALIFIER_WORDS = (
+    r"(?:if|only|unless|but|except|after|before|once|until|as long as|"
     r"provided|actually|no|not|nope|wait|instead|rather|then|also|sorry|i mean|i meant|scratch that|never mind|"
     r"si|solo si|sólo si|a menos que|pero|excepto|salvo|después|antes|cuando|hasta|bueno no|perdón|"
-    r"mejor|en realidad|espera|olvídalo|olvidalo|luego|también|tambien)\b",
-    re.I,
+    r"mejor|en realidad|espera|olvídalo|olvidalo|luego|también|tambien)\b"
 )
+_QUALIFIER = re.compile(r"^" + _FILLER + _QUALIFIER_WORDS, re.I)
+# The same words anywhere in a stretch of speech with no punctuation.
+_QUALIFIES = re.compile(r"\b" + _QUALIFIER_WORDS, re.I)
 
 
 # Cancellations and reversals (see spoken_clause for where they count).
@@ -546,7 +548,14 @@ def _weather_question(clause: str):
     """(match, Spanish?) of the weather grammar in a spoken clause, or None."""
     text = clause.strip().lstrip("¿¡").rstrip("?.!").strip().replace("\u2019", "'")
     text = _WEATHER_LEAD.sub("", text, count=1)
-    for candidate in dict.fromkeys((_WEATHER_REASON.sub("", text).rstrip("?.!, "), text)):
+    plain = text
+    reason = _WEATHER_REASON.search(text)
+    # Speech often has no punctuation: a reason holding any word that
+    # corrects or qualifies ("… wait make that Paris", "… no en Barcelona")
+    # is not dropped either.
+    if reason and not _QUALIFIES.search(reason.group()):
+        plain = text[: reason.start()].rstrip("?.!, ")
+    for candidate in dict.fromkeys((plain, text)):
         for grammar, spanish in ((_WEATHER_EN, False), (_WEATHER_ES, True)):
             m = grammar.fullmatch(candidate)
             if m:

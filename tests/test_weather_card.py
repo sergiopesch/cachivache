@@ -63,6 +63,10 @@ def body(now="2026-12-17T09:15", code=61, is_day=1):
         ("what's the weather in Lisbon because we might go out but actually Paris", None),
         ("what's the weather in Lisbon because we might go out? What about Paris", None),
         ("qué tiempo hace en Madrid porque quiero salir, pon música", None),
+        # And with no punctuation at all, as speech is often written.
+        ("what's the weather in London because we might go out wait make that Paris", None),
+        ("qué tiempo hace en Madrid porque quiero salir no en Barcelona", None),
+        ("what's the weather in London because we might go out never mind", None),
     ],
 )
 def test_weather_place(said, spot):

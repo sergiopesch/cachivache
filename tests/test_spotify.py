@@ -320,6 +320,68 @@ def test_play_house_music_opens_the_playlist_spotify_found(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    "said",
+    [
+        "Okay, so I'm play jazz not now.",
+        "Okay, so I'm play jazz I changed my mind.",
+        "Okay, so I'm play jazz just kidding.",
+        "Okay, so I'm play jazz no wait.",
+    ],
+)
+def test_an_um_after_an_opener_never_starts_a_music_search(monkeypatch, said):
+    # Codex on #604: with Spotify signed in, the opener rewrite must not
+    # turn a withdrawn "play jazz" into a search for "jazz not".
+    sp = FakeSpotify(spotify.Found(f"spotify:playlist:{ID}", "Jazz", "playlist"))
+    _with(monkeypatch, sp)
+    planned = []
+    assert instant.heard_play(said) == said
+
+    async def run():
+        async with client(platform="linux", capabilities=["open.app_only", "media.mpris", "answers.disclosed"]) as (
+            ws,
+            s,
+        ):
+            s.cfg.answers = "fake:router"
+
+            async def plan(b, t, *a, **kw):
+                planned.append(t.title)
+
+            s.plan = plan
+            await s.start(said, user=True, stt_ms=4)
+            await asyncio.sleep(0.3)
+            await s.stop()
+            seen = []
+            try:
+                async with asyncio.timeout(0.5):
+                    while True:
+                        seen.append(json.loads(await ws.recv()))
+            except TimeoutError:
+                pass
+            assert not [e for e in seen if e["type"] == "computer.commands"]
+
+    asyncio.run(run())
+    assert not sp.words and not planned
+
+
+def test_play_jazz_said_plainly_still_searches(monkeypatch):
+    sp = FakeSpotify(spotify.Found(f"spotify:playlist:{ID}", "Jazz", "playlist"))
+    _with(monkeypatch, sp)
+
+    async def run():
+        async with client(platform="linux", capabilities=["open.app_only", "media.mpris", "answers.disclosed"]) as (
+            ws,
+            s,
+        ):
+            s.cfg.answers = "fake:router"
+            await s.start("Play jazz.", user=True, stt_ms=4)
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == f'media open "spotify:playlist:{ID}"'
+
+    asyncio.run(run())
+    assert sp.words == ["jazz"]
+
+
+@pytest.mark.parametrize(
     "found,message",
     [(None, "nothing found"), (spotify.SpotifyError("HTTP 503"), "HTTP 503")],
 )

@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import signal
 import socket
+import stat
 import subprocess
 import threading
 import time
@@ -66,6 +67,14 @@ class Service:
             self._redact = {"stdout": Redactor(keep_transcripts), "stderr": Redactor(keep_transcripts)}
         self.pid_path = state_dir() / f"{cfg.name}.pid"
         self.adopted_pgid: int | None = None  # ours from an earlier run of the app
+        # Hands-free listening that a restart ended comes back by itself
+        # (18 Dec: a restart left the app in hold mode and what was said
+        # after it was never heard). The file is written when the
+        # supervisor ends a client that was still listening, and used up by
+        # the next start.
+        self.listening_path = state_dir() / "hands-free"
+        self._hands_free = False
+        self._pumps: list[threading.Thread] = []
         self._reaper: threading.Thread | None = None
 
     # -- state ------------------------------------------------------------
@@ -134,6 +143,12 @@ class Service:
             # One pipe keeps the request and Stop ahead of the completion
             # line. Older clients still use the ordinary stdout reader.
             env["CACHIVACHE_ORDERED_OUTPUT"] = "1"
+            # The mark alone decides: a flag inherited from the launch
+            # environment does not open the microphone.
+            env.pop("CACHIVACHE_LISTEN_ON_START", None)
+            self._hands_free = False
+            if self._was_listening():
+                env["CACHIVACHE_LISTEN_ON_START"] = "1"
         try:
             self.proc = subprocess.Popen(
                 self.cfg.command,
@@ -150,9 +165,12 @@ class Service:
             self._set("failed", self.last_error)
             return False
         self._write_pid(self.proc.pid)
+        self._pumps = []
         for stream, pipe in (("stdout", self.proc.stdout), ("stderr", self.proc.stderr)):
-            threading.Thread(target=self._pump, args=(stream, pipe), daemon=True).start()
-        self._reaper = threading.Thread(target=self._reap, args=(self.proc,), daemon=True)
+            pump = threading.Thread(target=self._pump, args=(stream, pipe), daemon=True)
+            pump.start()
+            self._pumps.append(pump)
+        self._reaper = threading.Thread(target=self._reap, args=(self.proc, tuple(self._pumps)), daemon=True)
         self._reaper.start()
         if self.cfg.port is None:
             self._set("running")
@@ -201,18 +219,102 @@ class Service:
                 line = line.removeprefix("@cachivache-output ")
             elif stream == "stderr" and line.strip():
                 self.last_error = line.strip()
+            if self.cfg.name == "client" and channel == "stderr":
+                proc = self.proc
+                # Lines of a client that was replaced say nothing about the new one.
+                if proc is None or pipe in (proc.stdout, proc.stderr):
+                    self._note_listening(line)
             self._write_log(channel, line)
             self.on_line(self.cfg.name, channel, line)
         pipe.close()
 
-    def _reap(self, proc: subprocess.Popen[bytes]) -> None:
+    # How long after the client ended its hands-free listening is restored.
+    LISTEN_AGAIN_S = 600.0
+
+    def _note_listening(self, line: str) -> None:
+        """Whether the running client listens hands-free, from its own
+        lines. Memory only: the file is written when the client has ended
+        (see _reap) and never while it runs."""
+        if line.startswith("Listening… hands-free"):
+            self._hands_free = True
+        elif line.startswith(("Stopped listening.", "✗ the microphone stopped")):
+            # The user's own off tap or Stop, or the microphone was lost.
+            # The client prints neither when the supervisor stops it, so
+            # this holds during a shutdown too: an Off still in the pipe
+            # wins over the restart. A mark an earlier start could not use
+            # up goes too.
+            self._hands_free = False
+            self._drop_mark()
+
+    def _drop_mark(self) -> None:
+        try:
+            os.unlink(self.listening_path)
+        except OSError:
+            pass  # still there: _was_listening restores only what it can remove
+
+    def _mark_listening(self) -> bool:
+        """Leave the mark for the next start: a new plain file, never an
+        existing entry (a link, a pipe, a directory)."""
+        try:
+            self.listening_path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.unlink(self.listening_path)
+            except FileNotFoundError:
+                pass
+            fd = os.open(self.listening_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            os.close(fd)
+            return True
+        except OSError:
+            return False
+
+    def _was_listening(self) -> bool:
+        """Whether the client was listening hands-free when the supervisor
+        last ended it, at most LISTEN_AGAIN_S ago. The mark is used up by
+        this call: it restores listening once, and only if it could be
+        removed. Anything but a plain file of ours with a time in that
+        window (a directory, a link, a time in the future, an error) means
+        hold-to-talk."""
+        try:
+            st = os.lstat(self.listening_path)
+        except OSError:
+            return False
+        age = time.time() - st.st_mtime
+        good = stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and 0 <= age <= self.LISTEN_AGAIN_S
+        try:
+            os.unlink(self.listening_path)
+        except OSError:
+            return False  # a mark that cannot be used up restores nothing
+        return good
+
+    # How long the end of a client waits for its last lines to be read.
+    DRAIN_S = 1.0
+
+    def _reap(self, proc: subprocess.Popen[bytes], pumps: tuple[threading.Thread, ...] = ()) -> None:
         code = proc.wait()
         if proc is not self.proc:
             return
+        # What this client last printed is read before its end is recorded:
+        # an Off just before the exit must not be overtaken. Shorter than
+        # stop()'s wait for this thread, and only this client's readers.
+        deadline = time.monotonic() + self.DRAIN_S
+        for pump in pumps:
+            pump.join(max(0.0, deadline - time.monotonic()))
+        drained = not any(pump.is_alive() for pump in pumps)
+        if proc is not self.proc:
+            return  # another client was started meanwhile: its state is not ours
         self._write_log("stderr", f"exited with code {code}")
         self._close_log()
         self.proc = None
         self.pid_path.unlink(missing_ok=True)
+        listening, self._hands_free = self._hands_free, False
+        if self.cfg.name != "client":
+            pass  # the mark is the client's: the brain or Whisper ending says nothing about it
+        elif listening and drained:
+            # Ended (by the supervisor, or a crash) while still listening,
+            # with every line read: the next start may listen again.
+            self._mark_listening()
+        else:
+            self._drop_mark()  # nothing left over from an earlier end counts
         if self.stopping:
             self._set("stopped")
         else:

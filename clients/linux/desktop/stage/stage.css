@@ -53,8 +53,9 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 
 @media (width > 760px) {
   /* A refusal replaces Working in place. Hide earlier cards as usual,
-     but reserve their column so the Dismiss button stays under the pointer. */
-  #stage:has(.cc-from-working .cc-notice):has(#rail:not(:empty))::after { content: ""; }
+     but reserve their column so the Dismiss button stays under the pointer.
+     A photo failure in the visible rail needs no extra column. */
+  #stage:has(#focus .cc-from-working .cc-notice):has(#rail:not(:empty))::after { content: ""; }
   #rail, #stage::after { flex: 0 0 300px; }
   #focus:has(.cc-answer, .cc-shop, .cc-from-working .cc-card) { align-self: flex-start; }
   /* Centring on a tall page puts earlier results halfway down the list.

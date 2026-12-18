@@ -300,7 +300,7 @@ _PLAYHOUSE = re.compile(
 # that is never an adjective ("I'm open", "I'm set" stay), or before the
 # thinking-aloud opener, and "unplay", which is not a word.
 _HEARD_UM = re.compile(
-    r"^(\s*)i['’]?m,?\s+(?=(?:so\s+)?(?:play|turn|pause|show|find|search|skip|raise)\b|(?:next|previous)\s+(?:song|track)(?:,?\s+please)?[.!]?\s*$|so\s+i\s+was\s+(?:just\s+)?thinking\b)",
+    r"^(\s*)i['’]?m,?\s+(?=(?:so\s+)?(?:play|turn|pause|show|find|search|skip|raise)\b|so\s+i\s+was\s+(?:just\s+)?thinking\b)",
     re.I,
 )
 # The same after an opener ("Ok, so, um, turn it down." heard as "Okay, so
@@ -368,6 +368,16 @@ _TOO_COMMA = re.compile(
 )
 
 
+# "Um, next song." is written "I'm next song." (round 25). Only as the
+# whole final utterance: "I'm next song. I changed my mind." and a peek
+# stay as heard (Codex on #616).
+_HEARD_UM_NEXT = re.compile(
+    r"(?:(?:ok|okay|so|well|right|alright),?\s+)*i['’]?m,?\s+(?P<which>next|previous)\s+(?P<what>song|track)"
+    r"(?:,?\s+please)?[.!]?",
+    re.I,
+)
+
+
 def _too_comma(text: str) -> str:
     m = _TOO_COMMA.match(text)
     if not m or (m.group(2).lower() == "loud") != ((m.group(4) or m.group(5)).lower() in ("down", "quieter", "softer")):
@@ -406,6 +416,9 @@ def heard_play(text: str, *, music: bool = True, final: bool = True) -> str:
             m = heard.fullmatch(text.strip())
             if m:
                 return f"{said}{(m.group('what') or '').lower()}."
+        m = _HEARD_UM_NEXT.fullmatch(text.strip())
+        if m:
+            return f"Um, {m.group('which').lower()} {m.group('what').lower()}."
     quote = _QUOTE.search(text)
     if not quote:
         text = _too_comma(text)

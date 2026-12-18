@@ -301,6 +301,31 @@ TRYON_BYTES = 256 * 1024
 _PROVIDERS = {"fashn": "FASHN", "openai": "OpenAI"}
 
 
+def provider_name(key: str) -> str:
+    return _PROVIDERS.get(key, "a hosted model")
+
+
+def tryon_sending_card(product, provider: str, cid: str | None = None) -> dict:
+    """Shown, and confirmed delivered, before his photo leaves the machine:
+    which provider it goes to and for which item. The try-on replaces it."""
+    by = provider_name(provider)
+    return {
+        "id": cid or card_id(),
+        "kind": "tryon",
+        "state": "ready",
+        "title": _cut(product.name, TITLE_MAX),
+        "data": {
+            "sending": True,
+            "brand": _cut(product.brand, 40),
+            "name": _cut(product.name, 120),
+            "provider": by,
+            "text": f"Sending your photo and this item's picture to {by} for the try-on…",
+        },
+        "actions": [],
+        "private": True,
+    }
+
+
 def tryon_card(product, worn, cid: str | None = None) -> dict:
     """A try-on (tryon.run.Worn) of a shop product as a tryon card: the photo
     with the item on, what the item is, who generated the clothing and how
@@ -308,7 +333,7 @@ def tryon_card(product, worn, cid: str | None = None) -> dict:
     own pixels (tryon/back.py checked it). Private."""
     pic = _picture(worn.image, TRYON_SIDE, TRYON_BYTES)
     share = round(worn.kept.share, 4)
-    by = _PROVIDERS.get(worn.provider, "a hosted model")
+    by = provider_name(worn.provider)
     return {
         "id": cid or card_id(),
         "kind": "tryon",

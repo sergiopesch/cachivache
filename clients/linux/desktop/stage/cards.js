@@ -236,6 +236,14 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     camera(panel);
   } else if (kind === "info" && data.variant === "now_playing" && data.track) {
     nowPlaying(panel);
+  } else if (kind === "tryon" && card.private === true) {
+    // Functional rendering until the designed card lands (#538). The line of
+    // text always shows: before the picture it says where his photo is going.
+    if (data.unaltered === true && typeof data.image === "string") {
+      const frame = add(panel, "div", "cc-tryon");
+      inlineImage(frame, data.image, 1024, 256 * 1024);
+    }
+    add(panel, "p", "cc-message", data.text);
   } else if (kind === "products") {
     products(panel);
   } else if (kind === "results") {

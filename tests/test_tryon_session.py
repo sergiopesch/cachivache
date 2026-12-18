@@ -142,7 +142,9 @@ def test_provider_prefers_the_dedicated_key(monkeypatch):
     assert tryon.provider(Config()).name == "fashn"
 
 
-def _run(monkeypatch, text, mode="background", photos=True, products=(JACKET, JEANS), using=None, answer=None):
+def _run(
+    monkeypatch, text, mode="background", photos=True, products=(JACKET, JEANS), using=None, answer=None, window=True
+):
     from freefall.server.stage import StageHub
     from test_stage import TOKEN, _next
 
@@ -177,10 +179,12 @@ def _run(monkeypatch, text, mode="background", photos=True, products=(JACKET, JE
             os.chmod(tmp, 0o700)
             path = Path(tmp) / "stage.sock"
             async with await stage.serve(path):
-                reader, writer = await asyncio.open_unix_connection(str(path), limit=1 << 20)
-                writer.write(json.dumps({"type": "hello", "v": 1, "token": TOKEN}).encode() + b"\n")
-                await writer.drain()
-                assert (await _next(reader))["type"] == "ready"
+                reader = writer = None
+                if window:
+                    reader, writer = await asyncio.open_unix_connection(str(path), limit=1 << 20)
+                    writer.write(json.dumps({"type": "hello", "v": 1, "token": TOKEN}).encode() + b"\n")
+                    await writer.drain()
+                    assert (await _next(reader))["type"] == "ready"
                 cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
                 async with ta._session(cfg, "dry-run") as (ws, s):
                     s.stage = stage
@@ -191,8 +195,9 @@ def _run(monkeypatch, text, mode="background", photos=True, products=(JACKET, JE
                     s.mode = mode
                     await ta._send(ws, "input.text.append", text=text)
                     seen = await ta._events(ws)
-                shown = await read_all(reader)
-                writer.close()
+                shown = await read_all(reader) if window else []
+                if window:
+                    writer.close()
                 return seen, shown
 
     seen, shown = asyncio.run(go())
@@ -201,7 +206,11 @@ def _run(monkeypatch, text, mode="background", photos=True, products=(JACKET, JE
 
 def test_try_it_on_shows_a_private_tryon_card(monkeypatch):
     seen, cards, using = _run(monkeypatch, "try it on")
-    (card,) = cards
+    sending, card = cards
+    # First, before anything is sent, the card that says where his photo goes.
+    assert sending["kind"] == "tryon" and sending["private"] is True and sending["data"]["sending"] is True
+    assert "FASHN" in sending["data"]["text"] and "image" not in sending["data"]
+    assert sending["id"] == card["id"]
     assert card["kind"] == "tryon" and card["private"] is True and card["state"] == "ready"
     d = card["data"]
     assert d["brand"] == "Zara" and d["price"] == "£59.99" and d["provider"] == "FASHN"
@@ -226,10 +235,12 @@ def test_try_it_on_shows_a_private_tryon_card(monkeypatch):
 def test_a_try_on_that_cannot_keep_the_photo_or_run_is_a_notice(monkeypatch, kw, words):
     text = kw.pop("text", "try it on")
     seen, cards, using = _run(monkeypatch, text, **kw)
-    (notice,) = cards
+    notice = cards[-1]
     assert (notice["kind"], notice["state"]) == ("status", "error") and words in notice["data"]["text"]
-    if "mode" in kw or "photos" in kw or "products" in kw:
-        assert using.got is None  # nothing left the machine
+    if "mode" in kw or "photos" in kw or "products" in kw or "number three" in text:
+        assert using.got is None and len(cards) == 1  # nothing left the machine, nothing said it would
+    else:
+        assert [c["kind"] for c in cards] == ["tryon", "status"] and cards[0]["data"]["sending"] is True
 
 
 @pytest.mark.parametrize("said", ["ponme", "ponme el primero", "try on the first song"])
@@ -244,6 +255,30 @@ def test_speech_that_is_not_a_clothing_try_on_never_reaches_the_provider(monkeyp
     using = Wears()
     seen, cards, using = _run(monkeypatch, said, mode=mode, using=using, answer=answer)
     assert using.got is None and not [c for c in cards if c["kind"] == "tryon"]
+
+
+def test_with_no_window_to_say_where_the_photo_goes_nothing_is_sent(monkeypatch):
+    """Codex review on #524: the provider is disclosed, and seen, before the upload."""
+    seen, cards, using = _run(monkeypatch, "try it on", window=False)
+    assert using.got is None and cards == []
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["tryon"]
+
+
+def test_closing_the_sending_card_before_the_upload_sends_nothing(monkeypatch):
+    from freefall.server.session import Session
+
+    real = Session.label
+
+    async def label(self, text):
+        if text == "Trying on":
+            cid = next(i for i, c in self.stage.cards.items())
+            await self.stage.action(cid, "dismiss")
+        return await real(self, text)
+
+    monkeypatch.setattr(Session, "label", label)
+    seen, cards, using = _run(monkeypatch, "try it on")
+    assert using.got is None and [c["data"].get("sending") for c in cards] == [True]
+    assert seen[-1]["data"]["state"] == "done"
 
 
 def test_garment_pictures_come_only_from_allowed_hosts():

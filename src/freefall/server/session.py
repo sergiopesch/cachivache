@@ -1980,21 +1980,68 @@ class Session:
         product = products[which]
         if self.mode == "dry-run":
             return await refuse("Dry run: your photo was not sent for a try-on.")
+        from .cards import tryon_sending_card
+
         started = time.monotonic()
-        await self.label("Trying on")
+        cid = self._result_id()
+        closed = False
+        job: asyncio.Task | None = None
+
+        def on_dismiss() -> None:
+            nonlocal closed
+            closed = True  # he closed the card: nothing is sent, or what was sent is not shown
+            if job is not None:
+                job.cancel()
+
+        async def publish(card, first: bool = False) -> bool:
+            if closed:
+                return False
+            async with self._showing() as stage_ok:
+                return bool(
+                    stage_ok
+                    and not closed
+                    and await self.show_card(
+                        card, keep_undelivered=False, replace_only=not first, on_dismiss=on_dismiss
+                    )
+                )
+
         try:
             using = tryon.provider(self.cfg)
-            async with asyncio.timeout(self._left(started)):
-                worn = await tryon.wear(photo, product, using)
-        except TimeoutError:
-            return await refuse("The try-on took too long.")
         except TryOnError as exc:
             text = str(exc)
+            return await refuse(text[0].upper() + text[1:])
+        # Before anything leaves the machine: a window must really be showing
+        # which provider his photo goes to. No delivery, no upload.
+        if not await publish(tryon_sending_card(product, using.name, cid), first=True):
+            return await refuse("Try-on needs the Cachivache window: open the desktop app.")
+        await self.label("Trying on")
+        if closed:
+            log(f"task {t.id} try-on: closed before anything was sent")
+            return await self._answer_finished(t)
+
+        async def wear():
+            async with asyncio.timeout(self._left(started)):
+                return await tryon.wear(photo, product, using)
+
+        job = asyncio.ensure_future(wear())
+        try:
+            worn = await job
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise
+            log(f"task {t.id} try-on: closed")
+            return await self._answer_finished(t)
+        except (TimeoutError, TryOnError) as exc:
+            with suppress(Exception):
+                await self.stage.dismiss(cid)  # the notice takes the sending card's place
+            if isinstance(exc, TimeoutError):
+                return await refuse("The try-on took too long.")
+            text = str(exc)
             return await refuse(text[0].upper() + text[1:] if text else "The try-on failed.")
-        card = tryon_card(product, worn, self._result_id())
-        async with self._showing() as stage_ok:
-            if stage_ok:
-                await self.show_card(card, keep_undelivered=False)
+        card = tryon_card(product, worn, cid)
+        if not await publish(card):
+            log(f"task {t.id} try-on: closed before the result")
+            return await self._answer_finished(t)
         ms = worn.ms
         log(
             f"task {t.id} try-on: provider={worn.provider} kind={worn.category} generated={worn.kept.share:.1%}"

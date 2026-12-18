@@ -323,8 +323,11 @@ Working stays where the caption was, even as earlier cards disappear.
 Dismiss the notice or wait for it to clear and the previous card returns. When the notice
 expires, the previous control regains focus if it still exists.
 This also works when a refusal replaces the working card in place
-while a button on an earlier card has focus. Manual dismissal moves
-focus to the card. A newer result replaces the notice
+while a button on an earlier card has focus. A Studio or try-on
+photo can fail to load after its card appears. The stage remembers
+which control had focus when the error hid the earlier cards.
+If that control disappears too, focus returns to the remaining card.
+Manual dismissal moves focus to the card. A newer result replaces the notice
 immediately and restores the original control if it survives. If a
 refresh replaces the control, focus goes to the article so holding
 Enter cannot activate the new button. Closing that result returns to

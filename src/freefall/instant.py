@@ -698,10 +698,10 @@ _SITE = re.compile(
     r"^(?:(?:ok(?:ay)?|now|so|and|please)[, ]+)*"
     r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|let'?s\s+|let\s+us\s+|i\s+want\s+to\s+|i'?d\s+like\s+to\s+)?"
     r"(?P<verb>open(?:\s+up)?|go\s+(?:in)?to|go\s+on(?:\s+to)?|go\s+onto|take\s+me\s+to|look\s+at|show\s+me|pull\s+up|bring\s+up|launch)\s+"
-    r"(?P<my>(?:my|the)\s+)?"
+    r"(?:(?P<my>my)\s+|the\s+)?"
     r"(?P<name>[a-z' ]+?)"
     r"(?P<what>[\s-]+(?:feed|home\s*page|page|website|web\s+site|site|app|application))?"
-    r"(?:\s+(?:in|on|from|with|using)\s+(?:(?:my|the)\s+)?(?:brave(?:\s+(?:web\s+)?browser)?|(?:web\s+)?browser))?"
+    r"(?:\s+(?:in|on|from|with|using)\s+(?:(?:my|the)\s+)?(?:(?P<brave>brave)(?:\s+(?:web\s+)?browser)?|(?:web\s+)?browser))?"
     r"(?:[, ]+please)?[.?!]*$"
 )
 
@@ -711,22 +711,26 @@ def is_site(address: str) -> bool:
     return address in _SITES.values()
 
 
-def site_url(low: str) -> str | None:
+def site_url(low: str, *, brave: bool = False) -> str | None:
     """The address for "open YouTube" / "can you go into my X feed in my
     browser", or None. `low` is the cleaned request in lower case.
 
     The whole request must be the one site: anything else said beside it
     (a search, a second request, a name off the list) keeps its usual path.
+    `brave`: the client's default browser is Brave (`open.url_brave`), so a
+    request that names Brave gets the browser it asked for; without it such
+    a request keeps its usual path.
     """
     m = _SITE.match(low)
-    if not m:
+    if not m or (m["brave"] and not brave):
         return None
     name = " ".join(m["name"].split())
     # Whisper writes the letter as a word before "feed" ("my ex-feed").
     if name == "ex" and m["what"] and "feed" in m["what"]:
         name = "x"
-    # A lone letter is too easy to mishear: "X" needs "my", "feed" or a verb
-    # that only fits a place ("open X", "go to X"), never "look at X".
+    # A lone letter is too easy to mishear, and "the X" can be a mark on
+    # screen: "X" needs "my", "feed" or a verb that only fits a place
+    # ("open X", "go to X"), never "look at X" or "show me the X".
     if name == "x" and not (m["my"] or m["what"] or m["verb"].startswith(("open", "go"))):
         return None
     return _SITES.get(name)
@@ -794,6 +798,7 @@ def _match(
     supports_brave_snap: bool = False,
     supports_now_playing: bool = False,
     supports_url: bool = False,
+    supports_url_brave: bool = False,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
 
@@ -832,7 +837,7 @@ def _match(
 
         # A named website: its address goes to the default browser, with no
         # screen driving. Full-screen sessions of clients with `open.url`.
-        if supports_url and not guide and private_target is None and (url := site_url(low)):
+        if supports_url and not guide and private_target is None and (url := site_url(low, brave=supports_url_brave)):
             return Intent("open", text=url)
 
         # Music: the Spotify app over MPRIS, for clients with `media.mpris`.
@@ -934,8 +939,9 @@ def _match(
     if verb == "open" and rest:
         name = re.sub(r"^(?:up\s+)?(?:(?:the|my)\s+)?", "", rest, flags=re.I).strip()
         name = re.sub(r"\s+(app|application)$", "", name, flags=re.I).strip()
-        # "Brave browser" is the app "Brave"; "the browser" alone stays as said.
-        name = re.sub(r"(?<=\w)\s+(?:web\s+)?browser$", "", name, flags=re.I).strip()
+        # "Brave browser" is the app "Brave". Any other browser keeps its
+        # full name ("Tor Browser", "the web browser").
+        name = re.sub(r"^(brave)\s+(?:web\s+)?browser$", r"\1", name, flags=re.I)
         name = re.sub(r"\s+folder$", "", name, flags=re.I).strip()
         if (
             not name

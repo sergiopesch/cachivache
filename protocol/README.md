@@ -157,6 +157,9 @@ on one side and not here fails the tests.
   sends only addresses from its own list of named sites (never one a
   model or the speaker wrote). A session bound to one app never
   advertises it and refuses such a line.
+  `open.url_brave` adds that the default handler for https is Brave
+  (`gio mime x-scheme-handler/https` at session start): only then does a
+  request that names Brave use the shortcut.
 - A full-screen Linux client may also advertise `open.desktop_id` alongside
   `open.app_only`. With both capabilities, the brain can offer an explicit
   choice after an ambiguous lookup and send `open "Firefox (firefox.desktop)"`

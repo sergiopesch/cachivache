@@ -1275,7 +1275,7 @@ def test_a_named_website_is_one_open_line_with_the_brains_own_address(monkeypatc
     monkeypatch.setattr("freefall.server.session.get_provider", no_model)
 
     async def run():
-        async with client("dry-run", platform="linux", capabilities=["open.url"]) as (ws, s):
+        async with client("dry-run", platform="linux", capabilities=["open.url", "open.url_brave"]) as (ws, s):
             await send(ws, "input.text.append", text="Can you go into my X feed from the Brave browser?")
             cmd = (await until(ws, "computer.commands"))["cmds"][0]
             assert cmd["line"] == 'open "https://x.com/home"'

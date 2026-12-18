@@ -1,6 +1,6 @@
 // Classic script loaded by the stage. Only local artwork may create SVG nodes.
 // Text, site names and action labels from a card are always inert.
-function renderCard(container, card, { deferFocus = false, beforePhotoNotice } = {}) {
+function renderCard(container, card, { deferFocus = false, beforeNotice } = {}) {
   const { id, kind, title, state, actions = [] } = card;
   const data = card.data ?? {};
 
@@ -152,7 +152,7 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
       frame.pendingImage.onerror = () => {
         delete frame.pendingImage;
         if (strip.parentNode !== panel || panel.parentNode !== container) return;
-        beforePhotoNotice?.();
+        beforeNotice?.();
         strip.remove();
         label.remove();
         studioNotice(panel);
@@ -191,7 +191,7 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
     photo.onerror = () => {
       delete frame.pendingImage;
       if (look.parentNode !== panel || panel.parentNode !== container) return;
-      beforePhotoNotice?.();
+      beforeNotice?.();
       look.remove();
       tryOnNotice(panel);
       announce();
@@ -464,6 +464,7 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
     };
   }
 
+  if (panel.classList.contains("cc-notice")) beforeNotice?.();
   const focus = document.activeElement;
   const previous = container.firstElementChild;
   const update = previous?.dataset.cardId === id;

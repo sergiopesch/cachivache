@@ -45,6 +45,9 @@ pub struct ClientConfig {
     /// in Guide, so the brain may start lookups on the words so far (sent
     /// as `lookups.ahead`). Never set on a session that carries a request.
     pub look_ahead: bool,
+    /// A hands-free peek only: the brain may say that its words are one
+    /// complete instant command (sent as `speech.close_early`).
+    pub close_early: bool,
 }
 
 impl ClientConfig {
@@ -59,6 +62,7 @@ impl ClientConfig {
             standby: false,
             hands_free: false,
             look_ahead: false,
+            close_early: false,
         }
     }
 }
@@ -213,6 +217,9 @@ impl<T: Transport> Client<T> {
         if self.cfg.look_ahead {
             capabilities.push(CAPABILITIES[12].to_string());
         }
+        if self.cfg.close_early {
+            capabilities.push(CAPABILITIES[13].to_string());
+        }
         let create = SessionCreate {
             client: self.cfg.client_name.clone(),
             displays: self.b.capture.displays(),
@@ -287,6 +294,26 @@ impl<T: Transport> Client<T> {
             return Ok(());
         }
         self.send(ev::INPUT_AUDIO_PEEK, &json!({}))
+    }
+
+    /// On a peek's session: wait up to `timeout` for one message and give the
+    /// peeked length of an `input.audio.complete` addressed to this session.
+    /// Any other message, or one for another session, is not an answer.
+    pub fn await_complete(&mut self, timeout: Duration) -> Result<Option<usize>, String> {
+        let text = match self.t.recv(timeout)? {
+            Some(Incoming::Text(t)) => t,
+            Some(Incoming::Closed) => return Err("brain closed the session".into()),
+            None | Some(Incoming::Binary(_)) => return Ok(None),
+        };
+        let Ok(env) = serde_json::from_str::<crate::protocol::Envelope>(&text) else {
+            return Ok(None);
+        };
+        if env.kind != ev::INPUT_AUDIO_COMPLETE || self.session.is_none() || env.session != self.session {
+            return Ok(None);
+        }
+        Ok(serde_json::from_value::<crate::protocol::AudioComplete>(env.data)
+            .ok()
+            .map(|done| done.peeked))
     }
 
     /// Capture and send one frame if the scope allows it, then the target's
@@ -519,7 +546,7 @@ impl<T: Transport> Client<T> {
                     },
                 )?;
             }
-            BrainEvent::TaskUpdated(_) | BrainEvent::Other(_) => {}
+            BrainEvent::TaskUpdated(_) | BrainEvent::AudioComplete(_) | BrainEvent::Other(_) => {}
         }
         Ok(())
     }

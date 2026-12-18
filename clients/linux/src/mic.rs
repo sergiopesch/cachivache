@@ -133,7 +133,14 @@ pub fn record_until(mut source: Command, length: Duration, done: &AtomicBool) ->
 pub struct Listener {
     child: std::process::Child,
     reader: Option<std::thread::JoinHandle<()>>,
+    complete: Complete,
 }
+
+/// The peek (its serial number and byte length) whose words the brain read
+/// as one complete instant command, until the reader takes it at its next
+/// read (every 20 ms). The detector then decides: only that very peek, only
+/// while nothing was said after it ([`crate::vad::Vad::finish`]).
+pub type Complete = std::sync::Arc<std::sync::Mutex<Option<(u64, usize)>>>;
 
 impl Listener {
     /// Utterances come on the returned channel. The channel closes when the
@@ -150,6 +157,8 @@ impl Listener {
             .map_err(|e| format!("microphone: could not start {:?}: {e}", source.get_program()))?;
         let mut out = child.stdout.take().ok_or("microphone: no output")?;
         let (tx, rx) = mpsc::channel();
+        let complete = Complete::default();
+        let told = complete.clone();
         let reader = std::thread::spawn(move || {
             let mut vad = crate::vad::Vad::new(p);
             let mut buf = [0u8; crate::vad::FRAME_BYTES];
@@ -157,7 +166,13 @@ impl Listener {
                 match out.read(&mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
-                        for h in vad.feed_heard(&buf[..n]) {
+                        // The audio first: speech that resumed in this very
+                        // read is heard before any answer about the peek.
+                        let heard = vad.feed_heard(&buf[..n]);
+                        if let Some((id, peeked)) = told.lock().ok().and_then(|mut t| t.take()) {
+                            vad.finish(id, peeked);
+                        }
+                        for h in heard {
                             if let crate::vad::Heard::Utterance(u, _) = &h {
                                 // One line per utterance, no content: the journal's
                                 // timestamp marks when the VAD closed it, so the
@@ -176,9 +191,17 @@ impl Listener {
             Listener {
                 child,
                 reader: Some(reader),
+                complete,
             },
             rx,
         ))
+    }
+}
+
+impl Listener {
+    /// Where a peek's thread reports [`Complete`].
+    pub fn complete(&self) -> Complete {
+        self.complete.clone()
     }
 }
 
@@ -366,7 +389,7 @@ mod tests {
             crate::vad::Params::default(),
         )
         .unwrap();
-        let crate::vad::Heard::Peek(peek) = rx.recv_timeout(Duration::from_secs(5)).expect("a peek") else {
+        let crate::vad::Heard::Peek(peek, _) = rx.recv_timeout(Duration::from_secs(5)).expect("a peek") else {
             panic!("the hangover's peek comes first");
         };
         let crate::vad::Heard::Utterance(u, peeked) = rx.recv_timeout(Duration::from_secs(5)).expect("one utterance")

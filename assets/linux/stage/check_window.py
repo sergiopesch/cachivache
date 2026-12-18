@@ -812,9 +812,21 @@ def check_earlier_shop(stage, show, evaluate, duet):
         other = next(m for m in sequence[:2] if m is not shop)
         stage.show({"type": "dismiss", "v": 1, "id": other["id"]})
         wait_for(lambda: evaluate("document.querySelectorAll('#rail article').length === 1"))
-        assert evaluate("document.activeElement.matches('#rail article.cc-shop')")
+        # The list can grow when its neighbour closes. Its last jacket
+        # must still be visible, with the keyboard on the same list.
+        assert evaluate("""(() => {
+            const list = document.querySelector('#rail .cc-products');
+            const box = list.getBoundingClientRect();
+            const last = list.lastElementChild.getBoundingClientRect();
+            return document.activeElement === list && list.tabIndex === 0 &&
+                last.top >= Math.max(0, box.top) - 1 && last.bottom <= Math.min(innerHeight, box.bottom) + 1;
+        })()""")
+        # Closing the main result promotes the list to the full page.
+        stage.show({"type": "dismiss", "v": 1, "id": answer["id"]})
+        wait_for(lambda: evaluate("document.activeElement.matches('#focus article.cc-shop')"))
+        assert evaluate("!document.querySelector('.cc-products[tabindex]')")
         assert evaluate(
-            "!document.querySelector('.cc-products[tabindex]') && document.querySelector('.cc-products').scrollTop === 0"
+            "document.querySelector('.cc-product:last-child').getBoundingClientRect().bottom <= innerHeight + 1"
         )
     stage.clear()
 

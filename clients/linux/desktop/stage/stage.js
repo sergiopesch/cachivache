@@ -79,7 +79,7 @@
   });
   function updateListFocus(active = document.activeElement) {
     for (const list of document.querySelectorAll(".cc-products")) {
-      if (rail.children.length > 1 && (rail.contains(list) || narrow.matches)) list.tabIndex = 0;
+      if (rail.contains(list) || (rail.children.length > 1 && narrow.matches)) list.tabIndex = 0;
       else {
         // A move between parents can drop focus before tabindex goes away.
         if (list === active) {

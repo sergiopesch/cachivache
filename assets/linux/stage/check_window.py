@@ -1684,6 +1684,24 @@ def main():
                     first = float(evaluate(name_top, text=True))
                 else:
                     assert abs(float(evaluate(name_top, text=True)) - first) <= 1, "New result moved the first jacket"
+            # Copying a name must survive a new shop, a catalogue swap
+            # elsewhere in the list and the final switch out of Loading.
+            assert evaluate("""(() => {
+                getSelection().selectAllChildren(document.querySelectorAll('#focus .cc-product-name')[1]);
+                return getSelection().toString() === 'Jacket 1';
+            })()""")
+            swapped = [dict(items[0], name="Field jacket", price="£76", in_stock=False), *items[1:6]]
+            for rows, state in ((items[:6], "pending"), (swapped, "pending"), (swapped[:4], "ready")):
+                show(card("products", "Jackets", items=rows, text=f"{len(rows)} items") | {"state": state})
+                assert evaluate("getSelection().toString() === 'Jacket 1'"), "Shop update cleared selected text"
+                assert evaluate("document.activeElement.matches('#focus .cc-close')")
+                assert evaluate("document.querySelectorAll('#focus .cc-product').length", text=True) == str(len(rows))
+                assert evaluate("!!document.querySelector('#focus .cc-searching')") == (state == "pending")
+                assert evaluate("document.querySelector('#focus .cc-shop').ariaBusy === 'true'") == (state == "pending")
+            assert evaluate("document.querySelector('#focus .cc-status').textContent === 'Card ready'")
+            assert evaluate("document.querySelector('#focus .cc-price').textContent === '£76'")
+            assert evaluate("document.querySelector('#focus .cc-stock').textContent === 'Sold out'")
+            evaluate("getSelection().removeAllRanges(); true")
             products = card("products", "Jackets", items=items[:8])
             show(products | {"state": "pending"})
             evaluate("document.querySelector('.cc-close').focus(); window.scrollTo(0, 120); true")

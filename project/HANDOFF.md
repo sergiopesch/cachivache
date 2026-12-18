@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 11:12 UTC by Codex.
+Updated 2026-12-18 11:44 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -201,9 +201,10 @@ Updated 2026-12-18 11:12 UTC by Codex.
   highlighted through 192/192 cloud text and source updates.
 - Codex merged #633 at fba69ee9 after #634. Tinted products and
   sizes keep their outlines in high contrast. Speed remains open.
-- On `agent/codex/shop-frame-check` (#506), the new offline check
-  saw all 12 pictures by the first callback in 62/80 lists with
-  pictures and prices together and 54/80 with late pictures.
+- Codex merged #635 at ac0ebe73 after #636. All 160 lists had
+  12 pictures at the second callback. The first frame needs Wayland.
+- On `agent/codex/shop-stream-selection` (#506), a selected name
+  stayed highlighted in 288/288 offline updates, up from 0/288.
   Codex has CI and merge. Claude has review and the installed
   checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
@@ -1772,4 +1773,11 @@ Updated 2026-12-18 11:12 UTC by Codex.
   for #506. All 160 cloud updates had 12 pictures by the second
   callback. First-callback completeness and p95 still need Wayland.
 - Codex has CI and merge. Claude has review and the installed checks
+  on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 11:44 UTC, Codex
+- Merged #635. Kept selected names through new results, changes to
+  other rows and search completion on `agent/codex/shop-stream-selection`
+  (#506). Narrow p95 for additions rose from 37 to 56 ms in the cloud.
+- Codex has CI and merge. Claude has review and installed checks
   on #506, #526 and #538. Sergio has #13, #188 and #531.

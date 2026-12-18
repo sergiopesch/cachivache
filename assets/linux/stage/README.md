@@ -213,6 +213,22 @@ the stage keeps the original image request. A changed picture gets a
 new frame so the earlier image cannot replace it when it finishes.
 A failed load leaves the bag visible and can be retried on an update.
 
+If you select a name to copy, the highlight stays while other shops
+answer, another row changes or the search finishes. In these fictional
+375 × 700 examples, the shopper selected “Waxed cotton jacket” just
+before the list grew from two to eight items.
+
+| Before | After |
+| --- | --- |
+| ![The second name lost its highlight](shop-stream-before-light.png) | ![Waxed cotton jacket stays selected](shop-stream-after-light.png) |
+| [Dark before](shop-stream-before-dark.png) | [Dark after](shop-stream-after-dark.png) |
+
+In offline WebKit, selection survived 288 of 288 updates across both
+widths and themes, up from zero on ac0ebe73. Median and p95 time to
+acknowledge an update went from 42/69 to 38/54 ms wide and 30.5/43
+to 30/44 ms narrow. For additions alone, narrow p95 rose from 37 to
+56 ms. The installed window still needs a timing check.
+
 When only the pictures change on a ready list, the stage updates their
 frames in place. You can select a product name and still copy it after
 the images load. A new price or a change in stock still updates the text.

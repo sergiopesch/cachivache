@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 01:32 UTC by Codex.
+Updated 2026-12-18 01:37 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -100,13 +100,14 @@ Updated 2026-12-18 01:32 UTC by Codex.
   model is still absent. No live upload was tested.
 - With four products every 50 ms, the ready card had 8 of 12 pictures
   instead of none in the offline check. Installed timing remains open.
-- Claude cleared #544, #547 and #551. Codex will update them after
-  #543 and check CI before each merge. The refusal header held
-  still in 96/96 WebKit trials. A damaged Studio set triggered a
-  retry in 48/48. Installed checks remain on #506, #526 and #538.
-- Claude has the hands-free timing comparisons on #549. Codex
-  cleared the resumed speech and stale reply fixes and is checking
-  the latest planner fix on #536 with and without an answer model.
+- Codex merged #544 and Claude merged #536. Indirect questions
+  after an aside now stay out of the planner, even on reactivation.
+  Claude has the hands-free timing comparisons on #549. Codex
+  cleared the resumed speech, stale reply and punctuation fixes.
+- Claude cleared #547 and #551. Codex will check CI after updating
+  both branches. The refusal header held still in 96/96 WebKit trials
+  and a damaged Studio set triggered a retry in 48/48. Both changes
+  passed together offline. Installed checks remain on #506, #526 and #538.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.

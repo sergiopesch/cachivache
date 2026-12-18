@@ -1164,6 +1164,38 @@ def check_earlier_shop(stage, show, evaluate, duet):
     stage.clear()
 
 
+def check_shop_page_end(stage, show, evaluate):
+    """Follow late sizes only while reading the end of this full-page list."""
+    items = jacket_items()
+    sizes = [f"UK {i} Tall" for i in range(4, 28, 2)]
+    updated = items[:-2] + [items[-2] | {"sizes": sizes}]
+    edge = "document.querySelectorAll('#focus .cc-product')[10].getBoundingClientRect().bottom"
+    for older in (False, True):
+        stage.clear()
+        if older:
+            show(card("answer", "Care", text="Air the jacket away from direct heat. " * 36))
+        show(card("products", "Jackets", items=items[:-1]))
+        wait_for(lambda: evaluate("!document.getAnimations().length"))
+        evaluate("document.querySelector('#focus .cc-close').focus(); true")
+        if older:
+            evaluate("document.querySelector('#focus .cc-products').scrollIntoView({block: 'end'}); true")
+        else:
+            evaluate("window.scrollTo(0, document.documentElement.scrollHeight); true")
+        before = float(evaluate(edge, text=True))
+        assert evaluate(f"window.scrollY > 120 && {edge} <= innerHeight + 1")
+        show(card("products", "Jackets", items=updated))
+        assert abs(float(evaluate(edge, text=True)) - before) <= 1, "Late sizes moved the end of the list"
+        show(card("products", "Jackets", items=[*updated, items[-1]]))
+        assert abs(float(evaluate(edge, text=True)) - before) <= 1, "A new jacket moved the previous result"
+        assert evaluate("document.activeElement.matches('#focus .cc-close')")
+        # Scrolling back up releases the end, even if more sizes arrive.
+        evaluate("window.scrollBy(0, -160); true")
+        offset = evaluate("window.scrollY", text=True)
+        show(card("products", "Jackets", items=[*updated, items[-1] | {"sizes": sizes}]))
+        assert evaluate("window.scrollY", text=True) == offset
+    stage.clear()
+
+
 def check_return_to_list(stage, show, evaluate, forecast):
     """A fresh shopping list keeps its place through later requests and cancellations."""
     items = [dict(name=f"Jacket {i}") for i in range(12)]
@@ -1372,6 +1404,7 @@ def main():
             check_camera_dismiss(stage, show, evaluate, actions)
             check_studio(stage, show, evaluate)
             check_tryon(stage, show, evaluate)
+            check_shop_page_end(stage, show, evaluate)
             check_return_to_list(stage, show, evaluate, forecast)
             check_thumbnails(show, evaluate)
             stage.clear()

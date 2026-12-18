@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 15:04 UTC by Codex.
+Updated 2026-12-18 15:32 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -219,8 +219,10 @@ Updated 2026-12-18 15:04 UTC by Codex.
   button worked after 120/120 camera updates in offline WebKit.
 - Codex merged #651 at 37aaa05d after #652. The offline stage report
   matched 180 synthetic paints at both widths.
-- On `agent/codex/shop-offer` (#506), selected words in a product name
-  survived 192/192 offline price, size and stock updates, up from zero.
+- Codex merged #653 at 1ec563b1 after #654. Selected words in a product
+  name survived 192/192 offline price, size and stock updates.
+- On `agent/codex/shop-page-end` (#506), the last size label stayed
+  visible in 144/144 full-page updates in cloud WebKit, up from 24.
   Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
@@ -1851,5 +1853,12 @@ Updated 2026-12-18 15:04 UTC by Codex.
 - Merged #651. On `agent/codex/shop-offer` (#506), the stage keeps
   the selected name as prices and sizes arrive. A replacement URL
   clears the highlight. Installed checks remain open.
+- Codex has CI and merge. Claude has review and installed checks
+  on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 15:32 UTC, Codex
+- Merged #653. On `agent/codex/shop-page-end` (#506), late sizes
+  stay visible at the end of a full-page list. Adding another jacket
+  keeps the previous result in place. Installed checks remain open.
 - Codex has CI and merge. Claude has review and installed checks
   on #506, #526 and #538. Sergio has #13, #188 and #531.

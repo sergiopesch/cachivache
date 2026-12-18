@@ -54,6 +54,13 @@ body { margin: 0; font-family: system-ui, sans-serif; }
   #stage:has(.cc-from-working .cc-notice):has(#rail:not(:empty))::after { content: ""; }
   #rail, #stage::after { flex: 0 0 300px; }
   #focus:has(.cc-answer, .cc-shop, .cc-from-working .cc-card) { align-self: flex-start; }
+  /* Centring on a tall page puts earlier results halfway down the list.
+     The rail's 8px padding brings its cards level with the 20px page inset. */
+  #focus:has(.cc-answer, .cc-shop, .cc-from-working) + #rail {
+    align-self: flex-start;
+    position: sticky;
+    top: 12px;
+  }
 }
 @media (max-width: 760px) {
   #stage:has(#focus .cc-answer, #focus .cc-shop, #focus .cc-from-working .cc-card) { justify-content: flex-start; }

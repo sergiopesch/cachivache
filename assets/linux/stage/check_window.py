@@ -977,6 +977,42 @@ def check_covered_rail(stage, show, evaluate, dismiss_focused, notice, forecast)
     stage.clear()
 
 
+def check_scrolled_rail_selection(stage, show, evaluate, dismiss_focused, notice, forecast, volume, track):
+    """A notice can preserve a selection but leave it below the visible rail."""
+    for case in ("expiry", "dismiss", "twice", "in_place"):
+        stage.clear()
+        show(care_answer())
+        show(card("answer", "Storage", text="Hang the dry jacket somewhere cool.") | {"id": "storage"})
+        show(volume)
+        show(track)
+        show(forecast)
+        if case == "in_place":
+            show(card("status", "", variant="working") | {"id": notice["id"], "state": "pending"})
+        wait_for(lambda: evaluate("!document.getAnimations().length"))
+        assert evaluate("""(() => {
+            const rail = document.querySelector('#rail');
+            const words = rail.querySelector('[data-card-id=answer] .cc-message').firstChild;
+            rail.scrollTop = rail.scrollHeight - rail.clientHeight - 40;
+            getSelection().setBaseAndExtent(words, 19, words, 10);
+            const box = getSelection().getRangeAt(0).getBoundingClientRect();
+            return rail.scrollTop > 0 && box.top > 0 && box.bottom < innerHeight;
+        })()""")
+        top = "getSelection().getRangeAt(0).getBoundingClientRect().top"
+        before = float(evaluate(top, text=True))
+        show(notice)
+        current = notice
+        if case == "twice":
+            current = notice | {"id": "next"}
+            show(current)
+        if case == "dismiss":
+            dismiss_focused(current["id"], "#focus article")
+        else:
+            stage.show({"type": "dismiss", "v": 1, "id": current["id"]})
+        assert evaluate("getSelection().toString() === 'dried mud'"), case
+        assert abs(float(evaluate(top, text=True)) - before) <= 1, case
+    stage.clear()
+
+
 def check_photo_notice_focus(stage, show, evaluate, volume, forecast):
     """A decoder failure hides the rail after the photo card has opened."""
     damaged = "data:image/jpeg;base64,/9j/wAAICAABAAEA"
@@ -2098,6 +2134,8 @@ def main():
             check_rail_selection(stage, show, evaluate, dismiss_focused, volume, track)
             check_notice_selection(stage, show, evaluate, dismiss_focused, notice, forecast)
             check_covered_rail(stage, show, evaluate, dismiss_focused, notice, forecast)
+            if not args.narrow:
+                check_scrolled_rail_selection(stage, show, evaluate, dismiss_focused, notice, forecast, volume, track)
             check_photo_notice_focus(stage, show, evaluate, volume, forecast)
             assert not actions
             # Consecutive notices keep the original control for expiry.

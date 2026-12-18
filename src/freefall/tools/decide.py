@@ -145,7 +145,12 @@ FAST_CONFIDENCE_FROM = 0.8
 # Tools the classifier may trigger alone: they take no words of their own.
 # `music_control` and `volume` need an action the classifier is not asked
 # for, and `close` needs a target, so they wait for the tool caller.
-FAST_ROUTES = frozenset({"take_photo", "hide_card"})
+FAST_ROUTES = frozenset({"hide_card"})
+# Tools that cannot be taken back or that touch his privacy (quitting an app
+# loses unsaved text; the camera): one model's word is not enough. The
+# classifier and the tool caller, asked separately, must both name the tool
+# (`agreed`), or the session falls back to the older, stricter path.
+SENSITIVE = frozenset({"close", "take_photo"})
 FAST_SITES = frozenset(SITES) - {"other", "none"}
 
 CLASSIFY_TIMEOUT_S = 0.6  # a classifier slower than the tool caller is no use
@@ -185,6 +190,18 @@ class Decision:
     calls: list[Call]
     source: str  # "jev" | "decisions" | "luna"
     ms: dict[str, float] = field(default_factory=dict)
+    fast: Fast | None = None  # the classifier's own answer, when it gave one
+
+
+def agreed(decision: Decision, name: str) -> bool:
+    """Both readers named the tool `name`: the tool caller called it and the
+    classifier, asked separately, chose the same route as one sure request."""
+    f = decision.fast
+    if decision.source != "luna" or f is None or not any(c.name == name for c in decision.calls):
+        return False
+    if f.route != name or f.confidence is None or f.request is None or f.multi is None:
+        return False
+    return f.confidence >= FAST_CONFIDENCE_FROM and f.request >= FAST_REQUEST_FROM and f.multi < FAST_MULTI_BELOW
 
 
 def said(text: str, earlier: list[str] | tuple[str, ...] = ()) -> str:
@@ -360,6 +377,7 @@ async def decide(
     ms: dict[str, float] = {}
     slow = asyncio.create_task(tools(message, openai_key))
     quick = asyncio.create_task(_classify(message, typesafe_key, openai_key, classify, fallback))
+    fast = None
     try:
         done, _ = await asyncio.wait({slow, quick}, return_when=asyncio.FIRST_COMPLETED)
         if quick in done and not slow.done():
@@ -367,7 +385,7 @@ async def decide(
             ms["classify"] = (perf_counter() - t0) * 1000
             call = _fast(fast) if fast is not None else None
             if call is not None:
-                return Decision([call], fast.backend, ms)
+                return Decision([call], fast.backend, ms, fast)
         try:
             async with asyncio.timeout(TOOLS_TIMEOUT_S):
                 calls = await slow
@@ -376,7 +394,13 @@ async def decide(
         ms["tools"] = (perf_counter() - t0) * 1000
         if not calls:
             raise DecideError("tool call empty")
-        return Decision(calls, "luna", ms)
+        if fast is None and any(c.name in SENSITIVE for c in calls):
+            # The second reader's word is needed: its own short limit applies.
+            fast = await quick
+            ms["classify"] = (perf_counter() - t0) * 1000
+        elif fast is None and quick.done() and not quick.cancelled() and quick.exception() is None:
+            fast = quick.result()
+        return Decision(calls, "luna", ms, fast)
     finally:
         for task in (slow, quick):
             if not task.done():

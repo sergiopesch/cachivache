@@ -1846,8 +1846,13 @@ class Session:
             await self.run_instant(t, intent)
             return _DECIDED
         if call.name == "take_photo":
-            # The camera only for a request, never a question asked sideways.
-            return None if answers.wondered(said) else _Lookup("take my picture", photo=True)
+            # The camera only when both readers, asked separately, heard a
+            # request for a picture; otherwise the older check of his own
+            # words decides (answers.early_photo, below in the caller).
+            if answers.wondered(said) or not deciding.agreed(decision, "take_photo"):
+                log(f"task {t.id} decide: take_photo not agreed by both readers")
+                return None
+            return _Lookup("take my picture", photo=True)
         request = self._decided_request(call)
         return _Lookup(request) if request is not None else None
 

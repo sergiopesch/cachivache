@@ -53,7 +53,7 @@ def test_a_sure_listed_site_is_decided_by_the_classifier_and_the_tool_call_is_dr
     assert seen["cancelled"] and "classify" in out.ms and "tools" not in out.ms
 
 
-@pytest.mark.parametrize("route", ["take_photo", "hide_card"])
+@pytest.mark.parametrize("route", ["hide_card"])
 def test_tools_without_words_are_decided_by_the_classifier(route):
     out, _ = _run("hide that", fast=Fast(route, "none", **SURE), calls=[Call("ignore")])
     assert out.calls == [Call(route)]
@@ -178,3 +178,30 @@ def test_the_request_bodies_match_the_benchmark(monkeypatch):
     assert luna_body["reasoning"] == {"effort": "none"} and luna_body["service_tier"] == "fast"
     assert luna_body["tool_choice"] == "required" and luna_body["store"] is False
     assert all(t["strict"] for t in luna_body["tools"]) and len(luna_body["tools"]) == 12
+
+
+def test_a_sensitive_tool_needs_both_readers():
+    calls = [Call("take_photo", {})]
+    sure = Fast("take_photo", "none", **SURE)
+    assert decide.agreed(decide.Decision(calls, "luna", {}, sure), "take_photo")
+    for fast in (
+        None,
+        Fast("ignore", "none", **SURE),
+        Fast("take_photo", "none", request=0.9, confidence=0.5, multi=0.1),
+    ):
+        assert not decide.agreed(decide.Decision(calls, "luna", {}, fast), "take_photo")
+    # The classifier alone is one reader, and a call the tool caller did not make is none.
+    assert not decide.agreed(decide.Decision(calls, "jev", {}, sure), "take_photo")
+    assert not decide.agreed(decide.Decision([Call("ignore", {"reason": "unclear"})], "luna", {}, sure), "take_photo")
+
+
+def test_the_classifier_is_waited_for_when_the_tool_caller_names_a_sensitive_tool():
+    sure = Fast("close", "none", **SURE)
+    out, _ = _run(
+        "close it all",
+        fast=sure,
+        calls=[Call("close", {"what": "brave", "scope": "all_windows"})],
+        fast_s=0.05,
+        calls_s=0.01,
+    )
+    assert out.source == "luna" and out.fast == sure

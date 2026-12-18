@@ -57,14 +57,20 @@ async def _events(ws, until=("done", "stopped")):
                 return seen
 
 
-def _decides(monkeypatch, *calls, fail=None, heard=None):
+def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None):
+    """The decision step's answer. `fast`: the route the classifier chose on
+    its own (None: it gave no answer)."""
+
     async def decide(text, earlier=(), **kw):
         if heard is not None:
             heard.append((text, kw.get("openai_key"), kw.get("typesafe_key")))
         if fail is not None:
             raise fail
+        second = deciding.Fast(fast, "none", 0.9, 0.95, 0.1, "jev") if fast else None
         # The real shape: one time per call made (tools/decide.py).
-        return deciding.Decision([deciding.Call(n, a) for n, a in calls], "tools", {"classify": 140.0, "tools": 510.0})
+        return deciding.Decision(
+            [deciding.Call(n, a) for n, a in calls], "luna", {"classify": 140.0, "tools": 510.0}, second
+        )
 
     monkeypatch.setattr(deciding, "decide", decide)
 
@@ -234,8 +240,7 @@ def test_a_models_wording_is_looked_up_and_never_run(monkeypatch, question):
         assert errors == [session_mod.LOOKUP_FAILED]
 
 
-def test_the_camera_opens_for_a_decided_photo_but_not_for_a_question(monkeypatch):
-    _decides(monkeypatch, ("take_photo", {}))
+def _camera(monkeypatch):
     reached = []
 
     async def camera(self, t, *a):
@@ -243,10 +248,29 @@ def test_the_camera_opens_for_a_decided_photo_but_not_for_a_question(monkeypatch
         return await self._answer_finished(t)
 
     monkeypatch.setattr(session_mod.Session, "_photo", camera)
+    return reached
+
+
+def test_the_camera_opens_when_both_readers_heard_a_request_for_a_picture(monkeypatch):
+    reached = _camera(monkeypatch)
+    _decides(monkeypatch, ("take_photo", {}), fast="take_photo")
     _go(monkeypatch, "No, I meant a picture of me, now.")
     assert len(reached) == 1
     _go(monkeypatch, "I was wondering how to take a picture.")
     assert len(reached) == 1
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["Don't take my picture.", "No me saques una foto.", "How do I take a photo?", "Find my old photos."],
+)
+@pytest.mark.parametrize("fast", [None, "ignore", "web_answer"])
+def test_one_mistaken_reader_never_opens_the_camera(monkeypatch, said, fast):
+    # Codex on #699: a wrong take_photo from the tool caller alone.
+    reached = _camera(monkeypatch)
+    _decides(monkeypatch, ("take_photo", {}), fast=fast)
+    _go(monkeypatch, said, answered=answers.Outcome("answer", "Done.", ms={"route": 1.0}))
+    assert not reached
 
 
 def test_the_real_decision_shape_reaches_the_tool(monkeypatch):

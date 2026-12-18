@@ -396,6 +396,11 @@ fn linux_advertises_app_only_and_keeps_plain_open_unchanged() {
             ("Spotify.desktop".into(), OpenScope::Normal)
         ]
     );
+    // A full-screen session may ask a named app to quit.
+    assert!(create["capabilities"].as_array().unwrap().contains(&json!("quit.app")));
+    let results = command(&mut brain, &mut c, json!([cmd("c3", r#"quit "Brave""#)]));
+    assert_eq!(results[0]["ok"], json!(true), "{results:?}");
+    assert_eq!(h.opened.borrow().last().unwrap().0, "quit:Brave");
 }
 
 fn drive_session() -> (Client<MemTransport>, Brain, FakeHandles) {

@@ -1349,3 +1349,7 @@ def test_brave_browser_is_the_app_brave_and_other_browsers_keep_their_names():
     assert instant.match("open up Brave browser", platform="linux").text == "Brave"
     assert instant.match("open Tor Browser", platform="linux").text == "Tor Browser"
     assert instant.match("open the web browser", platform="linux").text == "web browser"
+
+
+def test_a_quit_intent_is_one_quit_line():
+    assert instant.plan(instant.Intent("quit", text="brave"), 100, 100) == ['quit "brave"']

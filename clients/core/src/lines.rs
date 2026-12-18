@@ -92,6 +92,11 @@ pub enum Line {
     Open {
         target: String,
     },
+    /// Ask a running app to quit, all of its windows, by name. Posts no
+    /// input events, but it acts.
+    Quit {
+        target: String,
+    },
     /// The default audio output's volume. Posts no input events, but it acts.
     Volume {
         change: Volume,
@@ -315,7 +320,12 @@ impl Line {
     pub fn is_system(&self) -> bool {
         matches!(
             self,
-            Line::Open { .. } | Line::Volume { .. } | Line::Bluetooth { .. } | Line::Wifi { .. } | Line::Media { .. }
+            Line::Open { .. }
+                | Line::Quit { .. }
+                | Line::Volume { .. }
+                | Line::Bluetooth { .. }
+                | Line::Wifi { .. }
+                | Line::Media { .. }
         )
     }
     pub fn posts_input(&self) -> bool {
@@ -540,6 +550,16 @@ pub fn parse(line: &str) -> Result<Line, String> {
             }
             Line::Open { target }
         }
+        "quit" => {
+            let target = unquote(quoted)?;
+            if target.trim().is_empty()
+                || target.chars().count() > MAX_OPEN_CHARS
+                || target.chars().any(char::is_control)
+            {
+                return Err("quit needs an app name".into());
+            }
+            Line::Quit { target }
+        }
         "volume" => Line::Volume { change: volume(rest)? },
         "bluetooth" => {
             let (sub, name) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
@@ -686,6 +706,17 @@ mod tests {
         ] {
             assert_eq!(parse(line).unwrap(), Line::Type { text: text.into() }, "{line}");
         }
+    }
+
+    #[test]
+    fn parses_quit() {
+        let quit = parse(r#"quit "Brave""#).unwrap();
+        assert_eq!(quit, Line::Quit { target: "Brave".into() });
+        assert!(
+            quit.posts_input() && quit.is_system(),
+            "quit acts, so the mode gate applies"
+        );
+        assert!(parse(r#"quit """#).is_err());
     }
 
     #[test]

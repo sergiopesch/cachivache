@@ -44,7 +44,7 @@ def allowed_navigation(uri: str) -> bool:
 
 def page_message(raw: str) -> dict | None:
     """A validated message from the page, or None. Kinds: loaded, empty,
-    shown/painted/evicted {card, state, paint_seq}, card_action {card, action}.
+    shown/painted/evicted {card, state, paint_seq}, card_action {card, action, paint_seq}.
     Only painted may carry frame timings or picture counts."""
     try:
         msg = json.loads(raw)
@@ -55,7 +55,9 @@ def page_message(raw: str) -> dict | None:
     kind = msg.get("type")
     if kind in ("loaded", "empty") and set(msg) == {"type"}:
         return msg
-    if kind == "card_action" and set(msg) == {"type", "card", "action"}:
+    if kind == "card_action" and set(msg) == {"type", "card", "action", "paint_seq"}:
+        if type(msg["paint_seq"]) is not int or msg["paint_seq"] <= 0:
+            return None
         if all(isinstance(msg[k], str) and _ID.fullmatch(msg[k]) for k in ("card", "action")):
             return msg
     if kind in ("shown", "painted", "evicted"):
@@ -102,6 +104,12 @@ def receive_script(msg: dict) -> str:
 class FrameTimes(NamedTuple):
     first_us: int
     gap_us: int
+
+
+class _LiveCard(NamedTuple):
+    first_seq: int
+    paint_seq: int
+    state: str
 
 
 class _Arrival(NamedTuple):
@@ -164,7 +172,7 @@ class PageState:
         self.paint_seq = 0
         # A painted slot stays live until dismissed or evicted. A late
         # eviction must never remove a replacement with the same ID.
-        self.live: dict[str, tuple[int, str]] = {}
+        self.live: dict[str, _LiveCard] = {}
         self.arrived: dict[str, _Arrival] = {}
         # Between a mask and the next card nothing may show the window: a late
         # "shown" can only belong to a card from before the mask.
@@ -207,9 +215,11 @@ class PageState:
             # Only the local page needs the sequence, never the stage hub.
             self.paint_seq += 1
             # A new slot (including replay or ID reuse) needs a first presentation.
-            if cid not in self.live:
+            previous = self.live.get(cid)
+            if previous is None:
                 self._presented_stream = None
-            self.live[cid] = (self.paint_seq, msg["state"])
+            first = previous.first_seq if previous else self.paint_seq
+            self.live[cid] = _LiveCard(first, self.paint_seq, msg["state"])
             msg = dict(msg, paint_seq=self.paint_seq)
             now = self.clock()
             accepted = None
@@ -289,7 +299,8 @@ class PageState:
             return [("hide",)]
         if kind == "evicted":
             cid = msg["card"]
-            if self.live.get(cid) == (msg["paint_seq"], msg["state"]):
+            live = self.live.get(cid)
+            if live and live.paint_seq == msg["paint_seq"] and live.state == msg["state"]:
                 del self.live[cid]
                 self.arrived.pop(cid, None)
             return []
@@ -331,17 +342,21 @@ class PageState:
                 effects.append(("working_latency", now - arrival.accepted))
             return effects
         cid, action = msg["card"], msg["action"]
-        if cid in self.closing:
-            return []  # the user already dismissed this card
+        live = self.live.get(cid)
+        if live is None or not live.first_seq <= msg["paint_seq"] <= live.paint_seq:
+            return []  # removed or replayed while the click was in transit
         if action == "dismiss":
-            if cid not in self.live:
-                return []
+            # A stream can refresh faster than clicks arrive. Dismiss still
+            # applies to the same uninterrupted card, even across updates.
             # The hub always offers Dismiss. Apply its normal removal now,
             # then ignore refreshes until the hub confirms it. Other actions
             # (including Undo) still wait for the brain to update the card.
             effects = self.from_brain({"type": "dismiss", "v": 1, "id": cid})
             self.closing.add(cid)
             return [*effects, ("action", cid, action)]
+        # Undo and other actions belong to the exact update the user saw.
+        if msg["paint_seq"] != live.paint_seq:
+            return []
         return [("action", cid, action)]
 
     def gone(self) -> list[tuple]:

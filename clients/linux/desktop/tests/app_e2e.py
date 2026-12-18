@@ -15,6 +15,8 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -97,7 +99,7 @@ bus.register_object(
 )
 Gio.bus_own_name_on_connection(bus, "org.kde.StatusNotifierWatcher", Gio.BusNameOwnerFlags.NONE, None, None)
 
-from cachivache_desktop.app import main  # noqa: E402
+from cachivache_desktop.app import CachivacheApp, StageLink, main  # noqa: E402
 from cachivache_desktop.state import Phase, icon_name  # noqa: E402
 
 errors = []
@@ -186,6 +188,57 @@ stage_loaded = threading.Event()
 stage_refs = {}
 
 
+def check_stage_reload():
+    # Hold GTK delivery until the new page has replaced the old link.
+    app = CachivacheApp(None)
+    app.launch = SimpleNamespace(value="fixture")
+    app.stage_port = brain_port
+    app.stage_window = Mock()
+    app.stage_window.mask.side_effect = lambda done: done()
+    pending = []
+
+    def drain():
+        for callback, args in pending:
+            assert callback(*args) is GLib.SOURCE_REMOVE
+        pending.clear()
+
+    with patch.object(StageLink, "start"), patch.object(GLib, "idle_add", lambda f, *args: pending.append((f, args))):
+        app._stage_page(True)
+        old = app.stage
+        old.on_ready(True)
+        drain()
+        assert app.stage_ready
+        old.on_message({"type": "card", "id": "old"})
+        old.on_message({"type": "mask", "seq": 1})
+        app._stage_page(False)
+        assert not app.stage_ready
+        app._stage_page(True)
+        new = app.stage
+        new.send_masked = Mock()
+        new.on_ready(True)
+        card = {"type": "card", "id": "current"}
+        new.on_message(card)
+        old.on_ready(False)  # stop() runs on a separate thread
+        drain()
+        assert app.stage_ready
+        app.stage_window.show.assert_called_once_with(card)
+        app.stage_window.clear.assert_not_called()
+        app.stage_window.mask.assert_not_called()
+        new.send_masked.assert_not_called()
+        new.on_message({"type": "mask", "seq": 2})
+        new.on_ready(False)
+        drain()
+        new.send_masked.assert_called_once_with(2)
+        app.stage_window.clear.assert_called_once_with()
+        assert not app.stage_ready
+        new.on_ready(True)
+        new.on_message(card)
+        app.quitting = True
+        drain()
+        assert not app.stage_ready
+        app.stage_window.show.assert_called_once_with(card)
+
+
 def watch_stage():
     # Inspect GTK objects only on the main loop. The fake brain never
     # authenticates a stage link, so wait for the renderer itself.
@@ -260,6 +313,7 @@ try:
     if check_stage:
         retained = [name for name, ref in stage_refs.items() if ref() is not None]
         assert not retained, f"Quit retained stage objects: {retained}"
+    check_stage_reload()
     print("app e2e: OK")
 finally:
     external.kill()

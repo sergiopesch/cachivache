@@ -630,6 +630,25 @@ def check_narrow_shop(stage, show, evaluate, duet):
         stage.show({"type": "dismiss", "v": 1, "id": notice["id"]})
         wait_for(lambda: evaluate("document.activeElement.matches('#focus .cc-products')"))
         assert abs(float(evaluate(top, text=True)) - before) <= 1
+        # Cross the breakpoint while reading, then scroll to a different
+        # name in the expanded page before returning to a compact list.
+        stage.window.set_default_size(960, 600)
+        wait_for(lambda: evaluate("innerWidth === 960 && document.activeElement.matches('#focus article.cc-shop')"))
+        assert abs(float(evaluate(top, text=True)) - before) <= 1
+        stage.window.set_default_size(375, 700)
+        wait_for(lambda: evaluate("innerWidth === 375 && document.activeElement.matches('#focus .cc-products')"))
+        assert abs(float(evaluate(top, text=True)) - before) <= 1
+        stage.window.set_default_size(960, 600)
+        wait_for(lambda: evaluate("innerWidth === 960 && document.activeElement.matches('#focus article.cc-shop')"))
+        seventh = "document.querySelectorAll('#focus .cc-product-name')[6].getBoundingClientRect().top"
+        evaluate(f"""window.scrolled = false;
+            window.addEventListener('scroll', () => window.scrolled = true, {{once: true}});
+            window.scrollBy(0, Math.round({seventh} - 120)); true""")
+        wait_for(lambda: evaluate("window.scrolled"))
+        assert abs(float(evaluate(seventh, text=True)) - 120) <= 1
+        stage.window.set_default_size(375, 700)
+        wait_for(lambda: evaluate("innerWidth === 375 && document.activeElement.matches('#focus .cc-products')"))
+        assert abs(float(evaluate(seventh, text=True)) - 120) <= 1
         assert evaluate("""(() => {
             const list = document.activeElement;
             list.scrollTop = list.scrollHeight;

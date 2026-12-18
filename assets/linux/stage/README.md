@@ -279,7 +279,9 @@ and [after](earlier-shop-after.png) in the 375 × 700 GTK window with
 
 In a narrow window, a shopping list that arrives last also scrolls
 independently when there are three cards. You can read the care advice
-and see what’s playing while browsing the jackets. Compare [before](narrow-shop-before.png)
+and see what’s playing while browsing the jackets. Widening the
+window moves scrolling to the page and keeps the current jacket in
+view. Compare [before](narrow-shop-before.png)
 and [after](narrow-shop-after.png) in the same GTK window.
 
 When music shares the stage with two other results, closer line spacing

@@ -40,7 +40,43 @@
   // With three results, narrow windows scroll the foreground list
   // independently too. Keep Tab in step with the CSS breakpoint.
   const narrow = matchMedia("(max-width: 760px)");
-  narrow.addEventListener("change", () => updateListFocus());
+  // By the time the media query changes, WebKit has already expanded
+  // the list or collapsed the page. Remember the visible name while
+  // scrolling, on the list itself so a new request cannot inherit it.
+  document.addEventListener("scroll", event => {
+    if (rail.children.length < 2) return;
+    const list = focus.querySelector(".cc-products");
+    if (!list || list.hasAttribute("tabindex") !== narrow.matches) return;
+    if (event.target !== (narrow.matches ? list : document)) return;
+    // WebKit can reset the page scroll after CSS switches but before
+    // the media query reports the change. Ignore that synthetic position.
+    if ((getComputedStyle(list).overflowY === "auto") !== narrow.matches) return;
+    // Restoring a name also fires scroll. Keep it even if widening
+    // exposed a previous row above it, until the reader scrolls again.
+    const anchor = list.resizeAnchor;
+    const name = anchor && list.querySelectorAll(".cc-product-name")[anchor.index];
+    if (name && Math.abs(name.getBoundingClientRect().top - anchor.top) <= 1) return;
+    const box = list.getBoundingClientRect();
+    list.resizeAnchor = productAnchor(list, Math.max(0, box.top), Math.min(innerHeight, box.bottom));
+  }, { capture: true, passive: true });
+
+  narrow.addEventListener("change", () => {
+    updateListFocus();
+    const list = focus.querySelector(".cc-products");
+    const anchor = list?.resizeAnchor;
+    if (!anchor || rail.children.length < 2) return;
+    const name = list.querySelectorAll(".cc-product-name")[anchor.index];
+    if (narrow.matches) {
+      window.scrollTo(0, 0);
+      const box = list.getBoundingClientRect();
+      const row = name.getBoundingClientRect();
+      const top = Math.max(box.top, Math.min(anchor.top, box.bottom - row.height));
+      list.scrollTop += row.top - top;
+      if (document.activeElement === list.closest("article")) list.focus({ preventScroll: true });
+    } else {
+      window.scrollBy(0, Math.round(name.getBoundingClientRect().top - anchor.top));
+    }
+  });
   function updateListFocus(active = document.activeElement) {
     for (const list of document.querySelectorAll(".cc-products")) {
       if (rail.children.length > 1 && (rail.contains(list) || narrow.matches)) list.tabIndex = 0;
@@ -139,6 +175,7 @@
         const top = name ? window.scrollY + name.getBoundingClientRect().top - anchor.top : slot.readingTop;
         window.scrollTo(0, Math.round(top));
       }
+      if (name) name.closest(".cc-products").resizeAnchor = anchor;
       delete slot.listTop;
       delete slot.readingTop;
     }

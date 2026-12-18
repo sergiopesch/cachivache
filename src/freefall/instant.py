@@ -377,7 +377,22 @@ def spoken_form(clause: str) -> str:
     """A spoken request without the filler around it ("Okay so, um, turn the
     music down a bit please." -> "turn the music down a bit"), so the fixed
     instant phrases match the way people say them."""
-    return _SPOKEN_TRAIL.sub("", _SPOKEN_LEAD.sub("", clause.strip())).strip(" .!?,")
+    said = _SPOKEN_TRAIL.sub("", _SPOKEN_LEAD.sub("", clause.strip())).strip(" .!?,")
+    # Said aloud, "it" is the sound: "turn it up", "make it a bit louder"
+    # (ThinkPad, 18 Dec: "Make it louder." took the planner and three
+    # hosted calls). Typed text keeps the planner, which can see the screen.
+    m = _SPOKEN_IT.match(said)
+    if m:
+        amount = " ".join((m.group("a1") or m.group("a2") or "").split())
+        return f"turn the volume {m.group('w1') or m.group('w2')}{' ' + amount if amount else ''}".lower()
+    return said
+
+
+_SPOKEN_IT = re.compile(
+    rf"^(?:turn\s+it\s+(?P<w1>up|down)(?P<a1>{_A_BIT})"
+    rf"|make\s+it(?P<a2>{_A_BIT})\s+(?P<w2>louder|quieter|softer))$",
+    re.I,
+)
 
 
 def media_op(low: str) -> str | None:

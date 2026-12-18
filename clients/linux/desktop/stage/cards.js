@@ -1,6 +1,6 @@
 // Classic script loaded by the stage. Only local artwork may create SVG nodes.
 // Text, site names and action labels from a card are always inert.
-function renderCard(container, card, { deferFocus = false } = {}) {
+function renderCard(container, card, { deferFocus = false, beforePhotoNotice } = {}) {
   const { id, kind, title, state, actions = [] } = card;
   const data = card.data ?? {};
 
@@ -139,6 +139,7 @@ function renderCard(container, card, { deferFocus = false } = {}) {
       frame.pendingImage.onerror = () => {
         delete frame.pendingImage;
         if (strip.parentNode !== panel || panel.parentNode !== container) return;
+        beforePhotoNotice?.();
         strip.remove();
         label.remove();
         studioNotice(panel);
@@ -177,6 +178,7 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     photo.onerror = () => {
       delete frame.pendingImage;
       if (look.parentNode !== panel || panel.parentNode !== container) return;
+      beforePhotoNotice?.();
       look.remove();
       tryOnNotice(panel);
       announce();

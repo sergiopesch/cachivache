@@ -555,6 +555,44 @@ def check_tryon(stage, show, evaluate, *, timings=False):
     stage.clear()
 
 
+def check_photo_notice_focus(stage, show, evaluate, volume, forecast):
+    """A decoder failure hides the rail after the photo card has opened."""
+    damaged = "data:image/jpeg;base64,/9j/wAAICAABAAEA"
+    photos = [dict(pose="front", unaltered=True, image=damaged)]
+    for photo in (
+        card("profile", "Studio", photos=photos),
+        card("tryon", "Jacket", provider="FASHN", unaltered=True, generated=0.11, image=damaged),
+    ):
+        for outcome in ("dismiss", "replace", "in_place", "new_control", "moved"):
+            stage.clear()
+            show(volume)
+            assert evaluate("""window.originalUndo = document.querySelector('[data-action=undo]');
+                originalUndo.focus(); document.activeElement === originalUndo""")
+            show(photo)
+            wait_for(
+                lambda: evaluate("""!!document.querySelector('#focus .cc-notice')
+                && !document.querySelector('#rail').getClientRects().length
+                && document.activeElement === document.body""")
+            )
+            if outcome == "new_control":
+                show(volume)
+                assert evaluate("!originalUndo.isConnected && document.activeElement.matches('#focus article')")
+            elif outcome == "moved":
+                evaluate("document.querySelector('#focus .cc-close').focus(); true")
+                show(forecast)
+                assert evaluate("document.activeElement.matches('#focus article')")
+            else:
+                if outcome == "dismiss":
+                    stage.show({"type": "dismiss", "v": 1, "id": photo["id"]})
+                elif outcome == "in_place":
+                    show(forecast | {"id": photo["id"]})
+                else:
+                    show(forecast)
+                assert evaluate("document.activeElement === originalUndo"), (photo["kind"], outcome)
+            evaluate("delete window.originalUndo")
+    stage.clear()
+
+
 def check_working_position(stage, show, evaluate, track, volume, forecast):
     """Keep the first line, badge and focused Dismiss at the same coordinates."""
 
@@ -1372,6 +1410,8 @@ def main():
                 assert not actions
                 evaluate("delete window.savedUndo")
                 stage.clear()
+            check_photo_notice_focus(stage, show, evaluate, volume, forecast)
+            assert not actions
             # Consecutive notices keep the original control for expiry.
             show(volume)
             evaluate("document.querySelector('#focus [data-action=undo]').focus(); true")

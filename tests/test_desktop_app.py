@@ -525,21 +525,55 @@ def test_hands_free_listening_comes_back_after_a_restart_but_not_after_the_users
     client._open_log()
     try:
         client._pump("stderr", io.BytesIO(on))
-        # A restart: the supervisor stops the client, which says it stopped.
+        # A restart: the supervisor stops the client, which prints nothing more.
         client.stopping = True
-        client._pump("stderr", io.BytesIO(b"Stopped listening.\n"))
     finally:
         client._close_log()
     assert _client_service(tmp_path)._was_listening(), "the next start listens hands-free again"
 
-    # The user's own off tap ends it for the next start too.
+    # The user's own off tap ends it for the next start too, even when the
+    # line is read only after the supervisor began to stop the client.
+    for stopping in (False, True):
+        client = _client_service(tmp_path)
+        client._open_log()
+        try:
+            client._pump("stderr", io.BytesIO(on))
+            client.stopping = stopping
+            client._pump("stderr", io.BytesIO(b"Stopped listening.\n"))
+        finally:
+            client._close_log()
+        assert not _client_service(tmp_path)._was_listening()
+
+
+def test_only_a_plain_fresh_mark_of_ours_restores_listening(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     client = _client_service(tmp_path)
-    client._open_log()
-    try:
-        client._pump("stderr", io.BytesIO(on + b"Stopped listening.\n"))
-    finally:
-        client._close_log()
-    assert not _client_service(tmp_path)._was_listening()
+    mark = client.listening_path
+    mark.parent.mkdir(parents=True)
+    # A directory, fresh or old.
+    mark.mkdir()
+    assert not client._was_listening()
+    old = time.time() - Service.LISTEN_AGAIN_S - 5
+    os.utime(mark, (old, old))
+    assert not client._was_listening()
+    mark.rmdir()
+    # A link to a fresh file.
+    target = tmp_path / "elsewhere"
+    target.write_text("")
+    mark.symlink_to(target)
+    assert not client._was_listening() and target.exists() and not mark.is_symlink()
+    mark.symlink_to(target)
+    before = target.stat().st_mtime_ns
+    client._mark_listening()  # never writes through a link
+    assert mark.is_symlink() and target.stat().st_mtime_ns == before
+    assert not client._was_listening()
+    # A time in the future.
+    client._mark_listening()
+    ahead = time.time() + 120
+    os.utime(mark, (ahead, ahead))
+    assert not client._was_listening() and not mark.exists()
+    client._mark_listening()
+    assert client._was_listening()
 
 
 def test_an_old_hands_free_mark_does_not_open_the_microphone(tmp_path, monkeypatch):
@@ -560,6 +594,8 @@ def test_the_client_is_started_listening_when_hands_free_was_on(tmp_path, monkey
         raise OSError("not started in this test")
 
     monkeypatch.setattr(subprocess, "Popen", popen)
+    # A flag inherited from the launch environment does not count.
+    monkeypatch.setenv("CACHIVACHE_LISTEN_ON_START", "1")
     client = _client_service(tmp_path)
     client.cfg.command = ["true"]
     assert not client.start() and "CACHIVACHE_LISTEN_ON_START" not in seen

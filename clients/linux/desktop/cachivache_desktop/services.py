@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import signal
 import socket
+import stat
 import subprocess
 import threading
 import time
@@ -72,6 +73,7 @@ class Service:
         # listens hands-free and is removed when the user turns it off.
         self.listening_path = state_dir() / "hands-free"
         self._hands_free = False
+        self._pumps: list[threading.Thread] = []
         self._reaper: threading.Thread | None = None
 
     # -- state ------------------------------------------------------------
@@ -140,6 +142,9 @@ class Service:
             # One pipe keeps the request and Stop ahead of the completion
             # line. Older clients still use the ordinary stdout reader.
             env["CACHIVACHE_ORDERED_OUTPUT"] = "1"
+            # The mark alone decides: a flag inherited from the launch
+            # environment does not open the microphone.
+            env.pop("CACHIVACHE_LISTEN_ON_START", None)
             if self._was_listening():
                 env["CACHIVACHE_LISTEN_ON_START"] = "1"
         try:
@@ -158,8 +163,11 @@ class Service:
             self._set("failed", self.last_error)
             return False
         self._write_pid(self.proc.pid)
+        self._pumps = []
         for stream, pipe in (("stdout", self.proc.stdout), ("stderr", self.proc.stderr)):
-            threading.Thread(target=self._pump, args=(stream, pipe), daemon=True).start()
+            pump = threading.Thread(target=self._pump, args=(stream, pipe), daemon=True)
+            pump.start()
+            self._pumps.append(pump)
         self._reaper = threading.Thread(target=self._reap, args=(self.proc,), daemon=True)
         self._reaper.start()
         if self.cfg.port is None:
@@ -222,36 +230,55 @@ class Service:
         if line.startswith("Listening… hands-free"):
             self._hands_free = True
             self._mark_listening()
-        elif line.startswith(("Stopped listening.", "✗ the microphone stopped")) and not self.stopping:
-            # The user's own off tap or Stop (not this supervisor's stop).
+        elif line.startswith(("Stopped listening.", "✗ the microphone stopped")):
+            # The user's own off tap or Stop, or the microphone was lost.
+            # The client prints neither when the supervisor stops it, so
+            # this holds during a shutdown too: an Off still in the pipe
+            # wins over the restart.
             self._hands_free = False
+            self._drop_mark()
+
+    def _drop_mark(self) -> None:
+        try:
             self.listening_path.unlink(missing_ok=True)
+        except OSError:
+            pass  # _was_listening refuses what is not a plain file
 
     def _mark_listening(self) -> None:
         try:
             self.listening_path.parent.mkdir(parents=True, exist_ok=True)
-            self.listening_path.touch(mode=0o600)
-            os.utime(self.listening_path)
+            fd = os.open(self.listening_path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            try:
+                os.utime(fd)
+            finally:
+                os.close(fd)
         except OSError:
             pass
 
     def _was_listening(self) -> bool:
         """Whether the client was listening hands-free when it last ended,
         at most LISTEN_AGAIN_S ago. An older mark is dropped: the microphone
-        does not open by itself hours later."""
+        does not open by itself hours later. Anything but a plain file of
+        ours with a time in that window (a directory, a link, a time in the
+        future, an error) means hold-to-talk."""
         try:
-            age = time.time() - self.listening_path.stat().st_mtime
+            st = os.lstat(self.listening_path)
         except OSError:
             return False
-        if 0 <= age <= self.LISTEN_AGAIN_S:
+        age = time.time() - st.st_mtime
+        if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and 0 <= age <= self.LISTEN_AGAIN_S:
             return True
-        self.listening_path.unlink(missing_ok=True)
+        self._drop_mark()
         return False
 
     def _reap(self, proc: subprocess.Popen[bytes]) -> None:
         code = proc.wait()
         if proc is not self.proc:
             return
+        # What the client last printed is read before its end is recorded:
+        # an Off just before the exit must not be overtaken (see below).
+        for pump in self._pumps:
+            pump.join(2.0)
         self._write_log("stderr", f"exited with code {code}")
         self._close_log()
         self.proc = None

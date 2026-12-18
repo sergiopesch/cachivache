@@ -37,6 +37,15 @@
     slot.remove();
   }
 
+  // Only a list sharing the rail scrolls independently. Let Tab
+  // reach it for arrow keys and Page Down until it expands again.
+  function updateListFocus() {
+    for (const list of document.querySelectorAll(".cc-products")) {
+      if (rail.contains(list) && rail.children.length > 1) list.tabIndex = 0;
+      else list.removeAttribute("tabindex");
+    }
+  }
+
   function toFocus(slot) {
     const current = focus.firstElementChild;
     if (current === slot) return;
@@ -63,6 +72,7 @@
       evict(old);
       if (restore) focusArticle(rail.lastElementChild);
     }
+    updateListFocus();
     // The notice hid the focused control. If a refresh replaced it,
     // focus the article so a held key cannot trigger a new action.
     if (superseded && !notice && active === document.body && current.previousControl) {
@@ -189,6 +199,7 @@
     const neighbour = slot.nextElementSibling ?? slot.previousElementSibling;
     slot.remove();
     if (wasFocus && rail.firstElementChild) toFocus(rail.firstElementChild);
+    if (!wasFocus) updateListFocus();
     if (!slots.size) post({ type: "empty" });
     else if (restore) focusArticle(neighbour ?? focus);
     else if (wasFocus && slot.previousControl?.isConnected && slot.querySelector(".cc-notice")

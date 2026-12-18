@@ -592,6 +592,57 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
     stage.clear()
 
 
+def check_earlier_shop(stage, show, evaluate, duet):
+    """Keep the third card on screen while browsing a long list in either rail position."""
+    items = [
+        dict(brand="North Street", name=f"Waxed cotton jacket {i}", price="£79.90", sizes=["S", "M", "L"])
+        for i in range(12)
+    ]
+    shop = card("products", "Jackets", items=items)
+    answer = card("answer", "Care", text="Brush it gently. Leave it flat to dry.")
+    for sequence in permutations((shop, duet, answer)):
+        if sequence[-1] is shop:
+            continue
+        stage.clear()
+        for message in sequence:
+            show(message)
+        wait_for(lambda: evaluate("!document.getAnimations().length"))
+        assert evaluate("""
+            (() => {
+              const cards = document.querySelectorAll('article');
+              const list = document.querySelector('#rail .cc-products');
+              const inside = (item, box) => {
+                const r = item.getBoundingClientRect();
+                return r.top >= box.top - 1 && r.bottom <= box.bottom + 1 &&
+                       r.left >= box.left - 1 && r.right <= box.right + 1;
+              };
+              const viewport = {top: 0, left: 0, bottom: innerHeight, right: innerWidth};
+              if (cards.length !== 3 || !Array.from(cards).every(c => inside(c, viewport)) ||
+                  document.documentElement.scrollHeight > innerHeight + 1 ||
+                  list.tabIndex !== 0 || list.scrollHeight <= list.clientHeight ||
+                  !inside(list.firstElementChild, list.getBoundingClientRect())) return false;
+              list.focus();
+              list.scrollTop = list.scrollHeight;
+              return document.activeElement === list && window.scrollY === 0 &&
+                     inside(list.lastElementChild, list.getBoundingClientRect());
+            })()
+        """), [message["kind"] for message in sequence]
+        offset = evaluate("document.querySelector('#rail .cc-products').scrollTop", text=True)
+        notice = card("status", "Please repeat", variant="notice", text="Please say that again.")
+        show(notice | {"state": "error"})
+        assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
+        stage.show({"type": "dismiss", "v": 1, "id": "status"})
+        wait_for(lambda: evaluate("document.activeElement.matches('#rail .cc-products')"))
+        assert evaluate("document.querySelector('#rail .cc-products').scrollTop", text=True) == offset
+        other = next(m for m in sequence[:2] if m is not shop)
+        stage.show({"type": "dismiss", "v": 1, "id": other["id"]})
+        wait_for(lambda: evaluate("document.querySelectorAll('#rail article').length === 1"))
+        assert evaluate(
+            "!document.querySelector('.cc-products[tabindex]') && document.querySelector('.cc-products').scrollTop === 0"
+        )
+    stage.clear()
+
+
 def check_return_to_list(stage, show, evaluate, forecast):
     """A fresh shopping list keeps its place through later requests and cancellations."""
     items = [dict(name=f"Jacket {i}") for i in range(12)]
@@ -798,6 +849,7 @@ def main():
             )
             duet = track | {"title": title, "data": track["data"] | credits}
             check_playback(show, evaluate, duet)
+            check_earlier_shop(stage, show, evaluate, duet)
             # A three-part request should fit whichever result finishes last.
             # The brain keeps the percentage when muted. In the rail
             # the longer label and the original level need two rows.

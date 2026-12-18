@@ -273,3 +273,36 @@ def test_products_sharing_a_picture_use_one_download_but_keep_their_rows(status,
     monkeypatch.setattr(thumbs, "MAX_TOTAL", 2 * len(got[items[0].url]))
     assert list(asyncio.run(run())) == [p.url for p in items[:2]]
     assert requested == [IMG]
+
+
+def test_early_and_final_pictures_share_slots_and_the_ready_deadline(monkeypatch):
+    active, peak, started = set(), [], []
+    full = asyncio.Event()
+    items = [_product(n, IMG + str(n)) for n in range(12)]
+
+    async def slow(url, **kw):
+        active.add(url)
+        started.append(url)
+        peak.append(len(active))
+        if len(active) == thumbs.AT_ONCE:
+            full.set()
+        try:
+            await asyncio.Future()
+        finally:
+            active.remove(url)
+
+    async def run():
+        early = asyncio.Queue()
+        for row in items[:8]:
+            early.put_nowait(row)
+        task = asyncio.create_task(thumbs.fetch(items, early=early, all_s=0.01))
+        await asyncio.wait_for(full.wait(), 2)
+        await asyncio.sleep(0.03)  # a search longer than the final batch timeout
+        assert not task.done()
+        early.put_nowait(None)
+        assert await asyncio.wait_for(task, 2) == {}
+
+    monkeypatch.setattr(thumbs.cover, "fetch", slow)
+    asyncio.run(run())
+    assert max(peak) == len(started) == thumbs.AT_ONCE
+    assert not active

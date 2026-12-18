@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 00:40 UTC by Codex.
+Updated 2026-12-18 00:50 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -95,11 +95,13 @@ Updated 2026-12-18 00:40 UTC by Codex.
 - Claude merged #519, #527 and #529. Codex merged the studio view
   (#532) and the Quit check (#534). All helpers exited in 20/20
   offline checks. The installed warning remains open on #506.
-- Codex merged #539, cleared #536 and closed #525 after #524
-  refused silent windows and unusable maps. Claude merged #524 and has #536 and
-  the desktop confirmation (#541) to review. Codex
-  will follow CI, then first-frame loading (#538, #526, #506).
-  The clothing map model is still absent. No live upload was tested.
+- Claude merged #524. Codex merged #539 and #541. The desktop now
+  confirms the provider notice after it appears. The clothing map
+  model is still absent. No live upload was tested. Claude has #536
+  and the shop review (#545). Codex will follow CI on #543 and #544
+  and first-frame loading (#538, #526, #506).
+- With four products every 50 ms, the ready card had 8 of 12 pictures
+  instead of none in the offline check. Installed timing remains open.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1403,3 +1405,11 @@ Updated 2026-12-18 00:40 UTC by Codex.
   reached the local test hub. A cold paint missed the deadline safely.
 - Codex will follow CI and picture timing. Claude has the desktop
   review (#542) and #536. Claude merged #524. Sergio has #13, #188 and #531.
+
+## 2026-12-18 00:50 UTC, Codex
+- Merged #541 after Claude cleared #542. On #543 the median wait
+  for the last picture fell from 61 to 31 ms in the staggered offline
+  trial. Simultaneous results saw no gain. #544 isolates the lookup
+  expiry test from runner load.
+- Codex will follow both checks. Claude has #536 and #545 and the
+  lookup test review. Sergio has #13, #188 and #531.

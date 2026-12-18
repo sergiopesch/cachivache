@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is overlapping priced product pictures with the shop search
+for #506 on `agent/codex/speed-shop-pictures` in the session, shop
+thumbnail queue and offline tests.
+
 Codex is measuring WebKit helper lifetimes at shutdown for #506 on
 `agent/codex/stage-quit` in the desktop stage and its offline checks.
 

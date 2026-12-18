@@ -48,6 +48,7 @@ from .timing import ms, timed_turn
 HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
+CAMERA_SHOWN_S = 30.0  # bounded wait for visible pose instructions before opening the camera
 STAGE_FRAME_TIMEOUT_S = 5.0  # for a frame grabbed after the stage hid its cards
 # Waits before each `media now` read that fills a Playing card: the first at
 # once (the song before the switch), then while Spotify starts the new item
@@ -2329,6 +2330,8 @@ class Session:
             # of this request is published.
             nonlocal closed
             closed = True
+            if not seen.done():
+                seen.set_result(False)
             if job is not None:
                 job.cancel()
 
@@ -2370,11 +2373,27 @@ class Session:
             await live.matter()  # before any card: a studio that cannot run shows only its notice
         except live.NotReady as exc:
             return await refuse(str(exc))
-        # The camera opens only once a window has really taken the card.
-        if not await publish(camera_card(Shutter(armed=False).view, cid), first=True):
-            return await refuse("Photos need the Cachivache window: open the desktop app.")
+        # A connected stage may hold the card in a hidden Results page.
+        # Require a visible paint of the initial instructions before capture.
+        first = camera_card(Shutter(armed=False).view, cid)
+        ack = secrets.token_hex(8)
+        first["data"]["ack"] = ack
+        seen = self.stage.expect_shown(cid, ack)
+        try:
+            if not await publish(first, first=True):
+                return await refuse("Photos need the Cachivache window: open the desktop app.")
+            try:
+                async with asyncio.timeout(min(CAMERA_SHOWN_S, self._left(t0))):
+                    visible = await seen
+            except TimeoutError:
+                await self.stage.dismiss(cid)
+                return await refuse("The camera instructions were not visible. The camera stayed off.")
+            if not visible or closed:
+                return await ended_quietly("Capture closed.")
+        finally:
+            seen.cancel()
         await self.label("Camera")
-        if closed:
+        if closed or self.stage.was_closed(cid) or self.stage.masked_now:
             # Closed while the label went out, before any capture existed to
             # cancel: the camera is never opened.
             return await ended_quietly("Capture closed.")

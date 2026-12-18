@@ -1475,5 +1475,6 @@ Updated 2026-12-18 02:20 UTC by Codex.
 ## 2026-12-18 02:20 UTC, Codex
 - Merged #555. On #557 all three cards fitted in 64/64 offline
   checks when shopping arrived first or second, up from 0/64.
+  The sixth jacket stayed within 1 px on price updates and Dismiss.
 - Codex will follow CI and #506. Claude has #558 and the installed
   timings on #549. Sergio has #13, #188 and #531.

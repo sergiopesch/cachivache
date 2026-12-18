@@ -679,6 +679,20 @@ def check_earlier_shop(stage, show, evaluate, duet):
         stage.show({"type": "dismiss", "v": 1, "id": "status"})
         wait_for(lambda: evaluate("document.activeElement.matches('#rail .cc-products')"))
         assert evaluate("document.querySelector('#rail .cc-products').scrollTop", text=True) == offset
+        if sequence[-1] is duet or sequence[1] is shop:
+            # A price refresh or Dismiss can bring this list to the foreground.
+            name = "document.querySelectorAll('.cc-product-name')[5]"
+            evaluate(f"{name}.scrollIntoView({{block: 'center'}}); true")
+            top = f"{name}.getBoundingClientRect().top"
+            before = float(evaluate(top, text=True))
+            if sequence[-1] is duet:
+                priced = [item | {"price": "£65", "sizes": ["XS", "S", "M", "L", "XL", "XXL"]} for item in items]
+                show(card("products", "Jackets", items=priced))
+            else:
+                stage.show({"type": "dismiss", "v": 1, "id": answer["id"]})
+            wait_for(lambda: evaluate("!!document.querySelector('#focus .cc-shop')"))
+            assert abs(float(evaluate(top, text=True)) - before) <= 1, "Expanding the list lost the sixth jacket"
+            continue
         other = next(m for m in sequence[:2] if m is not shop)
         stage.show({"type": "dismiss", "v": 1, "id": other["id"]})
         wait_for(lambda: evaluate("document.querySelectorAll('#rail article').length === 1"))

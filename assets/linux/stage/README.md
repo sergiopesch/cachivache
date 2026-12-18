@@ -271,7 +271,9 @@ is fictional.
 
 If an earlier shopping list shares the rail, press Tab to reach the list
 and use the arrow keys to browse it. The heading, Dismiss button and
-other cards stay in view. Compare [before](earlier-shop-before.png)
+other cards stay in view. If a price update brings the list to the front,
+it keeps the jacket you were reading in view.
+Compare [before](earlier-shop-before.png)
 and [after](earlier-shop-after.png) in the 375 × 700 GTK window with
 12 fictional jackets.
 

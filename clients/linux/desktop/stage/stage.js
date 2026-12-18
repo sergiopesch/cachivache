@@ -86,15 +86,26 @@
 
   // The shop swaps priced results into existing rows. Sizes can wrap
   // above the reader, so a pixel offset alone can lose the current item.
-  function productAnchor(slot) {
+  function productAnchor(slot, clipTop = 0, clipBottom = innerHeight) {
     // A sliver of the previous row can still show its sizes. Follow
     // the first visible product name so that sliver is free to resize.
     const names = slot.querySelectorAll(".cc-product-name");
     for (let index = 0; index < names.length; index++) {
       const { top, bottom } = names[index].getBoundingClientRect();
-      if (bottom > 0) return index > 0 && top < innerHeight ? { index, top } : null;
+      if (bottom > clipTop) return index > 0 && top < clipBottom ? { index, top } : null;
     }
     return null;
+  }
+
+  // A scrolled rail list has its own viewport. Capture the visible
+  // name before a refresh replaces the list or Dismiss expands it.
+  function rememberRailProduct(slot) {
+    const list = slot?.querySelector(".cc-products");
+    if (list?.scrollTop > 0) {
+      const { top, bottom } = list.getBoundingClientRect();
+      const anchor = productAnchor(slot, Math.max(0, top), Math.min(innerHeight, bottom));
+      if (anchor) slot.productAnchor = anchor;
+    }
   }
 
   // WebKit can scroll a just-focused article back to its heading. Restore
@@ -136,6 +147,7 @@
     // A price update can bring a list back from the rail. Measure it
     // before another card changes its width or hides it behind a notice.
     if (current?.readingTop > 0 && current.querySelector(".cc-product")) current.productAnchor = productAnchor(current);
+    if (slot.parentNode === rail) rememberRailProduct(slot);
     // Restoring focus to a rail control can scroll a new card out of view.
     if (msg.kind === "products" || msg.kind === "answer") slot.readingTop ??= 0;
     // A refusal can replace Working in place. Rendering the notice
@@ -195,6 +207,7 @@
     if (!slot) return;
     slots.delete(id);
     const wasFocus = slot.parentNode === focus;
+    if (wasFocus) rememberRailProduct(rail.firstElementChild);
     const restore = slot.contains(document.activeElement);
     const neighbour = slot.nextElementSibling ?? slot.previousElementSibling;
     slot.remove();

@@ -131,6 +131,14 @@ will receive your photo. The result shows the item, price when available,
 provider and percentage of the picture generated. Dismiss is the only
 action. The stage ignores the shop link.
 
+Before a try-on upload, the brain can ask whether the provider notice
+appeared. The desktop keeps the one-use acknowledgement out of the page
+and logs. It replies only for the latest private sending card, after the
+whole notice has been in view across two animation callbacks in a mapped,
+unminimised window. Closing, replacing or masking the card before paint
+cancels the reply. This checks what the app displayed. It cannot tell
+whether you read the notice or another app covered the window.
+
 The result needs a private card, an explicit `unaltered: true` from the
 brain and a single inline baseline JPEG up to 1024 px per side and
 256 KiB. It keeps the picture in proportion. Invalid results show

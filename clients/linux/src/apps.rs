@@ -402,19 +402,27 @@ pub fn helper_output(program: &str, args: &[&str], wait: std::time::Duration) ->
         let _ = pipe.by_ref().take(64 * 1024).read_to_end(&mut out);
         let _ = tx.send(out);
     });
-    match rx.recv_timeout(wait) {
-        Ok(out) => {
-            // The pipe closed: the helper is done or about to be.
-            let _ = child.kill();
-            let ok = child.wait().is_ok_and(|st| st.success());
-            (ok && out.len() < 64 * 1024).then(|| String::from_utf8_lossy(&out).into_owned())
-        }
-        Err(_) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            None
+    let start = std::time::Instant::now();
+    let out = rx.recv_timeout(wait).ok();
+    // The pipe can close a moment before the helper exits: give the exit
+    // the rest of the same deadline before giving up on it.
+    let mut status = None;
+    while out.is_some() {
+        match child.try_wait() {
+            Ok(Some(st)) => {
+                status = Some(st);
+                break;
+            }
+            Ok(None) if start.elapsed() < wait => std::thread::sleep(std::time::Duration::from_millis(2)),
+            _ => break,
         }
     }
+    if status.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let out = out?;
+    (status?.success() && out.len() < 64 * 1024).then(|| String::from_utf8_lossy(&out).into_owned())
 }
 
 /// How long the session waits for `gio` to hand an app over. Kept short:

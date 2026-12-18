@@ -1442,7 +1442,7 @@ class Session:
                 # A clause cut inside a quotation ('Type "Hello. World."') is
                 # not the whole request: no instant line from a fragment.
                 if clause and not (clause.count('"') % 2 or clause.count("\u201c") != clause.count("\u201d")):
-                    intent = matched(clause) or matched(instant.spoken_form(clause))
+                    intent = matched(clause) or matched(instant.spoken_form(clause, text))
                 if intent is not None:
                     # Only the accepted clause is the task: its title is what a
                     # later task.activate hands to the planner.
@@ -2485,7 +2485,7 @@ class Session:
         # and "Turn it down. It is late." are still going somewhere.
         if not text.rstrip(" .!").casefold().endswith(clause.rstrip(" .!").casefold()):
             return False
-        intent = matched(clause) or matched(instant.spoken_form(clause))
+        intent = matched(clause) or matched(instant.spoken_form(clause, text))
         if intent is None or intent.kind not in self._WHOLE_KINDS:
             return False
         if intent.kind == "media":
@@ -2587,7 +2587,7 @@ class Session:
                     supports_music_search=spotify.shared() is not None,
                 )
 
-            intent = matched(clause) or matched(instant.spoken_form(clause))
+            intent = matched(clause) or matched(instant.spoken_form(clause, text))
             if intent is not None:
                 if intent.kind == "music" and music is not None:
                     words = intent.text

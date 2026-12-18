@@ -1159,8 +1159,10 @@ def test_pause_with_other_words_is_not_bare(text):
     ],
 )
 def test_said_aloud_it_is_the_sound(said, step):
-    intent = instant.match(instant.spoken_form(said), platform="linux")
+    intent = instant.match(instant.spoken_form(said, said), platform="linux")
     assert intent is not None and (intent.kind, intent.text) == ("volume", step)
+    # Without the whole utterance to judge by, "it" is not rewritten.
+    assert instant.match(instant.spoken_form(said), platform="linux") is None
     # Typed, the planner still decides what "it" is.
     assert instant.match(said.strip(" .?"), platform="linux") is None
 
@@ -1170,4 +1172,22 @@ def test_said_aloud_it_is_the_sound(said, step):
     ["Turn it off.", "Make it bigger.", "Turn it up to eleven.", "Make it louder than before.", "Turn it around."],
 )
 def test_other_things_done_to_it_are_not_the_sound(said):
-    assert instant.match(instant.spoken_form(said), platform="linux") is None
+    assert instant.match(instant.spoken_form(said, said), platform="linux") is None
+
+
+@pytest.mark.parametrize(
+    "said,clause,sound",
+    [
+        ("The music is too quiet. Make it louder.", "Make it louder.", True),
+        ("That is way too loud. Okay, turn it down a bit please.", "Okay, turn it down a bit please.", True),
+        ("Okay so, um, turn it down.", "turn it down.", True),
+        # Codex on #568: "it" is whatever was just talked about.
+        ("The screen is too bright. Turn it down.", "Turn it down.", False),
+        ("The brightness is too low. Turn it up a bit.", "Turn it up a bit.", False),
+        ("The fan is too fast. Turn it down a bit.", "Turn it down a bit.", False),
+        ("This jacket is too stiff. Make it softer.", "Make it softer.", False),
+    ],
+)
+def test_it_is_the_sound_only_when_nothing_else_was_talked_about(said, clause, sound):
+    intent = instant.match(instant.spoken_form(clause, said), platform="linux")
+    assert (intent is not None and intent.kind == "volume") is sound

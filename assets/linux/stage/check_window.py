@@ -1267,13 +1267,19 @@ def main():
             stage.clear()
             # A speech notice temporarily replaces the view, keeping
             # earlier cards available for both expiry and manual dismissal.
-            notice = card("status", "I didn’t get that", variant="notice", text="Please say that again.")
+            notice = card("status", "I didn't get that", variant="notice", text="Please say one request.")
             notice.update(state="error", private=False)
             show(volume)
             show(track)
             for manual in (False, True):
                 evaluate("document.querySelector('#rail [data-action=undo]').focus(); true")
                 show(notice)
+                assert evaluate("""(() => {
+                    const message = document.querySelector('#focus .cc-notice .cc-message');
+                    const line = document.createRange();
+                    line.selectNodeContents(message);
+                    return line.getClientRects().length === 1 && message.scrollWidth <= message.clientWidth;
+                })()"""), "The speech prompt should fit on one line"
                 assert evaluate("document.querySelector('#focus [data-card-id=status]').offsetWidth > 0")
                 assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
                 assert evaluate("""(() => {

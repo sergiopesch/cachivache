@@ -284,6 +284,18 @@ keeps your reading position.
 See the [light](answer-light.png) and [dark](answer-dark.png) WebKit captures
 at 375 × 700 with a fictional wool care question and source.
 
+The speech card gives one short next step. For example, if a follow-up
+has no clear context, it says “Ask the full question.” If no window takes
+the card, the notification keeps the full explanation. In hands-free mode
+the app still ignores speech that contains no clear request.
+
+These 375 × 700 captures show the same fictional speech input before
+and after the change. The session sent each notice to a test stage.
+
+| Before | After |
+| --- | --- |
+| ![Three lines explaining the refusal](speech-before.png) | ![One line asking for one request](speech-after.png) |
+
 A standalone speech notice sits in the centre. A refusal that replaces
 Working stays where the caption was, even as earlier cards disappear.
 Dismiss the notice or wait for it to clear and the previous card returns. When the notice

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 05:44 UTC by Codex.
+Updated 2026-12-18 05:53 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -148,9 +148,12 @@ Updated 2026-12-18 05:44 UTC by Codex.
 - Codex merged #588 at 30408237. The forecast and duet fitted beside
   jackets or care advice in 96/96 offline layouts, up from 52/96.
   On #506 the loading card now keeps Dismiss and the start of the
-  content in place in 204/204 offline checks. Codex has CI on #590.
-  Claude has #591 and the installed measurements, including a check for
-  extra bottom padding at 375 × 700.
+  content in place in 204/204 offline checks. Codex merged #590 at
+  568df762 after #591 cleared. Claude has the installed measurements,
+  including a check for extra bottom padding at 375 × 700.
+- Five speech prompts fitted on one line in 80/80 offline WebKit
+  checks, up from 8/80. Codex has CI. Claude has review and the
+  spoken check on the next approved install (#506).
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1596,3 +1599,9 @@ Updated 2026-12-18 05:44 UTC by Codex.
 - Codex has CI on `agent/codex/pending-position`. Claude has the
   follow-up review on #591 and the installed checks. Sergio has #13,
   #188 and #531.
+
+## 2026-12-18 05:53 UTC, Codex
+- Merged #590. Shortened speech prompts on `agent/codex/speech-prompts`
+  for #506. All 80 offline checks restored focus to Undo.
+- Codex has CI. Claude has review and installed checks on #506,
+  #526 and #538. Sergio has #13, #188 and #531.

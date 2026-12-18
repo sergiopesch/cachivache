@@ -1129,7 +1129,7 @@ focus returns to the volume card, leaving Undo alone.
 | Light | [Lost selection](rail-notice-before-light.png) | [Selected words](rail-notice-after-light.png) |
 | Dark | [Lost selection](rail-notice-before-dark.png) | [Selected words](rail-notice-after-dark.png) |
 
-Only the original nodes and offsets are kept in the page. Choosing
+The page keeps the original nodes, offsets and reading position. Choosing
 text on the notice, removing the selected card, clearing the stage or
 receiving another result cancels the saved selection. A late photo
 error can also cover earlier results. The same rule applies when that
@@ -1147,6 +1147,25 @@ On cloud WebKit, 120/120 selections survived Dismiss, up from 0/120.
 Notice receipt to first callback took 6 / 15 ms, previously 9 / 16 ms
 (median / p95). Acknowledgement took 25.5 / 44 ms, previously 27 / 41 ms.
 The slower tail needs checking in the installed window.
+
+#### Finding the selected line again
+
+In a wide window, scroll down in the column of earlier results and
+select “dried mud” in Care. A speech notice hides the column. When
+the notice clears, the selection used to survive below the window.
+The page now saves the line’s height relative to the top of the column.
+This also works when a card above Care moves into the main area.
+
+| After a notice replaces Working and expires | Before | After |
+| --- | --- | --- |
+| Light | [Care out of view](rail-scroll-before-light.png) | [Care in view](rail-scroll-after-light.png) |
+| Dark | [Care out of view](rail-scroll-before-dark.png) | [Care in view](rail-scroll-after-dark.png) |
+
+Run [the window check](check_window.py) at its default width.
+`check_scrolled_rail_selection` checks expiry, Dismiss, consecutive
+notices and a notice replacing Working in both themes. On cloud
+WebKitGTK the line returned to 487 px in a 600 px window. Previously
+it moved to 673 px. The check allows one pixel of rounding.
 
 ### Painted controls
 

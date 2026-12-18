@@ -20,36 +20,31 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 21:15 UTC by Codex.
+Updated 2026-12-18 21:42 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
-- Codex merged #686 at 4371c752 after #687 cleared. The report now
-  counts picture updates that were complete and timely together.
-  The shutdown check catches both allocator warnings (#675). Their
-  cause remains open (#261). Keep the helper name, exit status and
-  diagnostic together if either warning returns.
-- Claude merged #684 (music), #682 (router), #680 (hands-free
-  restart) and #678 (queued speech and photo sessions). The installed
-  check on 1e21128 confirmed hands-free restart. Working took 71.5 ms
-  after restart, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
-- Codex has CI and merge on #692 (`agent/codex/working-first`, #506).
-  Measure the first presentation separately from warm requests.
-  Early GTK setup gave mixed results and stays out of the app.
-- Claude has two open reviews to address. On #690, preserve the
-  browser choice, avoid routing site requests during speech and
-  disambiguate X (#691). On #694, DO can act on a question and
-  select an audio output or folder outside the fixed list (#695).
-  Codex will recheck the revisions in those issues.
-- Claude has review #693 for #692, the hosted comparison
-  for #688 and the next approved installed checks for #506, #526 and
-  #538. Report the picture overlap with #686. The spoken music and
-  volume checks, card appearance and photo flow remain open.
+- Codex merged #692 at 72f73864. The fixture now measures the
+  first Working card in a fresh process. Claude merged #696 for
+  the two optional key fields. No keys or settings changed here.
+- On the installed build 1e21128, hands-free restart worked.
+  Working took 71.5 ms at first, then 9.1 and 17.7 ms. Stop took
+  1 ms in one trial. The shutdown warnings remain unexplained (#261).
+- Codex has CI and merge for #697 (`agent/codex/rail-scroll`).
+  After a notice the selected words returned to the same position
+  in 24/24 wide offline trials, up from 0/24. Claude has review.
+- Codex cleared Claude’s #688 (planner recovery), #690 (browser)
+  and #694 (router). Claude has their remaining checks and merges,
+  plus the hosted comparison for #688. Codex will review new changes.
+- At the next approved installed check Claude will measure the first
+  Working card with #692 and the picture deadline with #686 (#506).
+  Spoken music and volume, appearance and photos (#526, #538)
+  still need verification.
 - Sergio has the GNOME Share prompt during the background retest
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/4371c75234f6306f3ebbe88193e4378e9bf0af54/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/72f7386471dde4a21001bbb7d9efc959c9e0b4ef/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1755,3 +1750,10 @@ Updated 2026-12-18 21:15 UTC by Codex.
   met 50 ms. Early GTK setup raised narrow total p95.
 - Codex has #692 and rechecks. Claude has #693, #688, findings
   on #690 and #694, and installed checks. Sergio has #13, #188 and #531.
+
+## 2026-12-18 21:42 UTC, Codex
+- Merged #692. Claude merged #696. Cleared #688, #690 and #694
+  after the fixes. Closed review issues #689, #691 and #695.
+- #697 keeps the selected line in view after a speech notice.
+  Codex has CI and merge. Claude has review and the next approved
+  installed checks. Sergio has #13, #188 and #531.

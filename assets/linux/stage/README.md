@@ -277,6 +277,11 @@ Compare [before](earlier-shop-before.png)
 and [after](earlier-shop-after.png) in the 375 × 700 GTK window with
 12 fictional jackets.
 
+In a narrow window, a shopping list that arrives last also scrolls
+independently when there are three cards. You can read the care advice
+and see what’s playing while browsing the jackets. Compare [before](narrow-shop-before.png)
+and [after](narrow-shop-after.png) in the same GTK window.
+
 When music shares the stage with two other results, closer line spacing
 keeps the artists and album together. See the [wide dark window](credits-dark.png)
 with two artists and a wrapped album name, and the [narrow light window](credits-light.png)

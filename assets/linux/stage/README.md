@@ -290,6 +290,11 @@ window moves scrolling to the page and keeps the current jacket in
 view. Compare [before](narrow-shop-before.png)
 and [after](narrow-shop-after.png) in the same GTK window.
 
+With three results in the narrow window, the answer uses smaller type
+so you can still see what’s playing while prices load. Compare
+[before](care-before.png) and [after](care-after.png) in the 375 × 700
+GTK window with fictional jackets. Longer answers still scroll in full.
+
 When music shares the stage with two other results, closer line spacing
 keeps the artists and album together. See the [wide dark window](credits-dark.png)
 with two artists and a wrapped album name, and the [narrow light window](credits-light.png)

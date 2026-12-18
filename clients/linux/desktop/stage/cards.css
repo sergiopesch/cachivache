@@ -47,8 +47,10 @@
   }
   /* Answers grow with each update. Keep the inset edge without the outer blur. */
   :where(html:not(.cc-high-contrast)) .cc-answer { box-shadow: var(--cc-lens); }
-  /* Avoid repainting inset shadows as pictures fill in. */
-  :where(html:not(.cc-high-contrast)) .cc-shop { box-shadow: none; }
+  /* Avoid repainting shadows as pictures fill in. Keep the usual
+     glass on the provider notice until the try-on preview arrives. */
+  :where(html:not(.cc-high-contrast)) .cc-shop,
+  :where(html:not(.cc-high-contrast)) .cc-card:has(> .cc-tryon) { box-shadow: none; }
 }
 /* WebKitGTK 2.52 matches neither value of this preference. */
 @media (prefers-reduced-transparency: reduce) {

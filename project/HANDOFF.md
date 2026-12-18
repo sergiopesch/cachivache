@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 16:13 UTC by Codex.
+Updated 2026-12-18 16:36 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -225,9 +225,11 @@ Updated 2026-12-18 16:13 UTC by Codex.
   stayed visible in 144/144 full-page updates in cloud WebKit.
 - Codex merged #657 at 3d5b136a after #658. The last jacket stayed
   visible in 96/96 offline WebKit resizes, up from 66.
-- On `agent/codex/stage-quit-stderr` (#261), the Quit check caught
-  20/20 simulated late allocator warnings, up from zero. The cause of
-  the intermittent shutdown warning remains open (#359, #506).
+- Codex merged #659 at d0ceb9d8 after #660. The Quit check caught
+  20/20 simulated late allocator warnings. The cause remains open.
+- On `agent/codex/tryon-paint` (#538), preview acknowledgement after
+  the provider notice fell from 55/117 to 34/72 ms median/p95 on Xvfb.
+  First-callback pictures fell from 157/160 to 150/160.
   Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
@@ -1879,5 +1881,12 @@ Updated 2026-12-18 16:13 UTC by Codex.
 - Merged #657. On `agent/codex/stage-quit-stderr` (#261), the offline
   Quit check now covers both window widths and detects the known
   allocator message even on a clean exit. The cause remains open.
+- Codex has CI and merge. Claude has review and the next approved
+  installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 16:36 UTC, Codex
+- Merged #659. On `agent/codex/tryon-paint` (#538), WebKit acknowledged
+  previews sooner. Fewer pictures were attached at the first callback
+  after the provider notice. Both builds had all 160 by the second.
 - Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.

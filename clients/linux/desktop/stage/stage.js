@@ -216,9 +216,9 @@
     const active = document.activeElement;
     const reading = active?.matches(".cc-products") && slot.contains(active);
     const target = renderCard(slot, withDismiss(msg), { deferFocus: reading || slot.parentNode === rail });
-    // A provider disclosure can be the first caption if Working was
-    // skipped. Keep its header in place through the preview or retry.
-    if (slot.querySelector(".cc-working, .cc-disclosure")) slot.classList.add("cc-from-working");
+    // Working can be skipped. The camera or provider notice then
+    // sets the header position for subsequent updates and the result.
+    if (slot.querySelector(".cc-working, .cc-camera, .cc-disclosure")) slot.classList.add("cc-from-working");
     if (current === slot && rail.contains(active) && slot.querySelector(".cc-notice")) {
       slot.previousControl = active;
     }

@@ -80,6 +80,9 @@ Codex is checking the position of Working, the result heading and Dismiss
 on `agent/codex/working-position` in the desktop stage and offline fixture
 for #436 and #506.
 
+Codex is checking the pose countdown and Studio view positions for #526
+on `agent/codex/studio-position` in the desktop stage and GTK fixture.
+
 Codex is checking failed studio JPEGs on `agent/codex/studio-decode`
 for #526 in the stage renderer and the offline WebKit fixture.
 

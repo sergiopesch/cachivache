@@ -2025,7 +2025,7 @@ class Session:
         if command is not None:
             # A question asked sideways is never a command (as for DO).
             intent = None if answers.wondered(said) else self._routed_intent(command, said)
-            if intent is None:
+            if intent is None or intent is self._REFUSED_OPEN:
                 log(f"task {t.id} decide: {call.name} has no instant line")
                 return None
             await self._clear_stage(True)
@@ -2053,6 +2053,10 @@ class Session:
         re.I,
     )
     _DO_VOLUME = re.compile(r"[+-]?\d{1,3}|mute|unmute")
+
+    # What `_routed_intent` returns for an open his own words refuse or
+    # only ask about: no instant line, and no planner either.
+    _REFUSED_OPEN = object()
 
     def _routed_intent(self, command, request):
         """The instant line for a command the router wrote for `request`, or
@@ -2082,7 +2086,12 @@ class Session:
             return intent if self._DO_VOLUME.fullmatch(intent.text) else None
         if intent.kind != "open":
             return None
-        if self._NOT_OPEN.search(request) or self._NO_OPEN.search(request.replace("\u2019", "'")):
+        if self._NO_OPEN.search(request.replace("\u2019", "'")):
+            # Round 35c: "how do I open X?" came back as DO open X. His words
+            # ask about opening or refuse it. Decided on the parsed intent,
+            # whatever wording the router used: the caller plans nothing.
+            return self._REFUSED_OPEN
+        if self._NOT_OPEN.search(request):
             # 18 Dec round 31: "Close or brave windows." came back as
             # DO open brave windows. Nothing opens for a request to close.
             return None
@@ -2207,17 +2216,12 @@ class Session:
                 intent = self._routed_intent(out.text, request)
             log(
                 f"task {t.id} router: DO after {out.ms.get('route', 0):.0f}ms "
-                f"-> {intent.kind if intent else 'no instant line'}"
+                f"-> {getattr(intent, 'kind', 'no instant line')}"
             )
+            if intent is self._REFUSED_OPEN:
+                return await self._asked_not_told(t, "a question or refusal about opening")
             if intent is not None:
                 return await self.run_instant(t, intent, stt_ms=b.stt_ms, budget=self._left(started))
-            if re.match(r"(?:open|go to)\b", out.text.strip(), re.I) and self._NO_OPEN.search(
-                request.replace("\u2019", "'")
-            ):
-                # Round 35c: "how do I open X?" came back as DO open X. His
-                # words ask about opening or refuse it: nothing opens, and
-                # the planner does not work the screen for it either.
-                return await self._asked_not_told(t, "a question or refusal about opening")
             out = None
         if out is None and subject is not None:
             # "What about in Madrid?" is never a reason to work the screen

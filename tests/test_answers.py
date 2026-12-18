@@ -2959,6 +2959,10 @@ def test_a_router_command_never_runs_past_the_guards(monkeypatch, said, reply):
         ("Please don't put YouTube on.", "DO go to YouTube"),
         ("No pongas YouTube ahora.", "DO go to YouTube"),
         ("Explain how to open the calculator.", "DO open Calculator"),
+        # Codex on #716: whatever wording the router used for the open.
+        ("Please don't put YouTube on.", "DO launch YouTube"),
+        ("Please don't put YouTube on.", "DO take me to YouTube"),
+        ("Please don't put YouTube on.", "DO go  to YouTube"),
     ],
 )
 def test_a_question_or_refusal_about_opening_opens_nothing_and_is_not_planned(monkeypatch, said, reply):

@@ -361,8 +361,9 @@ _HEARD_NEWT = re.compile(
 # "Unmute." comes out as "Un-yout.", "Un-ute.", "Un-Ut." or "Unute."
 # (rounds 22 and 23, 40 of 40). Only those spellings: "Un yute." is
 # Spanish and "Unut." Turkish (Codex on #604).
+# Round 25 wrote it "Un-Newt." or "Un-neut." 19 times of 20.
 _HEARD_UNMUTE = re.compile(
-    r"(?:(?:ok|okay|um|uh)[,.]?\s+)?(?:un-(?:yout|ute|ut)|unute)(?P<what>\s+the\s+(?:sound|volume))?\.?", re.I
+    r"(?:(?:ok|okay|um|uh)[,.]?\s+)?(?:un-(?:yout|ute|ut|newt|neut)|unute)(?P<what>\s+the\s+(?:sound|volume))?\.?", re.I
 )
 
 
@@ -375,6 +376,16 @@ _TOO_COMMA = re.compile(
     r"(?:(?:way\s+|far\s+|much\s+)?too|a\s+bit|very|really|so)\s+(loud|quiet)),\s+"
     rf"((?:(?:so|please|can\s+you|could\s+you)\s+)*(?:turn\s+it\s+(up|down)|make\s+it{_A_BIT}\s+(louder|quieter|softer))"
     rf"{_A_BIT}(?:,?\s+please)?[.!]?\s*)$",
+    re.I,
+)
+
+
+# "Um, next song." is written "I'm next song." (round 25). Only as the
+# whole final utterance: "I'm next song. I changed my mind." and a peek
+# stay as heard (Codex on #616).
+_HEARD_UM_NEXT = re.compile(
+    r"(?:(?:ok|okay|so|well|right|alright),?\s+)*i['’]?m,?\s+(?P<which>next|previous)\s+(?P<what>song|track)"
+    r"(?:,?\s+please)?[.!]?",
     re.I,
 )
 
@@ -417,6 +428,9 @@ def heard_play(text: str, *, music: bool = True, final: bool = True) -> str:
             m = heard.fullmatch(text.strip())
             if m:
                 return f"{said}{(m.group('what') or '').lower()}."
+        m = _HEARD_UM_NEXT.fullmatch(text.strip())
+        if m:
+            return f"Um, {m.group('which').lower()} {m.group('what').lower()}."
     quote = _QUOTE.search(text)
     if not quote:
         text = _too_comma(text)

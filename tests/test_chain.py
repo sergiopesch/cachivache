@@ -533,6 +533,11 @@ def test_a_weather_correction_joined_to_an_action_runs_only_when_it_is_the_last_
         "Turn it up and then turn it down.",
         "Turn it up and turn the sound down.",
         "Make it louder and then make it a bit quieter.",
+        # Codex on #584: a polite or questioning tone is still the clash.
+        "Turn it up and then turn it down?",
+        "Could you turn the volume up and then turn it down?",
+        "Open the calculator. Turn it up and then turn it down?",
+        "Do turn it up and then turn it down.",
         # Codex on #584: inside a list nothing else may run either, and the
         # named direction may come first.
         "Play some music. Turn it up and then turn it down.",

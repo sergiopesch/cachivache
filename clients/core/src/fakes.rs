@@ -226,6 +226,14 @@ impl Launcher for FakeLauncher {
         true
     }
 
+    fn supports_url(&self) -> bool {
+        true
+    }
+
+    fn supports_url_brave(&self) -> bool {
+        true
+    }
+
     fn supports_desktop_id(&self) -> bool {
         true
     }

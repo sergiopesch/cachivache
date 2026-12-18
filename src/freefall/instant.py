@@ -666,6 +666,76 @@ def media_op(low: str) -> str | None:
     return None
 
 
+# Websites opened by name. A closed list: the address is ours, never the
+# speaker's words. Keys are what Whisper writes, lower case.
+_SITES = {
+    "x": "https://x.com/home",
+    "twitter": "https://x.com/home",
+    "youtube": "https://www.youtube.com/",
+    "you tube": "https://www.youtube.com/",
+    "whatsapp": "https://web.whatsapp.com/",
+    "whats app": "https://web.whatsapp.com/",
+    "what's app": "https://web.whatsapp.com/",
+    "gmail": "https://mail.google.com/",
+    "google": "https://www.google.com/",
+    "google maps": "https://www.google.com/maps",
+    "google calendar": "https://calendar.google.com/",
+    "google drive": "https://drive.google.com/",
+    "github": "https://github.com/",
+    "git hub": "https://github.com/",
+    "netflix": "https://www.netflix.com/",
+    "instagram": "https://www.instagram.com/",
+    "facebook": "https://www.facebook.com/",
+    "linkedin": "https://www.linkedin.com/feed/",
+    "reddit": "https://www.reddit.com/",
+    "amazon": "https://www.amazon.co.uk/",
+    "wikipedia": "https://www.wikipedia.org/",
+    "chatgpt": "https://chatgpt.com/",
+    "claude": "https://claude.ai/",
+    "hacker news": "https://news.ycombinator.com/",
+}
+_SITE = re.compile(
+    r"^(?:(?:ok(?:ay)?|now|so|and|please)[, ]+)*"
+    r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|let'?s\s+|let\s+us\s+|i\s+want\s+to\s+|i'?d\s+like\s+to\s+)?"
+    r"(?P<verb>open(?:\s+up)?|go\s+(?:in)?to|go\s+on(?:\s+to)?|go\s+onto|take\s+me\s+to|look\s+at|show\s+me|pull\s+up|bring\s+up|launch)\s+"
+    r"(?:(?P<my>my)\s+|the\s+)?"
+    r"(?P<name>[a-z' ]+?)"
+    r"(?P<what>[\s-]+(?:feed|home\s*page|page|website|web\s+site|site|app|application))?"
+    r"(?:\s+(?:in|on|from|with|using)\s+(?:(?:my|the)\s+)?(?:(?P<brave>brave)(?:\s+(?:web\s+)?browser)?|(?:web\s+)?browser))?"
+    r"(?:[, ]+please)?[.?!]*$"
+)
+
+
+def is_site(address: str) -> bool:
+    """True for an address on the brain's own list, and nothing else."""
+    return address in _SITES.values()
+
+
+def site_url(low: str, *, brave: bool = False) -> str | None:
+    """The address for "open YouTube" / "can you go into my X feed in my
+    browser", or None. `low` is the cleaned request in lower case.
+
+    The whole request must be the one site: anything else said beside it
+    (a search, a second request, a name off the list) keeps its usual path.
+    `brave`: the client's default browser is Brave (`open.url_brave`), so a
+    request that names Brave gets the browser it asked for; without it such
+    a request keeps its usual path.
+    """
+    m = _SITE.match(low)
+    if not m or (m["brave"] and not brave):
+        return None
+    name = " ".join(m["name"].split())
+    # Whisper writes the letter as a word before "feed" ("my ex-feed").
+    if name == "ex" and m["what"] and "feed" in m["what"]:
+        name = "x"
+    # A lone letter is too easy to mishear, and "the X" can be a mark on
+    # screen: "X" needs "my", "feed" or a verb that only fits a place
+    # ("open X", "go to X"), never "look at X" or "show me the X".
+    if name == "x" and not (m["my"] or m["what"] or m["verb"].startswith(("open", "go"))):
+        return None
+    return _SITES.get(name)
+
+
 def _clean(text: str) -> str:
     s = text.strip().replace("’", "'")
     s = _POLITE.sub("", s)
@@ -727,6 +797,8 @@ def _match(
     supports_media: bool = False,
     supports_brave_snap: bool = False,
     supports_now_playing: bool = False,
+    supports_url: bool = False,
+    supports_url_brave: bool = False,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
 
@@ -762,6 +834,11 @@ def _match(
             ):
                 return None
             return Intent("open", text=app, app_only=True, remember_outcome=brave)
+
+        # A named website: its address goes to the default browser, with no
+        # screen driving. Full-screen sessions of clients with `open.url`.
+        if supports_url and not guide and private_target is None and (url := site_url(low, brave=supports_url_brave)):
+            return Intent("open", text=url)
 
         # Music: the Spotify app over MPRIS, for clients with `media.mpris`.
         # In Guide the planner explains instead (Guide never acts).
@@ -860,8 +937,11 @@ def _match(
         return Intent("type", text=body)
 
     if verb == "open" and rest:
-        name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
+        name = re.sub(r"^(?:up\s+)?(?:(?:the|my)\s+)?", "", rest, flags=re.I).strip()
         name = re.sub(r"\s+(app|application)$", "", name, flags=re.I).strip()
+        # "Brave browser" is the app "Brave". Any other browser keeps its
+        # full name ("Tor Browser", "the web browser").
+        name = re.sub(r"^(brave)\s+(?:web\s+)?browser$", r"\1", name, flags=re.I)
         name = re.sub(r"\s+folder$", "", name, flags=re.I).strip()
         if (
             not name

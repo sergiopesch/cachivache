@@ -1822,6 +1822,36 @@ class Session:
             return None
         return instant.Intent("open", text=url, web=True)
 
+    async def _decided_quit(self, t, call, said, decision):
+        """The quit line for a decided `close`, or None. Only the whole app,
+        every window (Sergio, 18 Dec 21:50 UTC), on a client that can.
+        Quitting loses unsaved text, so one model's word is not enough:
+        the tool caller and the classifier must both have heard a close
+        (`decide.agreed`), his own words must name the app, and a separate
+        yes-or-no question about exactly this app and "every window" must
+        come back a clear yes. Anything less quits nothing. One window or
+        one tab has no direct tool yet."""
+        from ..tools import answer as answers
+        from ..tools import decide as deciding
+
+        what = " ".join(str(call.args.get("what") or "").split()).lower()
+        if call.args.get("scope") != "all_windows" or "quit.app" not in self.capabilities:
+            return None
+        if not what or len(what) > instant.MAX_OPEN_CHARS or not instant._OPEN_NAME.match(what):
+            return None
+        if answers.wondered(said) or not deciding.agreed(decision, "close"):
+            return None
+        if not re.search(rf"\b{re.escape(what)}\b", said.lower()):
+            return None
+        yes = await deciding.sure(
+            said,
+            deciding.Q_QUIT.format(what=what),
+            openai_key=self.cfg.api_key("openai"),
+            typesafe_key=self.cfg.api_key("typesafe"),
+        )
+        log(f"task {t.id} decide: quit confirmed={yes}")
+        return instant.Intent("quit", text=what) if yes else None
+
     @staticmethod
     def _decided_request(call) -> str | None:
         """A decision's lookup as the text the answer tier looks up (weather,
@@ -1888,6 +1918,23 @@ class Session:
             intent = self._decided_site(call, said, decision)
             if intent is None:
                 log(f"task {t.id} decide: open_site has no address this client may open")
+                return None
+            await self._clear_stage(True)
+            if self._spent(began):
+                return await self._out_of_time(t)
+            await self.run_instant(t, intent, budget=self._left(began))
+            return _DECIDED
+        if call.name == "close":
+            try:
+                # The confirming question shares the task's one limit.
+                async with asyncio.timeout(self._left(began)):
+                    intent = await self._decided_quit(t, call, said, decision)
+            except TimeoutError:
+                intent = None
+            if self._spent(began):
+                return await self._out_of_time(t)
+            if intent is None:
+                log(f"task {t.id} decide: close has no direct tool for that")
                 return None
             await self._clear_stage(True)
             if self._spent(began):
@@ -3054,6 +3101,7 @@ class Session:
                 b.executor.app_only = intent.app_only
                 b.executor.web_ok = intent.kind == "open" and (instant.is_site(intent.text) or intent.web)
                 b.executor.web_url = intent.text if b.executor.web_ok else None
+                b.executor.quit_ok = intent.kind == "quit"
                 await self.publish_tasks()
                 b.stt_ms = stt_ms
                 with timed_turn(b, 1, instant=True):

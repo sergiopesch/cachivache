@@ -1376,3 +1376,7 @@ def test_brave_browser_is_the_app_brave_and_other_browsers_keep_their_names():
 )
 def test_a_named_site_becomes_only_a_bare_https_host(site, address):
     assert instant.site_address(site) == address
+
+
+def test_a_quit_intent_is_one_quit_line():
+    assert instant.plan(instant.Intent("quit", text="brave"), 100, 100) == ['quit "brave"']

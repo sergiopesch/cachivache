@@ -160,6 +160,12 @@ on one side and not here fails the tests.
   `open.url_brave` adds that the default handler for https is Brave
   (`gio mime x-scheme-handler/https` at session start): only then does a
   request that names Brave use the shortcut.
+- `quit.app`: the client runs `quit "App"`: it asks the running app with
+  that name (an installed app, never a folder) to quit, all of its
+  windows, with a polite request the app may answer with its own prompt
+  about unsaved work; it never forces it. Full-screen sessions only. The
+  brain sends the line only for a spoken request that names the app,
+  never because a model wrote it.
 - `decides.disclosed`: the client tells the user which services
   `session.created` `decides` names. With the decision step on
   (`decide_tools`), the brain sends a whole spoken utterance (text only)

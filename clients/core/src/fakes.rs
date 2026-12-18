@@ -234,6 +234,18 @@ impl Launcher for FakeLauncher {
         true
     }
 
+    fn supports_quit(&self) -> bool {
+        true
+    }
+
+    fn quit(&self, name: &str) -> Result<&'static str, String> {
+        // Recorded beside the opens, marked, so tests can tell them apart.
+        self.opened
+            .borrow_mut()
+            .push((format!("quit:{name}"), OpenScope::AppOnly));
+        Ok("fake-quit")
+    }
+
     fn supports_desktop_id(&self) -> bool {
         true
     }

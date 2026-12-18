@@ -1326,3 +1326,25 @@ def test_only_the_one_address_the_brain_built_passes(address):
     cmd = commands.Command("open", {"text": address}, f'open "{address}"', 0)
     res = asyncio.run(ex.execute(cmd, None))
     assert res.error and res.error.startswith("bad_command: open takes an app or folder name")
+
+
+@pytest.mark.parametrize("ok, caps", [(False, ["quit.app"]), (True, [])])
+def test_a_model_never_quits_an_app(ok, caps):
+    """Only the brain's own line for a spoken request that named the app."""
+    from freefall import commands
+    from freefall.server.dispatch import WireSink
+
+    class S:
+        capabilities = caps
+        mode = "dry-run"
+        local = False
+
+        def scripted_ok(self, mode):
+            return True
+
+    ex = WireSink.__new__(WireSink)
+    ex.s, ex.scripted, ex.web_ok, ex.quit_ok = S(), False, False, ok
+    cmd = commands.parse_line('quit "Brave"')
+    assert cmd.verb == "quit" and cmd.args == {"text": "Brave"}
+    res = asyncio.run(ex.execute(cmd, None))
+    assert res.error and res.error.startswith("bad_command: only a spoken request")

@@ -331,6 +331,9 @@ class WireSink(Executor):
         # The one address the brain itself built for this run (a bare
         # https host for a site the decision step named), or None.
         self.web_url = None
+        # True only while the brain runs its own `quit` line for a request
+        # that named the app: a model never quits one.
+        self.quit_ok = False
         self.clipboard_said = False
 
     async def execute(self, cmd, frame):
@@ -350,6 +353,8 @@ class WireSink(Executor):
             ours = instant.is_site(address) or address == getattr(self, "web_url", None)
             if not (self.web_ok and "open.url" in s.capabilities and ours):
                 return ExecResult(cmd, error="bad_command: open takes an app or folder name, not an address")
+        if cmd.verb == "quit" and not (self.quit_ok and "quit.app" in s.capabilities):
+            return ExecResult(cmd, error="bad_command: only a spoken request that names the app quits it")
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:
             # The brain refuses these first; this holds even if a caller skips it.
             return ExecResult(cmd, error="guide_mode: Guide never acts")

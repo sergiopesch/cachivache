@@ -230,7 +230,12 @@ def loopback_url(url: str) -> str:
 # Picked on the ThinkPad (17 Dec, 8 clips x 4 prompts, file and mic path):
 # names alone fixed "Unico" but turned "trench coat" into "Crinchcoat";
 # this one got both right and cost nothing (150 ms median either way).
-LOCAL_PROMPT = "Zara, Uniqlo, Burberry, trench coat, jeans, sneakers, jacket, Spotify, Cachivache."
+# 18 Dec: with names only, a lone "Pause." came out as "Paws." (7 of 12
+# clips; 11 of 12 right with no prompt). The command words at the end
+# bring it back (12 of 12) and keep the names.
+LOCAL_PROMPT = (
+    "Zara, Uniqlo, Burberry, trench coat, jeans, sneakers, jacket, Spotify, Cachivache. Pause, stop, next song, volume."
+)
 
 
 class LocalWhisper(OpenAITranscription):

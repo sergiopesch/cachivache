@@ -265,6 +265,16 @@ action. It stays in place when the preview or a retry notice replaces
 the sending card, even if the window skipped the Working message.
 The stage ignores the shop link.
 
+The preview keeps the tinted surface and border. Dropping the shadow
+reduces the work WebKit does as the picture appears. The provider
+notice and high-contrast view keep their previous styling. These
+375 × 700 captures use a synthetic drawing. No photo was sent.
+
+| Before | After |
+| --- | --- |
+| ![Jacket preview with shadow](tryon-edge-before-light.png) | ![Preview with a plain edge](tryon-edge-after-light.png) |
+| [Before in dark mode](tryon-edge-before-dark.png) | [After in dark mode](tryon-edge-after-dark.png) |
+
 Before a try-on upload, the brain can ask whether the provider notice
 appeared. The desktop keeps the one-use acknowledgement out of the page
 and logs. It replies only for the latest private sending card, after the
@@ -284,6 +294,22 @@ Run the window check below with `--tryon-timings`, then repeat with
 `--narrow`. It draws ten fresh synthetic JPEGs in each theme after four
 warm-ups. The three picture counts below have a limit of one here.
 The clock stops at WebKit’s acknowledgement after two animation callbacks.
+
+On cloud Xvfb, four passes per build gave 80 previews per width across
+both themes. Times below run from arrival at the desktop to WebKit’s
+acknowledgement. The first callback counts pictures already attached
+to the card. All pictures were attached by the second callback.
+
+| Window | Median / p95 on d0ceb9d8 | Median / p95 without shadow | Pictures at first callback |
+| --- | --- | --- | --- |
+| 960 × 600 | 59 / 101 ms | 38 / 90 ms | 75/80 on both |
+| 375 × 700 | 48 / 85 ms | 29 / 84 ms | 78/80 → 71/80 |
+
+When the provider notice came first, acknowledgement across both widths
+fell from 55 / 117 ms to 34 / 72 ms. Fewer pictures were attached at the
+first callback (150/160, down from 157/160). On both builds, 159/160
+were attached within 16 ms of the preview entering the page. These
+checks cannot establish when the display showed the picture.
 
 ## Product pictures
 
@@ -861,13 +887,14 @@ See `check_notice_selection` in [the window check](check_window.py).
 
 ### Painted controls
 
-Add `--contrast` to the window check above to test the weather heading,
-Dismiss icon and volume Undo label in both themes (GTK 4.10 or newer).
-The fixture asks WebKit for two in-memory images of its own synthetic
-view after the timing loop. It hides just the three foreground elements
-for the second image, preserving their layout and the background beneath
-each one. It never reads the desktop, connects to the running app or
-saves an image.
+Add `--contrast` to the window check above to test the try-on price,
+provider credit and Dismiss icon, then the weather heading, Dismiss
+icon and volume Undo label in both themes (GTK 4.10 or newer).
+`--timings-only` skips the try-on check. For each set of three targets,
+the fixture asks WebKit for two in-memory images of its own synthetic
+view. It hides the targets for the second image, preserving their layout
+and the background beneath each one. It never reads the desktop,
+connects to the running app or saves an image.
 
 The check compares the relative luminance of matching pixels. It requires
 at least eight pixels per target to reach a contrast ratio of 4.5 to 1

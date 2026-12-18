@@ -61,14 +61,9 @@ def luminance(image):
     return at
 
 
-def check_contrast(view, evaluate):
+def check_contrast(view, evaluate, targets):
     # Compare the same pixels with and without the ink. The glass, gradients
     # and button backgrounds stay in place. CSS colours alone miss occlusion.
-    targets = {
-        "#focus h2": ("title", 4.5),
-        "#focus .cc-close svg": ("Dismiss", 3.0),
-        "#rail [data-action=undo] span": ("Undo", 4.5),
-    }
     wait_for(lambda: evaluate("!document.getAnimations().length"))
     selectors = json.dumps(list(targets))
     bounds = f"""JSON.stringify({selectors}.map(selector => {{
@@ -584,7 +579,7 @@ def delay_photo_error(evaluate):
     })()""")
 
 
-def check_tryon(stage, show, evaluate, *, timings=False):
+def check_tryon(stage, show, evaluate, *, timings=False, contrast=False):
     """A single private JPEG with a visible provider, no product link or purchase action."""
 
     def picture(width, height, tint=0):
@@ -672,6 +667,16 @@ def check_tryon(stage, show, evaluate, *, timings=False):
         assert evaluate("document.querySelector('.cc-item strong').textContent", text=True) == name
         assert msg["data"]["provider"] in evaluate("document.querySelector('.cc-credit').textContent", text=True)
         evaluate("document.querySelector('#focus .cc-close').focus(); true")
+    if contrast:
+        check_contrast(
+            stage.view,
+            evaluate,
+            {
+                "#focus .cc-credit": ("Provider credit", 4.5),
+                "#focus .cc-price": ("Try-on price", 4.5),
+                "#focus .cc-close svg": ("Try-on Dismiss", 3.0),
+            },
+        )
     # A damaged JPEG may pass the header check and fail after the first
     # announcement. Delay the callback to exercise that order every time.
     damaged = changed(image="data:image/jpeg;base64,/9j/wAAICAABAAEA")
@@ -1432,7 +1437,7 @@ def main():
             check_working_position(stage, show, evaluate, track, volume, forecast)
             check_camera_dismiss(stage, show, evaluate, actions)
             check_studio(stage, show, evaluate)
-            check_tryon(stage, show, evaluate)
+            check_tryon(stage, show, evaluate, contrast=args.contrast)
             check_shop_page_end(stage, show, evaluate)
             check_return_to_list(stage, show, evaluate, forecast)
             check_thumbnails(show, evaluate)
@@ -1647,7 +1652,15 @@ def main():
         times = sorted(samples[5:])
         print(f"{scheme.value_nick} n=30 median={statistics.median(times):.1f} ms p95={times[28]:.1f} ms")
         if args.contrast:
-            check_contrast(stage.view, evaluate)
+            check_contrast(
+                stage.view,
+                evaluate,
+                {
+                    "#focus h2": ("title", 4.5),
+                    "#focus .cc-close svg": ("Dismiss", 3.0),
+                    "#rail [data-action=undo] span": ("Undo", 4.5),
+                },
+            )
         if not args.timings_only:
             # Exercise the live bridge as well as renderCard. The same Undo
             # must stay focused when its slot moves in either direction.

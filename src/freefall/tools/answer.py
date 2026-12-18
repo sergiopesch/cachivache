@@ -186,12 +186,29 @@ _CANCEL = re.compile(
 )
 
 
+# A remark about the loudness that only seeks agreement ("That is too loud,
+# isn't it?"). Said aloud it asks for nothing, yet as a question it went to
+# the router and the planner, which turned the volume down in 9 of 12 runs
+# on the ThinkPad (rounds 25 and 26). "Is it too loud?" and "That is too
+# loud, turn it down." are not this.
+_LOUD_REMARK = re.compile(
+    r"(?:that|this|it|the (?:music|sound|volume))(?:'s| is) "
+    r"(?:(?:way |far |much )?too |a bit |very |really |so |quite |rather )?(?:loud|quiet|noisy)(?: in here)?"
+    r",? (?:isn't it|is it not|don't you think|right|huh|eh)\?",
+    re.I,
+)
+
+
 def _is_request(clause: str) -> bool:
     from ..instant import bare_pause
 
     # "slim jeans on Zara" has no request word but can only be a shop search.
     # A bare pause as Whisper may write it ("Paws.") is one too, so it is
     # never dropped as chatter next to a request it would undo.
+    # Also behind a joiner ("And it's loud, isn't it?"), which would
+    # otherwise pass as a follow-up question (Codex on #625).
+    if _LOUD_REMARK.fullmatch(_JOINER.sub("", clause.strip())):
+        return False
     return (
         clause.rstrip().endswith("?")
         or bare_pause(clause)
@@ -261,6 +278,36 @@ def _split(text: str) -> list[str]:
     return [p.strip(" ,").translate(_SHOW) for p in pieces if p and p.strip(" ,")]
 
 
+def _plain(text: str) -> str:
+    return text.replace("\u2019", "'").replace("\u2018", "'")
+
+
+def _heard(text: str) -> tuple[list[str], bool]:
+    """(the clauses of a spoken transcript to judge, whether it holds a
+    reversal that sends nothing).
+
+    Clauses that are wholly a loudness remark (_LOUD_REMARK, also behind a
+    joiner: "Also, it's loud, isn't it?") are left out, so the "also" or
+    "don't you think" in one never qualifies or cancels the request beside
+    it. The others stay the clauses _split found, in order and never
+    rejoined: text that _split kept apart never runs together (#173, Codex
+    on #625). A reversal anywhere after the start ("…, cancel that") or in
+    any of several clauses counts; only a request that opens with one and
+    is all that was said ("Cancel my 3 pm reminder") stands. A dropped
+    remark still counts as a clause for that, so "It's loud, isn't it?
+    Cancel that." stays a reversal."""
+    text = _plain(text.strip())
+    said = [_plain(p) for p in _split(text)]
+    parts = [p for p in said if not _LOUD_REMARK.fullmatch(_JOINER.sub("", p.strip()))]
+    if len(parts) == len(said):
+        cancelled = any(m.start() > 0 for m in _CANCEL.finditer(text)) or (
+            len(said) > 1 and any(_CANCEL.search(p) for p in said)
+        )
+    else:
+        cancelled = any(_CANCEL.search(p) for p in parts)
+    return parts, cancelled
+
+
 def spoken_clause(text: str) -> str | None:
     """The one request in a spoken transcript, or None (see _strict_clause).
     Also found when chatter runs into it or a joiner leads it ("…, um, play
@@ -283,14 +330,10 @@ def _strict_clause(text: str) -> str | None:
     a request, when another clause qualifies or corrects it ("only if",
     "unless", "actually"), or when any clause cancels ("cancel that",
     "forget it"), since dropping that would change the request."""
-    parts = _amended([p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())])
-    if parts is None:
-        return None
-    text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
-    # A reversal anywhere after the start ("…, cancel that") or in any of
-    # several clauses sends nothing. Only a request that opens with one
-    # ("Cancel my 3 pm reminder") stands as a whole.
-    if any(m.start() > 0 for m in _CANCEL.finditer(text)) or (len(parts) > 1 and any(_CANCEL.search(p) for p in parts)):
+    heard, cancelled = _heard(text)
+    parts = _amended(heard)
+    # A reversal sends nothing (see _heard).
+    if parts is None or cancelled or (len(parts) > 1 and any(_CANCEL.search(p) for p in parts)):
         return None
     requests = [p for p in parts if _is_request(p)]
     if len(requests) != 1:
@@ -361,12 +404,12 @@ def spoken_requests(text: str) -> list[str] | None:
     no hosted model sees more than one clause at a time (#173). None under
     the same rules as spoken_clause: nothing that reads as a request, a
     clause that qualifies or corrects another, or a cancellation."""
-    amended = _amend([p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())])
-    if amended is None:
+    heard, cancelled = _heard(text)
+    amended = _amend(heard)
+    if amended is None or cancelled:
         return None
     parts, split_off = amended
-    text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
-    if any(m.start() > 0 for m in _CANCEL.finditer(text)) or (len(parts) > 1 and any(_CANCEL.search(p) for p in parts)):
+    if len(parts) > 1 and any(_CANCEL.search(p) for p in parts):
         return None
     requests = []
     for part in parts:

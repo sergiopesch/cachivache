@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is testing longer care answers beside music and twelve jackets
+for #506 on `agent/codex/care-answer` in the stage and offline fixture.
+
 Codex is checking shopping results arriving last in the narrow stage
 for #506 on `agent/codex/narrow-jackets` in the stage and offline fixture.
 
@@ -79,6 +82,9 @@ and its WebKit fixture on `agent/codex/refusal-position` (#506).
 Codex is checking the position of Working, the result heading and Dismiss
 on `agent/codex/working-position` in the desktop stage and offline fixture
 for #436 and #506.
+
+Codex is checking the pose countdown and Studio view positions for #526
+on `agent/codex/studio-position` in the desktop stage and GTK fixture.
 
 Codex is checking failed studio JPEGs on `agent/codex/studio-decode`
 for #526 in the stage renderer and the offline WebKit fixture.

@@ -114,9 +114,13 @@ together so that the two themes are easy to compare.
 
 ## Studio view
 
-The camera card gives way to a private studio card. It shows up to
-three checked poses on white. Each picture keeps its proportions and
-the caption stays in place while the JPEG loads. The card distinguishes
+The countdown stays in place as the pose instructions change. Dismiss
+stays in the same spot when the photos appear, even if the camera card
+was the first thing on screen.
+
+The private studio card shows up to three checked poses on white.
+Each picture keeps its proportions and the caption stays in place
+while the JPEG loads. The card distinguishes
 a dry run from a confirmed save. Empty or invalid sets show a retry notice.
 If WebKit cannot open one photo, the notice replaces all the poses and
 the save label. Dismiss keeps keyboard focus.
@@ -285,6 +289,11 @@ and see what’s playing while browsing the jackets. Widening the
 window moves scrolling to the page and keeps the current jacket in
 view. Compare [before](narrow-shop-before.png)
 and [after](narrow-shop-after.png) in the same GTK window.
+
+With three results in the narrow window, the answer uses smaller type
+so you can still see what’s playing while prices load. Compare
+[before](care-before.png) and [after](care-after.png) in the 375 × 700
+GTK window with fictional jackets. Longer answers still scroll in full.
 
 When music shares the stage with two other results, closer line spacing
 keeps the artists and album together. See the [wide dark window](credits-dark.png)

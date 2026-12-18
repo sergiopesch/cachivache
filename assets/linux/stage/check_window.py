@@ -300,8 +300,25 @@ def check_studio(stage, show, evaluate):
     def profile(items):
         return card("profile", "Studio view", photos=items, saved=False) | {"id": "camera"}
 
-    show(card("camera", "Camera", phase="done"))
+    # Without a Working caption, the first pose sets the position.
+    # A long instruction wraps on narrow screens but the countdown
+    # and Dismiss should stay where they were.
+    front = "Front · 1 of 3"
+    show(card("camera", front, phase="waiting", saving=False, hint="Step back so I can see all of you"))
     evaluate("document.querySelector('#focus .cc-close').focus(); true")
+    close = "document.querySelector('#focus .cc-close').getBoundingClientRect().top"
+    lens = "document.querySelector('#focus .cc-lens').getBoundingClientRect().top"
+    close_top = float(evaluate(close, text=True))
+    lens_top = float(evaluate(lens, text=True))
+    for update in (
+        card("camera", front, phase="countdown", saving=False, countdown=3),
+        card("camera", "Back · 3 of 3", phase="waiting", saving=False, hint="Turn your back to the camera"),
+        card("camera", "Dry run: no photo saved", phase="done", saving=False),
+    ):
+        show(update)
+        assert evaluate("document.activeElement.matches('#focus .cc-close')")
+        assert abs(float(evaluate(close, text=True)) - close_top) <= 1
+        assert abs(float(evaluate(lens, text=True)) - lens_top) <= 1
     for count in (1, 2, 3):
         evaluate("""(() => {
           const focus = document.querySelector("#focus");
@@ -322,6 +339,7 @@ def check_studio(stage, show, evaluate):
         log = StringIO()
         with redirect_stderr(log):
             show(profile(photos[:count]))
+        assert abs(float(evaluate(close, text=True)) - close_top) <= 1
         first = evaluate("window.firstStudio", text=True)
         following = evaluate("window.nextStudio", text=True)
         suffix = f" thumbnails={first} thumbnails_next={following} thumbnails_expected={count}"
@@ -602,9 +620,17 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
     stage.clear()
 
 
+def care_answer():
+    return card(
+        "answer",
+        "Care",
+        text="Brush off dried mud with a soft brush. Wipe the jacket with cold water and let it dry away from radiators.",
+    )
+
+
 def check_narrow_shop(stage, show, evaluate, duet):
     """When jackets arrive last, the music and care answer are still readable."""
-    answer = card("answer", "Care", text="Brush it gently. Leave it flat to dry.")
+    answer = care_answer()
     items = [
         dict(brand="North Street", name=f"Waxed cotton jacket {i}", price="£79.90", sizes=["S", "M", "L"])
         for i in range(12)
@@ -678,7 +704,7 @@ def check_narrow_shop(stage, show, evaluate, duet):
 def check_wide_rail(stage, show, evaluate, duet):
     """Reading a tall result must not push the other two results off screen."""
     stage.clear()
-    show(card("answer", "Care", text="Brush it gently. Leave it flat to dry."))
+    show(care_answer())
     show(duet)
     pending = card("status", "", variant="working", label="shopping")
     show(pending | {"state": "pending", "private": False})
@@ -727,7 +753,7 @@ def check_earlier_shop(stage, show, evaluate, duet):
         for i in range(12)
     ]
     shop = card("products", "Jackets", items=items)
-    answer = card("answer", "Care", text="Brush it gently. Leave it flat to dry.")
+    answer = care_answer()
     for sequence in permutations((shop, duet, answer)):
         if sequence[-1] is shop:
             continue

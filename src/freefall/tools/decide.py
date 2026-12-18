@@ -44,6 +44,8 @@ SYSTEM = (
     "If he is complaining, thinking aloud, talking to someone else, or the sentence is an unfinished "
     "fragment with no clear request, call ignore. "
     'A correction of an earlier request ("I said...", "I meant...") is that request again. '
+    "The transcript often mishears the names of sites, apps and artists as ordinary words; when a "
+    "sentence only makes sense as a request with such a name, act on the name it sounds like. "
     "Websites open with open_site; installed programs with open_app. "
     "A question about the news or any fact is web_answer, even when he also names the browser."
 )
@@ -331,9 +333,9 @@ Q_QUIT = (
     "means a different app, or wants this one kept open."
 )
 
-Q_SITE = (
-    'Does he ask, now, for the website "{host}" to be opened? '
-    "Answer no if he says not to, only asks how it is done or asks about the site, "
+Q_OPEN_SITE = (
+    'Does he want the website "{host}" on his screen now (to open it, go to it, see it or read it)? '
+    "Answer no if he says not to, only asks how it is done or asks a question about the site, "
     "names a different site, or took the request back."
 )
 

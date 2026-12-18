@@ -1826,14 +1826,17 @@ class Session:
                 return None
             yes = await deciding.sure(
                 said,
-                deciding.Q_SITE.format(host=url.split("/")[2]),
+                deciding.Q_OPEN_SITE.format(host=url.split("/")[2]),
                 openai_key=self.cfg.api_key("openai"),
                 typesafe_key=self.cfg.api_key("typesafe"),
             )
             log(f"task {t.id} decide: site confirmed={yes}")
             if not yes:
                 return None
-        return instant.Intent("open", text=url, web=True)
+        # Both readers chose it (or the classifier alone, sure of a listed
+        # site): the gate needs no third hosted opinion on a bare front page.
+        vouched = decision.source != "luna" or deciding.agreed(decision, "open_site")
+        return instant.Intent("open", text=url, web=True, vouched=vouched)
 
     async def _decided_quit(self, t, call, said, decision):
         """The quit line for a decided `close`, or None. Only the whole app,
@@ -3121,6 +3124,7 @@ class Session:
                 b.executor.app_only = intent.app_only
                 b.executor.web_ok = intent.kind == "open" and (instant.is_site(intent.text) or intent.web)
                 b.executor.web_url = intent.text if b.executor.web_ok else None
+                b.gate.brain_line = lines[0] if intent.web and intent.vouched and len(lines) == 1 else None
                 b.executor.quit_ok = intent.kind == "quit"
                 await self.publish_tasks()
                 b.stt_ms = stt_ms

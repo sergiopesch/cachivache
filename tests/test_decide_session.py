@@ -540,3 +540,25 @@ def test_a_site_off_the_list_needs_a_yes_about_exactly_that_host(monkeypatch):
     _decides(monkeypatch, ("open_site", {"site": "youtube.com"}))
     seen, planned, asked = _go(monkeypatch, "Take me to that page I like.")
     assert _opens(seen) == ['open "https://www.youtube.com/"'] and not questions
+
+
+def test_a_site_both_readers_chose_is_vouched_for_at_the_gate(monkeypatch):
+    from freefall.safety.gate import SafetyGate
+
+    seen_lines = []
+    real = SafetyGate.assess
+
+    async def assess(self, cmd, frame, context, **kw):
+        seen_lines.append((cmd.raw, self.brain_line))
+        return await real(self, cmd, frame, context, **kw)
+
+    monkeypatch.setattr(SafetyGate, "assess", assess)
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, True)
+    _go(monkeypatch, "Take me to that page I like.")
+    assert seen_lines == [('open "https://example.org/"', 'open "https://example.org/"')]
+    # The tool caller alone, on a listed site: opened, but not vouched for.
+    seen_lines.clear()
+    _decides(monkeypatch, ("open_site", {"site": "youtube.com"}))
+    _go(monkeypatch, "Take me to that page I like.")
+    assert seen_lines == [('open "https://www.youtube.com/"', None)]

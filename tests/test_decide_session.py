@@ -16,7 +16,7 @@ from freefall.server import Hub
 from freefall.tools import answer as answers
 from freefall.tools import decide as deciding
 
-CAPS = ("answers.disclosed", "decides.disclosed", "media.mpris", "open.url", "open.app_only")
+CAPS = ("answers.disclosed", "decides.disclosed", "media.mpris", "open.url", "open.app_only", "quit.app")
 
 
 @asynccontextmanager
@@ -169,7 +169,8 @@ def test_a_decided_lookup_goes_to_the_answer_tier_as_that_request(monkeypatch, c
 @pytest.mark.parametrize(
     "call",
     [
-        ("close", {"what": "brave", "scope": "all_windows"}),  # no direct tool yet
+        ("close", {"what": "current", "scope": "tab"}),  # one tab or window: no direct tool yet
+        ("close", {"what": "firefox", "scope": "all_windows"}),  # he did not name that app
         ("open_site", {"site": "https://example.com/?q=secret"}),  # only listed sites
         ("volume", {"action": "set", "amount": 900}),
         ("volume", {"action": "set", "amount": None}),
@@ -235,6 +236,64 @@ def test_the_session_says_where_the_utterance_goes(monkeypatch, keys, services):
 
 def test_the_setting_is_off_by_default_and_not_set_by_a_cloned_repo():
     assert Config().decide_tools is False
+
+
+def _sure(monkeypatch, yes, asked=None):
+    async def sure(text, question, earlier=(), **kw):
+        if asked is not None:
+            asked.append(question)
+        return yes
+
+    monkeypatch.setattr(deciding, "sure", sure)
+
+
+CLOSE_BRAVE = ("close", {"what": "brave", "scope": "all_windows"})
+
+
+@pytest.mark.parametrize("said", ["Close or brave windows.", "No, I said close Brave, all of it.", "Close Brave."])
+def test_a_close_both_readers_heard_and_the_check_confirms_quits_the_app(monkeypatch, said):
+    # Sergio, 18 Dec 21:50 UTC: "close Brave" may quit the whole browser.
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close")
+    questions = []
+    _sure(monkeypatch, True, questions)
+    seen, planned, asked = _go(monkeypatch, said)
+    assert _lines(seen) == ['quit "brave"'] and not planned and not asked
+    assert len(questions) == 1 and '"brave"' in questions[0]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # Codex on #703: a mistaken close decision for each of these.
+        "Hide Brave.",
+        "Don't close Brave.",
+        "No cierres Brave.",
+        "Close just this tab in Brave.",
+        "How do I close Brave?",
+        "Close Firefox but leave Brave open.",
+    ],
+)
+@pytest.mark.parametrize("fast, yes", [("close", False), ("ignore", True), (None, True)])
+def test_a_mistaken_close_quits_nothing_unless_every_check_agrees(monkeypatch, said, fast, yes):
+    _decides(monkeypatch, CLOSE_BRAVE, fast=fast)
+    _sure(monkeypatch, yes)
+    seen, planned, asked = _go(monkeypatch, said)
+    assert not any(line.startswith("quit") for line in _lines(seen))
+
+
+def test_nothing_quits_for_a_client_that_cannot(monkeypatch):
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close")
+    _sure(monkeypatch, True)
+    caps = tuple(c for c in CAPS if c != "quit.app")
+    seen, planned, asked = _go(monkeypatch, "Close all the Brave windows", capabilities=caps)
+    assert not _lines(seen) or planned
+
+
+def test_a_question_about_closing_quits_nothing(monkeypatch):
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close")
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "I was wondering how to close Brave.")
+    assert not any(line.startswith("quit") for line in _lines(seen))
 
 
 @pytest.mark.parametrize("question", ["try on the second one", "take my picture", "type hello", "open Calculator"])
@@ -321,6 +380,27 @@ def test_a_decision_that_outlasts_the_task_limit_runs_nothing(monkeypatch):
     assert _lines(seen) == ["media pause"]
 
 
+def test_a_close_decided_after_the_task_limit_quits_nothing(monkeypatch):
+    # Codex on #703: an expired decision must emit no quit line.
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close", wait=0.15)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Close Brave.", limit=0.05)
+    assert not _lines(seen) and not planned
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["timeout"]
+
+
+def test_a_confirming_check_that_outlasts_the_limit_quits_nothing(monkeypatch):
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close")
+
+    async def slow(text, question, earlier=(), **kw):
+        await asyncio.sleep(0.3)
+        return True
+
+    monkeypatch.setattr(deciding, "sure", slow)
+    seen, planned, asked = _go(monkeypatch, "Close Brave.", limit=0.1)
+    assert not _lines(seen) and not planned
+
+
 def test_a_stage_clear_that_uses_up_the_limit_sends_nothing(monkeypatch):
     # Codex on #699: the action must not start after the limit.
     _decides(monkeypatch, ("music_control", {"action": "pause"}))
@@ -328,6 +408,14 @@ def test_a_stage_clear_that_uses_up_the_limit_sends_nothing(monkeypatch):
     seen, planned, asked = _go(monkeypatch, "No, I said pause the music.", limit=0.05, slow_clear=0.1, ran=ran)
     assert ran == [] and not _lines(seen)
     assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["timeout"]
+
+
+def test_a_stage_clear_that_uses_up_the_limit_quits_nothing(monkeypatch):
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close")
+    _sure(monkeypatch, True)
+    ran = []
+    seen, planned, asked = _go(monkeypatch, "Close Brave.", limit=0.05, slow_clear=0.1, ran=ran)
+    assert ran == [] and not _lines(seen)
 
 
 def test_a_try_on_request_in_his_own_words_keeps_its_path(monkeypatch):

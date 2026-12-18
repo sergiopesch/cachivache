@@ -292,6 +292,70 @@ async def decisions(message: str, key: str, base_url: str = OPENAI) -> Fast:
     )
 
 
+SURE_FROM = 0.9  # a yes below this is a no
+SURE_TIMEOUT_S = 1.0
+
+
+async def jev_yes(message: str, question: str, key: str, base_url: str = TYPESAFE) -> float | None:
+    body = {
+        "model": JEV_MODEL,
+        "state": message,
+        "questions": {"q": {"type": "noul", "instructions": question, "criteria": {"true": "yes", "false": "no"}}},
+    }
+    response = await client(base_url).post(
+        f"{base_url}/systemone", json=body, headers={"Authorization": f"Bearer {key}"}
+    )
+    response.raise_for_status()
+    return _number(response.json()["answers"]["q"].get("noul"))
+
+
+async def decisions_yes(message: str, question: str, key: str, base_url: str = OPENAI) -> float | None:
+    body = {
+        "model": LUNA_MODEL,
+        "input": message,
+        "questions": [{"type": "predicate", "name": "q", "instructions": question}],
+    }
+    response = await client(base_url).post(
+        f"{base_url}/decisions", json=body, headers={"Authorization": f"Bearer {key}"}
+    )
+    response.raise_for_status()
+    rows = {row.get("name"): row for row in response.json()["answers"]}
+    return _number(rows["q"].get("probability"))
+
+
+Q_QUIT = (
+    'Does he ask, now, for the whole app named "{what}" to be closed, every one of its windows? '
+    "Answer no if he says not to, asks how it is done, means only one tab or one window, "
+    "means a different app, or wants this one kept open."
+)
+
+
+async def sure(
+    text: str,
+    question: str,
+    earlier: list[str] | tuple[str, ...] = (),
+    *,
+    openai_key: str | None,
+    typesafe_key: str | None = None,
+    ask=jev_yes,
+    fallback=decisions_yes,
+) -> bool:
+    """One yes-or-no question about what he said, for an action that cannot
+    be taken back. True only for a clear yes; any failure is a no."""
+    message = said(text, earlier)
+    for name, call, key in (("jev", ask, typesafe_key), ("decisions", fallback, openai_key)):
+        if not key:
+            continue
+        try:
+            async with asyncio.timeout(SURE_TIMEOUT_S):
+                p = await call(message, question, key)
+        except Exception as exc:
+            log(f"decide: {name} could not confirm ({_failure(exc)})")
+            continue
+        return p is not None and p >= SURE_FROM
+    return False
+
+
 def _checked(name, args) -> Call | None:
     """A call whose name and argument names are ours; anything else is dropped."""
     if name not in NAMES or not isinstance(args, dict):

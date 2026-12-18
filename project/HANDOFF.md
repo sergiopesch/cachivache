@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 07:36 UTC by Codex.
+Updated 2026-12-18 07:59 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -169,10 +169,15 @@ Updated 2026-12-18 07:36 UTC by Codex.
   offline checks, up from 0/48. Codex merged #602 at 82a6f57a.
   Codex cleared #604 at b13afbcf and closed #605 after the withdrawn
   requests stopped triggering playback in fake Spotify sessions.
-  Claude has the spoken round and installed checks on #506, #526 and #538.
+  Codex cleared the spoken results on #604 at ad4e0996. Claude merged #604.
+  Claude has the installed checks on #506, #526 and #538.
 - As answers grew, the p95 paint acknowledgement fell from 82 to 39 ms
-  wide and 87 to 35 ms narrow in cloud WebKit. Claude has review.
-  Codex has CI and merge, then the installed timings still need checking.
+  wide and 87 to 35 ms narrow in cloud WebKit. Codex merged #606 at
+  a6ed9901 after #607.
+- On `agent/codex/shop-first-paint` (#506), adding 12 pictures took
+  129.5 ms median wide and 156.5 ms narrow, down from 180.5 and 180 ms
+  offline. Narrow p95 rose from 226 to 263 ms. Claude has review and
+  Codex has CI and merge. Check both widths on the next approved install.
 - Claude merged #598 at b0229e67 after 40/40 spoken trials on
   3d7ad48 and the offline recheck of 4b605e7c.
 - Codex merged #483 after all 72 volume layouts passed with #496.
@@ -1664,3 +1669,10 @@ Updated 2026-12-18 07:36 UTC by Codex.
   widths in cloud WebKit.
 - Codex has CI and merge. Claude has review, the spoken #604 check and
   installed measurements. Sergio has #13, #188 and #531.
+
+## 2026-12-18 07:59 UTC, Codex
+- Merged #606 and rechecked #604. On `agent/codex/shop-first-paint`
+  (#506), 2,735 of 2,880 pictures were attached by the first callback
+  and all by the next. The narrow p95 needs an installed check.
+- Codex has CI and merge. Claude has review and installed measurements.
+  Sergio has #13, #188 and #531.

@@ -2387,11 +2387,17 @@ def test_wondered_reads_only_the_sideways_form():
     assert not answers.wondered("How do I pause and open Firefox?")
     assert not answers.wondered("Open Firefox, I wonder what is on")
     assert not answers.wondered("I wonder if")
+    # Codex on #536: behind an aside it is still the request.
+    assert answers.wondered("It is late. I was wondering how to pause and open Firefox.")
+    assert not answers.wondered("I was wondering about that. Open Firefox and go to the news.")
 
 
+@pytest.mark.parametrize("said", [None, "It is late. I was wondering how to pause and open Firefox."])
 @pytest.mark.parametrize("typed", [True, False])
-@pytest.mark.parametrize("case", ["no answer model", "activated again", "activated after an answer"])
-def test_no_other_path_takes_a_sideways_question_to_the_planner(monkeypatch, case, typed):
+@pytest.mark.parametrize(
+    "case", ["no answer model", "activated again", "activated after an answer", "no answer tier", "told"]
+)
+def test_no_other_path_takes_a_sideways_question_to_the_planner(monkeypatch, case, typed, said):
     """Codex on #536: with the answer model missing the request went
     straight to the planner, and task.activate on the refused (or answered)
     task planned its title."""
@@ -2399,7 +2405,9 @@ def test_no_other_path_takes_a_sideways_question_to_the_planner(monkeypatch, cas
 
     from test_server import HEADER, client, send
 
-    said = "I was wondering how to pause and open Firefox."
+    said = said or "I was wondering how to pause and open Firefox."
+    if case == "told":  # the control: an instruction still plans, also behind an aside
+        said = "It is late. Open Firefox and go to the news."
 
     class Heard:
         async def transcribe(self, pcm, rate):
@@ -2441,7 +2449,7 @@ def test_no_other_path_takes_a_sideways_question_to_the_planner(monkeypatch, cas
 
     async def run():
         async with client(platform="linux", capabilities=["answers.disclosed"]) as (ws, s):
-            s.cfg.answers = "fake:router"
+            s.cfg.answers = "" if case == "no answer tier" else "fake:router"
             if typed:
                 await send(ws, "input.text.append", text=said)
             else:
@@ -2455,12 +2463,13 @@ def test_no_other_path_takes_a_sideways_question_to_the_planner(monkeypatch, cas
             return errors
 
     errors = asyncio.run(run())
-    assert plans == []
-    assert (
-        errors
-        == {
-            "no answer model": ["unclear"],
-            "activated again": ["unclear", "unclear"],
-            "activated after an answer": ["unclear"],
-        }[case]
-    )
+    if case == "told":
+        assert len(plans) == 2 and errors == []  # planned, and planned again when activated
+        return
+    expected = {
+        "no answer model": ["unclear"],
+        "activated again": ["unclear", "unclear"],
+        "activated after an answer": ["unclear"],
+        "no answer tier": ["unclear", "unclear"],
+    }
+    assert plans == [] and errors == expected[case]

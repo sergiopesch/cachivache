@@ -154,7 +154,13 @@ def wondered(clause: str) -> bool:
     forecast, and is never a reason to act on the computer (ThinkPad, 18
     Dec: the router said ACT for that one 7 times in 10 and the planner
     paused the music and opened Firefox)."""
-    return bool(_WONDERED.match(clause.strip().replace("\u2019", "'").replace("\u2018", "'")))
+    said = clause.strip().replace("\u2019", "'").replace("\u2018", "'")
+    if _WONDERED.match(said):
+        return True
+    # Behind an aside too ("It is late. I was wondering how to…"): the one
+    # request in it is what would be carried out. Read only to decide.
+    request = spoken_clause(said)
+    return bool(request and _WONDERED.match(request.strip()))
 
 
 # A clause that qualifies or corrects another (a condition, an exception, a

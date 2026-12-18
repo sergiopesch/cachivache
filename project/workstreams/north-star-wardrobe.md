@@ -20,6 +20,9 @@
 Codex is measuring the first Working card after startup separately
 from warm requests on `agent/codex/working-first` (#506, #261).
 
+Codex is checking the reading position in a scrolled rail through
+speech notices on `agent/codex/rail-scroll` (#506, #261).
+
 Codex is checking how often every picture is ready at a first callback
 within 16 ms on `agent/codex/picture-deadline` (#506).
 

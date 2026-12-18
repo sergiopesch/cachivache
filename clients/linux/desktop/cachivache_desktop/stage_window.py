@@ -20,7 +20,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from .stage_page import SCHEME, START_URI, PageState, allowed_navigation, asset, receive_script  # noqa: E402
+from .stage_page import SCHEME, START_URI, FrameTimes, PageState, allowed_navigation, asset, receive_script  # noqa: E402
 
 try:
     gi.require_version("WebKit", "6.0")
@@ -138,11 +138,18 @@ class StageWindow:
                 self.on_action(effect[1], effect[2])
             elif what == "painted":
                 # No product names, image data or URLs in the local log.
+                timing = ""
+                if isinstance(effect[-1], FrameTimes):
+                    first, gap = effect[-1]
+                    timing = f" first_callback={first / 1000:.1f} ms frame_gap={gap / 1000:.1f} ms"
+                    effect = effect[:-1]
                 suffix = f" thumbnails={effect[4]}" if len(effect) >= 5 else ""
                 if len(effect) == 7:
                     suffix += f" thumbnails_next={effect[5]} thumbnails_expected={effect[6]}"
                 elapsed = effect[3] * 1000
-                print(f"stage: card {effect[1]} {effect[2]} painted in {elapsed:.0f} ms{suffix}", file=sys.stderr)
+                print(
+                    f"stage: card {effect[1]} {effect[2]} painted in {elapsed:.0f} ms{timing}{suffix}", file=sys.stderr
+                )
             elif what == "disclosed" and self.on_shown is not None:
                 surface = self.window.get_surface()
                 if (

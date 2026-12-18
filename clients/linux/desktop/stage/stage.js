@@ -193,6 +193,7 @@
   }
 
   function card(msg) {
+    const received = performance.now();
     let slot = slots.get(msg.id);
     if (!slot) {
       slot = document.createElement("div");
@@ -234,7 +235,7 @@
     const pictures = ["products", "profile", "tryon"].includes(msg.kind);
     slot.pendingPaint = paint;
     slot.resumePaint = null;
-    requestAnimationFrame(function beforePaint() {
+    requestAnimationFrame(function beforePaint(firstFrame) {
       if (slots.get(paint.card) !== slot || slot.pendingPaint !== paint) return;
       // A speech notice hides the entire rail. Keep the original clock,
       // but don't request more frames while the card cannot paint.
@@ -243,14 +244,23 @@
         waitingForRail = true;
         return;
       }
+      const firstUs = Math.round((performance.now() - received) * 1000);
       // Count loaded images just before this card can first paint. More
       // may load before the acknowledgement. Keep pendingPaint unchanged
       // so an eviction between frames still carries only the update ID.
       const disclosed = msg.kind === "tryon" && msg.data?.sending === true && visibleDisclosure(slot);
       const thumbnails = pictures ? slot.querySelectorAll("[data-inline-jpeg] img").length : 0;
-      requestAnimationFrame(() => {
+      requestAnimationFrame(nextFrame => {
         if (slots.get(paint.card) !== slot || slot.pendingPaint !== paint) return;
         slot.pendingPaint = null;
+        // The callback timestamps share a timeline. They describe WebKit
+        // scheduling, not when the compositor showed the pixels. Omit a
+        // stale sample after a long suspension without losing the paint.
+        const gapUs = Math.round((nextFrame - firstFrame) * 1000);
+        if (firstUs >= 0 && firstUs <= 60000000 && gapUs >= 0 && gapUs <= 60000000) {
+          paint.first_us = firstUs;
+          paint.gap_us = gapUs;
+        }
         if (pictures) {
           paint.thumbnails = thumbnails;
           // If a decoder error removed the studio set between frames,

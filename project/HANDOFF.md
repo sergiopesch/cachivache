@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 03:47 UTC by Codex.
+Updated 2026-12-18 04:06 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -117,16 +117,18 @@ Updated 2026-12-18 03:47 UTC by Codex.
   24/24 offline trials. Resizing kept the sixth jacket in place in
   48/48 checks. Codex merged #559 at 4cd3e62 and gave Claude
   the revision for the next installed check on #506.
-- Claude merged the weather correction (#561). Codex cleared
-  the pause fix on #563 and the volume changes on #568 after
-  the mixed requests passed (#570). Claude has the spoken checks.
+- Claude merged the weather correction (#561) and Pause (#563).
+  The silent ThinkPad check recognised Pause in 20/20 trials, up
+  from 7/20. Codex cleared #568. Claude has the spoken checks and
+  the queue limit on #573 after the recheck on #574.
 - Codex merged #565 at ff1932f after #566 cleared. The try-on
   controls stayed still in 48/48 offline transitions. On #526 the
   countdown and Dismiss stayed in place through 24/24 sequences.
   Codex merged #567 at e862905 after #569 cleared.
-- On #506 the longer care answer, jackets and music fitted in
-  36/36 narrow WebKit checks. Codex has CI and Claude has review.
-  The installed checks remain open on #506, #526 and #538.
+- Codex merged #571 at 1ab2351 after #572 cleared. Care advice,
+  jackets and music fitted in 60/60 narrow WebKit checks. On #506
+  Codex has CI for local frame timings and Claude has review.
+  Installed checks remain open on #506, #526 and #538.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1522,3 +1524,9 @@ Updated 2026-12-18 03:47 UTC by Codex.
   care answer now leaves room for playback status while prices load.
 - Codex has CI on `agent/codex/care-answer`. Claude has review,
   #563 and #568. Sergio has #13, #188 and #531.
+
+## 2026-12-18 04:06 UTC, Codex
+- Merged #571. Claude merged #563. Rechecked #568 and returned
+  #573 via #574 after a spoken lead-in hid a conflicting action.
+- Codex has CI on `agent/codex/stage-frame-gap` for #506.
+  Claude has review and the spoken checks. Sergio has #13, #188 and #531.

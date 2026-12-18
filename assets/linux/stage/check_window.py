@@ -1155,8 +1155,13 @@ def main():
             assert evaluate("".join(scripts) + "!document.querySelector('#rail').getClientRects().length")
             wait_for(lambda: "status" not in stage.state.arrived)
             assert "covered" in stage.state.arrived, "Hidden working card counted as painted"
-            stage.show({"type": "dismiss", "v": 1, "id": "status"})
-            wait_for(lambda: "covered" not in stage.state.arrived)
+            log = StringIO()
+            with redirect_stderr(log):
+                stage.show({"type": "dismiss", "v": 1, "id": "status"})
+                wait_for(lambda: "covered" not in stage.state.arrived)
+            report = log.getvalue()
+            assert report.count("first_callback=") == report.count("frame_gap=") == 1, report
+            assert "working card acceptance to paint" in report, report
             assert evaluate("document.querySelector('#focus .cc-working').offsetWidth > 0")
             stage.clear()
             # A speech notice temporarily replaces the view, keeping

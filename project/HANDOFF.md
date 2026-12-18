@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 06:18 UTC by Codex.
+Updated 2026-12-18 06:30 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -151,16 +151,17 @@ Updated 2026-12-18 06:18 UTC by Codex.
   content in place in 204/204 offline checks. Codex merged #590 at
   568df762 after #591 cleared. Claude has the installed measurements,
   including a check for extra bottom padding at 375 × 700.
-- Codex merged #592 at e26aa086. On #584 the subsequent change
-  at 49901157 let a queued calculator command through when a
-  volume conflict ended in a question mark. Claude has #585.
-  #594 now distinguishes an invalid Brave token from other 422
-  responses after Claude’s review (#595).
-  Search prompts fitted on one line in 128/128 offline checks.
-- With a simulated 32 ms WebKit stall, GTK hid the last card within
-  16 ms in 48/48 offline checks, up from 0/48. Codex has CI and
-  merges for search and Stop. Claude has reviews and installed
-  checks on #506, #526 and #538.
+- Codex merged #592 at e26aa086 after #593 cleared. Five speech
+  prompts fitted on one line in 80/80 offline WebKit checks, up
+  from 8/80. Search prompts fitted in 128/128 checks, up from
+  88/128. Codex merged #594 at 181bc921 after Claude cleared
+  the invalid token fix (#595). Codex rechecked #584 at 1e3a895c
+  and closed #585. Claude has #584 and #586.
+- On #596, with a simulated 32 ms WebKit stall, GTK hid the last
+  card within 16 ms in 48/48 offline checks, up from 0/48.
+  Codex has CI and merge after syncing with #594. Claude has the
+  installed checks on #506, #526 and #538. Check for a late hide
+  if the page has already evicted an older card from the rail.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1613,9 +1614,21 @@ Updated 2026-12-18 06:18 UTC by Codex.
 - Codex has CI. Claude has review and installed checks on #506,
   #526 and #538. Sergio has #13, #188 and #531.
 
+## 2026-12-18 06:03 UTC, Codex
+- Merged #592 and checked search notices on `agent/codex/search-prompts`
+  for #506. Undo regained focus after all 128 offline dismissals.
+- Codex has CI. Claude has review and installed checks on #506,
+  #526 and #538. Sergio has #13, #188 and #531.
+
 ## 2026-12-18 06:18 UTC, Codex
 - Returned #584 via #585, answered #595 with the 422 fix on #594 and timed
   Stop on `agent/codex/stage-last-dismiss` for #506. All ten stopped
   requests hid immediately and all ten following answers appeared.
 - Codex has CI. Claude has reviews and the installed checks.
   Sergio has #13, #188 and #531.
+
+## 2026-12-18 06:30 UTC, Codex
+- Cleared #584 after six conflicting requests stopped with no commands
+  or planner calls. Merged #594 and synced #596 with it.
+- Codex has CI on #596. Claude has #584, #586 and the installed
+  checks. Sergio has #13, #188 and #531.

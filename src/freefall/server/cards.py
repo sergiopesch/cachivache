@@ -72,19 +72,21 @@ def working_card(label: str, accepted_ms: float, cid: str | None = None, accepte
 
 
 # Public, short-lived cards. Never echo the transcript or provider diagnostics.
-_SPEECH_PROMPTS = {
+_NOTICE_PROMPTS = {
     "unclear": ("I didn't get that", "Please say one request."),
     "indirect": ("Question or command?", "Ask your question directly."),
     "follow_up": ("Missing context", "Ask the full question."),
     "no_model": ("Answers unavailable", "Ask the full question."),
     "no_response": ("No response", "Please try again."),
+    "search_key": ("Cachivache keys", "Check your Brave Search key."),
+    "search": ("Web search failed", "Try again later."),
+    "shop": ("Shop search failed", "Try again later."),
 }
 
 
 def notice_card(code: str, message: str, cid: str | None = None) -> dict:
-    """Show a short recovery prompt for speech, retaining other setup guidance."""
-    title = "That didn't work" if code == "search" else "Cachivache"
-    title, message = _SPEECH_PROMPTS.get(code, (title, message))
+    """Show short recovery prompts for speech and search. Preserve other setup guidance."""
+    title, message = _NOTICE_PROMPTS.get(code, ("Cachivache", message))
     return {
         "id": cid or card_id(),
         "kind": "status",

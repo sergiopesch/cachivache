@@ -16,10 +16,15 @@ from ..providers._http import client
 
 BRAVE_URL = "https://api.search.brave.com/res/v1/web/search"
 _TAGS = re.compile(r"<[^>]+>")
+MISSING_KEY = "no Brave Search key (save BRAVE_SEARCH_API_KEY with the Cachivache keys window)"
 
 
 class SearchError(RuntimeError):
     pass
+
+
+class SearchKeyError(SearchError):
+    """A missing key or a refusal of access warrants checking the key before retrying."""
 
 
 @dataclass(frozen=True)
@@ -50,6 +55,19 @@ def parse(body: dict, limit: int = 5) -> list[Result]:
     return out
 
 
+def _key_error(resp: httpx.Response) -> bool:
+    if resp.status_code != 422:
+        return resp.status_code in (401, 403)
+    # Brave also uses 422 for query validation. Only the exact error.code
+    # identifies an invalid subscription token. Never forward the payload.
+    try:
+        body = resp.json()
+    except (ValueError, RecursionError):
+        return False
+    error = body.get("error") if isinstance(body, dict) else None
+    return isinstance(error, dict) and error.get("code") == "SUBSCRIPTION_TOKEN_INVALID"
+
+
 async def search(
     query: str, key: str, *, count: int = 5, timeout: float = 4.0, country: str | None = None
 ) -> list[Result]:
@@ -73,7 +91,8 @@ async def search(
         raise SearchError(f"Brave Search unreachable: {type(exc).__name__}") from None
     if resp.status_code != 200:
         # Never echo the body: it can quote the request headers.
-        raise SearchError(f"Brave Search: HTTP {resp.status_code}")
+        error = SearchKeyError if _key_error(resp) else SearchError
+        raise error(f"Brave Search: HTTP {resp.status_code}")
     try:
         return parse(resp.json(), count)
     except ValueError:

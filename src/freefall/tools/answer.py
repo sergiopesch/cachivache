@@ -1388,7 +1388,7 @@ async def answer(
             why.append(f"router: {label} after {ms['route']:.0f}ms")
         return None
     if not brave_key:
-        raise web.SearchError("no Brave Search key (save BRAVE_SEARCH_API_KEY with the Cachivache keys window)")
+        raise web.SearchKeyError(web.MISSING_KEY)
     t1 = perf_counter()
     deadline = asyncio.get_running_loop().time() + answer_timeout_s
     try:

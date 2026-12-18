@@ -1702,7 +1702,7 @@ class Session:
 
     async def _answer(self, b, t, request, provider, today, started, stream, weather=True):
         from ..tools import answer as answers
-        from ..tools.web import SearchError
+        from ..tools.web import SearchError, SearchKeyError
 
         previous = self.previous_question()
         subject = answers.follow_up(request)
@@ -1744,7 +1744,8 @@ class Session:
             log(f"task {t.id} answer: {message}")
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self._refuse("search", message)
+            notice = "search_key" if isinstance(exc, SearchKeyError) else "search"
+            await self._refuse("search", message, notice_code=notice)
             return await self._answer_finished(t)
         if stream is not None and stream.written() and (out is None or out.kind not in ("answer", "search")):
             # Only an ANSWER or a search writes into the card. If a first
@@ -2120,17 +2121,14 @@ class Session:
         Only the item words reach Brave, the shops and (with its key saved) the
         product-data API; nothing is bought."""
         from ..shop import search as shop
-        from ..tools.web import SearchError
+        from ..tools.web import MISSING_KEY
         from .cards import products_card
 
         key = self.cfg.api_key("brave")
         if not key:
-            message = str(
-                SearchError("no Brave Search key (save BRAVE_SEARCH_API_KEY with the Cachivache keys window)")
-            )
             self.stopped.add(t.id)
-            self.tasks.note(message, t.id)
-            await self._refuse("search", message)
+            self.tasks.note(MISSING_KEY, t.id)
+            await self._refuse("search", MISSING_KEY, notice_code="search_key")
             return await self._answer_finished(t)
         brands, what = shop.parse_query(out.query)
         # Prices and sizes for shops whose pages give none. Saving the key in
@@ -2213,7 +2211,7 @@ class Session:
             log(f"task {t.id} {message}")
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self._refuse("search", message)
+            await self._refuse("search", message, notice_code="shop")
             return await self._answer_finished(t)
         except BaseException:
             await take_down()  # stopped: same clean-up, then let the Stop through

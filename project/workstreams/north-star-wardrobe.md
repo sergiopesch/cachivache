@@ -23,6 +23,9 @@ Codex is checking delayed card actions across Stop and replay on
 Codex is checking keyboard focus in the earlier results after a notice
 on `agent/codex/rail-control` (#506, #261).
 
+Codex is checking quiet delivery inside the status window on
+`agent/codex/passive-stage` (#709).
+
 Codex is checking keyboard navigation in earlier shopping results
 after a notice on `agent/codex/rail-products` (#506, #261).
 

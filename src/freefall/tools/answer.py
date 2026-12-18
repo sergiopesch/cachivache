@@ -279,6 +279,8 @@ def _strict_clause(text: str) -> str | None:
     "unless", "actually"), or when any clause cancels ("cancel that",
     "forget it"), since dropping that would change the request."""
     parts = _amended([p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())])
+    if parts is None:
+        return None
     text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
     # A reversal anywhere after the start ("…, cancel that") or in any of
     # several clauses sends nothing. Only a request that opens with one
@@ -355,6 +357,8 @@ def spoken_requests(text: str) -> list[str] | None:
     the same rules as spoken_clause: nothing that reads as a request, a
     clause that qualifies or corrects another, or a cancellation."""
     parts = _amended([p.replace("\u2019", "'").replace("\u2018", "'") for p in _split(text.strip())])
+    if parts is None:
+        return None
     text = text.strip().replace("\u2019", "'").replace("\u2018", "'")
     if any(m.start() > 0 for m in _CANCEL.finditer(text)) or (len(parts) > 1 and any(_CANCEL.search(p) for p in parts)):
         return None
@@ -640,9 +644,22 @@ _FIX = re.compile(
 )
 
 
-def _amended(parts: list[str]) -> list[str]:
+# A clause that sets out to correct the weather question before it. One
+# that cannot be rebuilt ("Make that Springfield", "Quise decir Paris y pon
+# música") is never a request or an aside of its own: nothing is carried
+# out and the user is asked again. "Make it louder" is not one.
+_FIX_OPENS = re.compile(
+    r"(?i:(?:(?:um|uh|oh|ah|eh)[,\s]+)*)"
+    r"(?:(?i:(?:wait|no|nope|sorry|actually|espera|perdón|perdon|mejor|bueno no|"
+    r"i mean|i meant|quiero decir|quise decir)\b)"
+    r"|(?i:make (?:that|it)\s+(?:(?:in|for)\s+)?)[A-Z\u00c0-\u00dd])"
+)
+
+
+def _amended(parts: list[str]) -> list[str] | None:
     """`parts` with a weather question and the correction that follows it
-    merged into the corrected question."""
+    merged into the corrected question. None when a correction of it
+    starts and cannot be rebuilt: the whole utterance asks for a repeat."""
     out: list[str] = []
     for part in parts:
         asked = weather_place(out[-1], reason=False) if out else None
@@ -659,6 +676,8 @@ def _amended(parts: list[str]) -> list[str]:
                 tail = " ".join(w for w in (_PLACES[rest], day or when) if w)
                 out[-1] = f"¿Qué tiempo hace en {tail}?" if spanish else f"What's the weather in {tail}?"
                 continue
+        if asked and _FIX_OPENS.match(part.strip()):
+            return None
         out.append(part)
     return out
 

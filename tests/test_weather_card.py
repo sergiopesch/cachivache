@@ -431,6 +431,21 @@ def test_a_slow_forecast_stops_at_the_task_limit_and_starts_nothing_new(monkeypa
         ("What's the weather in Madrid? No, this weekend.", None),
         ("What's the weather in Madrid? Actually never mind.", None),
         ("What's the weather in Madrid? No, Paris and Rome.", None),
+        # Codex on #561: a correction that starts and cannot be rebuilt
+        # refuses everything, also after one that was honoured.
+        ("What's the weather in Madrid? No, Paris. Make that Paris and play music.", None),
+        ("¿Qué tiempo hace en Madrid? No, en Barcelona. Quise decir Springfield.", None),
+        ("What's the weather in Madrid? No, Paris. Make that Springfield.", None),
+        ("What's the weather in Madrid? Make it Springfield.", None),
+        ("What's the weather in Madrid? Quiero decir Paris y pon música.", None),
+        ("What's the weather in Madrid? Perdon, Springfield.", None),
+        ("What's the weather in Madrid? I meant the other one.", None),
+        ("What's the weather in Madrid? No, Paris. Nope.", None),
+        # A request of its own after a valid correction still runs.
+        (
+            "What's the weather in Madrid? No, Paris. Play some jazz.",
+            ["What's the weather in Paris?", "Play some jazz."],
+        ),
         # "nice" is not the city unless it is written as a name.
         ("What's the weather in Madrid? No, nice.", None),
         ("What's the weather in Madrid? No, Nice.", ["What's the weather in Nice?"]),

@@ -2108,14 +2108,28 @@ class Session:
         first_ms = None
 
         from ..shop import thumbs
+        from ..shop.record import Product
+
+        early: asyncio.Queue[Product | None] = asyncio.Queue()
+        pictures: asyncio.Task | None = None
+        ready_pictures: dict[str, str] = {}
+
+        def cancel_pictures():
+            if pictures is not None and not pictures.done() and not pictures.cancelling():
+                pictures.cancel()
 
         async def show(state: str, replace: bool) -> bool:
             async with self._showing() as stage_ok:
+                cached = thumbs.cached(found)
+                if state == "ready":
+                    # A download can finish during publish. Compare against
+                    # the actual card sent, not the cache after the await.
+                    ready_pictures.update(cached)
                 return stage_ok and await self.show_card(
-                    # Pictures fetched before (a repeated request) come with the items.
-                    products_card(what, found, state, cid, thumbs.cached(found)),
+                    products_card(what, found, state, cid, cached),
                     keep_undelivered=False,
                     replace_only=replace,
+                    on_dismiss=cancel_pictures,
                 )
 
         shown = await show("pending", False)
@@ -2123,7 +2137,10 @@ class Session:
         final = False
 
         async def take_down():
-            if published and not final and self.stage is not None:
+            if final:
+                return
+            cancel_pictures()
+            if published and self.stage is not None:
                 with suppress(Exception):
                     await self.stage.dismiss(cid)
 
@@ -2136,6 +2153,14 @@ class Session:
                     first_ms = (time.monotonic() - t0) * 1000
                 if shown:
                     shown = await show("pending", True)
+                    # Only an unpriced row can be replaced by the catalogue.
+                    row = product.product if isinstance(product, shop.Swap) else product
+                    if not shown:
+                        cancel_pictures()
+                    elif row.price is not None and row in found[: thumbs.MAX_THUMBS] and thumbs.missing([row]):
+                        early.put_nowait(row)
+                        if pictures is None:
+                            pictures = self._add_thumbs(what, found, cid, ready_pictures, early)
             if self.stage is not None:
                 self.stage.products = list(found)  # what "try on the second one" counts in
             if shown:
@@ -2156,6 +2181,12 @@ class Session:
         # Closed by the user while it filled (as opposed to never delivered).
         closed = published and self.stage is not None and self.stage.was_closed(cid)
         await take_down()
+        if final and not closed:
+            if pictures is None and thumbs.missing(found):
+                pictures = self._add_thumbs(what, found, cid, ready_pictures, early)
+            early.put_nowait(None)
+        elif closed:
+            cancel_pictures()
         total_ms = (time.monotonic() - t0) * 1000
         summary = products_card(what, found)["data"]["text"]
         if closed:
@@ -2175,27 +2206,21 @@ class Session:
             f"from_catalog={sum(p.source == 'channel3' for p in found)} priced={sum(p.price is not None for p in found)} "
             f"shops={len(brands)}"
         )
-        if final and not closed:
-            self._add_thumbs(what, list(found), cid)
         self.tasks.note(f"{what}: {summary}"[:800], t.id)
         self.remember(t, f"{what}: {summary}")
         await self._answer_finished(t)
 
-    def _add_thumbs(self, what, found, cid):
-        """Product pictures after the card is ready (it never waits for
-        them): one refresh of that same card while it is still the newest.
-        Like a cover, the fetch belongs to the stage, not this request."""
+    def _add_thumbs(self, what, found, cid, shown, early):
+        """One stage-owned batch per search. Let stable rows get a head
+        start, then refresh just once if the ready card is still newest."""
         from ..shop import thumbs
         from .cards import products_card
 
         hub = self.stage
-        if hub is None or not thumbs.missing(found):
-            return  # nothing to fetch: the ready card already has them all
-        shown = thumbs.cached(found)  # what the ready card carries
 
         async def add():
             t0 = time.monotonic()
-            got = await thumbs.fetch(found)
+            got = await thumbs.fetch(found, early=early)
             other = thumbs.skipped_hosts(found)
             failed = thumbs.failures(found)
             log(
@@ -2213,6 +2238,7 @@ class Session:
         if hub.decorating is not None:
             hub.decorating.cancel()
         hub.decorating = asyncio.get_running_loop().create_task(add())
+        return hub.decorating
 
     async def _answer_finished(self, t):
         self.tasks.done(t.id)

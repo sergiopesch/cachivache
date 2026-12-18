@@ -563,8 +563,10 @@ def check_photo_notice_focus(stage, show, evaluate, volume, forecast):
         card("profile", "Studio", photos=photos),
         card("tryon", "Jacket", provider="FASHN", unaltered=True, generated=0.11, image=damaged),
     ):
-        for outcome in ("dismiss", "replace", "in_place", "new_control", "moved"):
+        for outcome in ("dismiss", "replace", "in_place", "new_control", "removed", "moved"):
             stage.clear()
+            if outcome == "removed":
+                show(forecast)
             show(volume)
             assert evaluate("""window.originalUndo = document.querySelector('[data-action=undo]');
                 originalUndo.focus(); document.activeElement === originalUndo""")
@@ -576,6 +578,10 @@ def check_photo_notice_focus(stage, show, evaluate, volume, forecast):
             )
             if outcome == "new_control":
                 show(volume)
+                assert evaluate("!originalUndo.isConnected && document.activeElement.matches('#focus article')")
+            elif outcome == "removed":
+                stage.show({"type": "dismiss", "v": 1, "id": volume["id"]})
+                stage.show({"type": "dismiss", "v": 1, "id": photo["id"]})
                 assert evaluate("!originalUndo.isConnected && document.activeElement.matches('#focus article')")
             elif outcome == "moved":
                 evaluate("document.querySelector('#focus .cc-close').focus(); true")

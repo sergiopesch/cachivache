@@ -343,9 +343,8 @@
     if (!wasFocus) updateListFocus();
     if (!slots.size) post({ type: "empty" });
     else if (restore) focusArticle(neighbour ?? focus);
-    else if (wasFocus && slot.previousControl?.isConnected && slot.querySelector(".cc-notice")
-             && document.activeElement === document.body) {
-      slot.previousControl.focus({ preventScroll: true });
+    else if (wasFocus && slot.previousControl && slot.querySelector(".cc-notice")) {
+      restoreControl(slot.previousControl, focus);
     }
     if (wasFocus || expanding) restoreReadingPosition(focus.firstElementChild);
   }

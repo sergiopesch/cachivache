@@ -74,7 +74,7 @@ class Cam:
         return Frame(self.t, jpeg(img), self.n)
 
 
-def session(armed=False, fail_at=None, bad=0, limit=shoot.LIMIT_S):
+def session(armed=False, fail_at=None, bad=0, limit=shoot.LIMIT_S, faces=True, note=None):
     sh, m, f = Shutter(armed=armed), Matte(), Faces()
     m.bad = bad
     cam = Cam(sh, m, f, fail_at)
@@ -84,7 +84,9 @@ def session(armed=False, fail_at=None, bad=0, limit=shoot.LIMIT_S):
         views.append(view)
 
     async def go():
-        return await shoot.run(cam, m, sh, show, faces=f, limit=limit, clock=lambda: cam.t)
+        return await shoot.run(
+            cam, m, sh, show, faces=f if faces else None, limit=limit, clock=lambda: cam.t, note=note
+        )
 
     return go, views, sh
 
@@ -102,6 +104,21 @@ def test_three_poses_give_three_checked_studio_photos_and_nothing_is_saved_in_dr
     assert any(v.phase == "countdown" and v.countdown == 3 for v in views)
     # The card is only sent when it changes.
     assert all(a != b for a, b in zip(views, views[1:]))
+
+
+def test_without_a_face_detector_the_three_poses_are_still_taken():
+    """Sergio's first spoken try (18 Dec): no detector is installed, the pose
+    check never said "front" and the card waited on "Face the camera" until
+    the client gave up. A full-width outline now counts as the front or back
+    pose that was asked for; the side is still read from the outline."""
+    lines = []
+    go, views, sh = session(faces=False, note=lines.append)
+    s = asyncio.run(go())
+    assert s.ended == "done" and [p.pose for p in s.photos] == ["front", "side", "back"]
+    # Every step is logged as it happens, with what was measured and no pixels.
+    assert sum("taken " in line for line in lines) == 3
+    assert any("countdown 1/3 front" in line and "saw=facing" in line and "aspect=0.4" in line for line in lines)
+    assert any("waiting 2/3 side" in line for line in lines) and all(len(line) < 200 for line in lines)
 
 
 def test_armed_session_marks_photos_to_save():

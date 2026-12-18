@@ -2635,6 +2635,19 @@ def test_other_questions_and_a_request_beside_the_remark_stay_requests(said):
         ("Turn the volume down. It's loud, isn't it? Cancel that.", None),
         ("It's loud, isn't it? Don't turn it down.", None),
         ("Turn the volume down. It's loud, isn't it? Actually, don't.", None),
+        # Codex's second recheck: a withdrawal left alone after the remark
+        # is still a withdrawal, never a request of its own.
+        ("It's loud, isn't it? Cancel that.", None),
+        ("It's loud, isn't it? Stop that.", None),
+        ("It's loud, isn't it? Never mind.", None),
+        ("Cancel that. It's loud, isn't it?", None),
+        # And clauses kept apart stay apart (#173): the aside never joins
+        # the question.
+        ("My private aside anyway what time is it? It's loud, isn't it?", ["what time is it?"]),
+        ("It's loud, isn't it? My private aside anyway what time is it?", ["what time is it?"]),
+        # A quoted remark is text to use, not a remark of the user's.
+        ("Type \"It's loud, isn't it?\"", ["Type \"It's loud, isn't it?\""]),
+        ("Type \"It's loud, isn't it?\" Cancel that.", None),
     ],
 )
 def test_the_loudness_remark_is_dropped_whole_and_only_the_request_is_left(said, requests):

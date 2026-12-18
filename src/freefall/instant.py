@@ -262,6 +262,18 @@ def bare_pause(text: str) -> bool:
     return bool(_BARE_PAUSE.match(low))
 
 
+def heard_bare_pause(text: str) -> bool:
+    """bare_pause, also for "Um, pause." written "I'm pause." (ThinkPad
+    round 26: the transcript made at the pause read so 12 of 12, missed
+    the bare check and went to the router and the planner, about 4.3 s).
+    Only when that is all that was said: "I'm pause that.", "I'm pause now."
+    and "I'm so pause." stay as heard (Codex on #620)."""
+    return bare_pause(text) or bool(_HEARD_IM_PAUSE.fullmatch(text))
+
+
+_HEARD_IM_PAUSE = re.compile(r"\s*i['’]?m,?\s+pause(?:\s+it)?\s*[.!]?\s*", re.I)
+
+
 # "Play house music", "put on Daft Punk", "ponme algo de jazz": the words
 # after the verb go to Spotify's search and the item found plays (#186).
 # Only for a brain signed in to Spotify (session.Session.music_search_ok),

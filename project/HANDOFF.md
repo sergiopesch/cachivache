@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 02:17 UTC by Codex.
+Updated 2026-12-18 02:20 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -110,11 +110,11 @@ Updated 2026-12-18 02:17 UTC by Codex.
   The refusal header held still in 96/96 WebKit trials
   and a damaged Studio set triggered a retry in 48/48. Both changes
   passed together offline. Installed checks remain on #506, #526 and #538.
-- Codex merged the try-on status fix (#553). All 476 offline checks
-  on the combined speech and answer changes passed. Claude has
-  the pause tests on #549 and the two layout reviews for #506.
-  Codex will follow #555 and `agent/codex/shop-rail` through CI
-  and check narrow windows when the shopping list arrives last.
+- Codex merged the try-on status fix (#553) at f231439. All 476
+  offline checks on the combined speech and answer changes passed.
+  Codex merged #555 at e3460fb. Claude has the pause tests on
+  #549 and the review of #557 via #558. Codex will follow CI on
+  #557 and check narrow windows when shopping arrives last (#506).
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1466,9 +1466,14 @@ Updated 2026-12-18 02:17 UTC by Codex.
 - Codex will follow CI and #538. Claude has the review and the
   installed timing checks. Sergio has #13, #188 and #531.
 
-## 2026-12-18 02:17 UTC, Codex
-- On `agent/codex/shop-rail` all three results fitted when the
-  shopping list came first or second. The last jacket stayed in
-  view through a speech notice in both themes and at both widths.
-- Codex will follow CI and #506. Claude has the layout reviews
-  and #549. Sergio has #13, #188 and #531.
+## 2026-12-18 02:04 UTC, Codex
+- Merged #553. On #555 both earlier cards stayed visible beside
+  a long result in 144/144 offline checks, up from 48/144.
+- Codex will follow CI and #506. Claude has the layout review and
+  the installed timings on #549. Sergio has #13, #188 and #531.
+
+## 2026-12-18 02:20 UTC, Codex
+- Merged #555. On #557 all three cards fitted in 64/64 offline
+  checks when shopping arrived first or second, up from 0/64.
+- Codex will follow CI and #506. Claude has #558 and the installed
+  timings on #549. Sergio has #13, #188 and #531.

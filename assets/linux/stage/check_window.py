@@ -592,6 +592,51 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
     stage.clear()
 
 
+def check_wide_rail(stage, show, evaluate, duet):
+    """Reading a tall result must not push the other two results off screen."""
+    stage.clear()
+    show(card("answer", "Care", text="Brush it gently. Leave it flat to dry."))
+    show(duet)
+    pending = card("status", "", variant="working", label="shopping")
+    show(pending | {"state": "pending", "private": False})
+    wait_for(lambda: evaluate("!document.getAnimations().length"))
+    evaluate("document.querySelector('#rail .cc-close').focus(); true")
+
+    def in_view():
+        return evaluate("""(() => {
+            const cards = document.querySelectorAll('#rail article');
+            return cards.length === 2 && document.activeElement.matches('#rail .cc-close')
+                && [...cards].every(card => {
+                    const r = card.getBoundingClientRect();
+                    return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight;
+                });
+        })()""")
+
+    items = [
+        dict(brand="Example", name=f"Waterproof jacket {i}", price="£45", sizes=["S", "M", "L"]) for i in range(12)
+    ]
+    assert in_view()
+    for message in (
+        card("products", "Jackets", items=items),
+        card("answer", "Care tips", text="Always check the care label. " * 105),
+    ):
+        show(message | {"id": pending["id"]})
+        assert evaluate("window.scrollY === 0 && document.documentElement.scrollHeight > innerHeight")
+        assert in_view()
+        evaluate("window.scrollTo(0, document.documentElement.scrollHeight); true")
+        wait_for(lambda: evaluate("window.scrollY > 0"))
+        assert in_view()
+        offset = evaluate("window.scrollY", text=True)
+        notice = card("status", "Please repeat", variant="notice", text="Please say that again.")
+        show(notice | {"state": "error", "id": "warning"})
+        assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
+        stage.show({"type": "dismiss", "v": 1, "id": "warning"})
+        wait_for(in_view)
+        assert evaluate("window.scrollY", text=True) == offset
+        evaluate("window.scrollTo(0, 0); true")
+    stage.clear()
+
+
 def check_earlier_shop(stage, show, evaluate, duet):
     """Keep the third card on screen while browsing a long list in either rail position."""
     items = [
@@ -850,6 +895,8 @@ def main():
             duet = track | {"title": title, "data": track["data"] | credits}
             check_playback(show, evaluate, duet)
             check_earlier_shop(stage, show, evaluate, duet)
+            if not args.narrow:
+                check_wide_rail(stage, show, evaluate, duet)
             # A three-part request should fit whichever result finishes last.
             # The brain keeps the percentage when muted. In the rail
             # the longer label and the original level need two rows.

@@ -20,6 +20,9 @@
 Codex is checking earlier shopping lists beside music and answers for
 #506 on `agent/codex/shop-rail` in the desktop stage and offline fixture.
 
+Codex is testing the wide rail beside long answers and shopping lists
+for #506 on `agent/codex/visible-rail` in the stage and offline fixture.
+
 Codex is checking the visibility of try-on credits and failed image notices
 for #538 on `agent/codex/tryon-credit` in the stage and offline fixture.
 

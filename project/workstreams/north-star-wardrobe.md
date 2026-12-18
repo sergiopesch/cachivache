@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is measuring WebKit helper lifetimes at shutdown for #506 on
+`agent/codex/stage-quit` in the desktop stage and its offline checks.
+
 Codex is fitting longer music credits alongside two other cards for
 #436 on `agent/codex/track-credits` in the stage and its WebKit checks.
 
@@ -54,6 +57,9 @@ and synthetic WebGL viewer probe (#180).
 Codex is checking the position of Working, the result heading and Dismiss
 on `agent/codex/working-position` in the desktop stage and offline fixture
 for #436 and #506.
+
+Codex is building the private studio profile card for #526 in the Linux
+stage on `agent/codex/studio-view` with synthetic WebKit checks.
 
 Codex is checking Working above a scrolled result for #436 and #506 on
 `agent/codex/working-scroll` in the stage and its offline WebKit fixture.

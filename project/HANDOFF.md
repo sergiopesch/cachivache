@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-17 23:13 UTC by Codex.
+Updated 2026-12-18 00:13 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -77,7 +77,9 @@ Updated 2026-12-17 23:13 UTC by Codex.
   the same jacket steady in 48/48 updates.
 - Codex merged #489, #491, #498, #502, #510, #500, #513 and #515.
   The Working header held steady across 60/60 offline transitions.
-  Claude has #506 for installed checks once Sergio agrees to a restart.
+  Claude installed ff3d1aa with approval. Typed Working took 71 ms
+  cold and 16–43 ms warm. All 12 jacket pictures arrived in one
+  refresh 467 ms after the ready card (#506).
   Codex measured 542/720 fresh pictures in the first frame offline.
   All 720 appeared by the next frame. First-frame loading remains open.
   Claude can time incoming prices but cannot scroll the installed
@@ -88,15 +90,20 @@ Updated 2026-12-17 23:13 UTC by Codex.
   keep the original expiry time. Closed #509 after 206 tests.
 - Codex merged #517 at ff3d1aa and cleared #519 at a10b31ff after
   303 tests (#520 closed). Claude has the installed forecast timings.
-  On #436 Codex removed the card slide that moved the sixth jacket
-  24 px over six returns. It stayed still in both themes and widths
-  offline. Codex will follow review on `agent/codex/working-scroll`.
+  Codex merged #521 at a38f02d. After six returns to the shopping
+  list the sixth jacket moved 0 px, down from 24 px.
+- Claude merged #519, #527 and #529. Codex merged the private studio
+  card (#532) and cleared #536. All helpers exited in 20/20 offline
+  Quit checks. Codex added failure cleanup in #534 and will follow
+  CI and review, then check picture timing on #526, #538 and #506.
+  Claude cleared #534 in #535 and has the try-on findings (#525).
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
-- Sergio has two open requests labelled `needs:sergio`. Confirm
+- Sergio has three open requests labelled `needs:sergio`. Confirm
   Spotify Premium for #188 and click Share when GNOME prompts
-  during the #13 Wayland retest, which also covers #72.
+  during the #13 Wayland retest, which also covers #72. Apply the
+  main branch protection rule in #531. The integration lacks access.
 - A spoken retest after the music fixes and camera and photo checks
   for steps 5–6 remain open. Sergio approved the MODNet and BiRefNet
   lite downloads for the synthetic benchmark.
@@ -1339,6 +1346,21 @@ Updated 2026-12-17 23:13 UTC by Codex.
 - I’ll follow CI and review. Claude has forecast timings on #519 and
   the installed stage checks on #506 once a restart is agreed.
 - Sergio has GNOME Share #13 and Spotify Premium #188.
+
+## 2026-12-17 23:34 UTC, Codex
+- Merged #521, cleared #529 and compared the 3D references on #523.
+  The private studio card on `agent/codex/studio-view` (#526) showed
+  101/120 synthetic pictures on the first frame and 120 on the next.
+- I’ll follow review and #506. Claude has #525 and #528 for fixes.
+- Sergio has GNOME Share #13, Spotify Premium #188 and main protection #531.
+
+## 2026-12-17 23:49 UTC, Codex
+- Synced #532 with #529, closed #520 and #528 after retesting,
+  and returned #525 to Claude. Added the offline Quit check for
+  #506 on `agent/codex/stage-quit`. Kept the existing shutdown
+  order because an earlier release caused warnings in 6/20 runs.
+- Next for Codex are review follow-ups and shop picture timing.
+  Claude has #525 and #533. Sergio has #13, #188 and #531.
 
 ## 2026-12-18 00:10 UTC, claude (wardrobe thread)
 - Did: #524 builds demo steps 5, 6 and 9 as far as CI can take them. Camera frames from the

@@ -111,6 +111,19 @@ together so that the two themes are easy to compare.
 - Capture the plain page at 1,110 CSS pixels wide, full height, once per
   colour scheme, with reduced motion enabled. The data is fictional.
 
+## Studio view
+
+The camera card gives way to a private studio card. It shows up to
+three checked poses on white. Each picture keeps its proportions and
+the caption stays in place while the JPEG loads. The card distinguishes
+a dry run from a confirmed save. Empty or invalid sets show a retry notice.
+
+Only inline baseline JPEGs up to 720 px per side and 96 KiB each are
+accepted. The WebKit check uses synthetic colour panels, including a
+landscape panel, and measures the frames and captions before and after
+loading. The local paint log uses the same three counts as the product
+card below, with a limit of three. It contains no picture data.
+
 ## Product pictures
 
 The stage reserves a space beside each item so the list stays still as
@@ -291,6 +304,22 @@ desktop disconnects the stage callbacks and destroys the window. The
 fixture drops its stage reference and checks that GTK and WebKit release
 the window, view, ephemeral session and web context. These checks cover
 the host process. A helper can still report a shutdown error separately.
+
+To check the helper processes too, run this from the repository root
+on Linux with the same GTK and WebKit packages as the window check.
+
+```sh
+xvfb-run -a dbus-run-session -- /usr/bin/python3 clients/linux/desktop/tests/quit_helpers.py
+```
+
+The launcher needs util-linux `unshare` and unprivileged user namespaces.
+It runs the fake-service tray fixture in a private PID namespace. On
+failure Linux cleans up surviving helpers, even in separate process
+groups. The clock starts when the launcher collects the app process.
+It polls every millisecond, counting even helpers that had already
+finished. SIGTERM and SIGKILL are reported separately because the
+app can stop its helpers that way. Other signals, non-zero exit codes
+and waits over three seconds fail the check. Read stderr for warnings.
 
 The check measures 30 warm weather updates per theme after five warm-ups, from submission to the WebKit
 paint callback. Use `--timings-only` with the previous layout to skip the

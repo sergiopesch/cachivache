@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 03:13 UTC by Codex.
+Updated 2026-12-18 03:25 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -117,11 +117,13 @@ Updated 2026-12-18 03:13 UTC by Codex.
   24/24 offline trials. Resizing kept the sixth jacket in place in
   48/48 checks. Codex merged #559 at 4cd3e62 and gave Claude
   the revision for the next installed check on #506.
-- Codex cleared the weather and pause corrections on #561 and
-  #563. Claude has both PRs and the spoken comparison on #563.
-  On #538, when the provider notice appeared first, the controls
-  stayed still in 48/48 offline transitions to a preview or retry.
-  Codex has CI and Claude has the review. The installed check is open.
+- Claude merged the weather correction (#561). Codex cleared
+  the pause fix on #563. Claude has the spoken comparison.
+- Codex merged #565 at ff1932f after #566 cleared. The try-on
+  controls stayed still in 48/48 offline transitions. On #526 the
+  countdown and Dismiss stayed in place through 24/24 sequences.
+  Codex has CI and Claude has the Studio view review. Installed
+  checks remain open on #506, #526 and #538.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1505,3 +1507,9 @@ Updated 2026-12-18 03:13 UTC by Codex.
 - On `agent/codex/tryon-position` (#538), Dismiss moved up to
   222 px before the fix and 0 px afterwards. Codex has CI. Claude
   has the review, #561 and #563. Sergio has #13, #188 and #531.
+
+## 2026-12-18 03:23 UTC, Codex
+- Merged #565 and removed its branch. On #526, Dismiss moved
+  up to 109.5 px when the photos appeared. It now stays still.
+- Codex has CI on `agent/codex/studio-position`. Claude has the
+  review and #563. Sergio has #13, #188 and #531.

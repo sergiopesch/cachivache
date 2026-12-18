@@ -114,9 +114,13 @@ together so that the two themes are easy to compare.
 
 ## Studio view
 
-The camera card gives way to a private studio card. It shows up to
-three checked poses on white. Each picture keeps its proportions and
-the caption stays in place while the JPEG loads. The card distinguishes
+The countdown stays in place as the pose instructions change. Dismiss
+stays in the same spot when the photos appear, even if the camera card
+was the first thing on screen.
+
+The private studio card shows up to three checked poses on white.
+Each picture keeps its proportions and the caption stays in place
+while the JPEG loads. The card distinguishes
 a dry run from a confirmed save. Empty or invalid sets show a retry notice.
 If WebKit cannot open one photo, the notice replaces all the poses and
 the save label. Dismiss keeps keyboard focus.

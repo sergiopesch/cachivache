@@ -300,8 +300,25 @@ def check_studio(stage, show, evaluate):
     def profile(items):
         return card("profile", "Studio view", photos=items, saved=False) | {"id": "camera"}
 
-    show(card("camera", "Camera", phase="done"))
+    # Without a Working caption, the first pose sets the position.
+    # A long instruction wraps on narrow screens but the countdown
+    # and Dismiss should stay where they were.
+    front = "Front · 1 of 3"
+    show(card("camera", front, phase="waiting", saving=False, hint="Step back so I can see all of you"))
     evaluate("document.querySelector('#focus .cc-close').focus(); true")
+    close = "document.querySelector('#focus .cc-close').getBoundingClientRect().top"
+    lens = "document.querySelector('#focus .cc-lens').getBoundingClientRect().top"
+    close_top = float(evaluate(close, text=True))
+    lens_top = float(evaluate(lens, text=True))
+    for update in (
+        card("camera", front, phase="countdown", saving=False, countdown=3),
+        card("camera", "Back · 3 of 3", phase="waiting", saving=False, hint="Turn your back to the camera"),
+        card("camera", "Dry run: no photo saved", phase="done", saving=False),
+    ):
+        show(update)
+        assert evaluate("document.activeElement.matches('#focus .cc-close')")
+        assert abs(float(evaluate(close, text=True)) - close_top) <= 1
+        assert abs(float(evaluate(lens, text=True)) - lens_top) <= 1
     for count in (1, 2, 3):
         evaluate("""(() => {
           const focus = document.querySelector("#focus");
@@ -322,6 +339,7 @@ def check_studio(stage, show, evaluate):
         log = StringIO()
         with redirect_stderr(log):
             show(profile(photos[:count]))
+        assert abs(float(evaluate(close, text=True)) - close_top) <= 1
         first = evaluate("window.firstStudio", text=True)
         following = evaluate("window.nextStudio", text=True)
         suffix = f" thumbnails={first} thumbnails_next={following} thumbnails_expected={count}"

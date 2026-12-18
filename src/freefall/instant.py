@@ -377,11 +377,45 @@ _SPOKEN_LEAD = re.compile(
 _SPOKEN_TRAIL = re.compile(r"(?:,?\s+(?:please|for\s+me|now|right\s+now|thanks|thank\s+you))+[.!?]*$", re.I)
 
 
-def spoken_form(clause: str) -> str:
+def spoken_form(clause: str, said: str | None = None) -> str:
     """A spoken request without the filler around it ("Okay so, um, turn the
     music down a bit please." -> "turn the music down a bit"), so the fixed
-    instant phrases match the way people say them."""
-    return _SPOKEN_TRAIL.sub("", _SPOKEN_LEAD.sub("", clause.strip())).strip(" .!?,")
+    instant phrases match the way people say them. `said` is everything the
+    user said: only with it can "it" be read as the sound (see below)."""
+    plain = _SPOKEN_TRAIL.sub("", _SPOKEN_LEAD.sub("", clause.strip())).strip(" .!?,")
+    # Said aloud, "it" is the sound: "turn it up", "make it a bit louder"
+    # (ThinkPad, 18 Dec: "Make it louder." took the planner and three
+    # hosted calls). Only when that is all that was said: after "The
+    # screen is too bright." or as one of several requests the same words
+    # may mean something else and keep the planner (Codex on #568).
+    # Typed text keeps the planner too, which can see the screen.
+    m = _SPOKEN_IT.match(plain)
+    if m and said is not None and _about_sound(said, clause):
+        amount = " ".join((m.group("a1") or m.group("a2") or "").split())
+        return f"turn the volume {m.group('w1') or m.group('w2')}{' ' + amount if amount else ''}".lower()
+    return plain
+
+
+_WORD = re.compile(r"[^\W\d_]{2,}")
+
+
+def _about_sound(said: str, clause: str) -> bool:
+    """Whether `clause` is all that was said, give or take filler. Any other
+    words may be what "it" points at (Codex on #568: "The music is fine.
+    The screen is too bright. Turn it down a bit.")."""
+    low, part = said.casefold(), clause.strip().casefold()
+    at = low.rfind(part)
+    if at < 0:
+        return False
+    rest = low[:at] + " " + low[at + len(part) :]
+    return not _WORD.search(_SPOKEN_LEAD.sub("", rest.strip(" .!?,") + " "))
+
+
+_SPOKEN_IT = re.compile(
+    rf"^(?:turn\s+it\s+(?P<w1>up|down)(?P<a1>{_A_BIT})"
+    rf"|make\s+it(?P<a2>{_A_BIT})\s+(?P<w2>louder|quieter|softer))$",
+    re.I,
+)
 
 
 def media_op(low: str) -> str | None:

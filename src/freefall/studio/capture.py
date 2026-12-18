@@ -38,6 +38,7 @@ COUNTDOWN_S = 3.0
 MOVE_MAX = 0.03  # body centre drift allowed while still, as a share of frame height
 SHARP_MIN = 0.35  # local blur score in [0, 1]
 LIGHT_RANGE = (0.18, 0.92)  # mean luma in [0, 1]
+HINT_HOLD_S = 0.7  # a different hint must be due this long before it replaces the one on the card
 GAP_MAX = 0.5  # longest gap between preview frames before hold and countdown start over
 
 
@@ -104,6 +105,7 @@ class Shutter:
         self._anchor: tuple[float, float] | None = None
         self._count_from: float | None = None
         self._last_t: float | None = None
+        self._next_hint: tuple[str, float] | None = None  # a hint waiting to replace the shown one, and since when
         self._view = self._waiting(None)
 
     # -- controls -----------------------------------------------------------
@@ -124,6 +126,9 @@ class Shutter:
             self._i -= 1
         self.shots.pop(self.poses[self._i], None)
         self._reset()
+        # A retake starts fresh: the next frame's hint shows at once and no
+        # hint that was pending before it carries over.
+        self._last_t = self._next_hint = None
         self._view = self._waiting(None)
         return self._view
 
@@ -143,19 +148,22 @@ class Shutter:
         if not _finite(look):
             # A broken measurement is never evidence of a pose: start over.
             self._reset()
-            self._last_t = None
+            self._last_t = self._next_hint = None
             self._view = self._waiting("still")
             return self._view, None
         last, self._last_t = self._last_t, look.t
         if last is not None and not 0 <= look.t - last <= GAP_MAX:
             # Preview stalled or the clock jumped: he may have moved meanwhile,
-            # and the countdown he saw did not run. Count from this frame.
+            # and the countdown he saw did not run. Count from this frame, and
+            # the time nobody looked does not count toward a hint's hold.
             self._reset()
+            last = self._next_hint = None
         problem = self._problem(look)
         if problem:
             self._reset()
-            self._view = self._waiting(problem)
+            self._view = self._settled(self._waiting(problem), look.t, first=last is None)
             return self._view, None
+        self._next_hint = None
         if self._since is None:
             self._since, self._anchor = look.t, (look.x, look.y)
         if look.t - self._since < self.hold:
@@ -199,6 +207,31 @@ class Shutter:
             if max(abs(look.x - ax), abs(look.y - ay)) > MOVE_MAX:
                 return "still"
         return None
+
+    def _settled(self, view: View, t: float, first: bool = False) -> View:
+        """The waiting view to show: a hint that differs from the one on the
+        card replaces it only after it has been due for HINT_HOLD_S. At the
+        edge of the frame the checks can disagree from one frame to the next
+        (seen on the ThinkPad, 18 Dec: "Step into view" and "Step back"
+        swapping 22 times in 8 s), and text that flips cannot be read. Only
+        the words are held back; what the shutter decides is unchanged. The
+        first frame of a stretch, a new pose and a view that was not waiting
+        show their hint at once."""
+        shown = self._view
+        if (
+            first
+            or shown.phase != "waiting"
+            or (shown.pose, shown.step) != (view.pose, view.step)
+            or shown.hint == view.hint
+        ):
+            self._next_hint = None
+            return view
+        if self._next_hint is None or self._next_hint[0] != view.hint or t < self._next_hint[1]:
+            self._next_hint = (view.hint, t)
+        if t - self._next_hint[1] >= HINT_HOLD_S:
+            self._next_hint = None
+            return view
+        return shown
 
     def _reset(self) -> None:
         self._since = self._anchor = self._count_from = None

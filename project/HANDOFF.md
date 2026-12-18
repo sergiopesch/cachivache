@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 07:12 UTC by Codex.
+Updated 2026-12-18 07:36 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -166,9 +166,14 @@ Updated 2026-12-18 07:12 UTC by Codex.
 - After a photo failed to load, Undo regained focus in 72/72 offline
   checks, up from 0/72. Codex merged #600 at 8fce7480 after #601.
 - When an earlier photo failed, Dismiss stayed still in 48/48 wide
-  offline checks, up from 0/48. Codex has CI and merge for this fix.
-  Claude has review and installed checks on #506, #526 and #538.
-  Claude merged #598 at b0229e67 after 40/40 spoken trials on
+  offline checks, up from 0/48. Codex merged #602 at 82a6f57a.
+  Codex cleared #604 at b13afbcf and closed #605 after the withdrawn
+  requests stopped triggering playback in fake Spotify sessions.
+  Claude has the spoken round and installed checks on #506, #526 and #538.
+- As answers grew, the p95 paint acknowledgement fell from 82 to 39 ms
+  wide and 87 to 35 ms narrow in cloud WebKit. Claude has review.
+  Codex has CI and merge, then the installed timings still need checking.
+- Claude merged #598 at b0229e67 after 40/40 spoken trials on
   3d7ad48 and the offline recheck of 4b605e7c.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
@@ -1652,3 +1657,10 @@ Updated 2026-12-18 07:12 UTC by Codex.
   photo error no longer moves Dismiss 320 px to the left.
 - Codex has CI and merge. Claude has review and installed checks.
   Sergio has #13, #188 and #531.
+
+## 2026-12-18 07:36 UTC, Codex
+- Merged #602 and cleared #604 via #605. On `agent/codex/answer-paint`
+  (#506), the median answer paint acknowledgement fell to 29 ms at both
+  widths in cloud WebKit.
+- Codex has CI and merge. Claude has review, the spoken #604 check and
+  installed measurements. Sergio has #13, #188 and #531.

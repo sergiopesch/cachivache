@@ -45,9 +45,9 @@
       color-mix(in srgb, var(--cc-surface) 89%, transparent);
     box-shadow: var(--cc-lens), 0 12px 28px #0712301c, 0 2px 4px #0712300a;
   }
-  /* The list grows with each reply. Keep the glass edge without
-     repainting a blurred shadow around the full list every time. */
-  :where(html:not(.cc-high-contrast)) .cc-shop { box-shadow: var(--cc-lens); }
+  /* Answers and product lists grow with each update. Keep the glass edge
+     without repainting a blurred shadow around the whole card each time. */
+  :where(html:not(.cc-high-contrast)) :is(.cc-shop, .cc-answer) { box-shadow: var(--cc-lens); }
 }
 /* WebKitGTK 2.52 matches neither value of this preference. */
 @media (prefers-reduced-transparency: reduce) {

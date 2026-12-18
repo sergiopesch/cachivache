@@ -303,6 +303,22 @@ keeps your reading position.
 See the [light](answer-light.png) and [dark](answer-dark.png) WebKit captures
 at 375 × 700 with a fictional wool care question and source.
 
+As an answer grows, WebKit used to redraw a blurred shadow around the
+whole card. Answers now use the same inset edge as shopping lists. These
+375 × 700 WebKitGTK captures show the same answer with Dismiss focused.
+
+| Before | After |
+| --- | --- |
+| ![Wool care answer with an outer shadow](answer-shadow-before-light.png) | ![Wool care answer with an inset edge](answer-shadow-after-light.png) |
+| [Before in dark mode](answer-shadow-before-dark.png) | [After in dark mode](answer-shadow-after-dark.png) |
+
+Across 128 updates per width and build on cloud Xvfb, the median time
+from stage arrival to paint acknowledgement fell from 38 to 29 ms in
+the wide window and from 34 to 29 ms in the narrow window. The 95th
+percentile fell from 82 to 39 ms wide and from 87 to 35 ms narrow.
+These timings include the wait for the next WebKit frame. The installed
+window still needs a separate check.
+
 The speech card gives one short next step. For example, if a follow-up
 has no clear context, it says “Ask the full question.” If no window takes
 the card, the notification keeps the full explanation. In hands-free mode

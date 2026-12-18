@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is measuring the cost of painting late shop pictures in the Linux
+stage on `agent/codex/shop-paint-cost` (#506).
+
 Codex is checking selected text as answers grow in the Linux stage and
 offline WebKit fixture on `agent/codex/answer-selection` (#506).
 

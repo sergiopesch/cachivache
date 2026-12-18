@@ -303,6 +303,14 @@ _HEARD_UM = re.compile(
     r"^(\s*)i['’]?m,?\s+(?=(?:so\s+)?(?:play|turn|pause|show|find|search|skip|raise)\b|so\s+i\s+was\s+(?:just\s+)?thinking\b)",
     re.I,
 )
+# The same after an opener ("Ok, so, um, turn it down." heard as "Okay, so
+# I'm turn it down.", round 23, 20 of 20), but only when that one request is
+# all that was said: with more after it ("… A/C.", "… Now 40%.") the words
+# stay as heard and are refused as before (Codex on #604).
+_HEARD_SO_UM = re.compile(
+    r"^(\s*(?:(?:ok|okay|so|well|right|alright),?\s+)+)i['’]?m,?\s+(?=(?:play|turn|pause|skip)\b[^.!?;]*[.!?]?\s*$)",
+    re.I,
+)
 # "Unturn" is no more a word than "unplay" (round 8: "Um, turn the music
 # down." heard as "Unturn the music down." 10 times of 10). "Unpause" is one.
 _HEARD_UNPLAY = re.compile(r"^(\s*)un[\s-]?(play|turn)\b", re.I)
@@ -332,7 +340,18 @@ _QUOTE = re.compile(r"[\"“”«»]|(?<!\w)['‘]")
 # 10 of 10, with either prompt). Only when it is all that was said, with
 # at most a hesitation before it: "Hey, Newt!" greets someone (Codex on
 # #586). Never at a pause: more may follow ("Newt. Never mind.").
-_HEARD_NEWT = re.compile(r"(?:(?:ok|okay|um|uh)[,.]?\s+)?newt\.?", re.I)
+_HEARD_NEWT = re.compile(
+    # Rounds 22 and 23: "Mute the sound." is written "Newt the sound." or
+    # "Nute the sound.", a rare lone "Mute." as "Nute.".
+    r"(?:(?:ok|okay|um|uh)[,.]?\s+)?(?:newt|nute)(?P<what>\s+the\s+(?:sound|volume))?\.?",
+    re.I,
+)
+# "Unmute." comes out as "Un-yout.", "Un-ute.", "Un-Ut." or "Unute."
+# (rounds 22 and 23, 40 of 40). Only those spellings: "Un yute." is
+# Spanish and "Unut." Turkish (Codex on #604).
+_HEARD_UNMUTE = re.compile(
+    r"(?:(?:ok|okay|um|uh)[,.]?\s+)?(?:un-(?:yout|ute|ut)|unute)(?P<what>\s+the\s+(?:sound|volume))?\.?", re.I
+)
 
 
 def heard_play(text: str, *, music: bool = True, final: bool = True) -> str:
@@ -340,9 +359,10 @@ def heard_play(text: str, *, music: bool = True, final: bool = True) -> str:
     leading "um" heard as "I'm" or "Un" (see _HEARD_UM) and, with `music`
     (this session can search Spotify), a spoken "Playhouse music" as "Play
     house music" (only that phrase: "Playhouse tickets" or a bare
-    "Playhouse" stay as heard), and a lone "Newt." as "Mute." (only for a
-    `final` transcript, not for the words so far at a pause). Words from the first quotation mark on are
-    never touched: they may be text to type as given."""
+    "Playhouse" stay as heard), and a lone "Newt." / "Newt the sound." as
+    "Mute…" and "Un-yout." as "Unmute." (only for a `final` transcript, not
+    for the words so far at a pause). Words from the first quotation mark
+    on are never touched: they may be text to type as given."""
 
     # Sentence by sentence, so it is also heard after an aside ("That was
     # nice. Playhouse music.").
@@ -355,9 +375,27 @@ def heard_play(text: str, *, music: bool = True, final: bool = True) -> str:
             part = _PLAYHOUSE.sub(lambda m: f"{m.group(1)}{m.group(2)}lay house", part)
         return part
 
-    if final and _HEARD_NEWT.fullmatch(text.strip()):
-        return "Mute."
+    if final:
+        for heard, said in ((_HEARD_NEWT, "Mute"), (_HEARD_UNMUTE, "Unmute")):
+            m = heard.fullmatch(text.strip())
+            if m:
+                return f"{said}{(m.group('what') or '').lower()}."
     quote = _QUOTE.search(text)
+    if final and not quote:
+        # Only when what is left is one whole volume or music-control line, give or
+        # take a polite ending: "…turn it down, I changed my mind." stays
+        # as heard and is refused, never planned (Codex on #604).
+        so_um = _HEARD_SO_UM.sub(lambda m: f"{m.group(1)}um, ", text)
+        if so_um != text and match(
+            spoken_form(so_um, so_um),
+            platform="linux",
+            supports_media=True,
+            supports_now_playing=True,
+            # Never a free-text music search: "…play jazz not now." would
+            # search for "jazz not" (Codex on #604).
+            supports_music_search=False,
+        ):
+            text = so_um
     head, tail = (text[: quote.start()], text[quote.start() :]) if quote else (text, "")
     return " ".join(fix(part) for part in re.split(r"(?<=[.!?;])\s+", head)) + tail
 

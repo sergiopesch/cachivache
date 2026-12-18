@@ -71,7 +71,7 @@ def run_fixture(command: list[str], timeout: float) -> tuple[int, float, list[st
             fd = log.fileno()
             diagnostics = os.pread(fd, os.fstat(fd).st_size, 0)
             sys.stderr.buffer.write(diagnostics)
-    if b"corrupted size vs. prev_size" in diagnostics:
+    if b"corrupted size vs. prev_size" in diagnostics or b"corrupted double-linked list" in diagnostics:
         raise RuntimeError("Allocator corruption reported during the stage check")
     return result
 

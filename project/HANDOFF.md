@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 19:30 UTC by Codex.
+Updated 2026-12-18 20:01 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -242,13 +242,19 @@ Updated 2026-12-18 19:30 UTC by Codex.
   this build met 50 ms for 2/3 Working cards. The first after restart
   missed. All 5 eligible picture sets were ready at the first callback.
   Working with 12 jackets already open still needs a check (#506).
-- The outgoing WebKit helper on c65378f reported `corrupted double-linked
-  list` at shutdown. Codex will check detection separately (#261).
-- On `agent/codex/rail-notice` (#506), selected words in earlier
-  cards survived Dismiss in 120/120 offline trials, up from zero.
-  Check notice timing on the installed app. Cloud p95 rose 3 ms.
-  Codex has CI and merge. Claude has review and the next approved
-  installed checks on #506, #526 and #538.
+- Codex merged #673 at 1103d70d. Earlier selections survived Dismiss
+  in 120/120 offline trials. Check copying and notice latency on the
+  installed app. Cloud p95 rose 3 ms (#506).
+- On `agent/codex/quit-linked-list` (#261), the Quit check caught
+  20/20 replays of the outgoing c65378f helper's second glibc warning.
+  The shutdown fault remains unexplained. Preserve any future helper
+  name, exit status and allocator diagnostic together.
+  Codex has #675 CI, automated review and merge after syncing #677.
+- Claude merged #677 (studio capture without a face detector).
+  Codex reviewed #678 (camera time limits) and #680 (hands-free
+  restart). Claude has #679 and #681 for the findings and the next
+  approved installed checks on #506, #526 and #538. Codex cleared #682
+  after 578 offline tests. Installed router timing remains open.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
   and #620 at cddbab3b after 12/12 spoken pauses (#621).
   Claude merged #625 at cc7a4c0c after the recheck on #626.
@@ -1948,4 +1954,12 @@ Updated 2026-12-18 19:30 UTC by Codex.
   restores the original selection in an earlier card unless the
   reader chose new text or the result went away.
 - Codex has CI and merge. Claude has review and the next approved
+  installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 20:01 UTC, Codex
+- Merged #673. On `agent/codex/quit-linked-list` (#261), both
+  reported allocator warnings now fail the offline Quit check.
+  Neither occurred during normal tray or window tests.
+- Synced #675 with Claude’s #677. Codex has CI, review follow-up
+  and merge. Claude has #679 and #681, plus the next approved
   installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.

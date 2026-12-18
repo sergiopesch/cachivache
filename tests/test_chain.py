@@ -371,6 +371,11 @@ def test_ambiguous_quotation_marks_send_nothing_anywhere(said, monkeypatch):
         ("Make it louder.", ["volume +10"]),
         ("Okay, turn it down a bit please.", ["volume -10"]),
         ("Okay so, um, make it louder please.", ["volume +10"]),
+        # The remark names the sound and asks the same way (ThinkPad, 18
+        # Dec: about 2.0 s through the planner).
+        ("That is too loud. Turn it down.", ["volume -10"]),
+        ("It's a bit quiet. Okay, turn it up.", ["volume +10"]),
+        ("That's way too loud. Make it quieter please.", ["volume -10"]),
     ],
 )
 def test_said_aloud_it_is_the_sound_and_the_volume_moves_at_once(said, lines):
@@ -393,6 +398,12 @@ def test_said_aloud_it_is_the_sound_and_the_volume_moves_at_once(said, lines):
         "This jacket is too stiff. Make it softer.",
         "The music is fine. The screen is too bright. Turn it down a bit.",
         "The volume is fine but the brightness is too low. Turn it up a bit.",
+        # The remark and the request pull opposite ways, or the remark is
+        # about something else as well: not the instant path.
+        "That is too loud. Turn it up.",
+        "It is too quiet. Turn it down.",
+        "That is too loud. The screen is too bright. Turn it down.",
+        "The fan is too loud. Turn it down.",
     ],
 )
 def test_it_after_talk_about_something_else_never_moves_the_volume(said):

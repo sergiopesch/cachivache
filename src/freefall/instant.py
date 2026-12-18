@@ -474,8 +474,27 @@ def _about_sound(said: str, clause: str) -> bool:
     at = low.rfind(part)
     if at < 0:
         return False
-    rest = low[:at] + " " + low[at + len(part) :]
-    return not _WORD.search(_SPOKEN_LEAD.sub("", rest.strip(" .!?,") + " "))
+    rest = low[:at] + " . " + low[at + len(part) :]
+    # "That is too loud. Turn it down." names the sound itself (ThinkPad,
+    # 18 Dec: about 2.0 s through the planner). Only that one remark, and
+    # only when it asks for the same direction: "That is too loud. Turn it
+    # up." keeps the planner.
+    m = _SPOKEN_IT.match(_SPOKEN_TRAIL.sub("", _SPOKEN_LEAD.sub("", part)).strip(" .!?,"))
+    down = bool(m) and (m.group("w1") or m.group("w2")) in ("down", "quieter", "softer")
+    for piece in re.split(r"[.!?,;]+", rest):
+        piece = _SPOKEN_LEAD.sub("", piece.strip() + " ").strip()
+        too = _TOO.match(piece)
+        if too and (too.group(1) == "loud") == down:
+            continue
+        if _WORD.search(piece):
+            return False
+    return True
+
+
+_TOO = re.compile(
+    r"^(?:that|this|it)(?:'s|\u2019s|\s+is)\s+(?:(?:way\s+|far\s+|much\s+)?too|a\s+bit|very|really|so)\s+(loud|quiet)$",
+    re.I,
+)
 
 
 _SPOKEN_IT = re.compile(

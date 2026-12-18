@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking late sizes at the bottom of a full-page shopping
+list on `agent/codex/shop-page-end` (#506).
+
 Codex is checking selected product names as prices and sizes arrive
 on `agent/codex/shop-offer` (#506).
 

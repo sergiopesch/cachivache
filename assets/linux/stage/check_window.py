@@ -811,6 +811,41 @@ def check_tryon(stage, show, evaluate, *, timing_scheme=None, contrast=False):
     stage.clear()
 
 
+def check_rail_selection(stage, show, evaluate, dismiss_focused, volume, track):
+    """A reader can finish copying when another result arrives or leaves."""
+    stage.clear()
+    show(care_answer())
+    assert evaluate("""(() => {
+        const words = document.querySelector('#focus .cc-message').firstChild;
+        getSelection().setBaseAndExtent(words, 19, words, 10);
+        return getSelection().toString() === 'dried mud';
+    })()""")
+    selected = """getSelection().toString() === 'dried mud' &&
+        getSelection().anchorOffset === 19 && getSelection().focusOffset === 10"""
+    show(volume)
+    assert evaluate(selected), "Moving the answer into the rail lost the selection"
+    # Let the newer card leave without a user click. Focusing its
+    # Dismiss button would clear the selection before the card moves.
+    stage.show({"type": "dismiss", "v": 1, "id": volume["id"]})
+    assert evaluate("!!document.querySelector('#focus .cc-answer')")
+    assert evaluate(selected), "Returning the answer lost the selection"
+
+    # A newer selection takes precedence. A price refresh can bring
+    # the selected product back from the rail without a dismissal.
+    item = dict(name="Field jacket", price="£79")
+    show(card("products", "Jackets", items=[item]))
+    show(track)
+    assert evaluate("""getSelection().selectAllChildren(document.querySelector('#rail .cc-product-name'));
+        getSelection().toString() === 'Field jacket'""")
+    show(card("products", "Jackets", items=[item | {"price": "£69"}]))
+    assert evaluate("getSelection().toString() === 'Field jacket'")
+    dismiss_focused("products", "#focus .cc-playing")
+    assert evaluate("getSelection().isCollapsed")
+    dismiss_focused(track["id"], "#focus .cc-answer")
+    assert evaluate("getSelection().isCollapsed"), "A discarded selection came back"
+    stage.clear()
+
+
 def check_notice_selection(stage, show, evaluate, dismiss_focused, notice, forecast):
     """A temporary refusal should let the reader finish copying the same result."""
     answer = card("answer", "Care", text="Leave it flat to dry. " * 64)
@@ -1938,6 +1973,7 @@ def main():
                 assert not actions
                 evaluate("delete window.savedUndo")
                 stage.clear()
+            check_rail_selection(stage, show, evaluate, dismiss_focused, volume, track)
             check_notice_selection(stage, show, evaluate, dismiss_focused, notice, forecast)
             check_photo_notice_focus(stage, show, evaluate, volume, forecast)
             assert not actions

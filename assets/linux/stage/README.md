@@ -299,12 +299,14 @@ on Linux with the same GTK and WebKit packages as the window check.
 xvfb-run -a dbus-run-session -- /usr/bin/python3 clients/linux/desktop/tests/quit_helpers.py
 ```
 
-The launcher runs the tray fixture with fake services and a private
-session bus. It collects any orphaned descendants of the fixture and
-reports how long that took after the app exited. The count can include
-helpers that had already finished. A non-zero exit status or a wait
-over three seconds fails the check. Read stderr for warnings even
-when all helpers exit successfully.
+The launcher needs util-linux `unshare` and unprivileged user namespaces.
+It runs the fake-service tray fixture in a private PID namespace. On
+failure Linux cleans up surviving helpers, even in separate process
+groups. The clock starts when the launcher collects the app process.
+It polls every millisecond, counting even helpers that had already
+finished. SIGTERM and SIGKILL are reported separately because the
+app can stop its helpers that way. Other signals, non-zero exit codes
+and waits over three seconds fail the check. Read stderr for warnings.
 
 The check measures 30 warm weather updates per theme after five warm-ups, from submission to the WebKit
 paint callback. Use `--timings-only` with the previous layout to skip the

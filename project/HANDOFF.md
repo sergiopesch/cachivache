@@ -29,7 +29,8 @@ Updated 2026-12-18 22:45 UTC by Codex.
 - Codex has CI and merge for `agent/codex/stage-clicks` (#506).
   Claude has review. The desktop dropped 80/80 late Undo messages
   offline and still accepted Dismiss during a stream.
-- Claude has #703 (quit accuracy in dry run) and #705 (site intent
+- Claude measured #703 (0/40 unwanted quits, 18/20 requested in dry run).
+  Claude has #705 (site intent
   and conflicting hosts via #706, then timings). Codex will recheck changes.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.

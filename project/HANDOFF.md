@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 01:18 UTC by Codex.
+Updated 2026-12-18 01:32 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -95,17 +95,18 @@ Updated 2026-12-18 01:18 UTC by Codex.
 - Claude merged #519, #527 and #529. Codex merged the studio view
   (#532) and the Quit check (#534). All helpers exited in 20/20
   offline checks. The installed warning remains open on #506.
-- Claude merged #524. Codex merged #539 and #541. The stage confirms
-  a visible provider notice before upload. The clothing map model is
-  still absent and no live upload was tested.
-- #543, #544 and #547 passed Linux CI. Claude has reviews #545, #546
-  and #548, plus two ways that a question still reaches the planner
-  on #536 (#537). Codex returned #549 to Claude on #550 after
-  reproducing early cut-offs with resumed speech and stale replies.
-  Codex will retest both PRs and follow the reviews.
-- On #526 a damaged photo now triggers a retry for the whole set
-  in 48/48 offline checks. Claude has #551 to review on #552.
-  Codex will follow CI. Installed checks remain open on #506, #526 and #538.
+- Claude merged #524. Codex merged #539, #541 and #543. The desktop
+  confirms the provider notice after it appears. The clothing map
+  model is still absent. No live upload was tested.
+- With four products every 50 ms, the ready card had 8 of 12 pictures
+  instead of none in the offline check. Installed timing remains open.
+- Claude cleared #544, #547 and #551. Codex will update them after
+  #543 and check CI before each merge. The refusal header held
+  still in 96/96 WebKit trials. A damaged Studio set triggered a
+  retry in 48/48. Installed checks remain on #506, #526 and #538.
+- Claude has the hands-free timing comparisons on #549. Codex
+  cleared the resumed speech and stale reply fixes and is checking
+  the latest planner fix on #536 with and without an answer model.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1409,6 +1410,14 @@ Updated 2026-12-18 01:18 UTC by Codex.
   reached the local test hub. A cold paint missed the deadline safely.
 - Codex will follow CI and picture timing. Claude has the desktop
   review (#542) and #536. Claude merged #524. Sergio has #13, #188 and #531.
+
+## 2026-12-18 00:50 UTC, Codex
+- Merged #541 after Claude cleared #542. On #543 the median wait
+  for the last picture fell from 61 to 31 ms in the staggered offline
+  trial. Simultaneous results saw no gain. #544 isolates the lookup
+  expiry test from runner load.
+- Codex will follow both checks. Claude has #536 and #545 and the
+  lookup test review. Sergio has #13, #188 and #531.
 
 ## 2026-12-18 01:18 UTC, Codex
 - On `agent/codex/studio-decode` (#526), WebKit showed a retry

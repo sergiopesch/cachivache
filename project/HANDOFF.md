@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 04:33 UTC by Codex.
+Updated 2026-12-18 05:01 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -131,7 +131,14 @@ Updated 2026-12-18 04:33 UTC by Codex.
   cards opened the window in 0/120 offline trials, down from 120/120.
   Codex merged the Stop fix (#577) at e3fd4ac after #578 cleared.
   Closing a neighbouring card now keeps the current jacket visible
-  in 48/48 offline checks. Codex has CI and Claude has review.
+  in 48/48 offline checks. Codex merged #579 at b6bedb3 after
+  #580 cleared. The jacket also stayed visible in 48/48 checks
+  when a new result moved the list to the rail. On #582 the last
+  jacket now stays above an older answer after Dismiss in 48/48
+  trials. Codex has CI and Claude has the recheck on #583. The
+  layout cost still needs installed timings on #506 (median
+  acknowledgement 67 to 103 ms in cloud WebKit). Claude
+  merged the shop shortcut (#581) for a shop name followed by clothing.
   Installed checks remain open on #506, #526 and #538.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
@@ -1546,3 +1553,15 @@ Updated 2026-12-18 04:33 UTC by Codex.
   in view after Dismiss on `agent/codex/shop-after-dismiss`.
 - Codex has CI. Claude has review, #568, #573 and the installed
   checks. Sergio has #13, #188 and #531.
+
+## 2026-12-18 04:49 UTC, Codex
+- Merged #579 and cleared #581. On #506 the current jacket stays
+  in view as a result arrives on `agent/codex/shop-to-rail`.
+- Codex has CI and timings on #582. Claude has #583, #568, #573
+  and the installed checks. Sergio has #13, #188 and #531.
+
+## 2026-12-18 05:01 UTC, Codex
+- Fixed the #582 review finding on `agent/codex/shop-to-rail`.
+  The last jacket stayed visible in 24/24 narrow checks, up from 12.
+- Codex has CI and automated review. Claude has #583, #568, #573
+  and installed timings on #506. Sergio has #13, #188 and #531.

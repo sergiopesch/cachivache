@@ -2683,8 +2683,9 @@ class _StallingRouter:
             raise
 
 
-def _hedged_route(provider, monkeypatch, hedge_s=0.05, timeout_s=1.0):
+def _hedged_route(provider, monkeypatch, hedge_s=0.05, timeout_s=1.0, calls=2):
     monkeypatch.setattr(answers, "ROUTE_HEDGE_S", hedge_s)
+    monkeypatch.setattr(answers, "ROUTE_CALLS", calls)
     shown = []
 
     async def go():
@@ -2702,6 +2703,23 @@ def test_a_silent_router_call_gets_a_second_one_and_the_quicker_reply_is_used(mo
     reply, took, shown = _hedged_route(provider, monkeypatch)
     assert reply == "ANSWER Four." and provider.calls == 2 and provider.cancelled == 1
     assert took < 0.5 and shown and shown[-1] == "Four."
+
+
+def test_two_silent_router_calls_get_a_third_and_no_more(monkeypatch):
+    # 18 Dec, Sergio's spoken test: 7 of about 15 router calls stalled, and
+    # with one spare call two requests still ended at the limit.
+    provider = _StallingRouter({1, 2})
+    reply, took, shown = _hedged_route(provider, monkeypatch, calls=3)
+    assert reply == "ANSWER Four." and provider.calls == 3 and provider.cancelled == 2
+    assert took < 0.5 and shown[-1] == "Four."
+    provider = _StallingRouter({1, 2, 3})
+    with pytest.raises(answers.RouteError, match="router TimeoutError"):
+        _hedged_route(provider, monkeypatch, timeout_s=0.3, calls=3)
+    assert provider.calls == 3 and provider.cancelled == 3
+
+
+def test_the_router_cap_and_bound_in_use():
+    assert (answers.ROUTE_HEDGE_S, answers.ROUTE_CALLS) == (0.9, 3)
 
 
 def test_a_router_that_replies_in_time_is_called_once(monkeypatch):

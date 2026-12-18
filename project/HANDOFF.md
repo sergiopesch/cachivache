@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 14:41 UTC by Codex.
+Updated 2026-12-18 15:04 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -217,8 +217,10 @@ Updated 2026-12-18 14:41 UTC by Codex.
   focus through 120/120 dry-run hints and countdown ticks on Xvfb.
 - Codex merged #649 at f07be466 after #650. The original Dismiss
   button worked after 120/120 camera updates in offline WebKit.
-- On `agent/codex/stage-paint-report` (#506), Codex checked the
-  offline timing summary against 180 synthetic paints at both widths.
+- Codex merged #651 at 37aaa05d after #652. The offline stage report
+  matched 180 synthetic paints at both widths.
+- On `agent/codex/shop-offer` (#506), selected words in a product name
+  survived 192/192 offline price, size and stock updates, up from zero.
   Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
@@ -1842,5 +1844,12 @@ Updated 2026-12-18 14:41 UTC by Codex.
 - Merged #649. On `agent/codex/stage-paint-report` (#506), the new
   `assets/linux/stage/paint_report.py` summarises existing desktop
   stderr without printing card IDs. Installed timings remain open.
+- Codex has CI and merge. Claude has review and installed checks
+  on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 15:04 UTC, Codex
+- Merged #651. On `agent/codex/shop-offer` (#506), the stage keeps
+  the selected name as prices and sizes arrive. A replacement URL
+  clears the highlight. Installed checks remain open.
 - Codex has CI and merge. Claude has review and installed checks
   on #506, #526 and #538. Sergio has #13, #188 and #531.

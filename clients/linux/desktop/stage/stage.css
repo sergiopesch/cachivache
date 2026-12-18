@@ -101,6 +101,8 @@ body { margin: 0; font-family: system-ui, sans-serif; }
     gap: 10px;
 
     #rail { gap: 10px; }
+    #focus .cc-products { max-height: clamp(180px, 30vh, 220px); overflow-y: auto; }
+    #focus .cc-products:focus-visible { outline: 2px solid var(--cc-ink); outline-offset: 2px; }
     .cc-card { --cc-pad: 14px; --cc-gap: 8px; }
     .cc-now { padding: 10px 14px; }
     .cc-temp { font-size: 2.5rem; }

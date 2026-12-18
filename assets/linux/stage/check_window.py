@@ -592,6 +592,60 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
     stage.clear()
 
 
+def check_narrow_shop(stage, show, evaluate, duet):
+    """When jackets arrive last, the music and care answer are still readable."""
+    answer = card("answer", "Care", text="Brush it gently. Leave it flat to dry.")
+    items = [
+        dict(brand="North Street", name=f"Waxed cotton jacket {i}", price="£79.90", sizes=["S", "M", "L"])
+        for i in range(12)
+    ]
+    for first, second in permutations((duet, answer)):
+        stage.clear()
+        show(first)
+        show(second)
+        shop = card("products", "Jackets", items=items)
+        show(shop | {"state": "pending"})
+        wait_for(lambda: evaluate("!document.getAnimations().length"))
+        assert evaluate("""(() => {
+            const list = document.querySelector('#focus .cc-products');
+            const cards = document.querySelectorAll('article');
+            list.focus();
+            return document.activeElement === list && list.tabIndex === 0 &&
+              list.scrollHeight > list.clientHeight && document.documentElement.scrollHeight <= innerHeight &&
+              cards.length === 3 && [...cards].every(card => {
+                const r = card.getBoundingClientRect();
+                return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight;
+              });
+        })()""")
+        name = "document.querySelectorAll('#focus .cc-product-name')[5]"
+        evaluate(f"{name}.scrollIntoView({{block: 'center'}}); true")
+        top = f"{name}.getBoundingClientRect().top"
+        before = float(evaluate(top, text=True))
+        priced = [item | {"sizes": ["XXS", "XS", "S", "M", "L", "XL", "XXL"]} for item in items[:5]]
+        show(card("products", "Jackets", items=priced + items[5:]))
+        assert abs(float(evaluate(top, text=True)) - before) <= 1
+        assert evaluate("document.activeElement.matches('#focus .cc-products')")
+        notice = card("status", "Please repeat", variant="notice", text="Please say that again.")
+        show(notice | {"state": "error"})
+        stage.show({"type": "dismiss", "v": 1, "id": notice["id"]})
+        wait_for(lambda: evaluate("document.activeElement.matches('#focus .cc-products')"))
+        assert abs(float(evaluate(top, text=True)) - before) <= 1
+        assert evaluate("""(() => {
+            const list = document.activeElement;
+            list.scrollTop = list.scrollHeight;
+            const last = list.lastElementChild.getBoundingClientRect();
+            const box = list.getBoundingClientRect();
+            return last.top >= box.top && last.bottom <= box.bottom + 1 && window.scrollY === 0;
+        })()""")
+        stage.show({"type": "dismiss", "v": 1, "id": second["id"]})
+        wait_for(lambda: evaluate("document.querySelectorAll('#rail article').length === 1"))
+        assert evaluate("document.activeElement.matches('#focus article.cc-shop')")
+        assert evaluate(
+            "document.querySelector('#focus .cc-product:last-child').getBoundingClientRect().bottom <= innerHeight + 1"
+        )
+    stage.clear()
+
+
 def check_wide_rail(stage, show, evaluate, duet):
     """Reading a tall result must not push the other two results off screen."""
     stage.clear()
@@ -843,7 +897,9 @@ def main():
             )
             duet = track | {"title": title, "data": track["data"] | credits}
             check_playback(show, evaluate, duet)
-            if not args.narrow:
+            if args.narrow:
+                check_narrow_shop(stage, show, evaluate, duet)
+            else:
                 check_wide_rail(stage, show, evaluate, duet)
             # A three-part request should fit whichever result finishes last.
             # The brain keeps the percentage when muted. In the rail

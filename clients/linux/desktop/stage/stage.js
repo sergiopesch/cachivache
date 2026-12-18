@@ -37,9 +37,27 @@
     slot.remove();
   }
 
+  const narrow = matchMedia("(max-width: 760px)");
+  function updateShopFocus() {
+    const list = focus.querySelector(".cc-products");
+    if (!list) return;
+    if (narrow.matches && rail.children.length > 1) {
+      list.tabIndex = 0;
+      list.setAttribute("aria-label", focus.querySelector("h2").textContent);
+    } else if (list.hasAttribute("tabindex")) {
+      if (list === document.activeElement) {
+        const card = list.closest("article");
+        card.tabIndex = -1;
+        card.focus({ preventScroll: true });
+      }
+      list.removeAttribute("tabindex");
+    }
+  }
+  narrow.addEventListener("change", updateShopFocus);
+
   function toFocus(slot) {
     const current = focus.firstElementChild;
-    if (current === slot) return;
+    if (current === slot) return updateShopFocus();
     // Moving a slot between parents can drop keyboard focus to the body.
     // Restore a surviving control, never one on an evicted card.
     const active = document.activeElement;
@@ -54,7 +72,10 @@
     // A notice is temporary. Putting it in the rail would resurrect
     // it if the new result were dismissed before the timer fired.
     if (superseded) evict(current);
-    else if (current) rail.prepend(current);
+    else if (current) {
+      current.querySelector(".cc-products")?.removeAttribute("tabindex");
+      rail.prepend(current);
+    }
     focus.replaceChildren(slot);
     if (superseded && current.contains(active)) focusArticle(slot);
     while (rail.children.length > RAIL_MAX) {
@@ -63,6 +84,7 @@
       evict(old);
       if (restore) focusArticle(rail.lastElementChild);
     }
+    updateShopFocus();
     // The notice hid the focused control. If a refresh replaced it,
     // focus the article so a held key cannot trigger a new action.
     if (superseded && !notice && active === document.body && current.previousControl) {
@@ -76,15 +98,24 @@
 
   // The shop swaps priced results into existing rows. Sizes can wrap
   // above the reader, so a pixel offset alone can lose the current item.
-  function productAnchor(slot) {
+  function productAnchor(slot, clipTop = 0, clipBottom = innerHeight) {
     // A sliver of the previous row can still show its sizes. Follow
     // the first visible product name so that sliver is free to resize.
     const names = slot.querySelectorAll(".cc-product-name");
     for (let index = 0; index < names.length; index++) {
       const { top, bottom } = names[index].getBoundingClientRect();
-      if (bottom > 0) return index > 0 && top < innerHeight ? { index, top } : null;
+      if (bottom > clipTop) return index > 0 && top < clipBottom ? { index, top } : null;
     }
     return null;
+  }
+
+  function rememberShop(slot) {
+    const list = slot?.querySelector(".cc-products[tabindex]");
+    if (!list?.scrollTop) return;
+    const box = list.getBoundingClientRect();
+    slot.productAnchor = productAnchor(slot, box.top, box.bottom);
+    slot.listTop = list.scrollTop;
+    slot.readingTop = window.scrollY;
   }
 
   // WebKit can scroll a just-focused article back to its heading. Restore
@@ -94,8 +125,11 @@
       const anchor = slot.productAnchor;
       delete slot.productAnchor;
       const name = anchor && slot.querySelectorAll(".cc-product-name")[anchor.index];
-      const top = name ? window.scrollY + name.getBoundingClientRect().top - anchor.top : slot.readingTop;
-      window.scrollTo(0, Math.round(top));
+      const list = slot.querySelector(".cc-products[tabindex]");
+      const delta = name && name.getBoundingClientRect().top - anchor.top;
+      if (list) list.scrollTop = name ? list.scrollTop + delta : slot.listTop ?? 0;
+      else window.scrollTo(0, Math.round(name ? window.scrollY + delta : slot.readingTop));
+      delete slot.listTop;
       delete slot.readingTop;
     }
   }
@@ -126,19 +160,23 @@
     // A price update can bring a list back from the rail. Measure it
     // before another card changes its width or hides it behind a notice.
     if (current?.readingTop > 0 && current.querySelector(".cc-product")) current.productAnchor = productAnchor(current);
+    rememberShop(current);
     // Restoring focus to a rail control can scroll a new card out of view.
     if (msg.kind === "products" || msg.kind === "answer") slot.readingTop ??= 0;
     // A refusal can replace Working in place. Rendering the notice
     // hides the rail before toFocus can see which control had focus.
     const active = document.activeElement;
-    const target = renderCard(slot, withDismiss(msg), { deferFocus: slot.parentNode === rail });
+    const reading = active.matches(".cc-products") && slot.contains(active);
+    const target = renderCard(slot, withDismiss(msg), { deferFocus: reading || slot.parentNode === rail });
     // Keep the result where its working caption appeared, even as it fills in.
     if (slot.querySelector(".cc-working")) slot.classList.add("cc-from-working");
     if (current === slot && rail.contains(active) && slot.querySelector(".cc-notice")) {
       slot.previousControl = active;
     }
     toFocus(slot);
-    target?.focus();
+    const list = reading && slot.querySelector(".cc-products[tabindex]");
+    if (list) list.focus({ preventScroll: true });
+    else target?.focus();
     restoreReadingPosition(slot);
     // Visibility: sent at once, in order with "empty", because a hidden view
     // may hold animation frames back. This alone never confirms disclosure.
@@ -185,17 +223,20 @@
     if (!slot) return;
     slots.delete(id);
     const wasFocus = slot.parentNode === focus;
+    const expanding = !wasFocus && rail.children.length === 2 && narrow.matches;
+    if (expanding) rememberShop(focus.firstElementChild);
     const restore = slot.contains(document.activeElement);
     const neighbour = slot.nextElementSibling ?? slot.previousElementSibling;
     slot.remove();
     if (wasFocus && rail.firstElementChild) toFocus(rail.firstElementChild);
+    if (expanding) updateShopFocus();
     if (!slots.size) post({ type: "empty" });
     else if (restore) focusArticle(neighbour ?? focus);
     else if (wasFocus && slot.previousControl?.isConnected && slot.querySelector(".cc-notice")
              && document.activeElement === document.body) {
       slot.previousControl.focus({ preventScroll: true });
     }
-    if (wasFocus) restoreReadingPosition(focus.firstElementChild);
+    if (wasFocus || expanding) restoreReadingPosition(focus.firstElementChild);
   }
 
   document.addEventListener("card_action", event => {

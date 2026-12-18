@@ -421,6 +421,18 @@ def check_studio(stage, show, evaluate):
     stage.clear()
 
 
+def delay_photo_error(evaluate):
+    evaluate("""(() => {
+        const observer = new MutationObserver(() => {
+            observer.disconnect();
+            const image = document.querySelector('#focus .cc-portrait').pendingImage;
+            window.failLook = image.onerror;
+            image.onerror = null;
+        });
+        observer.observe(document.querySelector('#focus'), {childList: true, subtree: true});
+    })()""")
+
+
 def check_tryon(stage, show, evaluate, *, timings=False):
     """A single private JPEG with a visible provider, no product link or purchase action."""
 
@@ -512,15 +524,7 @@ def check_tryon(stage, show, evaluate, *, timings=False):
     # A damaged JPEG may pass the header check and fail after the first
     # announcement. Delay the callback to exercise that order every time.
     damaged = changed(image="data:image/jpeg;base64,/9j/wAAICAABAAEA")
-    evaluate("""(() => {
-        const observer = new MutationObserver(() => {
-            observer.disconnect();
-            const image = document.querySelector('#focus .cc-portrait').pendingImage;
-            window.failLook = image.onerror;
-            image.onerror = null;
-        });
-        observer.observe(document.querySelector('#focus'), {childList: true, subtree: true});
-    })()""")
+    delay_photo_error(evaluate)
     show(damaged)
     assert evaluate("document.querySelector('#focus .cc-status').textContent === 'Card ready'")
     assert evaluate("""failLook();
@@ -563,6 +567,27 @@ def check_photo_notice_focus(stage, show, evaluate, volume, forecast):
         card("profile", "Studio", photos=photos),
         card("tryon", "Jacket", provider="FASHN", unaltered=True, generated=0.11, image=damaged),
     ):
+        # If the photo moves to the rail before the decoder fails,
+        # its notice must not shrink or shift the newer result.
+        stage.clear()
+        working = card("status", "Working", variant="working") | {"state": "pending"}
+        show(working | {"id": photo["id"]})
+        delay_photo_error(evaluate)
+        show(photo)
+        show(working | {"id": forecast["id"]})
+        show(forecast)
+        assert evaluate("""(() => {
+            const button = document.querySelector('#focus .cc-close');
+            button.focus();
+            const before = button.getBoundingClientRect();
+            const width = document.querySelector('#focus').offsetWidth;
+            failLook();
+            delete window.failLook;
+            const after = button.getBoundingClientRect();
+            return document.querySelector('#rail .cc-notice').offsetWidth > 0
+                && document.activeElement === button && document.querySelector('#focus').offsetWidth === width
+                && Math.abs(before.x - after.x) <= 1 && Math.abs(before.y - after.y) <= 1;
+        })()"""), photo["kind"]
         for outcome in ("dismiss", "replace", "in_place", "new_control", "removed", "moved"):
             stage.clear()
             if outcome == "removed":

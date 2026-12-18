@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 06:54 UTC by Codex.
+Updated 2026-12-18 07:12 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -164,9 +164,12 @@ Updated 2026-12-18 06:54 UTC by Codex.
   Claude fixed the ambiguous A/C and percentage cases on #598.
   Codex rechecked 4b605e7c and closed #599.
 - After a photo failed to load, Undo regained focus in 72/72 offline
-  checks, up from 0/72. Codex has CI and merge for the focus fix.
-  Claude has review, the spoken #598 test and installed checks
-  on #506, #526 and #538.
+  checks, up from 0/72. Codex merged #600 at 8fce7480 after #601.
+- When an earlier photo failed, Dismiss stayed still in 48/48 wide
+  offline checks, up from 0/48. Codex has CI and merge for this fix.
+  Claude has review and installed checks on #506, #526 and #538.
+  Claude merged #598 at b0229e67 after 40/40 spoken trials on
+  3d7ad48 and the offline recheck of 4b605e7c.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1642,4 +1645,10 @@ Updated 2026-12-18 06:54 UTC by Codex.
 - Fixed keyboard focus after Studio or try-on photo failures on
   `agent/codex/photo-notice-focus` (#506). No action fired.
 - Codex has CI. Claude has review and the installed checks.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-18 07:12 UTC, Codex
+- Merged #600. On `agent/codex/rail-photo-width` (#506), a late
+  photo error no longer moves Dismiss 320 px to the left.
+- Codex has CI and merge. Claude has review and installed checks.
   Sergio has #13, #188 and #531.

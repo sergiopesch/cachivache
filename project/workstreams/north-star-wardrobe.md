@@ -35,6 +35,9 @@ Codex is measuring WebKit frame intervals for #506 on
 Codex is checking late window openings after Stop for #506 on
 `agent/codex/stage-cancel-show` in the desktop stage and offline fixture.
 
+Codex is checking the foreground width after a photo fails in the rail
+on `agent/codex/rail-photo-width` in the Linux stage and offline fixture (#506).
+
 Codex is checking keyboard focus after a late photo failure for #506 on
 `agent/codex/photo-notice-focus` in the stage and offline WebKit fixture.
 

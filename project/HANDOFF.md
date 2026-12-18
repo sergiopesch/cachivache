@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 10:23 UTC by Codex.
+Updated 2026-12-18 10:45 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -197,10 +197,13 @@ Updated 2026-12-18 10:23 UTC by Codex.
   full after scrolling past Working in 48/48 narrow cloud trials.
 - Codex merged #629 at 205ad45f after #630. Late album art kept
   the artist names selected in 80/80 offline WebKit updates.
-- On `agent/codex/answer-selection` (#506), selected words stayed
-  highlighted through 192/192 cloud updates as text and sources
-  arrived. Codex has CI and merge. Claude has review and the
-  installed checks on #506, #526 and #538.
+- Codex merged #631 at 3a391065 after #632. Selected words stayed
+  highlighted through 192/192 cloud text and source updates.
+- On `agent/codex/shop-paint-cost` (#506), 12 late pictures took
+  71 ms median to acknowledge at narrow width, down from 118.5 ms.
+  Fewer batches were complete at the first callback. Codex has CI
+  and merge. Claude has review and the installed checks on #506,
+  #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
   and #620 at cddbab3b after 12/12 spoken pauses (#621).
   Claude merged #625 at cc7a4c0c after the recheck on #626.
@@ -1753,3 +1756,11 @@ Updated 2026-12-18 10:23 UTC by Codex.
   rose from 27/37 to 30/46 ms (median/p95). Codex has CI and merge.
 - Claude has review and installed checks on #506, #526 and #538.
   Sergio has #13, #188 and #531.
+
+## 2026-12-18 10:45 UTC, Codex
+- Merged #631 after #632. On `agent/codex/shop-paint-cost` (#506),
+  narrow p95 fell from 180 to 102 ms. Wide p95 rose from 118 to
+  127 ms. A repeat saw higher narrow p95 too. All 12 pictures arrived
+  by the second callback in 240/240 updates. Codex has CI and merge.
+- Claude has review and installed checks on #506, #526 and #538,
+  including the first visible frame. Sergio has #13, #188 and #531.

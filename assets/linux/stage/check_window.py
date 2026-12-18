@@ -1181,6 +1181,26 @@ def main():
             assert evaluate("document.querySelector('.cc-product-name').textContent", text=True) == name
             assert evaluate("document.querySelector('.cc-product-detail').textContent", text=True) == detail
             assert evaluate("document.querySelectorAll('.cc-product-detail')[1].textContent === 'Blue · <em>Navy</em>'")
+            # Changing contrast should restore the outlines without moving the rows or wrapping sizes.
+            assert evaluate(
+                """(() => {
+                  const root = document.documentElement.classList;
+                  const original = root.contains("cc-high-contrast");
+                  const parts = document.querySelectorAll("#focus .cc-product, #focus .cc-size");
+                  const layout = () => JSON.stringify(Array.from(parts, part => part.getBoundingClientRect()));
+                  try {
+                    root.remove("cc-high-contrast");
+                    const before = layout();
+                    root.add("cc-high-contrast");
+                    return before === layout() && Array.from(parts).every(part => {
+                      const style = getComputedStyle(part);
+                      return parseFloat(style.borderTopWidth) > 0 && style.borderTopColor !== "rgba(0, 0, 0, 0)";
+                    });
+                  } finally {
+                    root.toggle("cc-high-contrast", original);
+                  }
+                })()"""
+            ), "Product and size borders or layout changed unexpectedly in high contrast"
             stage.clear()
             check_working_position(stage, show, evaluate, track, volume, forecast)
             check_studio(stage, show, evaluate)

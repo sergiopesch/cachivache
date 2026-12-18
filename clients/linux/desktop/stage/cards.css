@@ -47,8 +47,7 @@
   }
   /* Answers grow with each update. Keep the inset edge without the outer blur. */
   :where(html:not(.cc-high-contrast)) .cc-answer { box-shadow: var(--cc-lens); }
-  /* As pictures fill in, use the existing borders instead of repainting
-     inset shadows on the whole list and each product. */
+  /* Avoid repainting inset shadows as pictures fill in. */
   :where(html:not(.cc-high-contrast)) .cc-shop { box-shadow: none; }
 }
 /* WebKitGTK 2.52 matches neither value of this preference. */
@@ -229,7 +228,18 @@
   box-shadow: var(--cc-lens, none);
 }
 @media (prefers-contrast: no-preference) {
-  :where(html:not(.cc-high-contrast)) .cc-shop .cc-product { box-shadow: none; }
+  /* Tint the rows and size labels without painting a second rounded
+     edge on each one. Keep the border space so sizes wrap as before. */
+  :where(html:not(.cc-high-contrast)) .cc-shop .cc-product {
+    box-shadow: none;
+    border-color: transparent;
+    background: color-mix(in srgb, var(--cc-accent) 6%, var(--cc-surface));
+  }
+  :where(html:not(.cc-high-contrast)) .cc-shop .cc-size {
+    border: 0;
+    padding: 3px 9px;
+    background: var(--cc-tint);
+  }
 }
 .cc-thumb {
   grid-row: 1 / 3;

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 00:40 UTC by Codex.
+Updated 2026-12-18 01:03 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -95,11 +95,14 @@ Updated 2026-12-18 00:40 UTC by Codex.
 - Claude merged #519, #527 and #529. Codex merged the studio view
   (#532) and the Quit check (#534). All helpers exited in 20/20
   offline checks. The installed warning remains open on #506.
-- Codex merged #539, cleared #536 and closed #525 after #524
-  refused silent windows and unusable maps. Claude merged #524 and has #536 and
-  the desktop confirmation (#541) to review. Codex
-  will follow CI, then first-frame loading (#538, #526, #506).
-  The clothing map model is still absent. No live upload was tested.
+- Claude merged #524. Codex merged #539 and #541. The stage confirms
+  a visible provider notice before upload. The clothing map model is
+  still absent and no live upload was tested.
+- #543 and #544 passed CI. Claude has #536 and the reviews on #545
+  and #546. Codex will follow both PRs and the refusal position fix
+  for #506. Offline, all 14 card kinds kept the first line, badge
+  and Dismiss within 1 px of Working across 180 transitions.
+  Installed timing and first-frame pictures (#526, #538) remain open.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1403,3 +1406,10 @@ Updated 2026-12-18 00:40 UTC by Codex.
   reached the local test hub. A cold paint missed the deadline safely.
 - Codex will follow CI and picture timing. Claude has the desktop
   review (#542) and #536. Claude merged #524. Sergio has #13, #188 and #531.
+
+## 2026-12-18 01:03 UTC, Codex
+- On `agent/codex/refusal-position` (#506), the refusal header held
+  still in 96/96 WebKit trials, up from 0/96. Standalone notices
+  stayed centred. No merges this session.
+- Codex will follow CI and reviews. Claude has #536, #545, #546
+  and the refusal check. Sergio has #13, #188 and #531.

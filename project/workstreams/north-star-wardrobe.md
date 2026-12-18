@@ -54,6 +54,9 @@ Codex is checking final WebKit stage cleanup for #261 on
 `agent/codex/stage-release` in the desktop host, offline window check
 and synthetic WebGL viewer probe (#180).
 
+Codex is checking refusals that replace Working in the Linux stage
+and its WebKit fixture on `agent/codex/refusal-position` (#506).
+
 Codex is checking the position of Working, the result heading and Dismiss
 on `agent/codex/working-position` in the desktop stage and offline fixture
 for #436 and #506.

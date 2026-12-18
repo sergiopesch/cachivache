@@ -155,6 +155,10 @@ FAST_ROUTES = frozenset({"hide_card"})
 # classifier and the tool caller, asked separately, must both name the tool
 # (`agreed`), or the session falls back to the older, stricter path.
 SENSITIVE = frozenset({"close", "take_photo"})
+# Calls whose direct path reads the classifier's answer too (agreement on
+# the tool, and for open_site on the site): decide() waits for it, within
+# the classifier's own short limit, when the tool caller answers first.
+SECOND_READER = SENSITIVE | {"open_site"}
 FAST_SITES = frozenset(SITES) - {"other", "none"}
 
 CLASSIFY_TIMEOUT_S = 0.6  # a classifier slower than the tool caller is no use
@@ -468,7 +472,7 @@ async def decide(
         ms["tools"] = (perf_counter() - t0) * 1000
         if not calls:
             raise DecideError("tool call empty")
-        if fast is None and any(c.name in SENSITIVE for c in calls):
+        if fast is None and any(c.name in SECOND_READER for c in calls):
             # The second reader's word is needed: its own short limit applies.
             fast = await quick
             ms["classify"] = (perf_counter() - t0) * 1000

@@ -230,6 +230,15 @@ replace a working caption start at the top. Most other cards sit in the
 centre when shown alone. Earlier cards keep their full contrast
 and move below the current one when the window is 760 pixels wide or narrower.
 
+In a wide window, earlier cards stay in view as you scroll through a
+shopping list or long answer. The column scrolls separately if it fills
+up. Both captures show the same fictional results in the 960 × 600 GTK
+window.
+
+| Before | After |
+| --- | --- |
+| ![Earlier results sit below the visible part of the jacket list](rail-before.png) | ![Music and care advice stay beside the jackets](rail-after.png) |
+
 Answers start at the top so the first line and Dismiss button stay still
 while more text and sources arrive. This also applies when the first update
 already contains text. If you scroll down a long answer, the next update

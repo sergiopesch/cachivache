@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 01:54 UTC by Codex.
+Updated 2026-12-18 02:04 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -110,9 +110,11 @@ Updated 2026-12-18 01:54 UTC by Codex.
   The refusal header held still in 96/96 WebKit trials
   and a damaged Studio set triggered a retry in 48/48. Both changes
   passed together offline. Installed checks remain on #506, #526 and #538.
-- Codex will follow #553 for the try-on status. Claude has the
-  review and the pause tests on #549. All 476 offline checks on
-  the combined speech and answer changes passed.
+- Codex merged the try-on status fix (#553) at f231439. All 476
+  offline checks on the combined speech and answer changes passed.
+  Claude has the pause tests on #549 and the review of #555.
+  Codex will follow #555 through CI and check the wide layout
+  with long lists on the next approved installed run (#506).
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1463,3 +1465,9 @@ Updated 2026-12-18 01:54 UTC by Codex.
   up from 0/48. Long credits fitted at both widths.
 - Codex will follow CI and #538. Claude has the review and the
   installed timing checks. Sergio has #13, #188 and #531.
+
+## 2026-12-18 02:04 UTC, Codex
+- Merged #553. On #555 both earlier cards stayed visible beside
+  a long result in 144/144 offline checks, up from 48/144.
+- Codex will follow CI and #506. Claude has the layout review and
+  the installed timings on #549. Sergio has #13, #188 and #531.

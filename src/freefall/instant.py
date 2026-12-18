@@ -397,6 +397,53 @@ def spoken_form(clause: str, said: str | None = None) -> str:
 
 
 _WORD = re.compile(r"[^\W\d_]{2,}")
+_FILL = re.compile(
+    r"\b(?:and|then|also|y|luego|please|thanks|thank\s+you|ok|okay|um|uh|er|so|hey|right|alright|well|now"
+    r"|anyway|anyways|cachivache|for\s+me|(?:can|could|would|will)\s+you)\b",
+    re.I,
+)
+_SOUND = re.compile(
+    r"\b(?:loud|louder|quiet|quieter|music|volume|sound|song|songs|noise|noisy|audio|speakers?|hear|música|volumen)\b",
+    re.I,
+)
+
+
+def bare_it(clause: str) -> bool:
+    """Whether a spoken clause is only "turn it up|down" or "make it
+    louder|quieter|softer": a sound request whose "it" is not named."""
+    plain = _SPOKEN_TRAIL.sub("", _SPOKEN_LEAD.sub("", clause.strip())).strip(" .!?,")
+    return bool(_SPOKEN_IT.match(plain))
+
+
+_IT_WAY = re.compile(r"\b(?:turn\s+it\s+(up|down)|make\s+it\s+(?:\w+\s+){0,3}?(louder|quieter|softer))\b", re.I)
+
+
+def it_both_ways(clause: str) -> bool:
+    """ "Turn it up and then turn it down." in one clause: the two undo each
+    other (ThinkPad, 18 Dec: the planner ran +10 then -10)."""
+    ways = {"up" if (a or b).lower() in ("up", "louder") else "down" for a, b in _IT_WAY.findall(clause)}
+    return len(ways) == 2
+
+
+def it_is_loose(said: str, requests: list[str]) -> bool:
+    """Whether one of `requests` is a bare "turn it down" while the user
+    also said something else that is not about the sound. Then "it" may be
+    that other thing (ThinkPad, 18 Dec: "The screen is too bright. Turn it
+    down." lowered the volume through the planner, 20 of 20): nothing may
+    run. "That is too loud. Turn it down." stays a request."""
+    if not any(bare_it(r) for r in requests):
+        return False
+    rest = said.casefold()
+    for r in requests:
+        part = r.strip().strip(" .!?,").casefold()
+        at = rest.find(part)
+        if at < 0:
+            return True
+        rest = rest[:at] + " . " + rest[at + len(part) :]
+    for piece in re.split(r"[.!?,;]+", rest):
+        if _WORD.search(_FILL.sub(" ", piece)) and not _SOUND.search(piece):
+            return True
+    return False
 
 
 def _about_sound(said: str, clause: str) -> bool:

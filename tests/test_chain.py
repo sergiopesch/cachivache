@@ -5,6 +5,8 @@ import json
 
 import pytest
 
+from freefall import instant
+
 from freefall.tools import answer as answers
 
 from test_server import ack, client, send
@@ -452,3 +454,53 @@ def test_it_in_one_of_several_requests_is_not_rewritten(said, never):
             assert never not in _lines(seen)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # ThinkPad, 18 Dec (round 19): the planner got only "Turn it down."
+        # and lowered the volume, 20 of 20, for each of the first four.
+        "The screen is too bright. Turn it down.",
+        "The fan is too fast. Turn it down a bit.",
+        "This jacket is too stiff. Make it softer.",
+        "Play some music. The screen is too bright. Turn it down.",
+        "The music is fine. The screen is too bright. Turn it down a bit.",
+        # The two undo each other: the planner ran +10 then -10.
+        "Turn it up and then turn it down.",
+        "Turn it up and turn the sound down.",
+        "Make it louder and then make it a bit quieter.",
+    ],
+)
+def test_it_that_may_be_something_else_asks_for_a_repeat_and_plans_nothing(said):
+    sent = []
+
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+
+            async def plan(b, t, *a, **kw):
+                sent.append(t.title)
+
+            s.plan = plan
+            await s.start(said, user=True, stt_ms=4)
+            seen = await _events(
+                ws, lambda e: e["type"] == "task.updated" and e["data"]["state"] in ("done", "stopped")
+            )
+            assert seen[-1]["data"]["state"] == "stopped" and not _lines(seen)
+
+    asyncio.run(run())
+    assert not sent
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["That is too loud. Turn it down.", "Turn it down. Thanks.", "I can't hear the music. Make it louder."],
+)
+def test_it_after_talk_about_the_sound_is_still_a_request(said):
+    assert not instant.it_is_loose(said, [answers.spoken_clause(said)])
+
+
+def test_typed_it_keeps_the_planner():
+    assert instant.bare_it("Turn it down.") and not instant.bare_it("Turn it off.")
+    assert not instant.it_both_ways("Turn it up.") and instant.it_both_ways("turn it down and turn it up")

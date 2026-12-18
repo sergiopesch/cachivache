@@ -481,6 +481,20 @@ to the same place when it expires. Closing it manually at the end of
 the list keeps the last product in view and focuses the article.
 The next request must start at the top.
 
+At the bottom of a compact list, new sizes can wrap onto a second line.
+The list now keeps that line in view. When another shop adds a result,
+the jacket you were reading stays in place. The fixture checks both
+updates with keyboard focus on the list.
+
+In 24 updates on cloud WebKitGTK at 375 × 700, the last row extended
+32 px past the bottom every time before the fix. All 24 updates kept the
+whole row visible afterwards. The jackets and prices are fictional.
+
+| Before | After |
+| --- | --- |
+| ![Sizes L to XXL cut off](last-sizes-before-light.png) | ![All seven sizes visible](last-sizes-after-light.png) |
+| [Before in dark mode](last-sizes-before-dark.png) | [After in dark mode](last-sizes-after-dark.png) |
+
 Cards appear in place. An entrance slide used to replay when WebKit
 moved a card out of the rail. Each time the reader returned to a list,
 the sixth jacket crept up another 4 px. The check starts with a complete

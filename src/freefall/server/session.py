@@ -1706,7 +1706,12 @@ class Session:
                             await self.stage.dismiss(stream.cid)
 
     _OTHER_BROWSER = re.compile(r"\b(?:firefox|chrome|chromium|safari|edge|opera|tor|vivaldi)\b", re.I)
-    _NOT_OPEN = re.compile(r"\b(?:clos\w+|quit\w*|exit\w*|hid\w+|shut\w*|kill\w*)\b", re.I)
+    _NOT_OPEN = re.compile(
+        r"\b(?:clos\w+|quit\w*|exit\w*|hid\w+|shut\w*|kill\w*"
+        # Spanish: cierra/cerrar, quita, sal de/salir, oculta, esconde, mata, apaga.
+        r"|c(?:ierr|err)\w+|quit[aáeé]\w*|sal(?:ir|te|ga)?|ocult\w+|escond\w+|mata\w*|apag\w+)\b",
+        re.I,
+    )
     _DO_VOLUME = re.compile(r"[+-]?\d{1,3}|mute|unmute")
 
     def _routed_intent(self, command, request):

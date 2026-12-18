@@ -2935,6 +2935,11 @@ def test_a_router_command_outside_the_fixed_ones_is_planned_like_any_action(monk
         # Round 31: a request to close must never open anything.
         ("Close or brave windows.", "DO open brave windows"),
         ("Close all the YouTube tabs", "DO go to YouTube"),
+        # Codex on #694: the same in Spanish.
+        ("Cierra todas las ventanas de Firefox.", "DO open Firefox"),
+        ("Cierra todas las ventanas de YouTube.", "DO go to YouTube"),
+        ("Quita YouTube de ahí.", "DO go to YouTube"),
+        ("Oculta la calculadora.", "DO open Calculator"),
     ],
 )
 def test_a_router_command_never_runs_past_the_guards(monkeypatch, said, reply):
@@ -2972,3 +2977,10 @@ def test_talk_the_router_calls_no_request_runs_nothing(monkeypatch):
     seen = asyncio.run(_decided(monkeypatch, "why does this keep going wrong", "NONE", ["media.mpris"], planned))
     assert not planned and not any(e["type"] == "computer.commands" for e in seen)
     assert seen[-1]["data"]["state"] == "stopped"
+
+
+def test_a_spanish_request_to_open_still_runs(monkeypatch):
+    planned = []
+    seen = asyncio.run(_decided(monkeypatch, "Abre YouTube, por favor.", "DO go to YouTube", ["open.url"], planned))
+    lines = [c["line"] for e in seen if e["type"] == "computer.commands" for c in e["data"]["cmds"]]
+    assert lines == ['open "https://www.youtube.com/"'] and not planned

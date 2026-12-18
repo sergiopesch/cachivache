@@ -57,13 +57,14 @@ async def _events(ws, until=("done", "stopped")):
                 return seen
 
 
-def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None):
+def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
     """The decision step's answer. `fast`: the route the classifier chose on
     its own (None: it gave no answer)."""
 
     async def decide(text, earlier=(), **kw):
         if heard is not None:
             heard.append((text, kw.get("openai_key"), kw.get("typesafe_key")))
+        await asyncio.sleep(wait)
         if fail is not None:
             raise fail
         second = deciding.Fast(fast, "none", 0.9, 0.95, 0.1, "jev") if fast else None
@@ -75,7 +76,7 @@ def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None):
     monkeypatch.setattr(deciding, "decide", decide)
 
 
-def _go(monkeypatch, said, *, spoken=True, answered=None, **kw):
+def _go(monkeypatch, said, *, spoken=True, answered=None, limit=None, **kw):
     """Say `said`; returns (events, planned, requests the answer tier got)."""
     planned, asked = [], []
 
@@ -94,6 +95,8 @@ def _go(monkeypatch, said, *, spoken=True, answered=None, **kw):
                 return await original(*a, **k)
 
             s.plan = plan
+            if limit is not None:
+                s.cfg.max_seconds = limit
             await s.start(said, user=True, stt_ms=5 if spoken else None)
             return await _events(ws)
 
@@ -348,3 +351,16 @@ def test_the_real_decision_shape_reaches_the_tool(monkeypatch):
     monkeypatch.setattr(deciding, "decide", decide)
     seen, planned, asked = _go(monkeypatch, "No, I said stop it, the music.")
     assert _lines(seen) == ["media pause"] and not planned
+
+
+def test_a_decision_that_outlasts_the_task_limit_runs_nothing(monkeypatch):
+    # Codex on #699: deciding counts against the task's one limit.
+    _decides(monkeypatch, ("music_control", {"action": "pause"}), wait=0.15)
+    seen, planned, asked = _go(monkeypatch, "No, I said pause the music.", limit=0.05)
+    assert not _lines(seen) and not planned and not asked
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["timeout"]
+    assert seen[-1]["data"]["state"] == "stopped"
+    # In time, the same decision runs.
+    _decides(monkeypatch, ("music_control", {"action": "pause"}), wait=0.01)
+    seen, planned, asked = _go(monkeypatch, "No, I said pause the music.", limit=5)
+    assert _lines(seen) == ["media pause"]

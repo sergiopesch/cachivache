@@ -1662,11 +1662,13 @@ class Session:
         # repeat and sends nothing (#173).
         request = None
         decided = None
+        # One limit for the whole request: deciding, then acting or answering.
+        began = time.monotonic()
         if spoken and self._decide_services():
             # 18 Dec: corrections ("I said…", "I meant the application") were
             # dropped below before any model read them. The decision step
             # reads the whole utterance and names the tool.
-            decided = await self._decide(t)
+            decided = await self._decide(t, began)
             if decided is _DECIDED:
                 return None
             request = decided.request if decided is not None else None
@@ -1723,7 +1725,7 @@ class Session:
                 return await self._asked_not_told(t, "no answer model")
             return await self.plan(b, t, request=request)
         today = time.strftime("%A %d %B %Y, %H:%M %Z")
-        started = time.monotonic()
+        started = began
         # From the desktop launch, the answer goes on the stage as it is
         # written (#216); elsewhere it stays one say line at the end.
         stream = AnswerStream(self, request) if self.stage is not None and not self.live_masks else None
@@ -1822,7 +1824,7 @@ class Session:
                 return text("question") or None
         return None
 
-    async def _decide(self, t):
+    async def _decide(self, t, began):
         """Ask the decision step about the whole utterance. Returns _DECIDED
         when the task was run and ended here, a request for the answer tier
         to run, or None to go on as before (the step failed, or named
@@ -1833,7 +1835,8 @@ class Session:
         said = t.title
         previous = self.previous_question()
         try:
-            async with asyncio.timeout(DECIDE_S):
+            # Never past the task's own limit, which began before this.
+            async with asyncio.timeout(min(DECIDE_S, self._left(began))):
                 decision = await deciding.decide(
                     said,
                     [previous] if previous else [],
@@ -1843,6 +1846,8 @@ class Session:
         except (deciding.DecideError, TimeoutError) as exc:
             # Fixed categories only: never the provider's text or the words.
             log(f"task {t.id} decide failed: {exc if isinstance(exc, deciding.DecideError) else 'timeout'}")
+            if self._spent(began):
+                return await self._out_of_time(t)
             return None
         calls = [c for c in decision.calls if c.name != "ignore"]
         took = max(decision.ms.values(), default=0.0)  # the two calls overlap
@@ -1881,7 +1886,7 @@ class Session:
                 log(f"task {t.id} decide: {call.name} has no instant line")
                 return None
             await self._clear_stage(True)
-            await self.run_instant(t, intent)
+            await self.run_instant(t, intent, budget=self._left(began))
             return _DECIDED
         if call.name == "take_photo":
             # The camera only when both readers, asked separately, heard a
@@ -2149,6 +2154,19 @@ class Session:
             self.guide_history.append((t.title[:300], out.text[:600]))
             del self.guide_history[:-GUIDE_HISTORY]
         await self._answer_finished(t)
+
+    def _spent(self, began) -> bool:
+        """The task limit that began at `began` is used up."""
+        return time.monotonic() - began >= self.cfg.max_seconds
+
+    async def _out_of_time(self, t):
+        """The limit ran out while deciding: nothing runs, nothing is planned."""
+        message = "Task exceeded its time limit"
+        self.stopped.add(t.id)
+        self.tasks.note(message, t.id)
+        await self.emit("error", code="timeout", message=message)
+        await self._answer_finished(t)
+        return _DECIDED
 
     def _left(self, started) -> float:
         """Seconds left of the task limit that began at `started`."""

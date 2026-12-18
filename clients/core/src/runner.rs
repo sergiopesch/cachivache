@@ -531,11 +531,18 @@ fn wait_for_task<T: Transport>(
 /// starting a task.
 const SPOKEN_STOP: &str = "spoken stop";
 
+/// A photo session guides, counts down and takes three poses by itself:
+/// the brain ends it within two minutes, and Stop ends it at once.
+const CAMERA_SESSION: Duration = Duration::from_secs(150);
+
 /// [`wait_for_task`]; for speech (`spoken`), the brain pausing before any
-/// task started means the user said stop: [`SPOKEN_STOP`].
+/// task started means the user said stop: [`SPOKEN_STOP`]. Once the brain
+/// labels the request "Camera" (the camera card is up, the camera is about
+/// to open), the budget is at least [`CAMERA_SESSION`]: the usual limit
+/// would end the session before the first photo.
 fn wait_for<T: Transport>(
     c: &mut Client<T>,
-    budget: Duration,
+    mut budget: Duration,
     mut elapsed: impl FnMut() -> Duration,
     spoken: bool,
     mut heard: impl FnMut(&str),
@@ -581,6 +588,9 @@ fn wait_for<T: Transport>(
                     "stopped" => return Err("task stopped".into()),
                     _ => {}
                 }
+            }
+            Some(BrainEvent::Label(l)) if l.label == "Camera" => {
+                budget = budget.max(CAMERA_SESSION);
             }
             Some(BrainEvent::Label(l)) if spoken && !started && l.label == "Paused" => {
                 return Err(SPOKEN_STOP.into());
@@ -660,6 +670,49 @@ mod tests {
         check(&["stopped"], 2, Err("task stopped".into()), 1);
         check(&["active"], 1, Err(TASK_TIMEOUT.into()), 1);
         check(&["active", "done"], 2, Ok(()), 2);
+    }
+
+    /// A photo session outlasts the usual limit: once the brain labels the
+    /// request "Camera", the task may run for the session's own two minutes.
+    #[test]
+    fn a_camera_session_is_not_cut_off_at_the_usual_limit() {
+        use crate::protocol::{encode, ev};
+        use crate::transport::mem_pair;
+        use serde_json::json;
+
+        let run = |label: Option<&str>| {
+            let (transport, mut brain) = mem_pair();
+            let (backends, _h) = fakes::backends(Some(FAKE_TARGET));
+            let mut c = Client::new(ClientConfig::new("test"), transport, backends);
+            let created = json!({"session": "s_1", "brain": "test"});
+            brain
+                .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+                .unwrap();
+            c.start(Duration::from_secs(1)).unwrap();
+            let mut seq = 2;
+            let mut send = |name: &str, body: serde_json::Value| {
+                brain.send_text(encode(name, Some("s_1"), 1.0, seq, &body)).unwrap();
+                seq += 1;
+            };
+            if let Some(label) = label {
+                send(ev::LABEL_UPDATED, json!({"label": label}));
+            }
+            send(
+                ev::TASK_UPDATED,
+                json!({"task_id": 1, "state": "active", "title": "test"}),
+            );
+            send(
+                ev::TASK_UPDATED,
+                json!({"task_id": 1, "state": "done", "title": "test"}),
+            );
+            // The first event is read at once; every later look at the
+            // clock is past the 30 s limit and inside the session's own.
+            let mut clock = [0u64].into_iter().chain(std::iter::repeat(31)).map(Duration::from_secs);
+            wait_for_task(&mut c, Duration::from_secs(30), || clock.next().unwrap())
+        };
+        assert_eq!(run(Some("Camera")), Ok(()));
+        assert_eq!(run(None), Err(TASK_TIMEOUT.into()));
+        assert_eq!(run(Some("Working")), Err(TASK_TIMEOUT.into()));
     }
 
     #[test]

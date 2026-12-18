@@ -1421,7 +1421,8 @@ class Session:
                     )
                     # "Play some music. The screen is too bright. Turn it
                     # down.": the "it" may be the screen, so nothing runs.
-                    clash = clash or instant.it_is_loose(text, several)
+                    # Nor when one of them undoes itself (Codex on #584).
+                    clash = clash or instant.it_is_loose(text, several) or any(instant.it_both_ways(r) for r in several)
                     if not clash:
                         return await self.start_chain(several, mode, decider, stt_ms=stt_ms)
                     # Also when they came in one sentence ("turn it down and

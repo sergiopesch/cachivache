@@ -470,6 +470,17 @@ def test_it_in_one_of_several_requests_is_not_rewritten(said, never):
         "Turn it up and then turn it down.",
         "Turn it up and turn the sound down.",
         "Make it louder and then make it a bit quieter.",
+        # Codex on #584: inside a list nothing else may run either, and the
+        # named direction may come first.
+        "Play some music. Turn it up and then turn it down.",
+        "Open the calculator. Turn it up and then turn it down.",
+        "Turn it up and then turn it down. Open the calculator.",
+        "Turn the volume up and then turn it down.",
+        "Turn the music down and then turn it up.",
+        "Turn up the sound and then turn it down.",
+        # "noisy" names no sound of ours: the fan keeps its "it".
+        "The fan is too noisy. Turn it down.",
+        "The fan is too loud. Turn it down.",
     ],
 )
 def test_it_that_may_be_something_else_asks_for_a_repeat_and_plans_nothing(said):
@@ -495,7 +506,13 @@ def test_it_that_may_be_something_else_asks_for_a_repeat_and_plans_nothing(said)
 
 @pytest.mark.parametrize(
     "said",
-    ["That is too loud. Turn it down.", "Turn it down. Thanks.", "I can't hear the music. Make it louder."],
+    [
+        "That is too loud. Turn it down.",
+        "It's a bit quiet. Turn it up.",
+        "Turn it down. Thanks.",
+        "I can't hear the music. Make it louder.",
+        "The stereo is blasting. Turn it down.",
+    ],
 )
 def test_it_after_talk_about_the_sound_is_still_a_request(said):
     assert not instant.it_is_loose(said, [answers.spoken_clause(said)])

@@ -403,7 +403,8 @@ _FILL = re.compile(
     re.I,
 )
 _SOUND = re.compile(
-    r"\b(?:loud|louder|quiet|quieter|music|volume|sound|song|songs|noise|noisy|audio|speakers?|hear|música|volumen)\b",
+    r"\b(?:music|volume|sound|songs?|audio|speakers?|stereo|headphones|música|volumen)\b"
+    r"|^\s*(?:that|this|it)(?:'s|\u2019s|\s+is)\s+(?:(?:way\s+)?too|a\s+bit|very|really|so)?\s*(?:loud|quiet)\b",
     re.I,
 )
 
@@ -415,13 +416,23 @@ def bare_it(clause: str) -> bool:
     return bool(_SPOKEN_IT.match(plain))
 
 
-_IT_WAY = re.compile(r"\b(?:turn\s+it\s+(up|down)|make\s+it\s+(?:\w+\s+){0,3}?(louder|quieter|softer))\b", re.I)
+_IT_WAY = re.compile(
+    r"\bturn\s+(?:it|the\s+(?:volume|sound|music))\s+(up|down)\b"
+    r"|\bturn\s+(up|down)\s+the\s+(?:volume|sound|music)\b"
+    r"|\bmake\s+(?:it|the\s+(?:volume|sound|music))\s+(?:\w+\s+){0,3}?(louder|quieter|softer)\b",
+    re.I,
+)
+_IT_IN = re.compile(r"\b(?:turn|make)\s+it\b", re.I)
 
 
 def it_both_ways(clause: str) -> bool:
-    """ "Turn it up and then turn it down." in one clause: the two undo each
-    other (ThinkPad, 18 Dec: the planner ran +10 then -10)."""
-    ways = {"up" if (a or b).lower() in ("up", "louder") else "down" for a, b in _IT_WAY.findall(clause)}
+    """ "Turn it up and then turn it down." or "Turn the volume up and then
+    turn it down." in one clause: the two undo each other (ThinkPad, 18
+    Dec: the planner ran +10 then -10). Only where an unnamed "it" is one
+    of them; two named ones are the usual clash."""
+    if not _IT_IN.search(clause):
+        return False
+    ways = {"up" if next(filter(None, m)).lower() in ("up", "louder") else "down" for m in _IT_WAY.findall(clause)}
     return len(ways) == 2
 
 

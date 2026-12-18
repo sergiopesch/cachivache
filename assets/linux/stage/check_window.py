@@ -157,10 +157,19 @@ def check_playback(show, evaluate, track):
 
     initial = bounds()
     artwork = evaluate("document.createElement('canvas').toDataURL('image/jpeg')", text=True)
-    for update in (track, {**track, "data": {**track["data"], "artwork": artwork}}):
+    covered = track | {"data": {**track["data"], "artwork": artwork}}
+    for update in (track, covered):
+        if "artwork" in update["data"]:
+            assert evaluate("""
+                getSelection().selectAllChildren(document.querySelector('#focus .cc-artist'));
+                !getSelection().isCollapsed
+            """)
         show(update)
         if "artwork" in update["data"]:
             wait_for(lambda: evaluate("!!document.querySelector('#focus .cc-cover img')"))
+            assert evaluate("getSelection().toString()", text=True) == ", ".join(track["data"]["artists"]), (
+                "Late cover cleared the selected artist"
+            )
         assert evaluate(
             "document.querySelectorAll('article').length === 1 && !document.querySelector('article').getAnimations().length"
         )
@@ -170,6 +179,14 @@ def check_playback(show, evaluate, track):
         assert artists == ", ".join(track["data"]["artists"])
         current = bounds()
         assert current == initial, (initial, current)
+    evaluate("window.loadedCover = document.querySelector('#focus .cc-cover img'); true")
+    show(covered)
+    assert evaluate("window.loadedCover === document.querySelector('#focus .cc-cover img')")
+    evaluate("delete window.loadedCover")
+    show(track)
+    assert evaluate("!!document.querySelector('#focus .cc-record') && !document.querySelector('#focus .cc-cover img')")
+    show(track | {"data": {**track["data"], "status": "Paused"}})
+    assert evaluate("document.querySelector('#focus .cc-playback').textContent.includes('Paused')")
     evaluate("document.activeElement.blur(); true")
 
 

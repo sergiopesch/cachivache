@@ -205,8 +205,12 @@ def working_timings(stage, show, evaluate, scheme, case):
     """Measure the first Working caption, with or without an earlier result."""
     shop = card("products", "Jackets", items=jacket_items())
     working = card("status", "", variant="working", label="weather") | {"state": "pending", "private": False}
-    for sample in range(24):
-        stage.clear()
+    first = case == "first"
+    for sample in range(1 if first else 24):
+        if first:
+            assert not stage.window.get_visible() and not stage.state.live
+        else:
+            stage.clear()
         if case == "shop":
             with redirect_stderr(StringIO()):
                 show(shop)
@@ -224,7 +228,8 @@ def working_timings(stage, show, evaluate, scheme, case):
             r"frame_gap=[0-9]+\.[0-9] ms\nstage: working card acceptance to paint [0-9]+\.[0-9] ms",
             report,
         ), "Expected one Working timing pair"
-        if sample >= 4:
+        if first or sample >= 4:
+            assert stage.window.get_mapped()
             print(f"{scheme.value_nick} working {case}")
             print(report)
 
@@ -1552,7 +1557,11 @@ def check_return_to_list(stage, show, evaluate, forecast):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--narrow", action="store_true")
-    parser.add_argument("--working-timings", choices=("empty", "shop"), help="Time twenty Working cards per theme")
+    parser.add_argument(
+        "--working-timings",
+        choices=("first", "empty", "shop"),
+        help="Time the first Working card once per launch, or twenty warm cards per theme on an empty stage or over a shop",
+    )
     parser.add_argument("--studio-timings", action="store_true", help="Time twenty fresh three-pose sets per theme")
     parser.add_argument("--shop-timings", action="store_true", help="Measure fresh and late shop pictures by theme")
     parser.add_argument(
@@ -1642,7 +1651,11 @@ def main():
     )
     forecast["id"] = "forecast"
     batches = itertools.count()
-    for scheme in (Adw.ColorScheme.FORCE_LIGHT, Adw.ColorScheme.FORCE_DARK):
+    # Only one presentation can be the first in this process. Keep the startup theme.
+    schemes = (Adw.ColorScheme.FORCE_LIGHT, Adw.ColorScheme.FORCE_DARK)
+    if args.working_timings == "first":
+        schemes = (Adw.ColorScheme.DEFAULT,)
+    for scheme in schemes:
         Adw.StyleManager.get_default().set_color_scheme(scheme)
         dark = scheme == Adw.ColorScheme.FORCE_DARK
         if args.working_timings:

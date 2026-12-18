@@ -174,6 +174,55 @@ separate. Older pages omit the pair, as does a wait over a minute.
 
 ### Working card timings
 
+#### First request after launch
+
+On the installed build [1e21128](https://github.com/sergiopesch/cachivache/issues/506#issuecomment-7852943076),
+Working took 71.5 ms on the first request, then 9.1 and 17.7 ms. The
+warm check below drops the first four samples. To keep the first
+presentation, run one fictional request per fresh process. Use Bash
+from the repository root, with the desktop dependencies installed.
+
+```bash
+set -o pipefail
+for width in wide narrow; do
+  args=()
+  if [ "$width" = narrow ]; then args+=(--narrow); fi
+  echo "$width"
+  for launch in {1..20}; do
+    PYTHONPATH=clients/linux/desktop xvfb-run -a dbus-run-session -- \
+      /usr/bin/python3 assets/linux/stage/check_window.py \
+      --working-timings first "${args[@]}" || exit 1
+  done | python3 assets/linux/stage/paint_report.py || exit 1
+done
+```
+
+Expect 20 Working samples per width and zero invalid records. Each
+launch keeps the default theme. The stage loads its page while hidden
+and receives Working as its first card. The clock starts at the host
+just before sending that card and ends at the page's acknowledgement.
+This excludes app startup, the brain and transport. Disk caches can
+persist between launches.
+
+In a cloud WebKitGTK trial with software rendering, preparing the
+hidden GTK surface early (`window.realize()` after loading was requested)
+gave mixed results. We alternated order within 20 pairs per width
+after a setup pair. Times are median / p95 in milliseconds. Total time
+runs from stage construction to acknowledgement in each launch.
+
+| Width | Surface | Working | Total time |
+| --- | --- | --- | --- |
+| Wide | Default | 280.05 / 357.0 | 737.55 / 899.0 |
+| Wide | Early | 249.30 / 286.9 | 667.45 / 742.2 |
+| Narrow | Default | 260.05 / 322.3 | 696.30 / 773.8 |
+| Narrow | Early | 254.00 / 311.5 | 687.80 / 780.3 |
+
+None of the 80 samples met 50 ms. The median gap between the first two
+frame callbacks alone was 232 ms wide and 217.5 ms narrow by default.
+Early preparation raised narrow total p95, so the app still uses the
+default. The installed Wayland timings remain the target for #506.
+
+#### Warm requests
+
 How long does “Checking the weather…” take to appear when a shopping
 list is already open? Compare an empty window with 12 fictional jackets
 in the rail ([light](working-with-shop-light.png), [dark](working-with-shop-dark.png)).

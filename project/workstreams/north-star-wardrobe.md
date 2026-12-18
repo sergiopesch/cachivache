@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is measuring the first Working card after startup separately
+from warm requests on `agent/codex/working-first` (#506, #261).
+
 Codex is checking the reading position in a scrolled rail through
 speech notices on `agent/codex/rail-scroll` (#506, #261).
 

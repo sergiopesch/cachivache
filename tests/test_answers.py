@@ -2069,10 +2069,14 @@ class _Window:
 
 
 @pytest.mark.parametrize(
-    "capabilities,carded",
-    [(("answers.disclosed",), True), (("answers.disclosed", "speech.hands_free"), False)],
+    "capabilities,connected,carded",
+    [
+        (("answers.disclosed",), True, True),
+        (("answers.disclosed",), False, False),
+        (("answers.disclosed", "speech.hands_free"), True, False),
+    ],
 )
-def test_unclear_speech_is_a_short_lived_card_unless_heard_hands_free(monkeypatch, capabilities, carded):
+def test_unclear_speech_is_a_short_lived_card_unless_heard_hands_free(monkeypatch, capabilities, connected, carded):
     """With the stage up a refusal is a small card that leaves by itself, and
     no notification (#410). Hands-free speech that was no request stays quiet:
     the error event goes out as before and the client ignores it."""
@@ -2086,7 +2090,8 @@ def test_unclear_speech_is_a_short_lived_card_unless_heard_hands_free(monkeypatc
     async def go():
         hub = StageHub(TOKEN)
         window = _Window()
-        hub.stages.add(_Stage(writer=window))
+        if connected:
+            hub.stages.add(_Stage(writer=window))
         cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
         async with _session(cfg, "dry-run", capabilities) as (ws, s):
             s.stage = hub
@@ -2104,11 +2109,60 @@ def test_unclear_speech_is_a_short_lived_card_unless_heard_hands_free(monkeypatc
         assert not errors
         (card,) = cards
         assert (card["kind"], card["state"], card["data"]["variant"]) == ("status", "error", "notice")
-        assert card["data"]["text"].startswith("I heard more than one thing")
+        assert card["data"]["text"] == "Please say one request."
         assert gone == [card["id"]] and not left
     else:
         assert [e["data"]["code"] for e in errors] == ["unclear"]
-        assert not cards
+        assert errors[0]["data"]["message"].startswith("I heard more than one thing")
+        assert not cards and not left
+
+
+@pytest.mark.parametrize(
+    "said,reason,title,prompt",
+    [
+        ("I was wondering how to pause and open Firefox.", None, "Question or command?", "Ask your question directly."),
+        ("What about in Madrid?", None, "Missing context", "Ask the full question."),
+        ("What about in Madrid?", "missing", "Answers unavailable", "Ask the full question."),
+        ("Who is Ada Lovelace?", "failed", "No response", "Please try again."),
+    ],
+)
+def test_speech_notice_gives_one_short_next_step(monkeypatch, said, reason, title, prompt):
+    from freefall.server import session as session_mod
+    from freefall.server.stage import StageHub, _Stage
+
+    from test_stage import TOKEN
+
+    real = session_mod.get_provider
+
+    def provider(spec, cfg):
+        if spec == "fake:router" and reason == "missing":
+            raise ValueError("no such model")
+        return real(spec, cfg)
+
+    async def answer(*a, **kw):
+        if reason == "failed":
+            raise answers.RouteError("private diagnostic")
+        return None
+
+    monkeypatch.setattr(session_mod, "get_provider", provider)
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def go():
+        hub = StageHub(TOKEN)
+        window = _Window()
+        hub.stages.add(_Stage(writer=window))
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run") as (ws, s):
+            s.stage = hub
+            await s.start(said, user=True, stt_ms=5)
+            seen = await _events(ws)
+            assert not any(e["type"] in ("error", "computer.commands") for e in seen)
+            return [m for m in window.got if m["type"] == "card"]
+
+    working, notice = asyncio.run(go())
+    assert _is_working(working) and working["id"] == notice["id"]
+    assert notice["title"] == title and notice["data"] == {"variant": "notice", "text": prompt}
+    assert len(notice["data"]["text"].split()) <= 5
 
 
 def test_a_failed_search_is_a_card_hands_free_too(monkeypatch):

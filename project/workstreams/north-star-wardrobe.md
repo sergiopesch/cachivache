@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is shortening speech refusal prompts on `agent/codex/speech-prompts`
+in the stage publisher, session tests and WebKit fixture (#506).
+
 Codex is checking forecasts beside music and care advice for #506 on
 `agent/codex/forecast-care` in the Linux stage and offline fixture.
 

@@ -17,6 +17,18 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is measuring WebKit frame intervals for #506 on
+`agent/codex/stage-frame-gap` in the desktop stage, tests and offline fixture.
+
+Codex is checking late window openings after Stop for #506 on
+`agent/codex/stage-cancel-show` in the desktop stage and offline fixture.
+
+Codex is checking whether closing another result loses the current jacket
+on `agent/codex/shop-after-dismiss` in the stage and WebKit fixture (#506).
+
+Codex is checking the current jacket as the list moves into the rail
+on `agent/codex/shop-to-rail` in the stage and offline fixture (#506).
+
 Codex is testing longer care answers beside music and twelve jackets
 for #506 on `agent/codex/care-answer` in the stage and offline fixture.
 

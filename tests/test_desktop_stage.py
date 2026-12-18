@@ -274,7 +274,10 @@ def test_view_never_navigates_away():
     [
         ('{"type":"loaded"}', True),
         ('{"type":"empty"}', True),
-        ('{"type":"shown"}', True),
+        ('{"type":"shown"}', False),
+        ('{"type":"shown","card":"c_1","state":"ready","paint_seq":1}', True),
+        ('{"type":"shown","card":"c_1","state":"ready","paint_seq":true}', False),
+        ('{"type":"shown","card":"c_1","state":"ready","paint_seq":1,"disclosed":true}', False),
         ('{"type":"card_action","card":"c_1","action":"undo"}', True),
         ('{"type":"painted","card":"c_1","state":"ready","paint_seq":1}', True),
         ('{"type":"card_action","card":"c_1","action":"rm -rf"}', False),
@@ -337,6 +340,23 @@ def test_loaded_flushes_queued_messages_without_showing_the_window_then_starts_t
     assert st.from_page('{"type":"loaded"}') == []  # once
 
 
+def _shown(cid, seq):
+    return json.dumps(dict(type="shown", card=cid, state="ready", paint_seq=seq))
+
+
+def test_cancelled_update_cannot_open_the_window_even_after_id_reuse():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("c_1"))
+    st.from_brain({"type": "dismiss", "id": "c_1"})
+    assert st.from_page(_shown("c_1", 1)) == []
+    st.from_brain(_card("c_1"))
+    assert st.from_page(_shown("c_1", 1)) == []
+    assert st.from_page(_shown("c_1", 2)) == [("present",)]
+    assert st.from_page(_paint(2)) == [("painted", "c_1", "ready", 0.0)]
+    assert st.from_page(_shown("c_1", 2)) == []
+
+
 def test_a_late_empty_cannot_hide_a_newer_card():
     clock = _Clock()
     st = stage_page.PageState(clock)
@@ -348,7 +368,7 @@ def test_a_late_empty_cannot_hide_a_newer_card():
     ]  # the host does not present by itself
     clock.t = 0.25
     window = []
-    for raw in ('{"type":"empty"}', '{"type":"shown"}'):  # page order, no animation frame needed
+    for raw in ('{"type":"empty"}', _shown("c_b", 1)):  # page order, no animation frame needed
         window += [e for e in st.from_page(raw) if e[0] in ("present", "hide")]
     assert window == [("hide",), ("present",)]  # ends visible
 
@@ -495,6 +515,23 @@ def test_replaced_or_evicted_working_card_gives_no_latency():
     assert st.from_page('{"type":"painted","card":"w_1","state":"pending","paint_seq":2}') == []
 
 
+@pytest.mark.parametrize("bad", [True, -1, 60_000_001, 1.5, "23", None, [], {}])
+def test_frame_times_are_a_pair_of_bounded_integers_only_on_the_current_paint(bad):
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("c_1"))
+    st.from_brain(dict(_card("c_1"), kind="products"))
+    report = dict(type="painted", card="c_1", state="ready", paint_seq=2, first_us=0, gap_us=16_667)
+    for key in ("first_us", "gap_us"):
+        assert st.from_page(json.dumps(report | {key: bad})) == []
+        assert st.from_page(json.dumps({k: v for k, v in report.items() if k != key})) == []
+    for change in (dict(type="evicted"), dict(paint_seq=1), dict(state="pending")):
+        assert st.from_page(json.dumps(report | change)) == []
+    sample = json.dumps(dict(report, thumbnails=1, thumbnails_next=2, thumbnails_expected=3))
+    assert st.from_page(sample) == [("painted", "c_1", "ready", 0.0, 1, 2, 3, stage_page.FrameTimes(0, 16_667))]
+    assert st.from_page(sample) == []
+
+
 def test_painted_reports_card_to_paint_time_once():
     clock = _Clock()
     st = stage_page.PageState(clock)
@@ -587,11 +624,11 @@ def test_first_card_and_replacement_show_without_animation_frames():
     st = stage_page.PageState(_Clock())
     st.from_page('{"type":"loaded"}')
     st.from_brain(_card("c_1"))
-    assert st.from_page('{"type":"shown"}') == [("present",)]  # first card, no paint needed
+    assert st.from_page(_shown("c_1", 1)) == [("present",)]  # first card, no paint needed
     st.from_brain({"type": "dismiss", "id": "c_1"})
     assert st.from_page('{"type":"empty"}') == [("hide",)]
     st.from_brain(_card("c_2"))
-    assert st.from_page('{"type":"shown"}') == [("present",)]  # replacement
+    assert st.from_page(_shown("c_2", 2)) == [("present",)]  # replacement
 
 
 def test_dismissed_cards_leave_no_arrival_times_behind():
@@ -608,10 +645,10 @@ def test_a_mask_hides_the_window_and_a_late_shown_from_before_cannot_present_it(
     st.from_page('{"type":"loaded"}')
     st.from_brain(_card("c_old"))  # its "shown" is still on the way
     assert st.mask() == [("hide",)]
-    assert st.from_page('{"type":"shown"}') == []  # from before the mask: stays hidden
+    assert st.from_page(_shown("c_old", 1)) == []  # from before the mask: stays hidden
     assert st.from_page('{"type":"painted","card":"c_old","state":"ready","paint_seq":1}') == []
     st.from_brain(_card("c_new"))  # the capture is over: cards show again
-    assert st.from_page('{"type":"shown"}') == [("present",)]
+    assert st.from_page(_shown("c_new", 2)) == [("present",)]
 
 
 def test_a_mask_drops_cards_queued_before_the_page_loaded():
@@ -658,7 +695,7 @@ def test_provider_confirmation_is_host_only_and_bound_to_one_paint():
     effects = st.from_page('{"type":"loaded"}')
     assert first["data"]["ack"] == "opaque_token"
     assert "opaque_token" not in stage_page.receive_script(effects[0][1])
-    assert st.from_page('{"type":"shown"}') == [("present",)]
+    assert st.from_page(_shown("c_1", 1)) == [("present",)]
     assert st.from_page('{"type":"shown","card":"c_1","ack":"opaque_token"}') == []
     st.from_brain(_sending(ack="second"))
     assert st.from_page(_paint()) == []

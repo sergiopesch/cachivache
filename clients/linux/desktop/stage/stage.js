@@ -68,18 +68,23 @@
     const name = list.querySelectorAll(".cc-product-name")[anchor.index];
     if (narrow.matches) {
       window.scrollTo(0, 0);
-      const box = list.getBoundingClientRect();
-      const row = name.getBoundingClientRect();
-      const top = Math.max(box.top, Math.min(anchor.top, box.bottom - row.height));
-      list.scrollTop += row.top - top;
+      showProduct(list, name, anchor.top);
       if (document.activeElement === list.closest("article")) list.focus({ preventScroll: true });
     } else {
       window.scrollBy(0, Math.round(name.getBoundingClientRect().top - anchor.top));
     }
   });
+
+  function showProduct(list, name, preferredTop) {
+    const box = list.getBoundingClientRect();
+    const row = name.getBoundingClientRect();
+    const top = Math.max(box.top, Math.min(preferredTop, box.bottom - row.height));
+    list.scrollTop += row.top - top;
+  }
+
   function updateListFocus(active = document.activeElement) {
     for (const list of document.querySelectorAll(".cc-products")) {
-      if (rail.children.length > 1 && (rail.contains(list) || narrow.matches)) list.tabIndex = 0;
+      if (rail.contains(list) || (rail.children.length > 1 && narrow.matches)) list.tabIndex = 0;
       else {
         // A move between parents can drop focus before tabindex goes away.
         if (list === active) {
@@ -122,6 +127,16 @@
       if (restore) focusArticle(rail.lastElementChild);
     }
     updateListFocus(active);
+    // The page stops scrolling when the shop moves to the rail.
+    // A notice hides the rail until another result replaces it.
+    const earlier = superseded ? rail.firstElementChild : current;
+    if (!notice && earlier?.productAnchor && earlier.listTop == null && earlier.railTop == null) {
+      const list = earlier.querySelector(".cc-products");
+      const anchor = earlier.productAnchor;
+      const name = list.querySelectorAll(".cc-product-name")[anchor.index];
+      showProduct(list, name, anchor.top);
+      earlier.railTop = list.scrollTop;
+    }
     // The notice hid the focused control. If a refresh replaced it,
     // focus the article so a held key cannot trigger a new action.
     if (superseded && !notice && active === document.body && current.previousControl) {
@@ -150,11 +165,23 @@
   // name before a refresh replaces the list or Dismiss expands it.
   function rememberShop(slot) {
     const list = slot?.querySelector(".cc-products");
+    // Keep the original page position unless the reader scrolled
+    // the compact list, including all the way back to the first item.
+    if (slot?.railTop != null) {
+      const unchanged = list.scrollTop === slot.railTop || !list.getClientRects().length;
+      delete slot.railTop;
+      if (unchanged) return;
+      delete slot.productAnchor;
+      slot.readingTop = 0;
+    }
     if (list?.scrollTop > 0) {
       const { top, bottom } = list.getBoundingClientRect();
       const anchor = productAnchor(slot, Math.max(0, top), Math.min(innerHeight, bottom));
       if (anchor) slot.productAnchor = { ...anchor, offset: anchor.top - top };
       slot.listTop = list.scrollTop;
+      // Rows can grow on the full page. Following the first visible
+      // name alone can push the last jacket back below the window.
+      slot.atEnd = list.scrollHeight - list.clientHeight - list.scrollTop <= 1;
       slot.readingTop ??= window.scrollY;
     }
   }
@@ -166,16 +193,20 @@
       const anchor = slot.productAnchor;
       delete slot.productAnchor;
       const name = anchor && slot.querySelectorAll(".cc-product-name")[anchor.index];
-      const list = slot.querySelector(".cc-products[tabindex]");
-      if (list) {
+      const list = slot.querySelector(".cc-products");
+      if (list?.hasAttribute("tabindex")) {
         // The list itself can move from the rail to the top of the window.
         const top = list.getBoundingClientRect().top + (anchor?.offset ?? 0);
         list.scrollTop = name ? list.scrollTop + name.getBoundingClientRect().top - top : slot.listTop ?? 0;
+      } else if (list && slot.atEnd) {
+        // Older cards can extend the page below the shop on narrow screens.
+        list.scrollIntoView({ block: "end" });
       } else {
         const top = name ? window.scrollY + name.getBoundingClientRect().top - anchor.top : slot.readingTop;
         window.scrollTo(0, Math.round(top));
       }
       if (name) name.closest(".cc-products").resizeAnchor = anchor;
+      delete slot.atEnd;
       delete slot.listTop;
       delete slot.readingTop;
     }
@@ -193,6 +224,7 @@
   }
 
   function card(msg) {
+    const received = performance.now();
     let slot = slots.get(msg.id);
     if (!slot) {
       slot = document.createElement("div");
@@ -229,12 +261,12 @@
     restoreReadingPosition(slot);
     // Visibility: sent at once, in order with "empty", because a hidden view
     // may hold animation frames back. This alone never confirms disclosure.
-    post({ type: "shown" });
     const paint = { card: msg.id, state: msg.state, paint_seq: msg.paint_seq };
+    post({ type: "shown", ...paint });
     const pictures = ["products", "profile", "tryon"].includes(msg.kind);
     slot.pendingPaint = paint;
     slot.resumePaint = null;
-    requestAnimationFrame(function beforePaint() {
+    requestAnimationFrame(function beforePaint(firstFrame) {
       if (slots.get(paint.card) !== slot || slot.pendingPaint !== paint) return;
       // A speech notice hides the entire rail. Keep the original clock,
       // but don't request more frames while the card cannot paint.
@@ -243,14 +275,23 @@
         waitingForRail = true;
         return;
       }
+      const firstUs = Math.round((performance.now() - received) * 1000);
       // Count loaded images just before this card can first paint. More
       // may load before the acknowledgement. Keep pendingPaint unchanged
       // so an eviction between frames still carries only the update ID.
       const disclosed = msg.kind === "tryon" && msg.data?.sending === true && visibleDisclosure(slot);
       const thumbnails = pictures ? slot.querySelectorAll("[data-inline-jpeg] img").length : 0;
-      requestAnimationFrame(() => {
+      requestAnimationFrame(nextFrame => {
         if (slots.get(paint.card) !== slot || slot.pendingPaint !== paint) return;
         slot.pendingPaint = null;
+        // The callback timestamps share a timeline. They describe WebKit
+        // scheduling, not when the compositor showed the pixels. Omit a
+        // stale sample after a long suspension without losing the paint.
+        const gapUs = Math.round((nextFrame - firstFrame) * 1000);
+        if (firstUs >= 0 && firstUs <= 60000000 && gapUs >= 0 && gapUs <= 60000000) {
+          paint.first_us = firstUs;
+          paint.gap_us = gapUs;
+        }
         if (pictures) {
           paint.thumbnails = thumbnails;
           // If a decoder error removed the studio set between frames,

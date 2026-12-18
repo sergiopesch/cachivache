@@ -43,9 +43,9 @@ def allowed_navigation(uri: str) -> bool:
 
 
 def page_message(raw: str) -> dict | None:
-    """A validated message from the page, or None. Kinds: loaded, shown,
-    empty, painted/evicted {card, state, paint_seq}, card_action {card, action}.
-    Only painted may also carry product, studio or try-on picture counts."""
+    """A validated message from the page, or None. Kinds: loaded, empty,
+    shown/painted/evicted {card, state, paint_seq}, card_action {card, action}.
+    Only painted may carry frame timings or picture counts."""
     try:
         msg = json.loads(raw)
     except (TypeError, ValueError):
@@ -53,15 +53,20 @@ def page_message(raw: str) -> dict | None:
     if not isinstance(msg, dict):
         return None
     kind = msg.get("type")
-    if kind in ("loaded", "empty", "shown") and set(msg) == {"type"}:
+    if kind in ("loaded", "empty") and set(msg) == {"type"}:
         return msg
     if kind == "card_action" and set(msg) == {"type", "card", "action"}:
         if all(isinstance(msg[k], str) and _ID.fullmatch(msg[k]) for k in ("card", "action")):
             return msg
-    if kind in ("painted", "evicted"):
+    if kind in ("shown", "painted", "evicted"):
         fields = {"type", "card", "state", "paint_seq"}
         if kind == "painted" and msg.get("disclosed") is True:
             fields.add("disclosed")
+        if kind == "painted" and ("first_us" in msg or "gap_us" in msg):
+            for key in ("first_us", "gap_us"):
+                if type(msg.get(key)) is not int or not 0 <= msg[key] <= 60_000_000:
+                    return None
+                fields.add(key)
         if kind == "painted" and "thumbnails" in msg:
             if type(msg["thumbnails"]) is not int or not 0 <= msg["thumbnails"] <= 12:
                 return None
@@ -94,6 +99,11 @@ def receive_script(msg: dict) -> str:
     return "window.cachivacheStage && window.cachivacheStage.receive(" + json.dumps(msg, ensure_ascii=True) + ");"
 
 
+class FrameTimes(NamedTuple):
+    first_us: int
+    gap_us: int
+
+
 class _Arrival(NamedTuple):
     paint_seq: int
     state: str
@@ -112,7 +122,7 @@ class PageState:
       ("page", bool)          page usable (renderer loaded) or gone: the app
                               starts or stops its link to the brain on this
       ("action", card, id)    a checked click to forward to the brain
-      ("painted", card, state, seconds[, thumbnails[, next, expected]])  local paint log
+      ("painted", card, state, seconds[, thumbnails[, next, expected]][, FrameTimes])
       ("disclosed", card, ack)   confirm only after checking the native window
       ("working_latency", seconds)  acceptance to paint, including delivery
 
@@ -218,12 +228,14 @@ class PageState:
             return []  # nothing counts before the page said it can render
         if kind == "empty":
             return [("hide",)]
-        if kind == "shown":
-            return [] if self.masked else [("present",)]
-        if kind in ("painted", "evicted"):
+        if kind in ("shown", "painted", "evicted"):
             arrival = self.arrived.get(msg["card"])
             if arrival is None or arrival.paint_seq != msg["paint_seq"] or arrival.state != msg["state"]:
                 return []
+            # A dismissal may have overtaken WebKit's reply, even if a
+            # fresh card has since reused the ID. Keep the timer for paint.
+            if kind == "shown":
+                return [] if self.masked else [("present",)]
             # A slot can change kind. Check the current update before
             # consuming its timer, even when the reported count is zero.
             if "thumbnails" in msg and (
@@ -239,6 +251,8 @@ class PageState:
                 paint += (msg["thumbnails"],)
                 if "thumbnails_next" in msg:
                     paint += (msg["thumbnails_next"], msg["thumbnails_expected"])
+            if "first_us" in msg:
+                paint += (FrameTimes(msg["first_us"], msg["gap_us"]),)
             effects = [paint]
             if arrival.ack and arrival.paint_seq == self.paint_seq and msg.get("disclosed") is True:
                 effects.append(("disclosed", msg["card"], arrival.ack))

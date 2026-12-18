@@ -62,6 +62,12 @@ includes a title, query or transcript. The result reuses the same card ID,
 even when the kind changes. Dismissing a cancelled request leaves earlier
 cards in place.
 
+If Stop dismisses a card before WebKit asks GTK to open the window,
+the desktop ignores the late request. The bundled page includes the
+card ID, state and update number in its local `shown` message. Install
+the page and host together. The window check watches every change in
+GTK visibility, since a brief opening would escape a final check.
+
 When the result replaces a working caption, the first line, badge and
 Dismiss button stay in place. Compare [Searching…](pending-search-light.png)
 with [the answer](result-search-light.png) or [a refusal](refusal-search-light.png)
@@ -84,6 +90,19 @@ first frame, the clock keeps running until the card can appear. The stage
 waits for the notice to go without polling for frames. A card replaced
 or dismissed before its paint callback contributes no sample, so count
 these separately in a live run.
+
+For #506 the same local paint line now includes two WebKit timings.
+
+- `first_callback` measures from the page receiving the update to the
+  first animation callback that can show it. This includes rendering the
+  card and any wait behind a notice.
+- `frame_gap` measures the interval between that frame’s timestamp
+  and the following one. A busy window may skip frames.
+
+Both durations are in milliseconds. They help distinguish a slow update
+from a long wait for the next frame. Neither tells us when the compositor
+displayed the pixels. Keep the original arrival and acceptance measurements
+separate. Older pages omit the pair, as does a wait over a minute.
 
 ## Offline preview
 
@@ -275,13 +294,22 @@ is fictional.
 | --- | --- |
 | ![The music card runs below the window](three-before.png) | ![All three cards fit and the forecast is outlined](three-after.png) |
 
-If an earlier shopping list shares the rail, press Tab to reach the list
-and use the arrow keys to browse it. The heading, Dismiss button and
+When a new result moves the shopping list to the rail, the jacket
+you were reading stays in view. Press Tab to reach the list and use
+the arrow keys to browse it. The heading, Dismiss button and
 other cards stay in view. If a price update brings the list to the front,
 it keeps the jacket you were reading in view.
 Compare [before](earlier-shop-before.png)
 and [after](earlier-shop-after.png) in the 375 × 700 GTK window with
 12 fictional jackets.
+
+When you dismiss the other card in the rail, the list grows and keeps
+your place. These captures show the same 375 × 700 window after browsing
+to the navy jacket and closing the music card.
+
+| Before | After |
+| --- | --- |
+| ![The list jumps back to the olive jacket](jacket-dismiss-before.png) | ![The navy jacket stays in view](jacket-dismiss-after.png) |
 
 In a narrow window, a shopping list that arrives last also scrolls
 independently when there are three cards. You can read the care advice
@@ -355,6 +383,10 @@ the sixth jacket crept up another 4 px. The check starts with a complete
 list, scrolls to that jacket and follows Dismiss through a weather request.
 Cancelling while Working is visible and closing the forecast must both
 return focus to the list’s Dismiss button and keep the jacket within 1 px.
+The check also follows the sixth name into the rail and verifies that
+scrolling to the last or first jacket there changes where you return.
+With an older answer below the list, Dismiss brings the last jacket
+into view even if the answer fills another screen.
 
 To simulate a lost connection, the fixture queues a music card and clears
 the stage before WebKit responds. A late message must leave the window

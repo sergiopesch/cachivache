@@ -1150,3 +1150,52 @@ def test_a_bare_pause_is_recognised_but_never_an_instant_line(text):
 )
 def test_pause_with_other_words_is_not_bare(text):
     assert not instant.bare_pause(text)
+
+
+@pytest.mark.parametrize(
+    "said,step",
+    [
+        ("Turn it up.", "+10"),
+        ("Okay, turn it down a bit please.", "-10"),
+        ("Make it louder.", "+10"),
+        ("Could you make it a little quieter?", "-10"),
+        ("make it softer", "-10"),
+    ],
+)
+def test_said_aloud_it_is_the_sound(said, step):
+    intent = instant.match(instant.spoken_form(said, said), platform="linux")
+    assert intent is not None and (intent.kind, intent.text) == ("volume", step)
+    # Without the whole utterance to judge by, "it" is not rewritten.
+    assert instant.match(instant.spoken_form(said), platform="linux") is None
+    # Typed, the planner still decides what "it" is.
+    assert instant.match(said.strip(" .?"), platform="linux") is None
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["Turn it off.", "Make it bigger.", "Turn it up to eleven.", "Make it louder than before.", "Turn it around."],
+)
+def test_other_things_done_to_it_are_not_the_sound(said):
+    assert instant.match(instant.spoken_form(said, said), platform="linux") is None
+
+
+@pytest.mark.parametrize(
+    "said,clause,sound",
+    [
+        ("Okay. Well, make it louder please.", "make it louder please.", True),
+        # Even words about the sound do not settle it: another subject may
+        # follow them.
+        ("The music is too quiet. Make it louder.", "Make it louder.", False),
+        ("The music is fine. The screen is too bright. Turn it down a bit.", "Turn it down a bit.", False),
+        ("The volume is fine but the brightness is too low. Turn it up a bit.", "Turn it up a bit.", False),
+        ("Okay so, um, turn it down.", "turn it down.", True),
+        # Codex on #568: "it" is whatever was just talked about.
+        ("The screen is too bright. Turn it down.", "Turn it down.", False),
+        ("The brightness is too low. Turn it up a bit.", "Turn it up a bit.", False),
+        ("The fan is too fast. Turn it down a bit.", "Turn it down a bit.", False),
+        ("This jacket is too stiff. Make it softer.", "Make it softer.", False),
+    ],
+)
+def test_it_is_the_sound_only_when_nothing_else_was_said(said, clause, sound):
+    intent = instant.match(instant.spoken_form(clause, said), platform="linux")
+    assert (intent is not None and intent.kind == "volume") is sound

@@ -812,9 +812,21 @@ def check_earlier_shop(stage, show, evaluate, duet):
         other = next(m for m in sequence[:2] if m is not shop)
         stage.show({"type": "dismiss", "v": 1, "id": other["id"]})
         wait_for(lambda: evaluate("document.querySelectorAll('#rail article').length === 1"))
-        assert evaluate("document.activeElement.matches('#rail article.cc-shop')")
+        # The list can grow when its neighbour closes. Its last jacket
+        # must still be visible, with the keyboard on the same list.
+        assert evaluate("""(() => {
+            const list = document.querySelector('#rail .cc-products');
+            const box = list.getBoundingClientRect();
+            const last = list.lastElementChild.getBoundingClientRect();
+            return document.activeElement === list && list.tabIndex === 0 &&
+                last.top >= Math.max(0, box.top) - 1 && last.bottom <= Math.min(innerHeight, box.bottom) + 1;
+        })()""")
+        # Closing the main result promotes the list to the full page.
+        stage.show({"type": "dismiss", "v": 1, "id": answer["id"]})
+        wait_for(lambda: evaluate("document.activeElement.matches('#focus article.cc-shop')"))
+        assert evaluate("!document.querySelector('.cc-products[tabindex]')")
         assert evaluate(
-            "!document.querySelector('.cc-products[tabindex]') && document.querySelector('.cc-products').scrollTop === 0"
+            "document.querySelector('.cc-product:last-child').getBoundingClientRect().bottom <= innerHeight + 1"
         )
     stage.clear()
 
@@ -832,6 +844,13 @@ def check_return_to_list(stage, show, evaluate, forecast):
     for ready in (False, True):
         show(pending | {"state": "pending", "private": False})
         assert evaluate("window.scrollY === 0 && document.activeElement.matches('#rail .cc-close')")
+        assert evaluate("""(() => {
+            const list = document.querySelector('#rail .cc-products');
+            const box = list.getBoundingClientRect();
+            const row = list.querySelectorAll('.cc-product-name')[5].getBoundingClientRect();
+            return list.tabIndex === 0 && row.top >= Math.max(0, box.top) - 1 &&
+                row.bottom <= Math.min(innerHeight, box.bottom) + 1;
+        })()"""), "Moving to the rail hid the sixth jacket"
         if ready:
             show(forecast | {"id": pending["id"]})
         stage.show({"type": "dismiss", "v": 1, "id": pending["id"]})
@@ -839,6 +858,39 @@ def check_return_to_list(stage, show, evaluate, forecast):
         wait_for(lambda: evaluate("!document.getAnimations().length"))
         assert abs(float(evaluate(top, text=True))) <= 1, "Returning to the list moved the sixth jacket"
         assert evaluate("document.activeElement.matches('#focus .cc-close')")
+    # Browsing the compact list overrides the page position, even at the top.
+    for end in ("list.scrollHeight", "0"):
+        show(forecast)
+        evaluate(
+            f"(() => {{ const list = document.querySelector('#rail .cc-products'); list.scrollTop = {end}; }})(); true"
+        )
+        stage.show({"type": "dismiss", "v": 1, "id": forecast["id"]})
+        wait_for(lambda: evaluate("!!document.querySelector('#focus .cc-shop')"))
+        if end == "0":
+            assert evaluate("window.scrollY === 0")
+        else:
+            assert evaluate(
+                "document.querySelector('.cc-product:last-child').getBoundingClientRect().bottom <= innerHeight + 1"
+            )
+    stage.clear()
+
+    # On narrow screens the previous answer sits below the expanded
+    # shop. The end of the page can be a whole screen past the list.
+    show(card("answer", "Care", text="Let the jacket dry away from radiators. " * 32))
+    show(card("products", "Jackets", items=items))
+    show(forecast)
+    assert evaluate("""(() => {
+        const list = document.querySelector('#rail .cc-products');
+        list.focus();
+        list.scrollTop = list.scrollHeight;
+        return list.scrollTop > 0 && document.activeElement === list;
+    })()""")
+    stage.show({"type": "dismiss", "v": 1, "id": forecast["id"]})
+    wait_for(lambda: evaluate("document.activeElement.matches('#focus article.cc-shop')"))
+    assert evaluate("""(() => {
+        const last = document.querySelector('#focus .cc-product:last-child').getBoundingClientRect();
+        return !!document.querySelector('#rail .cc-answer') && last.top >= 0 && last.bottom <= innerHeight + 1;
+    })()"""), "Restoring the list scrolled past the last jacket into the older answer"
     stage.clear()
 
 
@@ -963,6 +1015,19 @@ def main():
             assert evaluate("document.querySelectorAll('article').length === 0")
             assert not stage.window.get_visible(), "Late shown reopened a disconnected stage"
             assert not stage.state.arrived
+            # Stop can dismiss a card while its visibility message is
+            # still on the way. An empty DOM alone would miss a brief flash.
+            visible = []
+            handler = stage.window.connect(
+                "notify::visible", lambda window, _, seen=visible: seen.append(window.get_visible())
+            )
+            working = card("status", "Working", variant="working") | {"state": "pending"}
+            for message in (working, track):
+                stage.show(message)
+                stage.show({"type": "dismiss", "v": 1, "id": message["id"]})
+                assert evaluate("!document.querySelector('article')")
+                assert not any(visible) and not stage.window.get_visible() and not stage.state.arrived
+            stage.window.disconnect(handler)
             # Working labels come from the renderer, never the request.
             show(volume)
             for label, expected in (
@@ -1155,8 +1220,13 @@ def main():
             assert evaluate("".join(scripts) + "!document.querySelector('#rail').getClientRects().length")
             wait_for(lambda: "status" not in stage.state.arrived)
             assert "covered" in stage.state.arrived, "Hidden working card counted as painted"
-            stage.show({"type": "dismiss", "v": 1, "id": "status"})
-            wait_for(lambda: "covered" not in stage.state.arrived)
+            log = StringIO()
+            with redirect_stderr(log):
+                stage.show({"type": "dismiss", "v": 1, "id": "status"})
+                wait_for(lambda: "covered" not in stage.state.arrived)
+            report = log.getvalue()
+            assert report.count("first_callback=") == report.count("frame_gap=") == 1, report
+            assert "working card acceptance to paint" in report, report
             assert evaluate("document.querySelector('#focus .cc-working').offsetWidth > 0")
             stage.clear()
             # A speech notice temporarily replaces the view, keeping

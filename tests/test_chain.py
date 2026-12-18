@@ -366,6 +366,97 @@ def test_ambiguous_quotation_marks_send_nothing_anywhere(said, monkeypatch):
 @pytest.mark.parametrize(
     "said,lines",
     [
+        ("Make it louder.", ["volume +10"]),
+        ("Okay, turn it down a bit please.", ["volume -10"]),
+        ("Okay so, um, make it louder please.", ["volume +10"]),
+    ],
+)
+def test_said_aloud_it_is_the_sound_and_the_volume_moves_at_once(said, lines):
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            seen = await _events(ws, lambda e: e["type"] == "computer.commands")
+            assert _lines(seen) == lines
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "The screen is too bright. Turn it down.",
+        "The brightness is too low. Turn it up a bit.",
+        "The fan is too fast. Turn it down a bit.",
+        "This jacket is too stiff. Make it softer.",
+        "The music is fine. The screen is too bright. Turn it down a bit.",
+        "The volume is fine but the brightness is too low. Turn it up a bit.",
+    ],
+)
+def test_it_after_talk_about_something_else_never_moves_the_volume(said):
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            assert not s.closes_early(said)
+            await s.start(said, user=True, stt_ms=4)
+            await asyncio.sleep(0.3)
+            await s.stop()
+            seen = []
+            try:
+                async with asyncio.timeout(0.5):
+                    while True:
+                        seen.append(json.loads(await ws.recv()))
+            except TimeoutError:
+                pass
+            assert not [line for line in _lines(seen) if line.startswith("volume")]
+
+    asyncio.run(run())
+
+
+def test_it_alone_with_an_amount_may_close_early_and_a_bare_step_waits():
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            assert s.closes_early("Turn it down a bit.")
+            assert not s.closes_early("Turn it down.")
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "said,never",
+    [
+        # Codex on #568: as one of several requests "it" is never rewritten,
+        # neither for the first nor for a queued one.
+        ("Turn it up and turn the sound down.", "volume +10"),
+        ("Play some music. The screen is too bright. Turn it down.", "volume -10"),
+        ("The screen is too bright. Turn it down and play some music.", "volume -10"),
+    ],
+)
+def test_it_in_one_of_several_requests_is_not_rewritten(said, never):
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start(said, user=True, stt_ms=4)
+            seen = []
+            try:
+                async with asyncio.timeout(1.5):
+                    while True:
+                        event = json.loads(await ws.recv())
+                        seen.append(event)
+                        if event["type"] == "computer.commands":
+                            for cmd in event["data"]["cmds"]:
+                                await ack(ws, cmd)
+            except TimeoutError:
+                pass
+            await s.stop()
+            assert never not in _lines(seen)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "said,lines",
+    [
         ("What's the weather in Madrid? No, Paris, and play some music.", ["media play"]),
         # Codex on #573: a second action or a later request refuses it all.
         ("What's the weather in Madrid? No, Paris, and play some music, open Firefox.", []),

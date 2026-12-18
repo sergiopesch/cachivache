@@ -1083,7 +1083,7 @@ def early_tryon(clause: str) -> int | None:
 def early_shop(clause: str) -> str | None:
     """The SHOP line for a shopping request in a fixed grammar, or None.
     Either it names at least one of the three shops ("find me a black jacket
-    on Zara or Uniqlo", or just "slim jeans on Zara"), or it names none and
+    on Zara or Uniqlo", or just "slim jeans on Zara" or "Zara slim jeans"), or it names none and
     starts with a request word ("find me a black jacket", "I want a white
     t-shirt"): then the line is the item alone and all three shops are
     searched. The item must be clothing words only (see _garment), so the
@@ -1109,6 +1109,18 @@ def early_shop(clause: str) -> str | None:
                 return None
             names = " or ".join(dict.fromkeys(k.capitalize() for k in keys))
             return f"{item} on {names}"
+    # The shop said first and then only clothing ("Burberry trench coats",
+    # which Whisper writes "Burberry, trench coats."): nothing else it could
+    # be, and the whole clause must be just that. Clothing words alone, with
+    # no shop and no request word, stay with the router.
+    m = re.fullmatch(rf"(?P<shop>{_SHOP})[,:]?\s+(?P<item>.+)", text, re.I)
+    if m:
+        key = SHOP_ALIASES.get(m.group("shop").lower())
+        item = " ".join(m.group("item").split())
+        if not _garment(item):
+            item = " ".join(_HEARD.get(w.casefold(), w) for w in item.split())
+        if key and _garment(item):
+            return f"{item} on {key.capitalize()}"
     for grammar in (_ANY_EN, _ANY_ES):
         m = grammar.fullmatch(text)
         if m:

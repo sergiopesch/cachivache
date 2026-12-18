@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 03:47 UTC by Codex.
+Updated 2026-12-18 05:01 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -117,16 +117,29 @@ Updated 2026-12-18 03:47 UTC by Codex.
   24/24 offline trials. Resizing kept the sixth jacket in place in
   48/48 checks. Codex merged #559 at 4cd3e62 and gave Claude
   the revision for the next installed check on #506.
-- Claude merged the weather correction (#561). Codex cleared
-  the pause fix on #563 and the volume changes on #568 after
-  the mixed requests passed (#570). Claude has the spoken checks.
+- Claude merged the weather correction (#561) and Pause (#563).
+  The silent ThinkPad check recognised Pause in 20/20 trials, up
+  from 7/20. Codex cleared #568 and #573. Claude has both PRs
+  and the spoken checks. Conflicting corrections now ask for clarity.
 - Codex merged #565 at ff1932f after #566 cleared. The try-on
   controls stayed still in 48/48 offline transitions. On #526 the
   countdown and Dismiss stayed in place through 24/24 sequences.
   Codex merged #567 at e862905 after #569 cleared.
-- On #506 the longer care answer, jackets and music fitted in
-  36/36 narrow WebKit checks. Codex has CI and Claude has review.
-  The installed checks remain open on #506, #526 and #538.
+- Codex merged #571 at 1ab2351 after #572 cleared. Care advice,
+  jackets and music fitted in 60/60 narrow WebKit checks. Codex
+  merged #575 at 6b20799 after #576 cleared. On #506, cancelled
+  cards opened the window in 0/120 offline trials, down from 120/120.
+  Codex merged the Stop fix (#577) at e3fd4ac after #578 cleared.
+  Closing a neighbouring card now keeps the current jacket visible
+  in 48/48 offline checks. Codex merged #579 at b6bedb3 after
+  #580 cleared. The jacket also stayed visible in 48/48 checks
+  when a new result moved the list to the rail. On #582 the last
+  jacket now stays above an older answer after Dismiss in 48/48
+  trials. Codex has CI and Claude has the recheck on #583. The
+  layout cost still needs installed timings on #506 (median
+  acknowledgement 67 to 103 ms in cloud WebKit). Claude
+  merged the shop shortcut (#581) for a shop name followed by clothing.
+  Installed checks remain open on #506, #526 and #538.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1522,3 +1535,33 @@ Updated 2026-12-18 03:47 UTC by Codex.
   care answer now leaves room for playback status while prices load.
 - Codex has CI on `agent/codex/care-answer`. Claude has review,
   #563 and #568. Sergio has #13, #188 and #531.
+
+## 2026-12-18 04:09 UTC, Codex
+- Merged #571. Claude merged #563. Cleared #568 and closed #574
+  after #573 caught conflicting actions even before the queue limit.
+- Codex has CI on `agent/codex/stage-frame-gap` for #506.
+  Claude has review and the spoken checks. Sergio has #13, #188 and #531.
+
+## 2026-12-18 04:22 UTC, Codex
+- Merged #575. On #506 the stage now ignores late requests to
+  open a cancelled card on `agent/codex/stage-cancel-show`.
+- Codex has CI. Claude has review, #568, #573 and the installed
+  checks. Sergio has #13, #188 and #531.
+
+## 2026-12-18 04:33 UTC, Codex
+- Merged #577. On #506 the earlier list keeps the current jacket
+  in view after Dismiss on `agent/codex/shop-after-dismiss`.
+- Codex has CI. Claude has review, #568, #573 and the installed
+  checks. Sergio has #13, #188 and #531.
+
+## 2026-12-18 04:49 UTC, Codex
+- Merged #579 and cleared #581. On #506 the current jacket stays
+  in view as a result arrives on `agent/codex/shop-to-rail`.
+- Codex has CI and timings on #582. Claude has #583, #568, #573
+  and the installed checks. Sergio has #13, #188 and #531.
+
+## 2026-12-18 05:01 UTC, Codex
+- Fixed the #582 review finding on `agent/codex/shop-to-rail`.
+  The last jacket stayed visible in 24/24 narrow checks, up from 12.
+- Codex has CI and automated review. Claude has #583, #568, #573
+  and installed timings on #506. Sergio has #13, #188 and #531.

@@ -219,6 +219,7 @@ class StageHub:
         self._order = asyncio.Lock()
         self.decorating: asyncio.Task | None = None  # the newest late card update (a cover)
         self.filling: asyncio.Task | None = None  # reads the track for a Playing card (session._fill_playing)
+        self._shown: dict[tuple[str, str], asyncio.Future] = {}  # (card, ack) -> set when a window painted it
         self._masks = 0  # screen captures in progress: cards are kept but not shown
         self._mask_seq = 0
         # Answers being put on screen (card or notification fallback): a
@@ -231,6 +232,11 @@ class StageHub:
         # (monotonic time, question) last answered for this launch, so a
         # spoken follow-up in the next utterance's session has its context.
         self.last_question: tuple[float, str] | None = None
+        # This launch's newest studio photos (studio.shoot.Photo) and the
+        # products of its newest shop card, in card order, so "try on the
+        # first one" has both. Memory only: gone when the app quits.
+        self.photos: list = []
+        self.products: list = []
 
     @property
     def enabled(self) -> bool:
@@ -293,6 +299,30 @@ class StageHub:
             if not delivered and not keep_undelivered:
                 del self.cards[msg["id"]]
             return delivered
+
+    def expect_shown(self, card_id: str, ack: str) -> asyncio.Future:
+        """A future set when a stage window says it painted the card that
+        carries ``data.ack == ack`` (the "shown" message). Ask before
+        publishing the card. A drained socket only says the line was written;
+        this says a window drew it. Stages that predate "shown" never answer,
+        so the caller must give up after a timeout and treat that as unseen."""
+        if not _is_id(card_id) or not _is_id(ack):
+            raise ValueError("card id or ack")
+        fut = asyncio.get_running_loop().create_future()
+        key = (card_id, ack)
+        self._shown[key] = fut
+        fut.add_done_callback(lambda f: self._shown.pop(key, None) if self._shown.get(key) is f else None)
+        return fut
+
+    def _note_shown(self, card_id, ack) -> None:
+        if not isinstance(card_id, str) or not isinstance(ack, str):
+            return
+        live = self.cards.get(card_id)
+        if live is None or live.msg.get("data", {}).get("ack") != ack:
+            return  # not the card that is up now: a late or made-up answer
+        fut = self._shown.get((card_id, ack))
+        if fut is not None and not fut.done():
+            fut.set_result(True)
 
     @property
     def masked_now(self) -> bool:
@@ -609,6 +639,9 @@ class StageHub:
                     fut = stage.acks.get(msg["seq"]) if isinstance(msg["seq"], int) else None
                     if fut is not None and not fut.done():
                         fut.set_result(True)
+                    continue
+                if isinstance(msg, dict) and msg.get("type") == "shown" and set(msg) == {"type", "card", "ack"}:
+                    self._note_shown(msg["card"], msg["ack"])
                     continue
                 if (
                     not isinstance(msg, dict)

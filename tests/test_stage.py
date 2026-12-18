@@ -841,3 +841,44 @@ def test_a_new_request_starts_on_an_empty_stage():
         assert "c_keep" in hub.cards
 
     asyncio.run(run())
+
+
+def test_shown_is_heard_only_for_the_card_that_is_up_and_its_own_ack():
+    """A window says it painted a card that asked (data.ack). An answer for
+    another ack, another card or a card already replaced counts for nothing."""
+
+    async def t(hub, path):
+        owner = Owner()
+        reader, writer = await _stage(path)
+        assert (await _next(reader))["type"] == "ready"
+        await asyncio.sleep(0.05)
+
+        async def say(cid, ack):
+            writer.write(json.dumps({"type": "shown", "card": cid, "ack": ack}).encode() + b"\n")
+            await writer.drain()
+            await asyncio.sleep(0.05)
+
+        seen = hub.expect_shown("c_1", "a1")
+        assert await hub.publish(card(data={"text": "x", "ack": "a1"}), owner=owner) == 1
+        assert (await _next(reader))["data"]["ack"] == "a1"
+        assert not seen.done()  # written to the socket is not painted
+        await say("c_1", "zz")
+        await say("c_2", "a1")
+        writer.write(b'{"type":"shown","card":"c_1","ack":"a1","more":1}\n')
+        await say("c_1", 7)
+        assert not seen.done()
+        await say("c_1", "a1")
+        assert seen.done() and seen.result() is True
+
+        late = hub.expect_shown("c_1", "a2")
+        await hub.publish(card(data={"text": "x", "ack": "a2"}), owner=owner)
+        await hub.publish(card(data={"text": "y"}), owner=owner)  # replaced before the window answered
+        await say("c_1", "a2")
+        assert not late.done()
+        late.cancel()
+        await asyncio.sleep(0)
+        assert hub._shown == {}
+        with pytest.raises(ValueError):
+            hub.expect_shown("c 1", "a1")
+
+    _with_stage(t)

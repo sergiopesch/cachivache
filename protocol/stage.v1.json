@@ -16,7 +16,8 @@
     {"$ref": "#/$defs/Dismiss"},
     {"$ref": "#/$defs/Rejected"},
     {"$ref": "#/$defs/Mask"},
-    {"$ref": "#/$defs/Masked"}
+    {"$ref": "#/$defs/Masked"},
+    {"$ref": "#/$defs/Shown"}
   ],
   "$defs": {
     "Id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
@@ -144,6 +145,19 @@
         "seq": {"type": "integer", "minimum": 1}
       },
       "examples": [{"type": "masked", "seq": 1}]
+    },
+    "Shown": {
+      "x-direction": "stage-to-brain",
+      "description": "The answer to a card whose data.ack is set (an Id the brain made for that one card message): sent once, only after that card is painted in a window that is visible on screen, with the same card id and ack. Never sent for a card that was replaced, dismissed or masked before it was painted, and never for a card without data.ack. The brain uses it where a drained socket is not enough: before a photo leaves the machine, the card that names the provider must have been drawn. A brain that hears no answer in time treats the card as unseen; a stage must not pass data.ack to the page.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "card", "ack"],
+      "properties": {
+        "type": {"const": "shown"},
+        "card": {"$ref": "#/$defs/Id"},
+        "ack": {"$ref": "#/$defs/Id"}
+      },
+      "examples": [{"type": "shown", "card": "c_1", "ack": "a1b2c3d4e5f60718"}]
     }
   }
 }

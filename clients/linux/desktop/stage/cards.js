@@ -319,6 +319,26 @@ function renderCard(container, card, { deferFocus = false, beforePhotoNotice } =
   }
 
   const panel = document.createElement("article");
+  // Keep the reader's selection as the answer grows. A retry can
+  // replace the text under the same ID, so only extend an exact prefix.
+  if (kind === "answer" && state === "ready" && typeof data.text === "string") {
+    const { text, sources, ...rest } = data;
+    panel.answerContext = JSON.stringify([id, title, card.private, actions, rest]);
+    panel.answerSources = JSON.stringify(sources ?? []);
+    const prior = container.firstElementChild;
+    if (prior?.answerContext === panel.answerContext && !prior.querySelector(".cc-actions")) {
+      const words = prior.querySelector(".cc-message").firstChild;
+      if (words && text.startsWith(words.data)) {
+        if (text.length > words.length) words.appendData(text.slice(words.length));
+        if (prior.answerSources !== panel.answerSources) {
+          prior.querySelector(".cc-sources")?.remove();
+          references(prior, sources, true);
+          prior.answerSources = panel.answerSources;
+        }
+        return;
+      }
+    }
+  }
   panel.className = "cc-card";
   if (kind === "products") panel.classList.add("cc-shop");
   if (kind === "answer") panel.classList.add("cc-answer");

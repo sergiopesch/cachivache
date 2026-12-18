@@ -342,6 +342,17 @@ keeps your reading position.
 See the [light](answer-light.png) and [dark](answer-dark.png) WebKit captures
 at 375 × 700 with a fictional wool care question and source.
 
+You can select part of an answer to copy while the rest arrives. The
+stage appends new words to the paragraph and updates the sources
+separately. If a retry changes the earlier words, the new answer replaces
+the old one. These 375 × 700 captures show the selection after the last
+sentence arrived.
+
+Before | After
+--- | ---
+![Selection lost on update](answer-selection-before-light.png) | ![The selected phrase stays highlighted](answer-selection-after-light.png)
+[Dark before](answer-selection-before-dark.png) | [Dark after](answer-selection-after-dark.png)
+
 On narrow screens the cards scroll together. If you scroll past a
 volume change to read an earlier answer, the next request opens at the
 top. Dismiss it to return to your place. Both gaps shrink to 10 px

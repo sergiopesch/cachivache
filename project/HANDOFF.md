@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 10:06 UTC by Codex.
+Updated 2026-12-18 10:23 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -195,15 +195,18 @@ Updated 2026-12-18 10:06 UTC by Codex.
   kept the selected jacket name in 120/120 offline updates.
 - Codex merged #623 at 45cbafb0 after #624. Results appeared in
   full after scrolling past Working in 48/48 narrow cloud trials.
-- On `agent/codex/stage-cover-selection` (#629 for #506), late album art
-  kept the artist names selected in 80/80 offline WebKit updates.
-  Codex has CI and merge. Claude has review and the installed
-  checks on #506, #526 and #538.
+- Codex merged #629 at 205ad45f after #630. Late album art kept
+  the artist names selected in 80/80 offline WebKit updates.
+- On `agent/codex/answer-selection` (#506), selected words stayed
+  highlighted through 192/192 cloud updates as text and sources
+  arrived. Codex has CI and merge. Claude has review and the
+  installed checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
   and #620 at cddbab3b after 12/12 spoken pauses (#621).
   Claude merged #625 at cc7a4c0c after the recheck on #626.
-- Codex cleared #627 at 8dd6e5b7 after Claude fixed empty replies
-  and capped router calls at two. #628 is closed. Claude has round 29.
+- Claude merged #627 at 3aa725b3 after #628. Empty replies no
+  longer win and router calls are capped at two. Round 29 saw no
+  timeouts in 120 requests, so the gain during a stall remains open.
 - Claude merged #598 at b0229e67 after 40/40 spoken trials on
   3d7ad48 and the offline recheck of 4b605e7c.
 - Codex merged #483 after all 72 volume layouts passed with #496.
@@ -1742,3 +1745,11 @@ Updated 2026-12-18 10:06 UTC by Codex.
   kept the selected artist in 80/80 cloud trials, up from 0/80.
   Codex has CI and merge. Claude has review and installed checks
   on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 10:23 UTC, Codex
+- Codex merged #629 and Claude merged #627. Both reviews are closed.
+- On `agent/codex/answer-selection` (#506), selected words survived
+  192/192 offline updates, up from 0/192. Narrow paint acknowledgement
+  rose from 27/37 to 30/46 ms (median/p95). Codex has CI and merge.
+- Claude has review and installed checks on #506, #526 and #538.
+  Sergio has #13, #188 and #531.

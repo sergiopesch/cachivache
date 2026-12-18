@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking selected text as answers grow in the Linux stage and
+offline WebKit fixture on `agent/codex/answer-selection` (#506).
+
 Codex is checking selection and focus as album art arrives in the Linux stage
 on `agent/codex/stage-cover-selection` with offline fixtures (#506).
 

@@ -682,6 +682,14 @@ def test_an_um_heard_as_im_after_an_opener_is_still_an_um(said, lines):
         "I saw a newt the other day.",
         "Un-ute. Never mind.",
         "Unit.",
+        # Codex on #604: other languages' words, and a request with more
+        # after it, stay as heard.
+        "Un yute.",
+        "Unut.",
+        "Un ute.",
+        "Okay, so I'm turn it down. A/C.",
+        "Okay, so I'm turn it down. Now 40%.",
+        "Okay, so I'm turn it down. 50%.",
         "Okay, so I'm tired.",
         "So I'm turning it down myself.",
         "Newt. Play some music.",
@@ -695,10 +703,17 @@ def test_a_newt_among_other_words_or_greeted_stays_a_newt(said):
     assert instant.heard_play(said) == said
     assert instant.heard_play("Newt.", final=False) == "Newt."
     assert instant.match("newt", platform="linux") is None  # typed
+    planned = []
 
     async def run():
         async with client(platform="linux", capabilities=CAPS) as (ws, s):
             s.cfg.answers = "fake:router"
+
+            async def plan(b, t, *a, **kw):
+                planned.append(t.title)
+
+            if "I'm turn" in said or said.lower().startswith("un"):
+                s.plan = plan
             assert not s.closes_early(said)
             await s.start(said, user=True, stt_ms=4)
             await asyncio.sleep(0.3)
@@ -713,3 +728,4 @@ def test_a_newt_among_other_words_or_greeted_stays_a_newt(said):
             assert not [line for line in _lines(seen) if line.startswith("volume")]
 
     asyncio.run(run())
+    assert not planned

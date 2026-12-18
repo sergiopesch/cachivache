@@ -300,9 +300,15 @@ _PLAYHOUSE = re.compile(
 # that is never an adjective ("I'm open", "I'm set" stay), or before the
 # thinking-aloud opener, and "unplay", which is not a word.
 _HEARD_UM = re.compile(
-    # Also after an opener ("Ok, so, um, turn it down." heard as "Okay, so
-    # I'm turn it down.", round 23, 20 of 20).
-    r"^(\s*(?:(?:ok|okay|so|well|right|alright)[,.]?\s+)*)i['’]?m,?\s+(?=(?:so\s+)?(?:play|turn|pause|show|find|search|skip|raise)\b|so\s+i\s+was\s+(?:just\s+)?thinking\b)",
+    r"^(\s*)i['’]?m,?\s+(?=(?:so\s+)?(?:play|turn|pause|show|find|search|skip|raise)\b|so\s+i\s+was\s+(?:just\s+)?thinking\b)",
+    re.I,
+)
+# The same after an opener ("Ok, so, um, turn it down." heard as "Okay, so
+# I'm turn it down.", round 23, 20 of 20), but only when that one request is
+# all that was said: with more after it ("… A/C.", "… Now 40%.") the words
+# stay as heard and are refused as before (Codex on #604).
+_HEARD_SO_UM = re.compile(
+    r"^(\s*(?:(?:ok|okay|so|well|right|alright),?\s+)+)i['’]?m,?\s+(?=(?:play|turn|pause|skip)\b[^.!?;]*[.!?]?\s*$)",
     re.I,
 )
 # "Unturn" is no more a word than "unplay" (round 8: "Um, turn the music
@@ -341,9 +347,10 @@ _HEARD_NEWT = re.compile(
     re.I,
 )
 # "Unmute." comes out as "Un-yout.", "Un-ute.", "Un-Ut." or "Unute."
-# (rounds 22 and 23, 40 of 40). None of them is a word.
+# (rounds 22 and 23, 40 of 40). Only those spellings: "Un yute." is
+# Spanish and "Unut." Turkish (Codex on #604).
 _HEARD_UNMUTE = re.compile(
-    r"(?:(?:ok|okay|um|uh)[,.]?\s+)?un[\s-]?(?:ute?|yo?ute?)(?P<what>\s+the\s+(?:sound|volume))?\.?", re.I
+    r"(?:(?:ok|okay|um|uh)[,.]?\s+)?(?:un-(?:yout|ute|ut)|unute)(?P<what>\s+the\s+(?:sound|volume))?\.?", re.I
 )
 
 
@@ -374,6 +381,8 @@ def heard_play(text: str, *, music: bool = True, final: bool = True) -> str:
             if m:
                 return f"{said}{(m.group('what') or '').lower()}."
     quote = _QUOTE.search(text)
+    if final and not quote:
+        text = _HEARD_SO_UM.sub(lambda m: f"{m.group(1)}um, ", text)
     head, tail = (text[: quote.start()], text[quote.start() :]) if quote else (text, "")
     return " ".join(fix(part) for part in re.split(r"(?<=[.!?;])\s+", head)) + tail
 

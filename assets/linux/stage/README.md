@@ -201,9 +201,15 @@ together so that the two themes are easy to compare.
 
 ## Studio view
 
-The countdown stays in place as the pose instructions change. Dismiss
-stays in the same spot when the photos appear, even if the camera card
-was the first thing on screen.
+The countdown stays in place as the pose instructions change. The same
+Dismiss button stays active through hints and ticks. A change in shutter
+mode or the end of capture retires that button. The next one appears in
+the same spot, even when the studio photos arrive.
+
+On Xvfb, the WebKit check focused Dismiss before an update and activated
+that original button afterwards. It sent exactly one dismissal in 120 of
+120 trials, up from zero on d06bfaa9. The installed check is to press
+Dismiss, hold through a countdown tick and release over the button.
 
 The private studio card shows up to three checked poses on white.
 Each picture keeps its proportions and the caption stays in place

@@ -1413,7 +1413,7 @@ class Session:
                     supports_url_brave="open.url_brave" in self.capabilities,
                     supports_music_search=self.music_search_ok(),
                 )
-                if found is not None and found.kind == "open" and stt_ms is not None and self._read_first(text):
+                if found is not None and found.kind == "open" and stt_ms is not None and self._read_first(text, found):
                     # The phrase rule only sees "open <name>" somewhere in the
                     # sentence. The decision step reads the whole of it.
                     return None
@@ -1751,29 +1751,47 @@ class Session:
                         with suppress(Exception):
                             await self.stage.dismiss(stream.cid)
 
-    # Words that make "open <name>" more than a bare command to open that
-    # app: a site rather than a program (the phrase rule would look for an
-    # app called "BBC website").
-    _SITE_WORD = re.compile(r"\b(?:web\w*|site|page|homepage|sitio|p[aá]gina)\b", re.I)
+    # A name the phrase rule took for an app is a bare name only when none
+    # of its words is a joiner, a change of mind, a time or a word for a web
+    # page ("YouTube or Gmail", "Gmail no wait", "YouTube tomorrow", "BBC
+    # website" are sentences, not names). Whole words, so Webex and WebStorm
+    # are names.
+    _NOT_A_NAME = re.compile(
+        r"\b(?:or|and|but|no|not|nor|wait|instead|actually|maybe|perhaps|then|later|tomorrow|tonight|today|now|soon"
+        r"|after|before|when|if|unless|website|site|page|homepage|web|tab|link"
+        r"|o|y|pero|ni|espera|mejor|quiz[aá]s?|luego|despu[eé]s|ma[nñ]ana|hoy|ahora|cuando|si|sitio|p[aá]gina|pesta[nñ]a)\b",
+        re.I,
+    )
+    # "… in Firefox", "… con Chrome": the browser is where, not what.
+    _IN_BROWSER = re.compile(
+        r"\b(?:in|on|with|using|through|via|en|con|desde)\s+(?:the\s+|el\s+)?"
+        r"(?:firefox|chrome|chromium|safari|edge|opera|tor|vivaldi|brave)\b",
+        re.I,
+    )
 
-    def _read_first(self, said: str) -> bool:
+    def _read_first(self, said: str, intent) -> bool:
         """Whether a spoken sentence the phrase rules read as an `open` goes
         to the decision step instead (round 35: "how do I open X?" opened X,
         "open X in Firefox" opened Firefox, "open the X website" looked for
-        an app of that name). Only when the decision step can run; the bare
-        command keeps its shortcut, measured at 1 to 3 ms."""
+        an app of that name). The shortcut is kept only for a bare target:
+        a site from the brain's list or a plain name, in a sentence that is
+        not a question, a refusal, a request to close or about where to open
+        it. Only when the decision step can run; the bare command keeps its
+        1 to 3 ms."""
         from ..tools import answer as answers
 
         if not self._decide_services():
             return False
         heard = said.replace("\u2019", "'").replace("\u2018", "'")
-        return bool(
-            answers.wondered(heard)
-            or self._NO_OPEN.search(heard)
-            or self._NOT_OPEN.search(heard)
-            or self._SITE_WORD.search(heard)
-            or (self._OTHER_BROWSER.search(heard) and len(heard.split()) > 3)
-        )
+        if answers.wondered(heard) or self._NO_OPEN.search(heard) or self._NOT_OPEN.search(heard):
+            return True
+        if self._IN_BROWSER.search(heard):
+            return True
+        if instant.is_site(intent.text):
+            # The listed site was the whole target; anything said after it
+            # that is not a name ("tomorrow", "or Gmail") still needs reading.
+            return bool(self._NOT_A_NAME.search(heard.split(None, 1)[1] if " " in heard.strip() else ""))
+        return bool(self._NOT_A_NAME.search(intent.text))
 
     def _decide_services(self) -> list[str]:
         """The services a whole utterance goes to for the decision step, or

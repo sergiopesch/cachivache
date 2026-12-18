@@ -603,6 +603,12 @@ def test_a_bare_spoken_open_keeps_its_shortcut(monkeypatch):
         "Don't open YouTube, I am working.",
         "No abras YouTube ahora.",
         "Open GitHub in Firefox for me.",  # opened Firefox 3 of 3
+        # Codex on #716: a choice, a change of mind, a later time.
+        "Open YouTube or Gmail?",
+        "Open Gmail no wait",
+        "Open YouTube tomorrow",
+        "Open the calculator or the files",
+        "Abre YouTube mañana",
     ],
 )
 def test_a_sentence_that_is_more_than_the_bare_open_is_read_by_the_decision_step(monkeypatch, said):
@@ -610,6 +616,23 @@ def test_a_sentence_that_is_more_than_the_bare_open_is_read_by_the_decision_step
     _decides(monkeypatch, ("ignore", {"reason": "not a request to open"}), heard=heard)
     seen, planned, asked = _go(monkeypatch, said)
     assert len(heard) == 1 and not _opens(seen) and not planned
+
+
+@pytest.mark.parametrize(
+    "said, line",
+    [
+        ("Open Webex.", 'open "Webex"'),  # names that only look like site words
+        ("Open WebStorm.", 'open "WebStorm"'),
+        ("Open Firefox for me.", 'open "Firefox"'),
+        ("Open Firefox Developer Edition.", 'open "Firefox Developer Edition"'),
+        ("Open the calculator", 'open "calculator"'),
+    ],
+)
+def test_a_plain_app_name_keeps_its_shortcut(monkeypatch, said, line):
+    heard = []
+    _decides(monkeypatch, ("ignore", {"reason": "x"}), heard=heard)
+    seen, planned, asked = _go(monkeypatch, said)
+    assert _opens(seen) == [line] and not heard
 
 
 def test_a_site_named_as_a_website_is_not_looked_up_as_an_app(monkeypatch):

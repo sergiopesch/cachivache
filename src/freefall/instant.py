@@ -166,6 +166,7 @@ class Intent:
     app_only: bool = False  # open: never select a same-named folder
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
     remember_outcome: bool = False  # preserve planner follow-ups for newly instant requests
+    web: bool = False  # open: `text` is an address the brain itself built
 
 
 def _wifi_name_ok(network: str) -> bool:
@@ -704,6 +705,29 @@ _SITE = re.compile(
     r"(?:\s+(?:in|on|from|with|using)\s+(?:(?:my|the)\s+)?(?:(?P<brave>brave)(?:\s+(?:web\s+)?browser)?|(?:web\s+)?browser))?"
     r"(?:[, ]+please)?[.?!]*$"
 )
+
+
+_HOST = re.compile(
+    r"^(?=.{4,40}$)(?:[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?\.){1,2}[a-z]{2,12}$"
+)
+
+
+def site_address(site: str) -> str | None:
+    """The address for a site a model named, as a name from the brain's
+    list or as a domain: only ever `https://<host>/`, or the list's own page
+    for a name it knows (x.com -> the feed, whatsapp.com -> WhatsApp Web).
+    No path, query, port or user part a model wrote is ever kept."""
+    s = " ".join(str(site or "").lower().split())
+    if s in _SITES:
+        return _SITES[s]
+    s = re.sub(r"^https?://", "", s)
+    s = re.split(r"[/?#]", s, maxsplit=1)[0].removeprefix("www.").rstrip(".")
+    if not _HOST.match(s):
+        return None
+    labels = s.split(".")
+    if len(labels) == 2 and labels[0] in _SITES:
+        return _SITES[labels[0]]
+    return f"https://{s}/"
 
 
 def is_site(address: str) -> bool:

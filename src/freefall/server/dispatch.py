@@ -328,6 +328,9 @@ class WireSink(Executor):
         # Set only for an instant line whose address is on the brain's own
         # list (instant.site_url): a model never picks a web address.
         self.web_ok = False
+        # The one address the brain itself built for this run (a bare
+        # https host for a site the decision step named), or None.
+        self.web_url = None
         self.clipboard_said = False
 
     async def execute(self, cmd, frame):
@@ -343,7 +346,9 @@ class WireSink(Executor):
         if cmd.verb == "media" and cmd.args.get("op") == "now" and "media.now" not in s.capabilities:
             return ExecResult(cmd, error="bad_command: this client cannot say what is playing")
         if cmd.verb == "open" and "://" in cmd.args.get("text", ""):
-            if not (self.web_ok and "open.url" in s.capabilities and instant.is_site(cmd.args["text"])):
+            address = cmd.args["text"]
+            ours = instant.is_site(address) or address == getattr(self, "web_url", None)
+            if not (self.web_ok and "open.url" in s.capabilities and ours):
                 return ExecResult(cmd, error="bad_command: open takes an app or folder name, not an address")
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:
             # The brain refuses these first; this holds even if a caller skips it.

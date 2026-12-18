@@ -44,8 +44,7 @@ SYSTEM = (
     "If he is complaining, thinking aloud, talking to someone else, or the sentence is an unfinished "
     "fragment with no clear request, call ignore. "
     'A correction of an earlier request ("I said...", "I meant...") is that request again. '
-    "Speech errors are common: 'ex feed' or 'my ex' means the X (Twitter) feed, 'what's up' can mean "
-    "WhatsApp. Websites open with open_site; installed programs with open_app. His browser is Brave. "
+    "Websites open with open_site; installed programs with open_app. "
     "A question about the news or any fact is web_answer, even when he also names the browser."
 )
 
@@ -83,8 +82,8 @@ TOOLS: list[tuple[str, str, dict]] = [
     ),
     (
         "open_site",
-        "Open a website in his Brave browser (X feed, YouTube, WhatsApp Web, Gmail, any address).",
-        _schema({"site": {"type": "string", "description": "site name or address, e.g. 'x', 'youtube'"}}),
+        "Open a website in his browser.",
+        _schema({"site": {"type": "string", "description": "the site's domain, e.g. 'x.com' or 'youtube.com'"}}),
     ),
     ("open_app", "Open an installed program by name (Brave, WhatsApp, Files, Terminal...).", _schema({"name": _STR})),
     (
@@ -118,10 +117,13 @@ TOOLS: list[tuple[str, str, dict]] = [
 ]
 NAMES = frozenset(name for name, _, _ in TOOLS)
 ROUTES = {name: text for name, text, _ in TOOLS}
+# The classifier's own short list is only a head start for the commonest
+# sites (it answers in about 0.15 s); any other site comes from the tool
+# caller as a domain. It is never the limit of what opens.
 SITES = {
-    "x": "X / Twitter feed (may be misheard as 'ex feed' or 'my ex')",
+    "x": "X (Twitter)",
     "youtube": "YouTube",
-    "whatsapp": "WhatsApp (may be misheard as 'what's up')",
+    "whatsapp": "WhatsApp",
     "gmail": "Gmail",
     "other": "another website",
     "none": "no website is asked for",

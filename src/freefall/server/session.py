@@ -1776,11 +1776,27 @@ class Session:
                     ok = isinstance(amount, int) and not isinstance(amount, bool) and 0 <= amount <= 100
                     return f"volume to {amount} percent" if ok else None
                 return cls._DECIDE_VOLUME.get(a.get("action"))
-            case "open_site":
-                return f"go to {a['site']}" if str(a.get("site") or "").strip() else None
             case "open_app":
                 return f"open {a['name']}" if str(a.get("name") or "").strip() else None
         return None
+
+    def _decided_site(self, call, said):
+        """The open line for a decided `open_site`, or None. The model names
+        the site (any site, as a name or a domain); the address is the
+        brain's: `https://<host>/` and nothing else of the model's. The same
+        guards as a router DO: never for a question asked sideways or a
+        request to close, a named other browser is planned, Brave named
+        needs Brave to be the default."""
+        from ..tools import answer as answers
+
+        url = instant.site_address(call.args.get("site"))
+        if url is None or "open.url" not in self.capabilities:
+            return None
+        if answers.wondered(said) or self._NOT_OPEN.search(said) or self._OTHER_BROWSER.search(said):
+            return None
+        if re.search(r"\bbrave\b", said, re.I) and "open.url_brave" not in self.capabilities:
+            return None
+        return instant.Intent("open", text=url, web=True)
 
     @staticmethod
     def _decided_request(call) -> str | None:
@@ -1843,6 +1859,16 @@ class Session:
                 await self.stage.clear()
             self.tasks.note("Hidden.", t.id)
             await self._answer_finished(t)
+            return _DECIDED
+        if call.name == "open_site":
+            intent = self._decided_site(call, said)
+            if intent is None:
+                log(f"task {t.id} decide: open_site has no address this client may open")
+                return None
+            await self._clear_stage(True)
+            if self._spent(began):
+                return await self._out_of_time(t)
+            await self.run_instant(t, intent, budget=self._left(began))
             return _DECIDED
         command = self._decided_command(call)
         if command is not None:
@@ -3002,7 +3028,8 @@ class Session:
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
                 b = self.brain(decider=decider, model=NoModel())
                 b.executor.app_only = intent.app_only
-                b.executor.web_ok = intent.kind == "open" and instant.is_site(intent.text)
+                b.executor.web_ok = intent.kind == "open" and (instant.is_site(intent.text) or intent.web)
+                b.executor.web_url = intent.text if b.executor.web_ok else None
                 await self.publish_tasks()
                 b.stt_ms = stt_ms
                 with timed_turn(b, 1, instant=True):

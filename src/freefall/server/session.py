@@ -358,15 +358,17 @@ class Session:
         )
         return delivered > 0
 
-    async def _refuse(self, code: str, message: str, *, heard: bool = False) -> None:
+    async def _refuse(self, code: str, message: str, *, heard: bool = False, notice_code: str | None = None) -> None:
         """Tell the user a request was refused or failed: a small card that
         leaves by itself when a stage takes it, else the `error` event (the
         client's notification). `heard`: speech that held no single request;
-        a client listening hands-free ignores that quietly, so no card."""
+        a client listening hands-free ignores that quietly, so no card.
+        A more specific notice code selects the stage prompt only. The
+        fallback notification keeps its original code and full message."""
         if self.stage is not None and not (heard and "speech.hands_free" in self.capabilities):
             from .cards import notice_card
 
-            card = notice_card(code, message, self._result_id())
+            card = notice_card(notice_code or code, message, self._result_id())
             try:
                 async with self._showing() as stage_ok:
                     shown = stage_ok and await self.show_card(card, keep_undelivered=False)
@@ -1520,7 +1522,7 @@ class Session:
         log(f"task {t.id} wondering not planned: {why}")
         self.stopped.add(t.id)
         self.tasks.note(message, t.id)
-        await self._refuse("unclear", message)
+        await self._refuse("unclear", message, notice_code="indirect")
         return await self._answer_finished(t)
 
     def _new_task(self, text):
@@ -1678,7 +1680,7 @@ class Session:
                 # review on #391): say the model is missing, plan nothing.
                 self.stopped.add(t.id)
                 self.tasks.note(FOLLOW_UP_NO_MODEL, t.id)
-                await self._refuse("unclear", FOLLOW_UP_NO_MODEL)
+                await self._refuse("unclear", FOLLOW_UP_NO_MODEL, notice_code="no_model")
                 return await self._answer_finished(t)
             if answers.wondered(request):
                 return await self._asked_not_told(t, "no answer model")
@@ -1748,7 +1750,7 @@ class Session:
             log(f"task {t.id} not planned: {exc}")
             self.stopped.add(t.id)
             self.tasks.note(ROUTE_FAILED, t.id)
-            await self._refuse("unclear", ROUTE_FAILED)
+            await self._refuse("unclear", ROUTE_FAILED, notice_code="no_response")
             return await self._answer_finished(t)
         except Exception as exc:
             reason = (
@@ -1786,7 +1788,7 @@ class Session:
             log(f"task {t.id} follow-up not planned: {'; '.join(why) or 'no route'} previous={previous is not None}")
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
-            await self._refuse("unclear", message)
+            await self._refuse("unclear", message, notice_code="follow_up")
             return await self._answer_finished(t)
         if out is None and answers.wondered(request):
             return await self._asked_not_told(t, "; ".join(why) or "no route")

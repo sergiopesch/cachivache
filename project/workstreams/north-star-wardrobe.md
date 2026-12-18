@@ -23,6 +23,9 @@ Codex is measuring WebKit frame intervals for #506 on
 Codex is checking late window openings after Stop for #506 on
 `agent/codex/stage-cancel-show` in the desktop stage and offline fixture.
 
+Codex is checking whether closing another result loses the current jacket
+on `agent/codex/shop-after-dismiss` in the stage and WebKit fixture (#506).
+
 Codex is testing longer care answers beside music and twelve jackets
 for #506 on `agent/codex/care-answer` in the stage and offline fixture.
 

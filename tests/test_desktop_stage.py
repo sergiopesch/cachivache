@@ -385,6 +385,21 @@ def test_bad_thumbnail_samples_do_not_consume_the_paint_timer(counts):
     assert st.from_page(json.dumps(sample)) == [("painted", "c_1", "ready", 0.0, 2, 10, 12)]
 
 
+def test_studio_counts_belong_to_the_new_profile_and_are_limited_to_three():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(dict(_card("c_1"), kind="camera"))
+    report = dict(type="painted", card="c_1", state="ready", paint_seq=1, thumbnails=1)
+    assert st.from_page(json.dumps(report)) == []
+    st.from_brain(dict(_card("c_1"), kind="profile"))
+    assert st.from_page(json.dumps(report)) == []
+    report["paint_seq"] = 2
+    assert st.from_page(json.dumps(dict(report, thumbnails=4))) == []
+    assert st.from_page(json.dumps(dict(report, thumbnails_next=2, thumbnails_expected=4))) == []
+    valid = dict(report, thumbnails_next=2, thumbnails_expected=3)
+    assert st.from_page(json.dumps(valid)) == [("painted", "c_1", "ready", 0.0, 1, 2, 3)]
+
+
 @pytest.mark.parametrize("count", [0, 1, 12])
 def test_only_the_current_paint_can_report_loaded_thumbnails(count):
     st = stage_page.PageState(_Clock())

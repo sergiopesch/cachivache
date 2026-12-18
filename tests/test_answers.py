@@ -2581,3 +2581,77 @@ def test_no_other_path_takes_a_sideways_question_to_the_planner(monkeypatch, cas
         "no answer tier": ["unclear", "unclear"],
     }
     assert plans == [] and errors == expected[case]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "That is too loud, isn't it?",
+        "It's loud, isn't it?",
+        "That's way too loud, don't you think?",
+        "The music is quite loud, right?",
+        "It is very quiet in here, isn't it?",
+        "It’s too loud, isn’t it?",
+    ],
+)
+def test_a_remark_about_the_loudness_that_seeks_agreement_asks_for_nothing(said):
+    # ThinkPad rounds 25 and 26: the planner turned the volume down for these.
+    assert answers.spoken_requests(said) is None
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Is it too loud?",
+        "Paris is the capital of France, isn't it?",
+        "It's cold in London, isn't it?",
+        "That is too loud, isn't it? Turn the volume down.",
+        "Can you turn it down, it is too loud, isn't it?",
+    ],
+)
+def test_other_questions_and_a_request_beside_the_remark_stay_requests(said):
+    assert answers.spoken_requests(said)
+
+
+@pytest.mark.parametrize(
+    ("said", "requests"),
+    [
+        # Codex on #625: behind a joiner, without the comma, in both orders.
+        ("What time is it? And it's loud, isn't it?", ["What time is it?"]),
+        ("It's loud, isn't it? And what time is it?", ["what time is it?"]),
+        ("That is too loud isn't it?", None),
+        ("And that is too loud isn't it?", None),
+        ("That is too loud, isn't it? Turn the volume down.", ["Turn the volume down."]),
+        ("Turn the volume down. That is too loud, isn't it?", ["Turn the volume down."]),
+        # Codex's recheck: the remark's own "also", "then" or "don't you
+        # think" never qualifies or cancels the request beside it.
+        ("What time is it? Also, it's loud, isn't it?", ["What time is it?"]),
+        ("What time is it? Then it's loud, isn't it?", ["What time is it?"]),
+        ("Also, it's loud, isn't it? What time is it?", ["What time is it?"]),
+        ("What time is it? It's loud, don't you think?", ["What time is it?"]),
+        ("It's loud, don't you think? What time is it?", ["What time is it?"]),
+        # A real withdrawal or a real "don't" beside it still refuses.
+        ("Turn the volume down. It's loud, isn't it? Never mind.", None),
+        ("Turn the volume down. It's loud, isn't it? Cancel that.", None),
+        ("It's loud, isn't it? Don't turn it down.", None),
+        ("Turn the volume down. It's loud, isn't it? Actually, don't.", None),
+        # Codex's second recheck: a withdrawal left alone after the remark
+        # is still a withdrawal, never a request of its own.
+        ("It's loud, isn't it? Cancel that.", None),
+        ("It's loud, isn't it? Stop that.", None),
+        ("It's loud, isn't it? Never mind.", None),
+        ("Cancel that. It's loud, isn't it?", None),
+        # And clauses kept apart stay apart (#173): the aside never joins
+        # the question.
+        ("My private aside anyway what time is it? It's loud, isn't it?", ["what time is it?"]),
+        ("It's loud, isn't it? My private aside anyway what time is it?", ["what time is it?"]),
+        # A quoted remark is text to use, not a remark of the user's.
+        ("Type \"It's loud, isn't it?\"", ["Type \"It's loud, isn't it?\""]),
+        ("Type \"It's loud, isn't it?\" Cancel that.", None),
+    ],
+)
+def test_the_loudness_remark_is_dropped_whole_and_only_the_request_is_left(said, requests):
+    assert answers.spoken_requests(said) == requests
+    clause = answers.spoken_clause(said)
+    # The single-clause entry point keeps a leading joiner ("And what…").
+    assert (clause and clause.removeprefix("And ")) == (requests[0] if requests else None)

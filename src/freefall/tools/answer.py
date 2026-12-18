@@ -27,7 +27,7 @@ from ..shop.brands import SPOKEN
 from ..types import Message
 from . import weather as weather_api
 from . import web
-from .ahead import AHEAD
+from .ahead import AHEAD, log
 
 ROUTE_PROMPT = """You route one spoken request for a desktop assistant on Linux. The user sees
 your answer on screen; nothing is spoken back. Reply with exactly one line, nothing else:
@@ -1169,7 +1169,7 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
         async with asyncio.timeout(timeout_s):
             for attempt in range(2):
                 try:
-                    return await _complete(provider, system, request, ROUTE_MAX_TOKENS, **more)
+                    return await _first_of_two(provider, system, request, more.get("on_text"), t0)
                 except TimeoutError:
                     raise  # a slow model is not retried: named once below
                 except Exception as exc:
@@ -1185,6 +1185,61 @@ async def _route(provider, system: str, request: str, timeout_s: float, t0: floa
         # No decision: report it, never plan.
         raise RouteError("router " + ",".join(failed)) from None
     raise RouteError("router gave no reply")  # pragma: no cover - the loop returns or raises
+
+
+# A router call that has written nothing by now gets a second, identical
+# call beside it; the first of the two to write wins and the other is
+# cancelled. ThinkPad round 26: 6 router replies ended at the 4 s limit
+# while the usual reply takes 0.35 to 1.4 s, so one stalled call cost the
+# whole request. Same provider, same single clause: nothing new leaves the
+# laptop, only once more.
+ROUTE_HEDGE_S = 1.5
+
+
+async def _first_of_two(provider, system: str, request: str, on_text, t0: float) -> str:
+    """The router's reply from one call, or from the quicker of two when the
+    first is silent for ROUTE_HEDGE_S. Only the call that wrote first is
+    shown through `on_text`. An error is raised only when no call is left
+    that could still reply."""
+    tasks: list[asyncio.Task] = []
+    leader: list[int] = []
+
+    def call(me: int) -> asyncio.Task:
+        def wrote(so_far: str) -> None:
+            if not leader:
+                leader.append(me)
+                for other, task in enumerate(tasks):
+                    if other != me:
+                        task.cancel()
+            if leader[0] == me and on_text is not None:
+                on_text(so_far)
+
+        return asyncio.ensure_future(_complete(provider, system, request, ROUTE_MAX_TOKENS, on_text=wrote))
+
+    tasks.append(call(0))
+    try:
+        await asyncio.wait(tasks, timeout=ROUTE_HEDGE_S)
+        if not tasks[0].done() and not leader:
+            # Times only, never the words.
+            log(f"router: second call at {(perf_counter() - t0) * 1000:.0f}ms")
+            tasks.append(call(1))
+        error: BaseException | None = None
+        waiting = set(tasks)
+        while waiting:
+            done, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                if task.cancelled():
+                    continue
+                if task.exception() is None:
+                    return task.result()
+                error = error or task.exception()
+        if error is not None:
+            raise error
+        raise asyncio.CancelledError
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def _discard(task) -> None:

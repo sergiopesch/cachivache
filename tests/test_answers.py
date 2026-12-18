@@ -2581,3 +2581,99 @@ def test_no_other_path_takes_a_sideways_question_to_the_planner(monkeypatch, cas
         "no answer tier": ["unclear", "unclear"],
     }
     assert plans == [] and errors == expected[case]
+
+
+class _StallingRouter:
+    """A router whose listed calls (counted from 1) never write; the others
+    reply after `after_s`."""
+
+    def __init__(self, stalled, reply="ANSWER Four.", after_s=0.0, fails=()):
+        self.stalled, self.reply, self.after_s, self.fails = set(stalled), reply, after_s, set(fails)
+        self.calls = 0
+        self.cancelled = 0
+
+    async def stream(self, *a, **k):
+        self.calls += 1
+        me = self.calls
+        try:
+            if me in self.stalled:
+                await asyncio.sleep(30)
+            await asyncio.sleep(self.after_s)
+            if me in self.fails:
+                raise RuntimeError("HTTP 500")
+            for word in self.reply.split(" "):
+                yield word + " "
+                await asyncio.sleep(0)
+        except asyncio.CancelledError:
+            self.cancelled += 1
+            raise
+
+
+def _hedged_route(provider, monkeypatch, hedge_s=0.05, timeout_s=1.0):
+    monkeypatch.setattr(answers, "ROUTE_HEDGE_S", hedge_s)
+    shown = []
+
+    async def go():
+        t0 = time.perf_counter()
+        reply = await answers._route(
+            provider, "system", "two plus two", timeout_s, t0, lambda text, sources: shown.append(text)
+        )
+        return reply, time.perf_counter() - t0
+
+    return *asyncio.run(go()), shown
+
+
+def test_a_silent_router_call_gets_a_second_one_and_the_quicker_reply_is_used(monkeypatch):
+    provider = _StallingRouter({1})
+    reply, took, shown = _hedged_route(provider, monkeypatch)
+    assert reply == "ANSWER Four." and provider.calls == 2 and provider.cancelled == 1
+    assert took < 0.5 and shown and shown[-1] == "Four."
+
+
+def test_a_router_that_replies_in_time_is_called_once(monkeypatch):
+    provider = _StallingRouter(set(), after_s=0.01)
+    reply, _, shown = _hedged_route(provider, monkeypatch, hedge_s=0.5)
+    assert reply == "ANSWER Four." and provider.calls == 1 and shown[-1] == "Four."
+
+
+def test_only_the_call_that_wrote_first_is_shown(monkeypatch):
+    # Both calls reply, the second one sooner: the first is cancelled at the
+    # second's first word and never shows a word of its own.
+    class Race(_StallingRouter):
+        async def stream(self, *a, **k):
+            self.calls += 1
+            me = self.calls
+            try:
+                await asyncio.sleep(0.3 if me == 1 else 0.02)
+                for word in (f"ANSWER from{me} ", "done."):
+                    yield word
+                    await asyncio.sleep(0.01)
+            except asyncio.CancelledError:
+                self.cancelled += 1
+                raise
+
+    provider = Race(set())
+    reply, _, shown = _hedged_route(provider, monkeypatch, hedge_s=0.05)
+    assert reply == "ANSWER from2 done." and provider.cancelled == 1
+    assert all("from1" not in text for text in shown)
+
+
+def test_two_silent_router_calls_still_end_at_the_deadline_and_never_plan(monkeypatch):
+    provider = _StallingRouter({1, 2})
+    with pytest.raises(answers.RouteError, match="router TimeoutError"):
+        _hedged_route(provider, monkeypatch, timeout_s=0.2)
+    assert provider.calls == 2 and provider.cancelled == 2
+
+
+def test_a_second_call_that_fails_leaves_the_first_to_reply(monkeypatch):
+    class Late(_StallingRouter):
+        async def stream(self, *a, **k):
+            self.calls += 1
+            if self.calls == 2:
+                raise RuntimeError("HTTP 500")
+            await asyncio.sleep(0.15)
+            yield "ACT"
+
+    provider = Late(set())
+    reply, _, _ = _hedged_route(provider, monkeypatch, hedge_s=0.05)
+    assert reply == "ACT" and provider.calls == 2

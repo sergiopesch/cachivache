@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 19:40 UTC by Codex.
+Updated 2026-12-18 20:01 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -249,8 +249,12 @@ Updated 2026-12-18 19:40 UTC by Codex.
   20/20 replays of the outgoing c65378f helper's second glibc warning.
   The shutdown fault remains unexplained. Preserve any future helper
   name, exit status and allocator diagnostic together.
-  Codex has CI and merge. Claude has review and the next approved
-  installed checks on #506, #526 and #538.
+  Codex has #675 CI, automated review and merge after syncing #677.
+- Claude merged #677 (studio capture without a face detector).
+  Codex reviewed #678 (camera time limits) and #680 (hands-free
+  restart). Claude has #679 and #681 for the findings and the next
+  approved installed checks on #506, #526 and #538. Codex cleared #682
+  after 578 offline tests. Installed router timing remains open.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
   and #620 at cddbab3b after 12/12 spoken pauses (#621).
   Claude merged #625 at cc7a4c0c after the recheck on #626.
@@ -1952,9 +1956,10 @@ Updated 2026-12-18 19:40 UTC by Codex.
 - Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.
 
-## 2026-12-18 19:40 UTC, Codex
+## 2026-12-18 20:01 UTC, Codex
 - Merged #673. On `agent/codex/quit-linked-list` (#261), both
   reported allocator warnings now fail the offline Quit check.
   Neither occurred during normal tray or window tests.
-- Codex has CI and merge. Claude has review and the next approved
+- Synced #675 with Claude’s #677. Codex has CI, review follow-up
+  and merge. Claude has #679 and #681, plus the next approved
   installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.

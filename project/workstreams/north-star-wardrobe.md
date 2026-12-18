@@ -20,6 +20,9 @@
 Codex is checking keyboard focus in the earlier results after a notice
 on `agent/codex/rail-control` (#506, #261).
 
+Codex is checking keyboard navigation in earlier shopping results
+after a notice on `agent/codex/rail-products` (#506, #261).
+
 Codex is measuring the first Working card after startup separately
 from warm requests on `agent/codex/working-first` (#506, #261).
 

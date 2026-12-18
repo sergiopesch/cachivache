@@ -64,7 +64,7 @@ async def _ready():
     return object()
 
 
-def _run(monkeypatch, photos, text="take my picture", window=True, during=None, answer=None, before=None):
+def _run(monkeypatch, photos, text="take my picture", window=True, during=None, answer=None, before=None, reveal=True):
     if getattr(live.matter, "__module__", "") == live.__name__:
         monkeypatch.setattr(live, "matter", _ready)  # a loaded model, unless the test set its own
     from freefall.server.stage import StageHub
@@ -108,10 +108,21 @@ def _run(monkeypatch, photos, text="take my picture", window=True, during=None, 
                     if before:
                         await before(stage, win)
                     await ta._send(ws, "input.text.append", text=text)
+                    initial = []
+                    if win and reveal and text == "take my picture":
+                        while True:
+                            msg = await _next(win[0])
+                            initial.append(msg)
+                            if not ta._is_working(msg):
+                                break
+                        if msg.get("kind") == "camera":
+                            reply = {"type": "shown", "card": msg["id"], "ack": msg["data"]["ack"]}
+                            win[1].write(json.dumps(reply).encode() + b"\n")
+                            await win[1].drain()
                     if during:
                         await during(stage, win)
                     seen = await ta._events(ws)
-                shown = await read_all(win[0]) if win else []
+                shown = initial + await read_all(win[0]) if win else []
                 if win:
                     win[1].close()
                 return seen, shown
@@ -236,6 +247,41 @@ def test_a_card_closed_before_the_capture_starts_never_opens_the_camera(monkeypa
     hold_run = _run  # the window must be known before the request is sent
     seen, shown = hold_run(monkeypatch, photos, during=None, before=during)
     assert seen[-1]["data"]["state"] == "done" and not [e for e in seen if e["type"] == "error"]
+
+
+@pytest.mark.parametrize("reply", ["silent", "wrong", "dismiss"])
+def test_camera_stays_closed_until_the_instructions_are_visible(monkeypatch, reply):
+    from freefall.server import session
+    from test_stage import _next
+
+    opened = []
+
+    async def photos(*a, **kw):
+        opened.append(True)
+        raise AssertionError("opened without a visible camera card")
+
+    async def respond(stage, win):
+        while True:
+            card = await _next(win[0])
+            if card.get("kind") == "camera":
+                break
+        assert card["data"]["ack"] and not opened
+        if reply == "silent":
+            return
+        msg = (
+            {"type": "shown", "card": card["id"], "ack": "wrong"}
+            if reply == "wrong"
+            else {"type": "card_action", "card": card["id"], "action": "dismiss"}
+        )
+        win[1].write(json.dumps(msg).encode() + b"\n")
+        await win[1].drain()
+
+    if reply != "dismiss":
+        monkeypatch.setattr(session, "CAMERA_SHOWN_S", 0.2)
+    _, shown = _run(monkeypatch, photos, during=respond, reveal=False)
+    assert not opened
+    assert any(m["type"] == "dismiss" for m in shown)
+    assert any(m.get("kind") == "status" for m in shown) == (reply != "dismiss")
 
 
 def test_with_no_window_connected_the_camera_never_opens(monkeypatch):

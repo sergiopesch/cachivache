@@ -330,10 +330,10 @@
   }
 
   // The host owns the one-use token. Only report a disclosure if the
-  // complete provider line was in the foreground for a paint interval.
-  function visibleDisclosure(slot) {
+  // provider line or camera instructions fit in the foreground across a paint.
+  function visibleDisclosure(slot, selector) {
     if (document.hidden || slot.parentNode !== focus) return false;
-    const note = slot.querySelector(".cc-disclosure");
+    const note = slot.querySelector(selector);
     if (!note) return false;
     const r = note.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && r.top >= 0 && r.left >= 0
@@ -415,7 +415,10 @@
       const firstUs = Math.round((performance.now() - received) * 1000);
       // Count loaded images just before this card can first paint. More
       // may load before the acknowledgement.
-      const disclosed = msg.kind === "tryon" && msg.data?.sending === true && visibleDisclosure(slot);
+      const selector = msg.kind === "tryon" && msg.data?.sending === true ? ".cc-disclosure"
+        : msg.kind === "camera" && msg.data?.phase === "waiting" && msg.data?.saving === false ? ".cc-camera"
+        : null;
+      const disclosed = selector && visibleDisclosure(slot, selector);
       const thumbnails = pictures ? slot.querySelectorAll("[data-inline-jpeg] img").length : 0;
       requestAnimationFrame(nextFrame => {
         if (slots.get(update.card) !== slot || slot.update !== update) return;
@@ -439,7 +442,7 @@
             paint.thumbnails_expected = slot.querySelectorAll("[data-inline-jpeg]").length;
           }
         }
-        if (disclosed && visibleDisclosure(slot)) paint.disclosed = true;
+        if (disclosed && visibleDisclosure(slot, selector)) paint.disclosed = true;
         post({ type: "painted", ...paint });
       });
     });

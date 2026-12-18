@@ -1,0 +1,345 @@
+"""The decision step in a session: a spoken utterance is read whole and the
+tool it names runs directly. Offline: the decision and the answer tier are
+stubbed, no network."""
+
+import asyncio
+import json
+from contextlib import asynccontextmanager
+
+import pytest
+from test_firstrun import _frame, _send
+from ws_test_server import socket_dir, ws_connection
+
+import freefall.server.session as session_mod
+from freefall.config import Config
+from freefall.server import Hub
+from freefall.tools import answer as answers
+from freefall.tools import decide as deciding
+
+CAPS = ("answers.disclosed", "decides.disclosed", "media.mpris", "open.url", "open.app_only")
+
+
+@asynccontextmanager
+async def _session(monkeypatch, capabilities=CAPS, on=True, keys=("OPENAI_API_KEY", "TYPESAFE_API_KEY")):
+    for name in ("OPENAI_API_KEY", "TYPESAFE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    for name in keys:
+        monkeypatch.setenv(name, "k-test")
+    cfg = Config(provider="fake:demo", decider="local", answers="fake:router", decide_tools=on)
+    hub = Hub(cfg)
+    with socket_dir() as tmp:
+        async with ws_connection(hub.websocket, tmp + "/ws") as ws:
+            await _send(
+                ws,
+                "session.create",
+                mode="dry-run",
+                modes=["dry-run"],
+                capabilities=list(capabilities),
+                platform="linux",
+            )
+            await ws.send(_frame())
+            async with asyncio.timeout(5):
+                while not hub.sessions:
+                    await asyncio.sleep(0.01)
+            yield ws, next(iter(hub.sessions))
+
+
+async def _events(ws, until=("done", "stopped")):
+    seen = []
+    async with asyncio.timeout(5):
+        while True:
+            ev = json.loads(await ws.recv())
+            if ev["type"] == "computer.commands":
+                for c in ev["data"]["cmds"]:
+                    await _send(ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)])
+            seen.append(ev)
+            if ev["type"] == "task.updated" and ev["data"]["state"] in until:
+                return seen
+
+
+def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
+    """The decision step's answer. `fast`: the route the classifier chose on
+    its own (None: it gave no answer)."""
+
+    async def decide(text, earlier=(), **kw):
+        if heard is not None:
+            heard.append((text, kw.get("openai_key"), kw.get("typesafe_key")))
+        await asyncio.sleep(wait)
+        if fail is not None:
+            raise fail
+        second = deciding.Fast(fast, "none", 0.9, 0.95, 0.1, "jev") if fast else None
+        # The real shape: one time per call made (tools/decide.py).
+        return deciding.Decision(
+            [deciding.Call(n, a) for n, a in calls], "luna", {"classify": 140.0, "tools": 510.0}, second
+        )
+
+    monkeypatch.setattr(deciding, "decide", decide)
+
+
+def _go(monkeypatch, said, *, spoken=True, answered=None, limit=None, slow_clear=0.0, ran=None, **kw):
+    """Say `said`; returns (events, planned, requests the answer tier got)."""
+    planned, asked = [], []
+
+    async def fake_answer(request, provider, key, **k):
+        asked.append(request)
+        return answered
+
+    monkeypatch.setattr(answers, "answer", fake_answer)
+
+    async def go():
+        async with _session(monkeypatch, **kw) as (ws, s):
+            original = s.plan
+
+            async def plan(*a, **k):
+                planned.append(k.get("request"))
+                return await original(*a, **k)
+
+            s.plan = plan
+            if limit is not None:
+                s.cfg.max_seconds = limit
+            if slow_clear:
+
+                async def clear(user=True):
+                    await asyncio.sleep(slow_clear)
+
+                s._clear_stage = clear
+            if ran is not None:
+                run = s.run_instant
+
+                async def run_instant(*a, **k):
+                    ran.append(1)
+                    return await run(*a, **k)
+
+                s.run_instant = run_instant
+            await s.start(said, user=True, stt_ms=5 if spoken else None)
+            return await _events(ws)
+
+    return asyncio.run(go()), planned, asked
+
+
+def _lines(seen):
+    return [c["line"] for e in seen if e["type"] == "computer.commands" for c in e["data"]["cmds"]]
+
+
+@pytest.mark.parametrize(
+    "call, line",
+    [
+        (("music_control", {"action": "pause"}), "media pause"),
+        (("music_control", {"action": "next"}), "media next"),
+        (("volume", {"action": "up", "amount": None}), "volume +10"),
+        (("volume", {"action": "set", "amount": 30}), "volume 30"),
+        (("open_site", {"site": "youtube"}), 'open "https://www.youtube.com/"'),
+        (("open_app", {"name": "Calculator"}), 'open "Calculator"'),
+    ],
+)
+def test_a_decided_tool_runs_as_one_direct_line_and_nothing_is_planned(monkeypatch, call, line):
+    # 18 Dec: a correction was dropped as unclear before any model read it.
+    heard = []
+    _decides(monkeypatch, call, heard=heard)
+    seen, planned, asked = _go(monkeypatch, "No. I said the other one, come on.")
+    assert _lines(seen) == [line]
+    assert not planned and not asked
+    assert seen[-1]["data"]["state"] == "done"
+    assert heard == [("No. I said the other one, come on.", "k-test", "k-test")]
+
+
+def test_talk_that_is_not_a_request_runs_nothing(monkeypatch):
+    _decides(monkeypatch, ("ignore", {"reason": "complaint"}))
+    seen, planned, asked = _go(monkeypatch, "This is taking twenty seconds, it is so slow.")
+    assert not _lines(seen) and not planned and not asked
+    assert seen[-1]["data"]["state"] == "stopped"
+
+
+@pytest.mark.parametrize(
+    "call, request_text",
+    [
+        (("web_answer", {"question": "who won the race on Sunday"}), "who won the race on Sunday"),
+        (("shop", {"query": "black jackets"}), "shop for black jackets"),
+        (("weather", {"place": "Madrid"}), "what's the weather in Madrid"),
+        (("weather", {"place": None}), "what's the weather"),
+    ],
+)
+def test_a_decided_lookup_goes_to_the_answer_tier_as_that_request(monkeypatch, call, request_text):
+    _decides(monkeypatch, call)
+    out = answers.Outcome("answer", "Done.", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, "Um, I meant, you know, that thing.", answered=out)
+    assert asked == [request_text] and not planned and not _lines(seen)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        ("close", {"what": "brave", "scope": "all_windows"}),  # no direct tool yet
+        ("open_site", {"site": "https://example.com/?q=secret"}),  # only listed sites
+        ("volume", {"action": "set", "amount": 900}),
+        ("volume", {"action": "set", "amount": None}),
+        ("music_control", {"action": "shuffle"}),
+    ],
+)
+def test_a_call_with_no_direct_tool_goes_on_as_before(monkeypatch, call):
+    _decides(monkeypatch, call)
+    seen, planned, asked = _go(monkeypatch, "Close all the windows please")
+    assert asked == ["Close all the windows please"] and planned == ["Close all the windows please"]
+
+
+def test_a_question_asked_sideways_is_never_run_as_a_command(monkeypatch):
+    _decides(monkeypatch, ("music_control", {"action": "pause"}))
+    seen, planned, asked = _go(monkeypatch, "I was wondering how to pause the music.")
+    assert not _lines(seen)
+
+
+def test_a_request_to_close_never_opens(monkeypatch):
+    _decides(monkeypatch, ("open_app", {"name": "Brave"}))
+    seen, planned, asked = _go(monkeypatch, "Close the Brave windows")
+    assert not any(line.startswith("open") for line in _lines(seen))
+
+
+def test_a_failed_decision_goes_on_as_before_and_logs_no_provider_text(monkeypatch, capsys):
+    _decides(monkeypatch, fail=deciding.DecideError("http 500"))
+    logged = []
+    monkeypatch.setattr(session_mod, "log", logged.append)
+    seen, planned, asked = _go(monkeypatch, "what's the capital of France?")
+    assert asked == ["what's the capital of France?"]
+    assert any("decide failed: http 500" in line for line in logged)
+    assert not any("France" in line for line in logged)
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"on": False},
+        {"capabilities": tuple(c for c in CAPS if c != "decides.disclosed")},
+        {"keys": ("TYPESAFE_API_KEY",)},
+        {"spoken": False},
+    ],
+)
+def test_the_step_is_off_without_the_setting_the_disclosure_a_key_or_speech(monkeypatch, kw):
+    heard = []
+    _decides(monkeypatch, ("ignore", {"reason": "unclear"}), heard=heard)
+    seen, planned, asked = _go(monkeypatch, "what's the capital of France?", **kw)
+    assert heard == [] and asked == ["what's the capital of France?"]
+
+
+@pytest.mark.parametrize(
+    "keys, services",
+    [(("OPENAI_API_KEY", "TYPESAFE_API_KEY"), ["typesafe", "openai"]), (("OPENAI_API_KEY",), ["openai"])],
+)
+def test_the_session_says_where_the_utterance_goes(monkeypatch, keys, services):
+    async def go(**kw):
+        async with _session(monkeypatch, **kw) as (ws, s):
+            return s._decide_services()
+
+    assert asyncio.run(go(keys=keys)) == services
+    assert asyncio.run(go(keys=keys, on=False)) == []
+
+
+def test_the_setting_is_off_by_default_and_not_set_by_a_cloned_repo():
+    assert Config().decide_tools is False
+
+
+@pytest.mark.parametrize("question", ["try on the second one", "take my picture", "type hello", "open Calculator"])
+def test_a_models_wording_is_looked_up_and_never_run(monkeypatch, question):
+    # Codex on #699: web_answer("take my picture") reached the camera,
+    # web_answer("type hello") reached the planner.
+    _decides(monkeypatch, ("web_answer", {"question": question}))
+    reached = []
+
+    async def camera(self, t, *a):
+        reached.append("camera")
+        return await self._answer_finished(t)
+
+    monkeypatch.setattr(session_mod.Session, "_photo", camera)
+    monkeypatch.setattr(session_mod.Session, "_tryon", camera)
+    for answered in (None, answers.Outcome("do", question, ms={"route": 1.0})):
+        seen, planned, asked = _go(monkeypatch, "Is it going to rain later, do you think?", answered=answered)
+        assert asked == [question] and not planned and not reached and not _lines(seen)
+        errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+        assert errors == [session_mod.LOOKUP_FAILED]
+
+
+def _camera(monkeypatch):
+    reached = []
+
+    async def camera(self, t, *a):
+        reached.append(t.title)
+        return await self._answer_finished(t)
+
+    monkeypatch.setattr(session_mod.Session, "_photo", camera)
+    return reached
+
+
+def test_the_camera_opens_when_both_readers_heard_a_request_for_a_picture(monkeypatch):
+    reached = _camera(monkeypatch)
+    _decides(monkeypatch, ("take_photo", {}), fast="take_photo")
+    _go(monkeypatch, "No, I meant a picture of me, now.")
+    assert len(reached) == 1
+    _go(monkeypatch, "I was wondering how to take a picture.")
+    assert len(reached) == 1
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["Don't take my picture.", "No me saques una foto.", "How do I take a photo?", "Find my old photos."],
+)
+@pytest.mark.parametrize("fast", [None, "ignore", "web_answer"])
+def test_one_mistaken_reader_never_opens_the_camera(monkeypatch, said, fast):
+    # Codex on #699: a wrong take_photo from the tool caller alone.
+    reached = _camera(monkeypatch)
+    _decides(monkeypatch, ("take_photo", {}), fast=fast)
+    _go(monkeypatch, said, answered=answers.Outcome("answer", "Done.", ms={"route": 1.0}))
+    assert not reached
+
+
+def test_the_real_decision_shape_reaches_the_tool(monkeypatch):
+    # The session once formatted Decision.ms (a dict) as one number and died.
+    async def classify(message, key):
+        return deciding.Fast("music_control", "none", 0.9, 0.9, 0.1, "jev")
+
+    async def tools(message, key):
+        return [deciding.Call("music_control", {"action": "pause"})]
+
+    real = deciding.decide
+
+    async def decide(text, earlier=(), **kw):
+        return await real(text, earlier, classify=classify, tools=tools, **kw)
+
+    monkeypatch.setattr(deciding, "decide", decide)
+    seen, planned, asked = _go(monkeypatch, "No, I said stop it, the music.")
+    assert _lines(seen) == ["media pause"] and not planned
+
+
+def test_a_decision_that_outlasts_the_task_limit_runs_nothing(monkeypatch):
+    # Codex on #699: deciding counts against the task's one limit.
+    _decides(monkeypatch, ("music_control", {"action": "pause"}), wait=0.15)
+    seen, planned, asked = _go(monkeypatch, "No, I said pause the music.", limit=0.05)
+    assert not _lines(seen) and not planned and not asked
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["timeout"]
+    assert seen[-1]["data"]["state"] == "stopped"
+    # In time, the same decision runs.
+    _decides(monkeypatch, ("music_control", {"action": "pause"}), wait=0.01)
+    seen, planned, asked = _go(monkeypatch, "No, I said pause the music.", limit=5)
+    assert _lines(seen) == ["media pause"]
+
+
+def test_a_stage_clear_that_uses_up_the_limit_sends_nothing(monkeypatch):
+    # Codex on #699: the action must not start after the limit.
+    _decides(monkeypatch, ("music_control", {"action": "pause"}))
+    ran = []
+    seen, planned, asked = _go(monkeypatch, "No, I said pause the music.", limit=0.05, slow_clear=0.1, ran=ran)
+    assert ran == [] and not _lines(seen)
+    assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["timeout"]
+
+
+def test_a_try_on_request_in_his_own_words_keeps_its_path(monkeypatch):
+    # Bot review on #699: there is no try-on tool, so the decision step is not asked.
+    heard = []
+    _decides(monkeypatch, ("ignore", {"reason": "unclear"}), heard=heard)
+    reached = []
+
+    async def tryon(self, t, which):
+        reached.append(which)
+        return await self._answer_finished(t)
+
+    monkeypatch.setattr(session_mod.Session, "_tryon", tryon)
+    _go(monkeypatch, "try on the second one")
+    assert reached == [1] and heard == []

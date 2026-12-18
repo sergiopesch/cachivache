@@ -255,6 +255,12 @@ pub fn run_with_launcher(
         };
         output(format!("answers: the request text (no screen) goes to {model}{web}"));
     }
+    if let Some(services) = created.decides.as_deref().filter(|s| !s.is_empty()) {
+        output(format!(
+            "decisions: everything you say as text (no screen, no audio) goes to {}",
+            services.join(" and ")
+        ));
+    }
     // Voice stays on the machine unless the user picked otherwise.
     if speech.is_some() && created.voice_local != Some(true) {
         if !a.cloud_speech {

@@ -95,7 +95,7 @@ pub const BRAIN_TO_CLIENT: [&str; 16] = [
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
 /// `answers.disclosed`: the client tells the user where an answer model and
 /// web search send the request (runner prints session.created's `answers`).
-pub const CAPABILITIES: [&str; 16] = [
+pub const CAPABILITIES: [&str; 17] = [
     "ax.query",
     "ax.elements",
     "open.app_only",
@@ -128,6 +128,9 @@ pub const CAPABILITIES: [&str; 16] = [
     // The default browser for https is Brave, so a request that names Brave
     // may use `open "https://…"` too.
     "open.url_brave",
+    // This client tells the user where a whole spoken utterance goes when
+    // the brain's decision step is on (`session.created` `decides`).
+    "decides.disclosed",
 ];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -370,6 +373,9 @@ pub struct SessionCreated {
     pub answers: Option<String>,
     #[serde(default)]
     pub web_search: Option<String>,
+    /// Services a whole spoken utterance goes to for the decision step.
+    #[serde(default)]
+    pub decides: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

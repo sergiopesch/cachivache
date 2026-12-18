@@ -89,6 +89,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "risk_timeout_s",
         "risk_fast_path",
         "answers_early_search",
+        "decide_tools",
         "confirmations",
         "pointer",
         "dexter_url",
@@ -214,6 +215,14 @@ class Config:
     # user's choice. False (default): nothing is searched before the router
     # says SEARCH.
     answers_early_search: bool = False
+    # True: a spoken request is first read whole by the decision step
+    # (tools/decide.py): a fast classifier and a tool-calling model, asked
+    # at the same time, name the direct tool to run. The whole utterance
+    # (not only its request clause) then goes to OpenAI, and to TypeSafe
+    # when its key is set, so this is the user's choice
+    # (session.created `decides`). False (default): phrase rules and the
+    # answer router only.
+    decide_tools: bool = False
     # Ask before irreversible, high-risk actions (send, delete, pay,
     # credentials). False: never ask; deny rules still apply. A client can
     # turn it off per session (session.create `confirmations: false`).

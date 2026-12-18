@@ -14,7 +14,7 @@ import unicodedata
 import uuid
 from collections import deque
 from contextlib import AsyncExitStack, suppress
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from io import BytesIO
 
 from PIL import Image
@@ -70,6 +70,19 @@ GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
 MAX_MEMORY_CHARS = 2000
+
+
+LOOKUP_FAILED = "I couldn't look that up. Please ask it again."
+DECIDE_S = 5.0  # the decision step's whole wait; after it the older path runs
+_DECIDED = object()  # the decision step ran the task and ended it
+
+
+@dataclass(frozen=True)
+class _Lookup:
+    """What the decision step hands to the answer tier."""
+
+    request: str
+    photo: bool = False  # the camera, decided from the user's own utterance
 
 
 UNCLEAR_TITLE = "(unclear speech, nothing sent)"
@@ -877,6 +890,9 @@ class Session:
             # the answer model, and Brave Search for its web queries.
             answers=self.cfg.answers or None,
             web_search="brave" if self.cfg.answers and self.cfg.api_key("brave") else None,
+            # Where a whole spoken utterance goes when the decision step is
+            # on (cfg.decide_tools): the services asked, or None.
+            decides=self._decide_services() or None,
         )
         await self.emit("computer.label.updated", label=self.status)
 
@@ -1644,7 +1660,24 @@ class Session:
         # that reads as a request goes to any hosted model, in the answer
         # tier and in every planner fallback. Unclear speech asks for a
         # repeat and sends nothing (#173).
-        request = answers.spoken_clause(t.title) if spoken else t.title
+        request = None
+        decided = None
+        # One limit for the whole request: deciding, then acting or answering.
+        began = time.monotonic()
+        clause = answers.spoken_clause(t.title) if spoken else None
+        # The decision step has no try-on tool yet: a request the try-on
+        # grammar reads in his own words keeps its path (bot review, #699).
+        tryon = clause is not None and answers.early_tryon(clause) is not None
+        if spoken and not tryon and self._decide_services():
+            # 18 Dec: corrections ("I said…", "I meant the application") were
+            # dropped below before any model read them. The decision step
+            # reads the whole utterance and names the tool.
+            decided = await self._decide(t, began)
+            if decided is _DECIDED:
+                return None
+            request = decided.request if decided is not None else None
+        if request is None:
+            request = answers.spoken_clause(t.title) if spoken else t.title
         if request is None:
             return await self._unclear(t)
         # Only now: speech that was not a request (ignored above) leaves the
@@ -1665,10 +1698,12 @@ class Session:
             self.tasks.retitle(t.id, request)
             t.title = request
         await self.publish_tasks()
-        which = answers.early_tryon(request)
+        # A decided lookup's text is a model's wording: it is looked up, and
+        # never read as a request for the camera or a try-on (Codex, #699).
+        which = answers.early_tryon(request) if decided is None else None
         if which is not None:
             return await self._tryon(t, which)
-        if answers.early_photo(request):
+        if decided.photo if decided is not None else answers.early_photo(request):
             # Local only: the camera, the pose check and the cut-out run on
             # this machine, so no model is looked up or asked.
             return await self._photo(t)
@@ -1677,6 +1712,12 @@ class Session:
             provider = get_provider(self.cfg.answers, self.cfg)
         except Exception as exc:
             log(f"task {t.id} answer tier skipped: {redact(type(exc).__name__)}")
+            if decided is not None:
+                # A model's wording is never handed to the planner.
+                self.stopped.add(t.id)
+                self.tasks.note(LOOKUP_FAILED, t.id)
+                await self._refuse("unclear", LOOKUP_FAILED, notice_code="no_model")
+                return await self._answer_finished(t)
             if answers.follow_up(request) is not None:
                 # A follow-up means nothing to the screen planner (Codex
                 # review on #391): say the model is missing, plan nothing.
@@ -1688,12 +1729,12 @@ class Session:
                 return await self._asked_not_told(t, "no answer model")
             return await self.plan(b, t, request=request)
         today = time.strftime("%A %d %B %Y, %H:%M %Z")
-        started = time.monotonic()
+        started = began
         # From the desktop launch, the answer goes on the stage as it is
         # written (#216); elsewhere it stays one say line at the end.
         stream = AnswerStream(self, request) if self.stage is not None and not self.live_masks else None
         try:
-            return await self._answer(b, t, request, provider, today, started, stream)
+            return await self._answer(b, t, request, provider, today, started, stream, lookup=decided is not None)
         finally:
             if stream is not None:
                 try:
@@ -1704,6 +1745,128 @@ class Session:
                         # half-written answer is left on the stage.
                         with suppress(Exception):
                             await self.stage.dismiss(stream.cid)
+
+    def _decide_services(self) -> list[str]:
+        """The services a whole utterance goes to for the decision step, or
+        [] when it is off or cannot run here."""
+        if "decides.disclosed" not in self.capabilities:
+            return []
+        if not self.cfg.decide_tools or self.mode == "guide" or self.private_capture or self.live_masks:
+            return []
+        if not self.cfg.api_key("openai"):
+            return []
+        return (["typesafe"] if self.cfg.api_key("typesafe") else []) + ["openai"]
+
+    _DECIDE_MEDIA = {"play": "play music", "pause": "pause the music", "next": "next song", "previous": "previous song"}
+    _DECIDE_VOLUME = {"up": "volume up", "down": "volume down", "mute": "mute", "unmute": "unmute"}
+
+    @classmethod
+    def _decided_command(cls, call) -> str | None:
+        """A decision's call as one of the router's fixed command forms (the
+        ones `_routed_intent` reads), or None when it is not one of them."""
+        a = call.args
+        match call.name:
+            case "play_music":
+                return f"play {a['query']}" if str(a.get("query") or "").strip() else "play music"
+            case "music_control":
+                return cls._DECIDE_MEDIA.get(a.get("action"))
+            case "volume":
+                amount = a.get("amount")
+                if a.get("action") == "set":
+                    ok = isinstance(amount, int) and not isinstance(amount, bool) and 0 <= amount <= 100
+                    return f"volume to {amount} percent" if ok else None
+                return cls._DECIDE_VOLUME.get(a.get("action"))
+            case "open_site":
+                return f"go to {a['site']}" if str(a.get("site") or "").strip() else None
+            case "open_app":
+                return f"open {a['name']}" if str(a.get("name") or "").strip() else None
+        return None
+
+    @staticmethod
+    def _decided_request(call) -> str | None:
+        """A decision's lookup as the text the answer tier looks up (weather,
+        shops, the web), or None. Data only: `_answer(lookup=True)` never
+        runs it as a command."""
+        a = call.args
+        text = lambda key: " ".join(str(a.get(key) or "").split())[:300]  # noqa: E731
+        match call.name:
+            case "shop":
+                return f"shop for {text('query')}" if text("query") else None
+            case "weather":
+                return f"what's the weather in {text('place')}" if text("place") else "what's the weather"
+            case "web_answer":
+                return text("question") or None
+        return None
+
+    async def _decide(self, t, began):
+        """Ask the decision step about the whole utterance. Returns _DECIDED
+        when the task was run and ended here, a request for the answer tier
+        to run, or None to go on as before (the step failed, or named
+        something no direct tool does yet)."""
+        from ..tools import answer as answers
+        from ..tools import decide as deciding
+
+        said = t.title
+        previous = self.previous_question()
+        try:
+            # Never past the task's own limit, which began before this.
+            async with asyncio.timeout(min(DECIDE_S, self._left(began))):
+                decision = await deciding.decide(
+                    said,
+                    [previous] if previous else [],
+                    openai_key=self.cfg.api_key("openai"),
+                    typesafe_key=self.cfg.api_key("typesafe"),
+                )
+        except (deciding.DecideError, TimeoutError) as exc:
+            # Fixed categories only: never the provider's text or the words.
+            log(f"task {t.id} decide failed: {exc if isinstance(exc, deciding.DecideError) else 'timeout'}")
+            if self._spent(began):
+                return await self._out_of_time(t)
+            return None
+        calls = [c for c in decision.calls if c.name != "ignore"]
+        took = max(decision.ms.values(), default=0.0)  # the two calls overlap
+        log(
+            f"task {t.id} decide: {decision.source} {took:.0f}ms "
+            f"({' '.join(f'{k}={v:.0f}' for k, v in decision.ms.items())}) -> "
+            f"{','.join(c.name for c in decision.calls) or 'nothing'}"
+        )
+        if not calls:
+            await self._not_a_request(t, took)
+            return _DECIDED
+        call = calls[0]
+        if len(calls) > 1:
+            # Several requests in one utterance are split before this point
+            # (start_chain); what is left over here is logged, not run.
+            log(f"task {t.id} decide: {len(calls) - 1} more calls not run")
+        if call.name == "hide_card":
+            if self.stage is not None:
+                await self.stage.clear()
+            self.tasks.note("Hidden.", t.id)
+            await self._answer_finished(t)
+            return _DECIDED
+        command = self._decided_command(call)
+        if command is not None:
+            # A question asked sideways is never a command (as for DO).
+            intent = None if answers.wondered(said) else self._routed_intent(command, said)
+            if intent is None:
+                log(f"task {t.id} decide: {call.name} has no instant line")
+                return None
+            await self._clear_stage(True)
+            if self._spent(began):
+                # Clearing the stage used what was left: nothing is sent.
+                return await self._out_of_time(t)
+            await self.run_instant(t, intent, budget=self._left(began))
+            return _DECIDED
+        if call.name == "take_photo":
+            # The camera only when both readers, asked separately, heard a
+            # request for a picture; otherwise the older check of his own
+            # words decides (answers.early_photo, below in the caller).
+            if answers.wondered(said) or not deciding.agreed(decision, "take_photo"):
+                log(f"task {t.id} decide: take_photo not agreed by both readers")
+                return None
+            return _Lookup("take my picture", photo=True)
+        request = self._decided_request(call)
+        return _Lookup(request) if request is not None else None
 
     _OTHER_BROWSER = re.compile(r"\b(?:firefox|chrome|chromium|safari|edge|opera|tor|vivaldi)\b", re.I)
     _NOT_OPEN = re.compile(
@@ -1789,7 +1952,7 @@ class Session:
         else:
             self._last_question = held
 
-    async def _answer(self, b, t, request, provider, today, started, stream, weather=True):
+    async def _answer(self, b, t, request, provider, today, started, stream, weather=True, lookup=False):
         from ..tools import answer as answers
         from ..tools.web import SearchError, SearchKeyError
 
@@ -1847,6 +2010,14 @@ class Session:
                 with suppress(Exception):
                     await self.stage.dismiss(stream.cid)
                 stream.final = True
+        if lookup and (out is None or out.kind in ("do", "none")):
+            # The text came from the decision step, not from the user: it is
+            # looked up or nothing. It is never run as a command or planned.
+            log(f"task {t.id} decided lookup not answered: {'; '.join(why) or (out.kind if out else 'no route')}")
+            self.stopped.add(t.id)
+            self.tasks.note(LOOKUP_FAILED, t.id)
+            await self._refuse("unclear", LOOKUP_FAILED, notice_code="no_response")
+            return await self._answer_finished(t)
         if out is not None and out.kind == "none":
             # 18 Dec: complaints were planned as commands.
             return await self._not_a_request(t, out.ms.get("route", 0))
@@ -1900,7 +2071,7 @@ class Session:
                 self.keep_question(" ".join(p for p in (word, out.query, out.text) if p))
                 return await self._answer_finished(t)
             # The weather service failed: answer from the web in the time left.
-            return await self._answer(b, t, request, provider, today, started, stream, weather=False)
+            return await self._answer(b, t, request, provider, today, started, stream, weather=False, lookup=lookup)
         if out.kind == "shop":
             if stream is not None:
                 await stream.close()  # nothing was written into it
@@ -1952,6 +2123,19 @@ class Session:
             self.guide_history.append((t.title[:300], out.text[:600]))
             del self.guide_history[:-GUIDE_HISTORY]
         await self._answer_finished(t)
+
+    def _spent(self, began) -> bool:
+        """The task limit that began at `began` is used up."""
+        return time.monotonic() - began >= self.cfg.max_seconds
+
+    async def _out_of_time(self, t):
+        """The limit ran out while deciding: nothing runs, nothing is planned."""
+        message = "Task exceeded its time limit"
+        self.stopped.add(t.id)
+        self.tasks.note(message, t.id)
+        await self.emit("error", code="timeout", message=message)
+        await self._answer_finished(t)
+        return _DECIDED
 
     def _left(self, started) -> float:
         """Seconds left of the task limit that began at `started`."""

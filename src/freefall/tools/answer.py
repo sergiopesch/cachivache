@@ -304,7 +304,9 @@ def _halves(part: str) -> list[str]:
         # weather question in the fixed grammar is known to end where a
         # request follows it ("…in London tomorrow and play some music?").
         left, _, right = part.rpartition(" and ")
-        if left and weather_place(left) and _ACTION.match(right) and not _POINTS_BACK.search(right):
+        # Without a reason: in "… because we might go out and play some
+        # music" the last words belong to the reason, not to a request.
+        if left and weather_place(left, reason=False) and _ACTION.match(right) and not _POINTS_BACK.search(right):
             return [left, right]
         return [part]
     pieces = [p.strip(" ,") for p in _AND.split(part) if p and p.strip(" ,")]
@@ -544,17 +546,19 @@ _WEATHER_REASON = re.compile(
 )
 
 
-def _weather_question(clause: str):
-    """(match, Spanish?) of the weather grammar in a spoken clause, or None."""
+def _weather_question(clause: str, *, reason: bool = True):
+    """(match, Spanish?) of the weather grammar in a spoken clause, or None.
+    `reason=False`: a trailing reason is not dropped (the question must
+    end at the city or the day)."""
     text = clause.strip().lstrip("¿¡").rstrip("?.!").strip().replace("\u2019", "'")
     text = _WEATHER_LEAD.sub("", text, count=1)
     plain = text
-    reason = _WEATHER_REASON.search(text)
+    why = _WEATHER_REASON.search(text) if reason else None
     # Speech often has no punctuation: a reason holding any word that
     # corrects or qualifies ("… wait make that Paris", "… no en Barcelona")
     # is not dropped either.
-    if reason and not _QUALIFIES.search(reason.group()):
-        plain = text[: reason.start()].rstrip("?.!, ")
+    if why and not _QUALIFIES.search(why.group()):
+        plain = text[: why.start()].rstrip("?.!, ")
     for candidate in dict.fromkeys((plain, text)):
         for grammar, spanish in ((_WEATHER_EN, False), (_WEATHER_ES, True)):
             m = grammar.fullmatch(candidate)
@@ -570,10 +574,10 @@ _WEATHER_ES = re.compile(r"(?:qué tiempo (?:hace|hará|va a hacer)|(?:va a llov
 _FORECAST_WHEN = frozenset({"", "today", "hoy", "tomorrow", "mañana"})
 
 
-def weather_place(clause: str) -> tuple[str, str, bool] | None:
+def weather_place(clause: str, *, reason: bool = True) -> tuple[str, str, bool] | None:
     """(listed city, day word or "", Spanish?) for a weather question in the
     narrow grammar about a listed city, else None. Same grammar as early_query."""
-    found = _weather_question(clause)
+    found = _weather_question(clause, reason=reason)
     if found is None:
         return None
     rest, spanish = found

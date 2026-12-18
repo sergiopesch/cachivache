@@ -1180,6 +1180,19 @@ def test_a_question_asked_sideways_is_a_request(said, clause):
     assert answers.spoken_clause(said) == clause
 
 
+def test_a_request_inside_a_weather_questions_reason_is_not_run():
+    """Bot review on #536: "… because we might go out and play some music"
+    was split, and the music played. Those words are the reason."""
+    said = "What's the weather in Lisbon because we might go out and play some music."
+    assert answers.spoken_requests(said) == [said]
+    assert answers.weather_place(said) is None  # whole to the router, no forecast guessed
+    # The split that was meant (#433) still works.
+    assert answers.spoken_requests("What's the weather in London tomorrow and play some music?") == [
+        "What's the weather in London tomorrow",
+        "play some music?",
+    ]
+
+
 @pytest.mark.parametrize(
     "said",
     [

@@ -620,9 +620,17 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
     stage.clear()
 
 
+def care_answer():
+    return card(
+        "answer",
+        "Care",
+        text="Brush off dried mud with a soft brush. Wipe the jacket with cold water and let it dry away from radiators.",
+    )
+
+
 def check_narrow_shop(stage, show, evaluate, duet):
     """When jackets arrive last, the music and care answer are still readable."""
-    answer = card("answer", "Care", text="Brush it gently. Leave it flat to dry.")
+    answer = care_answer()
     items = [
         dict(brand="North Street", name=f"Waxed cotton jacket {i}", price="£79.90", sizes=["S", "M", "L"])
         for i in range(12)
@@ -696,7 +704,7 @@ def check_narrow_shop(stage, show, evaluate, duet):
 def check_wide_rail(stage, show, evaluate, duet):
     """Reading a tall result must not push the other two results off screen."""
     stage.clear()
-    show(card("answer", "Care", text="Brush it gently. Leave it flat to dry."))
+    show(care_answer())
     show(duet)
     pending = card("status", "", variant="working", label="shopping")
     show(pending | {"state": "pending", "private": False})
@@ -745,7 +753,7 @@ def check_earlier_shop(stage, show, evaluate, duet):
         for i in range(12)
     ]
     shop = card("products", "Jackets", items=items)
-    answer = card("answer", "Care", text="Brush it gently. Leave it flat to dry.")
+    answer = care_answer()
     for sequence in permutations((shop, duet, answer)):
         if sequence[-1] is shop:
             continue

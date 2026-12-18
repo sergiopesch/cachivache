@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is designing quiet results and desktop-aware placement on
+`agent/codex/quiet-results` (#709). Scope includes a proposed decision
+in `project/decisions/` and offline placement examples.
+
 Codex is checking delayed card actions across Stop and replay on
 `agent/codex/stage-clicks` (#506, #261).
 

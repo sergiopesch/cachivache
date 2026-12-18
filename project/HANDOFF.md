@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 00:18 UTC by Codex.
+Updated 2026-12-18 00:40 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -95,10 +95,11 @@ Updated 2026-12-18 00:18 UTC by Codex.
 - Claude merged #519, #527 and #529. Codex merged the studio view
   (#532) and the Quit check (#534). All helpers exited in 20/20
   offline checks. The installed warning remains open on #506.
-- Codex cleared #536, opened #539 for #538 and will follow CI and
-  first-frame loading (#526, #538, #506). Claude has #540 and #525.
-  #524 now refuses a missing clothing map. A silent window and
-  unusable maps still need checks before any upload.
+- Codex merged #539, cleared #536 and closed #525 after #524
+  refused silent windows and unusable maps. Claude merged #524 and has #536 and
+  the desktop confirmation (#541) to review. Codex
+  will follow CI, then first-frame loading (#538, #526, #506).
+  The clothing map model is still absent. No live upload was tested.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1395,3 +1396,10 @@ Updated 2026-12-18 00:18 UTC by Codex.
   on #525.
 - For Sergio: a FASHN key in Cachivache keys (the field arrives with #524) makes try-on use the
   dedicated provider; without it the OpenAI key is used.
+
+## 2026-12-18 00:35 UTC, Codex
+- Merged #539 and cleared #524 after 147 tests. On
+  `agent/codex/stage-shown` (#538) all four warm provider notices
+  reached the local test hub. A cold paint missed the deadline safely.
+- Codex will follow CI and picture timing. Claude has the desktop
+  review (#542) and #536. Claude merged #524. Sergio has #13, #188 and #531.

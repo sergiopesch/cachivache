@@ -60,6 +60,8 @@ def page_message(raw: str) -> dict | None:
             return msg
     if kind in ("painted", "evicted"):
         fields = {"type", "card", "state", "paint_seq"}
+        if kind == "painted" and msg.get("disclosed") is True:
+            fields.add("disclosed")
         if kind == "painted" and "thumbnails" in msg:
             if type(msg["thumbnails"]) is not int or not 0 <= msg["thumbnails"] <= 12:
                 return None
@@ -98,6 +100,7 @@ class _Arrival(NamedTuple):
     received: float
     accepted: float | None
     picture_limit: int
+    ack: str | None
 
 
 class PageState:
@@ -110,13 +113,15 @@ class PageState:
                               starts or stops its link to the brain on this
       ("action", card, id)    a checked click to forward to the brain
       ("painted", card, state, seconds[, thumbnails[, next, expected]])  local paint log
+      ("disclosed", card, ack)   confirm only after checking the native window
       ("working_latency", seconds)  acceptance to paint, including delivery
 
     Visibility follows only the page's own ordered messages, sent right after
     each DOM change ("shown" after a card, "empty" after the last dismiss),
     so a late "empty" can never hide a newer card, nothing waits on animation
     frames a hidden view may hold back, and queued messages flushed on load
-    do not show the window by themselves. "painted" is for timing only.
+    do not show the window by themselves. A disclosure also needs a matching
+    paint report. The one-use acknowledgement stays in the host.
     """
 
     def __init__(self, clock):
@@ -150,6 +155,24 @@ class PageState:
             now = self.clock()
             accepted = None
             data = msg.get("data")
+            # Only the newest card can disclose a provider. Keep the token
+            # out of WebKit, even for unsupported or malformed requests.
+            ack = None
+            if isinstance(data, dict) and "ack" in data:
+                data = msg["data"] = data.copy()
+                token = data.pop("ack")
+                if (
+                    isinstance(token, str)
+                    and _ID.fullmatch(token)
+                    and msg.get("kind") == "tryon"
+                    and msg["state"] == "ready"
+                    and msg.get("private") is True
+                    and data.get("sending") is True
+                    and "image" not in data
+                    and isinstance(data.get("provider"), str)
+                    and data["provider"].strip()
+                ):
+                    ack = token
             if isinstance(data, dict) and "accepted_mono_us" in data:
                 # The brain and host share Linux's monotonic clock. Keep the
                 # timestamp out of WebKit without modifying the original card.
@@ -169,6 +192,7 @@ class PageState:
                 msg["state"],
                 now,
                 accepted=accepted,
+                ack=ack,
                 picture_limit={"products": 12, "profile": 3, "tryon": 1}.get(kind, 0) if isinstance(kind, str) else 0,
             )
         elif msg.get("type") == "dismiss":
@@ -216,9 +240,14 @@ class PageState:
                 if "thumbnails_next" in msg:
                     paint += (msg["thumbnails_next"], msg["thumbnails_expected"])
             effects = [paint]
+            if arrival.ack and arrival.paint_seq == self.paint_seq and msg.get("disclosed") is True:
+                effects.append(("disclosed", msg["card"], arrival.ack))
             if arrival.accepted is not None:
                 effects.append(("working_latency", now - arrival.accepted))
             return effects
+        # A local Dismiss can precede its round trip through the hub.
+        if msg["action"] == "dismiss" and (arrival := self.arrived.get(msg["card"])) and arrival.ack:
+            self.arrived[msg["card"]] = arrival._replace(ack=None)
         return [("action", msg["card"], msg["action"])]
 
     def gone(self) -> list[tuple]:

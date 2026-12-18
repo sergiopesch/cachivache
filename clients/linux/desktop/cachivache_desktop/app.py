@@ -105,7 +105,9 @@ class CachivacheApp(BaseApp):
                 try:
                     from . import stage_window
 
-                    self.stage_window = stage_window.create(self, self._stage_action, self._stage_page)
+                    self.stage_window = stage_window.create(
+                        self, self._stage_action, self._stage_page, self._stage_shown
+                    )
                 except (ValueError, ImportError) as e:
                     print(f"stage off: {e}", file=sys.stderr)
             for svc in self.config.services:
@@ -177,6 +179,10 @@ class CachivacheApp(BaseApp):
         # Checked again by the brain's hub: live card, offered action.
         if self.stage is not None:
             self.stage.send_action(card, action)
+
+    def _stage_shown(self, card: str, ack: str) -> None:
+        if self.stage is not None and not self.quitting:
+            self.stage.send_shown(card, ack)
 
     def _stage_ready(self, ready: bool) -> bool:
         # Ready only after the brain accepted this launch's token; an adopted

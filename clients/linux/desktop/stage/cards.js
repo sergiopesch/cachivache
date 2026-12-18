@@ -148,7 +148,7 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     if (card.private !== true || typeof provider !== "string" || !provider.trim()) return false;
     if (data.sending === true && !("image" in data)) {
       add(panel, "strong", "", data.name || title);
-      add(panel, "p", "cc-message", "Sending your photo and the item picture to " + provider + " for the try-on…");
+      add(panel, "p", "cc-message cc-disclosure", "Sending your photo and the item picture to " + provider + " for the try-on…");
       return true;
     }
     if (data.sending || data.unaltered !== true || !Number.isFinite(generated)

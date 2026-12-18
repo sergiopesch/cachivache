@@ -403,8 +403,16 @@ def check_tryon(stage, show, evaluate, *, timings=False):
         stage.clear()
         return
 
-    sending = card("tryon", name, name=name, provider="FASHN", sending=True)
+    confirmed = []
+    stage.on_shown = lambda cid, ack: confirmed.append((cid, ack))
+    sending = card("tryon", name, name=name, provider="FASHN", sending=True, ack="notice_1")
     show(sending)
+    assert confirmed == [("tryon", "notice_1")]
+    # An oversized item pushes the provider line outside the viewport.
+    show(sending | {"data": sending["data"] | {"ack": "clipped", "name": "Long jacket " * 400}})
+    assert evaluate("document.querySelector('.cc-disclosure').getBoundingClientRect().top >= innerHeight")
+    show(sending | {"data": sending["data"] | {"ack": "notice_2"}})
+    assert confirmed == [("tryon", "notice_1"), ("tryon", "notice_2")]
     assert evaluate("""(() => {
         const note = document.querySelector('#focus [data-private=true] .cc-message');
         return note && note.textContent.includes('your photo') && note.textContent.includes('FASHN')
@@ -455,6 +463,8 @@ def check_tryon(stage, show, evaluate, *, timings=False):
         show(msg)
         assert evaluate("""!!document.querySelector('#focus .cc-notice') && !document.querySelector('img, a, [data-action=buy]')
             && document.activeElement.matches('#focus .cc-close')""")
+    assert len(confirmed) == 2
+    stage.on_shown = None
     stage.clear()
 
 

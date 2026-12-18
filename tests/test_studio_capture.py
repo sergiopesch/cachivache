@@ -239,3 +239,27 @@ def test_holding_a_hint_never_delays_the_shutter():
     good = dict(person=True, pose="front", framed=True, x=0.5, y=0.5)
     phases = [sh.see(Look(0.1 + i * 0.05, **good))[0].phase for i in range(12)]
     assert phases[0] == "steady" and "countdown" in phases and sh.shots  # no wait for the old hint to expire
+
+
+def test_a_retake_or_a_stalled_preview_starts_the_hint_afresh():
+    """Codex review on #622: what was pending before a retake must not
+    decide the text after it, and a gap in the preview is not hold time."""
+    edge = dict(person=True, pose="front", framed=False)
+
+    def after_retake(before):
+        sh = Shutter(armed=False)
+        sh.see(Look(0.0, person=False))
+        for t in before:
+            sh.see(Look(t, **edge))
+        assert sh.again().hint == HINTS["front"]
+        return [sh.see(Look(t, **edge))[0].hint for t in (0.82, 0.87)]
+
+    assert after_retake((0.10, 0.45, 0.78)) == after_retake(()) == [HINTS["frame"]] * 2
+
+    sh = Shutter(armed=False)
+    sh.see(Look(0.0, person=False))
+    sh.see(Look(0.1, **edge))  # pending since 0.1
+    v, _ = sh.see(Look(5.0, person=False))  # the preview stalled for seconds
+    assert v.hint == HINTS["nobody"]
+    v, _ = sh.see(Look(5.05, **edge))
+    assert v.hint == HINTS["nobody"]  # the stall did not count as "stayed"

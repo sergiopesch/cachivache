@@ -126,6 +126,9 @@ class Shutter:
             self._i -= 1
         self.shots.pop(self.poses[self._i], None)
         self._reset()
+        # A retake starts fresh: the next frame's hint shows at once and no
+        # hint that was pending before it carries over.
+        self._last_t = self._next_hint = None
         self._view = self._waiting(None)
         return self._view
 
@@ -145,14 +148,16 @@ class Shutter:
         if not _finite(look):
             # A broken measurement is never evidence of a pose: start over.
             self._reset()
-            self._last_t = None
+            self._last_t = self._next_hint = None
             self._view = self._waiting("still")
             return self._view, None
         last, self._last_t = self._last_t, look.t
         if last is not None and not 0 <= look.t - last <= GAP_MAX:
             # Preview stalled or the clock jumped: he may have moved meanwhile,
-            # and the countdown he saw did not run. Count from this frame.
+            # and the countdown he saw did not run. Count from this frame, and
+            # the time nobody looked does not count toward a hint's hold.
             self._reset()
+            last = self._next_hint = None
         problem = self._problem(look)
         if problem:
             self._reset()

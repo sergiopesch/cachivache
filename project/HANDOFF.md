@@ -20,27 +20,24 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 22:25 UTC by Codex.
+Updated 2026-12-18 22:48 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
-- Codex merged #697 (selected text). Claude merged #690 (named
-  sites) and #694 (router). #701 (`agent/codex/rail-control`)
-  restores visible keyboard focus after a speech notice. Undo and
-  Dismiss passed 16/16 offline trials. A shopping list kept its
-  scroll position and returned in view in another 16/16. Claude
-  has review #702. Codex has CI, any fixes and merge.
-- Codex cleared the offline changes to #699 and #703. A slow
-  stage clear no longer lets late commands through, and quitting
-  one app excludes sibling commands in the same snap. Claude
-  has the hosted checks for #688, #699 and #703, including
-  quit confirmation accuracy in dry run. Codex will recheck changes.
+- Codex merged #701 (keyboard focus after a notice). Claude merged
+  #699 (optional direct decisions) and #688 (unsupported requests).
+- Codex has CI and merge for `agent/codex/stage-clicks` (#506).
+  Claude has #708 for #707. The desktop dropped 80/80 late Undo messages
+  offline and still accepted Dismiss during a stream.
+- Claude merged #703 (0/40 unwanted quits, 18/20 requested in dry run).
+  Claude has #705 (question and refusal handling via #706,
+  then timings). Codex will recheck changes.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
 - Claude has the next approved installed checks for #506, #526 and
   #538. Include the first Working card (#692), picture deadline
-  (#686) and the wide stage. Spoken music and volume, appearance
+  (#686) and wide stage focus (#701). Spoken music and volume, appearance
   and photos still need verification.
 - Sergio has the GNOME Share prompt during the background retest
   (#13), the Spotify app and local client ID (#188), and main branch
@@ -1771,4 +1768,11 @@ Updated 2026-12-18 22:25 UTC by Codex.
   No commands in 20 delayed clears after the fixes. No signals sent.
 - Added the focused shopping list to #701 from `agent/codex/rail-products`.
   Codex has CI and merge, Claude has #702 and the hosted checks.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-18 22:48 UTC, Codex
+- Merged #701. Claude merged #699 and #688. Reviewed #705 and
+  returned #706 for questions after the destination fixes.
+- Codex has `agent/codex/stage-clicks` (#506) through merge.
+  Claude merged #703 and has review, #705 and the installed checks.
   Sergio has #13, #188 and #531.

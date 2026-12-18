@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking delayed card actions across Stop and replay on
+`agent/codex/stage-clicks` (#506, #261).
+
 Codex is checking keyboard focus in the earlier results after a notice
 on `agent/codex/rail-control` (#506, #261).
 

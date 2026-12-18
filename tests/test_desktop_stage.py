@@ -278,10 +278,13 @@ def test_view_never_navigates_away():
         ('{"type":"shown","card":"c_1","state":"ready","paint_seq":1}', True),
         ('{"type":"shown","card":"c_1","state":"ready","paint_seq":true}', False),
         ('{"type":"shown","card":"c_1","state":"ready","paint_seq":1,"disclosed":true}', False),
-        ('{"type":"card_action","card":"c_1","action":"undo"}', True),
+        ('{"type":"card_action","paint_seq":1,"card":"c_1","action":"undo"}', True),
+        ('{"type":"card_action","card":"c_1","action":"undo"}', False),
+        ('{"type":"card_action","paint_seq":true,"card":"c_1","action":"undo"}', False),
+        ('{"type":"card_action","paint_seq":0,"card":"c_1","action":"undo"}', False),
         ('{"type":"painted","card":"c_1","state":"ready","paint_seq":1}', True),
-        ('{"type":"card_action","card":"c_1","action":"rm -rf"}', False),
-        ('{"type":"card_action","card":"c_1","action":"undo","extra":1}', False),
+        ('{"type":"card_action","paint_seq":1,"card":"c_1","action":"rm -rf"}', False),
+        ('{"type":"card_action","paint_seq":1,"card":"c_1","action":"undo","extra":1}', False),
         ('{"type":"evicted","card":"c_1","state":"ready","paint_seq":1}', True),
         ('{"type":"evicted","card":"c_1","state":"ready","paint_seq":true}', False),
         ('{"type":"evicted","card":"c_1","state":"ready"}', False),
@@ -326,7 +329,7 @@ def test_missing_renderer_never_makes_the_page_usable():
     assert st.from_brain(_card("c_1")) == []  # queued, nothing shown
     # The page without cards.js never posts "loaded": no effect ever starts the link.
     for raw in ('{"type":"painted","card":"c_1","state":"ready","paint_seq":1}', '{"type":"empty"}',
-                '{"type":"card_action","card":"c_1","action":"undo"}'):  # fmt: skip
+                '{"type":"card_action","paint_seq":1,"card":"c_1","action":"undo"}'):  # fmt: skip
         assert st.from_page(raw) == []
     assert not st.loaded
 
@@ -362,7 +365,7 @@ def test_local_dismiss_removes_only_its_card_before_the_hub_replies():
     st.from_page('{"type":"loaded"}')
     st.from_brain(_card("earlier"))
     st.from_brain(_sending())
-    click = '{"type":"card_action","card":"c_1","action":"dismiss"}'
+    click = '{"type":"card_action","paint_seq":2,"card":"c_1","action":"dismiss"}'
     reply = {"type": "dismiss", "v": 1, "id": "c_1"}
     assert st.from_page(click) == [("run", reply), ("action", "c_1", "dismiss")]
     assert st.from_page(click) == []  # a repeated key before WebKit removes the button
@@ -380,9 +383,11 @@ def test_last_button_dismiss_hides_immediately_but_undo_waits_for_the_hub():
     st = stage_page.PageState(_Clock())
     st.from_page('{"type":"loaded"}')
     st.from_brain(_card("c_1"))
-    assert st.from_page('{"type":"card_action","card":"c_1","action":"undo"}') == [("action", "c_1", "undo")]
+    assert st.from_page('{"type":"card_action","paint_seq":1,"card":"c_1","action":"undo"}') == [
+        ("action", "c_1", "undo")
+    ]
     reply = {"type": "dismiss", "v": 1, "id": "c_1"}
-    assert st.from_page('{"type":"card_action","card":"c_1","action":"dismiss"}') == [
+    assert st.from_page('{"type":"card_action","paint_seq":1,"card":"c_1","action":"dismiss"}') == [
         ("hide",),
         ("run", reply),
         ("action", "c_1", "dismiss"),
@@ -409,7 +414,7 @@ def test_native_close_dismisses_the_rail_and_invalidates_a_pending_provider_pain
     assert not st.live and not st.arrived
     assert st.from_page(_shown("c_1", 2)) == []
     assert st.from_page(_paint(2)) == []  # no disclosure acknowledgement
-    assert st.from_page('{"type":"card_action","card":"earlier","action":"undo"}') == []
+    assert st.from_page('{"type":"card_action","paint_seq":1,"card":"earlier","action":"undo"}') == []
     assert st.from_brain(_sending()) == []
     st.mask()  # a capture may replay the same cards before the hub replies
     assert st.from_brain(_card("earlier")) == []
@@ -456,7 +461,7 @@ def test_close_reaches_the_publishers_dismiss_handler(private_dir, native):
             owner = object()
             assert brain.call(brain.hub.publish(working, owner=owner, on_dismiss=stopped.set)) == 1
             st.from_brain(msgs.get(timeout=5))
-            click = '{"type":"card_action","card":"c_1","action":"dismiss"}'
+            click = '{"type":"card_action","paint_seq":1,"card":"c_1","action":"dismiss"}'
             effects = st.close_window() if native else st.from_page(click)
             for effect in effects:
                 if effect[0] == "action":
@@ -769,16 +774,49 @@ def test_a_failed_page_stops_counting_as_a_stage_until_it_loads_again():
     assert st.gone() == [("hide",)]  # never loaded: nothing to stop
     st.from_page('{"type":"loaded"}')
     assert st.gone() == [("hide",), ("page", False)]
-    assert st.from_page('{"type":"card_action","card":"c_1","action":"undo"}') == []
+    assert st.from_page('{"type":"card_action","paint_seq":1,"card":"c_1","action":"undo"}') == []
     assert st.from_brain(_card("c_2")) == []  # queued for the reload
     assert st.from_page('{"type":"loaded"}')[-1] == ("page", True)
 
 
-def test_checked_clicks_are_forwarded():
+@pytest.mark.parametrize("reset", ["dismiss", "mask", "disconnected", "gone", "evicted"])
+def test_a_delayed_click_cannot_act_on_a_retired_or_reused_card(reset):
     st = stage_page.PageState(_Clock())
     st.from_page('{"type":"loaded"}')
-    assert st.from_page('{"type":"card_action","card":"c_1","action":"undo"}') == [("action", "c_1", "undo")]
-    assert st.from_page('{"type":"card_action","card":"c_1","action":"no way"}') == []
+    undo = '{"type":"card_action","card":"c_1","action":"undo","paint_seq":1}'
+    close = '{"type":"card_action","card":"c_1","action":"dismiss","paint_seq":1}'
+    assert st.from_page(undo) == []
+    st.from_brain(_card("c_1"))
+    if reset == "dismiss":
+        st.from_brain({"type": "dismiss", "id": "c_1"})
+    elif reset == "evicted":
+        st.from_page('{"type":"evicted","card":"c_1","state":"ready","paint_seq":1}')
+    else:
+        getattr(st, reset)()
+        if reset == "gone":
+            st.from_page('{"type":"loaded"}')
+    assert st.from_page(undo) == st.from_page(close) == []
+    st.from_brain(_card("c_1"))
+    assert st.from_page(undo) == st.from_page(close) == []
+    assert st.from_page(_shown("c_1", 2)) == [("present",)]
+    assert st.from_page(_paint(2)) == [("painted", "c_1", "ready", 0.0)]
+    assert st.from_page('{"type":"card_action","card":"c_1","action":"undo","paint_seq":2}') == [
+        ("action", "c_1", "undo")
+    ]
+
+
+def test_refresh_retires_undo_but_keeps_dismiss_working_during_a_stream():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("c_1"))
+    st.from_brain(_card("c_1"))
+    assert st.from_page('{"type":"card_action","card":"c_1","action":"undo","paint_seq":1}') == []
+    assert st.from_page('{"type":"card_action","card":"c_1","action":"dismiss","paint_seq":3}') == []
+    assert st.from_page('{"type":"card_action","card":"c_1","action":"dismiss","paint_seq":1}') == [
+        ("hide",),
+        ("run", {"type": "dismiss", "v": 1, "id": "c_1"}),
+        ("action", "c_1", "dismiss"),
+    ]
 
 
 def test_first_card_and_replacement_show_without_animation_frames():
@@ -969,7 +1007,7 @@ def test_hidden_or_superseded_provider_never_confirms(change):
     elif change == "dismiss":
         st.from_brain({"type": "dismiss", "id": "c_1"})
     elif change == "click":
-        st.from_page('{"type":"card_action","card":"c_1","action":"dismiss"}')
+        st.from_page('{"type":"card_action","paint_seq":1,"card":"c_1","action":"dismiss"}')
     elif change == "evicted":
         st.from_page('{"type":"evicted","card":"c_1","state":"ready","paint_seq":1}')
     elif change == "covered":

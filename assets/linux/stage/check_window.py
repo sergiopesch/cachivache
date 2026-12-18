@@ -2015,6 +2015,10 @@ def main():
             show(forecast)
             assert evaluate("document.activeElement.matches('#rail [data-action=undo]')")
             assert not actions
+            # A newer foreground card must not invalidate a live rail action.
+            evaluate("document.activeElement.click(); true")
+            wait_for(lambda: bool(actions))
+            assert actions.pop() == (volume["id"], "undo")
         evaluate("document.querySelector('#focus .cc-close').click(); true")
         wait_for(lambda: bool(actions))
         assert actions.pop() == ("forecast", "dismiss")

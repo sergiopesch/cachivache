@@ -98,6 +98,21 @@ its oldest card, the page reports which update left, even after paint.
 A late report for an older update cannot remove a replacement with the
 same ID. The page still reports an empty stage if Stop beats that report.
 
+### Delayed button clicks
+
+WebKit sends the card’s local `paint_seq` with each click. The desktop
+forwards Undo and other actions only for the latest update of that card.
+A new card in front leaves Undo available on an earlier result.
+Dismiss can span updates to the same live card, so you can still stop
+a fast stream. Removing the card, masking the stage or losing the
+connection ends that interval, even if the same ID reappears.
+
+In 20 offline trials per case, the desktop forwarded late Undo messages
+after removal, eviction, replay or refresh 20 times each on 760e7044
+and zero times each with this check. Dismiss during refresh still
+worked 20/20 times. This covers clicks queued between WebKit and the
+desktop. The hub still checks actions independently.
+
 ### Dismissing one card
 
 Dismiss removes that card locally and sends the action to the brain.

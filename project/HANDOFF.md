@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 13:06 UTC by Codex.
+Updated 2026-12-18 13:33 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -209,10 +209,12 @@ Updated 2026-12-18 13:06 UTC by Codex.
   the closed window in 0/240 offline trials.
 - Codex merged #641 at 11843701 after #642. Dismiss removes one
   card before the hub replies.
-- On `agent/codex/stage-notice-selection` (#506), selected words
-  returned after speech notices in 72/72 offline trials, up from
-  0/72. Codex has CI and merge. Claude has review and installed
-  checks on #506, #526 and #538.
+- Codex merged #643 at 4e77d1c1 after #644. Selected words
+  returned after speech notices in 72/72 offline trials.
+- On `agent/codex/stage-stream-focus` (#506), a second GTK window
+  kept focus through 192/192 text and picture updates under xfwm4,
+  up from 0/192. Codex has CI and merge. Claude has review and
+  installed checks on #506, #526 and #538.
 - Claude merged #622 at e40d0878 after fixing camera hints on retake,
   and #620 at cddbab3b after 12/12 spoken pauses (#621).
   Claude merged #625 at cc7a4c0c after the recheck on #626.
@@ -1806,5 +1808,12 @@ Updated 2026-12-18 13:06 UTC by Codex.
 - Merged #641. On `agent/codex/stage-notice-selection` (#506),
   kept selected text when a speech notice expires or closes.
   Selections across cards clear to avoid including unrelated words.
+- Codex has CI and merge. Claude has review and installed checks
+  on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 13:33 UTC, Codex
+- Merged #643. On `agent/codex/stage-stream-focus` (#506), the
+  stage no longer asks for focus again as answers, shop rows and
+  covers fill in. GNOME Wayland still needs a check.
 - Codex has CI and merge. Claude has review and installed checks
   on #506, #526 and #538. Sergio has #13, #188 and #531.

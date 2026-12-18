@@ -340,8 +340,8 @@ def test_loaded_flushes_queued_messages_without_showing_the_window_then_starts_t
     assert st.from_page('{"type":"loaded"}') == []  # once
 
 
-def _shown(cid, seq):
-    return json.dumps(dict(type="shown", card=cid, state="ready", paint_seq=seq))
+def _shown(cid, seq, state="ready"):
+    return json.dumps(dict(type="shown", card=cid, state=state, paint_seq=seq))
 
 
 def test_cancelled_update_cannot_open_the_window_even_after_id_reuse():
@@ -847,6 +847,69 @@ def _sending(**fields):
 
 def _paint(seq=1, **fields):
     return json.dumps(dict(type="painted", card="c_1", state="ready", paint_seq=seq, disclosed=True) | fields)
+
+
+@pytest.mark.parametrize(
+    ("kind", "data", "extra"),
+    [
+        ("answer", {"text": "Dry"}, {"text": "Dry flat."}),
+        ("products", {"items": [{"name": "Coat"}]}, {"items": [{"name": "Coat", "price": "£35"}]}),
+        ("info", {"variant": "now_playing", "track": "Tide"}, {"artwork": "cover"}),
+    ],
+)
+def test_passive_updates_still_paint_without_taking_focus_again(kind, data, extra):
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    first = dict(_card("c_1"), kind=kind, data=data)
+    update = dict(first, data=data | extra)
+    st.from_brain(first)
+    # A refresh can overtake the page's first reply. Still present once.
+    st.from_brain(update)
+    assert st.from_page(_shown("c_1", 1)) == []
+    assert st.from_page(_shown("c_1", 2)) == [("present",)]
+    st.from_page(_paint(2))
+    assert st.from_brain(update) == [("run", dict(update, paint_seq=3))]
+    assert st.from_page(_shown("c_1", 3)) == []
+    assert st.from_page(_paint(3)) == [("painted", "c_1", "ready", 0.0)]
+    st.from_brain(dict(update, id="c_2"))
+    assert st.from_page(_shown("c_2", 4)) == [("present",)]
+
+
+def test_first_shop_rows_present_but_finishing_the_list_does_not():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    shop = dict(_card("c_1"), kind="products", state="pending", data={"items": []})
+    st.from_brain(shop)
+    assert st.from_page(_shown("c_1", 1, "pending")) == [("present",)]
+    rows = dict(shop, data={"items": [{"name": "Coat"}]})
+    st.from_brain(rows)
+    assert st.from_page(_shown("c_1", 2, "pending")) == [("present",)]
+    st.from_brain(dict(rows, state="ready"))
+    assert st.from_page(_shown("c_1", 3)) == []
+    st.from_brain(dict(rows, state="error"))
+    assert st.from_page(_shown("c_1", 4, "error")) == [("present",)]
+
+
+def test_same_id_replay_and_interactive_cards_still_present():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    answer = dict(_card("c_1"), kind="answer", data={"text": "Dry flat."})
+
+    def present(card):
+        st.from_brain(card)
+        assert st.from_page(_shown("c_1", st.paint_seq)) == [("present",)]
+
+    st.from_brain(dict(answer, state="pending"))
+    assert st.from_page(_shown("c_1", 1, "pending")) == [("present",)]
+    present(answer)
+    st.mask()
+    present(answer)
+    st.from_brain({"type": "dismiss", "id": "c_1"})
+    present(answer)
+    present(dict(answer, actions=[{"id": "undo", "label": "Undo"}]))
+    present(_sending())
+    present(_sending(ack="second"))
+    assert ("disclosed", "c_1", "second") in st.from_page(_paint(st.paint_seq))
 
 
 def test_provider_confirmation_is_host_only_and_bound_to_one_paint():

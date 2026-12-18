@@ -53,6 +53,23 @@ stage hub. The hub handles Dismiss and card-owned Undo, and routes other
 actions to the publishing session.
 The renderer never opens URLs or requests remote images.
 
+### Keyboard focus during updates
+
+You can switch to another window while an answer grows, shops return
+more rows or an album cover loads. The first result asks GTK to bring
+the stage forward. Later updates to that same result still paint without
+another request for keyboard focus. The first priced or unpriced row
+counts as a result even if the list is still pending.
+
+A new card, an error, a provider notice or a card with actions still
+requests presentation. So does a result returning after a capture mask
+or dismissal. A window manager decides which requests to honour.
+
+With a second GTK window active on Xvfb under xfwm4, the second window
+kept focus through 192 of 192 updates, up from zero on 4e77d1c1.
+The check covered both widths and themes. GNOME Wayland focus behaviour
+still needs an installed check.
+
 ### Working state
 
 A pending `status` card with `data.variant` set to `working` uses a short

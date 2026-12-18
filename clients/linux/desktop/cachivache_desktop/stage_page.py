@@ -111,6 +111,24 @@ class _Arrival(NamedTuple):
     accepted: float | None
     picture_limit: int
     ack: str | None
+    stream: str | None
+
+
+def _result_stream(msg: dict) -> str | None:
+    """Only passive result updates may leave another window in front."""
+    data = msg.get("data")
+    if not isinstance(data, dict) or msg.get("actions") or msg["state"] == "error":
+        return None
+    kind = msg.get("kind")
+    if kind == "products" and data.get("items"):
+        return "products"
+    if msg["state"] != "ready":
+        return None  # only shop rows are visible while pending
+    if kind == "answer" and data.get("text"):
+        return "answer"
+    if kind == "info" and data.get("variant") == "now_playing" and data.get("track"):
+        return "now_playing"
+    return None
 
 
 class PageState:
@@ -147,6 +165,7 @@ class PageState:
         # Between a mask and the next card nothing may show the window: a late
         # "shown" can only belong to a card from before the mask.
         self.masked = False
+        self._presented_stream: tuple[str, str] | None = None
         # IDs awaiting the hub's dismissal after closing a card or the window.
         self.closing: set[str] = set()
 
@@ -183,6 +202,9 @@ class PageState:
             # Two updates can share both id and state before the first paint.
             # Only the local page needs the sequence, never the stage hub.
             self.paint_seq += 1
+            # A new slot (including replay or ID reuse) needs a first presentation.
+            if cid not in self.live:
+                self._presented_stream = None
             self.live[cid] = (self.paint_seq, msg["state"])
             msg = dict(msg, paint_seq=self.paint_seq)
             now = self.clock()
@@ -226,6 +248,7 @@ class PageState:
                 now,
                 accepted=accepted,
                 ack=ack,
+                stream=_result_stream(msg),
                 picture_limit={"products": 12, "profile": 3, "tryon": 1}.get(kind, 0) if isinstance(kind, str) else 0,
             )
         elif msg.get("type") == "dismiss":
@@ -258,6 +281,7 @@ class PageState:
         if not self.loaded:
             return []  # nothing counts before the page said it can render
         if kind == "empty":
+            self._presented_stream = None
             return [("hide",)]
         if kind == "evicted":
             cid = msg["card"]
@@ -272,7 +296,15 @@ class PageState:
             # A dismissal may have overtaken WebKit's reply, even if a
             # fresh card has since reused the ID. Keep the timer for paint.
             if kind == "shown":
-                return [] if self.masked else [("present",)]
+                if self.masked:
+                    return []
+                # GTK present also requests keyboard focus. Once the result is
+                # visible, let words and pictures fill in without raising it.
+                stream = (msg["card"], arrival.stream) if arrival.stream else None
+                if stream and stream == self._presented_stream:
+                    return []
+                self._presented_stream = stream
+                return [("present",)]
             # A slot can change kind. Check the current update before
             # consuming its timer, even when the reported count is zero.
             if "thumbnails" in msg and (

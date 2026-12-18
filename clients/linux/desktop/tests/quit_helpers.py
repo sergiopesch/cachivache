@@ -13,6 +13,15 @@ import time
 from pathlib import Path
 
 
+def helper_name(pid: int) -> str:
+    """Read only the short kernel name, never the command line."""
+    try:
+        name = Path(f"/proc/{pid}/comm").read_bytes().removesuffix(b"\n")
+    except OSError:
+        return "unknown"
+    return ascii(name.decode(errors="replace"))
+
+
 def reap(timeout: float) -> tuple[int, float, list[str]]:
     """Collect even an already exited helper. Its status still matters."""
     start = time.monotonic()
@@ -21,23 +30,30 @@ def reap(timeout: float) -> tuple[int, float, list[str]]:
     signals = []
     while True:
         try:
-            pid, status = os.waitpid(-1, os.WNOHANG)
+            # Keep the exited child in /proc until we know whether to read its name.
+            child = os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT)
         except ChildProcessError:
             break
-        if pid:
+        if child is not None:
+            pid = child.si_pid
+            status = child.si_status
+            if child.si_code == os.CLD_EXITED:
+                if status:
+                    failures.append(f"pid {pid} {helper_name(pid)} exit {status}")
+            elif status in (signal.SIGTERM, signal.SIGKILL):
+                signals.append(signal.Signals(status).name)
+            else:
+                failures.append(f"pid {pid} {helper_name(pid)} signal {status}")
+            os.waitpid(pid, 0)
             count += 1
-            code = os.waitstatus_to_exitcode(status)
-            if code in (-signal.SIGTERM, -signal.SIGKILL):
-                signals.append(signal.Signals(-code).name)
-            elif code:
-                failures.append(code)
         elif time.monotonic() - start >= timeout:
-            raise TimeoutError(f"App descendants still present {timeout:g} s after Quit")
+            detail = f". Earlier failures: {', '.join(failures)}" if failures else ""
+            raise TimeoutError(f"App descendants still present {timeout:g} s after Quit{detail}")
         else:
             time.sleep(0.001)
     elapsed = time.monotonic() - start
     if failures:
-        raise RuntimeError(f"App descendants exited unsuccessfully: {failures}")
+        raise RuntimeError(f"App descendants exited unsuccessfully: {', '.join(failures)}")
     return count, elapsed, signals
 
 

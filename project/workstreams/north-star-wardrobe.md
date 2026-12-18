@@ -20,8 +20,8 @@
 Codex is measuring time from WebKit receiving a try-on result to the
 picture joining the card on `agent/codex/tryon-attachment` (#538, #506).
 
-Codex is checking stage shutdown diagnostics in the standalone Linux
-Quit fixture on `agent/codex/stage-quit-stderr` (#261, #359).
+Codex is identifying unsuccessful helper exits in the standalone Linux
+Quit check on `agent/codex/quit-helper-names` (#261).
 
 Codex is checking the last jacket across window resizes on
 `agent/codex/shop-end-resize` (#506).

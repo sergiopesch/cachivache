@@ -858,6 +858,13 @@ fixture drops its stage reference and checks that GTK and WebKit release
 the window, view, ephemeral session and web context. These checks cover
 the host process. A helper can still report a shutdown error separately.
 
+The check measures 30 warm weather updates per theme after five warm-ups, from submission to the WebKit
+paint callback. Use `--timings-only` with the previous layout to skip the
+new positioning checks. Software rendering on Xvfb cannot establish the
+installed app’s performance on Wayland.
+
+### Quit diagnostics
+
 To check the helper processes too, run this from the repository root
 on Linux with the same GTK and WebKit packages as the window check.
 
@@ -885,16 +892,21 @@ helpers that had already finished. It reports SIGTERM and SIGKILL
 separately because the app can stop its helpers that way. Other signals,
 non-zero exit codes and waits over three seconds fail the check.
 
+For each failed helper the launcher reports the PID in the private
+namespace, the short Linux process name and either the exit code or
+the signal number. For example, `pid 3 'sh' exit 139` means the shell
+returned 139. It does not establish which process crashed or why.
+The name comes from `/proc/<pid>/comm` before collection. Linux can
+truncate it, and a sandbox wrapper can appear under its own name.
+If that file is unavailable the check reports `unknown` and keeps the
+status. It never reads command lines. A timeout includes any failures
+already collected.
+
 The launcher buffers fixture stderr in memory and replays it after
 collecting the helpers or on failure. The glibc message
 `corrupted size vs. prev_size` fails the check even if every collected
 process exited successfully. Read stderr for other warnings. A clean
 run cannot rule out an intermittent failure on the installed desktop.
-
-The check measures 30 warm weather updates per theme after five warm-ups, from submission to the WebKit
-paint callback. Use `--timings-only` with the previous layout to skip the
-new positioning checks. Software rendering on Xvfb cannot establish the
-installed app’s performance on Wayland.
 
 ### Copying text after a speech notice
 

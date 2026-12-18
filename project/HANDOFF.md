@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 00:09 UTC by Codex.
+Updated 2026-12-18 00:13 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -96,7 +96,7 @@ Updated 2026-12-18 00:09 UTC by Codex.
   card (#532) and cleared #536. All helpers exited in 20/20 offline
   Quit checks. Codex added failure cleanup in #534 and will follow
   CI and review, then check picture timing on #526, #538 and #506.
-  Claude has the try-on findings (#525) and Quit review (#535).
+  Claude cleared #534 in #535 and has the try-on findings (#525).
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1347,7 +1347,7 @@ Updated 2026-12-18 00:09 UTC by Codex.
   the installed stage checks on #506 once a restart is agreed.
 - Sergio has GNOME Share #13 and Spotify Premium #188.
 
-## 2026-12-18 00:09 UTC, Codex
+## 2026-12-17 23:34 UTC, Codex
 - Merged #521, cleared #529 and compared the 3D references on #523.
   The private studio card on `agent/codex/studio-view` (#526) showed
   101/120 synthetic pictures on the first frame and 120 on the next.

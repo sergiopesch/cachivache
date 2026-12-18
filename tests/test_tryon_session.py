@@ -123,7 +123,7 @@ def test_wear_returns_the_photo_with_only_the_garment_generated():
     async def fetch(product):
         return b"\xff\xd8\xffcloth"
 
-    worn = asyncio.run(tryon.wear(front(), JACKET, using, fetch=fetch))
+    worn = asyncio.run(tryon.wear(front(), JACKET, using, tt.tops, fetch=fetch))
     assert worn.category == "tops" and worn.provider == "fashn" and worn.kept.ok and worn.kept.altered == 0
     assert using.got == (b"\xff\xd8\xff", b"\xff\xd8\xffcloth", "tops")
     assert worn.image.getpixel((300, 340))[0] > 140
@@ -143,7 +143,15 @@ def test_provider_prefers_the_dedicated_key(monkeypatch):
 
 
 def _run(
-    monkeypatch, text, mode="background", photos=True, products=(JACKET, JEANS), using=None, answer=None, window=True
+    monkeypatch,
+    text,
+    mode="background",
+    photos=True,
+    products=(JACKET, JEANS),
+    using=None,
+    answer=None,
+    window=True,
+    parse=tt.tops,
 ):
     from freefall.server.stage import StageHub
     from test_stage import TOKEN, _next
@@ -161,7 +169,11 @@ def _run(
     monkeypatch.setattr(tryon, "provider", lambda cfg: using)
     monkeypatch.setattr(tryon, "garment", fetch)
     real = tryon.wear
-    monkeypatch.setattr(tryon, "wear", lambda photo, product, p, asked="": real(photo, product, p, asked, fetch=fetch))
+    if parse:
+        monkeypatch.setattr(tryon, "parser", lambda: parse)
+    monkeypatch.setattr(
+        tryon, "wear", lambda photo, product, p, parse, asked="": real(photo, product, p, parse, asked, fetch=fetch)
+    )
 
     async def read_all(reader):
         lines = []
@@ -262,6 +274,21 @@ def test_with_no_window_to_say_where_the_photo_goes_nothing_is_sent(monkeypatch)
     seen, cards, using = _run(monkeypatch, "try it on", window=False)
     assert using.got is None and cards == []
     assert [e["data"]["code"] for e in seen if e["type"] == "error"] == ["tryon"]
+
+
+def test_without_the_clothing_map_model_nothing_is_sent_or_said_to_be(monkeypatch):
+    """Codex review on #524: no guess from colours. Until a parsing model is
+    installed the try-on declines before a provider is named."""
+    seen, cards, using = _run(monkeypatch, "try it on", parse=None)
+    assert using.got is None and [(c["kind"], c["state"]) for c in cards] == [("status", "error")]
+    assert "clothing map model" in cards[0]["data"]["text"]
+    with pytest.raises(back.NoMap):
+        tryon.parser()
+
+
+def test_a_photo_the_model_cannot_map_is_never_sent(monkeypatch):
+    seen, cards, using = _run(monkeypatch, "try it on", parse=lambda studio, matte, category: None)
+    assert using.got is None and "cannot tell where the clothing is" in cards[-1]["data"]["text"]
 
 
 def test_closing_the_sending_card_before_the_upload_sends_nothing(monkeypatch):

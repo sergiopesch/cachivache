@@ -2006,6 +2006,9 @@ class Session:
                 )
 
         try:
+            # No clothing map, no try-on: checked before a provider is named
+            # or anything is shown as being sent.
+            parse = tryon.parser()
             using = tryon.provider(self.cfg)
         except TryOnError as exc:
             text = str(exc)
@@ -2021,7 +2024,7 @@ class Session:
 
         async def wear():
             async with asyncio.timeout(self._left(started)):
-                return await tryon.wear(photo, product, using)
+                return await tryon.wear(photo, product, using, parse)
 
         job = asyncio.ensure_future(wear())
         try:

@@ -1345,14 +1345,17 @@ Updated 2026-12-17 23:13 UTC by Codex.
   webcam's own MJPEG through ffmpeg (`studio/camera.py`), the hands-free photo session
   (`studio/shoot.py`, `studio/live.py`), "take my picture" (camera card, then the studio view;
   nothing is saved until the profile store exists), try-on providers (`tryon/fashn.py`,
-  `tryon/openai_edit.py`), the result put back into the photo (`tryon/back.py`, `tryon/skin.py`:
-  only the garment's band, never skin, head must line up, everything else checked identical) and
+  `tryon/openai_edit.py`), the result put back into the photo (`tryon/back.py`:
+  only where an independent clothing map says the garment is, head must line up, everything
+  else checked identical) and
   "try on the second one" (`tryon/run.py`, tryon card; never in dry run). Reviewed #532 (clear).
 - Open: nothing of this has run on the ThinkPad. Waiting for a turn on the machine lock for the
   camera dry run (timings at several sizes, one in-memory cut-out) and the installed check of
   #493. The app's brain venv needs the new `matting` extra before "take my picture" works there.
-  Front and back poses need a local face check; a try-on that covers more skin than the photo
-  shows is refused until a human-parsing model exists. Both are downloads, so Sergio's yes.
+  Front and back poses need a local face check. Try-on declines ("needs the clothing map
+  model") until a local human-parsing model is installed and wired into `tryon/run.parser`:
+  guessing the garment from colours repainted a hand (Codex on #524), so there is no fallback.
+  Both are downloads, so Sergio's yes.
 - For Codex: #538 (draw the try-on card), #526 (studio view, in #532), #523 (Sergio's 3D
   resources: which fit the avatar, and what the capture should record for them), and the retest
   on #525.

@@ -5,6 +5,10 @@ The provider sees two pictures and nothing else: the photo cut 2:3 on white
 and the shop's own product picture. What comes back goes through
 tryon/back.py, so the result is Sergio's photo with only the garment's area
 generated, or no result at all.
+
+Where clothing is in his photo comes from ``parser()``: a local model that
+reads the photo alone. None is installed yet (it is a download, so Sergio's
+decision), and until one is, ``parser()`` raises and no photo is sent.
 """
 
 from __future__ import annotations
@@ -80,6 +84,14 @@ def provider(cfg, size: tuple[int, int] = back.SIZE) -> Provider:
     raise TryOnError("try-on: no try-on key saved (FASHN_API_KEY or OPENAI_API_KEY in the Cachivache keys window)")
 
 
+def parser():
+    """What maps the clothing in a photo: ``parse(studio, matte, category)``
+    giving an L image of the photo's size, 255 where the garment of that
+    band is. It must not go by colour and never sees a provider's answer.
+    Raises back.NoMap while no such model is on the machine."""
+    raise back.NoMap(back.NO_MAP)
+
+
 async def garment(product) -> bytes:
     """The shop's picture of the product as JPEG bytes, through the same
     guarded route as card thumbnails (allowed image hosts only)."""
@@ -123,20 +135,28 @@ def _decode(raw: bytes) -> Image.Image:
         raise TryOnError("try-on: the answer is not a picture I can use") from None
 
 
-async def wear(photo, product, using: Provider, asked: str = "", fetch=garment) -> Worn:
+async def wear(photo, product, using: Provider, parse, asked: str = "", fetch=garment) -> Worn:
     """``photo`` is a studio.shoot.Photo (its ``studio`` image and ``matte``);
-    ``product`` a shop.record.Product. Raises TryOnError (back.Misaligned
+    ``product`` a shop.record.Product; ``parse`` what ``parser()`` gave.
+    The clothing map is made before the provider is asked, so a photo that
+    cannot be mapped is never sent. Raises TryOnError (back.Misaligned
     included) when there is no result that keeps the photo."""
     t0 = time.monotonic()
     category = kind(product.name, asked)
-    framed, cloth = await asyncio.gather(asyncio.to_thread(back.frame, photo.studio, photo.matte), fetch(product))
+    framed, worn, cloth = await asyncio.gather(
+        asyncio.to_thread(back.frame, photo.studio, photo.matte),
+        asyncio.to_thread(parse, photo.studio, photo.matte, category),
+        fetch(product),
+    )
+    if worn is None:
+        raise back.Misaligned("try-on: I cannot tell where the clothing is in this photo")
     person = await asyncio.to_thread(_jpeg, framed.image)
     t1 = time.monotonic()
     raw = await using.wear(person, cloth, category)
     t2 = time.monotonic()
 
     def finish():
-        return back.back(photo.studio, photo.matte, framed, _decode(raw), category)
+        return back.back(photo.studio, photo.matte, framed, _decode(raw), category, worn)
 
     image, kept = await asyncio.to_thread(finish)
     t3 = time.monotonic()

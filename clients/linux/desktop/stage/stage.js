@@ -248,9 +248,11 @@
     const active = document.activeElement;
     const reading = active?.matches(".cc-products") && slot.contains(active);
     const target = renderCard(slot, withDismiss(msg), { deferFocus: reading || slot.parentNode === rail });
-    // Working can be skipped. The camera or provider notice then
-    // sets the header position for subsequent updates and the result.
-    if (slot.querySelector(".cc-working, .cc-camera, .cc-disclosure")) slot.classList.add("cc-from-working");
+    // Working can be skipped. Keep the position set by the loading
+    // placeholder, camera or provider notice when the result arrives.
+    if (slot.querySelector(".cc-working, .cc-loading, .cc-camera, .cc-disclosure")) {
+      slot.classList.add("cc-from-working");
+    }
     if (current === slot && rail.contains(active) && slot.querySelector(".cc-notice")) {
       slot.previousControl = active;
     }

@@ -45,9 +45,11 @@
       color-mix(in srgb, var(--cc-surface) 89%, transparent);
     box-shadow: var(--cc-lens), 0 12px 28px #0712301c, 0 2px 4px #0712300a;
   }
-  /* Answers and product lists grow with each update. Keep the glass edge
-     without repainting a blurred shadow around the whole card each time. */
-  :where(html:not(.cc-high-contrast)) :is(.cc-shop, .cc-answer) { box-shadow: var(--cc-lens); }
+  /* Answers grow with each update. Keep the inset edge without the outer blur. */
+  :where(html:not(.cc-high-contrast)) .cc-answer { box-shadow: var(--cc-lens); }
+  /* As pictures fill in, use the existing borders instead of repainting
+     inset shadows on the whole list and each product. */
+  :where(html:not(.cc-high-contrast)) .cc-shop { box-shadow: none; }
 }
 /* WebKitGTK 2.52 matches neither value of this preference. */
 @media (prefers-reduced-transparency: reduce) {
@@ -225,6 +227,9 @@
   border-radius: calc(var(--cc-radius) - 12px);
   background: color-mix(in srgb, var(--cc-surface) 65%, var(--cc-tint));
   box-shadow: var(--cc-lens, none);
+}
+@media (prefers-contrast: no-preference) {
+  :where(html:not(.cc-high-contrast)) .cc-shop .cc-product { box-shadow: none; }
 }
 .cc-thumb {
   grid-row: 1 / 3;

@@ -58,6 +58,7 @@ class Look:
     y: float = 0.0
     sharp: float = 1.0
     light: float = 0.5
+    aspect: float = 0.0  # body box width / height, for the log only
 
 
 @dataclass(frozen=True)
@@ -198,7 +199,9 @@ class Shutter:
             return "light"
         if not look.framed:
             return "frame"
-        if look.pose != want:
+        # "facing": a full-width outline seen without a face detector. It is
+        # the front or the back, whichever was asked for; never the side.
+        if look.pose != want and not (look.pose == "facing" and want in ("front", "back")):
             return want
         if look.sharp < SHARP_MIN:
             return "blur"

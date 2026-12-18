@@ -1978,7 +1978,9 @@ class Session:
             # Closed while the label went out, before any capture existed to
             # cancel: the camera is never opened.
             return await ended_quietly("Capture closed.")
-        job = asyncio.ensure_future(live.photos(show, armed=False))
+        # Each step is logged as it happens (phase, hint, measured numbers; no
+        # frame), so a session that stalls or is cut off still shows how far it got.
+        job = asyncio.ensure_future(live.photos(show, armed=False, note=lambda line: log(f"task {t.id} photo: {line}")))
         try:
             done = await job
         except asyncio.CancelledError:

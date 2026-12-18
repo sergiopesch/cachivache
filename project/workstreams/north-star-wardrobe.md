@@ -17,6 +17,12 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking size updates at the end of the shopping list on
+`agent/codex/shop-last-sizes` in the Linux stage and offline fixture (#506).
+
+Codex is checking fresh shop pictures at the first WebKit frame on
+`agent/codex/shop-first-paint` in the Linux stage and offline fixture (#506).
+
 Codex is measuring paint time as long answers arrive on
 `agent/codex/answer-paint` in the Linux stage and offline fixture (#506).
 

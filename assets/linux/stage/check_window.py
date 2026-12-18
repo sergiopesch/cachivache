@@ -768,6 +768,8 @@ def check_narrow_shop(stage, show, evaluate, duet):
         stage.window.set_default_size(375, 700)
         wait_for(lambda: evaluate("innerWidth === 375 && document.activeElement.matches('#focus .cc-products')"))
         assert abs(float(evaluate(seventh, text=True)) - 120) <= 1
+        # Read the last jacket while a shop is still adding results.
+        show(card("products", "Jackets", items=items[:-1]))
         assert evaluate("""(() => {
             const list = document.activeElement;
             list.scrollTop = list.scrollHeight;
@@ -775,6 +777,22 @@ def check_narrow_shop(stage, show, evaluate, duet):
             const box = list.getBoundingClientRect();
             return last.top >= box.top && last.bottom <= box.bottom + 1 && window.scrollY === 0;
         })()""")
+        # New sizes wrap onto a second line. Keep them visible, but
+        # do not jump to a new jacket when another shop replies.
+        updated = items[:-2] + [items[-2] | {"sizes": ["XXS", "XS", "S", "M", "L", "XL", "XXL"]}]
+        show(card("products", "Jackets", items=updated))
+        assert evaluate("""(() => {
+            const list = document.querySelector('#focus .cc-products');
+            const box = list.getBoundingClientRect();
+            const row = list.lastElementChild.getBoundingClientRect();
+            return document.activeElement === list && window.scrollY === 0 &&
+                row.top >= box.top - 1 && row.bottom <= box.bottom + 1;
+        })()"""), "A size update hid the last jacket"
+        last_top = "document.querySelectorAll('#focus .cc-product-name')[10].getBoundingClientRect().top"
+        before = float(evaluate(last_top, text=True))
+        show(card("products", "Jackets", items=[*updated, items[-1]]))
+        assert abs(float(evaluate(last_top, text=True)) - before) <= 1, "A new result moved the previous jacket"
+        evaluate("document.activeElement.scrollTop = document.activeElement.scrollHeight; true")
         stage.show({"type": "dismiss", "v": 1, "id": second["id"]})
         wait_for(lambda: evaluate("document.querySelectorAll('#rail article').length === 1"))
         assert evaluate("document.activeElement.matches('#focus article.cc-shop')")

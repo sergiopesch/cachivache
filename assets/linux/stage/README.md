@@ -213,6 +213,22 @@ the stage keeps the original image request. A changed picture gets a
 new frame so the earlier image cannot replace it when it finishes.
 A failed load leaves the bag visible and can be retried on an update.
 
+At standard contrast the list and rows use their borders without inset
+shadows. These 375 × 700 WebKitGTK captures show the same fictional
+jackets with Dismiss focused.
+
+| Before | After |
+| --- | --- |
+| ![Jackets with inset shadows](shop-edge-before-light.png) | ![Jackets with plain borders](shop-edge-after-light.png) |
+| [Before in dark mode](shop-edge-before-dark.png) | [After in dark mode](shop-edge-after-dark.png) |
+
+On cloud Xvfb, each update added 12 fresh JPEGs to an already priced
+list. Median time from GTK arrival to paint acknowledgement fell from
+180.5 to 129.5 ms wide and 180 to 156.5 ms narrow. The p95 fell from
+234 to 174 ms wide but rose from 226 to 263 ms narrow. The comparison
+includes both themes and all 80 wide and 160 narrow updates per build.
+The narrow p95 needs checking on the installed window (#506).
+
 A product card records three counts in the local paint log. For example,
 `thumbnails=7 thumbnails_next=10 thumbnails_expected=12` means seven
 pictures were attached at the first eligible animation frame and ten
@@ -304,7 +320,7 @@ See the [light](answer-light.png) and [dark](answer-dark.png) WebKit captures
 at 375 × 700 with a fictional wool care question and source.
 
 As an answer grows, WebKit used to redraw a blurred shadow around the
-whole card. Answers now use the same inset edge as shopping lists. These
+whole card. Answers now use a thin inset edge. These
 375 × 700 WebKitGTK captures show the same answer with Dismiss focused.
 
 | Before | After |
@@ -464,6 +480,20 @@ A temporary notice must be visible, then return the reader
 to the same place when it expires. Closing it manually at the end of
 the list keeps the last product in view and focuses the article.
 The next request must start at the top.
+
+At the bottom of a compact list, new sizes can wrap onto a second line.
+The list now keeps that line in view. When another shop adds a result,
+the jacket you were reading stays in place. The fixture checks both
+updates with keyboard focus on the list.
+
+In 24 updates on cloud WebKitGTK at 375 × 700, the last row extended
+32 px past the bottom every time before the fix. All 24 updates kept the
+whole row visible afterwards. The jackets and prices are fictional.
+
+| Before | After |
+| --- | --- |
+| ![Sizes L to XXL cut off](last-sizes-before-light.png) | ![All seven sizes visible](last-sizes-after-light.png) |
+| [Before in dark mode](last-sizes-before-dark.png) | [After in dark mode](last-sizes-after-dark.png) |
 
 Cards appear in place. An entrance slide used to replay when WebKit
 moved a card out of the rail. Each time the reader returned to a list,

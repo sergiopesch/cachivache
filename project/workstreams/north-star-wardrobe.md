@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is summarising stage timings and picture counts offline
+on `agent/codex/stage-paint-report` (#506).
+
 Codex is checking Dismiss during camera hints and countdowns
 on `agent/codex/pose-dismiss` (#506).
 

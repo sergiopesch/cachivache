@@ -25,7 +25,8 @@ PROVIDERS=("OPENAI_API_KEY"
            "FASHN_API_KEY"
            "ANTHROPIC_API_KEY CLAUDE_API_KEY"
            "GEMINI_API_KEY GOOGLE_API_KEY"
-           "OPENROUTER_API_KEY")
+           "OPENROUTER_API_KEY"
+           "TYPESAFE_API_KEY")
 failed=()
 # Error text from secret.py; if no temp file can be made, start anyway
 # without the reason.

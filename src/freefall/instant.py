@@ -194,6 +194,9 @@ _MEDIA_EN = [
         ),
         "play",
     ),
+    # A lone "Play." resumes what was playing (18 Dec, Sergio's spoken test:
+    # the planner asked "What would you like to play?").
+    (re.compile(r"^(?:let'?s\s+)?(?:play|resume|unpause|keep\s+playing|continue\s+playing)$"), "play"),
     (re.compile(rf"^(?:pause|stop|turn\s+off)\s+{_MUSIC}$"), "pause"),
     (re.compile(r"^(?:next|skip)(?:\s+(?:this|the))?\s+(?:song|track)$|^play\s+the\s+next\s+(?:song|track)$"), "next"),
     (
@@ -453,6 +456,20 @@ def heard_play(text: str, *, music: bool = True, final: bool = True) -> str:
     return " ".join(fix(part) for part in re.split(r"(?<=[.!?;])\s+", head)) + tail
 
 
+# "Guns and Roses", "Simon and Garfunkel", "Florence and the Machine": an
+# "and" inside a name is not a second request (18 Dec, Sergio's spoken
+# test: "Let's play some Guns and Roses." went to the planner, which cannot
+# search music, and ran 20 s). Only between two short runs of words, the
+# second of which does not begin like a request or a sentence.
+_AND_NEXT = (
+    r"(?:turn|set|make|open|close|play|put|pause|stop|skip|mute|unmute|show|search|find|look|tell|take|go|type|"
+    r"click|scroll|zoom|connect|disconnect|start|launch|switch|raise|lower|increase|decrease|add|buy|order|send|"
+    r"call|text|email|read|write|check|get|give|let|let's|lets|keep|then|also|after|what|what's|who|where|when|"
+    r"why|how|is|are|can|could|would|will|do|does|did|please|i|i'm|we|you|it|this|that|if|maybe|not|no|yes)"
+)
+_name_and = re.compile(rf"(?<=\w)\s+and\s+(?!{_AND_NEXT}\b)(?=(?:the\s+)?[\w'’.&-]+(?:\s+(?!the\b)[\w'’.&-]+)?$)")
+
+
 def music_query(low: str) -> str | None:
     """The words to search Spotify for in an exact "play <something>"
     request, or None. Bare "play music" is media_op's (resume)."""
@@ -464,7 +481,7 @@ def music_query(low: str) -> str | None:
         if not m:
             continue
         q = " ".join(m.group("q").split())
-        if not q or len(q) > 80 or len(q.split()) > 6 or _NOT_MUSIC.search(q):
+        if not q or len(q) > 80 or len(q.split()) > 6 or _NOT_MUSIC.search(_name_and.sub(" ", q)):
             return None
         return q
     return None

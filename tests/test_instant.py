@@ -1230,3 +1230,41 @@ def test_other_things_done_to_it_are_not_the_sound(said):
 def test_it_is_the_sound_only_when_nothing_else_was_said(said, clause, sound):
     intent = instant.match(instant.spoken_form(clause, said), platform="linux")
     assert (intent is not None and intent.kind == "volume") is sound
+
+
+_MUSIC_KW = {"supports_music_search": True, "supports_media": True, "platform": "linux"}
+
+
+@pytest.mark.parametrize(
+    ("said", "query"),
+    [
+        # 18 Dec, Sergio's spoken test: the planner got this and ran 20 s.
+        ("Let's play some Guns and Roses.", "guns and roses"),
+        ("Okay, let's play some Guns and Roses.", "guns and roses"),
+        ("play Simon and Garfunkel", "simon and garfunkel"),
+        ("play Florence and the Machine", "florence and the machine"),
+        ("play Hall and Oates on Spotify", "hall and oates"),
+        # A second request after "and" is never part of a name.
+        ("play some rock and turn it up", None),
+        ("play jazz and open the calculator", None),
+        ("play jazz and then stop", None),
+        ("play jazz and what time is it", None),
+        ("play some music and dim the lights", None),
+        ("play Guns and Roses and Queen", None),
+        ("Play something and I will tell you", None),
+    ],
+)
+def test_an_and_inside_a_name_is_still_one_music_search(said, query):
+    intent = instant.match(instant.spoken_form(said), **_MUSIC_KW)
+    assert (intent and intent.kind == "music" and intent.text) == (query or None)
+
+
+@pytest.mark.parametrize("said", ["Play.", "Let's play.", "Resume.", "Okay, play."])
+def test_a_lone_play_resumes_the_music(said):
+    intent = instant.match(instant.spoken_form(said), **_MUSIC_KW)
+    assert intent is not None and (intent.kind, intent.text) == ("media", "play")
+
+
+@pytest.mark.parametrize("said", ["play it", "play the video", "play that again", "player"])
+def test_play_with_something_that_is_not_music_keeps_its_path(said):
+    assert instant.match(instant.spoken_form(said), **_MUSIC_KW) is None

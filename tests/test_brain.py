@@ -596,6 +596,21 @@ def test_done_after_confirmed_system_actions_only_skips_the_screen_check():
     assert not any("step_done" in c["questions"] for c in decider.calls)
 
 
+def test_done_after_changing_nothing_and_saying_why_ends_the_task_at_once():
+    # 18 Dec: "play some Guns and Roses" reached the planner, which has no
+    # music search. It said so and ended; the screen check scored p=0.00 and
+    # sent it round until the turn limit, 20 s later.
+    decider = FakeDecider({"risk": 0, "step_done": 0.0})
+    brain, provider, backend, _ = make(
+        ['say "I can\'t pick an artist with these controls."\ndone "unable"\n'], decider=decider
+    )
+    brain.cfg.dry_run = False
+    result = asyncio.run(brain.run("play some Guns and Roses"))
+    assert result.status == "done" and result.summary == "unable" and result.verified_p is None
+    assert len(provider.calls) == 1
+    assert not any("step_done" in c["questions"] for c in decider.calls)
+
+
 def test_a_failed_system_action_is_still_checked():
     class Failing(Acking):
         async def execute(self, cmd, frame):

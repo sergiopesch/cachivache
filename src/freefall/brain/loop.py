@@ -1512,6 +1512,16 @@ class Brain:
                     self._log("done_trusted", turn=turn, reason="confirmed system actions only")
                     result.status, result.summary, result.verified_p = "done", summary, None
                     break
+                if not self.cfg.dry_run and not self._off_screen_ok and not self._screen_acted and self.said:
+                    # The model changed nothing in this task and said why
+                    # ("I can't select that artist with the controls I
+                    # have"). There is no effect for a screenshot to show:
+                    # the check can only say "not done" and send the model
+                    # round again (18 Dec, Sergio's spoken test: six turns
+                    # and 20 s for one request, ended at the turn limit).
+                    self._log("done_trusted", turn=turn, reason="nothing was changed")
+                    result.status, result.summary, result.verified_p = "done", summary, None
+                    break
                 p = await self._verify_done(summary) if self.cfg.verify_done else None
                 result.verified_p = p
                 if self.cfg.verify_done and not self.cfg.dry_run and p is None:

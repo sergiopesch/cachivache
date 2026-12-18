@@ -205,3 +205,37 @@ def test_time_going_backwards_starts_over():
     _, _, t = run(sh, "front", 10.0, HOLD_S + 2.5)
     v, s = sh.see(good(1.0))
     assert s is None and v.phase == "steady"
+
+
+def test_a_hint_that_flips_between_frames_is_not_shown_until_it_stays():
+    """ThinkPad, 18 Dec: with nobody posing, "Step into view" and "Step back"
+    swapped 22 times in 8 s. The card keeps its hint until another one has
+    been due for HINT_HOLD_S; the first frame's hint shows at once."""
+    from freefall.studio.capture import HINT_HOLD_S
+
+    sh = Shutter(armed=False)
+    nobody = dict(person=False)
+    edge = dict(person=True, pose="front", framed=False)
+    v, _ = sh.see(Look(0.0, **nobody))
+    assert v.hint == HINTS["nobody"]  # at once, not the pose's own hint first
+    shown = []
+    for i in range(1, 41):  # 2 s of looks that disagree every frame, ending on "nobody"
+        v, s = sh.see(Look(i * 0.05, **(edge if i % 2 else nobody)))
+        assert s is None and v.phase == "waiting"
+        shown.append(v.hint)
+    assert set(shown) == {HINTS["nobody"]}
+    start, t = 2.05, 2.05
+    while t - start < HINT_HOLD_S - 0.01:
+        v, _ = sh.see(Look(t, **edge))
+        assert v.hint == HINTS["nobody"], t
+        t = round(t + 0.05, 2)
+    v, _ = sh.see(Look(t, **edge))
+    assert v.hint == HINTS["frame"]  # it stayed: now it is shown
+
+
+def test_holding_a_hint_never_delays_the_shutter():
+    sh = Shutter(armed=False, hold=0.2, countdown=0.3)
+    sh.see(Look(0.0, person=False))
+    good = dict(person=True, pose="front", framed=True, x=0.5, y=0.5)
+    phases = [sh.see(Look(0.1 + i * 0.05, **good))[0].phase for i in range(12)]
+    assert phases[0] == "steady" and "countdown" in phases and sh.shots  # no wait for the old hint to expire

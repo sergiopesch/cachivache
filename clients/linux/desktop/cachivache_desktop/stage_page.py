@@ -126,12 +126,12 @@ class PageState:
       ("disclosed", card, ack)   confirm only after checking the native window
       ("working_latency", seconds)  acceptance to paint, including delivery
 
-    Visibility follows only the page's own ordered messages, sent right after
-    each DOM change ("shown" after a card, "empty" after the last dismiss),
-    so a late "empty" can never hide a newer card, nothing waits on animation
-    frames a hidden view may hold back, and queued messages flushed on load
-    do not show the window by themselves. A disclosure also needs a matching
-    paint report. The one-use acknowledgement stays in the host.
+    Only a matching "shown" from the page can present the window. The
+    host hides it immediately on the last dismissal. The page also sends
+    "empty" in DOM order for cases where it evicted a card the brain still
+    owns. Neither direction waits on animation frames a hidden view may
+    hold back. A disclosure also needs a matching paint report. The one-use
+    acknowledgement stays in the host.
     """
 
     def __init__(self, clock):
@@ -139,6 +139,9 @@ class PageState:
         self.loaded = False
         self.pending: list[dict] = []
         self.paint_seq = 0
+        # Track IDs until the hub dismisses them, even after paint has
+        # consumed the timer. Replacements keep their original ID.
+        self.live: set[str] = set()
         self.arrived: dict[str, _Arrival] = {}
         # Between a mask and the next card nothing may show the window: a late
         # "shown" can only belong to a card from before the mask.
@@ -150,6 +153,7 @@ class PageState:
         self.masked = True
         self.pending.clear()
         self.arrived.clear()
+        self.live.clear()
         return [("hide",)]
 
     def from_brain(self, msg: dict) -> list[tuple]:
@@ -157,6 +161,7 @@ class PageState:
             cid = msg.get("id")
             if not isinstance(cid, str) or not _ID.fullmatch(cid) or msg.get("state") not in _STATES:
                 return []
+            self.live.add(cid)
             self.masked = False
             # Two updates can share both id and state before the first paint.
             # Only the local page needs the sequence, never the stage hub.
@@ -206,7 +211,12 @@ class PageState:
                 picture_limit={"products": 12, "profile": 3, "tryon": 1}.get(kind, 0) if isinstance(kind, str) else 0,
             )
         elif msg.get("type") == "dismiss":
-            self.arrived.pop(str(msg.get("id", "")), None)
+            cid = msg.get("id")
+            if isinstance(cid, str) and cid in self.live:
+                self.live.remove(cid)
+                self.arrived.pop(cid, None)
+                if self.loaded and not self.live:
+                    return [("hide",), ("run", msg)]
         if self.loaded:
             return [("run", msg)]
         self.pending.append(msg)
@@ -270,4 +280,5 @@ class PageState:
         self.loaded = False
         self.pending.clear()
         self.arrived.clear()
+        self.live.clear()
         return [("hide",)] + ([("page", False)] if was else [])

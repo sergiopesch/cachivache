@@ -1039,6 +1039,14 @@ def main():
                 assert evaluate("!document.querySelector('article')")
                 assert not any(visible) and not stage.window.get_visible() and not stage.state.arrived
             stage.window.disconnect(handler)
+            # A visible last card must hide in the same GTK turn, before
+            # evaluating any more JavaScript or waiting for a page reply.
+            for message in (working, track):
+                show(message)
+                assert stage.window.get_visible()
+                stage.show({"type": "dismiss", "v": 1, "id": message["id"]})
+                assert not stage.window.get_visible()
+                assert evaluate("!document.querySelector('article')")
             # Working labels come from the renderer, never the request.
             show(volume)
             for label, expected in (

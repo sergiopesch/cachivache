@@ -357,6 +357,37 @@ def test_cancelled_update_cannot_open_the_window_even_after_id_reuse():
     assert st.from_page(_shown("c_1", 2)) == []
 
 
+def test_last_dismissal_hides_before_webkit_even_after_paint_and_replacement():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("c_1"))
+    st.from_page(_shown("c_1", 1))
+    st.from_page(_paint(1))
+    st.from_brain(_card("c_2"))
+    dismiss = {"type": "dismiss", "id": "c_2"}
+    assert st.from_brain(dismiss) == [("run", dismiss)]  # c_1 still visible
+    assert st.from_page(_shown("c_2", 2)) == []
+    st.from_brain(_card("c_1"))
+    st.from_page(_shown("c_1", 3))
+    st.from_page(_paint(3))
+    assert not st.arrived
+    last = {"type": "dismiss", "id": "c_1"}
+    assert st.from_brain(last) == [("hide",), ("run", last)]
+    assert st.from_brain(last) == [("run", last)]
+
+
+@pytest.mark.parametrize("reset", ["mask", "gone"])
+def test_old_card_does_not_delay_hiding_after_reset(reset):
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("old"))
+    getattr(st, reset)()
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("new"))
+    last = {"type": "dismiss", "id": "new"}
+    assert st.from_brain(last) == [("hide",), ("run", last)]
+
+
 def test_a_late_empty_cannot_hide_a_newer_card():
     clock = _Clock()
     st = stage_page.PageState(clock)

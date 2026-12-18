@@ -2952,6 +2952,23 @@ def test_a_router_command_never_runs_past_the_guards(monkeypatch, said, reply):
     assert not any(c["line"].startswith(("media", "volume")) or "https://" in c["line"] for c in sent)
 
 
+@pytest.mark.parametrize(
+    "said, reply",
+    [
+        ("How do I open GitHub?", "DO go to GitHub"),  # round 35c: opened it 3 of 3
+        ("Please don't put YouTube on.", "DO go to YouTube"),
+        ("No pongas YouTube ahora.", "DO go to YouTube"),
+        ("Explain how to open the calculator.", "DO open Calculator"),
+    ],
+)
+def test_a_question_or_refusal_about_opening_opens_nothing_and_is_not_planned(monkeypatch, said, reply):
+    planned = []
+    caps = ["media.mpris", "open.url", "open.app_only", "system.exact"]
+    seen = asyncio.run(_decided(monkeypatch, said, reply, caps, planned))
+    assert not [c for e in seen if e["type"] == "computer.commands" for c in e["data"]["cmds"]]
+    assert not planned
+
+
 def test_an_app_the_router_names_opens_app_only(monkeypatch):
     planned = []
     caps = ["media.mpris", "open.app_only"]

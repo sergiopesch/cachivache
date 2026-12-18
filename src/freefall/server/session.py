@@ -2064,7 +2064,7 @@ class Session:
             return intent if self._DO_VOLUME.fullmatch(intent.text) else None
         if intent.kind != "open":
             return None
-        if self._NOT_OPEN.search(request):
+        if self._NOT_OPEN.search(request) or self._NO_OPEN.search(request.replace("\u2019", "'")):
             # 18 Dec round 31: "Close or brave windows." came back as
             # DO open brave windows. Nothing opens for a request to close.
             return None
@@ -2193,6 +2193,13 @@ class Session:
             )
             if intent is not None:
                 return await self.run_instant(t, intent, stt_ms=b.stt_ms, budget=self._left(started))
+            if re.match(r"(?:open|go to)\b", out.text.strip(), re.I) and self._NO_OPEN.search(
+                request.replace("\u2019", "'")
+            ):
+                # Round 35c: "how do I open X?" came back as DO open X. His
+                # words ask about opening or refuse it: nothing opens, and
+                # the planner does not work the screen for it either.
+                return await self._asked_not_told(t, "a question or refusal about opening")
             out = None
         if out is None and subject is not None:
             # "What about in Madrid?" is never a reason to work the screen

@@ -342,6 +342,52 @@ def check_studio(stage, show, evaluate):
     evaluate(
         "delete window.studioBounds; delete window.beforeStudioLoad; delete window.firstStudio; delete window.nextStudio"
     )
+    # A bounded baseline frame header with no scan passes the size check
+    # but fails in WebKit. Never leave just the other pose labelled Saved.
+    damaged = "data:image/jpeg;base64,/9j/wAAICAABAAEA"
+    assert evaluate(f"isInlineJpeg('{damaged}', 720, 98304, true)")
+    partial = profile([photos[0], photos[1] | {"image": damaged}])
+    partial["data"]["saved"] = True
+    show(partial)
+    wait_for(lambda: evaluate("!!document.querySelector('#focus .cc-notice')"))
+    assert evaluate("""document.querySelector('#focus .cc-message').textContent === 'Try taking the photos again.'
+        && !document.querySelector('.cc-studio, img, .cc-muted')
+        && document.querySelector('#focus .cc-status').textContent === 'Card failed to load'
+        && document.activeElement.matches('#focus .cc-close')""")
+
+    # Force the second pose to fail between paint samples. Reuse the
+    # loaded first pose so this does not depend on decoder scheduling.
+    show(profile(photos[:1]))
+    wait_for(lambda: evaluate("!!document.querySelector('.cc-portrait img')"))
+    evaluate("""(() => {
+        const focus = document.querySelector('#focus');
+        const loaded = focus.querySelector('.cc-portrait img');
+        const observer = new MutationObserver(() => {
+            observer.disconnect();
+            const [front, side] = focus.querySelectorAll('.cc-portrait');
+            front.replaceChildren(loaded);
+            const fail = side.pendingImage.onerror;
+            side.pendingImage.onerror = null;
+            requestAnimationFrame(fail);
+        });
+        observer.observe(focus, {childList: true, subtree: true});
+    })()""")
+    log = StringIO()
+    with redirect_stderr(log):
+        show(partial)
+    assert log.getvalue().strip().endswith(" thumbnails=1"), log.getvalue()
+    assert evaluate("!!document.querySelector('#focus .cc-notice') && !document.querySelector('img')")
+
+    # A decoder callback from an earlier card must leave its replacement alone.
+    assert evaluate(f"""(() => {{
+        const host = document.createElement('div');
+        renderCard(host, {json.dumps(partial)});
+        const fail = host.querySelector('.cc-portrait').pendingImage.onerror;
+        renderCard(host, {json.dumps(profile(photos[:1]))});
+        fail();
+        return !!host.querySelector('.cc-studio') && !host.querySelector('.cc-notice')
+            && host.querySelector('.cc-status').textContent === '';
+    }})()""")
     for msg in (
         profile([]),
         profile(photos) | {"state": "error"},
@@ -403,8 +449,16 @@ def check_tryon(stage, show, evaluate, *, timings=False):
         stage.clear()
         return
 
-    sending = card("tryon", name, name=name, provider="FASHN", sending=True)
+    confirmed = []
+    stage.on_shown = lambda cid, ack: confirmed.append((cid, ack))
+    sending = card("tryon", name, name=name, provider="FASHN", sending=True, ack="notice_1")
     show(sending)
+    assert confirmed == [("tryon", "notice_1")]
+    # An oversized item pushes the provider line outside the viewport.
+    show(sending | {"data": sending["data"] | {"ack": "clipped", "name": "Long jacket " * 400}})
+    assert evaluate("document.querySelector('.cc-disclosure').getBoundingClientRect().top >= innerHeight")
+    show(sending | {"data": sending["data"] | {"ack": "notice_2"}})
+    assert confirmed == [("tryon", "notice_1"), ("tryon", "notice_2")]
     assert evaluate("""(() => {
         const note = document.querySelector('#focus [data-private=true] .cc-message');
         return note && note.textContent.includes('your photo') && note.textContent.includes('FASHN')
@@ -455,6 +509,8 @@ def check_tryon(stage, show, evaluate, *, timings=False):
         show(msg)
         assert evaluate("""!!document.querySelector('#focus .cc-notice') && !document.querySelector('img, a, [data-action=buy]')
             && document.activeElement.matches('#focus .cc-close')""")
+    assert len(confirmed) == 2
+    stage.on_shown = None
     stage.clear()
 
 
@@ -471,12 +527,29 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
         })()"""
         return json.loads(evaluate(script, text=True))
 
+    # Exercise all stage.v1 kinds, including the plain text previews.
+    photo = dict(
+        pose="front",
+        unaltered=True,
+        image=evaluate("document.createElement('canvas').toDataURL('image/jpeg')", text=True),
+    )
+    refusal = card("status", "That didn't work", variant="notice", text="Please try again.")
     cases = (
         ("working", volume),
         ("working", track),
         ("weather", forecast),
         ("searching", card("answer", "How do I care for a wool coat?", text="Brush it gently.")),
         ("shopping", card("products", "Jackets", items=[dict(name="Coat", price="£49")])),
+        ("searching", refusal | {"state": "error", "private": False}),
+        ("searching", card("results", "Wool care", items=[dict(title="Care guide", url="https://example.org")])),
+        ("working", card("camera", "Camera", phase="waiting")),
+        ("working", card("profile", "Studio view", photos=[photo])),
+        ("working", card("tryon", "Jacket", sending=True, name="Jacket", provider="FASHN")),
+        ("working", card("confirm", "Start again?", text="Replace this selection?")),
+        ("working", card("did_you_mean", "Which one?", text="Coat or jacket?")),
+        ("working", card("outfit", "Outfit", text="Jacket and trousers")),
+        ("working", card("avatar3d", "Avatar", text="Front view")),
+        ("working", card("compare", "Compare", text="Two jackets")),
     )
     for count in range(3):
         for label, result in cases:
@@ -489,6 +562,8 @@ def check_working_position(stage, show, evaluate, track, volume, forecast):
             start = positions()
             show(result | {"id": pending["id"]})
             assert evaluate("document.activeElement.matches('#focus .cc-close')")
+            if result["state"] == "error":
+                assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
             end = positions()
             assert max(abs(a - b) for a, b in zip(start, end, strict=True)) <= 1, (result["title"], start, end)
     stage.clear()
@@ -840,6 +915,11 @@ def main():
                 show(notice)
                 assert evaluate("document.querySelector('#focus [data-card-id=status]').offsetWidth > 0")
                 assert evaluate("document.querySelector('#rail').getClientRects().length === 0")
+                assert evaluate("""(() => {
+                    const r = document.querySelector('#focus .cc-notice').getBoundingClientRect();
+                    return Math.abs(r.x + r.width / 2 - innerWidth / 2) <= 1
+                        && Math.abs(r.y + r.height / 2 - innerHeight / 2) <= 1;
+                })()"""), "A standalone speech notice should stay centred"
                 assert evaluate("document.querySelectorAll('#rail article').length === 2")
                 if manual:
                     dismiss_focused("status", "#focus article[data-card-id=info]")

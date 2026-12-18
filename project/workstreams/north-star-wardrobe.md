@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is overlapping priced product pictures with the shop search
+for #506 on `agent/codex/speed-shop-pictures` in the session, shop
+thumbnail queue and offline tests.
+
 Codex is measuring WebKit helper lifetimes at shutdown for #506 on
 `agent/codex/stage-quit` in the desktop stage and its offline checks.
 
@@ -54,12 +58,21 @@ Codex is checking final WebKit stage cleanup for #261 on
 `agent/codex/stage-release` in the desktop host, offline window check
 and synthetic WebGL viewer probe (#180).
 
+Codex is checking refusals that replace Working in the Linux stage
+and its WebKit fixture on `agent/codex/refusal-position` (#506).
+
 Codex is checking the position of Working, the result heading and Dismiss
 on `agent/codex/working-position` in the desktop stage and offline fixture
 for #436 and #506.
 
+Codex is checking failed studio JPEGs on `agent/codex/studio-decode`
+for #526 in the stage renderer and the offline WebKit fixture.
+
 Codex is building the private studio profile card for #526 in the Linux
 stage on `agent/codex/studio-view` with synthetic WebKit checks.
+
+Codex is confirming the visible provider notice before upload for #538
+on `agent/codex/stage-shown` in the desktop stage, link and offline tests.
 
 Codex is drawing the private try-on card and checking its picture count
 on `agent/codex/tryon-card` for #538 in the desktop stage and offline checks.

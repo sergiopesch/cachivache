@@ -100,6 +100,17 @@
     }
   }
 
+  // The host owns the one-use token. Only report a disclosure if the
+  // complete provider line was in the foreground for a paint interval.
+  function visibleDisclosure(slot) {
+    if (document.hidden || slot.parentNode !== focus) return false;
+    const note = slot.querySelector(".cc-disclosure");
+    if (!note) return false;
+    const r = note.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.top >= 0 && r.left >= 0
+      && r.bottom <= innerHeight && r.right <= innerWidth;
+  }
+
   function card(msg) {
     let slot = slots.get(msg.id);
     if (!slot) {
@@ -130,7 +141,7 @@
     target?.focus();
     restoreReadingPosition(slot);
     // Visibility: sent at once, in order with "empty", because a hidden view
-    // may hold animation frames back. "painted" below is for timing only.
+    // may hold animation frames back. This alone never confirms disclosure.
     post({ type: "shown" });
     const paint = { card: msg.id, state: msg.state, paint_seq: msg.paint_seq };
     const pictures = ["products", "profile", "tryon"].includes(msg.kind);
@@ -148,15 +159,22 @@
       // Count loaded images just before this card can first paint. More
       // may load before the acknowledgement. Keep pendingPaint unchanged
       // so an eviction between frames still carries only the update ID.
+      const disclosed = msg.kind === "tryon" && msg.data?.sending === true && visibleDisclosure(slot);
       const thumbnails = pictures ? slot.querySelectorAll("[data-inline-jpeg] img").length : 0;
       requestAnimationFrame(() => {
         if (slots.get(paint.card) !== slot || slot.pendingPaint !== paint) return;
         slot.pendingPaint = null;
         if (pictures) {
           paint.thumbnails = thumbnails;
-          paint.thumbnails_next = slot.querySelectorAll("[data-inline-jpeg] img").length;
-          paint.thumbnails_expected = slot.querySelectorAll("[data-inline-jpeg]").length;
+          // If a decoder error removed the studio set between frames,
+          // only the first sample describes it. The host accepts that alone.
+          const next = slot.querySelectorAll("[data-inline-jpeg] img").length;
+          if (next >= thumbnails) {
+            paint.thumbnails_next = next;
+            paint.thumbnails_expected = slot.querySelectorAll("[data-inline-jpeg]").length;
+          }
         }
+        if (disclosed && visibleDisclosure(slot)) paint.disclosed = true;
         post({ type: "painted", ...paint });
       });
     });

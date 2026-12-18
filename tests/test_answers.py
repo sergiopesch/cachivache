@@ -1154,6 +1154,80 @@ def test_without_a_partial_callback_answer_is_unchanged():
     assert out.text == "Cloudy." and "first_text" not in out.ms
 
 
+@pytest.mark.parametrize(
+    "said,clause",
+    [
+        (
+            "Okay so, um, I was wondering what's the weather in Lisbon because we might go out.",
+            "Okay so, um, I was wondering what's the weather in Lisbon because we might go out.",
+        ),
+        ("I wonder how tall the Eiffel Tower is.", "I wonder how tall the Eiffel Tower is."),
+        (
+            "It was a long day. I was just wondering if it will rain in Paris.",
+            "I was just wondering if it will rain in Paris.",
+        ),
+        # Wondering that asks nothing stays chatter.
+        ("I wonder why he said that.", None),
+        ("I was wondering about that jacket.", None),
+        ("Yeah, I wonder.", None),
+        # Codex on #536: an unfinished one asks nothing.
+        ("I wonder if", None),
+        ("I was wondering whether.", None),
+        ("I wonder what.", None),
+    ],
+)
+def test_a_question_asked_sideways_is_a_request(said, clause):
+    assert answers.spoken_clause(said) == clause
+
+
+def test_a_request_inside_a_weather_questions_reason_is_not_run():
+    """Bot review on #536: "… because we might go out and play some music"
+    was split, and the music played. Those words are the reason."""
+    said = "What's the weather in Lisbon because we might go out and play some music."
+    assert answers.spoken_requests(said) == [said]
+    assert answers.weather_place(said) is None  # whole to the router, no forecast guessed
+    # The split that was meant (#433) still works.
+    assert answers.spoken_requests("What's the weather in London tomorrow and play some music?") == [
+        "What's the weather in London tomorrow",
+        "play some music?",
+    ]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "I was wondering how to pause and open Firefox.",
+        "I wonder what happens if I close this and then delete it.",
+        "I was just wondering who sang that, and when.",
+    ],
+)
+def test_a_sideways_question_is_never_split_into_requests(said):
+    """Bot review on #536: "…how to pause" and "open Firefox" were run as
+    two requests. A question is one question, however it is asked."""
+    assert answers.spoken_requests(said) == [said]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "what's the weather in Lisbon because we might go out, actually make that Paris",
+        "what's the weather in Lisbon because we might go out, please play some jazz",
+        "qué tiempo hace en Madrid porque quiero salir, pon música",
+        "what's the weather in London because we might go out wait make that Paris",
+        "qué tiempo hace en Madrid porque quiero salir no en Barcelona",
+    ],
+)
+def test_a_weather_question_with_more_after_its_reason_is_neither_forecast_nor_searched_early(said):
+    clause = answers.spoken_clause(said) or said
+    assert answers.weather_place(clause) is None and answers.early_query(clause) is None
+
+
+def test_the_sideways_weather_question_becomes_a_forecast_and_its_web_query_has_only_the_city():
+    said = "Okay so, um, I was wondering what's the weather in Lisbon this weekend because we might go out."
+    assert answers.weather_place(answers.spoken_clause(said)) is None  # the weekend is not on the forecast card
+    assert answers.early_query(answers.spoken_clause(said)) == "weather Lisbon this weekend"  # none of his other words
+
+
 def test_a_direct_answer_is_reported_as_the_router_writes_it():
     """17 Dec, installed app: a two-sentence answer showed only Working
     for 2.6 s, then all of it at once. It is the router's own line."""
@@ -2252,3 +2326,150 @@ def test_router_and_answer_ask_for_the_lowest_reasoning_effort_the_model_has():
         assert route["max_tokens"] == answers.ROUTE_MAX_TOKENS
         assert {k: v for k, v in route.items() if k == "effort"} == expected
         assert {k: v for k, v in summary.items() if k == "effort"} == expected
+
+
+@pytest.mark.parametrize(
+    "said, planned",
+    [
+        ("I was wondering how to pause and open Firefox.", False),
+        ("Um, I wonder if you could open Firefox for me.", False),
+        ("Open Firefox and go to the news.", True),  # told, not wondered: the planner as before
+    ],
+)
+def test_a_sideways_question_the_router_reads_as_an_action_is_never_acted_on(monkeypatch, said, planned):
+    """ThinkPad, 18 Dec, #536: "I was wondering how to pause and open
+    Firefox." went router ACT -> planner 7 times in 10, which paused the
+    music and opened Firefox. A sentence of that form asks; nothing is done."""
+    from freefall.server import session as session_mod
+
+    from test_server import HEADER, client, send
+
+    class Heard:
+        async def transcribe(self, pcm, rate):
+            return said
+
+    async def act(request, provider, key, **kw):
+        return None  # the router said ACT
+
+    plans = []
+
+    async def plan(self, b, t, **kw):
+        plans.append(kw.get("request"))
+        return await self._answer_finished(t)
+
+    monkeypatch.setattr(session_mod, "make_stt", lambda *a, **k: Heard())
+    monkeypatch.setattr(answers, "answer", act)
+    monkeypatch.setattr(session_mod.Session, "plan", plan)
+
+    async def run():
+        async with client(platform="linux", capabilities=["answers.disclosed"]) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 12000)
+            await send(ws, "input.audio.end")
+            errors = []
+            async with asyncio.timeout(5):
+                while True:
+                    ev = json.loads(await ws.recv())
+                    if ev["type"] == "error":
+                        errors.append(ev["data"]["code"])
+                    if ev["type"] == "task.updated" and ev["data"]["state"] in ("done", "stopped", "failed"):
+                        break
+            return errors
+
+    errors = asyncio.run(run())
+    assert bool(plans) is planned
+    assert errors == ([] if planned else ["unclear"])
+
+
+def test_wondered_reads_only_the_sideways_form():
+    assert answers.wondered("Okay so, um, I was wondering how to pause and open Firefox")
+    assert answers.wondered("I wonder if you could open Firefox")
+    assert not answers.wondered("How do I pause and open Firefox?")
+    assert not answers.wondered("Open Firefox, I wonder what is on")
+    assert not answers.wondered("I wonder if")
+    # Codex on #536: behind an aside it is still the request.
+    assert answers.wondered("It is late. I was wondering how to pause and open Firefox.")
+    assert not answers.wondered("I was wondering about that. Open Firefox and go to the news.")
+
+
+@pytest.mark.parametrize("said", [None, "It is late. I was wondering how to pause and open Firefox."])
+@pytest.mark.parametrize("typed", [True, False])
+@pytest.mark.parametrize(
+    "case", ["no answer model", "activated again", "activated after an answer", "no answer tier", "told"]
+)
+def test_no_other_path_takes_a_sideways_question_to_the_planner(monkeypatch, case, typed, said):
+    """Codex on #536: with the answer model missing the request went
+    straight to the planner, and task.activate on the refused (or answered)
+    task planned its title."""
+    from freefall.server import session as session_mod
+
+    from test_server import HEADER, client, send
+
+    said = said or "I was wondering how to pause and open Firefox."
+    if case == "told":  # the control: an instruction still plans, also behind an aside
+        said = "It is late. Open Firefox and go to the news."
+
+    class Heard:
+        async def transcribe(self, pcm, rate):
+            return said
+
+    async def routed(request, provider, key, **kw):
+        if case == "activated after an answer":
+            return answers.Outcome("answer", "Press the pause key, then open it from the app grid.", ms={"route": 1.0})
+        return None
+
+    plans = []
+
+    async def plan(self, b, t, **kw):
+        plans.append(t.title)
+        return await self._answer_finished(t)
+
+    real = session_mod.get_provider
+
+    def no_model(name, *a, **k):
+        if name == "fake:router":  # the answer model only: the planner's own is there
+            raise RuntimeError("no key")
+        return real(name, *a, **k)
+
+    monkeypatch.setattr(session_mod, "make_stt", lambda *a, **k: Heard())
+    monkeypatch.setattr(answers, "answer", routed)
+    monkeypatch.setattr(session_mod.Session, "plan", plan)
+    if case == "no answer model":
+        monkeypatch.setattr(session_mod, "get_provider", no_model)
+
+    async def finished(ws):
+        errors = []
+        async with asyncio.timeout(5):
+            while True:
+                ev = json.loads(await ws.recv())
+                if ev["type"] == "error":
+                    errors.append(ev["data"]["code"])
+                if ev["type"] == "task.updated" and ev["data"]["state"] in ("done", "stopped", "failed"):
+                    return errors, ev["data"]["task_id"]
+
+    async def run():
+        async with client(platform="linux", capabilities=["answers.disclosed"]) as (ws, s):
+            s.cfg.answers = "" if case == "no answer tier" else "fake:router"
+            if typed:
+                await send(ws, "input.text.append", text=said)
+            else:
+                await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 12000)
+                await send(ws, "input.audio.end")
+            errors, task = await finished(ws)
+            if case != "no answer model":
+                await send(ws, "task.activate", task_id=task)
+                more, _ = await finished(ws)
+                errors += more
+            return errors
+
+    errors = asyncio.run(run())
+    if case == "told":
+        assert len(plans) == 2 and errors == []  # planned, and planned again when activated
+        return
+    expected = {
+        "no answer model": ["unclear"],
+        "activated again": ["unclear", "unclear"],
+        "activated after an answer": ["unclear"],
+        "no answer tier": ["unclear", "unclear"],
+    }
+    assert plans == [] and errors == expected[case]

@@ -2,6 +2,7 @@
 (offline: fake router outcome, fake shop stream, real stage hub)."""
 
 import asyncio
+from collections import OrderedDict
 from decimal import Decimal
 
 import pytest
@@ -552,3 +553,124 @@ def test_a_fetch_that_adds_no_picture_sends_no_second_ready_card(monkeypatch, se
     ready = [m for m in shown if m.get("type") == "card" and m["state"] == "ready"]
     assert len(ready) == (2 if second_arrives else 1)
     assert [i.get("thumb") for i in ready[-1]["data"]["items"]] == [art, art if second_arrives else None]
+
+
+def _picture_search(monkeypatch, stream, fetch, *, connected=True):
+    from freefall.shop import thumbs
+
+    async def answer(*a, **kw):
+        return answers.Outcome("shop", "", "black jacket", ms={"route": 1.0})
+
+    monkeypatch.setattr(shop, "stream", stream)
+    monkeypatch.setattr(shop, "brave", lambda k: None)
+    monkeypatch.setattr(thumbs, "_cache", OrderedDict())
+    monkeypatch.setattr(thumbs, "_failed", OrderedDict())
+    monkeypatch.setattr(thumbs.cover, "fetch", fetch)
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "k")
+    _, shown, _ = _stage_session_answer(monkeypatch, connected, answer)
+    return [c for c in shown if c.get("kind") == "products" and c["state"] == "ready"]
+
+
+def _jacket(n, priced=True):
+    return Product(
+        brand="Zara",
+        name="Jacket",
+        url=f"{ZARA}?v={n}",
+        images=(f"https://cdn.trychannel3.com/{n}.jpg",),
+        price=Decimal(25) if priced else None,
+    )
+
+
+def test_a_priced_picture_can_arrive_during_search_and_a_swap_skips_the_old_picture(monkeypatch):
+    art = "data:image/jpeg;base64,AAAA"
+    started = asyncio.Event()
+    asked = []
+
+    async def stream(*a, **kw):
+        yield _jacket(0, priced=False)
+        yield _jacket(1)
+        await asyncio.wait_for(started.wait(), 2)
+        yield shop.Swap(_jacket(0).url, _jacket(2))
+
+    async def fetch(url, *, cache, **kw):
+        asked.append(url)
+        cache[url] = art
+        started.set()
+        return art
+
+    ready = _picture_search(monkeypatch, stream, fetch)
+    assert asked == [_jacket(i).images[0] for i in (1, 2)]
+    assert ready[0]["data"]["items"][1]["thumb"] == art
+    assert all(i.get("thumb") == art for i in ready[-1]["data"]["items"])
+
+
+@pytest.mark.parametrize("end", ["dismiss", "stop", "error"])
+def test_an_interrupted_search_drops_the_picture_queue(monkeypatch, end):
+    hubs = _hub_spy(monkeypatch)
+    started, cancelled = asyncio.Event(), asyncio.Event()
+    asked = []
+
+    async def stream(*a, **kw):
+        yield _jacket(1)
+        await asyncio.wait_for(started.wait(), 2)
+        hub = hubs[0]
+        if end == "error":
+            raise ValueError
+        if end == "dismiss":
+            await hub.action(next(iter(hub.cards)), "dismiss")
+        else:
+            hub.stop_filling()
+        await asyncio.wait_for(cancelled.wait(), 2)
+        yield _jacket(2)
+
+    async def fetch(url, **kw):
+        asked.append(url)
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cancelled.set()
+
+    ready = _picture_search(monkeypatch, stream, fetch)
+    assert cancelled.is_set() and asked == [_jacket(1).images[0]]
+    assert len(ready) == (1 if end == "stop" else 0)
+
+
+def test_a_search_without_a_window_starts_no_pictures(monkeypatch):
+    asked = []
+
+    async def stream(*a, **kw):
+        yield _jacket(1)
+
+    async def fetch(url, **kw):
+        asked.append(url)
+
+    assert not _picture_search(monkeypatch, stream, fetch, connected=False)
+    assert not asked
+
+
+def test_a_picture_finishing_during_ready_publish_still_reaches_the_window(monkeypatch):
+    from freefall.server.stage import StageHub
+
+    art = "data:image/jpeg;base64,AAAA"
+    publishing, finished = asyncio.Event(), asyncio.Event()
+    publish = StageHub.publish
+
+    async def hold_ready(hub, card, **kw):
+        if card["kind"] == "products" and card["state"] == "ready":
+            publishing.set()
+            await asyncio.wait_for(finished.wait(), 2)
+        return await publish(hub, card, **kw)
+
+    async def stream(*a, **kw):
+        yield _jacket(1)
+
+    async def fetch(url, *, cache, **kw):
+        await publishing.wait()
+        cache[url] = art
+        finished.set()
+        return art
+
+    monkeypatch.setattr(StageHub, "publish", hold_ready)
+    ready = _picture_search(monkeypatch, stream, fetch)
+    assert [c["data"]["items"][0].get("thumb") for c in ready] == [None, art]

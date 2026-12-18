@@ -58,13 +58,27 @@ def test_a_lookup_that_failed_early_gets_its_usual_try():
     asyncio.run(run())
 
 
-def test_an_unused_lookup_is_cancelled_when_its_time_is_up_and_the_store_is_bounded():
+def test_an_unused_lookup_is_cancelled_when_its_time_is_up_and_the_store_is_bounded(monkeypatch):
     async def run():
+        # A pause during setup must not expire a lookup before we test
+        # capacity. Keep the real event loop and advance only its clock.
+        loop = asyncio.get_running_loop()
+        now = loop.time()
+        monkeypatch.setattr(loop, "time", lambda: now)
         ahead, cancelled = Ahead(ttl=0.02), []
+
+        async def advance(seconds):
+            # Run all timers due by the new time, including the cancelled
+            # lookups they wake, before checking the store.
+            nonlocal now
+            reached = asyncio.Event()
+            loop.call_later(seconds, reached.set)
+            now += seconds
+            await reached.wait()
 
         async def slow(n):
             try:
-                await asyncio.sleep(5)
+                await asyncio.Future()
             except asyncio.CancelledError:
                 cancelled.append(n)
                 raise
@@ -72,10 +86,10 @@ def test_an_unused_lookup_is_cancelled_when_its_time_is_up_and_the_store_is_boun
         for n in range(MAX_ENTRIES + 2):
             ahead.start(("search", n), lambda n=n: slow(n))
             await asyncio.sleep(0)  # each one is under way before the next
+        await advance(0.01)
         assert len(ahead) == MAX_ENTRIES
-        await asyncio.sleep(0.01)
         assert sorted(cancelled) == [0, 1]  # the oldest made room
-        await asyncio.sleep(0.05)
+        await advance(0.011)
         assert len(ahead) == 0 and len(cancelled) == MAX_ENTRIES + 2
 
     asyncio.run(run())

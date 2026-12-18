@@ -64,10 +64,11 @@ cards in place.
 
 When the result replaces a working caption, the first line, badge and
 Dismiss button stay in place. Compare [Searching…](pending-search-light.png)
-with [the answer](result-search-light.png) in the narrow WebKit window.
-Both captures use a fictional question. The offline check measures all
-three positions and checks keyboard focus for volume, music, weather,
-answers and products with up to two earlier cards.
+with [the answer](result-search-light.png) or [a refusal](refusal-search-light.png)
+in the narrow WebKit window. The captures use fictional data. The offline
+check measures all three positions and checks keyboard focus across the
+14 card kinds, with up to two earlier cards. It uses plain text for cards
+that still have preview content.
 
 The offline window check streams products into the working slot, checks
 keyboard focus and cancels a second request. The desktop logs arrival to paint for
@@ -117,12 +118,16 @@ The camera card gives way to a private studio card. It shows up to
 three checked poses on white. Each picture keeps its proportions and
 the caption stays in place while the JPEG loads. The card distinguishes
 a dry run from a confirmed save. Empty or invalid sets show a retry notice.
+If WebKit cannot open one photo, the notice replaces all the poses and
+the save label. Dismiss keeps keyboard focus.
 
 Only inline baseline JPEGs up to 720 px per side and 96 KiB each are
 accepted. The WebKit check uses synthetic colour panels, including a
 landscape panel, and measures the frames and captions before and after
 loading. The local paint log uses the same three counts as the product
-card below, with a limit of three. It contains no picture data.
+card below, with a limit of three. If the notice removes a loaded pose
+between samples, the log gives only the first count. It contains no
+picture data.
 
 ## Try-on
 
@@ -130,6 +135,14 @@ The private sending card names the item and tells you which provider
 will receive your photo. The result shows the item, price when available,
 provider and percentage of the picture generated. Dismiss is the only
 action. The stage ignores the shop link.
+
+Before a try-on upload, the brain can ask whether the provider notice
+appeared. The desktop keeps the one-use acknowledgement out of the page
+and logs. It replies only for the latest private sending card, after the
+whole notice has been in view across two animation callbacks in a mapped,
+unminimised window. Closing, replacing or masking the card before paint
+cancels the reply. This checks what the app displayed. It cannot tell
+whether you read the notice or another app covered the window.
 
 The result needs a private card, an explicit `unaltered: true` from the
 brain and a single inline baseline JPEG up to 1024 px per side and
@@ -149,6 +162,11 @@ each at most 240 pixels on its longest side and 16 KiB. A missing or
 invalid picture leaves the bag in place. The live stage check uses
 local test images and checks the row positions, limits and replacement
 of a previous picture.
+
+Once the window receives a priced item, its picture can load while
+the search continues. An unpriced item waits until the list is ready
+because the catalogue may replace it. The list never waits for pictures.
+Any that finish late arrive together in one update.
 
 A repeat search can show cached pictures with the first results. The
 shop fetches each missing picture once per list, even when several items
@@ -217,8 +235,9 @@ keeps your reading position.
 See the [light](answer-light.png) and [dark](answer-dark.png) WebKit captures
 at 375 × 700 with a fictional wool care question and source.
 
-A temporary speech notice sits alone in the centre. Dismiss it or wait
-for the brain to clear it and the previous card returns. When the notice
+A standalone speech notice sits in the centre. A refusal that replaces
+Working stays where the caption was, even as earlier cards disappear.
+Dismiss the notice or wait for it to clear and the previous card returns. When the notice
 expires, the previous control regains focus if it still exists.
 This also works when a refusal replaces the working card in place
 while a button on an earlier card has focus. Manual dismissal moves

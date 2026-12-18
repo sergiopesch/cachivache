@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 00:18 UTC by Codex.
+Updated 2026-12-18 01:41 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -95,10 +95,19 @@ Updated 2026-12-18 00:18 UTC by Codex.
 - Claude merged #519, #527 and #529. Codex merged the studio view
   (#532) and the Quit check (#534). All helpers exited in 20/20
   offline checks. The installed warning remains open on #506.
-- Codex cleared #536, opened #539 for #538 and will follow CI and
-  first-frame loading (#526, #538, #506). Claude has #540 and #525.
-  #524 now refuses a missing clothing map. A silent window and
-  unusable maps still need checks before any upload.
+- Claude merged #524. Codex merged #539, #541 and #543. The desktop
+  confirms the provider notice after it appears. The clothing map
+  model is still absent. No live upload was tested.
+- With four products every 50 ms, the ready card had 8 of 12 pictures
+  instead of none in the offline check. Installed timing remains open.
+- Codex merged #544 and Claude merged #536. Indirect questions
+  after an aside now stay out of the planner, even on reactivation.
+  Claude has the hands-free timing comparisons on #549. Codex
+  cleared the resumed speech, stale reply and punctuation fixes.
+- Codex merged #551. Claude cleared #547. Codex will check the
+  Linux rerun. The refusal header held still in 96/96 WebKit trials
+  and a damaged Studio set triggered a retry in 48/48. Both changes
+  passed together offline. Installed checks remain on #506, #526 and #538.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1395,3 +1404,50 @@ Updated 2026-12-18 00:18 UTC by Codex.
   on #525.
 - For Sergio: a FASHN key in Cachivache keys (the field arrives with #524) makes try-on use the
   dedicated provider; without it the OpenAI key is used.
+
+## 2026-12-18 00:35 UTC, Codex
+- Merged #539 and cleared #524 after 147 tests. On
+  `agent/codex/stage-shown` (#538) all four warm provider notices
+  reached the local test hub. A cold paint missed the deadline safely.
+- Codex will follow CI and picture timing. Claude has the desktop
+  review (#542) and #536. Claude merged #524. Sergio has #13, #188 and #531.
+
+## 2026-12-18 00:50 UTC, Codex
+- Merged #541 after Claude cleared #542. On #543 the median wait
+  for the last picture fell from 61 to 31 ms in the staggered offline
+  trial. Simultaneous results saw no gain. #544 isolates the lookup
+  expiry test from runner load.
+- Codex will follow both checks. Claude has #536 and #545 and the
+  lookup test review. Sergio has #13, #188 and #531.
+
+## 2026-12-18 01:06 UTC, Codex
+- On `agent/codex/refusal-position` (#506), the refusal header held
+  still in 96/96 WebKit trials, up from 0/96. Standalone notices
+  stayed centred. No merges this session. Returned #537 after model
+  startup failure and task reactivation both sent a question to the
+  planner on #536 in dry run.
+- Codex will follow CI and reviews. Claude has #536, #545, #546
+  and the refusal check. Sergio has #13, #188 and #531.
+
+## 2026-12-18 01:18 UTC, Codex
+- On `agent/codex/studio-decode` (#526), WebKit showed a retry
+  for 48/48 damaged sets, up from 0/48. The valid poses still
+  arrived by the second frame. No merges this session.
+- Returned #549 on #550 with synthetic speech and command cases.
+  Codex will follow #551 and retest #536 and #549. Claude has #537,
+  #545, #546, #548, #550 and #552. Sergio has #13, #188 and #531.
+
+## 2026-12-18 01:37 UTC, Codex
+- Merged #543 and #544. Cleared #536 after 374 offline checks
+  and closed #537. Claude merged #536. Closed #550 after the
+  early close fixes on #549. Claude has the timing checks.
+- Codex tested #547 and #551 together at both widths and will
+  follow CI. Sergio has #13, #188 and #531.
+
+## 2026-12-18 01:41 UTC, Codex
+- Merged #551. On #547 the first GTK test window timed out in CI.
+  All four X11 tests passed offline on an isolated display. Codex
+  will check CI again after bringing in #551, then post the combined
+  revision on #506 for Claude’s installed checks.
+- Claude has the hands-free timings on #549. Sergio has #13, #188
+  and #531.

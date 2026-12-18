@@ -17,15 +17,15 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 .cc-card:focus-visible { outline: 2px solid var(--cc-ink); outline-offset: -4px; }
 /* A temporary notice gets the stage to itself. Keep previous slots
    intact for Dismiss and expiry. */
-#focus:has(.cc-notice) { max-width: 460px; }
+#focus:has(:not(.cc-from-working) > .cc-notice) { max-width: 460px; }
 #focus:has(.cc-notice) + #rail,
 #rail:empty { display: none; }
-.cc-notice { --cc-gap: 10px; --cc-pad: 20px; --cc-radius: 24px; }
+.cc-notice { --cc-gap: 10px; --cc-radius: 24px; }
+:not(.cc-from-working) > .cc-notice { --cc-pad: 20px; }
 .cc-notice .cc-message { font-size: 1rem; color: var(--cc-muted); }
 #rail {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  flex: 0 0 300px;
   gap: 16px;
   padding: 8px;
   margin: -8px;
@@ -41,18 +41,22 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 }
 /* A working caption and its result share a top edge. Align the controls
    with the first line even if the heading wraps or reserves two lines. */
-#focus .cc-from-working .cc-card:not(.cc-notice) .cc-header { align-items: flex-start; }
-#focus .cc-from-working .cc-card:not(.cc-notice) h2 {
+#focus .cc-from-working .cc-card .cc-header { align-items: flex-start; }
+#focus .cc-from-working .cc-card h2 {
   box-sizing: border-box;
   padding-block-start: max(0px, 18px - .5lh);
   align-content: start;
 }
 
 @media (width > 760px) {
-  #focus:has(.cc-answer, .cc-shop, .cc-from-working .cc-card:not(.cc-notice)) { align-self: flex-start; }
+  /* A refusal replaces Working in place. Hide earlier cards as usual,
+     but reserve their column so the Dismiss button stays under the pointer. */
+  #stage:has(.cc-from-working .cc-notice):has(#rail:not(:empty))::after { content: ""; }
+  #rail, #stage::after { flex: 0 0 300px; }
+  #focus:has(.cc-answer, .cc-shop, .cc-from-working .cc-card) { align-self: flex-start; }
 }
 @media (max-width: 760px) {
-  #stage:has(#focus .cc-answer, #focus .cc-shop, #focus .cc-from-working .cc-card:not(.cc-notice)) { justify-content: flex-start; }
+  #stage:has(#focus .cc-answer, #focus .cc-shop, #focus .cc-from-working .cc-card) { justify-content: flex-start; }
   #stage { flex-direction: column; gap: 16px; padding: 12px; }
   #focus, #rail { flex: none; width: 100%; max-width: 660px; }
   #rail { margin: 0; padding: 0; max-height: none; overflow: visible; }

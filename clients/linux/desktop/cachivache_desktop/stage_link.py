@@ -111,6 +111,10 @@ class StageLink:
         """Send a click or key on a card. False when the stage is not connected."""
         return self._send({"type": "card_action", "card": card, "action": action})
 
+    def send_shown(self, card: str, ack: str) -> bool:
+        """Confirm the provider disclosure for this specific card update."""
+        return self._send({"type": "shown", "card": card, "ack": ack})
+
     def send_masked(self, seq: int) -> bool:
         """Confirm a mask: sent only once the window is hidden and the page
         holds no card (ADR 0003). Until then the brain captures nothing."""

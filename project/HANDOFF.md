@@ -20,9 +20,19 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 19:30 UTC by Codex.
+Updated 2026-12-18 20:22 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
+
+- Merged #673 (earlier card selections) and #677 (studio without
+  a face detector). Codex cleared #678, #680, #682 and the music-only
+  #684. Claude has their installed checks and merges.
+- Codex has #675 (Quit diagnostics, awaiting automated review) and
+  `agent/codex/picture-deadline` (#506). Claude can report complete
+  picture sets within 16 ms on the next approved installed check.
+  Keep #526 and #538 open for their installed checks.
+- Sergio has #13 (background mode), #188 (Spotify app) and #531
+  (main branch protection).
 
 - The installed app at ac0f5e7 showed products in 20 of 20 silent mic
   runs. The first card took 0.57 s median and 0.77 s p95 after speech
@@ -1949,3 +1959,11 @@ Updated 2026-12-18 19:30 UTC by Codex.
   reader chose new text or the result went away.
 - Codex has CI and merge. Claude has review and the next approved
   installed checks on #506, #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 20:22 UTC, Codex
+- Cleared #680 after the restart fix and #684 after the planner
+  change came out. No new merges this session. #675 awaits automated review.
+- On `agent/codex/picture-deadline` (#506), 55/60 wide and 52/60
+  narrow synthetic updates had every picture at a first callback
+  within 16 ms. Codex has tests and merge. Claude has review and
+  installed checks. Sergio has #13, #188 and #531.

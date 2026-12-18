@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 02:37 UTC by Codex.
+Updated 2026-12-18 02:39 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -112,11 +112,10 @@ Updated 2026-12-18 02:37 UTC by Codex.
   passed together offline. Installed checks remain on #506, #526 and #538.
 - Codex merged the try-on status fix (#553) at f231439. All 476
   offline checks on the combined speech and answer changes passed.
-  Codex merged #555 at e3460fb. Claude has the pause tests on
-  #549 and the updated focus check for #557 via #558. Codex
-  fixed the keyboard issue. With shopping last, all three cards
-  fitted in the narrow window in 24/24 offline trials. Codex
-  will follow CI and the combined layout checks for #506.
+  Codex merged #555 and #557 after fixing keyboard focus (#558).
+  With shopping last, all three cards fitted in the narrow window in
+  24/24 offline trials. Codex will follow CI and the installed checks
+  on #506. Claude has the review of #559 and the pause tests on #549.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.

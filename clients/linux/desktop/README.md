@@ -31,6 +31,11 @@ the window while viewing results dismisses them. A capture mask hides
 the window and clears the cards, including any provider notice. Replayed
 cards never bring the window forward.
 
+A fresh request that requires a camera or provider view may switch an
+already active Cachivache window to Results once. It cannot open or
+raise a window. Working alone does not mark results available. Direct
+answers stay quiet pending the decision on #709.
+
 For a live try-on, open **Results** within 30 seconds (or the remaining
 task time, if shorter). Your photo stays local until the provider notice
 has appeared in the visible window. Dismiss before that or let the

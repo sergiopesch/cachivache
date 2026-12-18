@@ -58,7 +58,7 @@ class StageWindow:
         self.on_page = on_page
         self.on_shown = on_shown
         self.on_results = on_results
-        self.state = PageState(time.monotonic)
+        self.state = PageState(time.monotonic, embedded=on_results is not None)
 
         self.session = WebKit.NetworkSession.new_ephemeral()  # nothing kept on disk
         # A scheme handler lives as long as its context. Keep it local to
@@ -149,7 +149,7 @@ class StageWindow:
                 if self.on_results is not None:
                     # In the desktop app, only an explicit user action can
                     # reveal the view inside the existing status window.
-                    self.on_results(what == "present")
+                    self.on_results(what == "present", *effect[1:])
                 elif what == "present":
                     self.window.present()  # standalone renderer fixtures
                 else:

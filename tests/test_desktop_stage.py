@@ -883,6 +883,42 @@ def _sending(**fields):
     return dict(_card("c_1"), kind="tryon", private=True, data=data)
 
 
+@pytest.mark.parametrize(
+    "card,request_kind",
+    [
+        (_sending(), "view"),
+        (dict(_card("c_1"), kind="camera", private=True), "view"),
+        (dict(_card("c_1"), kind="answer"), "answer"),
+        (dict(_card("c_1"), kind="products"), "answer"),
+        (dict(_card("c_1"), data={"variant": "weather"}), "answer"),
+        (dict(_card("c_1"), data={"variant": "now_playing"}), None),
+    ],
+)
+def test_embedded_reveal_only_once_for_the_live_request(card, request_kind):
+    clock = _Clock()
+    st = stage_page.PageState(clock, embedded=True)
+    st.from_page('{"type":"loaded"}')
+    working = dict(_working(accepted_mono_us=0), id="c_1")
+    st.from_brain(working)
+    assert st.from_page(_shown("c_1", 1, "pending")) == [("hide",)]
+    st.from_brain(card)
+    assert st.from_page(_shown("c_1", 2)) == [("present", request_kind)]
+    assert st.from_page(_shown("c_1", 2)) == [("present", None)]
+    st.from_brain(card)
+    assert st.from_page(_shown("c_1", 3)) == [("present", None)]
+    st.from_brain(working)
+    st.mask()
+    st.from_brain(card)
+    assert st.from_page(_shown("c_1", 5)) == [("present", None)]
+    st.from_brain(dict(_working(), id="c_1"))  # replay without the live mark
+    st.from_brain(card)
+    assert st.from_page(_shown("c_1", 7)) == [("present", None)]
+    st.from_brain(working)
+    clock.t = 31
+    st.from_brain(card)
+    assert st.from_page(_shown("c_1", 9)) == [("present", None)]
+
+
 def _paint(seq=1, **fields):
     return json.dumps(dict(type="painted", card="c_1", state="ready", paint_seq=seq, disclosed=True) | fields)
 

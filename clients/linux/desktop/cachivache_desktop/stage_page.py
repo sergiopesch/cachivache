@@ -110,6 +110,8 @@ class _LiveCard(NamedTuple):
     first_seq: int
     paint_seq: int
     state: str
+    working: bool
+    accepted: float | None
 
 
 class _Arrival(NamedTuple):
@@ -120,6 +122,7 @@ class _Arrival(NamedTuple):
     picture_limit: int
     ack: str | None
     stream: str | None
+    request: str | None
 
 
 def _result_stream(msg: dict) -> str | None:
@@ -165,7 +168,8 @@ class PageState:
     acknowledgement stays in the host.
     """
 
-    def __init__(self, clock):
+    def __init__(self, clock, *, embedded=False):
+        self.embedded = embedded
         self.clock = clock
         self.loaded = False
         self.pending: list[dict] = []
@@ -219,7 +223,6 @@ class PageState:
             if previous is None:
                 self._presented_stream = None
             first = previous.first_seq if previous else self.paint_seq
-            self.live[cid] = _LiveCard(first, self.paint_seq, msg["state"])
             msg = dict(msg, paint_seq=self.paint_seq)
             now = self.clock()
             accepted = None
@@ -256,6 +259,22 @@ class PageState:
                 ):
                     accepted = mark / 1_000_000
             kind = msg.get("kind")
+            working = kind == "status" and isinstance(data, dict) and data.get("variant") == "working"
+            self.live[cid] = _LiveCard(first, self.paint_seq, msg["state"], working, accepted)
+            # Only the live Working card carries the local acceptance mark.
+            # Its first replacement consumes the request, even if we cannot
+            # show it. A replay, update or new connection has no such grant.
+            request = None
+            if self.embedded and previous and previous.accepted is not None and now - previous.accepted <= 30:
+                if msg.get("private") is True and (kind == "camera" or ack):
+                    request = "view"
+                elif msg["state"] != "error" and (
+                    kind in ("answer", "products")
+                    or kind == "info"
+                    and isinstance(data, dict)
+                    and data.get("variant") == "weather"
+                ):
+                    request = "answer"
             self.arrived[cid] = _Arrival(
                 self.paint_seq,
                 msg["state"],
@@ -263,6 +282,7 @@ class PageState:
                 accepted=accepted,
                 ack=ack,
                 stream=_result_stream(msg),
+                request=request,
                 picture_limit={"products": 12, "profile": 3, "tryon": 1}.get(kind, 0) if isinstance(kind, str) else 0,
             )
         elif msg.get("type") == "dismiss":
@@ -273,7 +293,7 @@ class PageState:
             if isinstance(cid, str) and cid in self.live:
                 del self.live[cid]
                 self.arrived.pop(cid, None)
-                if self.loaded and not self.live:
+                if self.loaded and (not self.live or self.embedded and all(c.working for c in self.live.values())):
                     return [("hide",), ("run", msg)]
         if self.loaded:
             return [("run", msg)]
@@ -303,6 +323,8 @@ class PageState:
             if live and live.paint_seq == msg["paint_seq"] and live.state == msg["state"]:
                 del self.live[cid]
                 self.arrived.pop(cid, None)
+                if self.embedded and all(c.working for c in self.live.values()):
+                    return [("hide",)]
             return []
         if kind in ("shown", "painted"):
             arrival = self.arrived.get(msg["card"])
@@ -313,6 +335,12 @@ class PageState:
             if kind == "shown":
                 if self.masked:
                     return []
+                if self.embedded:
+                    if self.live[msg["card"]].working:
+                        return [("hide",)] if all(c.working for c in self.live.values()) else []
+                    self.arrived[msg["card"]] = arrival._replace(request=None)
+                    current = arrival.paint_seq == self.paint_seq and self.clock() - arrival.received <= 30
+                    return [("present", arrival.request if current else None)]
                 # GTK present also requests keyboard focus. Once the result is
                 # visible, let updates paint without raising it.
                 stream = (msg["card"], arrival.stream) if arrival.stream else None

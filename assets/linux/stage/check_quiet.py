@@ -48,9 +48,12 @@ def main():
         title="Jacket",
         data=dict(name="Jacket", provider="FASHN", sending=True, ack="synthetic"),
     )
-    stage.show(working)
-    wait_for(lambda: app.has_results)
+    with patch.object(stage, "on_results", wraps=stage.on_results) as update:
+        stage.show(working)
+        wait_for(lambda: update.called)
+        assert not app.has_results and app.window is None
     stage.show(result)
+    wait_for(lambda: app.has_results)
     assert app.window is None
     app.show_window()
     status = app.window
@@ -58,7 +61,18 @@ def main():
     assert not stage.view.get_mapped()
     assert stage.view.get_root() == status
     with patch.object(status, "present", wraps=status.present) as present:
-        status.results.set_active(True)
+        with patch.object(status, "is_active", return_value=False):
+            app._stage_results(True, "view")
+            assert not status.results.get_active()
+        with patch.object(status, "is_active", return_value=True):
+            app._stage_results(True, "answer")
+            assert not status.results.get_active()
+            with patch("cachivache_desktop.app.REVEAL_ASKED_ANSWERS", True):
+                app._stage_results(True, "answer")
+                assert status.results.get_active()
+                status.results.set_active(False)
+            app._stage_results(True, "view")
+            assert status.results.get_active()
         wait_for(lambda: stage.view.get_mapped() and not stage.state.arrived)
         assert stage.view.get_root() == status
         stage.show(result | {"id": "another"})

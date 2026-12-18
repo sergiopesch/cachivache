@@ -39,6 +39,8 @@ from .state import Phase, Status, apply_client_line, icon_name  # noqa: E402
 from .tray import Tray  # noqa: E402
 
 BaseApp = Adw.Application if Adw else Gio.Application
+# Pending the direct-answer decision on #709. Never map or raise on delivery.
+REVEAL_ASKED_ANSWERS = False
 
 
 def autostart_path() -> Path:
@@ -196,10 +198,22 @@ class CachivacheApp(BaseApp):
         if self.stage is not None and not self.quitting:
             self.stage.send_shown(card, ack)
 
-    def _stage_results(self, available: bool) -> None:
+    def _stage_results(self, available: bool, request: str | None = None) -> None:
         if not self.quitting and self.has_results != available:
             self.has_results = available
             self.refresh()
+
+        # A requested camera or provider view can reuse an active window.
+        # Without compositor placement we cannot safely open another one.
+        if (
+            available
+            and not self.quitting
+            and (request == "view" or request == "answer" and REVEAL_ASKED_ANSWERS)
+            and self.window is not None
+            and self.window.get_mapped()
+            and self.window.is_active()
+        ):
+            self.window.results.set_active(True)
 
     def _stage_ready(self, ready: bool) -> bool:
         # Ready only after the brain accepted this launch's token; an adopted

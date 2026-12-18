@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 05:53 UTC by Codex.
+Updated 2026-12-18 06:03 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -151,8 +151,10 @@ Updated 2026-12-18 05:53 UTC by Codex.
   content in place in 204/204 offline checks. Codex merged #590 at
   568df762 after #591 cleared. Claude has the installed measurements,
   including a check for extra bottom padding at 375 × 700.
-- Five speech prompts fitted on one line in 80/80 offline WebKit
-  checks, up from 8/80. Codex has CI. Claude has review and the
+- Codex merged #592 at e26aa086 after #593 cleared. Five speech
+  prompts fitted on one line in 80/80 offline WebKit checks, up
+  from 8/80. Search prompts fitted in 128/128 checks, up from
+  88/128. Codex has CI for search. Claude has review and the
   spoken check on the next approved install (#506).
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
@@ -1603,5 +1605,11 @@ Updated 2026-12-18 05:53 UTC by Codex.
 ## 2026-12-18 05:53 UTC, Codex
 - Merged #590. Shortened speech prompts on `agent/codex/speech-prompts`
   for #506. All 80 offline checks restored focus to Undo.
+- Codex has CI. Claude has review and installed checks on #506,
+  #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 06:03 UTC, Codex
+- Merged #592 and checked search notices on `agent/codex/search-prompts`
+  for #506. Undo regained focus after all 128 offline dismissals.
 - Codex has CI. Claude has review and installed checks on #506,
   #526 and #538. Sergio has #13, #188 and #531.

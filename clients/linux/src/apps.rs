@@ -721,14 +721,14 @@ pub fn quit_key(id: &str, entry: &str) -> QuitKey {
 /// Whether the last part of a process's cgroup path belongs to `key`.
 pub fn in_quit_group(unit: &str, key: &QuitKey) -> bool {
     match key {
-        // Exactly this snap and this command of it: `snap.suite.viewer-…`
-        // is another app of the same snap.
+        // Exactly `snap.<snap>.<app>-<uuid>.scope`, read from the right:
+        // `snap.suite.editor-beta-<uuid>.scope` is another command, and any
+        // other form of the name is not ours to guess at.
         QuitKey::Snap { snap, app } => unit
             .strip_prefix("snap.")
-            .and_then(|u| u.strip_prefix(snap.as_str()))
-            .and_then(|u| u.strip_prefix('.'))
-            .and_then(|u| u.strip_prefix(app.as_str()))
-            .is_some_and(|u| u.starts_with('-') && u.ends_with(".scope")),
+            .and_then(|u| u.strip_suffix(".scope"))
+            .and_then(|u| u.len().checked_sub(37).map(|at| u.split_at(at)))
+            .is_some_and(|(name, id)| id.strip_prefix('-').is_some_and(scope_uuid) && name == format!("{snap}.{app}")),
         QuitKey::DesktopId(id) => {
             // systemd writes `-` inside a unit name part as `\x2d`.
             let escaped = id.replace('-', "\\x2d");
@@ -748,6 +748,14 @@ pub fn in_quit_group(unit: &str, key: &QuitKey) -> bool {
             })
         }
     }
+}
+
+/// The id snapd gives a scope: 8-4-4-4-12 lower-case hex digits.
+fn scope_uuid(id: &str) -> bool {
+    let parts: Vec<&str> = id.split('-').collect();
+    parts.len() == 5
+        && parts.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12])
+        && id.chars().all(|c| c == '-' || matches!(c, '0'..='9' | 'a'..='f'))
 }
 
 /// One process of this user, as read from /proc.
@@ -906,10 +914,34 @@ mod tests {
         let key = quit_key("suite_editor", "Exec=/snap/bin/suite.editor %U\n");
         assert_eq!(key, snap("suite", "editor"));
         let procs = [
-            proc(10, 1, "editor", false, "snap.suite.editor-aaa.scope"),
-            proc(11, 10, "sh", false, "snap.suite.editor-aaa.scope"),
-            proc(12, 11, "worker", false, "snap.suite.editor-aaa.scope"),
-            proc(13, 1, "viewer", false, "snap.suite.viewer-bbb.scope"),
+            proc(
+                10,
+                1,
+                "editor",
+                false,
+                "snap.suite.editor-b66831f7-5091-49da-9c79-1fe80766c7dc.scope",
+            ),
+            proc(
+                11,
+                10,
+                "sh",
+                false,
+                "snap.suite.editor-b66831f7-5091-49da-9c79-1fe80766c7dc.scope",
+            ),
+            proc(
+                12,
+                11,
+                "worker",
+                false,
+                "snap.suite.editor-b66831f7-5091-49da-9c79-1fe80766c7dc.scope",
+            ),
+            proc(
+                13,
+                1,
+                "viewer",
+                false,
+                "snap.suite.viewer-b66831f7-5091-49da-9c79-1fe80766c7dc.scope",
+            ),
         ];
         assert_eq!(quit_targets(&procs, &key, 1), vec![10]);
         // A /snap/bin path among the arguments is not the program.
@@ -921,10 +953,42 @@ mod tests {
             quit_key("x", "Exec=env A=1 B=/snap/bin/brave /usr/bin/mytool\n"),
             QuitKey::DesktopId("x".into())
         );
+        // A sibling command whose name starts the same, running alone.
+        let beta = [proc(
+            13,
+            1,
+            "editor",
+            false,
+            "snap.suite.editor-beta-b66831f7-5091-49da-9c79-1fe80766c7dc.scope",
+        )];
+        assert!(quit_targets(&beta, &key, 1).is_empty());
+        // A hyphenated command is found by its full name.
+        let hyphen = quit_key("s", "Exec=/snap/bin/suite.editor-beta %U\n");
+        assert_eq!(quit_targets(&beta, &hyphen, 1), vec![13]);
+        // Unfamiliar scope forms are refused.
+        for odd in [
+            "snap.suite.editor-1.scope",
+            "snap.suite.editor.scope",
+            "snap.suite.editor-B66831F7-5091-49DA-9C79-1FE80766C7DC.scope",
+        ] {
+            assert!(!in_quit_group(odd, &key), "{odd}");
+        }
         // Two instances are two targets: the caller refuses to choose.
         let two = [
-            proc(20, 1, "editor", false, "snap.suite.editor-aaa.scope"),
-            proc(21, 1, "editor", false, "snap.suite.editor-ccc.scope"),
+            proc(
+                20,
+                1,
+                "editor",
+                false,
+                "snap.suite.editor-b66831f7-5091-49da-9c79-1fe80766c7dc.scope",
+            ),
+            proc(
+                21,
+                1,
+                "editor",
+                false,
+                "snap.suite.editor-0ddba11a-5091-49da-9c79-1fe80766c7dc.scope",
+            ),
         ];
         assert_eq!(quit_targets(&two, &key, 1).len(), 2);
     }
@@ -952,7 +1016,10 @@ mod tests {
             QuitKey::DesktopId("org.gnome.Nautilus".into())
         );
         let brave = snap("brave", "brave");
-        assert!(in_quit_group("snap.brave.brave-8e070ddc-0000.scope", &brave));
+        assert!(in_quit_group(
+            "snap.brave.brave-b66831f7-5091-49da-9c79-1fe80766c7dc.scope",
+            &brave
+        ));
         for other in [
             "snap.brave-beta.brave-1.scope",
             "snap.bravery.x-1.scope",
@@ -986,7 +1053,7 @@ mod tests {
     fn only_the_browser_process_is_asked_to_quit() {
         // The ThinkPad's Brave, 18 Dec: a bash wrapper, the browser, crash
         // handlers reparented to systemd, then helpers with --type=.
-        let scope = "snap.brave.brave-8e070ddc.scope";
+        let scope = "snap.brave.brave-b66831f7-5091-49da-9c79-1fe80766c7dc.scope";
         let procs = [
             proc(106618, 6268, "bash", false, scope),
             proc(106680, 106618, "brave", false, scope),

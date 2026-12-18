@@ -17,6 +17,7 @@ function renderCard(container, card, { deferFocus = false } = {}) {
 
   function glyph(parent, name) {
     const paths = {
+      tryon: "M8 3a4 4 0 0 0 8 0l6 4-3 5-2-1v10H7V11l-2 1-3-5Z",
       camera: "M3 7h4l2-3h6l2 3h4v13H3Z M12 10a3.5 3.5 0 1 0 .01 0",
       focus: "M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4m0 6v4a2 2 0 0 1-2 2h-4m-6 0H5a2 2 0 0 1-2-2v-4 M12 8a4 4 0 1 0 .01 0",
       complete: "m4 12 5 5L20 6",
@@ -103,7 +104,7 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     if (!isInlineJpeg(src, side, bytes, baselineOnly)) return false;
     const image = new Image();
     image.alt = "";
-    image.decoding = "async";
+    image.decoding = kind === "tryon" ? "sync" : "async";
     // Count accepted JPEGs even if decoding fails and the glyph stays.
     frame.setAttribute("data-inline-jpeg", "");
     frame.pendingImage = image;
@@ -134,6 +135,37 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     panel.append(strip);
     const mode = data.saved === true ? "Saved" : data.dry_run === false ? "Not saved" : "Dry run · Nothing saved";
     add(panel, "p", "cc-muted", mode);
+    return true;
+  }
+
+  function tryOnNotice(panel) {
+    panel.classList.add("cc-notice");
+    add(panel, "p", "cc-message", "Try another item.");
+  }
+
+  function tryOn(panel) {
+    const { provider, generated } = data;
+    if (card.private !== true || data.unaltered !== true || !Number.isFinite(generated)
+        || generated < 0 || generated > 1 || typeof provider !== "string" || !provider.trim()) return false;
+    const look = document.createElement("div");
+    look.className = "cc-tryon";
+    const frame = add(look, "div", "cc-portrait");
+    if (!inlineImage(frame, data.image, 1024, 256 * 1024, true)) return false;
+    const photo = frame.pendingImage;
+    photo.alt = "Your photo with the selected item";
+    photo.onerror = () => {
+      delete frame.pendingImage;
+      look.remove();
+      tryOnNotice(panel);
+    };
+    const item = add(look, "div", "cc-item");
+    if (data.brand) add(item, "p", "cc-muted", data.brand);
+    add(item, "strong", "", data.name || title);
+    if (data.price) add(item, "p", "cc-price", data.price);
+    const percent = generated.toLocaleString("en-GB", {style: "percent", maximumFractionDigits: 2});
+    const credit = add(item, "p", "cc-credit", provider + " generated the clothing");
+    add(credit, "span", "", percent + " of the picture");
+    panel.append(look);
     return true;
   }
 
@@ -240,7 +272,7 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     add(header, "h2", "", caption);
   } else {
     glyph(symbol, kind === "profile" ? "camera" : data.variant === "now_playing" ? "music" : kind);
-    add(header, "h2", "", title || data.place || data.query || data.what || "Cachivache");
+    add(header, "h2", "", kind === "tryon" ? "Try-on" : title || data.place || data.query || data.what || "Cachivache");
   }
 
   // Products fill in while the shops answer: show what has arrived so far.
@@ -250,6 +282,8 @@ function renderCard(container, card, { deferFocus = false } = {}) {
       const skeleton = add(panel, "div", "cc-loading");
       skeleton.setAttribute("aria-hidden", "true");
     }
+  } else if (kind === "tryon") {
+    if (state !== "ready" || !tryOn(panel)) tryOnNotice(panel);
   } else if (kind === "profile") {
     if (state !== "ready" || !studio(panel)) {
       panel.classList.add("cc-notice");
@@ -283,7 +317,7 @@ function renderCard(container, card, { deferFocus = false } = {}) {
   let footer;
   for (const action of actions) {
     const dismiss = action.id === "dismiss";
-    if (!dismiss && state !== "ready") continue;
+    if (!dismiss && (kind === "tryon" || state !== "ready")) continue;
     if (action.id === "undo" && data.undoable === false) continue;
     if (!dismiss) footer ??= add(panel, "footer", "cc-actions");
     const button = add(dismiss ? header : footer, "button", dismiss ? "cc-close" : "cc-action");

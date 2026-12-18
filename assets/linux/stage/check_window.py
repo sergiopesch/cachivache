@@ -357,6 +357,84 @@ def check_studio(stage, show, evaluate):
     stage.clear()
 
 
+def check_tryon(stage, show, evaluate):
+    """A single private JPEG with a visible provider, no product link or purchase action."""
+
+    def picture(width, height):
+        return evaluate(
+            f"""(() => {{
+                const c = document.createElement("canvas");
+                c.width = {width}; c.height = {height};
+                c.getContext("2d").fillRect(24, 24, c.width - 48, c.height - 48);
+                return c.toDataURL("image/jpeg");
+            }})()""",
+            text=True,
+        )
+
+    name = "Bomber jacket · <em>Blue</em>"
+    result = card(
+        "tryon",
+        name,
+        name=name,
+        brand="Zara",
+        price="£59.99",
+        url="https://example.invalid/shop",
+        provider="FASHN",
+        generated=0.11,
+        unaltered=True,
+        image=picture(683, 1024),
+    )
+    result["actions"] = [{"id": "buy", "label": "Buy"}]
+
+    def changed(**fields):
+        return result | {"data": result["data"] | fields}
+
+    for msg in (result, changed(image=picture(1024, 580), provider="OpenAI")):
+        evaluate("""(() => {
+          const focus = document.querySelector("#focus");
+          window.lookBounds = () => JSON.stringify([...focus.querySelectorAll(".cc-portrait, .cc-credit, .cc-close")]
+            .map(el => [el.offsetTop, el.offsetLeft, el.offsetWidth, el.offsetHeight]));
+          const observer = new MutationObserver(() => {
+            observer.disconnect();
+            window.beforeLook = lookBounds();
+          });
+          observer.observe(focus, {childList: true, subtree: true});
+        })()""")
+        log = StringIO()
+        with redirect_stderr(log):
+            show(msg)
+        assert log.getvalue().strip().endswith(" thumbnails_next=1 thumbnails_expected=1"), log.getvalue()
+        assert evaluate("""(() => {
+            const look = document.querySelector("#focus .cc-tryon");
+            return look && lookBounds() === beforeLook && look.closest('[data-private=true]')
+                && getComputedStyle(look.querySelector('img')).objectFit === 'contain'
+                && look.textContent.includes("£59.99") && look.textContent.includes("11%")
+                && look.querySelector('.cc-credit').getBoundingClientRect().bottom <= innerHeight
+                && document.documentElement.scrollWidth <= innerWidth
+                && !document.querySelector("a, em, [data-action=buy]");
+        })()""")
+        assert evaluate("document.querySelector('.cc-item strong').textContent", text=True) == name
+        assert msg["data"]["provider"] in evaluate("document.querySelector('.cc-credit').textContent", text=True)
+        evaluate("document.querySelector('#focus .cc-close').focus(); true")
+    evaluate("delete window.lookBounds; delete window.beforeLook")
+    for msg in (
+        result | {"state": "error"},
+        result | {"private": False},
+        changed(unaltered=False),
+        changed(unaltered=1),
+        changed(image=""),
+        changed(image="https://example.invalid/photo.jpg"),
+        changed(image=picture(1025, 600)),
+        changed(image=result["data"]["image"] + "A" * 350000),
+        changed(provider=""),
+        changed(generated=1.1),
+    ):
+        show(msg)
+        assert evaluate("""!!document.querySelector('#focus .cc-notice') && !document.querySelector('img, a, [data-action=buy]')
+            && document.activeElement.matches('#focus .cc-close')""")
+    stage.clear()
+
+
 def check_working_position(stage, show, evaluate, track, volume, forecast):
     """Keep the first line, badge and focused Dismiss at the same coordinates."""
 
@@ -520,6 +598,7 @@ def main():
             stage.clear()
             check_working_position(stage, show, evaluate, track, volume, forecast)
             check_studio(stage, show, evaluate)
+            check_tryon(stage, show, evaluate)
             check_return_to_list(stage, show, evaluate, forecast)
             check_thumbnails(show, evaluate)
             stage.clear()

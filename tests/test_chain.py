@@ -452,3 +452,24 @@ def test_it_in_one_of_several_requests_is_not_rewritten(said, never):
             assert never not in _lines(seen)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("said", ["Newt.", "newt", "Okay, Newt."])
+def test_a_lone_newt_is_how_whisper_writes_mute(said):
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            assert s.closes_early(said) == (said.endswith(".") and s.closes_early("Mute."))
+            await s.start(said, user=True, stt_ms=4)
+            seen = await _events(ws, lambda e: e["type"] == "computer.commands")
+            assert _lines(seen) == ["volume mute"]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("said", ["I saw a newt.", "Newt. Play some music.", "The newt is green.", 'Type "Newt."'])
+def test_a_newt_among_other_words_stays_a_newt(said):
+    from freefall import instant
+
+    assert instant.heard_play(said) == said
+    assert instant.match("newt", platform="linux") is None  # typed

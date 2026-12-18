@@ -354,6 +354,31 @@ _HEARD_UNMUTE = re.compile(
 )
 
 
+# "That is too loud, turn it down." said as one sentence (round 24: written
+# exactly so 20 of 20 and refused). Only that remark, only the bare "it"
+# request asking the same way, and nothing after it: the comma is read as
+# the full stop of the two-sentence form.
+_TOO_COMMA = re.compile(
+    r"^(\s*(?:(?:ok|okay|so|well|um|uh|hey),?\s+)*(?:that|this|it)(?:'s|\u2019s|\s+is)\s+"
+    r"(?:(?:way\s+|far\s+|much\s+)?too|a\s+bit|very|really|so)\s+(loud|quiet)),\s+"
+    rf"((?:(?:so|please|can\s+you|could\s+you)\s+)*(?:turn\s+it\s+(up|down)|make\s+it{_A_BIT}\s+(louder|quieter|softer))"
+    rf"{_A_BIT}(?:,?\s+please)?[.!]?\s*)$",
+    re.I,
+)
+
+
+def _too_comma(text: str) -> str:
+    m = _TOO_COMMA.match(text)
+    if not m or (m.group(2).lower() == "loud") != ((m.group(4) or m.group(5)).lower() in ("down", "quieter", "softer")):
+        return text
+    # The second part must be the very phrase the instant path reads
+    # ("make it quieter a bit" is not): anything else would reach the
+    # planner as a clause on its own (Codex on #608).
+    if not bare_it(m.group(3)):
+        return text
+    return f"{m.group(1)}. {m.group(3)[0].upper()}{m.group(3)[1:]}"
+
+
 def heard_play(text: str, *, music: bool = True, final: bool = True) -> str:
     """What was said, where Whisper is known to write something else: a
     leading "um" heard as "I'm" or "Un" (see _HEARD_UM) and, with `music`
@@ -381,6 +406,8 @@ def heard_play(text: str, *, music: bool = True, final: bool = True) -> str:
             if m:
                 return f"{said}{(m.group('what') or '').lower()}."
     quote = _QUOTE.search(text)
+    if not quote:
+        text = _too_comma(text)
     if final and not quote:
         # Only when what is left is one whole volume or music-control line, give or
         # take a polite ending: "…turn it down, I changed my mind." stays

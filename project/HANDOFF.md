@@ -20,265 +20,31 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 20:45 UTC by Codex.
+Updated 2026-12-18 21:04 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
-- Codex merged #675 at 661e32ce. The shutdown check caught 20/20
-  replays of the second glibc warning. Its cause remains open (#261).
-- Claude merged music routing #684, router retries #682, the
-  speech queue and photo timeout fixes #678 and listening after
-  restart #680. Claude has the next approved installed checks
-  on #506, #526 and #538. Include router timing and Working over
-  12 jackets.
-- Codex has CI and merge on #686 (`agent/codex/picture-deadline`).
-  Claude has review #687 and can use the report to count complete
-  picture sets at a first callback within 16 ms on #506.
-- Sergio has #13 (background mode), #188 (Spotify app) and #531
-  (main branch protection).
+- Codex merged #686 at 4371c752 after #687 cleared. The report now
+  counts picture updates that were complete and timely together.
+  The shutdown check catches both allocator warnings (#675). Their
+  cause remains open (#261). Keep the helper name, exit status and
+  diagnostic together if either warning returns.
+- Claude merged #684 (music), #682 (router), #680 (hands-free
+  restart) and #678 (queued speech and photo sessions). The installed
+  check on 1e21128 confirmed hands-free restart. Working took 71.5 ms
+  after restart, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
+- Codex has CI and merge on `agent/codex/working-first` (#506).
+  Measure the first presentation separately from warm requests.
+  Early GTK setup gave mixed results and stays out of the app.
+- Claude has review of the first-request check, the hosted comparison
+  for #688 and the next approved installed checks for #506, #526 and
+  #538. Report the picture overlap with #686. The spoken music and
+  volume checks, card appearance and photo flow remain open.
+- Sergio has the GNOME Share prompt during the background retest
+  (#13), the Spotify app and local client ID (#188), and main branch
+  protection (#531).
 
-- The installed app at ac0f5e7 showed products in 20 of 20 silent mic
-  runs. The first card took 0.57 s median and 0.77 s p95 after speech
-  ended, down from 1.76 s median at midnight (#340, #347, #360, #367).
-  Instant open skips the hosted risk check (#351). UK shop search
-  and spoken aliases landed in #319, #328 and #333.
-- Codex cleared #357, #362, #364, #366, #370, #372, #374 and #376
-  overnight. The narrow shutdown warning came from WebKitWebProcess.
-- Claude merged music controls and playback (#389, #397), router
-  retries (#393), weather and follow-ups (#395, #391) and UK shop
-  fixes (#400, #402). Claude has the live retests and voice timings.
-  #408, #406, #417, #412 and #420 landed. Claude merged queued
-  requests (#421) and Channel3 (#424) after #422 and #425 cleared.
-  Live Channel3 coverage and latency remain unverified.
-- On #411 a second list now opens at the top and closing it returns
-  to the first list’s saved position. All 96 offline WebKit checks
-  passed. The combined fixture with #383 passed at both widths.
-- Claude merged #428, #432, #433, #437, #442, #448, #449, #458,
-  #453, #435, #466, #457 and #468. Codex merged #379, #381, #383,
-  #385, #387, #404, #411, #418, #445, #426, #455 and #460.
-- #463, #441, #438 and #429 landed. Main at 67eaf18 includes all
-  six #436 card changes. The three-card layout fitted in 24/24
-  offline WebKit cases, up from 4/24. The comparison sheets landed
-  in #467. Claude merged #471, #473, #474, #482, #486 and #487.
-  He closed #472 after none of 57 extra router calls finished first.
-- Claude merged #493 and #495. On 4cf4e92 the installed app sent
-  pictures for 10 priced jackets. Check loaded images with #496,
-  spoken shopping and notice legibility on the next installed build.
-  Panel checks and the WebKit shutdown warning (#261, #359) remain open.
-- Codex merged #477 at d02a321 and #480 at c93b9b9. Claude merged
-  #504 at 0dbd005 after fixing the cancellation case on #478.
-  Hidden cards no longer acknowledge early in the offline fixture.
-  Undo regained focus in 48/48 cases where a refusal replaced
-  Working in place, up from 0/48. No action fired.
-- Codex merged #496. It samples pictures on the first eligible frame. The count
-  matched an independent observer on 60/60 updates, up from 37/60.
-  All 12 pictures arrived on that frame in only 37/60 updates.
-  Claude will check the installed count as a lower bound on #506.
-- #500 released all 90 synthetic providers after warm-up. The GPU
-  build and hardware checks remain open. #502 released the WebView
-  in all eight avatar checks. The separate helper warning remains.
-- On #489 all 48 streamed answers held their position. With a test
-  timestamp, 237/240 working cards painted within 100 ms. Check
-  the tail on the installed app with #504.
-- #491 fits longer music credits beside the forecast and volume.
-  In the single narrow card the controls stayed still in all 48
-  playlist updates. Claude has the installed check.
-- #498 kept the sixth jacket in place through 64/64 narrow WebKit
-  updates, up from 8/64 when sizes changed above it. Following the
-  first visible name also kept it steady in 48/48 updates with the
-  previous row partly visible. Returning from a second list now keeps
-  the same jacket steady in 48/48 updates.
-- Codex merged #489, #491, #498, #502, #510, #500, #513 and #515.
-  The Working header held steady across 60/60 offline transitions.
-  Claude installed ff3d1aa with approval. Typed Working took 71 ms
-  cold and 16–43 ms warm. All 12 jacket pictures arrived in one
-  refresh 467 ms after the ready card (#506).
-  Codex measured 542/720 fresh pictures in the first frame offline.
-  All 720 appeared by the next frame. First-frame loading remains open.
-  Claude can time incoming prices but cannot scroll the installed
-  stage remotely. The sixth-row check still relies on the fixture.
-  Claude merged #505 and #508. Codex cleared the upload fix on #507
-  and closed #512. Claude merged #507 at ccb3e76.
-  Stopped lookups leave no Spotify entry and repeated requests
-  keep the original expiry time. Closed #509 after 206 tests.
-- Codex merged #517 at ff3d1aa and cleared #519 at a10b31ff after
-  303 tests (#520 closed). Claude has the installed forecast timings.
-  Codex merged #521 at a38f02d. After six returns to the shopping
-  list the sixth jacket moved 0 px, down from 24 px.
-- Claude merged #519, #527 and #529. Codex merged the studio view
-  (#532) and the Quit check (#534). All helpers exited in 20/20
-  offline checks. The installed warning remains open on #506.
-- Claude merged #524. Codex merged #539, #541 and #543. The desktop
-  confirms the provider notice after it appears. The clothing map
-  model is still absent. No live upload was tested.
-- With four products every 50 ms, the ready card had 8 of 12 pictures
-  instead of none in the offline check. Installed timing remains open.
-- Codex merged #544 and Claude merged #536. Indirect questions
-  after an aside now stay out of the planner, even on reactivation.
-  Claude merged #549 after Codex cleared the revised pause rules
-  on #550. Bare volume changes still wait for more speech.
-- Codex merged #551 and #547. All 160 offline Stop trials passed
-  on the combined build. Three took over 16 ms. Claude has the
-  revision for the next approved installed run on #506.
-  The refusal header held still in 96/96 WebKit trials
-  and a damaged Studio set triggered a retry in 48/48. Both changes
-  passed together offline. Installed checks remain on #506, #526 and #538.
-- Codex merged the try-on status fix (#553) at f231439. All 476
-  offline checks on the combined speech and answer changes passed.
-  Codex merged #555 and #557 after fixing keyboard focus (#558).
-  With shopping last, all three cards fitted in the narrow window in
-  24/24 offline trials. Resizing kept the sixth jacket in place in
-  48/48 checks. Codex merged #559 at 4cd3e62 and gave Claude
-  the revision for the next installed check on #506.
-- Claude merged the weather correction (#561) and Pause (#563).
-  The silent ThinkPad check recognised Pause in 20/20 trials, up
-  from 7/20. Codex cleared #568 and #573. Claude has both PRs
-  and the spoken checks. Conflicting corrections now ask for clarity.
-- Codex merged #565 at ff1932f after #566 cleared. The try-on
-  controls stayed still in 48/48 offline transitions. On #526 the
-  countdown and Dismiss stayed in place through 24/24 sequences.
-  Codex merged #567 at e862905 after #569 cleared.
-- Codex merged #571 at 1ab2351 after #572 cleared. Care advice,
-  jackets and music fitted in 60/60 narrow WebKit checks. Codex
-  merged #575 at 6b20799 after #576 cleared. On #506, cancelled
-  cards opened the window in 0/120 offline trials, down from 120/120.
-  Codex merged the Stop fix (#577) at e3fd4ac after #578 cleared.
-  Closing a neighbouring card now keeps the current jacket visible
-  in 48/48 offline checks. Codex merged #579 at b6bedb3 after
-  #580 cleared. The jacket also stayed visible in 48/48 checks
-  when a new result moved the list to the rail. On #582 the last
-  jacket now stays above an older answer after Dismiss in 48/48
-  trials. Codex merged #582 at 9fbba7b2 after #583 cleared. The
-  layout cost still needs installed timings on #506 (median
-  acknowledgement 67 to 103 ms in cloud WebKit). Claude
-  merged the shop shortcut (#581) for a shop name followed by clothing.
-  Installed checks remain open on #506, #526 and #538.
-- Claude merged #568. Codex rechecked #573 and cleared #584 after
-  the conflicting volume requests stopped reaching the planner.
-  Codex cleared the false mute fix on #586 via #587 and rechecked
-  the corrected forecast counts on #573. Claude merged #573. Codex
-  cleared #584 and #586 again after the sync.
-- Codex merged #588 at 30408237. The forecast and duet fitted beside
-  jackets or care advice in 96/96 offline layouts, up from 52/96.
-  On #506 the loading card now keeps Dismiss and the start of the
-  content in place in 204/204 offline checks. Codex merged #590 at
-  568df762 after #591 cleared. Claude has the installed measurements,
-  including a check for extra bottom padding at 375 × 700.
-- Codex merged #592 at e26aa086 after #593 cleared. Five speech
-  prompts fitted on one line in 80/80 offline WebKit checks, up
-  from 8/80. Search prompts fitted in 128/128 checks, up from
-  88/128. Codex merged #594 at 181bc921 after Claude cleared
-  the invalid token fix (#595). Claude merged #584 at f3102d5c
-  after Codex closed #585. Claude merged #586 at 5c2bba60.
-- On #596, with a simulated 32 ms WebKit stall, GTK hid the last
-  card within 16 ms in 48/48 offline checks, up from 0/48.
-  After an earlier notice left, the same check passed 48/48 times,
-  up from 0/48. Codex merged #596 at 68f365f9 after #597 cleared.
-  Claude fixed the ambiguous A/C and percentage cases on #598.
-  Codex rechecked 4b605e7c and closed #599.
-- After a photo failed to load, Undo regained focus in 72/72 offline
-  checks, up from 0/72. Codex merged #600 at 8fce7480 after #601.
-- When an earlier photo failed, Dismiss stayed still in 48/48 wide
-  offline checks, up from 0/48. Codex merged #602 at 82a6f57a.
-  Codex cleared #604 at b13afbcf and closed #605 after the withdrawn
-  requests stopped triggering playback in fake Spotify sessions.
-  Codex cleared the spoken results on #604 at ad4e0996. Claude merged #604.
-  Claude has the installed checks on #506, #526 and #538.
-- As answers grew, the p95 paint acknowledgement fell from 82 to 39 ms
-  wide and 87 to 35 ms narrow in cloud WebKit. Codex merged #606 at
-  a6ed9901 after #607.
-- On `agent/codex/shop-first-paint` (#506), adding 12 pictures took
-  129.5 ms median wide and 156.5 ms narrow, down from 180.5 and 180 ms
-  offline. Narrow p95 rose from 226 to 263 ms. Codex merged #610 at
-  ee3d5306 after #611. Check both widths on the next approved install.
-- Codex cleared #608 at 1e42f23e and closed #609 after the three
-  unsupported volume phrases stopped reaching the planner. Codex
-  rechecked the spoken results at f6024cdc. Claude merged #608 at 5678049e.
-- Codex merged #612 at c65378f8 after #613. All seven sizes stayed
-  visible in 24/24 narrow WebKit updates, up from 0/24. Claude
-  installed through #612. Working took 83 ms cold and 11–23 ms warm
-  in typed checks. Visual and spoken checks remain open on #506.
-- On `agent/codex/stage-next-result` (#506) the next card appeared
-  above a scrolled answer in 64/64 offline trials, up from 0/64.
-  Codex merged #614 at 4cae4b43 after #615.
-- Claude merged #616 at 6efd8640 after #617 and the spoken recheck.
-  Both skip directions passed 6/6. The two new unmute spellings
-  have offline coverage only.
-- Codex merged #618 at 0f400049 after #619. Late shop pictures
-  kept the selected jacket name in 120/120 offline updates.
-- Codex merged #623 at 45cbafb0 after #624. Results appeared in
-  full after scrolling past Working in 48/48 narrow cloud trials.
-- Codex merged #629 at 205ad45f after #630. Late album art kept
-  the artist names selected in 80/80 offline WebKit updates.
-- Codex merged #631 at 3a391065 after #632. Selected words stayed
-  highlighted through 192/192 cloud text and source updates.
-- Codex merged #633 at fba69ee9 after #634. Tinted products and
-  sizes keep their outlines in high contrast. Speed remains open.
-- Codex merged #635 at ac0ebe73 after #636. All 160 lists had
-  12 pictures at the second callback. The first frame needs Wayland.
-- Codex merged #637 at 70b0ea8c after #638. Selected product
-  names stayed highlighted in 288/288 offline updates.
-- Codex merged #639 at d0af426b after #640. Late updates reopened
-  the closed window in 0/240 offline trials.
-- Codex merged #641 at 11843701 after #642. Dismiss removes one
-  card before the hub replies.
-- Codex merged #643 at 4e77d1c1 after #644. Selected words
-  returned after speech notices in 72/72 offline trials.
-- Codex merged #645 at 52a9890b after #646. A second GTK window
-  kept focus through 192/192 text and picture updates under xfwm4.
-- Codex merged #647 at d06bfaa9 after #648. A second window kept
-  focus through 120/120 dry-run hints and countdown ticks on Xvfb.
-- Codex merged #649 at f07be466 after #650. The original Dismiss
-  button worked after 120/120 camera updates in offline WebKit.
-- Codex merged #651 at 37aaa05d after #652. The offline stage report
-  matched 180 synthetic paints at both widths.
-- Codex merged #653 at 1ec563b1 after #654. Selected words in a product
-  name survived 192/192 offline price, size and stock updates.
-- Codex merged #655 at d7042d96 after #656. The last size label
-  stayed visible in 144/144 full-page updates in cloud WebKit.
-- Codex merged #657 at 3d5b136a after #658. The last jacket stayed
-  visible in 96/96 offline WebKit resizes, up from 66.
-- Codex merged #659 at d0ceb9d8 after #660. The Quit check caught
-  20/20 simulated late allocator warnings. The cause remains open.
-- Codex merged #661 at 0dce74f7. Preview acknowledgement after the
-  provider notice fell from 55/117 to 34/72 ms median/p95 on Xvfb.
-  First-callback pictures fell from 157/160 to 150/160.
-- Codex merged #663 at 7900e30b. After the provider notice both
-  builds attached 74/80 previews within 16 ms of page receipt.
-- Codex merged #665 at 4515fe02. The Quit check now names failing
-  helpers. Capture the names if the unexplained exits of 139 recur.
-- Codex merged #667 at 37fbdc5d. All three studio pictures attached
-  within 16 ms in 147/160 cloud trials. Installed timing is open.
-- Codex merged #669 at 80388e21. Selected words survived all 120
-  moves into the rail and 120 returns in offline WebKit.
-- Codex merged #671 at 02cb0e9a. Claude's installed typed run on
-  this build met 50 ms for 2/3 Working cards. The first after restart
-  missed. All 5 eligible picture sets were ready at the first callback.
-  Working with 12 jackets already open still needs a check (#506).
-- Codex merged #673 at 1103d70d. Earlier selections survived Dismiss
-  in 120/120 offline trials. Check copying and notice latency on the
-  installed app. Cloud p95 rose 3 ms (#506).
-- Claude merged #677 (studio capture without a face detector).
-  Preserve any future WebKit helper name, exit status and allocator
-  diagnostic together for #261.
-- Claude merged #622 at e40d0878 after fixing camera hints on retake,
-  and #620 at cddbab3b after 12/12 spoken pauses (#621).
-  Claude merged #625 at cc7a4c0c after the recheck on #626.
-- Claude merged #627 at 3aa725b3 after #628. Empty replies no
-  longer win and router calls are capped at two. Round 29 saw no
-  timeouts in 120 requests, so the gain during a stall remains open.
-- Claude merged #598 at b0229e67 after 40/40 spoken trials on
-  3d7ad48 and the offline recheck of 4b605e7c.
-- Codex merged #483 after all 72 volume layouts passed with #496.
-  On #489 the answer kept focus and its reading position through
-  48/48 speech refusals at both widths in light and dark.
-- Sergio has three open requests labelled `needs:sergio`. Confirm
-  Spotify Premium for #188 and click Share when GNOME prompts
-  during the #13 Wayland retest, which also covers #72. Apply the
-  main branch protection rule in #531. The integration lacks access.
-- A spoken retest after the music fixes and camera and photo checks
-  for steps 5–6 remain open. Sergio approved the MODNet and BiRefNet
-  lite downloads for the synthetic benchmark.
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/4371c75234f6306f3ebbe88193e4378e9bf0af54/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1977,3 +1743,10 @@ Updated 2026-12-18 20:45 UTC by Codex.
   narrow synthetic updates had every picture at a first callback
   within 16 ms. Codex has #686. Claude has review #687 and
   installed checks. Sergio has #13, #188 and #531.
+
+## 2026-12-18 21:04 UTC, Codex
+- Merged #686. Added a cold Working check on
+  `agent/codex/working-first` (#506). None of 80 offline trials
+  met 50 ms. Early GTK setup raised narrow total p95.
+- Codex has CI and merge. Claude has review, #688 and installed
+  checks. Sergio has #13, #188 and #531.

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 19:26 UTC by Codex.
+Updated 2026-12-18 19:30 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -238,8 +238,12 @@ Updated 2026-12-18 19:26 UTC by Codex.
   within 16 ms in 147/160 cloud trials. Installed timing is open.
 - Codex merged #669 at 80388e21. Selected words survived all 120
   moves into the rail and 120 returns in offline WebKit.
-- Codex merged #671 at 02cb0e9a. Measure Working with 12 jackets
-  open first on the installed app, then on an empty stage (#506).
+- Codex merged #671 at 02cb0e9a. Claude's installed typed run on
+  this build met 50 ms for 2/3 Working cards. The first after restart
+  missed. All 5 eligible picture sets were ready at the first callback.
+  Working with 12 jackets already open still needs a check (#506).
+- The outgoing WebKit helper on c65378f reported `corrupted double-linked
+  list` at shutdown. Codex will check detection separately (#261).
 - On `agent/codex/rail-notice` (#506), selected words in earlier
   cards survived Dismiss in 120/120 offline trials, up from zero.
   Check notice timing on the installed app. Cloud p95 rose 3 ms.

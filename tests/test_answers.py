@@ -2387,3 +2387,80 @@ def test_wondered_reads_only_the_sideways_form():
     assert not answers.wondered("How do I pause and open Firefox?")
     assert not answers.wondered("Open Firefox, I wonder what is on")
     assert not answers.wondered("I wonder if")
+
+
+@pytest.mark.parametrize("typed", [True, False])
+@pytest.mark.parametrize("case", ["no answer model", "activated again", "activated after an answer"])
+def test_no_other_path_takes_a_sideways_question_to_the_planner(monkeypatch, case, typed):
+    """Codex on #536: with the answer model missing the request went
+    straight to the planner, and task.activate on the refused (or answered)
+    task planned its title."""
+    from freefall.server import session as session_mod
+
+    from test_server import HEADER, client, send
+
+    said = "I was wondering how to pause and open Firefox."
+
+    class Heard:
+        async def transcribe(self, pcm, rate):
+            return said
+
+    async def routed(request, provider, key, **kw):
+        if case == "activated after an answer":
+            return answers.Outcome("answer", "Press the pause key, then open it from the app grid.", ms={"route": 1.0})
+        return None
+
+    plans = []
+
+    async def plan(self, b, t, **kw):
+        plans.append(t.title)
+        return await self._answer_finished(t)
+
+    real = session_mod.get_provider
+
+    def no_model(name, *a, **k):
+        if name == "fake:router":  # the answer model only: the planner's own is there
+            raise RuntimeError("no key")
+        return real(name, *a, **k)
+
+    monkeypatch.setattr(session_mod, "make_stt", lambda *a, **k: Heard())
+    monkeypatch.setattr(answers, "answer", routed)
+    monkeypatch.setattr(session_mod.Session, "plan", plan)
+    if case == "no answer model":
+        monkeypatch.setattr(session_mod, "get_provider", no_model)
+
+    async def finished(ws):
+        errors = []
+        async with asyncio.timeout(5):
+            while True:
+                ev = json.loads(await ws.recv())
+                if ev["type"] == "error":
+                    errors.append(ev["data"]["code"])
+                if ev["type"] == "task.updated" and ev["data"]["state"] in ("done", "stopped", "failed"):
+                    return errors, ev["data"]["task_id"]
+
+    async def run():
+        async with client(platform="linux", capabilities=["answers.disclosed"]) as (ws, s):
+            s.cfg.answers = "fake:router"
+            if typed:
+                await send(ws, "input.text.append", text=said)
+            else:
+                await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 12000)
+                await send(ws, "input.audio.end")
+            errors, task = await finished(ws)
+            if case != "no answer model":
+                await send(ws, "task.activate", task_id=task)
+                more, _ = await finished(ws)
+                errors += more
+            return errors
+
+    errors = asyncio.run(run())
+    assert plans == []
+    assert (
+        errors
+        == {
+            "no answer model": ["unclear"],
+            "activated again": ["unclear", "unclear"],
+            "activated after an answer": ["unclear"],
+        }[case]
+    )

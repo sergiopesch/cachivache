@@ -232,6 +232,7 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     const items = Array.isArray(data.items) ? data.items.filter(item => item?.name) : [];
     if (items.length) {
       const list = add(panel, "ol", "cc-products");
+      list.setAttribute("aria-label", header.querySelector("h2").textContent);
       const previousFrames = container.querySelectorAll(".cc-thumb");
       let remaining = 12;
       for (const [index, item] of items.entries()) {
@@ -380,8 +381,9 @@ function renderCard(container, card, { deferFocus = false } = {}) {
     const buttons = Array.from(panel.querySelectorAll("button"));
     const match = buttons.find(button => button.dataset.action === focus.dataset.action);
     panel.tabIndex = -1;
-    // A card focused after its neighbour was dismissed stays non-actionable.
-    const target = previous === focus ? panel : match ?? panel.querySelector(".cc-close") ?? panel;
+    // Reading a list or its card must never transfer focus to an action.
+    const reading = previous === focus || focus.classList.contains("cc-products");
+    const target = reading ? panel : match ?? panel.querySelector(".cc-close") ?? panel;
     // A move between parents would immediately undo focus set here.
     if (deferFocus) return target;
     target.focus({ preventScroll: true });

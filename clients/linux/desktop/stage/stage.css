@@ -74,6 +74,14 @@ body { margin: 0; font-family: system-ui, sans-serif; }
   border-color: var(--cc-glyph);
 }
 
+/* When a shopping list shares the rail, keep the other result in
+   view. The list scrolls beneath its own heading and Dismiss button. */
+#rail:has(> :nth-child(2)) .cc-products {
+  max-height: clamp(180px, 30vh, 220px);
+  overflow-y: auto;
+}
+#rail .cc-products:focus-visible { outline: 2px solid var(--cc-ink); outline-offset: 2px; }
+
 /* Six hourly readings fit in one row even in the 300px rail. Leave
    enough room for the other result and its controls without scrolling. */
 #rail:has(> :nth-child(2)) .cc-hours {

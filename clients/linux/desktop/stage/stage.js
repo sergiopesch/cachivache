@@ -37,6 +37,23 @@
     slot.remove();
   }
 
+  // Only a list sharing the rail scrolls independently. Let Tab
+  // reach it for arrow keys and Page Down until it expands again.
+  function updateListFocus(active = document.activeElement) {
+    for (const list of document.querySelectorAll(".cc-products")) {
+      if (rail.contains(list) && rail.children.length > 1) list.tabIndex = 0;
+      else {
+        // A move between parents can drop focus before tabindex goes away.
+        if (list === active) {
+          const card = list.closest("article");
+          card.tabIndex = -1;
+          card.focus({ preventScroll: true });
+        }
+        list.removeAttribute("tabindex");
+      }
+    }
+  }
+
   function toFocus(slot) {
     const current = focus.firstElementChild;
     if (current === slot) return;
@@ -63,6 +80,7 @@
       evict(old);
       if (restore) focusArticle(rail.lastElementChild);
     }
+    updateListFocus(active);
     // The notice hid the focused control. If a refresh replaced it,
     // focus the article so a held key cannot trigger a new action.
     if (superseded && !notice && active === document.body && current.previousControl) {
@@ -76,15 +94,26 @@
 
   // The shop swaps priced results into existing rows. Sizes can wrap
   // above the reader, so a pixel offset alone can lose the current item.
-  function productAnchor(slot) {
+  function productAnchor(slot, clipTop = 0, clipBottom = innerHeight) {
     // A sliver of the previous row can still show its sizes. Follow
     // the first visible product name so that sliver is free to resize.
     const names = slot.querySelectorAll(".cc-product-name");
     for (let index = 0; index < names.length; index++) {
       const { top, bottom } = names[index].getBoundingClientRect();
-      if (bottom > 0) return index > 0 && top < innerHeight ? { index, top } : null;
+      if (bottom > clipTop) return index > 0 && top < clipBottom ? { index, top } : null;
     }
     return null;
+  }
+
+  // A scrolled rail list has its own viewport. Capture the visible
+  // name before a refresh replaces the list or Dismiss expands it.
+  function rememberRailProduct(slot) {
+    const list = slot?.querySelector(".cc-products");
+    if (list?.scrollTop > 0) {
+      const { top, bottom } = list.getBoundingClientRect();
+      const anchor = productAnchor(slot, Math.max(0, top), Math.min(innerHeight, bottom));
+      if (anchor) slot.productAnchor = anchor;
+    }
   }
 
   // WebKit can scroll a just-focused article back to its heading. Restore
@@ -126,6 +155,7 @@
     // A price update can bring a list back from the rail. Measure it
     // before another card changes its width or hides it behind a notice.
     if (current?.readingTop > 0 && current.querySelector(".cc-product")) current.productAnchor = productAnchor(current);
+    if (slot.parentNode === rail) rememberRailProduct(slot);
     // Restoring focus to a rail control can scroll a new card out of view.
     if (msg.kind === "products" || msg.kind === "answer") slot.readingTop ??= 0;
     // A refusal can replace Working in place. Rendering the notice
@@ -185,10 +215,12 @@
     if (!slot) return;
     slots.delete(id);
     const wasFocus = slot.parentNode === focus;
+    if (wasFocus) rememberRailProduct(rail.firstElementChild);
     const restore = slot.contains(document.activeElement);
     const neighbour = slot.nextElementSibling ?? slot.previousElementSibling;
     slot.remove();
     if (wasFocus && rail.firstElementChild) toFocus(rail.firstElementChild);
+    if (!wasFocus) updateListFocus();
     if (!slots.size) post({ type: "empty" });
     else if (restore) focusArticle(neighbour ?? focus);
     else if (wasFocus && slot.previousControl?.isConnected && slot.querySelector(".cc-notice")

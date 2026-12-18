@@ -16,10 +16,15 @@ from ..providers._http import client
 
 BRAVE_URL = "https://api.search.brave.com/res/v1/web/search"
 _TAGS = re.compile(r"<[^>]+>")
+MISSING_KEY = "no Brave Search key (save BRAVE_SEARCH_API_KEY with the Cachivache keys window)"
 
 
 class SearchError(RuntimeError):
     pass
+
+
+class SearchKeyError(SearchError):
+    """A missing key or a refusal of access warrants checking the key before retrying."""
 
 
 @dataclass(frozen=True)
@@ -73,7 +78,8 @@ async def search(
         raise SearchError(f"Brave Search unreachable: {type(exc).__name__}") from None
     if resp.status_code != 200:
         # Never echo the body: it can quote the request headers.
-        raise SearchError(f"Brave Search: HTTP {resp.status_code}")
+        error = SearchKeyError if resp.status_code in (401, 403) else SearchError
+        raise error(f"Brave Search: HTTP {resp.status_code}")
     try:
         return parse(resp.json(), count)
     except ValueError:

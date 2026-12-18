@@ -106,7 +106,7 @@ def test_after_search_is_chosen_nothing_goes_to_the_planner():
     async def slow_search(query, key):
         await asyncio.sleep(1)
 
-    with pytest.raises(web.SearchError, match="no Brave Search key"):
+    with pytest.raises(web.SearchKeyError, match="no Brave Search key"):
         run(answers.answer("weather", FakeProvider(script="SEARCH weather\n"), None, today=TODAY))
     with pytest.raises(web.SearchError, match="in time"):
         run(
@@ -132,6 +132,32 @@ def test_after_search_is_chosen_nothing_goes_to_the_planner():
 def test_a_direct_answer_needs_no_search():
     out = run(answers.answer("12 inches in cm", FakeProvider(script="ANSWER 30.48 cm\n"), None, today=TODAY))
     assert (out.kind, out.text) == ("answer", "30.48 cm")
+
+
+@pytest.mark.parametrize("status", [None, 401, 403, 429, 503])
+def test_search_failure_prompt_distinguishes_key_problems_from_temporary_errors(monkeypatch, status):
+    import httpx
+
+    class Client:
+        async def get(self, *args, **kwargs):
+            assert status is not None, "A missing key must not start a search"
+            return httpx.Response(status, text="private response body")
+
+    monkeypatch.setattr(web, "client", lambda url: Client())
+    answer = answers.answer
+
+    async def search(*a, **kw):
+        key = "synthetic" if status is not None else None
+        return await answer("sample", FakeProvider(script="SEARCH sample\n"), key, today=TODAY, search=web.search)
+
+    seen, shown, _ = _stage_session_answer(monkeypatch, True, search)
+    (notice,) = [m for m in shown if m["type"] == "card"]
+    assert notice["state"] == "error"
+    if status in (None, 401, 403):
+        assert notice["title"] == "Cachivache keys" and notice["data"]["text"] == "Check your Brave Search key."
+    else:
+        assert notice["title"] == "Web search failed" and notice["data"]["text"] == "Try again later."
+    assert not any(e["type"] in ("computer.commands", "error") for e in seen)
 
 
 def test_a_search_failure_is_reported_not_retried_through_a_browser():
@@ -1405,7 +1431,7 @@ def test_a_failed_answer_takes_its_half_written_card_down(monkeypatch):
     answer, notice = cards[0], cards[-1]
     assert answer["kind"] == "answer" and {"type": "dismiss", "id": answer["id"]} in shown
     assert (notice["kind"], notice["state"]) == ("status", "error")
-    assert notice["data"]["text"].startswith("Web search failed")
+    assert notice["title"] == "Web search failed" and notice["data"]["text"] == "Try again later."
     assert not [e for e in seen if e["type"] == "error"]
     assert [m["kind"] for m in replay if m.get("type") == "card"] == ["status"]
 
@@ -2192,7 +2218,7 @@ def test_a_failed_search_is_a_card_hands_free_too(monkeypatch):
 
     seen, cards = asyncio.run(go())
     assert not [e for e in seen if e["type"] == "error"]
-    assert cards[-1]["data"]["text"].startswith("Web search failed") and cards[-1]["title"] == "That didn't work"
+    assert cards[-1]["title"] == "Web search failed" and cards[-1]["data"]["text"] == "Try again later."
 
 
 def test_a_request_shows_a_working_card_at_once_and_the_answer_takes_its_place(monkeypatch):

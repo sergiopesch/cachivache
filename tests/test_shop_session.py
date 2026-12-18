@@ -100,9 +100,17 @@ def test_no_brave_key_is_reported_not_planned(monkeypatch):
     seen, shown, _, calls = _shop_run(monkeypatch, connect_window=True, key=None)
     # With the stage up the failure is a notice card, not a notification (#410).
     (notice,) = [m for m in shown if m.get("type") == "card"]
-    assert (notice["kind"], notice["state"]) == ("status", "error") and "Brave Search key" in notice["data"]["text"]
+    assert (notice["kind"], notice["state"]) == ("status", "error")
+    assert notice["title"] == "Cachivache keys" and notice["data"]["text"] == "Check your Brave Search key."
     assert calls == {} and not [e for e in seen if e["type"] == "error"]
     assert not any(e["type"] == "computer.commands" for e in seen)
+
+
+def test_missing_key_keeps_the_full_notification_without_a_window(monkeypatch):
+    seen, _, replay, calls = _shop_run(monkeypatch, connect_window=False, key=None)
+    (error,) = [e["data"] for e in seen if e["type"] == "error"]
+    assert error["code"] == "search" and "BRAVE_SEARCH_API_KEY" in error["message"]
+    assert not calls and replay == [{"type": "ready", "v": 1}]
 
 
 def _hub_spy(monkeypatch):
@@ -142,7 +150,8 @@ def test_a_search_that_fails_midway_takes_its_card_down(monkeypatch):
     filling = next(m["id"] for m in shown if m.get("kind") == "products")
     assert filling.startswith("w_")
     assert types[-2:] == [("dismiss", filling, None), ("card", "c_shop", "error")]
-    assert shown[-1]["kind"] == "status" and shown[-1]["data"]["text"] == "Shop search failed: RuntimeError"
+    assert shown[-1]["kind"] == "status" and shown[-1]["title"] == "Shop search failed"
+    assert shown[-1]["data"]["text"] == "Try again later."
     assert [m.get("kind") for m in replay if m.get("type") == "card"] == ["status"]  # no products card replays
     assert not [e for e in seen if e["type"] == "error"]
     assert not any(e["type"] == "computer.commands" for e in seen)

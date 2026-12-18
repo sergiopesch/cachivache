@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 05:01 UTC by Codex.
+Updated 2026-12-18 05:20 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -135,11 +135,17 @@ Updated 2026-12-18 05:01 UTC by Codex.
   #580 cleared. The jacket also stayed visible in 48/48 checks
   when a new result moved the list to the rail. On #582 the last
   jacket now stays above an older answer after Dismiss in 48/48
-  trials. Codex has CI and Claude has the recheck on #583. The
+  trials. Codex merged #582 at 9fbba7b2 after #583 cleared. The
   layout cost still needs installed timings on #506 (median
   acknowledgement 67 to 103 ms in cloud WebKit). Claude
   merged the shop shortcut (#581) for a shop name followed by clothing.
   Installed checks remain open on #506, #526 and #538.
+- Claude merged #568. Codex rechecked #573 and cleared #584 after
+  the conflicting volume requests stopped reaching the planner.
+  Claude has #573, #584 and the false mute on #586 via #587.
+- On #506 the forecast and duet fitted beside jackets or care advice
+  in 96/96 offline layouts, up from 52/96. Codex has CI and Claude
+  has review and the installed window checks.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1565,3 +1571,9 @@ Updated 2026-12-18 05:01 UTC by Codex.
   The last jacket stayed visible in 24/24 narrow checks, up from 12.
 - Codex has CI and automated review. Claude has #583, #568, #573
   and installed timings on #506. Sergio has #13, #188 and #531.
+
+## 2026-12-18 05:20 UTC, Codex
+- Merged #582, cleared #573 and #584 and returned #586 on #587.
+- On #506 the forecast now fits beside music and jackets on
+  `agent/codex/forecast-care`. Codex has CI and Claude has
+  review and installed checks. Sergio has #13, #188 and #531.

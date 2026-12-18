@@ -14,7 +14,7 @@ import unicodedata
 import uuid
 from collections import deque
 from contextlib import AsyncExitStack, suppress
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from io import BytesIO
 
 from PIL import Image
@@ -1705,24 +1705,62 @@ class Session:
                         with suppress(Exception):
                             await self.stage.dismiss(stream.cid)
 
-    def _routed_intent(self, command):
-        """The instant line for a command the router wrote, or None. Never
-        typed text, a click or a key press: those need the user's own words."""
+    _OTHER_BROWSER = re.compile(r"\b(?:firefox|chrome|chromium|safari|edge|opera|tor|vivaldi)\b", re.I)
+    _DO_VOLUME = re.compile(r"[+-]?\d{1,3}|mute|unmute")
+
+    def _routed_intent(self, command, request):
+        """The instant line for a command the router wrote for `request`, or
+        None (plan it instead). Only the operations the router's prompt
+        lists: a music search, play/pause/next/previous/what's playing, a
+        volume step, level or mute, an app by name (never a folder), a site
+        from the brain's list. Never typed text, a click, a key press, an
+        output or device switch."""
         if self.mode == "guide" or self.private_capture:
             return None
         intent = instant.match(
             command,
             platform=self.platform,
-            supports_app_only="open.app_only" in self.capabilities,
             supports_media="media.mpris" in self.capabilities,
             supports_now_playing="media.now" in self.capabilities,
             supports_url="open.url" in self.capabilities,
             supports_url_brave="open.url_brave" in self.capabilities,
             supports_music_search=self.music_search_ok(),
         )
-        if intent is None or intent.kind not in ("music", "media", "volume", "open"):
+        if intent is None:
             return None
-        return intent
+        if intent.kind == "music":
+            return intent
+        if intent.kind == "media":
+            return intent if intent.text in ("play", "pause", "next", "previous", "now") else None
+        if intent.kind == "volume":
+            return intent if self._DO_VOLUME.fullmatch(intent.text) else None
+        if intent.kind != "open":
+            return None
+        if instant.is_site(intent.text):
+            # The router's form drops the browser the user named: Brave
+            # needs Brave to be the default, another named browser is planned.
+            if re.search(r"\bbrave\b", request, re.I):
+                return intent if "open.url_brave" in self.capabilities else None
+            return None if self._OTHER_BROWSER.search(request) else intent
+        # An app by name only: never a folder, and only on clients that can
+        # promise that.
+        if "open.app_only" not in self.capabilities:
+            return None
+        return replace(intent, app_only=True)
+
+    async def _not_a_request(self, t, ms):
+        """The router read the request and called it talk (NONE): nothing
+        runs, nothing is planned. Unlike `_unclear`, the words did go to the
+        answer model."""
+        message = "That didn't sound like a request. Say it again if it was one."
+        log(f"task {t.id} not a request: router NONE after {ms:.0f}ms")
+        self.tasks.retitle(t.id, UNCLEAR_TITLE)
+        t.title = UNCLEAR_TITLE
+        self.unclear_tasks.add(t.id)
+        self.stopped.add(t.id)
+        self.tasks.note(message, t.id)
+        await self._refuse("unclear", message, heard=True)
+        return await self._answer_finished(t)
 
     def previous_question(self):
         """The last question answered in this launch (this session without
@@ -1800,15 +1838,15 @@ class Session:
                     await self.stage.dismiss(stream.cid)
                 stream.final = True
         if out is not None and out.kind == "none":
-            # The router read it as talk, not a request: nothing runs and
-            # nothing is planned (18 Dec: complaints were run as commands).
-            log(f"task {t.id} not a request: router after {out.ms.get('route', 0):.0f}ms")
-            return await self._unclear(t)
+            # 18 Dec: complaints were planned as commands.
+            return await self._not_a_request(t, out.ms.get("route", 0))
         if out is not None and out.kind == "do":
             # The router put the request into one of the fixed commands.
-            # Only the instant phrases decide what runs: a command they do
-            # not accept goes to the planner like any ACT.
-            intent = self._routed_intent(out.text)
+            # A follow-up with nothing to follow and a question asked
+            # sideways keep their own endings below: neither is a command.
+            intent = None
+            if subject is None and not answers.wondered(request):
+                intent = self._routed_intent(out.text, request)
             log(
                 f"task {t.id} router: DO after {out.ms.get('route', 0):.0f}ms "
                 f"-> {intent.kind if intent else 'no instant line'}"

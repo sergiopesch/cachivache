@@ -2920,6 +2920,50 @@ def test_a_router_command_outside_the_fixed_ones_is_planned_like_any_action(monk
     assert planned == [1]
 
 
+@pytest.mark.parametrize(
+    "said, reply",
+    [
+        # Codex on #694: a question asked sideways is never a command.
+        ("I was wondering how to pause and open Firefox.", "DO pause the music"),
+        ("I was wondering how to open Firefox.", "DO open Firefox"),
+        # Operations outside the listed ones, though the instant phrases know them.
+        ("Could you make that music quieter?", "DO switch the audio to headphones"),
+        ("Show me my files", "DO open Downloads folder"),
+        # The user named a browser that the router's form dropped.
+        ("Can you go to YouTube in Brave?", "DO go to YouTube"),
+        ("Can you go to YouTube in Firefox?", "DO go to YouTube"),
+    ],
+)
+def test_a_router_command_never_runs_past_the_guards(monkeypatch, said, reply):
+    planned = []
+    caps = ["media.mpris", "open.url", "open.app_only", "system.exact"]
+    seen = asyncio.run(_decided(monkeypatch, said, reply, caps, planned))
+    sent = [c for e in seen if e["type"] == "computer.commands" for c in e["data"]["cmds"]]
+    # The one line that may go out names an app and can never reach a folder.
+    assert all(c["line"] == 'open "Downloads"' and c["app_only"] for c in sent if not planned)
+    assert not any(c["line"].startswith(("media", "volume")) or "https://" in c["line"] for c in sent)
+
+
+def test_an_app_the_router_names_opens_app_only(monkeypatch):
+    planned = []
+    caps = ["media.mpris", "open.app_only"]
+    seen = asyncio.run(_decided(monkeypatch, "I meant the calculator thing", "DO open Calculator", caps, planned))
+    (cmd,) = [c for e in seen if e["type"] == "computer.commands" for c in e["data"]["cmds"]]
+    assert cmd["line"] == 'open "Calculator"' and cmd["app_only"] and not planned
+    # A client that cannot promise app-only resolution gets no shortcut.
+    planned = []
+    asyncio.run(_decided(monkeypatch, "I meant the calculator thing", "DO open Calculator", ["media.mpris"], planned))
+    assert planned == [1]
+
+
+def test_brave_named_and_brave_the_default_opens_the_site(monkeypatch):
+    planned = []
+    caps = ["open.url", "open.url_brave"]
+    seen = asyncio.run(_decided(monkeypatch, "Can you go to YouTube in Brave?", "DO go to YouTube", caps, planned))
+    lines = [c["line"] for e in seen if e["type"] == "computer.commands" for c in e["data"]["cmds"]]
+    assert lines == ['open "https://www.youtube.com/"'] and not planned
+
+
 def test_talk_the_router_calls_no_request_runs_nothing(monkeypatch):
     planned = []
     seen = asyncio.run(_decided(monkeypatch, "why does this keep going wrong", "NONE", ["media.mpris"], planned))

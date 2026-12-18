@@ -1286,7 +1286,7 @@ def test_play_with_something_that_is_not_music_keeps_its_path(said):
     assert instant.match(instant.spoken_form(said), **_MUSIC_KW) is None
 
 
-_URL = dict(platform="linux", supports_url=True)
+_URL = dict(platform="linux", supports_url=True, supports_url_brave=True)
 
 
 @pytest.mark.parametrize(
@@ -1313,6 +1313,8 @@ def test_a_named_website_opens_by_its_address(text, url):
     [
         "Can you go to my ex?",  # a misheard letter alone is not the site
         "Look at X.",
+        "Look at the X.",  # may be a mark on screen
+        "Show me the X.",
         "Open YouTube and search for cats.",
         "Go to the kitchen.",
         "Go to YouTube, never mind.",
@@ -1334,6 +1336,16 @@ def test_a_website_needs_a_client_that_opens_addresses_and_a_whole_desktop():
     assert instant.match(text, platform="macos", supports_url=True) is None
 
 
-def test_brave_browser_is_the_app_brave():
+def test_a_request_that_names_brave_needs_brave_to_be_the_default_browser():
+    text = "Can you go into my X feed from the Brave browser?"
+    assert instant.match(text, platform="linux", supports_url=True) is None
+    assert (
+        instant.match("Go to my X feed in my browser.", platform="linux", supports_url=True).text
+        == "https://x.com/home"
+    )
+
+
+def test_brave_browser_is_the_app_brave_and_other_browsers_keep_their_names():
     assert instant.match("open up Brave browser", platform="linux").text == "Brave"
-    assert instant.match("open the browser", platform="linux").text == "browser"
+    assert instant.match("open Tor Browser", platform="linux").text == "Tor Browser"
+    assert instant.match("open the web browser", platform="linux").text == "web browser"

@@ -1394,6 +1394,7 @@ class Session:
                     supports_media="media.mpris" in self.capabilities,
                     supports_now_playing="media.now" in self.capabilities,
                     supports_url="open.url" in self.capabilities,
+                    supports_url_brave="open.url_brave" in self.capabilities,
                     supports_music_search=self.music_search_ok(),
                 )
 
@@ -2616,6 +2617,8 @@ class Session:
                     platform=self.platform or "linux",
                     supports_media=True,
                     supports_now_playing=True,
+                    supports_url=True,
+                    supports_url_brave=True,
                     supports_music_search=spotify.shared() is not None,
                 )
 

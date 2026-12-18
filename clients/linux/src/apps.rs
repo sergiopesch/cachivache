@@ -342,6 +342,19 @@ impl AppIndex {
     }
 }
 
+/// True when the first line of `gio mime x-scheme-handler/https` names a
+/// Brave desktop entry as the default ("…: brave_brave.desktop").
+pub fn default_is_brave(gio_mime: &str) -> bool {
+    gio_mime
+        .lines()
+        .next()
+        .and_then(|line| line.rsplit(": ").next())
+        .map(|id| id.trim().to_lowercase())
+        .is_some_and(|id| {
+            id.ends_with(".desktop") && (id.starts_with("brave_brave") || id.starts_with("brave-browser"))
+        })
+}
+
 /// A plain https address that is safe to hand to `gio open`: a host with a
 /// dot, then only path and query characters. No user info, port, spaces or
 /// control characters, so it cannot read as an option or another scheme.
@@ -445,6 +458,16 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
 
     fn supports_url(&self) -> bool {
         true
+    }
+
+    fn supports_url_brave(&self) -> bool {
+        // `gio mime` names the handler `gio open` will use for an address.
+        std::process::Command::new("gio")
+            .args(["mime", "x-scheme-handler/https"])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .is_ok_and(|out| out.status.success() && default_is_brave(&String::from_utf8_lossy(&out.stdout)))
     }
 
     fn supports_desktop_id(&self) -> bool {
@@ -676,6 +699,22 @@ mod tests {
     fn gio_supports_app_only_launches() {
         use freefall_client_core::backend::Launcher;
         assert!(GioLauncher::default().supports_app_only());
+    }
+
+    #[test]
+    fn brave_is_the_default_only_when_the_first_line_names_it() {
+        let head = "Default application for \u{201c}x-scheme-handler/https\u{201d}: ";
+        assert!(default_is_brave(&format!(
+            "{head}brave_brave.desktop\nRegistered applications:\n\tfirefox.desktop\n"
+        )));
+        assert!(default_is_brave(&format!("{head}brave-browser.desktop\n")));
+        assert!(!default_is_brave(&format!(
+            "{head}firefox_firefox.desktop\nRegistered applications:\n\tbrave_brave.desktop\n"
+        )));
+        assert!(!default_is_brave(
+            "No default applications for \u{201c}x-scheme-handler/https\u{201d}\n"
+        ));
+        assert!(!default_is_brave(""));
     }
 
     #[test]

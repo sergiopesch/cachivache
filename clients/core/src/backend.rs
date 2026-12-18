@@ -149,6 +149,11 @@ pub trait Launcher {
         false
     }
 
+    /// The default browser for web addresses is Brave.
+    fn supports_url_brave(&self) -> bool {
+        false
+    }
+
     /// Launch or bring forward `name`. Returns how it was done (for `via`).
     /// Only `OpenScope::Normal` may resolve to a folder.
     fn open(&self, name: &str, scope: OpenScope) -> Result<&'static str, String>;

@@ -194,6 +194,9 @@ _MEDIA_EN = [
         ),
         "play",
     ),
+    # A lone "Play." resumes what was playing (18 Dec, Sergio's spoken test:
+    # the planner asked "What would you like to play?").
+    (re.compile(r"^(?:let'?s\s+)?(?:play|resume|unpause|keep\s+playing|continue\s+playing)$"), "play"),
     (re.compile(rf"^(?:pause|stop|turn\s+off)\s+{_MUSIC}$"), "pause"),
     (re.compile(r"^(?:next|skip)(?:\s+(?:this|the))?\s+(?:song|track)$|^play\s+the\s+next\s+(?:song|track)$"), "next"),
     (
@@ -453,6 +456,44 @@ def heard_play(text: str, *, music: bool = True, final: bool = True) -> str:
     return " ".join(fix(part) for part in re.split(r"(?<=[.!?;])\s+", head)) + tail
 
 
+# "Guns and Roses", "Simon and Garfunkel", "Florence and the Machine": an
+# "and" inside a name is not a second request (18 Dec, Sergio's spoken
+# test: "Let's play some Guns and Roses." went to the planner, which cannot
+# search music, and ran 20 s). Only when the whole thing asked for is one
+# of these names, optionally with "music" or "songs" after it: nothing
+# else joined by "and" can be told from a second request by its words
+# (Codex on #684: "Play Queen and I changed my mind", "play jazz and dim
+# lights"), so everything else keeps the path it had.
+_AND_NAMES = frozenset(
+    """
+    guns and roses|simon and garfunkel|florence and the machine|hall and oates|earth wind and fire|
+    kool and the gang|mumford and sons|echo and the bunnymen|hootie and the blowfish|sly and the family stone|
+    bob marley and the wailers|tom petty and the heartbreakers|huey lewis and the news|derek and the dominos|
+    emerson lake and palmer|crosby stills and nash|crosby stills nash and young|peter paul and mary|
+    belle and sebastian|iron and wine|above and beyond|chase and status|years and years|of monsters and men|
+    angus and julia stone|marina and the diamonds|katrina and the waves|siouxsie and the banshees|
+    prince and the revolution|salt and pepa|brooks and dunn|she and him|nick cave and the bad seeds|
+    gladys knight and the pips|martha and the vandellas|diana ross and the supremes|
+    smokey robinson and the miracles|ike and tina turner|sonny and cher|blood sweat and tears|
+    king gizzard and the lizard wizard|edward sharpe and the magnetic zeros|dan and shay|tegan and sara|
+    matt and kim|sam and dave|jan and dean|gerry and the pacemakers|bill haley and his comets|
+    buddy holly and the crickets|kc and the sunshine band|macklemore and ryan lewis|mike and the mechanics|
+    joan jett and the blackhearts|bob seger and the silver bullet band|nathaniel rateliff and the night sweats|
+    florence and the machines|big brother and the holding company|england dan and john ford coley|
+    rock and roll|drum and bass|rhythm and blues|r and b|country and western|soul and funk|
+    """.replace("\n", "")
+    .replace("    ", "")
+    .strip("|")
+    .split("|")
+)
+_NAME_TAIL = re.compile(r"\s+(?:music|songs?|tracks?)$")
+
+
+def _and_name(q: str) -> bool:
+    """`q` is, whole, one of the names with "and" in them."""
+    return _NAME_TAIL.sub("", q.replace(",", "")) in _AND_NAMES
+
+
 def music_query(low: str) -> str | None:
     """The words to search Spotify for in an exact "play <something>"
     request, or None. Bare "play music" is media_op's (resume)."""
@@ -464,7 +505,11 @@ def music_query(low: str) -> str | None:
         if not m:
             continue
         q = " ".join(m.group("q").split())
-        if not q or len(q) > 80 or len(q.split()) > 6 or _NOT_MUSIC.search(q):
+        if not q or len(q) > 80:
+            return None
+        if _and_name(q):
+            return q
+        if len(q.split()) > 6 or _NOT_MUSIC.search(q):
             return None
         return q
     return None

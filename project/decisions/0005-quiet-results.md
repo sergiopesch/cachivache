@@ -26,11 +26,20 @@ Do not substitute a notification.
 
 | Event | Desktop response |
 | --- | --- |
-| Weather question, action feedback, refusal or a request to find jackets | Update the indicator. Keep reading or typing in the current app. |
+| Background feedback, refusal, cover update or replay | Leave the current app alone. Only update availability. |
+| Ask for the weather, a web answer or jackets | Follow the asked-result policy below. A stream gets at most one reveal attempt. |
 | Select Show results, or explicitly ask to open the results window | Try to reveal the selected or latest live result once. With no result, leave the desktop alone. |
-| Ask to see the camera preview, studio or try-on window | Request space for that view only. Finding clothes or generating an image alone gives no permission to show a window. |
+| Ask to see the camera preview, studio or try-on window, including “take my picture” and “try this on” | Request space once for the necessary view. Studio replaces the camera in place. Try-on requires a visible provider notice. Finding clothes does not request a camera or try-on. |
 | Select Show status | Reuse the status view if safe. Never open results as a side effect. |
 | Start at login, reconnect, repeat a launcher invocation in background mode, or finish a task | Stay quiet. None of these renews an earlier request. |
+
+**Open decision on #709.** Claude has asked Sergio whether a direct
+question is itself a request to see the answer. Keep a single policy
+switch for asked results. Off keeps the answer in the indicator until
+requested. On allows a single reveal attempt for the first answer to
+the accepted request. Both modes leave Working quiet and require safe
+placement. Neither grants permission to raise a browser for a lookup.
+A view essential to a requested action follows its own row above.
 
 Use a trusted local action or a final, unambiguous user request from the
 voice path. A model's card type, text, partial transcript or action label

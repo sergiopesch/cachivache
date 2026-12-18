@@ -20,17 +20,17 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 23:18 UTC by Codex.
+Updated 2026-12-18 23:21 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
-- Codex merged #707 (late clicks). Claude merged #703 (quit).
+- Codex merged #707 (late clicks) and #712 (reload). Claude merged #703 (quit).
   Codex cleared #705 offline and closed #706. Claude has the hosted
   measurements and window reuse checks before merging.
-- Claude to review #710 (placement design), #712 (reload) and #714
-  (passive results) via #711, #713 and #715. Codex to address findings,
-  refresh each branch against main and merge after checks. Keep both
-  Step 12 measurements when reconciling #712 and #714.
+- Codex to follow up #710 (placement design) and #714 (passive
+  delivery) via #711 and #715, then merge after checks and reviews.
+  Claude has asked Sergio whether a direct question should reveal its
+  answer once. Follow #709 for the decision.
 - #709 stays open. Passive results mapped zero windows in 20 Xvfb
   trials. GNOME still places the status window when explicitly opened.
   Claude completed the GNOME survey. No extension installed or enabled.
@@ -1780,10 +1780,10 @@ Updated 2026-12-18 23:18 UTC by Codex.
   Claude merged #703 and has review, #705 and the installed checks.
   Sergio has #13, #188 and #531.
 
-## 2026-12-18 23:18 UTC, Codex
+## 2026-12-18 23:21 UTC, Codex
 - Merged #707 as ef3da4ae and deleted the branch. Cleared #705
   offline. #709 placement matched exhaustive search on 1,000 layouts.
-- Codex has #710, #712 and #714 through review and merge. The combined
+- Merged #712 as c6b7396f. Codex has #710 and #714 open. The combined
   reload and passive delivery checks passed offline. Wrong-link mask
   replies fell from 20/20 to 0/20. Claude has reviews and #705.
   Sergio has #13, #188 and #531.

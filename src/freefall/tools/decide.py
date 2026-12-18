@@ -1,0 +1,384 @@
+"""The decision step for spoken requests (18 Dec, Sergio: one fast model that
+hears the whole utterance and triggers the tool).
+
+Two hosted calls start together when the utterance closes:
+
+  classifier   TypeSafe Jev (about 0.14 s), or OpenAI Decisions on gpt-6-luna
+               (about 0.2 s) when TypeSafe has no key, fails or is slow. It
+               answers four fixed questions: which tool, which listed site,
+               is it a request, are there several requests.
+  tool caller  gpt-6-luna on the Responses API with strict tools, reasoning
+               off, the fast tier (about 0.5 s). It writes the arguments.
+
+The classifier's answer is used at once, and the tool call dropped, only for
+a tool that needs no words of its own and only when it is sure (see
+`_fast`). Everything else waits for the tool caller. Nothing is ever dropped
+on the classifier's "is it a request" score alone: a correction such as
+"I meant WhatsApp the application" scores low there.
+
+Numbers, prompt and questions come from the benchmark on Sergio's recorded
+requests (48 cases, 3 runs): Jev 93/96 tools right at 139 ms median; Luna
+95/96 at 507 ms median.
+
+Nothing here runs anything. `decide` returns calls; the session turns each
+into one of its own fixed actions and refuses what it does not know.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from dataclasses import dataclass, field
+from time import perf_counter
+
+import httpx
+
+from ..providers._http import client
+from .ahead import log
+
+SYSTEM = (
+    "You are the decision step of a voice assistant on a Linux laptop. The user only speaks; "
+    "you never reply in words. You get what he just said, transcribed (it may be misheard, cut off, "
+    "rambling, or hold several requests), and the two things he said before for context. "
+    "Call the tool or tools that carry out what he wants now, one call per request, in spoken order. "
+    "If he is complaining, thinking aloud, talking to someone else, or the sentence is an unfinished "
+    "fragment with no clear request, call ignore. "
+    'A correction of an earlier request ("I said...", "I meant...") is that request again. '
+    "Speech errors are common: 'ex feed' or 'my ex' means the X (Twitter) feed, 'what's up' can mean "
+    "WhatsApp. Websites open with open_site; installed programs with open_app. His browser is Brave. "
+    "A question about the news or any fact is web_answer, even when he also names the browser."
+)
+
+
+def _schema(props: dict, required: list[str] | None = None) -> dict:
+    return {
+        "type": "object",
+        "properties": props,
+        "required": list(props) if required is None else required,
+        "additionalProperties": False,
+    }
+
+
+_STR = {"type": "string"}
+TOOLS: list[tuple[str, str, dict]] = [
+    (
+        "play_music",
+        "Play music on Spotify: a genre, mood, artist, song or playlist.",
+        _schema({"query": {"type": "string", "description": "what to play, e.g. 'jazz'"}}),
+    ),
+    (
+        "music_control",
+        "Control the music that is playing.",
+        _schema({"action": {"type": "string", "enum": ["play", "pause", "next", "previous"]}}),
+    ),
+    (
+        "volume",
+        "Change the system volume.",
+        _schema(
+            {
+                "action": {"type": "string", "enum": ["set", "up", "down", "mute", "unmute"]},
+                "amount": {"type": ["integer", "null"], "description": "percent for set, else null"},
+            }
+        ),
+    ),
+    (
+        "open_site",
+        "Open a website in his Brave browser (X feed, YouTube, WhatsApp Web, Gmail, any address).",
+        _schema({"site": {"type": "string", "description": "site name or address, e.g. 'x', 'youtube'"}}),
+    ),
+    ("open_app", "Open an installed program by name (Brave, WhatsApp, Files, Terminal...).", _schema({"name": _STR})),
+    (
+        "close",
+        "Close windows or a tab.",
+        _schema(
+            {
+                "what": {"type": "string", "description": "app or thing to close, e.g. 'brave', or 'current'"},
+                "scope": {"type": "string", "enum": ["all_windows", "window", "tab"]},
+            }
+        ),
+    ),
+    (
+        "web_answer",
+        "Answer a question from the web and show it on a card (news, facts, anything to look up).",
+        _schema({"question": _STR}),
+    ),
+    (
+        "weather",
+        "Show the weather.",
+        _schema({"place": {"type": ["string", "null"], "description": "place, or null for where he is"}}),
+    ),
+    ("shop", "Search his clothes shops for an item.", _schema({"query": _STR})),
+    ("take_photo", "Take his picture with the camera.", _schema({})),
+    ("hide_card", "Hide the card or panel currently shown (for example the now-playing card).", _schema({})),
+    (
+        "ignore",
+        "Nothing to do: complaint, rambling, fragment or unclear.",
+        _schema({"reason": {"type": "string", "enum": ["complaint", "rambling", "fragment", "unclear"]}}),
+    ),
+]
+NAMES = frozenset(name for name, _, _ in TOOLS)
+ROUTES = {name: text for name, text, _ in TOOLS}
+SITES = {
+    "x": "X / Twitter feed (may be misheard as 'ex feed' or 'my ex')",
+    "youtube": "YouTube",
+    "whatsapp": "WhatsApp (may be misheard as 'what's up')",
+    "gmail": "Gmail",
+    "other": "another website",
+    "none": "no website is asked for",
+}
+Q_ROUTE = SYSTEM + " Which single tool fits what he wants NOW?"
+Q_SITE = "Which website or app does he want opened now?"
+Q_REQUEST = (
+    "Is he asking the assistant to do or show something now (not complaining, rambling or an unfinished fragment)?"
+)
+Q_MULTI = (
+    "Does what he says NOW contain two or more separate requests for the assistant "
+    "(for example play music AND change the volume)?"
+)
+
+# The classifier alone decides only when all of these hold (thresholds from
+# the recorded scores: true multi-request cases score 0.94 to 1.00 on
+# `multi`, everything else at most 0.49).
+FAST_MULTI_BELOW = 0.7
+FAST_REQUEST_FROM = 0.5
+FAST_CONFIDENCE_FROM = 0.8
+# Tools the classifier may trigger alone: they take no words of their own.
+# `music_control` and `volume` need an action the classifier is not asked
+# for, and `close` needs a target, so they wait for the tool caller.
+FAST_ROUTES = frozenset({"take_photo", "hide_card"})
+FAST_SITES = frozenset(SITES) - {"other", "none"}
+
+CLASSIFY_TIMEOUT_S = 0.6  # a classifier slower than the tool caller is no use
+TOOLS_TIMEOUT_S = 4.0
+MAX_CALLS = 3
+OPENAI = "https://api.openai.com/v1"
+TYPESAFE = "https://api.typesafe.ai/v1"
+JEV_MODEL = "jev-1.13.0"
+LUNA_MODEL = "gpt-6-luna"
+
+
+class DecideError(Exception):
+    """Neither call gave a usable answer. The message is a fixed category
+    (never the provider's text, which can echo the request)."""
+
+
+@dataclass
+class Call:
+    name: str
+    args: dict = field(default_factory=dict)
+
+
+@dataclass
+class Fast:
+    """The classifier's four answers."""
+
+    route: str | None
+    site: str | None
+    request: float | None
+    confidence: float | None
+    multi: float | None
+    backend: str = ""
+
+
+@dataclass
+class Decision:
+    calls: list[Call]
+    source: str  # "jev" | "decisions" | "luna"
+    ms: dict[str, float] = field(default_factory=dict)
+
+
+def said(text: str, earlier: list[str] | tuple[str, ...] = ()) -> str:
+    """The user message: up to two earlier utterances, then this one."""
+    return "".join(f"Earlier: {line}\n" for line in list(earlier)[-2:]) + f"Now: {text}"
+
+
+def _failure(exc: BaseException) -> str:
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    return type(exc).__name__
+
+
+def _number(value) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+async def jev(message: str, key: str, base_url: str = TYPESAFE) -> Fast:
+    body = {
+        "model": JEV_MODEL,
+        "state": message,
+        "questions": {
+            "route": {"type": "choice", "instructions": Q_ROUTE, "criteria": ROUTES},
+            "site": {"type": "choice", "instructions": Q_SITE, "criteria": SITES},
+            "req": {
+                "type": "noul",
+                "instructions": Q_REQUEST,
+                "criteria": {
+                    "true": "a request to act or show something now",
+                    "false": "complaint, rambling, fragment or talk not meant for the assistant",
+                },
+            },
+            "multi": {
+                "type": "noul",
+                "instructions": Q_MULTI,
+                "criteria": {"true": "two or more separate requests", "false": "one request or none"},
+            },
+        },
+    }
+    response = await client(base_url).post(
+        f"{base_url}/systemone", json=body, headers={"Authorization": f"Bearer {key}"}
+    )
+    response.raise_for_status()
+    a = response.json()["answers"]
+    return Fast(
+        a["route"].get("choice"),
+        a["site"].get("choice"),
+        _number(a["req"].get("noul")),
+        _number(a["route"].get("confidence")),
+        _number(a["multi"].get("noul")),
+        "jev",
+    )
+
+
+async def decisions(message: str, key: str, base_url: str = OPENAI) -> Fast:
+    body = {
+        "model": LUNA_MODEL,
+        "input": message,
+        "questions": [
+            {
+                "type": "choice",
+                "name": "route",
+                "instructions": Q_ROUTE,
+                "choices": [{"value": k, "description": v} for k, v in ROUTES.items()],
+            },
+            {
+                "type": "choice",
+                "name": "site",
+                "instructions": Q_SITE,
+                "choices": [{"value": k, "description": v} for k, v in SITES.items()],
+            },
+            {"type": "predicate", "name": "req", "instructions": Q_REQUEST},
+            {"type": "predicate", "name": "multi", "instructions": Q_MULTI},
+        ],
+    }
+    response = await client(base_url).post(
+        f"{base_url}/decisions", json=body, headers={"Authorization": f"Bearer {key}"}
+    )
+    response.raise_for_status()
+    a = {row.get("name"): row for row in response.json()["answers"]}
+    return Fast(
+        a["route"].get("choice"),
+        a["site"].get("choice"),
+        _number(a["req"].get("probability")),
+        _number(a["route"].get("confidence")),
+        _number(a["multi"].get("probability")),
+        "decisions",
+    )
+
+
+def _checked(name, args) -> Call | None:
+    """A call whose name and argument names are ours; anything else is dropped."""
+    if name not in NAMES or not isinstance(args, dict):
+        return None
+    allowed = next(schema for n, _, schema in TOOLS if n == name)["properties"]
+    return Call(name, {k: v for k, v in args.items() if k in allowed})
+
+
+async def luna(message: str, key: str, base_url: str = OPENAI) -> list[Call]:
+    body = {
+        "model": LUNA_MODEL,
+        "input": [{"role": "developer", "content": SYSTEM}, {"role": "user", "content": message}],
+        "tools": [
+            {"type": "function", "name": n, "description": d, "parameters": p, "strict": True} for n, d, p in TOOLS
+        ],
+        "tool_choice": "required",
+        "parallel_tool_calls": True,
+        "store": False,
+        "max_output_tokens": 400,
+        "reasoning": {"effort": "none"},
+        "service_tier": "fast",
+    }
+    response = await client(base_url).post(
+        f"{base_url}/responses", json=body, headers={"Authorization": f"Bearer {key}"}
+    )
+    response.raise_for_status()
+    calls = []
+    for item in response.json().get("output", []):
+        if item.get("type") != "function_call":
+            continue
+        try:
+            args = json.loads(item.get("arguments") or "{}")
+        except ValueError:
+            continue
+        call = _checked(item.get("name"), args)
+        if call is not None:
+            calls.append(call)
+    return calls[:MAX_CALLS]
+
+
+def _fast(fast: Fast) -> Call | None:
+    """The one call the classifier may trigger without the tool caller, or None."""
+    if fast.multi is None or fast.request is None or fast.confidence is None:
+        return None
+    if fast.multi >= FAST_MULTI_BELOW or fast.request < FAST_REQUEST_FROM or fast.confidence < FAST_CONFIDENCE_FROM:
+        return None
+    if fast.route in FAST_ROUTES:
+        return Call(fast.route)
+    if fast.route == "open_site" and fast.site in FAST_SITES:
+        return Call("open_site", {"site": fast.site})
+    return None
+
+
+async def _classify(message, typesafe_key, openai_key, classify, fallback) -> Fast | None:
+    """Jev, then Decisions with the same questions; None when neither answers in time."""
+    for name, call, key in (("jev", classify, typesafe_key), ("decisions", fallback, openai_key)):
+        if not key:
+            continue
+        try:
+            async with asyncio.timeout(CLASSIFY_TIMEOUT_S):
+                return await call(message, key)
+        except Exception as exc:
+            log(f"decide: {name} gave nothing ({_failure(exc)})")
+    return None
+
+
+async def decide(
+    text: str,
+    earlier: list[str] | tuple[str, ...] = (),
+    *,
+    openai_key: str | None,
+    typesafe_key: str | None = None,
+    classify=jev,
+    fallback=decisions,
+    tools=luna,
+) -> Decision:
+    """The calls for one spoken utterance. Raises DecideError when the tool
+    caller fails and the classifier could not decide alone."""
+    if not openai_key:
+        raise DecideError("no OpenAI key")
+    message = said(text, earlier)
+    t0 = perf_counter()
+    ms: dict[str, float] = {}
+    slow = asyncio.create_task(tools(message, openai_key))
+    quick = asyncio.create_task(_classify(message, typesafe_key, openai_key, classify, fallback))
+    try:
+        done, _ = await asyncio.wait({slow, quick}, return_when=asyncio.FIRST_COMPLETED)
+        if quick in done and not slow.done():
+            fast = quick.result()
+            ms["classify"] = (perf_counter() - t0) * 1000
+            call = _fast(fast) if fast is not None else None
+            if call is not None:
+                return Decision([call], fast.backend, ms)
+        try:
+            async with asyncio.timeout(TOOLS_TIMEOUT_S):
+                calls = await slow
+        except Exception as exc:
+            raise DecideError(f"tool call failed: {_failure(exc)}") from None
+        ms["tools"] = (perf_counter() - t0) * 1000
+        if not calls:
+            raise DecideError("tool call empty")
+        return Decision(calls, "luna", ms)
+    finally:
+        for task in (slow, quick):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(slow, quick, return_exceptions=True)

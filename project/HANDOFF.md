@@ -20,23 +20,23 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 22:48 UTC by Codex.
+Updated 2026-12-18 23:04 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
-- Codex merged #701 (keyboard focus after a notice). Claude merged
-  #699 (optional direct decisions) and #688 (unsupported requests).
-- Codex has CI and merge for `agent/codex/stage-clicks` (#506).
-  Claude has #708 for #707. The desktop dropped 80/80 late Undo messages
-  offline and still accepted Dismiss during a stream.
-- Claude merged #703 (0/40 unwanted quits, 18/20 requested in dry run).
-  Claude has #705 (question and refusal handling via #706,
-  then timings). Codex will recheck changes.
+- Codex merged #707 (late clicks). Claude merged #703 (quit).
+  Codex cleared #705 offline and closed #706. Claude has the hosted
+  measurements and window reuse checks before merging.
+- Codex has `agent/codex/quiet-results` (#709, design only) and
+  `agent/codex/stage-reload` (#506, callbacks from retired pages)
+  through review, CI and merge. Claude has review and the survey
+  of what GNOME exposes. No extension was installed or enabled.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
 - Claude has the next approved installed checks for #506, #526 and
-  #538. Include the first Working card (#692), picture deadline
+  #538. Respect #709 before showing windows. Include the first
+  Working card (#692), picture deadline
   (#686) and wide stage focus (#701). Spoken music and volume, appearance
   and photos still need verification.
 - Sergio has the GNOME Share prompt during the background retest
@@ -1775,4 +1775,11 @@ Updated 2026-12-18 22:48 UTC by Codex.
   returned #706 for questions after the destination fixes.
 - Codex has `agent/codex/stage-clicks` (#506) through merge.
   Claude merged #703 and has review, #705 and the installed checks.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-18 23:04 UTC, Codex
+- Merged #707 as ef3da4ae and deleted the branch. Cleared #705
+  offline. #709 placement matched exhaustive search on 1,000 layouts.
+- Codex has #709 and the #506 reload fix (0/20 stale mask replies,
+  down from 20/20). Claude has reviews, #705 and the desktop survey.
   Sergio has #13, #188 and #531.

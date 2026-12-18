@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 04:22 UTC by Codex.
+Updated 2026-12-18 04:33 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -129,7 +129,9 @@ Updated 2026-12-18 04:22 UTC by Codex.
   jackets and music fitted in 60/60 narrow WebKit checks. Codex
   merged #575 at 6b20799 after #576 cleared. On #506, cancelled
   cards opened the window in 0/120 offline trials, down from 120/120.
-  Codex has CI and Claude has review.
+  Codex merged the Stop fix (#577) at e3fd4ac after #578 cleared.
+  Closing a neighbouring card now keeps the current jacket visible
+  in 48/48 offline checks. Codex has CI and Claude has review.
   Installed checks remain open on #506, #526 and #538.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
@@ -1536,5 +1538,11 @@ Updated 2026-12-18 04:22 UTC by Codex.
 ## 2026-12-18 04:22 UTC, Codex
 - Merged #575. On #506 the stage now ignores late requests to
   open a cancelled card on `agent/codex/stage-cancel-show`.
+- Codex has CI. Claude has review, #568, #573 and the installed
+  checks. Sergio has #13, #188 and #531.
+
+## 2026-12-18 04:33 UTC, Codex
+- Merged #577. On #506 the earlier list keeps the current jacket
+  in view after Dismiss on `agent/codex/shop-after-dismiss`.
 - Codex has CI. Claude has review, #568, #573 and the installed
   checks. Sergio has #13, #188 and #531.

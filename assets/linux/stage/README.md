@@ -294,13 +294,21 @@ is fictional.
 | --- | --- |
 | ![The music card runs below the window](three-before.png) | ![All three cards fit and the forecast is outlined](three-after.png) |
 
-If an earlier shopping list shares the rail, press Tab to reach the list
+When the shopping list is in the rail, press Tab to reach it
 and use the arrow keys to browse it. The heading, Dismiss button and
 other cards stay in view. If a price update brings the list to the front,
 it keeps the jacket you were reading in view.
 Compare [before](earlier-shop-before.png)
 and [after](earlier-shop-after.png) in the 375 × 700 GTK window with
 12 fictional jackets.
+
+When you dismiss the other card in the rail, the list grows and keeps
+your place. These captures show the same 375 × 700 window after browsing
+to the navy jacket and closing the music card.
+
+| Before | After |
+| --- | --- |
+| ![The list jumps back to the olive jacket](jacket-dismiss-before.png) | ![The navy jacket stays in view](jacket-dismiss-after.png) |
 
 In a narrow window, a shopping list that arrives last also scrolls
 independently when there are three cards. You can read the care advice

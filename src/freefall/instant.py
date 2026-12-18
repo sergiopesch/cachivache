@@ -328,12 +328,20 @@ _HEARD_THINKING = re.compile(
 _QUOTE = re.compile(r"[\"“”«»]|(?<!\w)['‘]")
 
 
-def heard_play(text: str, *, music: bool = True) -> str:
+# A lone "Mute." is written "Newt." by Whisper base (ThinkPad, 18 Dec:
+# 10 of 10, with either prompt). Only when it is all that was said, with
+# at most a hesitation before it: "Hey, Newt!" greets someone (Codex on
+# #586). Never at a pause: more may follow ("Newt. Never mind.").
+_HEARD_NEWT = re.compile(r"(?:(?:ok|okay|um|uh)[,.]?\s+)?newt\.?", re.I)
+
+
+def heard_play(text: str, *, music: bool = True, final: bool = True) -> str:
     """What was said, where Whisper is known to write something else: a
     leading "um" heard as "I'm" or "Un" (see _HEARD_UM) and, with `music`
     (this session can search Spotify), a spoken "Playhouse music" as "Play
     house music" (only that phrase: "Playhouse tickets" or a bare
-    "Playhouse" stay as heard). Words from the first quotation mark on are
+    "Playhouse" stay as heard), and a lone "Newt." as "Mute." (only for a
+    `final` transcript, not for the words so far at a pause). Words from the first quotation mark on are
     never touched: they may be text to type as given."""
 
     # Sentence by sentence, so it is also heard after an aside ("That was
@@ -347,6 +355,8 @@ def heard_play(text: str, *, music: bool = True) -> str:
             part = _PLAYHOUSE.sub(lambda m: f"{m.group(1)}{m.group(2)}lay house", part)
         return part
 
+    if final and _HEARD_NEWT.fullmatch(text.strip()):
+        return "Mute."
     quote = _QUOTE.search(text)
     head, tail = (text[: quote.start()], text[quote.start() :]) if quote else (text, "")
     return " ".join(fix(part) for part in re.split(r"(?<=[.!?;])\s+", head)) + tail

@@ -602,3 +602,57 @@ def test_words_asked_about_or_quoted_are_not_a_clash(said):
 def test_typed_it_keeps_the_planner():
     assert instant.bare_it("Turn it down.") and not instant.bare_it("Turn it off.")
     assert not instant.it_both_ways("Turn it up.") and instant.it_both_ways("turn it down and turn it up")
+
+
+@pytest.mark.parametrize("said", ["Newt.", "newt", "Okay, Newt.", "Um, newt."])
+def test_a_lone_newt_is_how_whisper_writes_mute(said):
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            # Never at a pause: "Newt. Never mind." may follow (Codex on #586).
+            assert s.closes_early("Mute.") and not s.closes_early(said)
+            await s.start(said, user=True, stt_ms=4)
+            seen = await _events(ws, lambda e: e["type"] == "computer.commands")
+            assert _lines(seen) == ["volume mute"]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Hey, Newt!",
+        "And now, Newt.",
+        "Hey, Newt! Come here.",
+        "Newt!",
+        "Newt. Never mind.",
+        "I saw a newt.",
+        "Newt. Play some music.",
+        "The newt is green.",
+        'Type "Newt."',
+    ],
+)
+def test_a_newt_among_other_words_or_greeted_stays_a_newt(said):
+    from freefall import instant
+
+    assert instant.heard_play(said) == said
+    assert instant.heard_play("Newt.", final=False) == "Newt."
+    assert instant.match("newt", platform="linux") is None  # typed
+
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            assert not s.closes_early(said)
+            await s.start(said, user=True, stt_ms=4)
+            await asyncio.sleep(0.3)
+            await s.stop()
+            seen = []
+            try:
+                async with asyncio.timeout(0.5):
+                    while True:
+                        seen.append(json.loads(await ws.recv()))
+            except TimeoutError:
+                pass
+            assert not [line for line in _lines(seen) if line.startswith("volume")]
+
+    asyncio.run(run())

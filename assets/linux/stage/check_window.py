@@ -1039,6 +1039,14 @@ def main():
                 assert evaluate("!document.querySelector('article')")
                 assert not any(visible) and not stage.window.get_visible() and not stage.state.arrived
             stage.window.disconnect(handler)
+            # A visible last card must hide in the same GTK turn, before
+            # evaluating any more JavaScript or waiting for a page reply.
+            for message in (working, track):
+                show(message)
+                assert stage.window.get_visible()
+                stage.show({"type": "dismiss", "v": 1, "id": message["id"]})
+                assert not stage.window.get_visible()
+                assert evaluate("!document.querySelector('article')")
             # Working labels come from the renderer, never the request.
             show(volume)
             for label, expected in (
@@ -1296,6 +1304,14 @@ def main():
                 assert evaluate("document.querySelector('#focus [data-card-id=info]').offsetWidth > 0")
                 assert evaluate("document.querySelector('#rail [data-action=undo]').offsetWidth > 0")
             stage.clear()
+            # Stop after a painted notice gave way to a result. Its timer
+            # still runs in the brain but it is no longer on the page.
+            show(notice)
+            show(forecast)
+            stage.show({"type": "dismiss", "v": 1, "id": "forecast"})
+            assert not stage.window.get_visible()
+            assert evaluate("!document.querySelector('article')")
+            stage.show({"type": "dismiss", "v": 1, "id": "status"})
             # A new result beats the timer. The old notice must neither
             # reserve rail space nor displace that result on expiry.
             show(notice)
@@ -1491,6 +1507,7 @@ def main():
             show(track | {"id": "burst_12"})
             assert evaluate("document.activeElement.matches('[data-card-id=burst_7] .cc-close')")
             assert not actions and not stage.state.arrived
+            assert set(stage.state.live) == {f"burst_{i}" for i in range(4, 13)}
         cleared = Event()
         stage.mask(cleared.set)
         wait_for(cleared.is_set)

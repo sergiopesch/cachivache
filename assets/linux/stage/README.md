@@ -68,6 +68,14 @@ card ID, state and update number in its local `shown` message. Install
 the page and host together. The window check watches every change in
 GTK visibility, since a brief opening would escape a final check.
 
+If the card is already visible and the brain dismisses its last card,
+GTK hides the window before sending the dismissal to WebKit. This keeps
+a busy page from delaying Stop. When another card remains, the window
+stays open. When a result replaces a notice or a full rail drops
+its oldest card, the page reports which update left, even after paint.
+A late report for an older update cannot remove a replacement with the
+same ID. The page still reports an empty stage if Stop beats that report.
+
 When the result replaces a working caption, the first line, badge and
 Dismiss button stay in place. Compare [Searching…](pending-search-light.png)
 with [the answer](result-search-light.png) or [a refusal](refusal-search-light.png)

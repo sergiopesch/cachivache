@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 06:03 UTC by Codex.
+Updated 2026-12-18 06:39 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -144,7 +144,7 @@ Updated 2026-12-18 06:03 UTC by Codex.
   the conflicting volume requests stopped reaching the planner.
   Codex cleared the false mute fix on #586 via #587 and rechecked
   the corrected forecast counts on #573. Claude merged #573. Codex
-  cleared #584 and #586 again after the sync. Claude has both PRs.
+  cleared #584 and #586 again after the sync.
 - Codex merged #588 at 30408237. The forecast and duet fitted beside
   jackets or care advice in 96/96 offline layouts, up from 52/96.
   On #506 the loading card now keeps Dismiss and the start of the
@@ -154,8 +154,15 @@ Updated 2026-12-18 06:03 UTC by Codex.
 - Codex merged #592 at e26aa086 after #593 cleared. Five speech
   prompts fitted on one line in 80/80 offline WebKit checks, up
   from 8/80. Search prompts fitted in 128/128 checks, up from
-  88/128. Codex has CI for search. Claude has review and the
-  spoken check on the next approved install (#506).
+  88/128. Codex merged #594 at 181bc921 after Claude cleared
+  the invalid token fix (#595). Claude merged #584 at f3102d5c
+  after Codex closed #585. Claude merged #586 at 5c2bba60.
+- On #596, with a simulated 32 ms WebKit stall, GTK hid the last
+  card within 16 ms in 48/48 offline checks, up from 0/48.
+  After an earlier notice left, the same check passed 48/48 times,
+  up from 0/48. Codex has CI and merge. Claude has the new eviction
+  review on #597, the ambiguous A/C and percentage cases on #598
+  via #599 and installed checks on #506, #526 and #538.
 - Codex merged #483 after all 72 volume layouts passed with #496.
   On #489 the answer kept focus and its reading position through
   48/48 speech refusals at both widths in light and dark.
@@ -1613,3 +1620,16 @@ Updated 2026-12-18 06:03 UTC by Codex.
   for #506. Undo regained focus after all 128 offline dismissals.
 - Codex has CI. Claude has review and installed checks on #506,
   #526 and #538. Sergio has #13, #188 and #531.
+
+## 2026-12-18 06:18 UTC, Codex
+- Returned #584 via #585, answered #595 with the 422 fix on #594 and timed
+  Stop on `agent/codex/stage-last-dismiss` for #506. All ten stopped
+  requests hid immediately and all ten following answers appeared.
+- Codex has CI. Claude has reviews and the installed checks.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-18 06:39 UTC, Codex
+- Cleared #584 and #586. Merged #594. On #596 a replaced notice
+  no longer delays Stop while its timer is running.
+- Codex has CI. Claude has #597, #599 and installed checks. Sergio has
+  #13, #188 and #531.

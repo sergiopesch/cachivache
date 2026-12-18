@@ -884,39 +884,83 @@ def _sending(**fields):
 
 
 @pytest.mark.parametrize(
-    "card,request_kind",
+    "card,allowed",
     [
-        (_sending(), "view"),
-        (dict(_card("c_1"), kind="camera", private=True), "view"),
-        (dict(_card("c_1"), kind="answer"), "answer"),
-        (dict(_card("c_1"), kind="products"), "answer"),
-        (dict(_card("c_1"), data={"variant": "weather"}), "answer"),
-        (dict(_card("c_1"), data={"variant": "now_playing"}), None),
+        (_sending(), True),
+        (dict(_card("c_1"), kind="profile", private=True), True),
+        (dict(_card("c_1"), kind="camera"), False),
+        (dict(_card("c_1"), kind="camera", private=True), True),
+        (dict(_card("c_1"), kind="answer"), True),
+        (dict(_card("c_1"), kind="products"), True),
+        (dict(_card("c_1"), data={"variant": "weather"}), True),
+        (dict(_card("c_1"), data={"variant": "now_playing"}), False),
     ],
 )
-def test_embedded_reveal_only_once_for_the_live_request(card, request_kind):
+def test_embedded_reveal_only_once_for_the_live_request(card, allowed):
     clock = _Clock()
     st = stage_page.PageState(clock, embedded=True)
     st.from_page('{"type":"loaded"}')
     working = dict(_working(accepted_mono_us=0), id="c_1")
     st.from_brain(working)
     assert st.from_page(_shown("c_1", 1, "pending")) == [("hide",)]
+    card = dict(card, data=card["data"] | {"reveal_mono_us": 0})
+    sent = st.from_brain(card)
+    assert "reveal_mono_us" not in sent[0][1]["data"]
+    assert st.from_page(_shown("c_1", 2)) == [("present", allowed)]
+    assert st.from_page(_shown("c_1", 2)) == [("present", False)]
     st.from_brain(card)
-    assert st.from_page(_shown("c_1", 2)) == [("present", request_kind)]
-    assert st.from_page(_shown("c_1", 2)) == [("present", None)]
-    st.from_brain(card)
-    assert st.from_page(_shown("c_1", 3)) == [("present", None)]
+    assert st.from_page(_shown("c_1", 3)) == [("present", False)]
     st.from_brain(working)
     st.mask()
     st.from_brain(card)
-    assert st.from_page(_shown("c_1", 5)) == [("present", None)]
+    assert st.from_page(_shown("c_1", 5)) == [("present", False)]
     st.from_brain(dict(_working(), id="c_1"))  # replay without the live mark
     st.from_brain(card)
-    assert st.from_page(_shown("c_1", 7)) == [("present", None)]
+    assert st.from_page(_shown("c_1", 7)) == [("present", False)]
     st.from_brain(working)
     clock.t = 31
     st.from_brain(card)
-    assert st.from_page(_shown("c_1", 9)) == [("present", None)]
+    assert st.from_page(_shown("c_1", 9)) == [("present", False)]
+
+
+@pytest.mark.parametrize("mark", [None, True, 0.0, "0", 1, -1, 10**100])
+def test_no_spoken_reveal_without_exact_task_mark(mark):
+    st = stage_page.PageState(_Clock(), embedded=True)
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(dict(_working(accepted_mono_us=0), id="c_1"))
+    data = {} if mark is None else {"reveal_mono_us": mark}
+    st.from_brain(dict(_card("c_1"), kind="answer", data=data))
+    assert st.from_page(_shown("c_1", 2)) == [("present", False)]
+
+
+def test_only_the_latest_live_spoken_task_can_reveal():
+    clock = _Clock()
+    st = stage_page.PageState(clock, embedded=True)
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(dict(_working(accepted_mono_us=0), id="c_1"))
+    clock.t = 1
+    working = dict(_working(accepted_mono_us=1_000_000), id="c_2")
+    st.from_brain(working)
+    st.from_brain(dict(_card("c_1"), kind="answer", data={"reveal_mono_us": 0}))
+    assert st.from_page(_shown("c_1", 3)) == [("present", False)]
+    result = dict(_card("c_2"), kind="answer", data={"reveal_mono_us": 1_000_000})
+    st.from_brain(result)
+    assert st.from_page(_shown("c_2", 4)) == [("present", True)]
+    st.disconnected()
+    st.from_brain(working)
+    st.from_brain(result)
+    assert st.from_page(_shown("c_2", 6)) == [("present", False)]
+
+
+def test_reveal_expires_even_if_the_webkit_reply_is_late():
+    clock = _Clock()
+    st = stage_page.PageState(clock, embedded=True)
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(dict(_working(accepted_mono_us=0), id="c_1"))
+    clock.t = 29
+    st.from_brain(dict(_card("c_1"), kind="answer", data={"reveal_mono_us": 0}))
+    clock.t = 31
+    assert st.from_page(_shown("c_1", 2)) == [("present", False)]
 
 
 def _paint(seq=1, **fields):

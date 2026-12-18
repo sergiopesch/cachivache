@@ -55,24 +55,41 @@ def main():
     stage.show(result)
     wait_for(lambda: app.has_results)
     assert app.window is None
+    # A requested answer is also the first window after a cold start.
+    mark = time.monotonic_ns() // 1000
+    stage.show(working | {"data": dict(working["data"], accepted_mono_us=mark)})
+    wait_for(lambda: not app.has_results)
+    assert app.window is None
+    stage.show(result | {"data": dict(result["data"], reveal_mono_us=mark)})
+    wait_for(lambda: app.window is not None and stage.view.get_mapped())
+    assert app.window.results.get_active()
+    stage.show({"type": "dismiss", "id": "work"})
+    wait_for(lambda: not app.window.get_mapped())
+    assert not app.has_results
+    stage.show(result)
+    wait_for(lambda: app.has_results)
+    assert not app.window.get_mapped()
     app.show_window()
     status = app.window
     wait_for(lambda: status.get_mapped() and status.results.get_mapped())
     assert not stage.view.get_mapped()
     assert stage.view.get_root() == status
     with patch.object(status, "present", wraps=status.present) as present:
-        with patch.object(status, "is_active", return_value=False):
-            app._stage_results(True, "view")
+        status.close()
+        wait_for(lambda: not status.get_mapped())
+        mark = time.monotonic_ns() // 1000
+        stage.show(working | {"data": dict(working["data"], accepted_mono_us=mark)})
+        wait_for(lambda: not app.has_results)
+        assert not status.get_mapped()
+        asked = result | {"data": dict(result["data"], reveal_mono_us=mark)}
+        stage.show(asked)
+        wait_for(lambda: status.get_mapped() and status.results.get_active())
+        status.results.set_active(False)
+        with patch.object(stage, "on_results", wraps=stage.on_results) as update:
+            stage.show(asked)
+            wait_for(lambda: update.called)
             assert not status.results.get_active()
-        with patch.object(status, "is_active", return_value=True):
-            app._stage_results(True, "answer")
-            assert not status.results.get_active()
-            with patch("cachivache_desktop.app.REVEAL_ASKED_ANSWERS", True):
-                app._stage_results(True, "answer")
-                assert status.results.get_active()
-                status.results.set_active(False)
-            app._stage_results(True, "view")
-            assert status.results.get_active()
+        status.results.set_active(True)
         wait_for(lambda: stage.view.get_mapped() and not stage.state.arrived)
         assert stage.view.get_root() == status
         stage.show(result | {"id": "another"})

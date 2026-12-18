@@ -39,8 +39,6 @@ from .state import Phase, Status, apply_client_line, icon_name  # noqa: E402
 from .tray import Tray  # noqa: E402
 
 BaseApp = Adw.Application if Adw else Gio.Application
-# Pending the direct-answer decision on #709. Never map or raise on delivery.
-REVEAL_ASKED_ANSWERS = False
 
 
 def autostart_path() -> Path:
@@ -74,6 +72,7 @@ class CachivacheApp(BaseApp):
         self.stage_ready = False
         self.stage_window = None
         self.has_results = False
+        self.results_only = False
         self.stage_port: int | None = None
         self.quitting = False
         self.started = False
@@ -198,22 +197,17 @@ class CachivacheApp(BaseApp):
         if self.stage is not None and not self.quitting:
             self.stage.send_shown(card, ack)
 
-    def _stage_results(self, available: bool, request: str | None = None) -> None:
+    def _stage_results(self, available: bool, reveal: bool = False) -> None:
         if not self.quitting and self.has_results != available:
+            # On Stop, never uncover the status history in a window that
+            # appeared solely to show a spoken result.
+            if not available and self.results_only and self.window.results.get_active():
+                self.window.set_visible(False)
             self.has_results = available
             self.refresh()
 
-        # A requested camera or provider view can reuse an active window.
-        # Without compositor placement we cannot safely open another one.
-        if (
-            available
-            and not self.quitting
-            and (request == "view" or request == "answer" and REVEAL_ASKED_ANSWERS)
-            and self.window is not None
-            and self.window.get_mapped()
-            and self.window.is_active()
-        ):
-            self.window.results.set_active(True)
+        if available and reveal and not self.quitting and StatusWindow is not None:
+            self.show_window(results=True)
 
     def _stage_ready(self, ready: bool) -> bool:
         # Ready only after the brain accepted this launch's token; an adopted
@@ -341,7 +335,7 @@ class CachivacheApp(BaseApp):
 
         threading.Thread(target=run, daemon=True).start()
 
-    def show_window(self) -> None:
+    def show_window(self, *, results: bool = False) -> None:
         if StatusWindow is None:
             n = Gio.Notification.new(f"Cachivache: {self.status.headline}")
             n.set_body(self.status.hint or self.status.detail or "Running in the top bar.")
@@ -354,7 +348,16 @@ class CachivacheApp(BaseApp):
                 self.window.attach_results(self.stage_window.view)
         self.window.set_results_available(self.has_results)
         self.window.render(self.status)
-        self.window.present()
+        if results:
+            # Select the result before mapping, so Recent requests never
+            # flashes up. Do not ask the compositor for keyboard activation.
+            if not self.window.get_visible():
+                self.results_only = True
+            self.window.results.set_active(True)
+            self.window.set_visible(True)
+        else:
+            self.results_only = False
+            self.window.present()
 
     def open_keys(self) -> None:
         cmd = self.config.keys_command if self.config else None

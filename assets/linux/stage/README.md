@@ -691,10 +691,19 @@ The checks also exercise a private status message.
 
 The desktop app now embeds the stage in its [Results view](../../../clients/linux/desktop/README.md#viewing-results).
 The standalone window below is still used for renderer checks. On isolated
-Xvfb, 20 Working-to-answer trials mapped that window 20 times in standalone
+Xvfb, 20 unmarked Working-to-answer trials mapped that window 20 times in standalone
 mode and zero times through the desktop callback. This measures GTK maps,
 not installed Wayland placement. Hidden cards can wait for an explicit
 reveal, so their paint times include that wait.
+
+For a spoken request the first replacement can carry an integer
+`data.reveal_mono_us` equal to the latest live Working mark
+(`data.accepted_mono_us`) for that card ID. The host removes both marks
+before sending data to WebKit. Only the current reply within 30 seconds
+of acceptance can show Results. A mask, reconnect or dismissal cancels
+the request. Provider and camera acknowledgements still require a visible
+paint. Run `check_quiet.py` on an isolated display and private session bus
+to exercise passive and spoken results, Stop, replay and disclosure.
 
 The [light](window-light.png) and [dark](window-dark.png) captures show
 the GTK window with fictional music, volume and weather data. Cards that

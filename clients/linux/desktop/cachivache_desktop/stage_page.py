@@ -111,7 +111,7 @@ class _LiveCard(NamedTuple):
     paint_seq: int
     state: str
     working: bool
-    accepted: float | None
+    accepted_us: int | None
 
 
 class _Arrival(NamedTuple):
@@ -122,7 +122,7 @@ class _Arrival(NamedTuple):
     picture_limit: int
     ack: str | None
     stream: str | None
-    request: str | None
+    reveal_until: float | None
 
 
 def _result_stream(msg: dict) -> str | None:
@@ -174,6 +174,7 @@ class PageState:
         self.loaded = False
         self.pending: list[dict] = []
         self.paint_seq = 0
+        self.latest_acceptance_us = -1
         # A painted slot stays live until dismissed or evicted. A late
         # eviction must never remove a replacement with the same ID.
         self.live: dict[str, _LiveCard] = {}
@@ -225,7 +226,7 @@ class PageState:
             first = previous.first_seq if previous else self.paint_seq
             msg = dict(msg, paint_seq=self.paint_seq)
             now = self.clock()
-            accepted = None
+            accepted_us = None
             data = msg.get("data")
             # Only the newest card can disclose a provider. Keep the token
             # out of WebKit, even for unsupported or malformed requests.
@@ -257,32 +258,44 @@ class PageState:
                     and type(mark) is int
                     and 0 <= mark <= int(now * 1_000_000)
                 ):
-                    accepted = mark / 1_000_000
+                    accepted_us = mark
             kind = msg.get("kind")
             working = kind == "status" and isinstance(data, dict) and data.get("variant") == "working"
-            self.live[cid] = _LiveCard(first, self.paint_seq, msg["state"], working, accepted)
-            # Only the live Working card carries the local acceptance mark.
-            # Its first replacement consumes the request, even if we cannot
-            # show it. A replay, update or new connection has no such grant.
-            request = None
-            if self.embedded and previous and previous.accepted is not None and now - previous.accepted <= 30:
-                if msg.get("private") is True and (kind == "camera" or ack):
-                    request = "view"
-                elif msg["state"] != "error" and (
+            # The brain marks just the requested result. Never infer permission
+            # from its contents, or let a repeated Working renew an old request.
+            reveal = None
+            if isinstance(data, dict) and "reveal_mono_us" in data:
+                msg["data"] = msg["data"].copy()
+                reveal = msg["data"].pop("reveal_mono_us")
+            fresh = accepted_us is not None and accepted_us > self.latest_acceptance_us
+            if fresh:
+                self.latest_acceptance_us = accepted_us
+            self.live[cid] = _LiveCard(first, self.paint_seq, msg["state"], working, accepted_us if fresh else None)
+            reveal_until = None
+            if (
+                self.embedded
+                and previous
+                and type(reveal) is int
+                and reveal == previous.accepted_us == self.latest_acceptance_us
+                and msg["state"] != "error"
+                and (
                     kind in ("answer", "products")
                     or kind == "info"
                     and isinstance(data, dict)
                     and data.get("variant") == "weather"
-                ):
-                    request = "answer"
+                    or msg.get("private") is True
+                    and (kind in ("camera", "profile") or ack)
+                )
+            ):
+                reveal_until = reveal / 1_000_000 + 30
             self.arrived[cid] = _Arrival(
                 self.paint_seq,
                 msg["state"],
                 now,
-                accepted=accepted,
+                accepted=accepted_us / 1_000_000 if accepted_us is not None else None,
                 ack=ack,
                 stream=_result_stream(msg),
-                request=request,
+                reveal_until=reveal_until,
                 picture_limit={"products": 12, "profile": 3, "tryon": 1}.get(kind, 0) if isinstance(kind, str) else 0,
             )
         elif msg.get("type") == "dismiss":
@@ -338,9 +351,13 @@ class PageState:
                 if self.embedded:
                     if self.live[msg["card"]].working:
                         return [("hide",)] if all(c.working for c in self.live.values()) else []
-                    self.arrived[msg["card"]] = arrival._replace(request=None)
-                    current = arrival.paint_seq == self.paint_seq and self.clock() - arrival.received <= 30
-                    return [("present", arrival.request if current else None)]
+                    self.arrived[msg["card"]] = arrival._replace(reveal_until=None)
+                    reveal = (
+                        arrival.paint_seq == self.paint_seq
+                        and arrival.reveal_until is not None
+                        and self.clock() <= arrival.reveal_until
+                    )
+                    return [("present", reveal)]
                 # GTK present also requests keyboard focus. Once the result is
                 # visible, let updates paint without raising it.
                 stream = (msg["card"], arrival.stream) if arrival.stream else None

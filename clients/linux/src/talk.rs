@@ -559,6 +559,10 @@ impl Drop for Peeks {
 /// How often the hands-free loop looks for a finished utterance.
 const POLL: Duration = Duration::from_millis(10);
 
+/// How long a finished utterance may wait behind a running request and
+/// still be acted on. Past it the words are dropped, never run late.
+const STALE: Duration = Duration::from_secs(8);
+
 /// The hands-free loop: each utterance in `heard` runs through `run` until
 /// the talk keys are pressed again, Stop, or the microphone goes away. A
 /// Stop or off tap seen while a request runs ends listening right after it,
@@ -571,7 +575,7 @@ const POLL: Duration = Duration::from_millis(10);
 /// still being heard. One already sent stays usable by the brain.
 pub fn listen(
     rx: &std::sync::Mutex<Receiver<Signal>>,
-    heard: &Receiver<crate::vad::Heard>,
+    heard: &Receiver<(crate::vad::Heard, Instant)>,
     gate: &mut Gate,
     listening: impl Fn(),
     mut peek: impl FnMut(Vec<u8>, u64, std::sync::Arc<AtomicBool>),
@@ -600,15 +604,27 @@ pub fn listen(
         }
         let mut next = heard.try_recv();
         // A peek queued while a request ran is stale once more came after it.
-        while matches!(next, Ok(Heard::Peek(..))) {
+        while matches!(next, Ok((Heard::Peek(..), _))) {
             match heard.try_recv() {
                 Ok(newer) => next = Ok(newer),
                 Err(_) => break,
             }
         }
         match next {
-            Ok(Heard::Peek(pcm, id)) => peek(pcm, id, peeks.flag()),
-            Ok(Heard::Utterance(pcm, peeked)) => {
+            Ok((Heard::Peek(pcm, id), _)) => peek(pcm, id, peeks.flag()),
+            Ok((Heard::Utterance(pcm, _), at)) if at.elapsed() > STALE => {
+                // Said while an earlier request ran, and that request took
+                // long: acting on it now would surprise (music that starts
+                // half a minute late, a repeat that turns the volume down
+                // twice). No content in the line, only the times.
+                peeks.retire();
+                eprintln!(
+                    "skipped: {:.2} s of audio said {:.1} s ago, while an earlier request ran",
+                    pcm.len() as f64 / 2.0 / f64::from(freefall_client_core::voice::RATE),
+                    at.elapsed().as_secs_f64()
+                );
+            }
+            Ok((Heard::Utterance(pcm, peeked), _)) => {
                 peeks.retire();
                 let latch = run(pcm, peeked)?;
                 if latch.lost.load(Ordering::SeqCst) {
@@ -661,7 +677,8 @@ mod tests {
 
         let (tx, rx) = std::sync::mpsc::channel();
         let (htx, heard) = std::sync::mpsc::channel();
-        htx.send(crate::vad::Heard::Peek(vec![0u8; 9_600], 1)).unwrap();
+        htx.send((crate::vad::Heard::Peek(vec![0u8; 9_600], 1), Instant::now()))
+            .unwrap();
         let rx = Mutex::new(rx);
         let mut gate = Gate::new(Instant::now());
         let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
@@ -690,8 +707,11 @@ mod tests {
                     );
                 }));
                 // The utterance closes while the peek is still connecting.
-                htx.send(crate::vad::Heard::Utterance(vec![0u8; 19_200], Some(9_600)))
-                    .unwrap();
+                htx.send((
+                    crate::vad::Heard::Utterance(vec![0u8; 19_200], Some(9_600)),
+                    Instant::now(),
+                ))
+                .unwrap();
             },
             |_pcm, _peeked| {
                 ran += 1;
@@ -874,9 +894,12 @@ mod tests {
         use std::sync::{Arc, Mutex};
         let (tx, rx) = std::sync::mpsc::channel();
         let (htx, heard) = std::sync::mpsc::channel();
-        htx.send(crate::vad::Heard::Peek(vec![1u8], 1)).unwrap(); // stale: more came after it
-        htx.send(crate::vad::Heard::Utterance(vec![1u8], Some(1))).unwrap();
-        htx.send(crate::vad::Heard::Utterance(vec![2u8], None)).unwrap();
+        htx.send((crate::vad::Heard::Peek(vec![1u8], 1), Instant::now()))
+            .unwrap(); // stale: more came after it
+        htx.send((crate::vad::Heard::Utterance(vec![1u8], Some(1)), Instant::now()))
+            .unwrap();
+        htx.send((crate::vad::Heard::Utterance(vec![2u8], None), Instant::now()))
+            .unwrap();
         let rx = Mutex::new(rx);
         let t0 = Instant::now();
         let mut gate = Gate::new(t0);
@@ -912,6 +935,39 @@ mod tests {
         );
         drop(htx);
         (end, ran, gate, t0)
+    }
+
+    #[test]
+    fn speech_that_waited_too_long_behind_a_request_is_skipped_not_run_late() {
+        use std::sync::{Arc, Mutex};
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (htx, heard) = std::sync::mpsc::channel();
+        let now = Instant::now();
+        let Some(old) = now.checked_sub(STALE + Duration::from_secs(1)) else {
+            return; // a machine that started seconds ago has no such instant
+        };
+        htx.send((crate::vad::Heard::Utterance(vec![1u8], None), old)).unwrap();
+        htx.send((crate::vad::Heard::Utterance(vec![2u8], None), now)).unwrap();
+        let rx = Mutex::new(rx);
+        let mut gate = Gate::new(now);
+        assert_eq!(gate.step(&Signal::TalkDown, now), Idle::Talk);
+        gate.after(&Hold::Released, now);
+        let mut ran = Vec::new();
+        let end = listen(
+            &rx,
+            &heard,
+            &mut gate,
+            || {},
+            |_pcm, _id, _cancel| panic!("no peek was queued"),
+            |pcm, _peeked| {
+                ran.push(pcm);
+                tx.send(Signal::Stop).unwrap();
+                Ok(Arc::new(Latch::default()))
+            },
+        );
+        drop(htx);
+        assert_eq!(end, Ok("Stopped listening."));
+        assert_eq!(ran, vec![vec![2u8]], "only the fresh utterance runs");
     }
 
     #[test]

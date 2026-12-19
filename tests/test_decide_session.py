@@ -1616,3 +1616,14 @@ def test_unasked_music_is_only_left_out_when_the_classifier_is_not_sure_of_shopp
     _decides(monkeypatch, SNEAKERS, JEANS, fast=fast, play=0.0)
     seen, planned, asked = _go(monkeypatch, RAMBLE, answered=DONE)
     assert asked == ["shop for black jeans"] and not _lines(seen)
+
+
+@pytest.mark.parametrize("spaced", ["Black  Jeans", " black jeans ", "black jeans"])
+def test_music_repeating_a_shop_search_never_costs_another_item(monkeypatch, spaced):
+    # Codex on #782: the repeat differed in its spaces, the lookups' own
+    # check refused the set and the sneakers were lost with it.
+    calls = (("shop", {"query": spaced}), ("play_music", {"query": "black jeans"}), SNEAKERS)
+    _decides(monkeypatch, *calls, fast=SHOP_HEARD, play=0.0)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Show me black jeans and white sneakers.")
+    assert [a.casefold() for a in asked] == ["shop for black jeans", "shop for white sneakers"]
+    assert not _lines(seen) and not planned

@@ -2316,15 +2316,20 @@ class Session:
                     and (f.confidence or 0.0) >= deciding.FAST_CONFIDENCE_FROM
                     and (f.request or 0.0) >= deciding.FAST_REQUEST_FROM
                 )
-                kept, sought = [], {str(c.args.get("query") or "").casefold() for c in calls if c.name == "shop"}
+                # One key for both kinds: the text the answer tier would
+                # get (Codex on #782: a shop query that differed only in
+                # its spaces passed here and failed the lookups' own
+                # "same request twice" check, losing a distinct item).
+                same = lambda c: (self._decided_request(c) or "").casefold()  # noqa: E731
+                kept, sought = [], {same(c) for c in calls if c.name == "shop"}
                 for c in calls:
                     if not self._names_music(c):
                         kept.append(c)
                         continue
-                    words = " ".join(str(c.args["query"]).split())
-                    if shopping and words.casefold() not in sought:
-                        sought.add(words.casefold())
-                        kept.append(deciding.Call("shop", {"query": words}))
+                    shop = deciding.Call("shop", {"query": c.args["query"]})
+                    if shopping and same(shop) and same(shop) not in sought:
+                        sought.add(same(shop))
+                        kept.append(shop)
                 share = "none" if f is None or f.play is None else format(f.play, ".2f")
                 # As for a play with no line (Codex on #756): only what
                 # could have run without it; an app, a site, a close or

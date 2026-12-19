@@ -250,6 +250,7 @@ class Session:
         self._sideways_lookups: set = set()  # tasks whose decided lookup he asked sideways
         self._decided_next = None  # a decided lookup the next start() runs as it is
         self._handed: dict = {}  # task id -> the decided lookup it was started with
+        self._lookup_only: set = set()  # tasks whose title is a decided lookup: a model's wording
         self._asked_about_opening: set = set()  # tasks whose decided open his own words ask or refuse
         self._working_up: str | None = None  # the same id, kept until the request ends, for the clean-up
         self._closing = None  # the Stop started by closing a working card
@@ -1230,6 +1231,11 @@ class Session:
                     await self.stop()
                 if event["type"] == "task.activate" and key in self.unclear_tasks:
                     raise ValueError("that request was unclear: please say it again")
+                if event["type"] == "task.activate" and key in self._lookup_only:
+                    # Its title is the decision step's wording of a lookup
+                    # (or a place kept for one): activation would hand that
+                    # to the planner as if he had said it (Codex on #772).
+                    raise ValueError("that was looked up for you: please ask it again")
                 if event["type"] == "task.activate":
                     # Re-activation keeps the task's origin: a model-added task stays "model".
                     await self.start(self.tasks.get(key).title, key=key, user=key in self.user_tasks)
@@ -1738,6 +1744,7 @@ class Session:
         handed = self._handed.pop(t.id, None)
         if handed is not None:
             decided, request = handed, handed.request
+            self._lookup_only.add(t.id)
         elif spoken and not tryon and self._decide_services():
             # 18 Dec: corrections ("I said…", "I meant the application") were
             # dropped below before any model read them. The decision step
@@ -1747,6 +1754,9 @@ class Session:
             if decided is _DECIDED:
                 return None
             request = decided.request if decided is not None else None
+            if decided is not None:
+                # From here the title is the step's wording, for good.
+                self._lookup_only.add(t.id)
             if decided is not None and sideways:
                 self._sideways_lookups.add(t.id)
         if request is None:
@@ -2164,14 +2174,27 @@ class Session:
         in one go. One that fails, or a Stop, ends the rest."""
         self.chain_rest = [self.tasks.add(QUEUED_TITLE).id for _ in requests]
         self.user_tasks.update(self.chain_rest)
+        # Lookups only, from before their turn and for as long as they are listed.
+        self._lookup_only.update(self.chain_rest)
         first, current = self.job, t.id
+
+        async def ended(job, key):
+            """True when that lookup ran to its end: not stopped, not
+            cancelled, no exception (Codex on #772)."""
+            (outcome,) = await asyncio.gather(job, return_exceptions=True)
+            if isinstance(outcome, BaseException):
+                log(f"chain: task {key} ended on {redact(type(outcome).__name__)}")
+                self.stopped.add(key)
+                self.tasks.done(key)
+                return False
+            return key not in self.stopped
 
         async def run():
             previous = current
             try:
-                await asyncio.gather(first, return_exceptions=True)
+                went = await ended(first, current)
                 for request in requests:
-                    if previous in self.stopped or not self.chain_rest:
+                    if not went or not self.chain_rest:
                         break
                     self._adopt = self.chain_rest[0]
                     self._chain_later = True
@@ -2185,10 +2208,11 @@ class Session:
                         self._adopt = None
                         self._decided_next = None
                     previous = started["task_id"]
-                    await asyncio.gather(self.job, return_exceptions=True)
+                    went = await ended(self.job, previous)
             finally:
                 self._chain_later = False
                 await self._drop_chain()
+                await self.publish_tasks()
 
         self.chain = asyncio.create_task(run())
 

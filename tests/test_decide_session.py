@@ -1379,3 +1379,77 @@ def test_an_asked_about_open_stays_unplanned_when_its_task_is_activated_again(mo
 
     seen, planned = asyncio.run(go())
     assert not planned and not _lines(seen)
+
+
+@pytest.mark.parametrize("when", ["waiting", "completed", "failed", "stopped"])
+def test_a_lookup_task_is_never_activated_into_the_planner(monkeypatch, when):
+    # Codex on #772: the title is the step's wording, not his instruction.
+    _decides(monkeypatch, FRANCE, ("web_answer", {"question": "type hello"}))
+    planned, asked = [], []
+    gate = asyncio.Event()
+
+    async def answer(request, provider, key, **k):
+        asked.append(request)
+        if when == "waiting":
+            await gate.wait()
+        if when == "failed":
+            return None
+        return answers.Outcome("answer", "Done.", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def go():
+        async with _session(monkeypatch, capabilities=QUEUE) as (ws, s):
+            original = s.plan
+
+            async def plan(*a, **k):
+                planned.append(1)
+                return await original(*a, **k)
+
+            s.plan = plan
+            await s.start("Capital of France and the other thing?", user=True, stt_ms=5)
+            async with asyncio.timeout(5):
+                while len(s.tasks.list()) < 2:
+                    await asyncio.sleep(0.01)
+                if when == "stopped":
+                    await s.stop()
+                elif when != "waiting":
+                    while s.turn_busy() or s.chain is None or not s.chain.done():
+                        await asyncio.sleep(0.01)
+            refused = 0
+            for task in s.tasks.list():
+                try:
+                    await s.receive(json.dumps({"type": "task.activate", "data": {"task_id": task.id}}))
+                except Exception:
+                    refused += 1
+                await asyncio.sleep(0.05)
+            gate.set()
+            await s.stop()
+            return refused, len(s.tasks.list())
+
+    refused, listed = asyncio.run(go())
+    assert not planned and refused == listed == 2
+
+
+def test_a_lookup_that_ends_on_an_exception_ends_the_ones_after_it(monkeypatch):
+    _decides(monkeypatch, FRANCE, PERU)
+    asked = []
+
+    async def answer(request, provider, key, **k):
+        asked.append(request)
+        if len(asked) == 1:
+            raise asyncio.CancelledError()
+        return answers.Outcome("answer", "Done.", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def go():
+        async with _session(monkeypatch, capabilities=QUEUE) as (ws, s):
+            await s.start("Capital of France and capital of Peru?", user=True, stt_ms=5)
+            async with asyncio.timeout(5):
+                while s.chain is None or not s.chain.done():
+                    await asyncio.sleep(0.01)
+            return [t.status for t in s.tasks.list()], s.turn_busy()
+
+    states, busy = asyncio.run(go())
+    assert asked == ["What is the capital of France?"] and states == ["done", "done"] and not busy

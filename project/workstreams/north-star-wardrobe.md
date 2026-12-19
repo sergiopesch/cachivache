@@ -17,6 +17,11 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is testing placement across two monitors on
+`agent/codex/mixed-scale` (#709), following #790. Check that a
+window on the neighbouring monitor still blocks the label when its
+shadow crosses the boundary. Use only an isolated compositor.
+
 Codex is checking fractional scale placement on
 `agent/codex/surface-scale` (#709), following #788. Exercise
 the synthetic Shell label at 125% in an isolated compositor.

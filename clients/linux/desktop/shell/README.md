@@ -434,10 +434,23 @@ its own GTK child. No process starts from the enable hook.
 - Disable with a transparent label and again after a visible paint.
   Both the label and its accessible text must be gone before the
   disable call returns and stay gone through the next paint.
-- On each re-enable, try the delayed signal from the previous binding
-  and the spent number on the new path. Neither may read a result.
-  Only a fresh request may paint. Check for extra app window maps,
-  window or Shell key focus changes, and changes to either extension list.
+- Keep one [RevealSender](reveal_sender.py) in the GTK child.
+  Each time Shell verifies a binding, GTK runs an idle callback
+  and sends Stop, Mask and two reveals to the private destination.
+  An end marker on that same connection lets the runner count
+  every signal without guessing how long to wait for silence.
+- Reserve five numbers per binding. The first two belong to Stop
+  and Mask. Retry each withdrawn number and check that neither
+  reaches the result reader. The third can place a label. Leave
+  the first label transparent and reveal the next two.
+- Hold the fourth signal in Shell and the fifth callback in GTK.
+  After disable and rebind, try the old signal and the previous
+  placement number before applying any newer cancellation. Run
+  the old GTK callback before reserving a new number. It must
+  send nothing on either path.
+- After the last disable, GTK must refuse to queue new work.
+  Check for extra app window maps, window or Shell key focus
+  changes and changes to either extension list.
 
 The manager unloads the fixture before the test exits. This checks
 the hooks in a disposable session. GNOME 50, installed use and the

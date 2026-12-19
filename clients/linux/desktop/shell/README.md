@@ -194,12 +194,11 @@ fits and the original deadline has yet to pass. Repeating the signal
 must fail before a second read. Only a fresh request may paint the
 label, with no new window or focus change.
 
-For the fresh request, call `allocate_preferred_size(x, y)` on the
-empty, transparent label at the planned position. Its outer size
-is already fixed. This leaves the next layout pass for the
-text. Waiting for the allocation notification would spend that
-pass on an empty label. The reveal still checks the measured
-bounds and arms the overlap guard before adding text.
+For the fresh request the verified session returns a handle.
+Its `allocate()` method sets the position and size, adds the empty
+label to `Main.uiGroup` and calls `allocate_preferred_size(x, y)`.
+This leaves the next layout pass for the text. Waiting for the
+allocation notification would spend that pass on an empty label.
 
 The line `Fresh reveal to paint (us)` gives one monotonic sample.
 Start just before asking GTK to send the signal. Stop in the first
@@ -221,9 +220,10 @@ does not display any real result or change the installed app.
    accessible name. The observation supplies the stable request
    context without a window exemption. All Meta windows count as
    potential blockers. Keep the handle from the start of allocation.
-2. Allocate at `handle.rect`, clipped, non-reactive and unable to
-   take focus. Keep the outer size fixed while the label is empty.
-   Call `handle.reveal()` once after allocation. It arms
+2. Keep the label clipped, non-reactive and unable to take focus.
+   Call `handle.allocate()` once. It keeps the label transparent at
+   `handle.rect`. If it returns false, abandon that request.
+   Call `handle.reveal()` once after success. It arms
    the paint guard and checks the measured bounds against a fresh
    snapshot before raising opacity. Call `handle.cancel()` on Stop
    and before destruction, even while waiting for allocation. Test
@@ -357,6 +357,16 @@ or session bus is needed.
 
 Run `node clients/linux/desktop/tests/snapshot.mjs` (or use `gjs -m`) to
 exercise the reader with synthetic windows, monitors and actor changes.
+The session checks interrupt positioning, sizing, attachment and
+allocation. After cancellation the label must be empty and detached,
+the deadline timer removed and the same request refused. A callback
+inside layout cannot reveal the label or start a second allocation.
+
+In a separate GNOME 48.7 probe, calling `handle.cancel()` from
+`notify::allocation` detached the empty label synchronously. Clutter
+then warned about a spurious allocation on the detached actor.
+The label stayed unmapped and rejected a later reveal. Investigate
+the warning before installing this prototype. Keep removal synchronous.
 
 ## Checking the launched process
 

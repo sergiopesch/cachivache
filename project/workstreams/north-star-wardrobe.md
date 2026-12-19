@@ -17,9 +17,11 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is moving the checked, empty label allocation into the Shell
-surface handle on `agent/codex/surface-layout` (#709). Exercise
-cancellation during layout and keep the prototype disconnected.
+Codex moved label layout into `handle.allocate()` on
+`agent/codex/surface-layout` (#709). Verified sessions share
+the helper. Cancellation during position, size, attachment or
+allocation retires the label. Keep the prototype disconnected
+while testing the extension lifecycle.
 
 Codex is checking the app side of queued reveals on
 `agent/codex/reveal-sender` (#709). Keep the sender offline and

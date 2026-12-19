@@ -3563,9 +3563,15 @@ class Session:
     # Spanish). In the full-screen Linux session an open is all the planner
     # can run, and it re-opened the very app he asked to close (Sergio's
     # test, 19 Dec 12:28Z), so there it may open only for such a request.
+    # Only a request form counts: the launch verb first, after fillers and
+    # polite forms, never a word that merely starts like one ("OpenAI",
+    # "abrigo") or a question ("does the movie start?") (Codex on #825).
     _LAUNCH = re.compile(
-        r"\b(?:open\w*|launch\w*|start\w*|run|go (?:to|on)|take me to|pull up|bring up|switch to|cambia a"
-        r"|abr\w+|[aá]bre\w*|inici\w+|lanz\w+|arranc\w+|ejecut\w+|ve a|vete a|ll[eé]vame a)\b",
+        r"^\W*(?:(?:ok(?:ay)?|so|now|and|hey|please|vale|bueno|venga|oye|por favor)[,\s]+)*"
+        r"(?:(?:can|could|would|will) you (?:please )?|please |let'?s |i (?:want|need) (?:you )?to |i'?d like (?:you )?to "
+        r"|(?:puedes|podr[ií]as|me puedes|quiero que) |por favor )?"
+        r"(?:open|launch|start|run|go to|switch to|take me to|pull up|bring up"
+        r"|abre|[aá]breme|abrir|inicia|lanza|arranca|ejecuta|ve a|cambia a|ll[eé]vame a)\b",
         re.I,
     )
     _MINIMISE = re.compile(r"\bminim\w*", re.I)

@@ -488,6 +488,12 @@ def test_a_session_with_a_target_or_on_macos_is_not_blind(monkeypatch):
         "Minimízame Brave.",
         "No abras Brave.",
         "Don't open Brave.",
+        # Codex on #825, third round: negated launch synonyms, questions, nouns.
+        "No ejecutes Brave.",
+        "No inicies Brave.",
+        "Tell me about OpenAI.",
+        "El abrigo es azul.",
+        "What time does the movie start?",
     ],
 )
 def test_a_blind_close_or_hide_never_sends_an_open_even_on_the_first_turn(monkeypatch, said):
@@ -509,7 +515,16 @@ def test_a_blind_close_or_hide_never_sends_an_open_even_on_the_first_turn(monkey
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("said", ["Open Brave and then the downloads page.", "Abre Brave.", "Switch to Brave."])
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Open Brave and then the downloads page.",
+        "Abre Brave.",
+        "Switch to Brave.",
+        "Can you open Brave?",
+        "¿Puedes abrir Brave?",
+    ],
+)
 def test_an_explicit_open_in_a_blind_session_still_opens(monkeypatch, said):
     seen = []
     planner(monkeypatch, [['open "Brave"', 'done "opened"']], seen)

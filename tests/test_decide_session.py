@@ -2106,3 +2106,28 @@ def test_names_site_is_the_whole_part_and_nothing_else(text, address, yes):
     from freefall import instant
 
     assert instant.names_site(text, address) is yes
+
+
+ZOOM_SITE = ("open_site", {"site": "zoom.us"})
+ZOOM_APP = ("open_app", {"name": "Zoom"})
+
+
+@pytest.mark.parametrize("yes", [True, False])
+@pytest.mark.parametrize("order", [1, -1])
+@pytest.mark.parametrize("said", ["Open zoom.us, not Zoom.", "Open zoom.us and leave Zoom alone."])
+def test_a_spoken_domain_is_one_name_and_never_starts_the_declined_app(monkeypatch, said, order, yes):
+    # Codex on #815: "zoom.us" was cut at its dot and read as the program.
+    _decides(monkeypatch, *(ZOOM_SITE, ZOOM_APP)[::order], fast=BOTH)
+    _sure(monkeypatch, yes)
+    seen, planned, asked, titles, states = _all(monkeypatch, said, capabilities=SITE_AND_APP)
+    assert [line for line, address in _sent(seen)] == (['open "https://zoom.us/"'] if yes else [])
+    assert len(titles) == 1
+
+
+def test_a_spoken_domain_and_a_program_both_open(monkeypatch):
+    _decides(monkeypatch, GITHUB_ON, CALCULATOR, fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(
+        monkeypatch, "Open github.com and Calculator.", capabilities=SITE_AND_APP
+    )
+    assert [line for line, address in _sent(seen)] == [GH, CALC] and states == ["done", "done"]

@@ -2312,9 +2312,9 @@ class Session:
     # one for each), two names, one joining word, and nothing else.
     _TWO_OPENS = re.compile(
         r"^\W*(?:(?:please|hey|ok(?:ay)?|can you|could you|por favor|puedes)\s+)*"
-        rf"(?P<verb>{_OPEN_VERB})\s+(?P<a>[^,;:.!?]+?)\s*,?\s+"
+        rf"(?P<verb>{_OPEN_VERB})\s+(?P<a>(?:[^,;:.!?]|\.(?=\w))+?)\s*,?\s+"
         r"(?:and|y|e|plus)(?:\s+(?:also|then|luego|también))?\s+"
-        rf"(?:{_OPEN_VERB}\s+)?(?P<b>[^,;:.!?]+?)"
+        rf"(?:{_OPEN_VERB}\s+)?(?P<b>(?:[^,;:.!?]|\.(?=\w))+?)"
         r"(?:[,\s]+(?:please|for me|por favor))?\W*$",
         re.I,
     )
@@ -2361,7 +2361,9 @@ class Session:
         if m is None:
             return None
         rest = re.sub(r"^(?:the|my|el|la|mi)\s+", "", m["rest"].strip(), flags=re.I)
-        head = re.split(r"[,;:.!?]|\s(?:and|or|not|but|then|y|o|no|pero|luego)\b", rest, maxsplit=1, flags=re.I)[0]
+        head = re.split(
+            r"[,;:!?]|\.(?!\w)|\s(?:and|or|not|but|then|y|o|no|pero|luego)\b", rest, maxsplit=1, flags=re.I
+        )[0]
         led = []
         for c in calls:
             if c.name == "open_app":

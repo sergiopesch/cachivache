@@ -423,9 +423,9 @@ def test_a_declined_close_says_nothing_right_after_a_quit_that_ran(monkeypatch):
     # all windows." put the notice up beside the quit.
     real = session_mod.Session._close_not_sure
 
-    async def just_quit(self, t):
+    async def just_quit(self, t, *why):
         self._quit_at = session_mod.time.monotonic()
-        return await real(self, t)
+        return await real(self, t, *why)
 
     monkeypatch.setattr(session_mod.Session, "_close_not_sure", just_quit)
     _decides(monkeypatch, ("close", {"what": "current", "scope": "all_windows"}), fast="close")
@@ -1290,3 +1290,92 @@ def test_a_stop_ends_the_lookups_still_waiting(monkeypatch):
     _decides(monkeypatch, FRANCE, PERU, ("shop", {"query": "white sneakers"}))
     seen, planned, asked, titles, states = _all(monkeypatch, "Capital of France, of Peru, and sneakers.", stop_after=1)
     assert "shop for white sneakers" not in asked and not planned
+
+
+@pytest.mark.parametrize(
+    "said, routed",
+    [
+        # Round 50: the router called it a command, nothing direct ran it,
+        # and the planner opened a browser and typed the address.
+        ("How do I get to example.org?", answers.Outcome("do", "go to example.org", ms={"route": 1.0})),
+        ("How do I get to example.org?", None),  # the router failed or timed out
+        ("Please don't take me to example.org.", answers.Outcome("do", "go to example.org", ms={"route": 1.0})),
+    ],
+)
+def test_a_decided_open_his_words_ask_or_refuse_is_never_planned(monkeypatch, said, routed):
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, said, answered=routed)
+    assert not _opens(seen) and not planned
+
+
+def test_a_question_about_opening_may_still_be_answered(monkeypatch):
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, True)
+    out = answers.Outcome("answer", "Type the address in your browser.", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, "How do I get to example.org?", answered=out)
+    assert asked == ["How do I get to example.org?"] and not planned and not _opens(seen)
+
+
+def test_a_close_of_every_window_says_why_it_was_left(monkeypatch):
+    # Round 52: both readers agreed, and the log said they had not.
+    _decides(monkeypatch, ("close", {"what": "current", "scope": "all_windows"}), fast="close")
+    _sure(monkeypatch, True)
+    logged = []
+    monkeypatch.setattr(session_mod, "log", logged.append)
+    seen, planned, asked = _go(monkeypatch, "Close all windows.")
+    assert not planned and not any("did not agree" in line for line in logged)
+    assert any("close not planned: no direct tool" in line for line in logged)
+
+
+def test_an_asked_about_open_is_not_planned_when_the_answer_model_cannot_start(monkeypatch):
+    # Codex on #764: each exit to the planner, not only the last one.
+    real = session_mod.get_provider
+
+    def get_provider(name, cfg):
+        if name == "fake:router":
+            raise RuntimeError("no such model")
+        return real(name, cfg)
+
+    monkeypatch.setattr(session_mod, "get_provider", get_provider)
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "How do I get to example.org?")
+    assert not planned and not _lines(seen)
+
+
+def test_an_asked_about_open_runs_no_command_the_router_names(monkeypatch):
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, True)
+    out = answers.Outcome("do", "pause the music", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, "How do I get to example.org to pause the music?", answered=out)
+    assert not planned and not _lines(seen)
+
+
+def test_an_asked_about_open_stays_unplanned_when_its_task_is_activated_again(monkeypatch):
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, True)
+
+    async def no_answer(request, provider, key, **k):
+        return None
+
+    monkeypatch.setattr(answers, "answer", no_answer)
+
+    async def go():
+        async with _session(monkeypatch) as (ws, s):
+            planned = []
+            original = s.plan
+
+            async def plan(*a, **k):
+                planned.append(1)
+                return await original(*a, **k)
+
+            s.plan = plan
+            await s.start("How do I get to example.org?", user=True, stt_ms=5)
+            first = await _events(ws)
+            key = next(iter(s._asked_about_opening))
+            await _send(ws, "task.activate", task_id=key)
+            return first + await _events(ws), planned
+
+    seen, planned = asyncio.run(go())
+    assert not planned and not _lines(seen)

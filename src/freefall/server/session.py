@@ -84,7 +84,6 @@ class _Lookup:
 
     request: str
     photo: bool = False  # the camera, decided from the user's own utterance
-    several: bool = False  # more than one question, to be answered together
 
 
 UNCLEAR_TITLE = "(unclear speech, nothing sent)"
@@ -1790,17 +1789,7 @@ class Session:
         # written (#216); elsewhere it stays one say line at the end.
         stream = AnswerStream(self, request) if self.stage is not None and not self.live_masks else None
         try:
-            return await self._answer(
-                b,
-                t,
-                request,
-                provider,
-                today,
-                started,
-                stream,
-                lookup=decided is not None,
-                several=decided is not None and decided.several,
-            )
+            return await self._answer(b, t, request, provider, today, started, stream, lookup=decided is not None)
         finally:
             if stream is not None:
                 try:
@@ -2038,8 +2027,10 @@ class Session:
         log(f"task {t.id} decide: quit confirmed={yes}")
         return instant.Intent("quit", text=what) if yes else None
 
-    @staticmethod
-    def _decided_request(call) -> str | None:
+    _NOW = frozenset({"now", "right now", "today", "currently", "at the moment"})
+
+    @classmethod
+    def _decided_request(cls, call) -> str | None:
         """A decision's lookup as the text the answer tier looks up (weather,
         shops, the web), or None. Data only: `_answer(lookup=True)` never
         runs it as a command."""
@@ -2050,25 +2041,13 @@ class Session:
                 return f"shop for {text('query')}" if text("query") else None
             case "weather":
                 where = f" in {text('place')}" if text("place") else ""
-                when = f" {text('when')[:40]}" if text("when") else ""
+                # "now" is the weather with no day: it keeps the forecast card.
+                day = text("when")[:40]
+                when = f" {day}" if day and day.lower() not in cls._NOW else ""
                 return f"what's the weather{where}{when}"
             case "web_answer":
                 return text("question") or None
         return None
-
-    SEVERAL_QUESTIONS = 3
-
-    @classmethod
-    def _decided_questions(cls, calls) -> str | None:
-        """Two or three decided questions (the weather, the web) as one
-        text to look up, or None. A shop search shows its own card and a
-        command has its own checks: neither is folded into a question."""
-        if not 2 <= len(calls) <= cls.SEVERAL_QUESTIONS or any(c.name not in ("weather", "web_answer") for c in calls):
-            return None
-        asked = [cls._decided_request(c) for c in calls]
-        if not all(asked):
-            return None
-        return " Also, ".join(a.rstrip(" .?!") + "?" for a in asked)
 
     def _decided_chain(self, calls, said):
         """Several decided calls as (direct intents in spoken order, one
@@ -2150,14 +2129,6 @@ class Session:
             # singing" ran their first half only. Direct commands the step
             # named run in spoken order; one lookup, if any, comes after.
             chain = None if answers.wondered(said) else self._decided_chain(calls, said)
-            several = None if chain is not None else self._decided_questions(calls)
-            if several is not None:
-                # 19 Dec, final replay: "the weather in Lisbon tomorrow, and
-                # also in Madrid?" showed Lisbon only. Questions with no
-                # command between them are looked up as one, so one answer
-                # covers each of them.
-                log(f"task {t.id} decide: {len(calls)} questions, looked up together")
-                return await self._heard_a_request(t, decision, took, _Lookup(several, several=True))
             if chain is None:
                 log(f"task {t.id} decide: {len(calls) - 1} more calls not run")
             else:
@@ -2249,22 +2220,22 @@ class Session:
         request = self._decided_request(call)
         if request is None:
             return None
-        return await self._heard_a_request(t, decision, took, _Lookup(request))
-
-    async def _heard_a_request(self, t, decision, took, lookup):
-        """`lookup`, or _DECIDED when the classifier heard no request."""
         f = decision.fast if decision.source == "luna" else None
-        if f is not None and f.route == "ignore" and (f.request if f.request is not None else 1.0) < 0.5:
+        heard_none = f is not None and f.route == "ignore" and (f.confidence or 0.0) >= deciding.IGNORE_SURE
+        if heard_none and (f.request if f.request is not None else 1.0) < 0.5:
             # Final replay, 19 Dec: for a ramble ending "…pause it for a
             # second" the tool caller made up a question ("What was I going
             # to do?") while the classifier heard no request (ignore, 0.07);
             # the made-up question ended in "I couldn't look that up". One
             # reader's lookup against the other's sure "nothing" is dropped
             # like any other speech that was not a request.
+            # Round 44: "is it going to rain later?" was dropped when
+            # "ignore" was only the largest of several small scores (0.43),
+            # so the classifier has to be sure of it.
             log(f"task {t.id} decide: lookup dropped, the classifier heard no request")
             await self._not_a_request(t, took)
             return _DECIDED
-        return lookup
+        return _Lookup(request)
 
     _OTHER_BROWSER = re.compile(r"\b(?:firefox|chrome|chromium|safari|edge|opera|tor|vivaldi)\b", re.I)
     _NOT_OPEN = re.compile(
@@ -2367,7 +2338,7 @@ class Session:
         else:
             self._last_question = held
 
-    async def _answer(self, b, t, request, provider, today, started, stream, weather=True, lookup=False, several=False):
+    async def _answer(self, b, t, request, provider, today, started, stream, weather=True, lookup=False):
         from ..tools import answer as answers
         from ..tools.web import SearchError, SearchKeyError
 
@@ -2390,8 +2361,7 @@ class Session:
                     early_questions=self.cfg.answers_early_search,
                     partial=stream.update if stream is not None else None,
                     previous=previous,
-                    # Several questions: not the forecast card of one city.
-                    weather=weather and not several,
+                    weather=weather,
                 )
         except answers.RouteError as exc:
             # The router never decided: no planner run on its own (#214).
@@ -2433,8 +2403,7 @@ class Session:
             # only reads and shows, so it may run; no other command may.
             # A question he asked sideways is never a command, whatever
             # the decision step's shorter wording of it looks like.
-            # Nor are several questions one command (Codex on #746).
-            asked = several or answers.wondered(request) or t.id in self._sideways_lookups
+            asked = answers.wondered(request) or t.id in self._sideways_lookups
             intent = None if asked else self._routed_intent(out.text, request)
             if (
                 intent is not None
@@ -2507,9 +2476,7 @@ class Session:
                 self.keep_question(" ".join(p for p in (word, out.query, out.text) if p))
                 return await self._answer_finished(t)
             # The weather service failed: answer from the web in the time left.
-            return await self._answer(
-                b, t, request, provider, today, started, stream, weather=False, lookup=lookup, several=several
-            )
+            return await self._answer(b, t, request, provider, today, started, stream, weather=False, lookup=lookup)
         if out.kind == "shop":
             if stream is not None:
                 await stream.close()  # nothing was written into it

@@ -1012,6 +1012,28 @@ def test_direct_commands_run_and_then_the_one_lookup_is_answered(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    "first, asked_for",
+    [
+        (("shop", {"query": "white sneakers"}), "shop for white sneakers"),
+        (("weather", {"place": "Lisbon"}), "what's the weather in Lisbon"),
+    ],
+)
+def test_a_shop_search_or_the_weather_said_first_still_runs_the_commands(monkeypatch, first, asked_for):
+    # 19 Dec: "Show me white sneakers and then put on some lo-fi."
+    _decides(monkeypatch, first, NEXT, DOWN)
+    out = answers.Outcome("answer", "Done.", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=out)
+    assert _lines(seen) == ["media next", "volume -10"] and asked == [asked_for] and not planned
+
+
+def test_two_lookups_beside_a_command_run_the_first_call_only(monkeypatch):
+    _decides(monkeypatch, ("shop", {"query": "white sneakers"}), NEXT, ("weather", {"place": "Lisbon"}))
+    out = answers.Outcome("answer", "Done.", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=out)
+    assert asked == ["shop for white sneakers"] and not _lines(seen)
+
+
+@pytest.mark.parametrize(
     "calls, lines",
     [
         ((DOWN, ("volume", {"action": "up", "amount": None})), ["volume -10"]),  # they undo each other

@@ -106,7 +106,12 @@ TOOLS: list[tuple[str, str, dict]] = [
     (
         "weather",
         "Show the weather.",
-        _schema({"place": {"type": ["string", "null"], "description": "place, or null for where he is"}}),
+        _schema(
+            {
+                "place": {"type": ["string", "null"], "description": "place, or null for where he is"},
+                "when": {"type": ["string", "null"], "description": "the day or time he asked about, or null for now"},
+            }
+        ),
     ),
     ("shop", "Search his clothes shops for an item.", _schema({"query": _STR})),
     ("take_photo", "Take his picture with the camera.", _schema({})),

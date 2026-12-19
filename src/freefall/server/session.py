@@ -84,6 +84,7 @@ class _Lookup:
 
     request: str
     photo: bool = False  # the camera, decided from the user's own utterance
+    several: bool = False  # more than one question, to be answered together
 
 
 UNCLEAR_TITLE = "(unclear speech, nothing sent)"
@@ -1789,7 +1790,17 @@ class Session:
         # written (#216); elsewhere it stays one say line at the end.
         stream = AnswerStream(self, request) if self.stage is not None and not self.live_masks else None
         try:
-            return await self._answer(b, t, request, provider, today, started, stream, lookup=decided is not None)
+            return await self._answer(
+                b,
+                t,
+                request,
+                provider,
+                today,
+                started,
+                stream,
+                lookup=decided is not None,
+                **({"weather": False} if decided is not None and decided.several else {}),
+            )
         finally:
             if stream is not None:
                 try:
@@ -2038,10 +2049,26 @@ class Session:
             case "shop":
                 return f"shop for {text('query')}" if text("query") else None
             case "weather":
-                return f"what's the weather in {text('place')}" if text("place") else "what's the weather"
+                where = f" in {text('place')}" if text("place") else ""
+                when = f" {text('when')[:40]}" if text("when") else ""
+                return f"what's the weather{where}{when}"
             case "web_answer":
                 return text("question") or None
         return None
+
+    SEVERAL_QUESTIONS = 3
+
+    @classmethod
+    def _decided_questions(cls, calls) -> str | None:
+        """Two or three decided questions (the weather, the web) as one
+        text to look up, or None. A shop search shows its own card and a
+        command has its own checks: neither is folded into a question."""
+        if not 2 <= len(calls) <= cls.SEVERAL_QUESTIONS or any(c.name not in ("weather", "web_answer") for c in calls):
+            return None
+        asked = [cls._decided_request(c) for c in calls]
+        if not all(asked):
+            return None
+        return " Also, ".join(a.rstrip(" .?!") + "?" for a in asked)
 
     def _decided_chain(self, calls, said):
         """Several decided calls as (direct intents in spoken order, one
@@ -2123,6 +2150,14 @@ class Session:
             # singing" ran their first half only. Direct commands the step
             # named run in spoken order; one lookup, if any, comes after.
             chain = None if answers.wondered(said) else self._decided_chain(calls, said)
+            several = None if chain is not None else self._decided_questions(calls)
+            if several is not None:
+                # 19 Dec, final replay: "the weather in Lisbon tomorrow, and
+                # also in Madrid?" showed Lisbon only. Questions with no
+                # command between them are looked up as one, so one answer
+                # covers each of them.
+                log(f"task {t.id} decide: {len(calls)} questions, looked up together")
+                return await self._heard_a_request(t, decision, took, _Lookup(several, several=True))
             if chain is None:
                 log(f"task {t.id} decide: {len(calls) - 1} more calls not run")
             else:
@@ -2214,6 +2249,10 @@ class Session:
         request = self._decided_request(call)
         if request is None:
             return None
+        return await self._heard_a_request(t, decision, took, _Lookup(request))
+
+    async def _heard_a_request(self, t, decision, took, lookup):
+        """`lookup`, or _DECIDED when the classifier heard no request."""
         f = decision.fast if decision.source == "luna" else None
         if f is not None and f.route == "ignore" and (f.request if f.request is not None else 1.0) < 0.5:
             # Final replay, 19 Dec: for a ramble ending "…pause it for a
@@ -2225,7 +2264,7 @@ class Session:
             log(f"task {t.id} decide: lookup dropped, the classifier heard no request")
             await self._not_a_request(t, took)
             return _DECIDED
-        return _Lookup(request)
+        return lookup
 
     _OTHER_BROWSER = re.compile(r"\b(?:firefox|chrome|chromium|safari|edge|opera|tor|vivaldi)\b", re.I)
     _NOT_OPEN = re.compile(

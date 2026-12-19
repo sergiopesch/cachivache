@@ -104,12 +104,17 @@ def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
     monkeypatch.setattr(deciding, "decide", decide)
 
 
+GIVEN: dict = {}  # what the answer tier was last called with
+
+
 def _go(monkeypatch, said, *, spoken=True, answered=None, limit=None, slow_clear=0.0, ran=None, unknown=(), **kw):
     """Say `said`; returns (events, planned, requests the answer tier got)."""
     planned, asked = [], []
 
     async def fake_answer(request, provider, key, **k):
         asked.append(request)
+        GIVEN.clear()
+        GIVEN.update(k)
         return answered
 
     monkeypatch.setattr(answers, "answer", fake_answer)
@@ -185,6 +190,8 @@ def test_talk_that_is_not_a_request_runs_nothing(monkeypatch):
         (("shop", {"query": "black jackets"}), "shop for black jackets"),
         (("weather", {"place": "Madrid"}), "what's the weather in Madrid"),
         (("weather", {"place": None}), "what's the weather"),
+        (("weather", {"place": "Lisbon", "when": "tomorrow"}), "what's the weather in Lisbon tomorrow"),
+        (("weather", {"place": None, "when": "later today"}), "what's the weather later today"),
     ],
 )
 def test_a_decided_lookup_goes_to_the_answer_tier_as_that_request(monkeypatch, call, request_text):
@@ -1015,11 +1022,53 @@ def test_calls_that_are_not_safely_run_together_run_the_first_only_as_before(mon
     assert _lines(seen) == lines and not asked
 
 
-def test_two_lookups_answer_the_first_only_as_before(monkeypatch):
-    _decides(monkeypatch, ("weather", {"place": "Lisbon"}), ("weather", {"place": "Madrid"}))
+def test_two_questions_are_looked_up_together(monkeypatch):
+    # Final replay, 19 Dec: "…in Lisbon tomorrow, and also in Madrid?"
+    # showed Lisbon only.
+    _decides(
+        monkeypatch,
+        ("weather", {"place": "Lisbon", "when": "tomorrow"}),
+        ("weather", {"place": "Madrid", "when": "tomorrow"}),
+    )
     out = answers.Outcome("answer", "Done.", ms={"route": 1.0})
     seen, planned, asked = _go(monkeypatch, RAMBLE, answered=out)
-    assert asked == ["what's the weather in Lisbon"] and not _lines(seen)
+    assert asked == ["what's the weather in Lisbon tomorrow? Also, what's the weather in Madrid tomorrow?"]
+    # One answer for both: not the one-city forecast card.
+    assert GIVEN["weather"] is False and not planned and not _lines(seen)
+
+
+def test_one_question_keeps_the_forecast_card(monkeypatch):
+    _decides(monkeypatch, ("weather", {"place": "Lisbon", "when": None}))
+    out = answers.Outcome("answer", "Done.", ms={"route": 1.0})
+    _go(monkeypatch, RAMBLE, answered=out)
+    assert GIVEN["weather"] is True
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        # A shop search has its own card: the first runs, as before.
+        (("weather", {"place": "Lisbon"}), ("shop", {"query": "white sneakers"})),
+        # More than three questions.
+        tuple(("web_answer", {"question": f"question {n}"}) for n in range(4)),
+    ],
+)
+def test_other_groups_of_lookups_answer_the_first_only(monkeypatch, calls):
+    _decides(monkeypatch, *calls)
+    out = answers.Outcome("answer", "Done.", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=out)
+    assert len(asked) == 1 and "Also" not in asked[0] and not _lines(seen)
+
+
+def test_made_up_questions_are_dropped_when_the_classifier_heard_no_request(monkeypatch):
+    _decides(
+        monkeypatch,
+        ("web_answer", {"question": "What was I going to do?"}),
+        ("web_answer", {"question": "What time is it?"}),
+        fast=("ignore", "none", 1.0, 0.07),
+    )
+    seen, planned, asked = _go(monkeypatch, "Hmm, what was I going to, oh, what time, never mind.")
+    assert not asked and not planned and not _lines(seen)
 
 
 def test_a_question_asked_sideways_runs_none_of_several_commands(monkeypatch):

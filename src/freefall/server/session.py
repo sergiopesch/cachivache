@@ -1908,6 +1908,11 @@ class Session:
         theirs = instant.site_address(f.site) if f is not None and f.route == "open_site" else None
         if f is not None and f.site not in ("other", "none") and theirs is not None and theirs != url:
             return None
+        if both and f is not None and f.site not in ("other", "none", None):
+            # Which site is asked separately from which tool: whatever
+            # route it chose, a different site of its own is a conflict.
+            if instant.site_address(f.site) != url:
+                return None
         named = {instant.site_address(k) for k in deciding.SITES if k not in ("other", "none")}
         same_site = f is not None and (theirs == url or (f.site == "other" and url not in named))
         if both or not instant.is_site(url):

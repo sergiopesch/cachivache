@@ -704,6 +704,10 @@ def test_the_second_reading_is_told_there_is_no_such_program_and_nothing_of_his_
         ((("open_site", {"site": "youtube"}),), None, False),
         ((("open_site", {"site": "youtube"}),), BOTH, True),  # the classifier meant another site
         ((("open_site", {"site": "elpais.com"}),), ("open_site", "youtube"), True),
+        # Codex on 140076f: the classifier's site answer counts whatever route it chose.
+        ((("open_site", {"site": "youtube"}),), ("open_app", "gmail"), True),
+        ((("open_site", {"site": "youtube"}),), ("ignore", "gmail"), True),
+        ((("open_site", {"site": "elpais.com"}),), ("open_app", "gmail"), True),
         ((("open_site", {"site": "youtube"}),), ("open_site", "youtube"), False),
     ],
 )

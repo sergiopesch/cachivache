@@ -72,9 +72,12 @@ async def _events(ws, until=("done", "stopped"), unknown=()):
                 for c in ev["data"]["cmds"]:
                     result = dict(cmd_id=c["cmd_id"], at=1, ok=True)
                     if c["line"] in unknown:
-                        result = dict(
-                            cmd_id=c["cmd_id"], at=1, ok=False, error="unknown_app: no app or folder called that"
+                        error = (
+                            unknown[c["line"]]
+                            if isinstance(unknown, dict)
+                            else "unknown_app: no app or folder called that"
                         )
+                        result = dict(cmd_id=c["cmd_id"], at=1, ok=False, error=error)
                     await _send(ws, "computer.command.results", results=[result])
             seen.append(ev)
             if ev["type"] == "task.updated" and ev["data"]["state"] in until:
@@ -2027,6 +2030,22 @@ def test_closing_a_listed_site_that_is_no_app_says_it_is_a_tab(monkeypatch):
     assert _lines(seen) == ['quit "whatsapp"'] and not planned
     errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
     assert errors == [session_mod.Session.SITE_TAB.format(name="web.whatsapp.com")]
+
+
+def test_an_installed_site_app_that_is_only_not_running_keeps_the_plain_error(monkeypatch):
+    # Codex on #833: an installed WhatsApp app that is not running is no tab.
+    _decides(monkeypatch, ("close", {"what": "whatsapp", "scope": "all_windows"}), fast="close")
+    _sure(monkeypatch, True)
+    not_running = {'quit "whatsapp"': "unknown_app: WhatsApp is not running"}
+    seen, planned, asked = _go(monkeypatch, "Close WhatsApp.", unknown=not_running)
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert len(errors) == 1 and "did not run" in errors[0]
+
+
+def test_only_the_clients_no_such_app_text_counts_as_no_app():
+    assert session_mod.Session._no_app_called('unknown_app: no app or folder called "whatsapp"')
+    assert not session_mod.Session._no_app_called("unknown_app: WhatsApp is not running")
+    assert not session_mod.Session._no_app_called('unknown_app: "whatsapp" is not an app')
 
 
 def test_an_unknown_app_that_is_no_listed_site_keeps_the_plain_error(monkeypatch):

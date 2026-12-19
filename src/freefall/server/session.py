@@ -2186,6 +2186,12 @@ class Session:
                 log(f"chain: task {key} ended on {redact(type(outcome).__name__)}")
                 self.stopped.add(key)
                 self.tasks.done(key)
+                if self.current == key and not self.stopping:
+                    # The job left without its own ending: the turn is
+                    # given back as _answer_finished would have (a Stop
+                    # keeps its own label).
+                    self.current = None
+                    await self.label("Listening")
                 return False
             return key not in self.stopped
 

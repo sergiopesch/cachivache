@@ -3,6 +3,7 @@ tool it names runs directly. Offline: the decision and the answer tier are
 stubbed, no network."""
 
 import asyncio
+import contextlib
 import json
 from contextlib import asynccontextmanager
 
@@ -1449,7 +1450,16 @@ def test_a_lookup_that_ends_on_an_exception_ends_the_ones_after_it(monkeypatch):
             async with asyncio.timeout(5):
                 while s.chain is None or not s.chain.done():
                     await asyncio.sleep(0.01)
-            return [t.status for t in s.tasks.list()], s.turn_busy()
+            labels = []
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(0.3):
+                    while True:
+                        ev = json.loads(await ws.recv())
+                        if ev["type"] == "computer.label.updated":
+                            labels.append(ev["data"])
+            return [t.status for t in s.tasks.list()], s.turn_busy(), s.current, labels
 
-    states, busy = asyncio.run(go())
+    states, busy, current, labels = asyncio.run(go())
     assert asked == ["What is the capital of France?"] and states == ["done", "done"] and not busy
+    # The turn is given back: nothing is current and the label is not left on Thinking.
+    assert current is None and "Listening" in json.dumps(labels[-1])

@@ -578,6 +578,45 @@ the delayed picture. This tests transport with synthetic timestamps.
 It does not verify the timestamps GNOME assigns to a real paint or
 authorize a capture.
 
+## Mask timing in a headless stream
+
+Run only on a disposable Linux cloud machine with the packages for
+the [headless test](#headless-wayland-check), the cached Linux client
+dependencies, PipeWire development headers, Clang, PipeWire and
+`pw-link`. From the repository root run
+
+```sh
+clients/linux/desktop/tests/wayland_stream.sh
+```
+
+The runner builds a test reader and runs the visible frame check
+at both heights inside Bubblewrap. It starts a private session bus,
+software compositor and PipeWire daemon with a dummy driver. There
+is no session manager or desktop portal. Before starting the stream,
+the fixture checks that the compositor is headless and owns the
+screen cast service. It requests only the synthetic 320 × 88 label
+area from that compositor.
+
+The [reader](../tests/wayland_stream.rs) samples the Linux client's
+latest picture. It saves the background in memory before reveal,
+checks the visible blue fill and waits for the RGB bytes to match
+the background again. Only state names and monotonic times go back
+to the fixture. The latest observed changed picture must predate
+Mask delivery. The first observed return to baseline must follow it.
+A missing time, incomplete sequence or failed link fails the check.
+Look for `Stream check passed` and `Cancellation check passed` twice.
+
+On Mutter 48.7 with software rendering, all 40 isolated runs
+passed. From Mask delivery to the first observed clean picture,
+the median and p95 were 8.11 and 11.13 ms at 1366 × 768 and
+10.05 and 19.11 ms at 1366 × 960 (20 each). Giving the last
+changed sample the clean sample's time made the check fail even
+though the paint test passed.
+
+Polling can miss intervening pictures. This cannot certify every
+queued frame, authorize capture or establish what the installed
+GNOME 50 session will do.
+
 ## App exit and helper disable
 
 The pending case keeps a label transparent after allocation. The

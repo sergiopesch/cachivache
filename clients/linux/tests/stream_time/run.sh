@@ -21,25 +21,12 @@ timeout 12 bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /run --tmpfs /tmp
   --unshare-net --unshare-pid --die-with-parent --clearenv --setenv PATH "$PATH" \
   ${PIPEWIRE_CONFIG_DIR:+--setenv PIPEWIRE_CONFIG_DIR "$PIPEWIRE_CONFIG_DIR"} \
   ${PIPEWIRE_MODULE_DIR:+--setenv PIPEWIRE_MODULE_DIR "$PIPEWIRE_MODULE_DIR"} \
+  --ro-bind "$fixture/pipewire.conf" /run/stream.conf \
   --ro-bind "$build/source" /tmp/source --ro-bind "$test_bin" /tmp/reader --chdir /tmp \
   bash -seu -o pipefail <<'RUN'
 export HOME=/tmp XDG_RUNTIME_DIR=/run PIPEWIRE_REMOTE=pipewire-0
 export TEST_STREAM_SOCKET=$XDG_RUNTIME_DIR/$PIPEWIRE_REMOTE
-cat > /tmp/stream.conf <<'CONFIG'
-context.properties = { core.daemon = true core.name = pipewire-0 support.dbus = false }
-context.spa-libs = { support.* = support/libspa-support }
-context.modules = [
-  { name = libpipewire-module-protocol-native }
-  { name = libpipewire-module-spa-node-factory }
-  { name = libpipewire-module-client-node }
-  { name = libpipewire-module-access }
-  { name = libpipewire-module-link-factory }
-]
-context.objects = [
-  { factory = spa-node-factory args = { factory.name = support.node.driver node.name = Dummy-Driver priority.driver = 200000 } }
-]
-CONFIG
-pipewire -c /tmp/stream.conf &
+pipewire -c /run/stream.conf &
 daemon=$!
 trap 'kill "$daemon" ${producer:-} ${reader:-} 2>/dev/null || true' EXIT
 until test -S "$TEST_STREAM_SOCKET"; do kill -0 "$daemon"; sleep .02; done

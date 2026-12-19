@@ -62,25 +62,36 @@ print(json.dumps(dict(sender=app.get_dbus_connection().get_unique_name(), status
 # One trusted pipe per launch. The shared window, PID and GTK ID stay
 # the same across requests, so none of them identifies a withdrawal.
 active_request = None
+pending_request = None
 
 
 def forget_request(*_):
-    global active_request
-    active_request = None
+    global active_request, pending_request
+    active_request = pending_request = None
 
 
 result.connect("unmap", forget_request)
 
 
 def command(_source, _condition):
-    global active_request
+    global active_request, pending_request
     line = sys.stdin.readline().removesuffix("\n")
     command_name, _, request_id = line.partition(" ")
-    if line in ("result", "reuse"):
-        active_request = uuid4().hex
-        reply = f"{line} {active_request}"
-    else:
-        reply = line
+    if line == "prepare":
+        if result.get_mapped() or not app.window.get_mapped():
+            raise RuntimeError("expected the status page before reuse")
+        pending_request = uuid4().hex
+        print(f"prepare {pending_request}", flush=True)
+        return GLib.SOURCE_CONTINUE
+    if command_name in ("reuse", "cancel"):
+        if request_id != pending_request:
+            print("stale", flush=True)
+            return GLib.SOURCE_CONTINUE
+        pending_request = None
+        if command_name == "cancel":
+            print(line, flush=True)
+            return GLib.SOURCE_CONTINUE
+        active_request = request_id
     if line == "other":
         other.present()
     elif line == "background":
@@ -96,12 +107,12 @@ def command(_source, _condition):
     elif line in ("waiting", "clear"):
         app._stage_results(line == "waiting", unread=int(line == "waiting"))
         print(line, flush=True)
-    elif line in ("status", "reuse"):
+    elif line == "status" or command_name == "reuse":
 
         def painted(clock):
-            if result.get_mapped() == (line == "reuse"):
+            if result.get_mapped() == (command_name == "reuse"):
                 clock.disconnect(handler)
-                print(reply, flush=True)
+                print(line, flush=True)
 
         clock = app.window.get_frame_clock()
         handler = clock.connect("after-paint", painted)
@@ -126,8 +137,9 @@ def command(_source, _condition):
             raise RuntimeError("GTK did not retire the view with its result intact")
         print(line, flush=True)
     elif line == "result":
+        active_request = uuid4().hex
         app._stage_results(True, reveal=True, unread=1)
-        print(reply, flush=True)
+        print(f"result {active_request}", flush=True)
     else:
         app.quit_all()
         return GLib.SOURCE_REMOVE

@@ -1,5 +1,5 @@
 // Synthetic Meta.Window and Clutter.Actor objects only.
-import {watchReuse} from '../shell/withdrawal.mjs';
+import {createReuseGuard} from '../shell/withdrawal.mjs';
 import {planForShell, planReuse} from '../shell/snapshot.mjs';
 
 function check(ok, reason) {
@@ -169,12 +169,13 @@ for (const cause of ['overlap', 'lost owner', 'stale start', 'stop']) {
     };
     const plan = reuse();
     let lost = cause === 'stale start';
-    const stop = watchReuse(stage, plan, () => {
+    const arm = createReuseGuard(stage, () => { withdrawals++; });
+    const stop = arm(next.context, plan, () => {
         observations++;
         if (lost)
             throw new Error('gone');
         return next;
-    }, () => { withdrawals++; });
+    });
     check(observations === 1 && Boolean(stop) === !lost, 'missed initial check');
     if (stop) {
         paint();
@@ -199,8 +200,50 @@ for (const cause of ['overlap', 'lost owner', 'stale start', 'stop']) {
 for (const connect of [() => 0, () => { throw new Error('missing signal'); }]) {
     const plan = reuse();
     let withdrawn = false;
-    check(!watchReuse({connect}, plan, () => next, () => { withdrawn = true; }) &&
+    const arm = createReuseGuard({connect}, () => { withdrawn = true; });
+    check(!arm(next.context, plan, () => next) &&
         withdrawn && !plan.revalidate(next), 'missing paint hook left a live plan');
+}
+
+// Replacing a request releases the old hook without touching its successor.
+// Exercise both a queued callback and replacement inside teardown.
+for (const when of ['armed', 'disconnect', 'wrong request']) {
+    const hooks = new Map(), withdrawn = [];
+    let serial = 0, stopSecond, reads = 0;
+    const second = {...next, context: 'second'};
+    const replacement = planReuse(shell, main, sizes, second);
+    const arm = createReuseGuard({
+        connect(_, paint) {
+            hooks.set(++serial, paint);
+            return serial;
+        },
+        disconnect(id) {
+            hooks.delete(id);
+            if (id === 1 && when === 'disconnect')
+                stopSecond = arm('second', replacement, () => second);
+        },
+    }, id => withdrawn.push(id));
+    const initial = reuse();
+    const stopFirst = arm(next.context, initial, () => { reads++; return next; });
+    const stalePaint = hooks.get(1);
+    if (when === 'disconnect')
+        stopFirst();
+    else
+        // Even a plan and observation that agree with each other cannot
+        // authorize a different request.
+        stopSecond = arm(when === 'armed' ? 'second' : 'wrong', replacement, () => second);
+    stalePaint();
+    stopFirst();
+    check(reads === 1 && !initial.revalidate(next), 'retired guard still active');
+    if (when === 'wrong request') {
+        check(!stopSecond && !replacement.revalidate(second), 'accepted invalid replacement');
+    } else {
+        check(!withdrawn.length && hooks.size === 1 && hooks.has(2), 'old guard masked the replacement');
+        stopSecond();
+        stopSecond();
+    }
+    const expected = when === 'wrong request' ? 'wrong' : 'second';
+    check(!hooks.size && withdrawn.join() === expected, 'wrong request withdrawn');
 }
 
 // Cleanup must still suppress the surface if one teardown step throws.
@@ -213,7 +256,8 @@ for (const failure of ['cancel', 'disconnect']) {
     }
     const stage = {connect: () => 1, disconnect: () => record('disconnect')};
     const plan = {revalidate: () => true, cancel: () => record('cancel')};
-    const stop = watchReuse(stage, plan, () => next, () => record('withdraw'));
+    const arm = createReuseGuard(stage, () => record('withdraw'));
+    const stop = arm(next.context, plan, () => next);
     try {
         stop();
     } catch (error) {

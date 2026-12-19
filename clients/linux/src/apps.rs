@@ -342,6 +342,41 @@ impl AppIndex {
     }
 }
 
+/// The one installed web browser whose display name holds `query` as whole
+/// words ("chrome" -> "Google Chrome"), or None: no such browser, or more
+/// than one. Only for an open that carries a web address, after the exact
+/// name found nothing; `read` gives an entry's text as it is now.
+pub fn browser_by_word(query: &str, apps: &[App], read: impl Fn(&App) -> String) -> Option<App> {
+    let words = |s: &str| -> Vec<String> {
+        s.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let q = words(&norm(query));
+    if q.is_empty() {
+        return None;
+    }
+    // The index may be stale (an entry renamed or hidden in place, Codex on
+    // #803): every candidate is parsed again from its file as it is now,
+    // and only what it says now counts.
+    let mut seen = std::collections::HashSet::new();
+    let mut hits = apps.iter().filter_map(|a| {
+        if !seen.insert(a.id.clone()) {
+            return None;
+        }
+        let text = read(a);
+        let now = parse_entry(&a.id, &a.path, &text)?;
+        let name = words(&now.name);
+        (name.windows(q.len()).any(|w| w == q.as_slice()) && takes_web_address(&text)).then_some(now)
+    });
+    match (hits.next(), hits.next()) {
+        (Some(one), None) => Some(one),
+        _ => None,
+    }
+}
+
 /// True when the first line of `gio mime x-scheme-handler/https` names a
 /// Brave desktop entry as the default ("…: brave_brave.desktop").
 pub fn default_is_brave(gio_mime: &str) -> bool {
@@ -530,9 +565,18 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         let data_dirs = std::env::var("XDG_DATA_DIRS").ok();
         let dirs = app_dirs(&home, data_home.as_deref(), data_dirs.as_deref());
         // An installed app by name only: never a folder, never a guess.
-        let app = match self.index.borrow_mut().resolve(&dirs, name, &[], OpenScope::AppOnly)? {
-            Target::App(app) => app,
-            Target::Folder(_) => return Err(format!("unknown_app: \"{name}\" is not an app")),
+        let found = self.index.borrow_mut().resolve(&dirs, name, &[], OpenScope::AppOnly);
+        let app = match found {
+            Ok(Target::App(app)) => app,
+            Ok(Target::Folder(_)) => return Err(format!("unknown_app: \"{name}\" is not an app")),
+            // Round 59: he says "Chrome", the entry is called "Google
+            // Chrome". The one web browser whose name holds his word.
+            Err(e) if e.starts_with("unknown_app") => {
+                let mut index = self.index.borrow_mut();
+                let read = |a: &App| std::fs::read_to_string(&a.path).unwrap_or_default();
+                browser_by_word(name, index.apps(&dirs), read).ok_or(e)?
+            }
+            Err(e) => return Err(e),
         };
         let entry = std::fs::read_to_string(&app.path).unwrap_or_default();
         if !takes_web_address(&entry) {
@@ -1196,6 +1240,85 @@ mod tests {
         // The same id from two data dirs is one app.
         let same = vec![editor("org.gnome.TextEditor"), editor("org.gnome.TextEditor")];
         assert!(resolve("text editor", &same, &f).is_ok());
+    }
+
+    #[test]
+    fn a_short_browser_name_finds_the_one_browser_that_holds_it() {
+        let app = |id: &str, name: &str| App {
+            id: id.into(),
+            path: PathBuf::from(format!("/x/{id}.desktop")),
+            names: vec![name.to_lowercase()],
+            name: name.into(),
+        };
+        let browser = |name: &str| {
+            format!(
+                "[Desktop Entry]\nType=Application\nName={name}\nMimeType=x-scheme-handler/https;\nCategories=Network;WebBrowser;\nExec=/usr/bin/x %U\n"
+            )
+        };
+        let other = |name: &str| {
+            format!("[Desktop Entry]\nType=Application\nName={name}\nCategories=Utility;\nExec=/usr/bin/x\n")
+        };
+        let apps = vec![
+            app("google-chrome", "Google Chrome"),
+            app("chrome-remote", "Chrome Remote Desktop"),
+            app("firefox_firefox", "Firefox Web Browser"),
+            app("org.gnome.Calculator", "Calculator"),
+        ];
+        let read = |a: &App| {
+            if a.id == "chrome-remote" || a.id.contains("Calculator") {
+                other(&a.name)
+            } else {
+                browser(&a.name)
+            }
+        };
+        let id = |found: Option<App>| found.map(|a| a.id);
+        assert_eq!(id(browser_by_word("Chrome", &apps, read)), Some("google-chrome".into()));
+        assert_eq!(
+            id(browser_by_word("\"chrome\"", &apps, read)),
+            Some("google-chrome".into())
+        );
+        // Whole words only, and only web browsers.
+        assert!(browser_by_word("Chrom", &apps, read).is_none());
+        assert!(browser_by_word("Calculator", &apps, read).is_none());
+        assert!(browser_by_word("", &apps, read).is_none());
+        // Two browsers holding the word: no guess.
+        let mut two = apps.clone();
+        two.push(app("chrome-beta", "Google Chrome Beta"));
+        assert!(browser_by_word("Chrome", &two, read).is_none());
+        assert_eq!(
+            id(browser_by_word("Chrome Beta", &two, read)),
+            Some("chrome-beta".into())
+        );
+        // A stale index (Codex on #803): the entry was renamed in place,
+        // hidden, or is gone. What the file says now decides.
+        let renamed = |a: &App| {
+            if a.id == "google-chrome" {
+                browser("Other Browser")
+            } else {
+                read(a)
+            }
+        };
+        assert!(browser_by_word("Chrome", &apps, renamed).is_none());
+        assert_eq!(
+            id(browser_by_word("Other", &apps, renamed)),
+            Some("google-chrome".into())
+        );
+        let hidden = |a: &App| {
+            if a.id == "google-chrome" {
+                format!("{}NoDisplay=true\n", browser("Google Chrome"))
+            } else {
+                read(a)
+            }
+        };
+        assert!(browser_by_word("Chrome", &apps, hidden).is_none());
+        let gone = |a: &App| {
+            if a.id == "google-chrome" {
+                String::new()
+            } else {
+                read(a)
+            }
+        };
+        assert!(browser_by_word("Chrome", &apps, gone).is_none());
     }
 
     #[test]

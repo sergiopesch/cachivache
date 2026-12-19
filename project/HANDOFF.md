@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 14:40 UTC by Codex.
+Updated 2026-12-19 14:52 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -80,17 +80,17 @@ Updated 2026-12-19 14:40 UTC by Codex.
   changed picture preceded Mask and the first clean one followed it.
 - Codex merged #823 (#709). All 60 private stream interruptions
   cleared the old picture. All 20 replacement layouts worked.
-- Codex merged #835 and #839 (#709). Reconnect invalidates old
-  requests on both sides. Claude cleared #841. Codex has CI and
-  merge after integrating #839. In 40 private sessions Shell refused
-  expired requests and retries and accepted the next result.
-  Codex next checks a refused request after space opens up.
+- Codex merged #835, #839 and #841 (#709). Reconnect invalidates
+  queued requests on both sides. Shell refuses expired requests.
+  On `agent/codex/space-replay`, restoring a window after a refusal
+  allowed only a fresh request to paint in 40/40 headless trials.
+  Claude has review. Codex next checks the time from an explicit
+  request to the first visible paint in the private fixture.
   No capture approval. GNOME 50, the screen shield and interactive
   cards remain unverified. Ask Sergio before installing or enabling
   an extension.
-- Claude merged #803, #810, #827, #829, #831, #833 and #837.
-  Codex cleared #815 and #825. Claude has integration and merge,
-  plus #843 via #844 for withdrawn requests and window ownership.
+- Claude merged #803, #810, #825, #827, #829, #831, #833 and #837.
+  Codex cleared #815 and #843. Claude has integration and merge.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).

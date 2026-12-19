@@ -710,6 +710,15 @@ def test_a_name_only_the_tool_caller_made_a_site_of_must_exist(monkeypatch, look
     assert len(_errors(seen)) == 1 and looked_up == ["blorptastic.com"]
 
 
+def test_a_name_the_check_said_no_to_is_never_looked_up(monkeypatch, looked_up):
+    # Codex on ab552b24: the resolver saw a model's host before the no.
+    _decides(monkeypatch, ("open_site", {"site": "unasked.example"}), fast="open_app")
+    _sure(monkeypatch, False)
+    seen, planned, asked = _go(monkeypatch, "Open Blorptastic.", unknown=['open "Blorptastic"'])
+    assert _opens(seen) == ['open "Blorptastic"'] and not looked_up
+    assert len(_errors(seen)) == 1 and "did not run" in _errors(seen)[0]
+
+
 def test_a_site_both_readers_chose_is_not_looked_up(monkeypatch, looked_up):
     _decides(monkeypatch, ("open_site", {"site": "elpais.com"}), fast=BOTH)
     _sure(monkeypatch, True)

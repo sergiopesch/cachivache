@@ -1947,25 +1947,26 @@ class Session:
             if not (agreed or asked_only):
                 return None
             host = url.split("/")[2]
-            # Without the classifier's own open_site the name may be no site
-            # at all (round 39: a made-up word opened <word>.com 2 of 3 times
-            # because the yes/no cannot know): the name must exist. Asked
-            # while the question is out, so it adds no time.
-            exists = asyncio.ensure_future(self._site_exists(host)) if not agreed else None
-            try:
-                yes = await deciding.sure(
-                    said,
-                    deciding.Q_OPEN_SITE.format(host=host),
-                    openai_key=self.cfg.api_key("openai"),
-                    typesafe_key=self.cfg.api_key("typesafe"),
-                )
-                real = True if exists is None else await exists
-            finally:
-                if exists is not None:
-                    exists.cancel()
-            log(f"task {t.id} decide: site confirmed={yes}" + ("" if real else " (no such name)"))
-            if not yes or not real:
+            yes = await deciding.sure(
+                said,
+                deciding.Q_OPEN_SITE.format(host=host),
+                openai_key=self.cfg.api_key("openai"),
+                typesafe_key=self.cfg.api_key("typesafe"),
+            )
+            log(f"task {t.id} decide: site confirmed={yes}")
+            if not yes:
                 return None
+            if not agreed:
+                # Without the classifier's own open_site the name may be no
+                # site at all (round 39: a made-up word opened <word>.com 2
+                # of 3 times; the yes/no cannot know): the name must exist.
+                # Only after the yes, so a name nobody confirmed never
+                # reaches the resolver; the caller's limit covers the wait.
+                asked = time.monotonic()
+                real = await self._site_exists(host)
+                log(f"task {t.id} decide: site name exists={real} {(time.monotonic() - asked) * 1000:.0f}ms")
+                if not real:
+                    return None
         # Both readers chose this open and this site (or the classifier alone,
         # sure of a listed site): the gate needs no third hosted opinion.
         vouched = decision.source != "luna" or (deciding.agreed(decision, "open_site") and same_site)

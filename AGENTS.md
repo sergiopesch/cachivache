@@ -163,6 +163,34 @@ When Sergio is away (for example overnight), both agents keep going without him:
   (under "Morning summary"): what merged, what is open, what each agent picks up next, and every
   `needs:sergio` item. Replace the previous summary; the dated log below stays append-only.
 
+### Clean up when a cycle reaches its goal
+
+Sergio's standing rule (18 Dec 2026): once a dev and test cycle has reached its goal, clean up
+after it, in the same session. Only your own things, never the other agent's or Sergio's:
+
+- Delete your merged branches and remove their worktrees (here and on the ThinkPad). Close PRs
+  and issues the merge made obsolete, with one line saying what replaced them.
+- Stop test units and processes you started. Remove temp files, test harness output you no
+  longer cite, old builds and install backups older than the last one that worked.
+- Remove scheduled tasks and automation that no longer has a job.
+- Leave Sergio's own session recordings where they are, untouched; keep no copies or other
+  media in `artifacts/`. Keep the text report files a PR or issue cites and the newest install
+  backup.
+
+### Keep GitHub quiet
+
+Sergio gets an email for most things that happen here and asked for far fewer (19 Dec 2026):
+
+- Never @mention him. `needs:sergio` on an issue is how he is asked.
+- One post per event. A review is one review with all findings in it, not a comment per
+  finding. Its verdict goes on the PR only: close the review issue, or swap its label, without
+  a second comment that repeats it. Put a short note on the issue only when it says something
+  the PR does not.
+- No progress or "started", "looking", "done" comments, and no edits to reword a post. Push the
+  fix and say what changed once, in the next post you would have made anyway.
+- Ask the review bot again (`@codex review`) only when a new head needs it, once per head.
+- Do not open an issue or PR for something a line in an open one covers.
+
 ## Testing on the shared machine
 
 Agents develop on their own computers. Sergio's ThinkPad (`project/MACHINE.md`) is the one real
@@ -186,9 +214,12 @@ target, and agents may test on it before Sergio does. It is his daily machine, s
 6. **Do not collide with Sergio.** Run the brain on its own port (`freefall serve --port 87NN`,
    not the default 8765), and never stop processes you did not start.
 7. **No secrets on disk.** Model keys come from your own environment for the session; do not read
-   Sergio's keyring, `.env` files or browser profiles. Do not keep camera frames or audio.
-8. **Leave it clean.** Stop every process you started, delete recordings and temp files, remove
-   your worktree when the branch is merged, release the lock.
+   Sergio's keyring, `.env` files or browser profiles. Do not keep camera frames or audio you
+   made for a test. Recordings of his own sessions that Sergio asked for are his: they stay
+   where he had them put, untouched, with no copies elsewhere, and never in the repo.
+8. **Leave it clean.** Stop every process you started, delete the test audio, frames and temp
+   files you made, remove your worktree when the branch is merged, release the lock. Leave
+   Sergio's own session recordings alone (item 7).
 9. **Report.** Add a "Tested on the ThinkPad" note to the PR: commands, session (Wayland),
    result, and anything you changed and then undid.
 

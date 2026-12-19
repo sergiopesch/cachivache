@@ -545,7 +545,21 @@ cannot prove freshness after it. A missing timestamp gives no proof.
 A new timestamp alone is insufficient. Shared memory can be reused.
 The reader skips empty or corrupt chunks, gaps, corrupt buffers,
 codec headers and frames that require a previous frame to decode.
-Skipping leaves the previous picture and its original age together.
+Skipping leaves the previous picture and its original age together
+while the source is streaming.
+
+When PipeWire reports a pause, disconnect or error, the reader
+drops the cached picture. A late callback while paused returns
+its buffer without publishing it. A resumed stream has to supply
+another picture. This cannot retract an earlier copy or detect
+a stalled source that still reports itself as streaming.
+
+A withdrawn or unreadable video format invalidates both the
+picture and its layout. A change in pixel order or dimensions
+also retires the cached picture. The reader waits for another
+buffer in the negotiated format. In 20 private trials a replacement
+source switched from 16 × 8 BGRx to 32 × 12 RGBx. All 20 produced
+the expected dimensions, stride and pixel order.
 
 On Linux with PipeWire development headers and Clang, exercise the
 reader with synthetic shared memory and no running stream from the
@@ -555,8 +569,67 @@ repository root.
 cargo test --locked --manifest-path clients/Cargo.toml -p freefall-linux --features pipewire --lib pw::tests
 ```
 
-These tests do not verify the timestamps of a live GNOME stream or
+To check timestamps through a running stream, run this opt-in test
+from the repository root. It needs the cached Cargo dependencies,
+a C compiler, pkg-config, Python 3, PipeWire with `pw-link`, and
+Bubblewrap with permission to create namespaces.
+
+```sh
+clients/linux/tests/stream_time/run.sh
+```
+
+The [fixture](../../tests/stream_time/) starts a private daemon and
+links a 16 × 8 synthetic video source to the Linux reader. Each pixel
+identifies the timestamp case. The reader sets a boundary before
+connecting. All four pictures arrive later. Only a current timestamp
+may put the picture after that boundary. A timestamp five seconds
+in the past puts it before the boundary throughout the four-second
+trial. Future and invalid timestamps must leave its age unknown.
+
+All four cases passed in 20 independent runs with PipeWire 1.4.2.
+Substituting the arrival time for a valid production time failed on
+the delayed picture. This tests transport with synthetic timestamps.
+It does not verify the timestamps GNOME assigns to a real paint or
 authorize a capture.
+
+## Mask timing in a headless stream
+
+Run only on a disposable Linux cloud machine with the packages for
+the [headless test](#headless-wayland-check), the cached Linux client
+dependencies, PipeWire development headers, Clang, PipeWire and
+`pw-link`. From the repository root run
+
+```sh
+clients/linux/desktop/tests/wayland_stream.sh
+```
+
+The runner builds a test reader and runs the visible frame check
+at both heights inside Bubblewrap. It starts a private session bus,
+software compositor and PipeWire daemon with a dummy driver. There
+is no session manager or desktop portal. Before starting the stream,
+the fixture checks that the compositor is headless and owns the
+screen cast service. It requests only the synthetic 320 × 88 label
+area from that compositor.
+
+The [reader](../tests/wayland_stream.rs) samples the Linux client's
+latest picture. It saves the background in memory before reveal,
+checks the visible blue fill and waits for the RGB bytes to match
+the background again. Only state names and monotonic times go back
+to the fixture. The latest observed changed picture must predate
+Mask delivery. The first observed return to baseline must follow it.
+A missing time, incomplete sequence or failed link fails the check.
+Look for `Stream check passed` and `Cancellation check passed` twice.
+
+On Mutter 48.7 with software rendering, all 40 isolated runs
+passed. From Mask delivery to the first observed clean picture,
+the median and p95 were 8.11 and 11.13 ms at 1366 × 768 and
+10.05 and 19.11 ms at 1366 × 960 (20 each). Giving the last
+changed sample the clean sample's time made the check fail even
+though the paint test passed.
+
+Polling can miss intervening pictures. This cannot certify every
+queued frame, authorize capture or establish what the installed
+GNOME 50 session will do.
 
 ## App exit and helper disable
 

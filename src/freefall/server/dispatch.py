@@ -590,7 +590,14 @@ class SessionBrain(Brain):
             if error == "stale_target":
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
                     self.killswitch.trigger("no fresh frame")
-            elif (hint := recoverable(error, s.mode)) and self._recoveries < MAX_RECOVERIES:
+            elif (
+                (hint := recoverable(error, s.mode))
+                and self._recoveries < MAX_RECOVERIES
+                # With no target app on Linux every click and key is refused
+                # (the planner was told so up front): another turn only
+                # re-opens apps (Sergio's test, 19 Dec 12:28Z).
+                and not (error.startswith("no_target_app") and s.screen_unreachable())
+            ):
                 # The client refused the line and posted nothing: tell the
                 # planner why and let it try another way on the next turn.
                 self._recoveries += 1

@@ -19,7 +19,7 @@ import runpy
 
 import pytest
 
-from freefall.brain.prompt import BACKGROUND_HINT, LINUX_BACKGROUND_HINT, system_prompt
+from freefall.brain.prompt import BACKGROUND_HINT, BLIND_LINUX_HINT, LINUX_BACKGROUND_HINT, system_prompt
 from freefall.providers.fake import FakeProvider
 from freefall.server.dispatch import CLIPBOARD_NOTICE, MAX_RECOVERIES, RECOVERY_HINTS, recoverable
 from freefall.server.session import HISTORY_END, HISTORY_START, HISTORY_TTL_S, history_hint
@@ -107,7 +107,7 @@ def test_an_open_between_refusals_does_not_clear_the_cap(monkeypatch):
     planner(monkeypatch, [['open "Brave"', f"press ctrl+{k}"] for k in "lkjhg"], seen)
 
     async def run():
-        async with client("background", platform="linux") as (ws, s):
+        async with client("background", platform="linux", target_app="Brave") as (ws, s):
             s.cfg.provider = "openrouter:test/planner"
             s.cfg.max_turns = 10
             await send(ws, "input.text.append", text="close all Brave windows")
@@ -228,7 +228,7 @@ def test_linux_background_refusal_points_to_native_commands(monkeypatch):
     planner(monkeypatch, [["press alt+tab", 'done "switched"'], ['done "stopped"']], seen)
 
     async def run():
-        async with client("background", platform="linux") as (ws, s):
+        async with client("background", platform="linux", target_app="Files") as (ws, s):
             s.cfg.provider = "openrouter:test/planner"
             await send(ws, "input.text.append", text="switch to Files and lower the volume")
             cmd = (await until(ws, "computer.commands"))["cmds"][0]
@@ -431,5 +431,44 @@ def test_instant_keeps_follow_up_context_only_with_memory(monkeypatch, memory, o
             await run_tasks(ws, s, [follow_up])
             assert len(seen) == 1
             assert (text in seen[0][1]) == memory
+
+    asyncio.run(run())
+
+
+def test_a_blind_linux_session_is_told_up_front_and_stops_on_the_first_refusal(monkeypatch):
+    """Sergio's test, 19 Dec 12:28Z: the desktop app's full-screen session
+    (Background, no target app) refuses every key, and each close he asked
+    for ran 10 to 16 s of planner turns that re-opened Spotify or Brave."""
+    seen = []
+    planner(monkeypatch, [["press ctrl+w"], ['open "Spotify"'], ['done "x"']], seen)
+
+    async def run():
+        async with client("background", platform="linux") as (ws, s):
+            assert s.screen_unreachable()
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "input.text.append", text="switch to Files and lower the volume")
+            press = (await until(ws, "computer.commands"))["cmds"][0]
+            assert press["line"] == "press ctrl+w"
+            await refuse(ws, press, "no_target_app")
+            async with asyncio.timeout(8):
+                while True:
+                    event = json.loads(await ws.recv())
+                    assert event["type"] != "computer.commands", event
+                    if event["type"] == "task.updated" and event["data"].get("state") == "stopped":
+                        break
+
+    asyncio.run(run())
+    assert len(seen) == 1
+    assert BLIND_LINUX_HINT in seen[0][1]
+
+
+def test_a_session_with_a_target_or_on_macos_is_not_blind(monkeypatch):
+    async def run():
+        async with client("background", platform="linux", target_app="Files") as (ws, s):
+            assert not s.screen_unreachable()
+        async with client("background", platform="macos") as (ws, s):
+            assert not s.screen_unreachable()
+        async with client("dry-run", platform="linux") as (ws, s):
+            assert not s.screen_unreachable()
 
     asyncio.run(run())

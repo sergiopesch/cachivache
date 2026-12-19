@@ -148,6 +148,16 @@ if "wifi" in VERBS and "wifi" in MUTATING:
     )
     LINUX_BACKGROUND_HINT += " Use wifi only when the user asks to change Wi-Fi."
 
+# The desktop app's full-screen Linux session has no app to send input to:
+# the client refuses every click, type and key there (no_target_app). Said
+# up front so the planner does not spend turns finding out, or re-open the
+# app it was asked to close (Sergio's test, 19 Dec 12:28Z).
+BLIND_LINUX_HINT = (
+    "In this session clicks, typing, key presses and scrolling are refused; only system lines run "
+    "(open, volume, media, bluetooth, wifi). Never open an app the user asked to close, hide or minimise. "
+    'If the request needs anything else, write only done "<why it cannot be done here yet>".'
+)
+
 _LINUX_APP_PROMPT = _TEMPLATE.format(
     os_name="Linux",
     modifier="ctrl",

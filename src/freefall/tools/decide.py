@@ -98,7 +98,8 @@ TOOLS: list[tuple[str, str, dict]] = [
                 "site": {"type": "string", "description": "the site's domain, e.g. 'x.com' or 'youtube.com'"},
                 "browser": {
                     "type": ["string", "null"],
-                    "description": "the browser he named for it, in his words; null when he named none",
+                    "description": "the browser he asked to have this site opened in ('in Firefox'), in his words, "
+                    "for any site, well known or not; null when he named none",
                 },
             }
         ),

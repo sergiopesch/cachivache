@@ -1684,13 +1684,114 @@ def _sent(seen):
 def test_a_site_in_a_browser_he_named_opens_there_directly(monkeypatch, calls):
     # Round 58: the planner opened Firefox and typed the address.
     _decides(monkeypatch, *calls, fast=BOTH)
+    questions = []
+    _sure(monkeypatch, True, questions)
     seen, planned, asked = _go(monkeypatch, "Open GitHub in Firefox.", capabilities=IN_APP)
     assert [(line.lower(), address) for line, address in _sent(seen)] == [('open "firefox"', GITHUB)]
     assert not planned and not asked
+    # One yes-or-no question, about exactly this site in exactly this browser.
+    assert len(questions) == 1 and '"github.com"' in questions[0] and "firefox" in questions[0].lower()
+
+
+def _no_address(seen):
+    return not [address for line, address in _sent(seen) if address]
+
+
+def test_a_no_about_the_site_in_that_browser_opens_nothing_there(monkeypatch):
+    _decides(monkeypatch, ("open_site", {"site": "github.com", "browser": "Firefox"}), fast=BOTH)
+    _sure(monkeypatch, False)
+    seen, planned, asked = _go(monkeypatch, "Open GitHub in Firefox.", capabilities=IN_APP)
+    assert _no_address(seen)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # Codex on #792: a browser he ruled out, or only spoke of.
+        "Open GitHub in Chrome, not Firefox.",
+        "Firefox is slow. Open GitHub in Chrome.",
+        "Open GitHub in Chrome or in Firefox.",
+        "Open GitHub, I was in Firefox yesterday.",
+        "I am in Firefox. Open GitHub.",
+        "Open GitHub and open Firefox separately.",
+        "Open GitHub but not in Firefox.",
+    ],
+)
+@pytest.mark.parametrize(
+    "calls",
+    [
+        (("open_site", {"site": "github.com", "browser": "Firefox"}),),
+        (("open_site", {"site": "github.com"}), ("open_app", {"name": "Firefox"})),
+        (("open_app", {"name": "Firefox"}), ("open_site", {"site": "github.com"})),
+    ],
+)
+def test_a_browser_his_words_do_not_ask_for_is_never_given_the_site(monkeypatch, said, calls):
+    _decides(monkeypatch, *calls, fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, said, capabilities=IN_APP)
+    assert _no_address(seen)
+
+
+@pytest.mark.parametrize(
+    "site, fast",
+    [
+        # Codex on #792: the tool caller named another site than he did; the
+        # gate would only have seen the browser line.
+        ("youtube", BOTH),
+        ("youtube", ("open_site", "youtube")),
+        ("gitlab.com", BOTH),
+        # The classifier did not choose this open, or chose another site.
+        ("github.com", ("open_app", "none")),
+        ("github.com", ("open_site", "youtube")),
+        ("github.com", None),
+    ],
+)
+def test_a_site_without_evidence_never_rides_on_a_browser_line(monkeypatch, site, fast):
+    _decides(monkeypatch, ("open_site", {"site": site, "browser": "Firefox"}), fast=fast)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Open GitHub in Firefox.", capabilities=IN_APP)
+    assert _no_address(seen)
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        (("open_site", {"site": "github.com"}), ("open_app", {"name": "Calculator"})),
+        (("open_app", {"name": "Calculator"}), ("open_site", {"site": "github.com"})),
+    ],
+)
+def test_a_site_and_a_program_are_two_requests(monkeypatch, calls):
+    # Codex on #792: the pair became `open "Calculator"` with the address.
+    _decides(monkeypatch, *calls, fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Open GitHub and Calculator.", capabilities=IN_APP)
+    assert _no_address(seen)
+
+
+@pytest.mark.parametrize(
+    "said, browser, yes",
+    [
+        ("Open GitHub in Firefox.", "Firefox", True),
+        ("open github in firefox please", "Firefox", True),
+        ("Can you open github.com with the Firefox browser for me?", "firefox", True),
+        ("Abre GitHub en Firefox, por favor.", "Firefox", True),
+        ("Open GitHub in Firefox Developer Edition.", "Firefox Developer Edition", True),
+        ("Open GitHub in Firefox Developer Edition.", "Firefox", False),
+        ("Open GitHub in Firefox and then play music.", "Firefox", False),
+        ("Open Firefox.", "Firefox", False),
+        ("Open GitHub, not in Firefox.", "Firefox", False),
+        ("Open GitHub in Firefox, Firefox is faster.", "Firefox", False),
+        ("Open GitHub in Chrome in Firefox.", "Firefox", False),
+        ("Open GitHub in Firefox.", "", False),
+    ],
+)
+def test_asked_in(said, browser, yes):
+    assert session_mod.Session._asked_in(said, browser) is yes
 
 
 def test_a_browser_he_did_not_name_is_never_used(monkeypatch):
     _decides(monkeypatch, ("open_site", {"site": "github.com", "browser": "Chromium"}), fast=BOTH)
+    _sure(monkeypatch, True)
     seen, planned, asked = _go(monkeypatch, "Open GitHub in Firefox.", capabilities=IN_APP)
     # No direct line: it goes the older way, as before this change.
     assert not [line for line, address in _sent(seen) if line.startswith("open") or address]

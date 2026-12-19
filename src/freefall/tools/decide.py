@@ -404,6 +404,12 @@ Q_OPEN_SITE = (
     "names a different site, or took the request back."
 )
 
+Q_OPEN_SITE_IN = (
+    'Does he ask, now, for the website "{host}" to be opened in the browser named "{browser}"? '
+    "Answer no if he says not to, only asks how it is done or asks a question, names a different site, "
+    "wants a different browser for it, or speaks of that browser for another reason."
+)
+
 
 async def sure(
     text: str,

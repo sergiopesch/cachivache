@@ -740,6 +740,12 @@ def site_address(site: str) -> str | None:
     return f"https://{s}/"
 
 
+def sites_said(text: str) -> set[str]:
+    """The addresses of the listed sites named, as whole words, in `text`."""
+    low = " ".join(re.findall(r"[\w']+", str(text).lower()))
+    return {page for name, page in _SITES.items() if re.search(rf"(?<![\w']){re.escape(name)}(?![\w'])", low)}
+
+
 def is_site(address: str) -> bool:
     """True for an address on the brain's own list, and nothing else."""
     return address in _SITES.values()

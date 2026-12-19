@@ -17,16 +17,11 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex checked disable and re-enable on
-`agent/codex/shell-lifecycle` (#709). After #851 and #853, the
-[private Shell fixture](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
-tested late verification, pending labels and visible labels.
-Next check queued GTK sends against the receiver through re-enable.
+Codex tested the GTK sender with the [private Shell fixture](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
+on `agent/codex/queued-delivery` (#709), following #855.
+Next check signal subscription and withdrawal as each message
+arrives, including disable with a callback already dispatched.
 Keep the prototype disconnected from the installed app.
-
-Codex is checking the app side of queued reveals on
-`agent/codex/reveal-sender` (#709). Keep the sender offline and
-reject late callbacks after a rebind, Stop, Mask or replacement.
 
 Codex is checking delayed reveal requests after a Shell helper
 reconnect on `agent/codex/reveal-binding` (#709). Private bus and

@@ -139,7 +139,7 @@ export async function run() {
                 // GSettings only signals a key read after connecting.
                 global.settings.get_strv(key);
             }
-            await checkLifecycle(child, sender, lookupPid, send, check, waitFor);
+            await checkLifecycle(child, sender, lookupPid, send, exchange, check, waitFor);
             check(!settingsChanged, 'extension lists changed');
             check(mapped === 1 && !focused.size && !keyFocusChanged && global.display.focus_window === other,
                 'extension lifecycle opened a window or changed focus');

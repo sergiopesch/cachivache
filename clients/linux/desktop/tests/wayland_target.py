@@ -12,6 +12,7 @@ if os.environ.get("WAYLAND_DISPLAY") != "cv-target-test" or os.environ.get("GSET
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cachivache_desktop.app import CachivacheApp, GLib, StatusWindow  # noqa: E402
 from gi.repository import Gtk  # noqa: E402
+from shell.reveal_sender import RevealSender  # noqa: E402
 
 app = CachivacheApp(None, "Synthetic configuration")
 if not app.register() or app.get_is_remote():
@@ -128,11 +129,55 @@ def forget_request(*_):
 result.connect("unmap", forget_request)
 
 
+# One real sender for the lifetime of the synthetic GTK child.
+sender = RevealSender()
+held = None
+
+
+def queued_delivery(destination, path):
+    global held
+
+    def emit(member, number):
+        app.get_dbus_connection().emit_signal(
+            destination,
+            path if member == "Reveal" else "/test",
+            "org.example.CachivacheTest",
+            member,
+            GLib.Variant("(u)", (number,)),
+        )
+
+    sender.bind(lambda number: emit("Reveal", number))
+    # Run the old GTK callback before reserving any new number. Otherwise
+    # replacement alone could hide a missing reset on rebind.
+    if held is not None:
+        held()
+    for member in ("Stop", "Mask"):
+        late = sender.queue()
+        emit(member, sender.withdraw())
+        late()
+    sender.queue()()  # For this binding.
+    sender.queue()()  # Dispatch on the Shell side only after disable.
+    held = sender.queue()  # Still in GTK when the helper goes away.
+    emit("End", 0)
+    return GLib.SOURCE_REMOVE
+
+
 def command(_source, _condition):
     global active_request, pending_request, ready_request, awaiting_confirmation, confirming
     global populating
     line = sys.stdin.readline().removesuffix("\n")
     command_name, _, request_id = line.partition(" ")
+    if command_name == "sender-bind":
+        destination, path = request_id.split()
+        GLib.idle_add(queued_delivery, destination, path)
+        return GLib.SOURCE_CONTINUE
+    if line == "sender-disabled":
+        print(line if sender.queue() is None else "still bound", flush=True)
+        return GLib.SOURCE_CONTINUE
+    if line == "sender-disable":
+        sender.bind(None)
+        print(line, flush=True)
+        return GLib.SOURCE_CONTINUE
     if command_name in ("reveal", "stop", "mask"):
         # Send only a synthetic sequence number to the private Shell runner.
         if command_name == "reveal":

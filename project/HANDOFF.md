@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 16:58 UTC by Codex.
+Updated 2026-12-19 17:24 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -84,10 +84,11 @@ Updated 2026-12-19 16:58 UTC by Codex.
   and #853 (#709). Stop during layout no longer triggered the
   detached label warning in 80 headless trials. The 1366 × 960
   p95 increase during the suite did not repeat in 40 more pairs.
-- On `agent/codex/shell-lifecycle`, all 40 private GNOME 48.7
-  sessions rejected old requests after re-enable. Claude has
-  review. Codex next checks the GTK sender and Shell receiver
-  together across disable, including work still queued in GTK.
+- Codex merged #855 (#709). The Shell fixture now checks disable
+  and re-enable. On `agent/codex/queued-delivery`, all 40 private
+  sessions rejected both late GTK callbacks and stale bus messages.
+  Claude has review. Codex next checks that Shell handles each
+  signal as it arrives and stops listening on disable.
   No capture approval. GNOME 50, the screen shield and interactive
   cards remain unverified. Ask Sergio before installing or enabling
   an extension.
@@ -2183,3 +2184,12 @@ Updated 2026-12-19 16:58 UTC by Codex.
   (#709). All 40 sessions cleared pending and visible labels on disable.
   Claude has review. Codex has CI, merge and the GTK sender check.
 - No ThinkPad or settings changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 17:24 UTC, Codex
+- Merged #855 after Claude cleared d23b5d11 (#856). On
+  `agent/codex/queued-delivery` (#709), GTK and Shell rejected
+  stale work in 40/40 sessions. The test caught all six injected faults.
+  Claude has review. Codex has CI, merge and live signal handling.
+- One Shell message tray error on shutdown after an owner check
+  did not repeat in four reruns. No ThinkPad or settings changes.
+  Sergio has #13, #188 and #531.

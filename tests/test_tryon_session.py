@@ -154,6 +154,8 @@ def _run(
     window=True,
     parse=tt.tops,
     silent=False,
+    reveal_after=0,
+    dismiss=False,
 ):
     from freefall.server.stage import StageHub
     from test_stage import TOKEN, _next
@@ -189,7 +191,15 @@ def _run(
                 return
             lines.append(msg)
             ack = msg.get("data", {}).get("ack") if msg.get("type") == "card" else None
-            if ack and not silent:
+            if ack and dismiss:
+                writer.write(
+                    json.dumps({"type": "card_action", "card": msg["id"], "action": "dismiss"}).encode() + b"\n"
+                )
+                await writer.drain()
+            elif ack and not silent:
+                if reveal_after:
+                    await asyncio.sleep(reveal_after)
+                    assert using.got is None
                 writer.write(json.dumps({"type": "shown", "card": msg["id"], "ack": ack}).encode() + b"\n")
                 await writer.drain()
 
@@ -304,13 +314,29 @@ def test_a_photo_the_model_cannot_map_is_never_sent(monkeypatch):
     assert using.got is None and "cannot tell where the clothing is" in cards[-1]["data"]["text"]
 
 
-def test_a_window_that_never_says_it_drew_the_sending_card_gets_no_upload(monkeypatch):
+def test_explicit_reveal_after_the_old_paint_deadline_still_works(monkeypatch):
+    _, cards, using = _run(monkeypatch, "try it on", reveal_after=2.2)
+    assert using.got is not None
+    assert [c["kind"] for c in cards] == ["tryon", "tryon"]
+
+
+def test_dismiss_while_waiting_for_reveal_finishes_without_upload(monkeypatch):
+    seen, cards, using = _run(monkeypatch, "try it on", dismiss=True)
+    assert using.got is None and [c["kind"] for c in cards] == ["tryon"]
+    assert seen[-1]["data"]["state"] == "done"
+
+
+@pytest.mark.parametrize("short_task", [False, True])
+def test_a_window_that_never_says_it_drew_the_sending_card_gets_no_upload(monkeypatch, short_task):
     """Codex review on #524: a connected but stalled window is not a
     disclosure. The line being written is not enough; without "shown"
     nothing is sent and the card comes down."""
     from freefall.server import session
 
-    monkeypatch.setattr(session, "TRYON_SHOWN_S", 0.2)
+    if short_task:
+        monkeypatch.setattr(session.Session, "_left", lambda self, started: 0.2)
+    else:
+        monkeypatch.setattr(session, "TRYON_SHOWN_S", 0.2)
     seen, cards, using = _run(monkeypatch, "try it on", silent=True)
     assert using.got is None
     assert [c["kind"] for c in cards] == ["tryon", "status"] and "nothing was sent" in cards[-1]["data"]["text"]

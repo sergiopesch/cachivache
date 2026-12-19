@@ -66,7 +66,7 @@ async def _events(ws, until=("done", "stopped"), unknown=()):
 def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
     """The decision step's answer. `fast`: the route the classifier chose on
     its own, or (route, site) with its answer to "which site" (None: it gave
-    no answer)."""
+    no answer), or (route, site, how sure it was of the route)."""
 
     async def decide(text, earlier=(), **kw):
         if heard is not None:
@@ -74,8 +74,9 @@ def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
         await asyncio.sleep(wait)
         if fail is not None:
             raise fail
-        route, site = (fast, "none") if isinstance(fast, str) else fast or (None, None)
-        second = deciding.Fast(route, site, 0.9, 0.95, 0.1, "jev") if route else None
+        route, site = (fast, "none") if isinstance(fast, str) else (fast or (None, None))[:2]
+        sure = fast[2] if isinstance(fast, tuple) and len(fast) == 3 else 0.95
+        second = deciding.Fast(route, site, 0.9, sure, 0.1, "jev") if route else None
         # The real shape: one time per call made (tools/decide.py).
         return deciding.Decision(
             [deciding.Call(n, a) for n, a in calls], "luna", {"classify": 140.0, "tools": 510.0}, second
@@ -709,6 +710,9 @@ def test_the_second_reading_is_told_there_is_no_such_program_and_nothing_of_his_
         ((("open_site", {"site": "youtube"}),), ("ignore", "gmail"), True),
         ((("open_site", {"site": "elpais.com"}),), ("open_app", "gmail"), True),
         ((("open_site", {"site": "youtube"}),), ("open_site", "youtube"), False),
+        # Unsure of open_site, and its own site is not this one: not asked.
+        ((("open_site", {"site": "youtube"}),), ("open_site", "other", 0.7), True),
+        ((("open_site", {"site": "elpais.com"}),), ("open_site", "other", 0.7), False),
     ],
 )
 def test_a_second_reading_that_names_no_agreed_site_says_no_such_program(monkeypatch, calls, fast, yes):
@@ -772,6 +776,9 @@ def test_a_second_reading_that_outlasts_the_limit_opens_nothing_more(monkeypatch
         ("elpais.com", "open_app", 'open "https://elpais.com/"'),
         ("elpais.com", None, 'open "https://elpais.com/"'),
         ("youtube", "open_app", 'open "https://www.youtube.com/"'),
+        # Round 39, repeat: it chose open_site for the same site at 0.67 to
+        # 0.79; the check was never asked and 6 of 10 runs stayed shut.
+        ("elpais.com", ("open_site", "other", 0.7), 'open "https://elpais.com/"'),
     ],
 )
 def test_the_tool_callers_site_opens_on_a_yes_about_that_host_and_is_not_vouched_for(monkeypatch, site, fast, line):
@@ -801,3 +808,98 @@ def test_the_tool_callers_site_opens_on_a_yes_about_that_host_and_is_not_vouched
     seen = asyncio.run(go())
     assert _opens(seen) == [NO_APP, line] and len(asked) == 1
     assert lines[-1] == ([line], None)  # the gate gives its own opinion on this one
+
+
+RAMBLE = "Um, I meant, you know, that thing and the other thing."
+UNMUTE = ("volume", {"action": "unmute", "amount": None})
+NEXT = ("music_control", {"action": "next"})
+PAUSE = ("music_control", {"action": "pause"})
+DOWN = ("volume", {"action": "down", "amount": None})
+
+
+def test_several_direct_commands_run_in_spoken_order(monkeypatch):
+    # Round 37: "unmute and next" ran the first half only.
+    _decides(monkeypatch, UNMUTE, NEXT)
+    seen, planned, asked = _go(monkeypatch, RAMBLE)
+    assert _lines(seen) == ["volume unmute", "media next"] and not planned and not asked
+
+
+def test_direct_commands_run_and_then_the_one_lookup_is_answered(monkeypatch):
+    # "Turn it down a bit, and who is singing this?"
+    _decides(monkeypatch, DOWN, ("web_answer", {"question": "who sings this song"}))
+    out = answers.Outcome("answer", "Done.", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=out)
+    assert _lines(seen) == ["volume -10"] and asked == ["who sings this song"] and not planned
+
+
+@pytest.mark.parametrize(
+    "calls, lines",
+    [
+        ((DOWN, ("volume", {"action": "up", "amount": None})), ["volume -10"]),  # they undo each other
+        ((PAUSE, ("play_music", {"query": None})), ["media pause"]),  # a pause beside a play
+        ((NEXT, CLOSE_BRAVE), ["media next"]),  # a close keeps its own checks, alone
+        ((NEXT, ("take_photo", {})), ["media next"]),
+        ((NEXT, ("open_site", {"site": "example.org"})), ["media next"]),
+        ((NEXT, ("volume", {"action": "set", "amount": 900})), ["media next"]),  # one of them is no command
+        ((NEXT, ("open_app", {"name": "Calculator"})), ["media next"]),  # an app opens alone
+        # Codex on #726: next then previous undo each other.
+        ((NEXT, ("music_control", {"action": "previous"})), ["media next"]),
+    ],
+)
+def test_calls_that_are_not_safely_run_together_run_the_first_only_as_before(monkeypatch, calls, lines):
+    _decides(monkeypatch, *calls, fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, RAMBLE)
+    assert _lines(seen) == lines and not asked
+
+
+def test_two_lookups_answer_the_first_only_as_before(monkeypatch):
+    _decides(monkeypatch, ("weather", {"place": "Lisbon"}), ("weather", {"place": "Madrid"}))
+    out = answers.Outcome("answer", "Done.", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=out)
+    assert asked == ["what's the weather in Lisbon"] and not _lines(seen)
+
+
+def test_a_question_asked_sideways_runs_none_of_several_commands(monkeypatch):
+    _decides(monkeypatch, UNMUTE, NEXT)
+    seen, planned, asked = _go(monkeypatch, "I was wondering whether to unmute and skip this song.")
+    assert not _lines(seen)
+
+
+def test_several_commands_stop_at_the_task_limit(monkeypatch):
+    _decides(monkeypatch, UNMUTE, NEXT, wait=0.3)
+    seen, planned, asked = _go(monkeypatch, RAMBLE, limit=0.2)
+    assert not _lines(seen)
+
+
+def test_a_command_said_after_a_question_does_not_run_ahead_of_it(monkeypatch):
+    # Codex on #726: it would change what the question is about.
+    _decides(monkeypatch, ("web_answer", {"question": "who sings this song"}), NEXT)
+    out = answers.Outcome("answer", "Done.", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=out)
+    assert asked == ["who sings this song"] and not _lines(seen)
+
+
+def test_commands_then_a_lookup_end_the_task_once_after_the_answer(monkeypatch):
+    # Codex on #726: the task was finished after the commands, so a client
+    # could leave before the answer.
+    order = []
+
+    async def slow(request, provider, key, **k):
+        order.append("asked")
+        await asyncio.sleep(0.2)
+        order.append("answered")
+        return answers.Outcome("answer", "Done.", ms={"route": 1.0})
+
+    _decides(monkeypatch, UNMUTE, ("web_answer", {"question": "who sings this song"}))
+
+    async def go():
+        async with _session(monkeypatch) as (ws, s):
+            monkeypatch.setattr(answers, "answer", slow)
+            await s.start(RAMBLE, user=True, stt_ms=5)
+            seen = await _events(ws)
+            return seen, list(order)
+
+    seen, at_end = asyncio.run(go())
+    ends = [e for e in seen if e["type"] == "task.updated" and e["data"]["state"] in ("done", "stopped")]
+    assert _lines(seen) == ["volume unmute"] and len(ends) == 1 and at_end == ["asked", "answered"]

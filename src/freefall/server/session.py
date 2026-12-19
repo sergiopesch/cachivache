@@ -66,7 +66,7 @@ REFUSED_MESSAGES = {
     "frame": "No new screen frame arrived after the cards were hidden, so the screen was not captured.",
 }
 STAGE_MASK_SETTLE_S = 0.05  # compositor frame after the stage confirmed it is hidden
-TRYON_SHOWN_S = 2.0  # for the window to say it painted the card naming the try-on provider
+TRYON_SHOWN_S = 30.0  # time to open Results and paint the provider notice, within the task budget
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
@@ -1924,10 +1924,13 @@ class Session:
             # "open <name>", mostly says a program, or a site below its
             # threshold; 18 of 25 real sites stayed shut): the tool caller's
             # site is enough to ASK about, as long as the classifier did not
-            # itself choose a site that is not this one. The answer to the
-            # question below, and then the safety gate (never vouched for
-            # here), are the second and third opinions.
-            asked_only = both and decision.source == "luna" and not (f is not None and f.route == "open_site")
+            # itself choose a site that is not this one. A classifier that
+            # chose open_site for this same site below its threshold (round
+            # 39 repeat: 0.67 to 0.79, never asked, 6 of 10 lost) leans the
+            # same way as the tool caller, so that is asked about too. The
+            # answer to the question below, and then the safety gate (never
+            # vouched for here), are the second and third opinions.
+            asked_only = both and decision.source == "luna" and (f is None or f.route != "open_site" or same_site)
             if not (agreed or asked_only):
                 return None
             yes = await deciding.sure(
@@ -1990,6 +1993,39 @@ class Session:
                 return text("question") or None
         return None
 
+    def _decided_chain(self, calls, said):
+        """Several decided calls as (direct intents in spoken order, one
+        lookup or None), or None when they are not safely run together:
+        anything that is not music, playback or the sound (an app, a site,
+        a close, the camera keep their own checks, one at a time), two
+        lookups or a lookup that is not said last, or two commands of one
+        kind (the sound; play, pause or a search; next or previous): they
+        undo or replace each other. A music search can only come first."""
+        intents, kinds, lookup = [], [], None
+        for call in calls:
+            command = self._decided_command(call)
+            if command is not None:
+                intent = self._routed_intent(command, said)
+                if intent is None or intent is self._REFUSED_OPEN:
+                    return None
+                if intent.kind not in ("music", "media", "volume") or (intent.kind == "music" and intents):
+                    return None
+                intents.append(intent)
+                # One of each: the sound, what plays (play, pause, a search)
+                # and which song (next, previous). Two of one undo each other.
+                skip = intent.kind == "media" and any(w in intent.text for w in ("next", "previous"))
+                kinds.append("volume" if intent.kind == "volume" else "skip" if skip else "playback")
+                continue
+            request = self._decided_request(call)
+            # Only as the last thing said: a command after a question may
+            # change what the question is about ("who sings this? next").
+            if request is None or call is not calls[-1]:
+                return None
+            lookup = request
+        if not intents or len(kinds) != len(set(kinds)):
+            return None
+        return intents, lookup
+
     async def _decide(self, t, began, no_app=False):
         """Ask the decision step about the whole utterance. Returns _DECIDED
         when the task was run and ended here, a request for the answer tier
@@ -2033,9 +2069,26 @@ class Session:
             return _DECIDED
         call = calls[0]
         if len(calls) > 1:
-            # Several requests in one utterance are split before this point
-            # (start_chain); what is left over here is logged, not run.
-            log(f"task {t.id} decide: {len(calls) - 1} more calls not run")
+            # 19 Dec, round 37: "unmute and next", "turn it down, who's
+            # singing" ran their first half only. Direct commands the step
+            # named run in spoken order; one lookup, if any, comes after.
+            chain = None if answers.wondered(said) else self._decided_chain(calls, said)
+            if chain is None:
+                log(f"task {t.id} decide: {len(calls) - 1} more calls not run")
+            else:
+                intents, lookup = chain
+                log(f"task {t.id} decide: {len(intents)} direct commands" + (", then a lookup" if lookup else ""))
+                await self._clear_stage(True)
+                if self._spent(began):
+                    return await self._out_of_time(t)
+                # One send: the client reads the lines in order and stops at
+                # the first that fails, and the task ends once.
+                # The task ends once: after the lookup when there is one,
+                # here when a command failed or nothing follows.
+                await self.run_instant(t, intents[0], budget=self._left(began), more=intents[1:], finish=lookup is None)
+                if lookup is None or t.id in self.stopped:
+                    return _DECIDED
+                return _Lookup(lookup)
         if call.name == "hide_card":
             if self.stage is not None:
                 await self.stage.clear()
@@ -2594,6 +2647,8 @@ class Session:
         def on_dismiss() -> None:
             nonlocal closed
             closed = True  # he closed the card: nothing is sent, or what was sent is not shown
+            if not seen.done():
+                seen.set_result(False)  # stop waiting for an explicit reveal
             if job is not None:
                 job.cancel()
 
@@ -2626,8 +2681,11 @@ class Session:
             if not await publish(tryon_sending_card(product, using.name, cid, ack), first=True):
                 return await refuse("Try-on needs the Cachivache window: open the desktop app.")
             try:
-                async with asyncio.timeout(TRYON_SHOWN_S):
-                    await seen
+                async with asyncio.timeout(min(TRYON_SHOWN_S, self._left(started))):
+                    disclosed = await seen
+                if not disclosed or closed:
+                    log(f"task {t.id} try-on: closed before anything was sent")
+                    return await self._answer_finished(t)
             except TimeoutError:
                 with suppress(Exception):
                     await self.stage.dismiss(cid)
@@ -3266,7 +3324,9 @@ class Session:
         p = self.request_pointer
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
 
-    async def run_instant(self, t, intent, decider=None, *, stt_ms=None, budget=None, reread=False, began=None):
+    async def run_instant(
+        self, t, intent, decider=None, *, stt_ms=None, budget=None, more=(), finish=True, reread=False, began=None
+    ):
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called
         (`reread`: except when the client knows no program of that name)."""
@@ -3299,6 +3359,8 @@ class Session:
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
+                for later in more:  # further decided commands, in spoken order
+                    lines += instant.plan(later, frame.width, frame.height, self.pointer_px(frame))
                 b = self.brain(decider=decider, model=NoModel())
                 b.executor.app_only = intent.app_only
                 b.executor.web_ok = intent.kind == "open" and (instant.is_site(intent.text) or intent.web)
@@ -3374,6 +3436,8 @@ class Session:
             await self.emit("error", code="timeout", message=message)
         except Exception as exc:
             await self.task_crashed(t, exc)
+        if not finish and t.id not in self.stopped:
+            return  # the caller goes on with this task (a lookup after the commands)
         self.tasks.done(t.id)
         self.current = None
         await self.publish_tasks()

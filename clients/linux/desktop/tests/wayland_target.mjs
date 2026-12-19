@@ -132,6 +132,14 @@ export async function run() {
             print('Workspace check passed. The label stayed hidden on return.');
             return;
         }
+        if (mode === 'scale') {
+            const {checkScale} = await import('./wayland_surface.mjs');
+            await checkScale(other, check, waitFor);
+            check(mapped === 1 && !focused.size && global.display.focus_window === other,
+                'scaled surface opened a window or changed focus');
+            print('Scale check passed. One logical pixel of movement retired the label at 125%.');
+            return;
+        }
         if (mode === '1') {
             const {checkSurface} = await import('./wayland_surface.mjs');
             await checkSurface(other, check, waitFor);

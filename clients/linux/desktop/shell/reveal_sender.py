@@ -21,6 +21,7 @@ class RevealSender:
     def watch(
         self,
         connection,
+        app_name: str,
         destination: str,
         path: str,
         launcher_pid: int,
@@ -28,7 +29,7 @@ class RevealSender:
         ready: Callable[[], None],
         disabled: Callable[[], None] | None = None,
     ) -> None:
-        """Check the unique peer against the trusted launch PID before accepting work."""
+        """Require local ownership of the app name and verify the launch peer."""
         self.bind(None)
         from gi.repository import Gio, GLib
 
@@ -37,7 +38,17 @@ class RevealSender:
         if connection.is_closed() or not Gio.dbus_is_unique_name(destination) or not GLib.Variant.is_object_path(path):
             return
 
+        local = connection.get_unique_name()
+        if not local or not Gio.dbus_is_name(app_name) or Gio.dbus_is_unique_name(app_name):
+            return
+
+        waiting = {app_name: local, destination: destination}
+        watches = []
         challenge = timer = None
+
+        def stop_watches():
+            for watch in watches:
+                Gio.bus_unwatch_name(watch)
 
         def stop_timer():
             nonlocal timer
@@ -50,7 +61,7 @@ class RevealSender:
             try:
                 connection.signal_unsubscribe(subscription)
             finally:
-                Gio.bus_unwatch_name(watch_id)
+                stop_watches()
 
         def retire():
             if self._unwatch is unwatch:
@@ -88,7 +99,9 @@ class RevealSender:
 
         def vanished(_bus, _name):
             # A late notification must not retire the replacement binding.
-            if self._unwatch is unwatch:
+            if _name == app_name:
+                retire()
+            elif self._unwatch is unwatch:
                 self.bind(None)
 
         def deliver(number):
@@ -124,8 +137,13 @@ class RevealSender:
         def appeared(bus, name, owner):
             if self._unwatch is not unwatch:
                 return
-            if bus != connection or name != destination or owner != destination or connection.is_closed():
-                self.bind(None)
+            # Either notification may arrive first. A new owner must
+            # never inherit a request or revive this binding.
+            if bus != connection or connection.is_closed() or name not in waiting or owner != waiting[name]:
+                retire()
+                return
+            del waiting[name]
+            if waiting:
                 return
             # Ask the bus about the exact connection from the launch pipe.
             # Never take a PID from a signal or block the GTK main loop.
@@ -142,13 +160,16 @@ class RevealSender:
                 verified,
             )
 
-        watch_id = Gio.bus_watch_name_on_connection(
-            connection, destination, Gio.BusNameWatcherFlags.NONE, appeared, vanished
-        )
-        if not watch_id:
-            return
-        # Listen even while the asynchronous name check is pending.
+        # Subscribe immediately so Disable can retire even a pending lookup.
         try:
+            for name in (app_name, destination):
+                watch = Gio.bus_watch_name_on_connection(
+                    connection, name, Gio.BusNameWatcherFlags.NONE, appeared, vanished
+                )
+                if not watch:
+                    stop_watches()
+                    return
+                watches.append(watch)
             subscription = connection.signal_subscribe(
                 destination,
                 "org.example.CachivacheTest",
@@ -159,10 +180,10 @@ class RevealSender:
                 receive,
             )
         except Exception:
-            Gio.bus_unwatch_name(watch_id)
+            stop_watches()
             raise
         if not subscription:
-            Gio.bus_unwatch_name(watch_id)
+            stop_watches()
             return
         self._unwatch = unwatch
 

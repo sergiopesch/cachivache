@@ -17,14 +17,12 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is checking GTK sender cleanup on app name loss on
-`agent/codex/app-name-loss` (#709). Private bus and Shell only.
-
-Codex checked [disable before subscription](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
-on `agent/codex/startup-disable` (#709), following #869.
-GTK stayed quiet in 40 private Shell sessions. Next check the GTK
-sender when the app loses its name but stays connected. Keep this
-prototype offline.
+Codex checked [app name loss](../../clients/linux/desktop/shell/README.md#cancelling-queued-sends-in-the-app)
+on `agent/codex/app-name-loss` (#709), following #873. GTK
+discarded pending work in 400 private bus trials and 40 Shell
+sessions. A separate 400 direct ownership transfers also passed.
+Next check fresh delivery in Shell after the app regains its name.
+Keep the prototype offline.
 
 Codex is checking delayed reveal requests after a Shell helper
 reconnect on `agent/codex/reveal-binding` (#709). Private bus and

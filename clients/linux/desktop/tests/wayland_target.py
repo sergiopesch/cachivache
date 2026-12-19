@@ -144,7 +144,19 @@ def start_delivery(destination, path):
             GLib.Variant("(u)", (number,)),
         )
 
-    sender.watch(app.get_dbus_connection(), destination, lambda number: emit("Reveal", number), lambda: deliver(emit))
+    def disabled():
+        # Run the old callback before a new bind could hide a missed reset.
+        held()
+        print(f"disabled {path}" if sender.queue() is None else "still bound", flush=True)
+
+    sender.watch(
+        app.get_dbus_connection(),
+        destination,
+        path,
+        lambda number: emit("Reveal", number),
+        lambda: deliver(emit),
+        disabled,
+    )
     return GLib.SOURCE_REMOVE
 
 
@@ -197,7 +209,7 @@ def command(_source, _condition):
     if line == "sender-disabled":
         print(line if sender.queue() is None else "still bound", flush=True)
         return GLib.SOURCE_CONTINUE
-    if line == "sender-disable":
+    if line == "sender-reset":
         sender.bind(None)
         print(line, flush=True)
         return GLib.SOURCE_CONTINUE

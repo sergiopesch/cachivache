@@ -109,11 +109,25 @@ def test_uint32_exhaustion_stays_closed_across_reconnect():
 
 def test_late_name_notifications_cannot_replace_or_retire_a_new_helper(monkeypatch):
     watches, removed, ready, sent = [], [], [], []
-    bus = SimpleNamespace(is_closed=lambda: False)
+    callbacks, unsubscribed = [], []
+
+    def subscribe(source, interface, member, path, arg, flags, callback):
+        assert (source, interface, member, path, arg, flags) == (
+            watches[-1][2],
+            "org.example.CachivacheTest",
+            "Disable",
+            "/test",
+            None,
+            1,
+        )
+        callbacks.append(callback)
+        return len(callbacks)
+
+    bus = SimpleNamespace(is_closed=lambda: False, signal_subscribe=subscribe, signal_unsubscribe=unsubscribed.append)
 
     def watch(connection, name, flags, appeared, vanished):
         assert connection is bus and flags == 0
-        watches.append((appeared, vanished))
+        watches.append((appeared, vanished, name))
         return len(watches)
 
     gio = SimpleNamespace(
@@ -121,21 +135,32 @@ def test_late_name_notifications_cannot_replace_or_retire_a_new_helper(monkeypat
         bus_unwatch_name=removed.append,
         dbus_is_unique_name=lambda name: name.startswith(":"),
         BusNameWatcherFlags=SimpleNamespace(NONE=0),
+        DBusSignalFlags=SimpleNamespace(NO_MATCH_RULE=1),
     )
-    monkeypatch.setitem(sys.modules, "gi.repository", SimpleNamespace(Gio=gio))
+    glib = SimpleNamespace(Variant=SimpleNamespace(is_object_path=lambda path: path.startswith("/")))
+    monkeypatch.setitem(sys.modules, "gi.repository", SimpleNamespace(Gio=gio, GLib=glib))
     sender = RevealSender()
-    sender.watch(bus, ":1.1", sent.append, lambda: ready.append("old"))
-    old_up, old_down = watches[0]
-    sender.watch(bus, ":1.2", sent.append, lambda: ready.append("new"))
+    sender.watch(bus, ":1.1", "/test", sent.append, lambda: ready.append("old"))
+    old_up, old_down, _ = watches[0]
+    sender.watch(bus, ":1.2", "/test", sent.append, lambda: ready.append("new"))
     old_up(bus, ":1.1", ":1.1")
     assert sender.queue() is None
     watches[1][0](bus, ":1.2", ":1.2")
     pending = sender.queue()
     old_down(bus, ":1.1")
+    empty = SimpleNamespace(get_type_string=lambda: "()")
+    callbacks[0](bus, ":1.1", "/test", "org.example.CachivacheTest", "Disable", empty)
     pending()
     assert ready == ["new"] and sent == [1]
 
-    sender.watch(bus, "org.example.Shared", sent.append, lambda: ready.append("invalid"))
+    sender.watch(bus, "org.example.Shared", "/test", sent.append, lambda: ready.append("invalid"))
     assert sender.queue() is None
     sender.bind(None)
-    assert len(watches) == 2 and removed == [1, 2]
+    assert len(watches) == 2 and removed == unsubscribed == [1, 2]
+
+    # Disable can arrive before the initial name query finishes.
+    sender.watch(bus, ":1.3", "/test", sent.append, lambda: ready.append("late"))
+    callbacks[2](bus, ":1.3", "/test", "org.example.CachivacheTest", "Disable", empty)
+    watches[2][0](bus, ":1.3", ":1.3")
+    assert sender.queue() is None and ready == ["new"]
+    assert removed == unsubscribed == [1, 2, 3]

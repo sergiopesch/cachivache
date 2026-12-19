@@ -450,10 +450,15 @@ its own GTK child. No process starts from the enable hook.
   may reach the result reader. The third number can place a label.
   Leave the first label transparent and reveal the next three.
 - Hold the fourth request in Shell and the fifth callback in GTK.
-  Disable must unsubscribe immediately. Retry the held request on
-  the disabled session, then send a probe to its old path. An
-  independent listener must receive the probe while the fixture's
-  count stays at six signals (two withdrawals and four reveals).
+  On explicit disable the extension removes its listener and sends
+  an empty `Disable` signal to GTK on that binding's reveal path.
+  Both processes stay connected. GTK runs the held callback and
+  checks that it cannot queue a replacement. The test pipe reports
+  the retired path without instructing GTK to unbind.
+- Retry the held request on the disabled session, then send a
+  probe to its old path. An independent listener must receive the
+  probe while the fixture's count stays at six signals (two
+  withdrawals and four reveals).
 - After rebind, try the old request and the previous placement
   number before any newer cancellation. Run the old GTK callback
   before reserving a new number. It must send nothing on either path.
@@ -521,7 +526,8 @@ separate verification.
 prototype. Keep one instance on the GTK main loop for the app's
 lifetime. The counter survives a change of helper.
 
-1. After verifying the helper, call `watch(connection, destination, emit, ready)`.
+1. After verifying the helper, call
+   `watch(connection, destination, path, emit, ready, disabled)`.
    Watch only its unique D-Bus name on that connection. The watch
    checks presence. The launcher still has to establish identity.
    Before `ready()`, discard requests. The trusted `emit` callback
@@ -538,8 +544,14 @@ lifetime. The counter survives a change of helper.
    notification. The sender also checks for a closed local connection
    just before emitting. Reconnect with a fresh watch. Late callbacks
    from the old watch cannot bind or disconnect the new helper.
-   Call `bind(None)` on explicit disable, since the Shell process
-   can stay connected after it unloads an extension.
+5. Shell can stay connected after unloading the extension. Listen
+   for an empty unicast `org.example.CachivacheTest.Disable` from
+   the same unique sender on the current path, including during
+   the initial name check. On receipt, drop pending work and remove
+   both watches before calling the optional `disabled()` callback.
+   Call `bind(None)` for local teardown. Shell must still refuse
+   requests already in transit. This test signal grants no authority
+   to display a result or capture the screen.
 
 Run from the repository root with PyGObject and a local D-Bus daemon.
 The test starts its own bus. No extension or desktop session is needed.
@@ -559,7 +571,12 @@ could go unnoticed. After each loss notification it runs the held
 callback before any rebind or new request. Only the 40 fresh numbers
 (1, 3, …, 79) may reach the emitter. Finally it closes the local
 connection and runs a queued callback before the main loop resumes.
-Nothing here enables display in the installed app.
+
+In 40 more bindings the helper stays connected. A foreign sender,
+a previous path and a nonempty signal must all leave fresh work
+alone. The current helper disables the sender once, even if it
+repeats the signal. A later message on the same connection bounds
+each check. Nothing here enables display in the installed app.
 
 ## One reveal per request
 

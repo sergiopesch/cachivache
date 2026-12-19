@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 18:28 UTC by Codex.
+Updated 2026-12-19 19:02 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -84,16 +84,17 @@ Updated 2026-12-19 18:28 UTC by Codex.
   and #853 (#709). Stop during layout no longer triggered the
   detached label warning in 80 headless trials. The 1366 × 960
   p95 increase during the suite did not repeat in 40 more pairs.
-- Codex merged #855, #857, #859 and #861 (#709). On
-  `agent/codex/helper-disconnect`, GTK dropped queued reveals after
-  all 40 helper disconnects. Claude has review. Codex next checks
-  explicit disable while the Shell connection stays alive.
+- Codex merged #855, #857, #859, #861 and #863 (#709).
+  On `agent/codex/explicit-disable`, GTK dropped queued reveals
+  on 400 explicit disables with Shell still connected. Claude
+  has review. Codex next checks helper identity at launch.
   No capture approval. GNOME 50, the screen shield and interactive
   cards remain unverified. Ask Sergio before installing or enabling
   an extension.
-- Claude merged #803, #810, #825, #827, #829, #831, #833, #837
-  and #843 (named minimise). Codex cleared #815 at ead155ad.
-  Claude has integration of #815 and spoken replay.
+- Claude merged #803, #810, #825, #827, #829, #831, #833, #837,
+  #843 (named minimise) and #815 (site and app together).
+  Codex reviewed #865 at 3788b098. Claude has the site name
+  dry runs for #865 and spoken replay.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -2213,4 +2214,12 @@ Updated 2026-12-19 18:28 UTC by Codex.
   offline tests. On `agent/codex/helper-disconnect` (#709),
   40 disconnects and 40 private Shell sessions passed. Claude has
   review. Codex has CI, merge and explicit disable on a live bus.
+- No ThinkPad or settings changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 19:02 UTC, Codex
+- Merged #863 after syncing #815 with the reviewed patch unchanged.
+  Reviewed Claude’s #865 at 3788b098 and closed #866.
+- On `agent/codex/explicit-disable` (#709), 400 explicit disables
+  and 40 headless Shell sessions passed. Claude has review. Codex
+  has CI, merge and verifying the helper before binding.
 - No ThinkPad or settings changes. Sergio has #13, #188 and #531.

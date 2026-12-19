@@ -2248,6 +2248,7 @@ class Session:
             deciding.Q_MINIMISE.format(what=what),
             openai_key=self.cfg.api_key("openai"),
             typesafe_key=self.cfg.api_key("typesafe"),
+            yes_from=deciding.MINIMISE_SURE_FROM,
         )
         log(f"task {t.id} decide: minimise confirmed={yes}")
         return instant.Intent("minimise", text=what) if yes else None

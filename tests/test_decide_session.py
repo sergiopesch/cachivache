@@ -2282,3 +2282,16 @@ def test_a_classifier_sure_he_asked_nothing_minimises_nothing(monkeypatch):
     _sure(monkeypatch, True)
     seen, _, _ = _go(monkeypatch, "Spotify is so annoying.", capabilities=MIN_CAPS)
     assert not any(line.startswith("minimise") for line in _lines(seen))
+
+
+def test_the_minimise_question_is_asked_at_its_own_measured_line(monkeypatch):
+    _decides(monkeypatch, MIN_SPOTIFY, fast="close")
+    bars = []
+
+    async def sure(text, question, earlier=(), **kw):
+        bars.append(kw.get("yes_from"))
+        return True
+
+    monkeypatch.setattr(deciding, "sure", sure)
+    seen, _, _ = _go(monkeypatch, "Minimise Spotify.", capabilities=MIN_CAPS)
+    assert _lines(seen) == ['minimise "Spotify"'] and bars == [deciding.MINIMISE_SURE_FROM]

@@ -47,7 +47,6 @@ SYSTEM = (
     "The transcript often mishears the names of sites, apps and artists as ordinary words; when a "
     "sentence only makes sense as a request with such a name, act on the name it sounds like. "
     "Websites open with open_site; installed programs with open_app. "
-    "Minimising a program is minimise, never close. "
     "A question about the news or any fact is web_answer, even when he also names the browser."
 )
 
@@ -118,7 +117,7 @@ TOOLS: list[tuple[str, str, dict]] = [
     ),
     (
         "minimise",
-        "Minimise a running program to the dock by name (it keeps running).",
+        "Minimise a running program to the dock by name (it keeps running; minimising is never close).",
         _schema({"name": {"type": "string", "description": "the program, e.g. 'Spotify'"}}),
     ),
     (
@@ -375,6 +374,12 @@ SURE_FROM = 0.9  # a yes below this is a no
 # (0.90 to 0.91) was a coin flip; halfway between the two groups is not.
 # Those are the first reader's scores: the second reader keeps SURE_FROM.
 QUIT_SURE_FROM = 0.85
+# The minimise question (rounds 65-66, 5-10 answers each): real requests
+# 0.82-0.97 ("Esconde Spotify" lowest, "Hide Spotify" 0.88-0.91, so 2 of
+# 10 missed at 0.9); "did you / you should have minimised" 0.26-0.38.
+# "How do I" and "Should I" (0.81-0.87) never reach it: the session's
+# refusal words stop them first. Minimising closes nothing.
+MINIMISE_SURE_FROM = 0.8
 SURE_TIMEOUT_S = 1.0
 
 

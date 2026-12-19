@@ -116,6 +116,11 @@ TOOLS: list[tuple[str, str, dict]] = [
         ),
     ),
     (
+        "minimise",
+        "Minimise a running program to the dock by name (it keeps running; minimising is never close).",
+        _schema({"name": {"type": "string", "description": "the program, e.g. 'Spotify'"}}),
+    ),
+    (
         "web_answer",
         "Answer a question from the web and show it on a card (news, facts, anything to look up).",
         _schema({"question": _STR}),
@@ -140,7 +145,13 @@ TOOLS: list[tuple[str, str, dict]] = [
     ),
 ]
 NAMES = frozenset(name for name, _, _ in TOOLS)
-ROUTES = {name: text for name, text, _ in TOOLS}
+# Tools only the tool caller is offered. Round 65: with minimise among the
+# classifier's routes its confidence in close fell (0.87-0.93 -> 0.76-0.87,
+# "Close Spotify" did nothing 4 of 20) and "Hide it." lost the fast route
+# (134 -> 462 ms). A minimise needs his words to name the app and its own
+# yes/no question anyway, so the classifier is not asked about it.
+CALLER_ONLY = frozenset({"minimise"})
+ROUTES = {name: text for name, text, _ in TOOLS if name not in CALLER_ONLY}
 # The classifier's own short list is only a head start for the commonest
 # sites (it answers in about 0.15 s); any other site comes from the tool
 # caller as a domain. It is never the limit of what opens.
@@ -363,6 +374,14 @@ SURE_FROM = 0.9  # a yes below this is a no
 # (0.90 to 0.91) was a coin flip; halfway between the two groups is not.
 # Those are the first reader's scores: the second reader keeps SURE_FROM.
 QUIT_SURE_FROM = 0.85
+# The minimise question (rounds 65-66, 5-10 answers each): real requests
+# 0.82-0.97 ("Hide Spotify" 0.88-0.91, "Esconde Spotify" 0.82-0.86),
+# "did you / you should have minimised" 0.26-0.38. Kept at the default
+# bar: Codex on #843 showed that at 0.8 a question or a withdrawal that
+# the refusal words miss ("It is late. Should I minimise Spotify?") would
+# pass on a score the real requests also reach. A lower bar needs those
+# sentences measured first.
+MINIMISE_SURE_FROM = SURE_FROM
 SURE_TIMEOUT_S = 1.0
 
 
@@ -397,6 +416,14 @@ Q_QUIT = (
     'Does he ask, now, for the whole app named "{what}" to be closed, every one of its windows? '
     "Answer no if he says not to, asks how it is done, means only one tab or one window, "
     "means a different app, or wants this one kept open."
+)
+
+Q_MINIMISE = (
+    'Does he ask, now, for the windows of the app named "{what}" to be minimised (hidden, not closed)? '
+    "Answer no if he says not to, takes it back, asks how it is done, asks whether it was done, "
+    "asks whether he should do it, "
+    "says it should have been done, means a different app, or means only the window in front "
+    "without naming this app."
 )
 
 Q_OPEN_SITE = (

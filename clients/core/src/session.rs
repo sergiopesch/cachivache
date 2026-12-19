@@ -225,6 +225,10 @@ impl<T: Transport> Client<T> {
         if self.cfg.platform.as_deref() == Some("linux") && target_app.is_none() && self.launcher.supports_quit() {
             capabilities.push(CAPABILITIES[17].to_string());
         }
+        // So does minimising one.
+        if self.cfg.platform.as_deref() == Some("linux") && target_app.is_none() && self.launcher.supports_minimise() {
+            capabilities.push(CAPABILITIES[19].to_string());
+        }
         // A web address in a named browser acts on the whole desktop too.
         if self.cfg.platform.as_deref() == Some("linux") && target_app.is_none() && self.launcher.supports_url_in_app()
         {
@@ -636,6 +640,16 @@ impl<T: Transport> Client<T> {
                 return Ok(json!({ "via": "dry-run", "planned": ["quit"] }));
             }
             let via = self.launcher.quit(target)?;
+            return Ok(json!({ "via": via }));
+        }
+        if let Line::Minimise { target } = &line {
+            if !matches!(self.cfg.scope, CaptureScope::FullScreen { .. }) {
+                return Err("off_target_app".into());
+            }
+            if self.cfg.mode == Mode::DryRun {
+                return Ok(json!({ "via": "dry-run", "planned": ["minimise"] }));
+            }
+            let via = self.launcher.minimise(target)?;
             return Ok(json!({ "via": via }));
         }
         if let Line::Volume { change } = &line {

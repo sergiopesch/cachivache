@@ -179,6 +179,18 @@ pub trait Launcher {
         Err("bad_command: this client cannot quit apps yet".into())
     }
 
+    /// Opt in only when `minimise` is implemented.
+    fn supports_minimise(&self) -> bool {
+        false
+    }
+
+    /// Minimise the shown windows of the running app `name`. Nothing is
+    /// closed. Returns how it was done (for `via`). Called only outside
+    /// dry-run.
+    fn minimise(&self, _name: &str) -> Result<&'static str, String> {
+        Err("bad_command: this client cannot minimise apps yet".into())
+    }
+
     /// Launch or bring forward `name`. Returns how it was done (for `via`).
     /// Only `OpenScope::Normal` may resolve to a folder.
     fn open(&self, name: &str, scope: OpenScope) -> Result<&'static str, String>;

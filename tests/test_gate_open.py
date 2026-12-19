@@ -114,3 +114,9 @@ def test_the_decision_steps_own_site_needs_no_third_opinion():
 def test_any_other_address_is_still_risk_checked(line, mine, user):
     v, calls = _brain_line(line, mine, user=user)
     assert calls == 1
+
+
+def test_a_minimise_takes_no_risk_score():
+    # Like quit, minimise is not risk-checked: it closes nothing.
+    _, calls = _brain_line('minimise "Spotify"', None)
+    assert calls == 0

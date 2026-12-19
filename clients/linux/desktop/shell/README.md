@@ -125,7 +125,13 @@ timeout -k 2 15 dbus-run-session -- sh -ec '
   exec gnome-shell --headless --no-x11 --virtual-monitor=1366x768 \
     --wayland-display=cv-target-test --sm-disable \
     --automation-script="$PWD/clients/linux/desktop/tests/wayland_target.mjs"
-'
+' > /tmp/shell.log 2>&1 || { cat /tmp/shell.log; exit 1; }
+cat /tmp/shell.log
+if [ "${CACHIVACHE_TEST_SURFACE:-}" = 1 ]; then
+  grep -q '^Layout Stop check passed' /tmp/shell.log
+  grep -q '^Surface check passed' /tmp/shell.log
+  if grep -q 'Spurious clutter_actor_allocate' /tmp/shell.log; then exit 1; fi
+fi
 SH
 ```
 
@@ -183,9 +189,35 @@ or use `gjs -m` in place of Node.
 Run the headless command above with `CACHIVACHE_TEST_SURFACE=1`
 inside `env -i`, at both 1366 × 768 and 1366 × 960. Use this flag
 on its own. After the tray checks, this path skips the GTK results
-window entirely. Look for `Stop check passed`, `Refusal check passed`
-and `Surface check passed`. A failure in Shell's automation script may
-appear only in the log.
+window entirely. Look for `Layout Stop check passed`, `Stop check passed`,
+`Refusal check passed`, `Restore check passed` and `Surface check passed`.
+The command checks the log inside the disposable session because Shell
+can exit successfully even if Clutter warned about a detached label.
+
+The fixture maximizes its own GTK window and sends a reveal signal
+over the private bus. Shell must read the result and refuse placement.
+After restoring the window, the fixture checks that the same label
+fits and the original deadline has yet to pass. Repeating the signal
+must fail before a second read. Only a fresh request may paint the
+label, with no new window or focus change.
+
+For the fresh request, `handle.allocate()` sets the position and
+size, adds the empty label to `Main.uiGroup` and reads its allocation
+box. On Mutter 48.7, [reading a pending allocation](https://github.com/GNOME/mutter/blob/48.7/clutter/clutter/clutter-actor.c#L8587-L8594)
+can run the [stage's queued layout](https://github.com/GNOME/mutter/blob/48.7/clutter/clutter/clutter-stage.c#L973-L998).
+This may run callbacks for other actors. Recheck the request and
+the empty label after the call. Reject a missing, shifted or resized
+box. Reveal still checks the transformed bounds before showing text.
+
+The line `Fresh reveal to paint (us)` gives one monotonic sample.
+Start just before asking GTK to send the signal. Stop in the first
+`paint-view` callback after reveal. If the label is unmapped or
+below full opacity then, fail even if a later frame would pass.
+A missing signal or paint fails after 2.5 seconds. Count a sample
+only if the Restore and Surface checks pass. Report median and p95
+separately for each display size. This includes the private bus
+round trip, placement and allocation in a synthetic Shell session.
+It excludes speech, result generation and physical display time.
 
 The fixture draws a fixed synthetic weather label in Shell. There is
 no connection for the app to send text, images, scripts or actor IDs.
@@ -197,9 +229,10 @@ does not display any real result or change the installed app.
    accessible name. The observation supplies the stable request
    context without a window exemption. All Meta windows count as
    potential blockers. Keep the handle from the start of allocation.
-2. Allocate at `handle.rect`, clipped, non-reactive and unable to
-   take focus. Keep the outer size fixed while the label is empty.
-   Call `handle.reveal()` once after allocation. It arms
+2. Keep the label clipped, non-reactive and unable to take focus.
+   Call `handle.allocate()` once. It keeps the label transparent at
+   `handle.rect`. If it returns false, abandon that request.
+   Call `handle.reveal()` once after success. It arms
    the paint guard and checks the measured bounds against a fresh
    snapshot before raising opacity. Call `handle.cancel()` on Stop
    and before destruction, even while waiting for allocation. Test
@@ -333,6 +366,18 @@ or session bus is needed.
 
 Run `node clients/linux/desktop/tests/snapshot.mjs` (or use `gjs -m`) to
 exercise the reader with synthetic windows, monitors and actor changes.
+The session checks interrupt positioning, sizing, attachment and
+allocation. After cancellation the label must be empty and detached,
+the deadline timer removed and the same request refused. A callback
+inside layout cannot reveal the label or start a second allocation.
+
+The [headless surface check](#trying-a-fresh-surface-without-a-window)
+cancels from `notify::allocation`. Check that the label is empty,
+unmapped and detached immediately and after the next paint, and
+that a late reveal fails. Calling `allocate_preferred_size()` by
+hand left Clutter trying to allocate the detached label again on
+GNOME 48.7. Treat `Spurious clutter_actor_allocate` as a failure.
+Keep cancellation synchronous.
 
 ## Checking the launched process
 
@@ -479,12 +524,21 @@ on a private bus. After the first label expires, Shell sends itself
 99, which must be refused. The GTK fixture sends 2 and gets a placement.
 Hold the callback metadata for 3 before disabling the helper. After
 rebinding to the same child, reject 2 and 1 on the new path and 3 on
-the retired path before reading the desktop. Only 4 on the new path
-can place a label. Look for `Rebind check passed` in both modes.
+the retired path before reading the desktop. On the new path, let 4
+expire in the queue and place 5. Look for `Queue expiry check passed`
+and `Rebind check passed` in both modes.
 The separate desktop launcher check simulates message metadata and
 verifies that a replacement process can start at 1 with a new sender.
 
 ## Result expiry
+
+The private owner test creates result 4 with a 50 ms lifetime before
+asking GTK to send it. Shell holds the signal until the original
+monotonic deadline. The first placement attempt must consult the
+result exactly once and refuse it. Replaying the same signal must
+fail before reading a replacement with a later deadline. The same
+label and verified binding must still work for result 5. This checks
+the time before allocation separately from the idle expiry timer.
 
 The trusted `observe()` callback returns the current live result or
 `null`. Keep its state local to the verified launch. Match the incoming
@@ -725,9 +779,11 @@ login screen or an unknown greeter state.
 ## Fractional scale and the gap beside a window
 
 Use the [private headless command](#headless-wayland-check) with
-`--virtual-monitor=1920x1200` and `CACHIVACHE_TEST_SURFACE=scale` inside
-`env -i`. Insert this block just after `mkdir -m700` inside the disposable
-shell. Its home lives on the private tmpfs. Never use a desktop profile.
+`--virtual-monitor=1920x1200`. Add `XDG_CURRENT_DESKTOP=GNOME` and
+`CACHIVACHE_TEST_SURFACE=scale` inside `env -i`. Without the GNOME
+desktop identifier, Mutter 48.7 can ignore the requested scale.
+Insert this block just after `mkdir -m700` inside the disposable shell.
+Its home lives on the private tmpfs. Never use a desktop profile.
 
 ```sh
 test "$HOME" = /tmp/home || exit 1

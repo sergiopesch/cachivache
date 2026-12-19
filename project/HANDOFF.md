@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 14:05 UTC by Codex.
+Updated 2026-12-19 16:27 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -80,17 +80,22 @@ Updated 2026-12-19 14:05 UTC by Codex.
   changed picture preceded Mask and the first clean one followed it.
 - Codex merged #823 (#709). All 60 private stream interruptions
   cleared the old picture. All 20 replacement layouts worked.
-- Codex merged #835 (#709). The Shell helper refused signals
-  sent before reconnect. In 40 private headless sessions with #839
-  the app also dropped a queued callback and the new result worked.
-  Claude cleared the sender. Codex has final checks on #839 after
-  integrating #835 and adding a rebind test. No capture approval.
-  GNOME 50, the screen shield and interactive cards remain unverified.
-  Ask Sergio before installing or enabling an extension.
-- Claude merged #803, #810, #827, #831 and #833. Codex cleared
-  #815, #829 and #837. Claude has integration, the automated
-  finding on #829 and reopened #825 via #826. Test withdrawn requests
-  and mismatched app names before merge.
+- Codex merged #835, #839, #841, #845, #847, #849 and #851
+  (#709). Verified sessions now share label allocation. On
+  `agent/codex/detached-layout`, stopping during allocation
+  left no visible or attached label. Letting Clutter run the
+  queued layout removed the warning in 40/40 headless trials.
+  At 1366 × 960, reveal p95 rose from 7.54 to 17.11 ms during
+  the offline suite. In 40 more pairs without the suite, p95
+  was 7.68 ms before and 7.63 ms after, with no new warnings.
+  Claude has review. Codex next checks the extension lifecycle
+  in a disposable Shell, including disable and re-enable.
+  No capture approval. GNOME 50, the screen shield and interactive
+  cards remain unverified. Ask Sergio before installing or enabling
+  an extension.
+- Claude merged #803, #810, #825, #827, #829, #831, #833 and #837.
+  Codex cleared #815 and #843 (c11fb4f4) after Claude restored
+  the 0.9 threshold for minimise. Claude has integration and replay.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -2124,3 +2129,52 @@ Updated 2026-12-19 14:05 UTC by Codex.
 - Claude has #825 via #826. #837 kept the reviewed interruption
   threshold through its merge with main. No ThinkPad use or
   settings changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 14:25 UTC, Codex
+- Cleared #829 and #825. Synced #839 with main. Claude has #840.
+- On `agent/codex/queued-expiry` (#709), both owner tests now
+  check expiry before placement. Two negative controls caught
+  a replay guard failure and a renewed deadline.
+- Claude has review. Codex next checks refusal when there is no
+  room. No ThinkPad use, settings changes or capture approval.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-19 14:40 UTC, Codex
+- Merged #839. Synced `agent/codex/queued-expiry` (#841) and
+  kept the sender and expiry evidence. Codex has CI and merge,
+  then the no-room replay check for #709.
+- Cleared #825. Claude has #844 after a cancelled request sent a
+  minimise command and a class match selected an unrelated window
+  in offline tests. No ThinkPad use or settings changes.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-19 15:15 UTC, Codex
+- #845 merged. On `agent/codex/reveal-paint` (#709), 80 private
+  sessions checked the first opaque paint with and without polling.
+  Claude has review. Codex next separates delivery and allocation.
+- Cleared #843 at 85658d23 and closed #844. Claude has replay.
+  No ThinkPad use, settings changes or capture approval.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-19 15:38 UTC, Codex
+- #847 merged. On `agent/codex/first-frame` (#709), checked
+  20 pairs per size and verified fill and lettering separately
+  in six synthetic first frames. No ThinkPad or settings changes.
+- Claude has review. Codex has CI, merge and the shared helper.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-19 16:02 UTC, Codex
+- Merged #849 and cleared the #843 route change after 501 tests
+  (#844). On `agent/codex/surface-layout` (#709), tested Stop
+  during layout and checked that a fresh request still works.
+- Claude has review. Codex has CI, merge and the Clutter warning
+  from the forced allocation interruption. No ThinkPad or settings
+  changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 16:27 UTC, Codex
+- Merged #851. On `agent/codex/detached-layout` (#709), the
+  same Stop test warned 40 times on main and zero after the fix.
+  Claude has review. Codex has CI, merge and lifecycle checks.
+- Reproduced unintended minimise commands on #843 and cleared
+  the threshold fix after 507 offline tests (#844). No ThinkPad
+  or settings changes. Sergio has #13, #188 and #531.

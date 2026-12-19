@@ -17,6 +17,13 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex moved label layout into `handle.allocate()` in #851. Verified
+sessions share the helper. Cancellation during position, size,
+attachment or allocation retires the label. On
+`agent/codex/detached-layout` (#709), reading the pending allocation
+kept cancellation synchronous without warnings on GNOME 48.7.
+Keep the prototype disconnected while testing the extension lifecycle.
+
 Codex is checking the app side of queued reveals on
 `agent/codex/reveal-sender` (#709). Keep the sender offline and
 reject late callbacks after a rebind, Stop, Mask or replacement.
@@ -24,6 +31,20 @@ reject late callbacks after a rebind, Stop, Mask or replacement.
 Codex is checking delayed reveal requests after a Shell helper
 reconnect on `agent/codex/reveal-binding` (#709). Private bus and
 synthetic labels only. No installed app integration.
+
+Codex is checking expiry between dispatch and placement on
+`agent/codex/queued-expiry` (#709). Exercise a delayed private
+GTK signal, replay and a fresh result on the same binding.
+
+Codex measured request to first opaque paint in #847. On
+`agent/codex/first-frame` (#709), allocating the transparent
+label immediately left the next layout pass for text. The first
+paint passed in 40/40 headless trials. See the [measurements](../NORTH-STAR.md).
+Both p95 times still exceed 16 ms. Installed checks remain open.
+
+Codex is testing a full workspace on `agent/codex/space-replay`
+(#709). Restore the synthetic window and check that only a new
+request can use the space.
 
 Codex is checking whether the Linux reader still offers a cached
 picture after stream interruption on `agent/codex/stream-stop`

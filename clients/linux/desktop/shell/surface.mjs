@@ -34,7 +34,7 @@ function hideLabel(actor) {
     }
 }
 
-export function prepareSurface(shell, main, sizes, observe, actor, {retired, live} = {}) {
+export function prepareSurface(shell, main, sizes, observe, actor, {retired, live = () => true} = {}) {
     if (!actor || used.has(actor) || actor.get_opacity() !== 0 ||
         actor.get_parent() !== null || typeof actor.text !== 'string' || actor.accessible_name)
         return null;
@@ -97,8 +97,51 @@ export function prepareSurface(shell, main, sizes, observe, actor, {retired, liv
         return null;
     }
 
+    // Give the next layout pass to the text. Clutter notifications can
+    // cancel synchronously, even before the label has a parent.
+    let layout = 'new';
+    function pending() {
+        return !closed && live() && actor.get_opacity() === 0 && actor.text === '' &&
+            !actor.accessible_name && actor.reactive === false && actor.can_focus === false &&
+            actor.clip_to_allocation === true;
+    }
+
+    function allocate() {
+        if (closed || attempted || layout !== 'new')
+            return false;
+        layout = 'allocating';
+        const {x, y, width, height} = plan.rect;
+        try {
+            if (!pending() || actor.get_parent() !== null)
+                return false;
+            actor.set_position(x, y);
+            if (closed)
+                return false;
+            actor.set_size(width, height);
+            if (!pending())
+                return false;
+            main.uiGroup.add_child(actor);
+            if (closed)
+                return false;
+            // Let Clutter process the queued layout. Allocating by hand
+            // can leave another pass queued for an already detached label
+            // if notify::allocation cancels this request.
+            const box = actor.get_allocation_box();
+            if (!pending() || actor.get_parent() !== main.uiGroup || !actor.has_allocation() ||
+                box.x1 !== x || box.y1 !== y || box.x2 !== x + width || box.y2 !== y + height)
+                return false;
+            layout = 'allocated';
+            return true;
+        } catch {
+            return false;
+        } finally {
+            if (layout !== 'allocated')
+                cancel();
+        }
+    }
+
     function reveal() {
-        if (closed || attempted)
+        if (closed || attempted || layout === 'allocating')
             return false;
         attempted = true;
         const arm = createReuseGuard(shell.stage, cancel, live);
@@ -120,5 +163,5 @@ export function prepareSurface(shell, main, sizes, observe, actor, {retired, liv
             return false;
         }
     }
-    return Object.freeze({rect: plan.rect, cancel, reveal});
+    return Object.freeze({rect: plan.rect, allocate, cancel, reveal});
 }

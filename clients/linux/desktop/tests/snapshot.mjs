@@ -335,7 +335,8 @@ for (const when of ['lost', 'replaced', 'disable', 'expiry', 'interrupt', 'durin
     };
     let generation = 0;
     const newPath = () => when === 'bad path' ? 'not a path' : '/test/r' + ++generation;
-    const session = createSurfaceSession(env, watchedMain(signals), proxy,
+    const sessionMain = watchedMain(signals);
+    const session = createSurfaceSession(env, sessionMain, proxy,
         when === 'wrong sender' ? ':1.8' : sender, child, lookup, clock, newPath);
     if (['wrong name', 'wrong sender', 'no owner', 'no signal', 'unreadable'].includes(when)) {
         check(!session && !hooks.size && !queries, 'invalid session at ' + when);
@@ -391,6 +392,60 @@ for (const when of ['lost', 'replaced', 'disable', 'expiry', 'interrupt', 'durin
     check(!prepare(early, label(), refused) && !reads, 'retried a refused request');
     if (when === 'interrupt') {
         const cancel = n => session.cancelThrough({connection, sender, sequence: n});
+        // GObject notifications can retire the request inside any setter.
+        // Record effects outside the callbacks: allocation catches errors.
+        for (const at of ['position', 'size', 'attach', 'allocate', 'error', 'missing',
+            'expiry', 'reactive', 'text', 'shifted', 'resized', 'reentrant']) {
+            const steps = [];
+            let parent = null, nested = false;
+            function step(name) {
+                steps.push(name);
+                if (at === name)
+                    cancel(sequence);
+            }
+            sessionMain.uiGroup = {
+                add_child() {
+                    parent = this;
+                    step('attach');
+                    if (at === 'reentrant')
+                        nested = handle.allocate() || handle.reveal();
+                },
+                remove_child() { parent = null; },
+            };
+            const actor = {
+                ...label(),
+                get_parent: () => parent,
+                set_position(x, y) { step(x === 12 && y === 24 ? 'position' : 'wrong position'); },
+                set_size(w, h) { step(w === 40 && h === 40 ? 'size' : 'wrong size'); },
+                get_allocation_box() {
+                    step(parent ? 'allocate' : 'wrong allocation');
+                    if (at === 'error')
+                        throw new Error('layout failed');
+                    if (at === 'expiry')
+                        now = 10;
+                    if (at === 'text')
+                        this.text = 'Unexpected';
+                    return {x1: at === 'shifted' ? 13 : 12, y1: 24, x2: 52, y2: at === 'resized' ? 65 : 64};
+                },
+                has_allocation: () => at !== 'missing',
+                reactive: at === 'reactive',
+            };
+            const handle = prepare(() => request, actor);
+            const success = at === 'reentrant';
+            check(handle.allocate() === success && !nested && !handle.allocate(), 'allocation at ' + at);
+            check(actor.text === '' && !opacity, 'premature content at ' + at);
+            if (success) {
+                check(parent && handle.reveal() && opacity === 255, 'no reveal after layout');
+                handle.cancel();
+            }
+            const order = ['position', 'size', 'attach', 'allocate'];
+            const expected = order.includes(at) ? order.slice(0, order.indexOf(at) + 1) : order;
+            check(at === 'reactive' ? !steps.length : steps.join() === expected.join(), 'layout steps at ' + at);
+            check(!parent && !timeout && !opacity && hooks.size === 1 && !handle.reveal(),
+                'live label after cancellation at ' + at);
+            now = 9;
+            check(!prepare(early, label(), sequence) && !reads, 'replayed allocation at ' + at);
+        }
         for (const at of ['prepare', 'reveal', 'paint']) {
             let interrupt = at === 'prepare';
             const handle = prepare(() => {

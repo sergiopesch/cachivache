@@ -32,6 +32,11 @@ function allocate(label, check, {session, message, result, main = Main, monitor}
     const handle = session ? session.prepare(message, [size], observe, label)
         : prepareSurface(global, main, [size], observe, label);
     check(handle, 'no room for the test surface');
+    if (session) {
+        check(handle.allocate(), 'could not allocate a transparent label');
+        return handle;
+    }
+    // Keep the standalone probes for cancellation before Clutter allocates.
     const {x, y, width, height} = handle.rect;
     label.set_position(x, y);
     label.set_size(width, height);
@@ -188,12 +193,45 @@ export async function checkScale(other, check, waitFor, mixed) {
     }
 }
 
-export async function checkSurface(other, check, waitFor) {
+// Stop can run inside layout. Keep the actor detached through the
+// following frame, when Clutter processes any remaining layout work.
+async function checkLayoutStop(check, waitFor) {
+    const label = makeLabel();
+    const context = {};
+    const handle = prepareSurface(global, Main, [size], () => ({stable: true, context}), label);
+    let paint, stopped = false, painted = false;
+    const signal = label.connect('notify::allocation', () => {
+        if (!stopped) {
+            stopped = true;
+            handle.cancel();
+        }
+    });
+    try {
+        check(handle && !handle.allocate() && stopped, 'missed Stop during allocation');
+        const retired = () => !label.get_parent() && !label.is_mapped() &&
+            label.get_opacity() === 0 && label.text === '';
+        check(retired(), 'layout Stop left a label attached');
+        paint = global.stage.connect('paint-view', () => { painted = true; });
+        global.stage.queue_redraw();
+        await waitFor(() => painted, 'missing paint after layout Stop');
+        check(retired() && !handle.reveal(), 'layout Stop allowed a later reveal');
+        print('Layout Stop check passed. The label stayed detached.');
+    } finally {
+        if (paint)
+            global.stage.disconnect(paint);
+        label.disconnect(signal);
+        handle?.cancel();
+        label.destroy();
+    }
+}
+
+export async function checkSurface(other, check, waitFor, fixture) {
     const label = makeLabel();
     let handle, paint, focusChanged = false;
     const focus = global.stage.connect('notify::key-focus', () => { focusChanged = true; });
     let withdrawals = 0, visible = false, overlap = false, exposed = false, clear = false;
     try {
+        await checkLayoutStop(check, waitFor);
         await checkCancellation(check, waitFor, 'pending');
         await checkCancellation(check, waitFor, 'before paint');
         print('Stop check passed. No reveal while pending or on the first paint.');
@@ -241,6 +279,7 @@ export async function checkSurface(other, check, waitFor) {
         check(!planShellSurface(global, Main, [size], {stable: true, context: {}}, label),
             'accepted a surface over a maximized window');
         print('Refusal check passed. Maximized blocker left no room.');
+        await checkRestoredSpace(other, fixture, check, waitFor);
     } finally {
         if (paint)
             global.stage.disconnect(paint);
@@ -251,30 +290,103 @@ export async function checkSurface(other, check, waitFor) {
     check(!focusChanged, 'Shell key focus changed');
 }
 
+// Only the synthetic blocker changes size. A retry arrives while the
+// original result is still live and the same label now has room.
+async function checkRestoredSpace(other, {child, sender, lookupPid, send}, check, waitFor) {
+    const session = createSurfaceSession(global, Main, await appProxy(), sender,
+        child, lookupPid, clock, newRevealPath);
+    check(session && await session.ready, 'could not verify the fixture for placement');
+    const label = makeLabel();
+    let paint;
+    try {
+        const result = liveResult(1);
+        let reads = 0;
+        const observe = () => { reads++; return result; };
+        const first = await revealMessage(send, session.revealPath, 1);
+        check(!session.prepare(first, [size], observe, label) && reads === 1,
+            'expected a placement refusal on the full desktop');
+
+        other.unmaximize(Meta.MaximizeFlags.BOTH);
+        await waitFor(() => {
+            const plan = planShellSurface(global, Main, [size], result, label);
+            plan?.cancel();
+            return plan;
+        }, 'restoring the blocker did not free space');
+        const retry = await revealMessage(send, session.revealPath, 1);
+        check(retry.sender === sender && retry.path === first.path && retry.sequence === first.sequence,
+            'expected the same request on the same binding');
+        check(clock.nowUs() < result.expiresAtUs, 'result expired before the retry');
+        check(!session.prepare(retry, [size], observe, label) && reads === 1,
+            'restoring the blocker revived a refused request');
+
+        // Include the private bus round trip and placement in the sample.
+        const start = clock.nowUs();
+        const message = await revealMessage(send, session.revealPath, 2);
+        const handle = allocate(label, check, {session, message, result: liveResult(2)});
+        check(label.has_allocation() && label.get_opacity() === 0 && label.text === '',
+            'expected an empty transparent allocation after restore');
+        const painted = await waitForEvent(resolve => {
+            paint = global.stage.connect('paint-view', () => {
+                // A later paint must not conceal a missed first frame.
+                const visible = label.is_mapped() && label.get_paint_opacity() === 255;
+                resolve(visible ? clock.nowUs() : null);
+            });
+            check(handle.reveal(), 'a fresh request could not use the restored space');
+        }, 'no paint after restore');
+        check(painted !== null, 'label missed the first paint after restore');
+        print(`Fresh reveal to paint (us) ${painted - start}`);
+        print('Restore check passed. Only the new request could use the free space.');
+    } finally {
+        if (paint)
+            global.stage.disconnect(paint);
+        session.disable();
+        label.destroy();
+    }
+}
+
 // No exported method. The test bus delivers unicast signals from two
 // different connections. Only the app is allowed to issue requests.
 function newRevealPath() {
     return '/test/reveal/r' + GLib.uuid_string_random().replaceAll('-', '');
 }
 
-async function revealMessage(send, destinationPath, sequence, waitFor) {
+// Bound a missing signal just like waitFor, without sampling the event
+// on its polling interval. The caller owns the signal subscription.
+async function waitForEvent(start, reason) {
+    const timeout = GLib.timeout_source_new(2500);
+    try {
+        return await new Promise((resolve, reject) => {
+            timeout.set_callback(() => {
+                reject(new Error(reason));
+                return GLib.SOURCE_REMOVE;
+            });
+            timeout.attach(null);
+            start(resolve);
+        });
+    } finally {
+        timeout.destroy();
+    }
+}
+
+async function revealMessage(send, destinationPath, sequence) {
     const bus = Gio.DBus.session;
     const destination = bus.get_unique_name();
     const iface = 'org.example.CachivacheTest';
-    let message;
-    const id = bus.signal_subscribe(null, iface, 'Reveal', null, null,
-        Gio.DBusSignalFlags.NO_MATCH_RULE, (connection, sender, path, _iface, _name, args) => {
-            message = {connection, sender, path, sequence: args.deepUnpack()[0]};
-        });
+    let id;
     try {
-        if (send)
-            send(`reveal ${destination} ${sequence} ${destinationPath}`);
-        else
-            bus.emit_signal(destination, destinationPath, iface, 'Reveal', new GLib.Variant('(u)', [sequence]));
-        await waitFor(() => message, 'missing reveal signal');
-        return message;
+        return await waitForEvent(resolve => {
+            id = bus.signal_subscribe(null, iface, 'Reveal', null, null,
+                Gio.DBusSignalFlags.NO_MATCH_RULE, (connection, sender, path, _iface, _name, args) => {
+                    resolve({connection, sender, path, sequence: args.deepUnpack()[0]});
+                });
+            if (send)
+                send(`reveal ${destination} ${sequence} ${destinationPath}`);
+            else
+                bus.emit_signal(destination, destinationPath, iface, 'Reveal', new GLib.Variant('(u)', [sequence]));
+        }, 'missing reveal signal');
     } finally {
-        bus.signal_unsubscribe(id);
+        if (id)
+            bus.signal_unsubscribe(id);
     }
 }
 
@@ -352,14 +464,13 @@ export async function checkInterrupt(child, sender, lookupPid, send, mode, check
                 }
             });
             try {
-                const late = await revealMessage(send, session.revealPath, sequence - 1, waitFor);
+                const late = await revealMessage(send, session.revealPath, sequence - 1);
                 let read = false;
                 check(!session.prepare(late, [size], () => { read = true; }, label) && !read,
                     'cancelled request reached placement');
                 const result = liveResult(sequence);
-                const message = await revealMessage(send, session.revealPath, sequence, waitFor);
+                const message = await revealMessage(send, session.revealPath, sequence);
                 handle = allocate(label, check, {session, message, result});
-                await waitFor(() => label.has_allocation(), 'no allocation before interruption');
                 cancelled.watch = watchLabel(label);
                 check(cancelled.watch.pending(), 'pending label exposed text');
                 if (probe) {
@@ -406,6 +517,29 @@ export async function checkInterrupt(child, sender, lookupPid, send, mode, check
     }
 }
 
+// The sender is still authorized. A result can expire while the
+// original D-Bus callback waits to run, before any surface exists.
+async function checkQueuedExpiry(session, send, label, check, waitFor) {
+    const result = liveResult(4, 50000);
+    const message = await revealMessage(send, session.revealPath, result.sequence);
+    await waitFor(() => clock.nowUs() >= result.expiresAtUs, 'result clock did not advance');
+
+    let reads = 0;
+    const expired = session.prepare(message, [size], () => {
+        reads++;
+        return result;
+    }, label);
+    check(!expired && reads === 1 && !label.is_mapped(), 'queued result outlived its deadline');
+
+    // A retry must be refused before it can pick up a replacement's lifetime.
+    const retry = session.prepare(message, [size], () => {
+        reads++;
+        return liveResult(result.sequence);
+    }, label);
+    check(!retry && reads === 1, 'replayed an expired result with a new deadline');
+    print('Queue expiry check passed. An expired signal could not borrow a new deadline.');
+}
+
 // Observe only the private fixture's name. Do not start the app or
 // fetch properties. The test process and sender were checked by the caller.
 export async function checkOwner(child, sender, lookupPid, send, visible, check, waitFor) {
@@ -431,9 +565,8 @@ export async function checkOwner(child, sender, lookupPid, send, visible, check,
     });
     try {
         const result = liveResult(1, 500000);
-        const message = await revealMessage(send, expiring.revealPath, 1, waitFor);
+        const message = await revealMessage(send, expiring.revealPath, 1);
         const handle = allocate(pending, check, {session: expiring, message, result});
-        await waitFor(() => pending.has_allocation(), 'no allocation before expiry');
         if (visible) {
             check(handle.reveal(), 'cannot reveal before expiry');
             await waitFor(() => painted, 'no visible paint before expiry');
@@ -458,7 +591,7 @@ export async function checkOwner(child, sender, lookupPid, send, visible, check,
             // Repeat the first request after disable and rebind. A fresh
             // actor and free space must not let an old request through.
             for (const sequence of exit ? [2, 1] : [99]) {
-                const invalid = await revealMessage(exit ? send : null, session.revealPath, sequence, waitFor);
+                const invalid = await revealMessage(exit ? send : null, session.revealPath, sequence);
                 check(invalid.sender === (exit ? sender : proxy.get_connection().get_unique_name()) &&
                     invalid.sequence === sequence, 'wrong test signal');
                 let observed = false;
@@ -474,9 +607,10 @@ export async function checkOwner(child, sender, lookupPid, send, visible, check,
                     'wrong delayed signal');
                 check(!session.prepare(delayed, [size], () => { observed = true; }, label) && !observed,
                     'accepted an undelivered reveal from a retired binding');
+                await checkQueuedExpiry(session, send, label, check, waitFor);
             }
-            const result = liveResult(exit ? 4 : 2);
-            const message = await revealMessage(send, session.revealPath, result.sequence, waitFor);
+            const result = liveResult(exit ? 5 : 2);
+            const message = await revealMessage(send, session.revealPath, result.sequence);
             const handle = allocate(label, check, {session, message, result});
             paint = global.stage.connect('paint-view', () => {
                 if (disabled || proxy.get_name_owner() !== sender) {
@@ -487,7 +621,6 @@ export async function checkOwner(child, sender, lookupPid, send, visible, check,
                     shown = true;
                 }
             });
-            await waitFor(() => label.has_allocation(), 'missing label allocation');
             if (exit)
                 print('Rebind check passed. Refused the delayed reveal and accepted a fresh one.');
             if (visible) {
@@ -498,7 +631,7 @@ export async function checkOwner(child, sender, lookupPid, send, visible, check,
                 send('quit');
                 await waitFor(() => !proxy.get_name_owner(), 'app name still owned');
             } else {
-                delayed = await revealMessage(send, session.revealPath, 3, waitFor);
+                delayed = await revealMessage(send, session.revealPath, 3);
                 session.disable();
                 disabled = true;
             }
@@ -572,7 +705,6 @@ export async function checkAppLaunch(lookupPid, check, waitFor) {
         // the bus callback here, using the verified launch.
         const message = {connection: proxy.get_connection(), sender: first, path: session.revealPath, sequence: 1};
         handle = allocate(label, check, {session, message, result: liveResult(1)});
-        await waitFor(() => label.has_allocation(), 'no app label allocation');
         check(handle.reveal(), 'primary could not reveal');
         await waitFor(() => painted, 'no visible paint');
 

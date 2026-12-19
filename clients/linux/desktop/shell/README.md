@@ -50,8 +50,8 @@ mapping a window. Verify the first frame separately on GNOME 50.
 
 The second part switches from status to a synthetic result in the
 already mapped GTK window. Only the test arranges its own two windows.
-It gives focus to the other one, waits for the GTK paint and rechecks
-the bounds before each Shell paint during the switch. A new map, focus
+It gives focus to the other one and rechecks the bounds before each
+Shell paint during the switch. A new map, focus
 change or invalid position fails the check. The test then moves the
 other window over the result and back. At `paint-view` it compares
 both buffer rectangles independently. The results actor must already
@@ -69,7 +69,19 @@ replays the obsolete switch. Only the newest ID may switch pages,
 and only once. If the window is too tall, Shell cancels the request
 and checks that GTK refuses the cancelled switch.
 
-After the switch, calling the old guard's stop function must leave
+The switch opens an empty page. GTK replies when the widget is mapped.
+A hidden actor may never get another frame, so the reply must not depend
+on a GTK paint. Shell rechecks the plan before sending a separate delivery
+for that ID. GTK rejects early, repeated and retired deliveries. In the
+WebKit run the delivery reply waits for the page to report the card viewed.
+
+In the cancellation run, Shell calls the current guard's stop function
+after writing the switch and before reading GTK's reply. The actor must
+immediately leave the pick tree and stay masked through a Shell paint
+after the reply. The cancelled answer must never reach the label or
+WebKit. The next background answer must remain unread.
+
+In the normal run, calling the old guard's stop function must leave
 the result visible. GTK rejects withdrawals for the original view
 and the superseded request, a missing ID and an ID with extra data.
 Only the current guard can mask the actor on overlap. GTK consumes
@@ -117,6 +129,12 @@ repeat the taller run with
 answer and waits for the renderer to report a second, unread answer
 after withdrawal. The first answer must remain available and read.
 Only the new answer should count toward the unread badge.
+
+For both the label and WebKit, rerun at 1366 × 960 with
+`CACHIVACHE_TEST_CANCEL_SWITCH=1` inside `env -i`. Expect
+`Cancellation check passed` and `Retirement check passed`. On the
+software renderer here, use `WEBKIT_DISABLE_DMABUF_RENDERER=1` inside
+the same disposable environment for WebKit.
 
 The fixture inspects actor state. It cannot certify the final pixels,
 keyboard focus on a new map, input routing across the whole surface
@@ -185,8 +203,11 @@ actor selectable. Only the fixture sets opacity and hides its own actor.
 The private pipe tests delayed delivery to GTK. The ID correlates a
 reply with a request and does not authenticate a peer. Real integration
 must authenticate the connection and invalidate both ends on disconnect.
-The pipe does not prove that a switch already in transit can be revoked
-before GTK acts on it. Keep the prototype disconnected.
+GTK can still process a switch already sent. The fixture withholds the
+answer until Shell accepts the switch. This covers cancellation before
+that reply on an initially empty page. Cancellation during delivery,
+existing page content and peer loss remain unverified. Keep the
+prototype disconnected.
 
 The GNOME 50 APIs, bounds of actual painted content, ownership checks and
 first-frame and focus behaviour still need verification in Shell.

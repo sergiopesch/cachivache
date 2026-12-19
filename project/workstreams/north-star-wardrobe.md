@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking synthetic compositor pixels after Stop and Mask on
+`agent/codex/frame-check` (#709), following #809. Disposable Shell
+sessions only. No app integration or capture acknowledgement.
+
 Codex is checking what remains of a retired label in the Shell
 accessibility tree on `agent/codex/mask-label` (#709), following
 #807. Use synthetic results in a disposable session only.

@@ -2131,3 +2131,66 @@ def test_a_spoken_domain_and_a_program_both_open(monkeypatch):
         monkeypatch, "Open github.com and Calculator.", capabilities=SITE_AND_APP
     )
     assert [line for line, address in _sent(seen)] == [GH, CALC] and states == ["done", "done"]
+
+
+def _classifier_alone(monkeypatch, site, sure=0.95):
+    """The classifier, sure of the open and of one of its listed sites,
+    decided without the tool caller (tools/decide.py `_fast`)."""
+
+    async def decide(text, earlier=(), **kw):
+        fast = deciding.Fast("open_site", site, 0.9, sure, 0.1, "jev")
+        return deciding.Decision([deciding.Call("open_site", {"site": site})], "jev", {"classify": 140.0}, fast)
+
+    monkeypatch.setattr(deciding, "decide", decide)
+
+
+@pytest.mark.parametrize(
+    "said, site, address",
+    [
+        ("Open YouTube in Firefox.", "youtube", "https://www.youtube.com/"),
+        ("Open YouTube in Firefox please.", "youtube", "https://www.youtube.com/"),
+        ("Open my X feed in Firefox.", "x", "https://x.com/home"),
+        ("Abre YouTube en Firefox.", "youtube", "https://www.youtube.com/"),
+        ("Open the YouTube website in Firefox.", "youtube", "https://www.youtube.com/"),
+    ],
+)
+def test_round_61_a_listed_site_the_classifier_decided_alone_opens_in_his_browser(monkeypatch, said, site, address):
+    # Round 61: 0 of 50 got the direct open; the browser path wanted the
+    # tool caller's agreement, which a classifier-alone decision never has.
+    _classifier_alone(monkeypatch, site)
+    asked = []
+    _sure(monkeypatch, True, asked)
+    seen, planned, _ = _go(monkeypatch, said, capabilities=IN_APP)
+    assert _sent(seen) == [('open "Firefox"', address)] and not planned
+    assert len(asked) == 1  # the yes/no about that page in that browser was still asked
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Open YouTube in Brave, I'm already in Firefox.",
+        "Open YouTube, I'm already in Firefox.",
+        "Open YouTube and keep this tab in Firefox.",
+        "Open YouTube in Chrome, not Firefox.",
+        "Is YouTube open in Firefox?",
+    ],
+)
+def test_round_61_a_classifier_alone_still_needs_his_words_to_ask_for_the_browser(monkeypatch, said):
+    _classifier_alone(monkeypatch, "youtube")
+    _sure(monkeypatch, True)
+    seen, planned, _ = _go(monkeypatch, said, capabilities=IN_APP)
+    assert _no_address(seen)
+
+
+def test_round_61_a_no_keeps_a_classifier_alone_site_out_of_the_browser(monkeypatch):
+    _classifier_alone(monkeypatch, "youtube")
+    _sure(monkeypatch, False)
+    seen, planned, _ = _go(monkeypatch, "Open YouTube in Firefox.", capabilities=IN_APP)
+    assert _no_address(seen)
+
+
+def test_round_61_the_classifier_alone_must_have_named_this_site(monkeypatch):
+    _classifier_alone(monkeypatch, "netflix")
+    _sure(monkeypatch, True)
+    seen, planned, _ = _go(monkeypatch, "Open YouTube in Firefox.", capabilities=IN_APP)
+    assert _no_address(seen)

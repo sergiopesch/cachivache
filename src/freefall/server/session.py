@@ -2123,6 +2123,21 @@ class Session:
                 return None
         named = {instant.site_address(k) for k in deciding.SITES if k not in ("other", "none")}
         same_site = f is not None and (theirs == url or (f.site == "other" and url not in named))
+        # Round 61: for a listed site the classifier, sure of the route and
+        # the site, decides alone (no tool caller, so no `agreed`), and the
+        # browser read from his words was then always declined. That
+        # decision counts as both readers for this one listed site; the
+        # yes/no question below still has to come back yes.
+        c = decision.fast
+        alone = (
+            decision.source != "luna"
+            and c is not None
+            and c.route == "open_site"
+            and instant.is_site(url)
+            and instant.site_address(c.site) == url
+            and [x.name for x in decision.calls] == ["open_site"]
+        )
+        both_chose = (deciding.agreed(decision, "open_site") and same_site) or alone
         if browser:
             # Codex on #792: the gate reads only the browser line, so the
             # destination needs its own evidence here. A listed site he
@@ -2132,13 +2147,13 @@ class Session:
             spoken_sites = instant.sites_said(heard)
             if spoken_sites and spoken_sites != {url}:
                 return None
-            if not (deciding.agreed(decision, "open_site") and same_site):
+            if not both_chose:
                 return None
         if both or browser or not instant.is_site(url):
             # Any host at all: the wording guards above cannot be complete,
             # so both readers must have chosen open_site and a separate
             # yes-or-no question about exactly this host must come back yes.
-            agreed = deciding.agreed(decision, "open_site") and same_site
+            agreed = both_chose
             # After "no such program" (round 39: the classifier, hearing
             # "open <name>", mostly says a program, or a site below its
             # threshold; 18 of 25 real sites stayed shut): the tool caller's

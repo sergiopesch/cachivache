@@ -402,7 +402,12 @@ def test_only_a_close_the_classifier_chose_is_asked_about(monkeypatch, fast):
 
 
 @pytest.mark.parametrize(
-    "said", ["Close only this Firefox window, leave the others open.", "Cierra solo esta ventana de Firefox.", "Close this Firefox window."]
+    "said",
+    [
+        "Close only this Firefox window, leave the others open.",
+        "Cierra solo esta ventana de Firefox.",
+        "Close this Firefox window.",
+    ],
 )
 @pytest.mark.parametrize("fast", ["close", ("close", "none", 0.52)])
 def test_one_window_never_quits_the_app_even_on_a_yes(monkeypatch, said, fast):

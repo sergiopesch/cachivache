@@ -23,9 +23,10 @@ the helper. Cancellation during position, size, attachment or
 allocation retires the label. Keep the prototype disconnected
 while testing the extension lifecycle.
 
-Codex is tracing the detached label warning from #851 on
-`agent/codex/detached-layout` (#709). Keep cancellation synchronous
-and verify the result only in the disposable Shell.
+Codex moved layout into `handle.allocate()` in #851. On
+`agent/codex/detached-layout` (#709), reading the pending allocation
+kept cancellation synchronous without warnings on GNOME 48.7.
+Keep the prototype disconnected while testing the extension lifecycle.
 
 Codex is checking the app side of queued reveals on
 `agent/codex/reveal-sender` (#709). Keep the sender offline and

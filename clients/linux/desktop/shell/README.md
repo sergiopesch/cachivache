@@ -125,7 +125,13 @@ timeout -k 2 15 dbus-run-session -- sh -ec '
   exec gnome-shell --headless --no-x11 --virtual-monitor=1366x768 \
     --wayland-display=cv-target-test --sm-disable \
     --automation-script="$PWD/clients/linux/desktop/tests/wayland_target.mjs"
-'
+' > /tmp/shell.log 2>&1 || { cat /tmp/shell.log; exit 1; }
+cat /tmp/shell.log
+if [ "${CACHIVACHE_TEST_SURFACE:-}" = 1 ]; then
+  grep -q '^Layout Stop check passed' /tmp/shell.log
+  grep -q '^Surface check passed' /tmp/shell.log
+  if grep -q 'Spurious clutter_actor_allocate' /tmp/shell.log; then exit 1; fi
+fi
 SH
 ```
 
@@ -183,9 +189,10 @@ or use `gjs -m` in place of Node.
 Run the headless command above with `CACHIVACHE_TEST_SURFACE=1`
 inside `env -i`, at both 1366 × 768 and 1366 × 960. Use this flag
 on its own. After the tray checks, this path skips the GTK results
-window entirely. Look for `Stop check passed`, `Refusal check passed`,
-`Restore check passed` and `Surface check passed`. A failure in Shell's
-automation script may appear only in the log.
+window entirely. Look for `Layout Stop check passed`, `Stop check passed`,
+`Refusal check passed`, `Restore check passed` and `Surface check passed`.
+The command checks the log inside the disposable session because Shell
+can exit successfully even if Clutter warned about a detached label.
 
 The fixture maximizes its own GTK window and sends a reveal signal
 over the private bus. Shell must read the result and refuse placement.
@@ -194,11 +201,13 @@ fits and the original deadline has yet to pass. Repeating the signal
 must fail before a second read. Only a fresh request may paint the
 label, with no new window or focus change.
 
-For the fresh request the verified session returns a handle.
-Its `allocate()` method sets the position and size, adds the empty
-label to `Main.uiGroup` and calls `allocate_preferred_size(x, y)`.
-This leaves the next layout pass for the text. Waiting for the
-allocation notification would spend that pass on an empty label.
+For the fresh request, `handle.allocate()` sets the position and
+size, adds the empty label to `Main.uiGroup` and reads its allocation
+box. On Mutter 48.7, [reading a pending allocation](https://github.com/GNOME/mutter/blob/48.7/clutter/clutter/clutter-actor.c#L8587-L8594)
+can run the [stage's queued layout](https://github.com/GNOME/mutter/blob/48.7/clutter/clutter/clutter-stage.c#L973-L998).
+This may run callbacks for other actors. Recheck the request and
+the empty label after the call. Reject a missing, shifted or resized
+box. Reveal still checks the transformed bounds before showing text.
 
 The line `Fresh reveal to paint (us)` gives one monotonic sample.
 Start just before asking GTK to send the signal. Stop in the first
@@ -362,11 +371,13 @@ allocation. After cancellation the label must be empty and detached,
 the deadline timer removed and the same request refused. A callback
 inside layout cannot reveal the label or start a second allocation.
 
-In a separate GNOME 48.7 probe, calling `handle.cancel()` from
-`notify::allocation` detached the empty label synchronously. Clutter
-then warned about a spurious allocation on the detached actor.
-The label stayed unmapped and rejected a later reveal. Investigate
-the warning before installing this prototype. Keep removal synchronous.
+The [headless surface check](#trying-a-fresh-surface-without-a-window)
+cancels from `notify::allocation`. Check that the label is empty,
+unmapped and detached immediately and after the next paint, and
+that a late reveal fails. Calling `allocate_preferred_size()` by
+hand left Clutter trying to allocate the detached label again on
+GNOME 48.7. Treat `Spurious clutter_actor_allocate` as a failure.
+Keep cancellation synchronous.
 
 ## Checking the launched process
 

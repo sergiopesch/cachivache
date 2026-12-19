@@ -360,6 +360,18 @@ def test_one_window_both_readers_heard_still_goes_to_the_planner(monkeypatch):
     assert planned
 
 
+@pytest.mark.parametrize("scope", ["tab", "window"])
+def test_one_window_in_the_full_screen_session_is_declined_at_once(monkeypatch, scope):
+    # Sergio's test, 19 Dec 12:28Z: there the client refuses every key, and
+    # the planner ran 10 to 16 s and re-opened the app instead.
+    _decides(monkeypatch, ("close", {"what": "current", "scope": scope}), fast="close")
+    monkeypatch.setattr(session_mod.Session, "screen_unreachable", lambda self: True)
+    seen, planned, asked = _go(monkeypatch, "Close this tab.")
+    assert not planned and not asked and not _lines(seen)
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert errors == [session_mod.Session.CANT_CLOSE_ONE]
+
+
 def test_nothing_quits_for_a_client_that_cannot(monkeypatch):
     _decides(monkeypatch, CLOSE_BRAVE, fast="close")
     _sure(monkeypatch, True)

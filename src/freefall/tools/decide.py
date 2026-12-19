@@ -165,6 +165,9 @@ FAST_ROUTES = frozenset({"hide_card"})
 # How sure the classifier is of "ignore" before its "no request" outweighs a
 # lookup the tool caller named.
 IGNORE_SURE = 0.5
+# A play that names no music, said beside other calls, runs only when the
+# classifier put "play music" on top with at least this confidence.
+PLAY_HEARD = 0.5
 # Tools that cannot be taken back or that touch his privacy (quitting an app
 # loses unsaved text; the camera): one model's word is not enough. The
 # classifier and the tool caller, asked separately, must both name the tool

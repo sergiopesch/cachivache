@@ -1128,7 +1128,7 @@ def test_a_play_with_nothing_named_runs_beside_other_calls_when_both_heard_music
         ((("play_music", {"query": "null"}), PAUSE), ("music_control", "none", 0.93, 0.95), ["media pause"]),
         ((PAUSE, ("play_music", {"query": None})), ("music_control", "none", 0.93, 0.95), ["media pause"]),
         # A weak or unsure classifier is no evidence.
-        ((("play_music", {"query": None}), DOWN), ("play_music", "none", 0.5, 0.9), ["volume -10"]),
+        ((("play_music", {"query": None}), DOWN), ("play_music", "none", 0.49, 0.9), ["volume -10"]),
         ((("play_music", {"query": None}), DOWN), ("play_music", "none", 0.9, 0.2), ["volume -10"]),
         ((("play_music", {"query": None}), DOWN), None, ["volume -10"]),
         # Beside "ignore" alone, nothing is left to run.

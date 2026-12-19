@@ -2136,7 +2136,9 @@ class Session:
             heard_play = (
                 f is not None
                 and f.route == "play_music"
-                and (f.confidence or 0.0) >= deciding.FAST_CONFIDENCE_FROM
+                # Round 48: "turn it down and put some music on" scored
+                # 0.80 to 0.84; the stray plays had another route on top.
+                and (f.confidence or 0.0) >= deciding.PLAY_HEARD
                 and (f.request or 0.0) >= deciding.FAST_REQUEST_FROM
             )
             kept = [c for c in calls if heard_play or not self._plays_anything(c)]

@@ -343,7 +343,7 @@ the test on a private bus. The fixture starts a second child
 (`/usr/bin/cat` waiting on an empty pipe) and checks that the actual
 app's unique sender cannot be bound to this other process.
 
-Call `createSurfaceSession(global, Main, proxy, sender, child, lookupPid, clock)`
+Call `createSurfaceSession(global, Main, proxy, sender, child, lookupPid, clock, newRevealPath)`
 only from a trusted launcher. The offline runner supplies these inputs.
 
 - `Main` comes from Shell. The proxy observes the well-known app name
@@ -358,12 +358,16 @@ only from a trusted launcher. The offline runner supplies these inputs.
   the query and checks the child and owner again after the reply.
 - Import `clock` from [clock.mjs](clock.mjs) inside Shell. Both the
   deadline source and the local paint checks use GLib monotonic time.
+- `newRevealPath()` creates a fresh D-Bus object path for each verified
+  binding. The fixture uses a new GLib UUID with hyphens removed under
+  `/test/reveal/`. Never recycle a path or accept one from the app.
 
 Reject a null session or a false result from `await session.ready`.
 Preparation returns null while the check is pending. Disable and
 ownership changes invalidate even a successful late reply. On reveal
-and before each paint the guard checks the local child identifier
-and cached owner without sending another bus request.
+and before each paint the guard checks the child identifier, cached
+owner and connection state locally. It rejects a closed connection
+even while the proxy still remembers its owner.
 
 ## The desktop launcher and an existing app
 
@@ -414,24 +418,39 @@ In the offline prototype, wait for launch verification before
 listening for requests. Call `session.prepare(message, sizes, observe, actor)`
 once for a new result. Build `message` inside Shell.
 
-- Take `connection` and `sender` directly from the receiving D-Bus
-  callback. They must match the connection used to check the launch
-  and the verified unique name. Never read them from the payload.
+- Take `connection`, `sender` and `path` directly from the receiving
+  D-Bus callback. Check the launch connection, verified unique name
+  and original object path. Never substitute the current path when
+  dispatching queued work.
 - The app supplies only `sequence`, an increasing positive uint32
   for that launch. Never wrap or reset it when the helper reconnects.
   At exhaustion refuse further requests for that launch.
-- An authenticated sequence is spent before checking for a busy slot
+- A reveal on the wrong path cannot spend a number. A valid request
+  spends its sequence before checking for a busy slot
   or reading the desktop. A cancellation or a failed placement cannot
   be retried when a gap opens. A foreign sender cannot advance the
   counter. Shell keeps only the largest number for each live child
   handle, including across a rebind to the same handle.
 
+## Delayed reveals after reconnect
+
+The largest sequence seen by Shell cannot cover a signal still in
+transit. After `await session.ready` succeeds, give the verified child
+`session.revealPath` for new requests only. The private fixture uses
+its existing pipe. Disable or owner loss retires the path. Drop queued
+work at the sender too. Never resend an old result on a fresh path.
+The path distinguishes bindings of the same child. The child and
+sender checks still establish identity.
+
 The [owner tests](#checking-the-launched-process) use unicast signals
 on a private bus. After the first label expires, Shell sends itself
-99, which must be refused. The GTK fixture sends 2 and gets a placement. After disable and rebind, 2 and 1
-must be rejected without observing the desktop. Only 3 can place a new
-label. The separate desktop launcher check simulates message metadata
-and verifies that a replacement process can start at 1 with a new sender.
+99, which must be refused. The GTK fixture sends 2 and gets a placement.
+Hold the callback metadata for 3 before disabling the helper. After
+rebinding to the same child, reject 2 and 1 on the new path and 3 on
+the retired path before reading the desktop. Only 4 on the new path
+can place a label. Look for `Rebind check passed` in both modes.
+The separate desktop launcher check simulates message metadata and
+verifies that a replacement process can start at 1 with a new sender.
 
 ## Result expiry
 
@@ -460,7 +479,7 @@ paint. Both must hide and unmap without a second request.
 
 The fixture supplies the live state locally. The installed app has no
 request interface. Wiring Stop, mask and result changes from the real
-app and discarding undelivered work on disconnect remain open.
+app and clearing the app's own outgoing queue on disconnect remain open.
 
 ## Stop and capture mask
 

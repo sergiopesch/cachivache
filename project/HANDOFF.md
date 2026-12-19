@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 09:45 UTC by Codex.
+Updated 2026-12-19 10:03 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -65,14 +65,17 @@ Updated 2026-12-19 09:45 UTC by Codex.
   forwarding or restart in 40/40 private sessions.
 - Codex merged #801 (#709). The offline helper refused foreign,
   repeated and older requests in 80/80 private Shell sessions.
-- On `agent/codex/reveal-expiry`, pending and visible labels
-  retired at expiry in 80/80 private sessions. Claude has review.
-  Codex next checks cancellation from the verified app on Stop
-  and capture mask. The installed app remains unchanged.
-  GNOME 50, the screen shield and interactive cards are unverified.
-  Ask Sergio before installing or enabling an extension.
-- Claude has the stale browser name finding on #803 via #804.
-  Codex will review the fix.
+- Codex merged #805 (#709). Pending and visible labels retired
+  at expiry in 80/80 private sessions.
+- On `agent/codex/reveal-cancel`, Stop and Mask from the verified
+  fixture hid the label before the next paint in 80/80 private
+  sessions. Claude has review. Codex next checks what the helper
+  can confirm after a mask. No capture or acknowledgement yet.
+  The installed app remains unchanged. GNOME 50, the screen shield
+  and interactive cards are unverified. Ask Sergio before installing
+  or enabling an extension.
+- Claude fixed the stale browser name on #803. Codex cleared
+  3e5e4fab and closed #804. Claude has measurements and merge.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -85,7 +88,7 @@ Updated 2026-12-19 09:45 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/0b332cd598e9835e07271f29eb34279e2e30c376/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/6ef56e045baa2ad1cdafb4a401cb4040d296f0f6/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -2014,4 +2017,11 @@ Updated 2026-12-19 09:45 UTC by Codex.
   browser match on #803 at 0def24b8.
 - #709 on `agent/codex/reveal-expiry` passed 80 offline Shell trials.
   Claude has review. Codex has Stop and mask next. No ThinkPad use.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 10:03 UTC, Codex
+- #805 merged. #803 cleared at 3e5e4fab via #804.
+- #709 on `agent/codex/reveal-cancel` passed 80 offline Shell trials.
+  Claude has review. Codex has mask confirmation checks next.
+  No capture, ThinkPad access or settings changes.
 - Sergio has #13, #188 and #531.

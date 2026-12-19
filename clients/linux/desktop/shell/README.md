@@ -69,17 +69,30 @@ replays the obsolete switch. Only the newest ID may switch pages,
 and only once. If the window is too tall, Shell cancels the request
 and checks that GTK refuses the cancelled switch.
 
-The switch opens an empty page. GTK replies when the widget is mapped.
-A hidden actor may never get another frame, so the reply must not depend
-on a GTK paint. Shell rechecks the plan before sending a separate delivery
-for that ID. GTK rejects early, repeated and retired deliveries. In the
-WebKit run the delivery reply waits for the page to report the card viewed.
+The fixture separates three events on the same one-use request.
 
-In the cancellation run, Shell calls the current guard's stop function
-after writing the switch and before reading GTK's reply. The actor must
-immediately leave the pick tree and stay masked through a Shell paint
-after the reply. The cancelled answer must never reach the label or
-WebKit. The next background answer must remain unread.
+1. GTK switches to the empty page. The stack child mapped synchronously
+   in these runs. A hidden actor may never get another frame, so the
+   switch reply does not depend on a GTK paint.
+2. Shell rechecks the plan and sends the answer. GTK acknowledges
+   submission immediately, even when WebKit has yet to render the card.
+3. After a Shell paint with the guard still valid, Shell confirms the
+   placement. GTK rejects early, duplicate, superseded and retired
+   confirmations. The WebKit fixture counts the card as read only after
+   both this confirmation and a matching heading observation. It can
+   hold one early observation and discards it on unmap.
+
+Each cancellation test calls the guard's stop function just after
+writing a command and before reading the reply. The actor must
+leave the pick tree immediately and stay masked through a Shell paint
+after the reply.
+
+- During the switch, the answer never reaches the label or WebKit.
+  Only the next background answer is unread.
+- During delivery, the answer reaches GTK but Shell withholds
+  confirmation. The first answer and the next background answer both
+  remain unread in WebKit. This withdraws the placement of a live
+  result. Stopping a task or dismissing its card is a separate action.
 
 In the normal run, calling the old guard's stop function must leave
 the result visible. GTK rejects withdrawals for the original view
@@ -130,11 +143,15 @@ answer and waits for the renderer to report a second, unread answer
 after withdrawal. The first answer must remain available and read.
 Only the new answer should count toward the unread badge.
 
-For both the label and WebKit, rerun at 1366 × 960 with
-`CACHIVACHE_TEST_CANCEL_SWITCH=1` inside `env -i`. Expect
-`Cancellation check passed` and `Retirement check passed`. On the
-software renderer here, use `WEBKIT_DISABLE_DMABUF_RENDERER=1` inside
-the same disposable environment for WebKit.
+For both the label and WebKit, rerun at 1366 × 960 with one of the
+following flags at a time inside `env -i`. Check for
+`Retirement check passed` on every run. On the software renderer here,
+use `WEBKIT_DISABLE_DMABUF_RENDERER=1` for WebKit in that environment.
+
+| Flag | Expected output |
+| --- | --- |
+| `CACHIVACHE_TEST_CANCEL_SWITCH=1` | `Cancellation check passed` |
+| `CACHIVACHE_TEST_CANCEL_DELIVERY=1` | `Delivery check passed` |
 
 The fixture inspects actor state. It cannot certify the final pixels,
 keyboard focus on a new map, input routing across the whole surface
@@ -203,11 +220,11 @@ actor selectable. Only the fixture sets opacity and hides its own actor.
 The private pipe tests delayed delivery to GTK. The ID correlates a
 reply with a request and does not authenticate a peer. Real integration
 must authenticate the connection and invalidate both ends on disconnect.
-GTK can still process a switch already sent. The fixture withholds the
-answer until Shell accepts the switch. This covers cancellation before
-that reply on an initially empty page. Cancellation during delivery,
-existing page content and peer loss remain unverified. Keep the
-prototype disconnected.
+The fixture covers cancellation during the switch and delivery on
+an initially empty page. Its confirmation applies only to the unread
+count of one synthetic answer. It cannot authorize a camera or provider
+disclosure. Existing page content, withdrawal during confirmation and
+peer loss remain unverified. Keep the prototype disconnected.
 
 The GNOME 50 APIs, bounds of actual painted content, ownership checks and
 first-frame and focus behaviour still need verification in Shell.

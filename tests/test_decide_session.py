@@ -3,6 +3,7 @@ tool it names runs directly. Offline: the decision and the answer tier are
 stubbed, no network."""
 
 import asyncio
+import contextlib
 import json
 from contextlib import asynccontextmanager
 
@@ -1191,6 +1192,107 @@ def test_leaving_out_a_play_never_promotes_an_open_or_the_camera(monkeypatch, ot
     assert not _lines(seen)
 
 
+QUEUE = (*CAPS, "requests.queue")
+FRANCE = ("web_answer", {"question": "What is the capital of France?"})
+PERU = ("web_answer", {"question": "What is the capital of Peru?"})
+
+
+def _all(monkeypatch, said, *, capabilities=QUEUE, fail_on=None, stop_after=None):
+    """Say `said` and wait for every task of the turn; returns (events,
+    planned, requests the answer tier got, task titles in order, times the
+    decision step was asked)."""
+    planned, asked = [], []
+
+    async def answer(request, provider, key, **k):
+        asked.append(request)
+        if request == fail_on:
+            return None
+        return answers.Outcome("answer", f"About: {request}", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def go():
+        async with _session(monkeypatch, capabilities=capabilities) as (ws, s):
+            original = s.plan
+
+            async def plan(*a, **k):
+                planned.append(k.get("request"))
+                return await original(*a, **k)
+
+            s.plan = plan
+            await s.start(said, user=True, stt_ms=5)
+            seen = []
+            async with asyncio.timeout(5):
+                while s.turn_busy() or (s.chain is not None and not s.chain.done()):
+                    try:
+                        async with asyncio.timeout(0.1):
+                            seen.append(json.loads(await ws.recv()))
+                    except TimeoutError:
+                        continue
+                    if stop_after and len(asked) >= stop_after and not s.stopping:
+                        await s.stop()
+            return seen, [t.title for t in s.tasks.list()], [t.status for t in s.tasks.list()]
+
+    seen, titles, states = asyncio.run(go())
+    return seen, planned, asked, titles, states
+
+
+def test_two_questions_in_one_sentence_are_each_looked_up_in_order(monkeypatch):
+    # Round 37 and both replay gates: only the first was answered.
+    heard = []
+    _decides(monkeypatch, FRANCE, PERU, heard=heard)
+    said = "What's the capital of France and what's the capital of Peru?"
+    seen, planned, asked, titles, states = _all(monkeypatch, said)
+    assert asked == ["What is the capital of France?", "What is the capital of Peru?"]
+    assert titles == asked and states == ["done", "done"]
+    # The second is the step's own wording: not decided again, not planned.
+    assert len(heard) == 1 and not planned and not _lines(seen)
+
+
+def test_three_lookups_of_different_kinds_all_run(monkeypatch):
+    _decides(monkeypatch, FRANCE, ("shop", {"query": "white sneakers"}), PERU)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Capital of France, white sneakers, capital of Peru.")
+    assert asked == ["What is the capital of France?", "shop for white sneakers", "What is the capital of Peru?"]
+    assert states == ["done"] * 3 and not planned
+
+
+@pytest.mark.parametrize(
+    "calls, kw",
+    [
+        ((FRANCE, PERU), {"capabilities": CAPS}),  # a client that would not wait for the second
+        ((FRANCE, FRANCE), {}),  # the same thing twice
+        ((FRANCE, PERU, FRANCE, PERU), {}),  # more than three
+        ((FRANCE, ("open_app", {"name": "Calculator"})), {}),  # not only lookups
+        ((FRANCE, ("close", {"what": "brave", "scope": "all_windows"})), {}),
+    ],
+)
+def test_anything_else_keeps_the_first_call_only(monkeypatch, calls, kw):
+    _decides(monkeypatch, *calls)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Capital of France and the other thing.", **kw)
+    assert asked == ["What is the capital of France?"] and len(titles) == 1 and not _lines(seen)
+
+
+def test_a_question_asked_sideways_is_not_split_into_lookups(monkeypatch):
+    _decides(monkeypatch, FRANCE, PERU)
+    said = "I wonder what the capital of France is and what the capital of Peru is."
+    seen, planned, asked, titles, states = _all(monkeypatch, said)
+    assert len(titles) == 1 and len(asked) <= 1
+
+
+def test_a_lookup_that_fails_ends_the_ones_after_it(monkeypatch):
+    _decides(monkeypatch, FRANCE, PERU)
+    seen, planned, asked, titles, states = _all(
+        monkeypatch, "Capital of France and capital of Peru?", fail_on="What is the capital of France?"
+    )
+    assert asked == ["What is the capital of France?"] and not planned and states == ["done", "done"]
+
+
+def test_a_stop_ends_the_lookups_still_waiting(monkeypatch):
+    _decides(monkeypatch, FRANCE, PERU, ("shop", {"query": "white sneakers"}))
+    seen, planned, asked, titles, states = _all(monkeypatch, "Capital of France, of Peru, and sneakers.", stop_after=1)
+    assert "shop for white sneakers" not in asked and not planned
+
+
 @pytest.mark.parametrize(
     "said, routed",
     [
@@ -1278,3 +1380,97 @@ def test_an_asked_about_open_stays_unplanned_when_its_task_is_activated_again(mo
 
     seen, planned = asyncio.run(go())
     assert not planned and not _lines(seen)
+
+
+@pytest.mark.parametrize("when", ["waiting", "completed", "failed", "stopped"])
+def test_a_lookup_task_is_never_activated_into_the_planner(monkeypatch, when):
+    # Codex on #772: the title is the step's wording, not his instruction.
+    _decides(monkeypatch, FRANCE, ("web_answer", {"question": "type hello"}))
+    planned, asked = [], []
+    gate = asyncio.Event()
+
+    async def answer(request, provider, key, **k):
+        asked.append(request)
+        if when == "waiting":
+            await gate.wait()
+        if when == "failed":
+            return None
+        return answers.Outcome("answer", "Done.", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def go():
+        async with _session(monkeypatch, capabilities=QUEUE) as (ws, s):
+            original = s.plan
+
+            async def plan(*a, **k):
+                planned.append(1)
+                return await original(*a, **k)
+
+            s.plan = plan
+            await s.start("Capital of France and the other thing?", user=True, stt_ms=5)
+            async with asyncio.timeout(5):
+                while len(s.tasks.list()) < 2:
+                    await asyncio.sleep(0.01)
+                if when == "stopped":
+                    await s.stop()
+                elif when != "waiting":
+                    while s.turn_busy() or s.chain is None or not s.chain.done():
+                        await asyncio.sleep(0.01)
+            refused = 0
+            for task in s.tasks.list():
+                try:
+                    await s.receive(json.dumps({"type": "task.activate", "data": {"task_id": task.id}}))
+                except Exception:
+                    refused += 1
+                await asyncio.sleep(0.05)
+            gate.set()
+            await s.stop()
+            return refused, len(s.tasks.list())
+
+    refused, listed = asyncio.run(go())
+    assert not planned and refused == listed == 2
+
+
+def test_a_lookup_that_ends_on_an_exception_ends_the_ones_after_it(monkeypatch):
+    _decides(monkeypatch, FRANCE, PERU)
+    asked = []
+
+    async def answer(request, provider, key, **k):
+        asked.append(request)
+        if len(asked) == 1:
+            raise asyncio.CancelledError()
+        return answers.Outcome("answer", "Done.", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def go():
+        async with _session(monkeypatch, capabilities=QUEUE) as (ws, s):
+            await s.start("Capital of France and capital of Peru?", user=True, stt_ms=5)
+            async with asyncio.timeout(5):
+                while s.chain is None or not s.chain.done():
+                    await asyncio.sleep(0.01)
+            labels = []
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(0.3):
+                    while True:
+                        ev = json.loads(await ws.recv())
+                        if ev["type"] == "computer.label.updated":
+                            labels.append(ev["data"])
+            return [t.status for t in s.tasks.list()], s.turn_busy(), s.current, labels
+
+    states, busy, current, labels = asyncio.run(go())
+    assert asked == ["What is the capital of France?"] and states == ["done", "done"] and not busy
+    # The turn is given back: nothing is current and the label is not left on Thinking.
+    assert current is None and "Listening" in json.dumps(labels[-1])
+
+
+def test_several_lookups_the_classifier_heard_no_request_for_are_dropped(monkeypatch):
+    # Bot review on #772: the veto for one made-up lookup holds for several.
+    _decides(monkeypatch, FRANCE, PERU, fast=("ignore", "none", 1.0, 0.07))
+    seen, planned, asked, titles, states = _all(monkeypatch, "So yeah, anyway, never mind all that.")
+    assert not asked and not planned and len(titles) == 1 and not _lines(seen)
+    # Only when it is sure: a weak "ignore" still lets them run.
+    _decides(monkeypatch, FRANCE, PERU, fast=("ignore", "none", 0.43, 0.08))
+    seen, planned, asked, titles, states = _all(monkeypatch, "Capital of France and capital of Peru?")
+    assert len(asked) == 2

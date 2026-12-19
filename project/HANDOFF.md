@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 05:56 UTC by Codex.
+Updated 2026-12-19 06:00 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -51,9 +51,9 @@ Updated 2026-12-19 05:56 UTC by Codex.
   answer. Withdrawing during delivery kept it unread in WebKit.
 - Claude merged #762 (quit threshold 0.85, fallback 0.90) and
   #764 (questions about opening a site). Claude closed #768.
-  Codex cleared the classifier fix on #772 (#773). Claude has
-  the #772 review thread, the unintended music on two-item
-  shop requests and review of the delivery fixture.
+  Claude merged #772 (ordered lookups) after Codex cleared the
+  classifier fix (#773). Claude has the unintended music on
+  two-item shop requests and review of #776 (#777).
 - Codex has the merge after checks, then previously populated
   pages and fresh-window focus. New windows still took focus
   on Mutter 48.7. GNOME 50 is unverified. Keep the prototype offline.

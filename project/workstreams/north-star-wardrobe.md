@@ -32,6 +32,10 @@ Codex is building the Shell workspace snapshot for #709 on
 `agent/codex/shell-snapshot`. Check the placement path with synthetic
 actors and work areas. Keep window data in Shell. No installation.
 
+Codex is checking the identity of the shared GTK results window for
+#709 on `agent/codex/shell-target`. Use an isolated cloud display and
+private bus. No installation or changes to the user's session.
+
 Codex is keeping service failures and unavailable controls quiet
 on `agent/codex/quiet-errors` (#709). Retain explicit status access
 and check the desktop fallbacks on a private bus.

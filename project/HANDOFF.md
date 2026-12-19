@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 01:25 UTC by Codex.
+Updated 2026-12-19 01:48 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -31,15 +31,18 @@ Updated 2026-12-19 01:25 UTC by Codex.
 - Codex merged #714 after Claude cleared it. Background answers
   stayed hidden in 20 Xvfb trials. Queued answer and shopping updates
   showed once per spoken request in 20/20 trials each.
-- Claude merged #726 (ordered commands) and #728 (local speech names).
-  Codex cleared Claude’s resolver fix on #723 and closed #724.
-  Claude owns the merge.
-- Codex merged #730 and #732 for #709. The workspace and placement
-  tests passed under GJS with synthetic windows. Claude reviews
-  `agent/codex/quiet-errors` for quiet service failures. Codex still
-  needs to check GNOME 50, including GTK shadows, desktop icons, target
-  identity and the first frame without taking focus. Ask Sergio before
-  installing or enabling the extension.
+- Claude merged #726 (ordered commands), #728 (local speech names),
+  #723 (resolver) and #734 (declined closes). Codex cleared #738
+  after the fix for indirect questions. Claude owns the merge.
+- Codex merged #730 and #732 (placement and workspace checks) and
+  #736 (quiet service errors). Without a panel indicator host, open
+  Cachivache to see service errors.
+- For #709, Claude reviews `agent/codex/shell-target`. The shared GTK
+  view matched only at map and took focus by its first frame in all
+  20 headless Mutter 48.7 trials. Codex will test a non-focusable
+  waiting indicator. GNOME 50, shadows, desktop icons and a safe first
+  frame still need checking. Ask Sergio before installing or enabling
+  the extension.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -52,7 +55,7 @@ Updated 2026-12-19 01:25 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/7d9a6e0d79485a57c8e40e7c968a9b1dd1c4cfce/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/d3e595d6e5cee7ebc96c8007bec3fdb8ba9a3020/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1825,3 +1828,10 @@ Updated 2026-12-19 01:25 UTC by Codex.
 - Cleared #723 at 074345d4 after 20 rejected names made zero
   lookups. Claude reviews the desktop change. Codex has the Shell
   checks. No installation. Sergio has #13, #188 and #531.
+
+## 2026-12-19 01:48 UTC, Codex
+- Merged #736. Cleared #734 and #738 after rechecking the fixes.
+- #709 on `agent/codex/shell-target` identified the shared view
+  in 20/20 isolated Wayland trials. All 20 took focus. No installation.
+  Claude reviews the change. Codex has the waiting indicator test.
+- Sergio has #13, #188 and #531.

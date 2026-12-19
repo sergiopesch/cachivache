@@ -2304,21 +2304,51 @@ class Session:
                 await self._not_a_request(t, max(decision.ms.values(), default=0.0))
                 return _DECIDED
             if music and not deciding.play_asked(f):
-                kept = [c for c in calls if not self._names_music(c)]
+                # Round 57: the music was stopped, but the thing the tool
+                # caller had named as music got no card (13 of 20 runs on
+                # one line), and when both things were named as music
+                # nothing ran. Where the classifier, sure of it, read the
+                # sentence as shopping, the two readers differ only on the
+                # tool: its tool, the tool caller's words.
+                shopping = (
+                    f is not None
+                    and f.route == "shop"
+                    and (f.confidence or 0.0) >= deciding.FAST_CONFIDENCE_FROM
+                    and (f.request or 0.0) >= deciding.FAST_REQUEST_FROM
+                )
+                kept, sought = [], {str(c.args.get("query") or "").casefold() for c in calls if c.name == "shop"}
+                for c in calls:
+                    if not self._names_music(c):
+                        kept.append(c)
+                        continue
+                    words = " ".join(str(c.args["query"]).split())
+                    if shopping and words.casefold() not in sought:
+                        sought.add(words.casefold())
+                        kept.append(deciding.Call("shop", {"query": words}))
                 share = "none" if f is None or f.play is None else format(f.play, ".2f")
                 # As for a play with no line (Codex on #756): only what
                 # could have run without it; an app, a site, a close or
                 # the camera is never promoted by leaving the play out.
-                safe = not kept or (
-                    self._runs_alone(kept[0], said)
-                    if len(kept) == 1
-                    else not answers.wondered(said)
-                    and (self._decided_chain(kept, said) is not None or self._decided_lookups(kept) is not None)
-                )
-                if not safe:
+
+                def safe(left):
+                    if len(left) <= 1:
+                        return not left or self._runs_alone(left[0], said)
+                    if answers.wondered(said):
+                        return False
+                    return self._decided_chain(left, said) is not None or self._decided_lookups(left) is not None
+
+                without = [c for c in calls if not self._names_music(c)]
+                if not safe(kept) and len(kept) != len(without):
+                    # A client that cannot run them one after another.
+                    kept = without
+                if not safe(kept):
                     log(f"task {t.id} decide: music nobody asked for beside other calls (play share {share})")
                     return None
-                log(f"task {t.id} decide: a play beside other calls was left out (play share {share})")
+                turned = sum(c.name == "shop" for c in kept) - sum(c.name == "shop" for c in calls)
+                log(
+                    f"task {t.id} decide: a play beside other calls was left out (play share {share})"
+                    + (f", {turned} read as shopping" if turned else "")
+                )
                 calls = kept
         took = max(decision.ms.values(), default=0.0)  # the two calls overlap
         log(

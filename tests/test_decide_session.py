@@ -1586,3 +1586,33 @@ def test_a_weak_ignore_does_not_stop_what_stood_beside_unasked_music(monkeypatch
     _decides(monkeypatch, SNEAKERS, DOWN, fast=("ignore", "none", 0.43, 0.07), play=0.0)
     seen, planned, asked = _go(monkeypatch, RAMBLE)
     assert _lines(seen) == ["volume -10"] and not planned
+
+
+def test_what_was_named_as_music_is_shopped_for_when_the_classifier_heard_shopping(monkeypatch):
+    # Round 57: the item read as music got no card in 13 of 20 runs.
+    _decides(monkeypatch, SNEAKERS, JEANS, fast=SHOP_HEARD, play=0.0)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Show me white sneakers and black jeans.")
+    assert asked == ["shop for white sneakers", "shop for black jeans"] and not _lines(seen) and not planned
+
+
+def test_two_things_both_named_as_music_are_both_shopped_for(monkeypatch):
+    # Round 57: nothing was left to run and the not-a-request notice showed.
+    trousers = ("play_music", {"query": "blue trousers"})
+    _decides(monkeypatch, ("play_music", {"query": "black jacket"}), trousers, fast=SHOP_HEARD, play=0.0)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Find me a black jacket and blue trousers.")
+    assert asked == ["shop for black jacket", "shop for blue trousers"] and not _lines(seen)
+
+
+def test_music_naming_what_is_already_shopped_for_adds_no_second_search(monkeypatch):
+    _decides(monkeypatch, ("play_music", {"query": "Black  Jeans"}), JEANS, fast=SHOP_HEARD, play=0.0)
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=DONE)
+    assert asked == ["shop for black jeans"] and not _lines(seen)
+
+
+@pytest.mark.parametrize(
+    "fast", [("shop", "none", 0.6, 0.97), ("weather", "none", 0.95, 0.97), ("shop", "none", 0.95, 0.3)]
+)
+def test_unasked_music_is_only_left_out_when_the_classifier_is_not_sure_of_shopping(monkeypatch, fast):
+    _decides(monkeypatch, SNEAKERS, JEANS, fast=fast, play=0.0)
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=DONE)
+    assert asked == ["shop for black jeans"] and not _lines(seen)

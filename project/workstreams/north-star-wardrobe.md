@@ -28,6 +28,10 @@ Codex is implementing the Shell extension's placement calculation
 and revalidation on `agent/codex/shell-placement` (#709). Test with
 synthetic window bounds only. No installation or enablement.
 
+Codex is building the Shell workspace snapshot for #709 on
+`agent/codex/shell-snapshot`. Check the placement path with synthetic
+actors and work areas. Keep window data in Shell. No installation.
+
 Codex is checking delayed card actions across Stop and replay on
 `agent/codex/stage-clicks` (#506, #261).
 

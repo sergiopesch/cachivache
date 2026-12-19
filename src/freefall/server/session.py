@@ -1849,6 +1849,15 @@ class Session:
             return True
         return bool(self._NOT_A_NAME.search(intent.text))
 
+    @staticmethod
+    def _plays_anything(call) -> bool:
+        """A decided play that names no music. The tool caller sometimes
+        writes the missing value as a word ("null") instead of leaving it
+        out: that is not something to search for."""
+        if call.name != "play_music":
+            return False
+        return str(call.args.get("query") or "").strip().lower() in ("", "null", "none")
+
     def _decide_services(self) -> list[str]:
         """The services a whole utterance goes to for the decision step, or
         [] when it is off or cannot run here."""
@@ -1870,7 +1879,7 @@ class Session:
         a = call.args
         match call.name:
             case "play_music":
-                return f"play {a['query']}" if str(a.get("query") or "").strip() else "play music"
+                return "play music" if cls._plays_anything(call) else f"play {a['query']}"
             case "music_control":
                 return cls._DECIDE_MEDIA.get(a.get("action"))
             case "volume":
@@ -2105,6 +2114,18 @@ class Session:
                 return await self._out_of_time(t)
             return None
         calls = [c for c in decision.calls if c.name != "ignore"]
+        if len(calls) > 1:
+            # Round 45: beside two weather questions the tool caller once
+            # added a play with nothing named, and music he never asked for
+            # started. Music with nothing named is the weakest thing a
+            # reader can claim: beside other calls it runs only when the
+            # classifier heard a request about the music as well.
+            f = decision.fast
+            heard_music = f is not None and f.route in ("play_music", "music_control")
+            kept = [c for c in calls if heard_music or not self._plays_anything(c)]
+            if len(kept) != len(calls):
+                log(f"task {t.id} decide: a play with nothing named was left out")
+                calls = kept
         took = max(decision.ms.values(), default=0.0)  # the two calls overlap
         log(
             f"task {t.id} decide: {decision.source} {took:.0f}ms "

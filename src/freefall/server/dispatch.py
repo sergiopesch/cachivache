@@ -337,7 +337,7 @@ class WireSink(Executor):
         # True only while the brain runs its own `quit` line for a request
         # that named the app: a model never quits one.
         self.quit_ok = False
-        self.no_opens = False  # set per plan: a close or hide in the full-screen Linux session
+        self.no_opens = False  # set per plan: no launch asked for, in the full-screen Linux session
         self.clipboard_said = False
 
     async def execute(self, cmd, frame):
@@ -360,7 +360,7 @@ class WireSink(Executor):
         if cmd.verb == "open" and self.address is not None and "open.url_in_app" not in s.capabilities:
             return ExecResult(cmd, error="bad_command: this client cannot open an address in a named browser")
         if cmd.verb == "open" and self.no_opens:
-            return ExecResult(cmd, error="bad_command: he asked to close or hide something; nothing is opened for it")
+            return ExecResult(cmd, error="bad_command: nothing he said asks to open an app here")
         if cmd.verb == "quit" and not (self.quit_ok and "quit.app" in s.capabilities):
             return ExecResult(cmd, error="bad_command: only a spoken request that names the app quits it")
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:

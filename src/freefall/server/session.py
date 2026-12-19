@@ -3547,15 +3547,27 @@ class Session:
                 raise ValueError("waiting for a fresh frame")
             self.fresh_after = None
 
-    # A request to close, quit, hide or minimise something (English and
-    # Spanish). In the full-screen Linux session the planner may not open
-    # anything for it: an open is all it can run there, and it re-opened the
-    # very app (Sergio's test, 19 Dec 12:28Z).
-    _CLOSE_OR_HIDE = re.compile(
-        r"\b(?:close|closing|quit|exit|shut|kill|hide|minimi[sz]e|minimi[sz]ing|cierra|cerrar|cierre|ci[eé]rralo|"
-        r"sal(?:ir)? de|minimiza|minimizar|minim[ií]zalo|oculta|ocultar|esconde|esconder|quita|quitar)\b",
+    # Positive evidence that he asked to launch something (English and
+    # Spanish). In the full-screen Linux session an open is all the planner
+    # can run, and it re-opened the very app he asked to close (Sergio's
+    # test, 19 Dec 12:28Z), so there it may open only for such a request.
+    _LAUNCH = re.compile(
+        r"\b(?:open\w*|launch\w*|start\w*|run|go (?:to|on)|take me to|pull up|bring up|switch to|cambia a"
+        r"|abr\w+|[aá]bre\w*|inici\w+|lanz\w+|arranc\w+|ejecut\w+|ve a|vete a|ll[eé]vame a)\b",
         re.I,
     )
+    _MINIMISE = re.compile(r"\bminim\w*", re.I)
+
+    def planner_may_open(self, said: str) -> bool:
+        """Outside the full-screen Linux session, always. There, only for
+        words that ask to launch something and refuse nothing: no close,
+        hide or minimise, no "don't open", no question (Codex on #825)."""
+        if not self.screen_unreachable():
+            return True
+        text = said.replace("\u2019", "'")
+        if self._NOT_OPEN.search(text) or self._MINIMISE.search(text) or self._NO_OPEN.search(text):
+            return False
+        return bool(self._LAUNCH.search(text))
 
     def screen_unreachable(self) -> bool:
         """Clicks and keys cannot run here: a Linux Background session with
@@ -3575,7 +3587,7 @@ class Session:
         # app he asked to close or minimise go out. Enforced in dispatch.
         executor = getattr(b, "executor", None)
         if executor is not None:
-            executor.no_opens = self.screen_unreachable() and bool(self._CLOSE_OR_HIDE.search(request or t.title))
+            executor.no_opens = not self.planner_may_open(request or t.title)
         try:
             await self._drop_working()  # the planner hides the stage; nothing waits under the mask
             await self.publish_tasks()

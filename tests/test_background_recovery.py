@@ -475,7 +475,20 @@ def test_a_session_with_a_target_or_on_macos_is_not_blind(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "said", ["Minimise Brave.", "Minimiza Brave.", "Close all Brave windows.", "Cierra Brave.", "Hide Brave please."]
+    "said",
+    [
+        "Minimise Brave.",
+        "Minimiza Brave.",
+        "Close all Brave windows.",
+        "Cierra Brave.",
+        "Hide Brave please.",
+        # Codex on #825, second round.
+        "¿Puedes cerrarme Brave?",
+        "Ciérrame Brave, por favor.",
+        "Minimízame Brave.",
+        "No abras Brave.",
+        "Don't open Brave.",
+    ],
 )
 def test_a_blind_close_or_hide_never_sends_an_open_even_on_the_first_turn(monkeypatch, said):
     # Codex on #825: the planner's first line was open "Brave" and it went out.
@@ -496,14 +509,15 @@ def test_a_blind_close_or_hide_never_sends_an_open_even_on_the_first_turn(monkey
     asyncio.run(run())
 
 
-def test_an_explicit_open_in_a_blind_session_still_opens(monkeypatch):
+@pytest.mark.parametrize("said", ["Open Brave and then the downloads page.", "Abre Brave.", "Switch to Brave."])
+def test_an_explicit_open_in_a_blind_session_still_opens(monkeypatch, said):
     seen = []
     planner(monkeypatch, [['open "Brave"', 'done "opened"']], seen)
 
     async def run():
         async with client("background", platform="linux") as (ws, s):
             s.cfg.provider = "openrouter:test/planner"
-            await send(ws, "input.text.append", text="Open Brave and then the downloads page.")
+            await send(ws, "input.text.append", text=said)
             c = (await until(ws, "computer.commands"))["cmds"][0]
             assert c["line"] == 'open "Brave"'
             await ack(ws, c)

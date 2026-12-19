@@ -555,7 +555,27 @@ repository root.
 cargo test --locked --manifest-path clients/Cargo.toml -p freefall-linux --features pipewire --lib pw::tests
 ```
 
-These tests do not verify the timestamps of a live GNOME stream or
+To check timestamps through a running stream, run this opt-in test
+from the repository root. It needs the cached Cargo dependencies,
+a C compiler, pkg-config, Python 3, PipeWire with `pw-link`, and
+Bubblewrap with permission to create namespaces.
+
+```sh
+clients/linux/tests/stream_time/run.sh
+```
+
+The [fixture](../../tests/stream_time/) starts a private daemon and
+links a 16 × 8 synthetic video source to the Linux reader. Each pixel
+identifies the timestamp case. The reader sets a boundary before
+connecting. All four pictures arrive later. Only a current timestamp
+may put the picture after that boundary. A timestamp five seconds
+in the past puts it before the boundary throughout the four-second
+trial. Future and invalid timestamps must leave its age unknown.
+
+All four cases passed in 20 independent runs with PipeWire 1.4.2.
+Substituting the arrival time for a valid production time failed on
+the delayed picture. This tests transport with synthetic timestamps.
+It does not verify the timestamps GNOME assigns to a real paint or
 authorize a capture.
 
 ## App exit and helper disable

@@ -17,11 +17,12 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex connected [one-use result requests](../../clients/linux/desktop/shell/README.md#from-a-spoken-request-to-a-shell-signal)
-to the offline sender on `agent/codex/result-request` (#709),
-following #877. The hidden stage stayed unread in 10 WebKit runs
-and 40 more runs with simulated replies. Next connect Stop and Mask
-to Shell for requests already sent. Keep installed behaviour unchanged.
+Codex connected [stage withdrawals](../../clients/linux/desktop/shell/README.md#from-a-spoken-request-to-a-shell-signal)
+to the offline sender on `agent/codex/result-withdrawal` (#709),
+following #879. Shell rejected delayed requests after Stop and Mask
+in 40 private sessions and 10 with WebKit. Only a number crossed the
+bus. Next check withdrawal from the stage with a visible label.
+Keep installed behaviour unchanged. No permission to capture.
 
 Codex is checking delayed reveal requests after a Shell helper
 reconnect on `agent/codex/reveal-binding` (#709). Private bus and

@@ -545,10 +545,11 @@ async function checkQueuedExpiry(session, send, label, check, waitFor) {
 function liveDelivery(extension, sender, session, label, sequence, check, expectRefusal) {
     const path = session.revealPath;
     const expected = [
-        ['Stop', sequence - 2], ['Reveal', sequence - 2],
-        ['Mask', sequence - 1], ['Reveal', sequence - 1],
+        ['Reveal', sequence - 2], ['Stop', sequence - 2],
+        ['Reveal', sequence - 1], ['Mask', sequence - 1],
         ['Reveal', sequence], ['Reveal', sequence + 1],
     ];
+    let inFlight = null;
     const delivery = {count: 0, error: null, handle: null, delayed: null};
     extension.listen(sender, (connection, source, address, _iface, member, args) => {
         const next = expected[delivery.count++];
@@ -559,11 +560,13 @@ function liveDelivery(extension, sender, session, label, sequence, check, expect
             check(next && member === next[0] && number === next[1] &&
                 address === (member === 'Reveal' ? path : '/test'), 'unexpected GTK delivery');
             const message = {connection, sender: source, path: address, sequence: number};
-            if (member !== 'Reveal')
+            if (member !== 'Reveal') {
                 session.cancelThrough(message);
-            else if (number < sequence)
-                expectRefusal(message);
-            else if (number === sequence)
+                expectRefusal(inFlight);
+                inFlight = null;
+            } else if (number < sequence) {
+                inFlight = message;
+            } else if (number === sequence)
                 delivery.handle = allocate(label, check, {session, message, result: liveResult(sequence)});
             else
                 delivery.delayed = message;

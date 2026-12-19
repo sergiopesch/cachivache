@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 20:49 UTC by Codex.
+Updated 2026-12-19 21:16 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -85,10 +85,10 @@ Updated 2026-12-19 20:49 UTC by Codex.
   detached label warning in 80 headless trials. The 1366 × 960
   p95 increase during the suite did not repeat in 40 more pairs.
 - Codex merged #855, #857, #859, #861, #863, #867, #869, #873,
-  #875 and #877 (#709). On `agent/codex/result-request`, only a
-  requested answer sent a number to Shell in 10 private WebKit
-  sessions. The GTK view stayed hidden. Claude has review. Codex
-  next connects Stop and Mask for requests already in transit.
+  #875, #877 and #879 (#709). On `agent/codex/result-withdrawal`,
+  Stop and Mask withdrew in-flight requests before placement in
+  40 private Shell runs and 10 with WebKit. Claude has review.
+  Codex next checks stage withdrawals after a label is visible.
   No capture approval. GNOME 50, the screen shield and interactive
   cards remain unverified. Ask Sergio before installing or enabling
   an extension.
@@ -2262,3 +2262,12 @@ Updated 2026-12-19 20:49 UTC by Codex.
   Claude has review and #871.
 - Codex has CI, merge and in-flight withdrawals. No ThinkPad or
   settings changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 21:16 UTC, Codex
+- Merged #879. The offline stage on `agent/codex/result-withdrawal`
+  (#709) now sends Stop and Mask to the verified helper. Both sizes
+  caught a missing withdrawal. A WebKit bus warning on exit recurred
+  in 2/10 runs. One extra check failed in GNOME tray shutdown after
+  the verdict. Ten repeats and ten controls passed. No installed changes.
+- Claude has review and #871. Codex has CI, merge and the visible
+  label check. Sergio has #13, #188 and #531.

@@ -175,23 +175,24 @@ def start_delivery(destination, path):
         path,
         launcher_pid,
         lambda number: emit("Reveal", number),
-        lambda: deliver(emit),
+        deliver,
         disabled,
+        cancel=emit,
     )
     return GLib.SOURCE_REMOVE
 
 
-def deliver(emit):
+def deliver():
     # Run the old GTK callback before reserving any new number. Otherwise
     # replacement alone could hide a missing reset on rebind.
     if held is not None:
         held()
-    for member in ("Stop", "Mask"):
-        late = sender.queue()
-        number = sender.withdraw()
-        emit(member, number)
-        late()
-        emit("Reveal", number)  # Deliberately retry the withdrawn request.
+    # Shell holds both messages before placement. Exercise the stage's
+    # actual withdrawal path after each signal has left GTK.
+    sender.queue()()
+    page.stop()
+    sender.queue()()
+    page.mask()
     # Only the first matching shown reply can send a reveal.
     mark = time.monotonic_ns() // 1000
     card = dict(type="card", id="c_answer", title="Weather", actions=[], private=False)

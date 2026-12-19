@@ -381,3 +381,54 @@ def test_failure_to_watch_helper_removes_the_app_watch(helper_bus, monkeypatch):
     sender = RevealSender()
     sender.watch(bus, APP, ":1.1", "/test", 123, lambda _: None, lambda: None)
     assert bus.app_removed == [1] and not callbacks and sender.queue() is None
+
+
+def test_interrupt_spends_once_per_limit_and_never_crosses_bindings():
+    sender, sent = RevealSender(), []
+
+    def cancel(member, number):
+        sent.append((member, number))
+        sender.interrupt()
+
+    sender.bind(sent.append, cancel=cancel)
+    sender.queue()()
+    late = sender.queue()
+    sender.interrupt(mask=True)
+    late()
+    sender.interrupt()
+    sender.queue()()
+    sender.bind(sent.append, cancel=cancel)
+    sender.interrupt(mask=True)
+    sender.queue()()
+    sender.interrupt()
+    assert sent == [1, ("Mask", 2), 3, 4, ("Stop", 4)]
+
+
+@pytest.mark.parametrize("failure", ["closed", "send", None])
+def test_verified_withdrawal_retires_on_connection_failure(helper_bus, failure):
+    bus, watches, queries, callbacks, removed, unsubscribed = helper_bus
+    sender, sent = RevealSender(), []
+
+    def cancel(member, number):
+        if failure == "send":
+            raise OSError("closed during withdrawal")
+        sent.append((member, number))
+
+    sender.watch(bus, APP, ":1.1", "/test", 123, sent.append, lambda: None, cancel=cancel)
+    bus.app_watches[0][0](bus, APP, ":1.9")
+    watches[0][0](bus, ":1.1", ":1.1")
+    queries[0](bus, 123)
+    assert sender.queue() is None
+    sender.interrupt()
+    reply_ready(bus, callbacks[0])
+    sender.queue()()
+    bus.is_closed = lambda: failure == "closed"
+    sender.interrupt()
+    if failure:
+        assert sent == [1] and sender.queue() is None
+        assert removed == unsubscribed == [1]
+    else:
+        assert sent == [1, ("Stop", 1)]
+        sender.queue()()
+        sender.interrupt(mask=True)
+        assert sent[-2:] == [2, ("Mask", 2)]

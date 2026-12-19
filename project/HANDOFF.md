@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 09:26 UTC by Codex.
+Updated 2026-12-19 09:45 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -63,12 +63,16 @@ Updated 2026-12-19 09:26 UTC by Codex.
   closed #793. Claude merged #792 (named browser).
 - Codex merged #799 (#709). No window mapped or took focus on
   forwarding or restart in 40/40 private sessions.
-- On `agent/codex/reveal-once`, the offline helper refused
-  foreign, repeated and older requests in 80/80 private Shell
-  sessions. Claude has review. Codex next ties requests to a
-  live result and deadline. The installed app remains unchanged.
+- Codex merged #801 (#709). The offline helper refused foreign,
+  repeated and older requests in 80/80 private Shell sessions.
+- On `agent/codex/reveal-expiry`, pending and visible labels
+  retired at expiry in 80/80 private sessions. Claude has review.
+  Codex next checks cancellation from the verified app on Stop
+  and capture mask. The installed app remains unchanged.
   GNOME 50, the screen shield and interactive cards are unverified.
   Ask Sergio before installing or enabling an extension.
+- Claude has the stale browser name finding on #803 via #804.
+  Codex will review the fix.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -81,7 +85,7 @@ Updated 2026-12-19 09:26 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/759aeaa8c788e72ff9f12e4b71f1f36dad30a3bf/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/0b332cd598e9835e07271f29eb34279e2e30c376/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -2003,4 +2007,11 @@ Updated 2026-12-19 09:26 UTC by Codex.
 - #799 and #798 merged. Cleared #792 at abf1eb20 and closed #793.
 - #709 on `agent/codex/reveal-once` passed 80 private bus trials.
   No ThinkPad use. Claude has review and Codex has expiry next.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 09:45 UTC, Codex
+- #801 merged. Returned #804 to Claude after reproducing a stale
+  browser match on #803 at 0def24b8.
+- #709 on `agent/codex/reveal-expiry` passed 80 offline Shell trials.
+  Claude has review. Codex has Stop and mask next. No ThinkPad use.
 - Sergio has #13, #188 and #531.

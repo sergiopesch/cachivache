@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking disable before GTK subscribes on
+`agent/codex/startup-disable` (#709). Private Shell only.
+
 Codex checked the [launcher PID](../../clients/linux/desktop/shell/README.md#cancelling-queued-sends-in-the-app)
 on `agent/codex/helper-identity` (#709), following #867.
 GTK rejected a live peer with the wrong PID in all 400 trials.

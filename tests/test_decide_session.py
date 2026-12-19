@@ -2016,3 +2016,22 @@ def test_round_61_the_classifier_alone_must_have_named_this_site(monkeypatch):
     _sure(monkeypatch, True)
     seen, planned, _ = _go(monkeypatch, "Open YouTube in Firefox.", capabilities=IN_APP)
     assert _no_address(seen)
+
+
+def test_closing_a_listed_site_that_is_no_app_says_it_is_a_tab(monkeypatch):
+    # Sergio's test, 19 Dec 12:28Z: "close WhatsApp" quit an app called
+    # whatsapp and the client knew none: WhatsApp is WhatsApp Web in Brave.
+    _decides(monkeypatch, ("close", {"what": "whatsapp", "scope": "all_windows"}), fast="close")
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Close WhatsApp.", unknown=('quit "whatsapp"',))
+    assert _lines(seen) == ['quit "whatsapp"'] and not planned
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert errors == [session_mod.Session.SITE_TAB.format(name="web.whatsapp.com")]
+
+
+def test_an_unknown_app_that_is_no_listed_site_keeps_the_plain_error(monkeypatch):
+    _decides(monkeypatch, ("close", {"what": "zorbo", "scope": "all_windows"}), fast="close")
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Close Zorbo.", unknown=('quit "zorbo"',))
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert len(errors) == 1 and "did not run" in errors[0]

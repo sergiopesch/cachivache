@@ -16,6 +16,7 @@ from collections import deque
 from contextlib import AsyncExitStack, suppress
 from dataclasses import asdict, dataclass, replace
 from io import BytesIO
+from urllib.parse import urlsplit
 
 from PIL import Image
 
@@ -3603,6 +3604,15 @@ class Session:
 
     # ------------------------------------------------------- instant commands
     _NO_SUCH_APP = ("unknown_app", "open_not_found")
+    SITE_TAB = "That's a website ({name}) in your browser, not an app, and I can't close single tabs yet."
+
+    @staticmethod
+    def _site_tab(name: str) -> str | None:
+        """The site's host, for a quit of a name that is no app but a site
+        on the brain's list (whatsapp -> web.whatsapp.com, a browser tab)."""
+        address = instant.site_address(name) if instant.listed_site(name) else None
+        return urlsplit(address).hostname if address else None
+
     INSTANT_ERRORS = {
         "open_not_found": "no app or folder by that name",
         "off_target_app": "this session only acts in its target app",
@@ -3972,6 +3982,13 @@ class Session:
                     await self.emit(
                         "say", text=app_choice_es(intent.text, why, exact="open.desktop_id" in self.capabilities)
                     )
+                elif intent.kind == "quit" and why.split(":")[0] in self._NO_SUCH_APP and self._site_tab(intent.text):
+                    # Sergio's test, 19 Dec 12:28Z: "close WhatsApp" quit an
+                    # app named whatsapp, and there is none: WhatsApp is a
+                    # tab (WhatsApp Web) in his browser.
+                    message = self.SITE_TAB.format(name=self._site_tab(intent.text))
+                    self.tasks.note(message, t.id)
+                    await self._refuse("instant", message)
                 else:
                     why = self.INSTANT_ERRORS.get(why.split(":")[0], why)
                     await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])

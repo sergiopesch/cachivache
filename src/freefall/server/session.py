@@ -246,6 +246,7 @@ class Session:
         self._chain_later = False
         self._working: str | None = None  # this request's "working" card, until a result takes its id
         self._asked: tuple[str, int] | None = None  # (that card, its acceptance mark) of a spoken request
+        self._quit_at = float("-inf")  # when a quit line last ran (monotonic)
         self._sideways_lookups: set = set()  # tasks whose decided lookup he asked sideways
         self._working_up: str | None = None  # the same id, kept until the request ends, for the clean-up
         self._closing = None  # the Stop started by closing a working card
@@ -1574,6 +1575,8 @@ class Session:
         await self._refuse("unclear", message, notice_code="indirect")
         return await self._answer_finished(t)
 
+    QUIT_JUST_NOW_S = 10.0
+
     async def _close_not_sure(self, t):
         """A close that only one of the two readers heard: nothing is
         closed, by a direct tool or by the planner, and he is told so. The
@@ -1582,7 +1585,13 @@ class Session:
         log(f"task {t.id} close not planned: the readers did not agree")
         self.stopped.add(t.id)
         self.tasks.note(message, t.id)
-        await self._refuse("unclear", message, notice_code="indirect")
+        if time.monotonic() - self._quit_at < self.QUIT_JUST_NOW_S:
+            # Final replay: "close all Brave windows. Close all windows."
+            # quit Brave and then showed this notice beside it. A second
+            # close said in the same breath as a quit that ran says nothing.
+            log(f"task {t.id} close notice not shown: an app was just quit")
+        else:
+            await self._refuse("unclear", message, notice_code="indirect")
         await self._answer_finished(t)
         return _DECIDED
 
@@ -2203,7 +2212,20 @@ class Session:
                 return None
             return _Lookup("take my picture", photo=True)
         request = self._decided_request(call)
-        return _Lookup(request) if request is not None else None
+        if request is None:
+            return None
+        f = decision.fast if decision.source == "luna" else None
+        if f is not None and f.route == "ignore" and (f.request if f.request is not None else 1.0) < 0.5:
+            # Final replay, 19 Dec: for a ramble ending "…pause it for a
+            # second" the tool caller made up a question ("What was I going
+            # to do?") while the classifier heard no request (ignore, 0.07);
+            # the made-up question ended in "I couldn't look that up". One
+            # reader's lookup against the other's sure "nothing" is dropped
+            # like any other speech that was not a request.
+            log(f"task {t.id} decide: lookup dropped, the classifier heard no request")
+            await self._not_a_request(t, took)
+            return _DECIDED
+        return _Lookup(request)
 
     _OTHER_BROWSER = re.compile(r"\b(?:firefox|chrome|chromium|safari|edge|opera|tor|vivaldi)\b", re.I)
     _NOT_OPEN = re.compile(
@@ -3444,6 +3466,8 @@ class Session:
             failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
             if not failed and len(b.timings) == len(lines):
+                if intent.kind == "quit":
+                    self._quit_at = time.monotonic()
                 if b.executor.volume_change:
                     await self._show_volume_card(*b.executor.volume_change)
                 elif b.executor.output_change:

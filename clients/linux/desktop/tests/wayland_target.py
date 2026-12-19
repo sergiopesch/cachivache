@@ -144,6 +144,7 @@ if renderer is not None:
 else:
     page.from_page('{"type":"loaded"}')
 held = None
+replacement_mark = None
 
 
 def start_delivery(destination, path):
@@ -193,19 +194,39 @@ def deliver():
     page.stop()
     sender.queue()()
     page.mask()
-    # Only the first matching shown reply can send a reveal.
+    mark = begin_answer("c_answer")
+    finish_answer("c_answer", mark, "14 C")
+
+
+def begin_answer(cid):
     mark = time.monotonic_ns() // 1000
-    card = dict(type="card", id="c_answer", title="Weather", actions=[], private=False)
-    working = dict(card, kind="status", state="pending", data=dict(variant="working", accepted_mono_us=mark))
-    data = dict(text="14 C", sources=[])
-    response = dict(card, kind="answer", state="ready", data=dict(data, reveal_mono_us=mark))
+    working = dict(
+        type="card",
+        id=cid,
+        title="Weather",
+        actions=[],
+        private=False,
+        kind="status",
+        state="pending",
+        data=dict(variant="working", accepted_mono_us=mark),
+    )
     if renderer is not None:
         renderer.show(working)
+    else:
+        page.from_brain(working)
+    return mark
+
+
+def finish_answer(cid, mark, text):
+    # Only the first matching shown reply can send a reveal.
+    card = dict(type="card", id=cid, title="Weather", actions=[], private=False)
+    data = dict(text=text, sources=[])
+    response = dict(card, kind="answer", state="ready", data=dict(data, reveal_mono_us=mark))
+    if renderer is not None:
         renderer.show(response)
         return
 
     # Without WebKit, simulate a duplicate reply and an unmarked replay too.
-    page.from_brain(working)
     for update in (response, dict(response, data=data)):
         page.from_brain(update)
         shown = json.dumps(dict(type="shown", card=card["id"], state="ready", paint_seq=page.paint_seq))
@@ -218,7 +239,7 @@ def deliver():
 
 def command(_source, _condition):
     global active_request, pending_request, ready_request, awaiting_confirmation, confirming
-    global populating, held
+    global populating, held, replacement_mark
     line = sys.stdin.readline().removesuffix("\n")
     command_name, _, request_id = line.partition(" ")
     if command_name == "sender-wait":
@@ -260,6 +281,22 @@ def command(_source, _condition):
             None,
         )
         print(line if reply.unpack() == (1,) else "name change failed", flush=True)
+        return GLib.SOURCE_CONTINUE
+    if line == "sender-replace":
+        # Hold the answer until Shell has observed the old label gone.
+        if result.get_mapped() or page.unread != 1 or app.unread_results != 1:
+            raise RuntimeError("expected one unread answer before replacement")
+        replacement_mark = begin_answer("c_next")
+        print(line, flush=True)
+        return GLib.SOURCE_CONTINUE
+    if line == "sender-finish":
+        finish_answer("c_next", replacement_mark, "18 C")
+        replacement_mark = None
+        return GLib.SOURCE_CONTINUE
+    if line == "sender-pair":
+        if result.get_mapped() or page.results != {"c_answer", "c_next"} or page.unread != 2 or app.unread_results != 2:
+            raise RuntimeError("replacement exposed GTK or lost an unread answer")
+        print(line, flush=True)
         return GLib.SOURCE_CONTINUE
     if line in ("sender-dismiss", "sender-mask"):
         if result.get_mapped() or page.unread != 1 or app.unread_results != 1:

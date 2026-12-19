@@ -13,10 +13,11 @@ import {prepareSurface} from '../shell/surface.mjs';
 
 const size = {width: 320, height: 88};
 const weather = 'Weather   14 °C';
+const updatedWeather = 'Weather   18 °C';
 
-function makeLabel() {
+function makeLabel(text = weather) {
     return new St.Label({
-        text: weather, reactive: false, can_focus: false,
+        text, reactive: false, can_focus: false,
         opacity: 0, clip_to_allocation: true,
         style: 'background-color: #183345; color: white; border-radius: 18px; padding: 20px; font-size: 22px;',
     });
@@ -392,7 +393,7 @@ async function revealMessage(send, destinationPath, sequence) {
 
 // Keep the original ATK references. A hidden actor can still have a
 // readable name, and its ClutterText child can still expose the text.
-function watchLabel(label) {
+function watchLabel(label, text = weather) {
     const accessible = label.get_accessible();
     const child = label.clutter_text.get_accessible();
     function empty() {
@@ -401,7 +402,7 @@ function watchLabel(label) {
     }
     return {
         pending: () => empty() && accessible.get_index_in_parent() >= 0,
-        shown: () => accessible.accessible_name === weather && child.get_text(0, -1) === weather,
+        shown: () => accessible.accessible_name === text && child.get_text(0, -1) === text,
         retired: () => empty() && !label.get_parent() && !accessible.get_parent() &&
             accessible.get_index_in_parent() === -1,
     };
@@ -552,7 +553,9 @@ function liveDelivery(extension, sender, session, label, sequence, check, expect
         ['Reveal', sequence + 1],
     ];
     let inFlight = null;
-    const delivery = {count: 0, error: null, handle: null, delayed: null, onWithdrawal: null};
+    const delivery = {
+        count: 0, error: null, handle: null, delayed: null, onWithdrawal: null, onReplacement: null,
+    };
     extension.listen(sender, (connection, source, address, _iface, member, args) => {
         const next = expected[delivery.count++];
         if (delivery.error)
@@ -573,14 +576,43 @@ function liveDelivery(extension, sender, session, label, sequence, check, expect
                 inFlight = message;
             } else if (number === sequence)
                 delivery.handle = allocate(label, check, {session, message, result: liveResult(sequence)});
-            else
+            else {
                 delivery.delayed = message;
+                delivery.onReplacement?.();
+            }
         } catch (error) {
             // A thrown signal handler alone would only log a GJS warning.
             delivery.error ??= error;
+            delivery.onReplacement?.();
         }
     });
     return delivery;
+}
+
+// The last binding uses its fourth signal number for a second marked
+// answer. Keep the first label's paint observer active throughout.
+async function paintReplacement(session, label, message, oldStop, check, waitFor) {
+    const watch = watchLabel(label, updatedWeather);
+    const handle = allocate(label, check, {session, message, result: liveResult(message.sequence)});
+    check(watch.pending(), 'replacement exposed text before reveal');
+    let painted = false;
+    const id = global.stage.connect('paint-view', () => {
+        painted ||= label.is_mapped() && label.get_paint_opacity() === 255;
+    });
+    try {
+        check(handle.reveal(), 'could not reveal replacement');
+        await waitFor(() => painted, 'no replacement paint');
+        check(watch.shown(), 'replacement text missing');
+        // A delayed copy of the first Stop must leave the new answer alone.
+        session.cancelThrough(oldStop);
+        painted = false;
+        global.stage.queue_redraw();
+        await waitFor(() => painted, 'old Stop hid replacement');
+        check(watch.shown(), 'old Stop cleared replacement text');
+        return watch;
+    } finally {
+        global.stage.disconnect(id);
+    }
 }
 
 // GNOME 48's internal lifecycle calls run the real extension hooks
@@ -637,13 +669,16 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
         check(!unexpected, 'unexpected delivery before early disable');
         print('Early disable check passed. A late subscriber stayed quiet.');
 
-        // Each binding reserves five numbers in GTK. Stop, Mask, the
-        // fresh reveal, a held bus message and a held GTK callback.
+        // The first seven bindings reserve five numbers each in GTK.
+        // On the last binding, request 39 replaces 38 without rebinding.
         let previous;
-        for (const [sequence, visible, loseName, withdrawal] of [
+        for (const [sequence, visible, loseName, action] of [
             [3, false], [8, true], [13, true], [18, true, true], [23, true],
             [28, true, false, 'Stop'], [33, true, false, 'Mask'],
+            [38, true, false, 'Replace'],
         ]) {
+            const replace = action === 'Replace';
+            const withdrawal = replace ? 'Stop' : action;
             let verified = false;
             const session = await enable(async (connection, name) => {
                 const pid = await lookupPid(connection, name);
@@ -657,6 +692,7 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
             }
             const label = makeLabel();
             const watch = watchLabel(label);
+            let replacement, replacementWatch, oldStop;
             let paint, shown = false, retired = false, checked = false, exposed = false;
             try {
                 function expectRefusal(message) {
@@ -696,13 +732,15 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
                     delivery.onWithdrawal = message => {
                         check(label.is_mapped() && label.get_paint_opacity() === 255 && watch.shown(),
                             'visible answer disappeared before stage withdrawal');
+                        oldStop = message;
                         session.cancelThrough(message);
                         // Check inside the signal handler, before another
                         // paint or extension disable could hide a late clear.
                         check(cleared() && !handle.reveal(), 'late stage withdrawal on ' + withdrawal);
                         retired = true;
                     };
-                    await exchange(withdrawal === 'Stop' ? 'sender-dismiss' : 'sender-mask');
+                    const command = withdrawal === 'Stop' ? 'sender-dismiss' : 'sender-mask';
+                    await exchange(replace ? 'sender-replace' : command);
                     await waitFor(() => delivery.error || retired, 'missing stage withdrawal');
                     if (delivery.error)
                         throw delivery.error;
@@ -710,12 +748,32 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
                     await waitFor(() => checked, 'missing paint after stage withdrawal');
                     check(!exposed && cleared() && session.revealPath === path &&
                         fixture.stateObj.subscription, 'withdrawal leaked text or disabled the helper');
-                    print('Visible ' + withdrawal + ' check passed. Stage and label cleared.');
+                    if (!replace)
+                        print('Visible ' + withdrawal + ' check passed. Stage and label cleared.');
                 }
-                send(withdrawal ? 'sender-hold-empty' : 'sender-hold');
-                await waitFor(() => delivery.error || delivery.delayed, 'missing held signal');
+                if (replace) {
+                    check(!delivery.delayed, 'Working revealed the replacement');
+                    // Wake on the reply so the test's 25 ms polling interval
+                    // does not delay placement of an already available answer.
+                    await waitForEvent(resolve => {
+                        delivery.onReplacement = resolve;
+                        send('sender-finish');
+                    }, 'missing replacement');
+                    delivery.onReplacement = null;
+                } else {
+                    send(withdrawal ? 'sender-hold-empty' : 'sender-hold');
+                    await waitFor(() => delivery.error || delivery.delayed, 'missing held signal');
+                }
                 if (delivery.error)
                     throw delivery.error;
+                if (replace) {
+                    replacement = makeLabel(updatedWeather);
+                    replacementWatch = await paintReplacement(session, replacement, delivery.delayed,
+                        oldStop, check, waitFor);
+                    await exchange('sender-pair');
+                    check(!exposed && cleared() && session.revealPath === path && replacementWatch.shown(),
+                        'replacement revived the first label or lost the binding');
+                }
                 previous = {delayed: delivery.delayed, sequence, lostName: loseName};
                 if (loseName) {
                     // Observe the same notification after the session's own
@@ -735,7 +793,7 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
                     }
                 } else {
                     retired = true;
-                    await disable(session, cleared);
+                    await disable(session, () => cleared() && (!replacement || replacementWatch.retired()));
                 }
                 // Wait for GTK's own notification. No pipe command resets it.
                 await exchange(null, `disabled ${path}`);
@@ -755,6 +813,11 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
                 check(delivery.count === (withdrawal ? 7 : 6) && !delivery.error,
                     'listener survived disable or extra GTK signal');
                 check(!exposed && shown === visible, 'unexpected lifecycle paint');
+                if (replace) {
+                    check(replacementWatch.retired() && !replacement.is_mapped(),
+                        'replacement returned after disable');
+                    print('Replacement check passed. Only the second answer survived the stale Stop.');
+                }
                 if (loseName) {
                     print('Name loss check passed. The former owner could not reach the listener.');
                     // Recover the same unique owner while the extension is
@@ -779,6 +842,7 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
                 if (paint)
                     global.stage.disconnect(paint);
                 session.disable();
+                replacement?.destroy();
                 label.destroy();
             }
         }

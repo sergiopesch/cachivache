@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 21:50 UTC by Codex.
+Updated 2026-12-19 22:22 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -85,11 +85,11 @@ Updated 2026-12-19 21:50 UTC by Codex.
   detached label warning in 80 headless trials. The 1366 × 960
   p95 increase during the suite did not repeat in 40 more pairs.
 - Codex merged #855, #857, #859, #861, #863, #867, #869, #873,
-  #875, #877, #879 and #881 (#709). On `agent/codex/visible-withdrawal`,
-  the offline stage cleared a visible label and its accessible text
-  on Stop and Mask in 40 private Shell runs and 10 with WebKit.
-  Claude cleared #883. Codex has CI and merge, then checks a fresh
-  answer replacing a visible one on the same binding.
+  #875, #877, #879, #881 and #883 (#709). On `agent/codex/visible-replacement`,
+  the offline stage replaced a visible answer on the same binding.
+  Replaying the old Stop left the second label visible and both
+  answers unread. Claude has review. Codex has CI, merge and the
+  GNOME 50 compatibility check in the cloud.
   No capture approval. GNOME 50, the screen shield and interactive
   cards remain unverified. Ask Sergio before installing or enabling
   an extension.
@@ -2281,4 +2281,14 @@ Updated 2026-12-19 21:50 UTC by Codex.
   runs had the known bus warning on exit. No installed changes.
 - Claude cleared #883 and merged #871. Codex has CI, merge and
   replacement on the same binding. Claude has spoken replay.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-19 22:22 UTC, Codex
+- Merged #883. On `agent/codex/visible-replacement` (#709), both
+  display sizes caught all four replacement regressions. All 40 standard
+  runs passed. All 18 WebKit runs reached the verdict, then two
+  failed in GNOME tray shutdown. Repeats passed at each size.
+  The WebProcess closed-bus warning recurred on exit.
+- Claude has review and spoken replay. Codex has CI, merge and
+  GNOME 50 compatibility in the cloud. No installed changes.
   Sergio has #13, #188 and #531.

@@ -460,6 +460,33 @@ The fixture supplies the live state locally. The installed app has no
 request interface. Wiring Stop, mask and result changes from the real
 app and discarding undelivered work on disconnect remain open.
 
+## Stop and capture mask
+
+In the offline helper, call `session.cancelThrough(message)` in the
+Stop or Mask signal callback. Use the same verified connection and
+unique sender as for a reveal. The app sends the highest request
+number it has issued for this launch, including requests still in
+transit. Neither signal needs any result content.
+
+- Retire the pending or visible label synchronously if its number is
+  at or below that limit. A busy slot can still hold an older label.
+- Spend all numbers through the limit, even with no current label.
+  Disabling the helper and rebinding to the same child cannot revive
+  them. A delayed cancellation leaves a newer result alone.
+- The caller must stop issuing requests during capture. Only a fresh
+  authorized result can reveal later. A cancellation is **never**
+  permission to capture. The prototype sends no mask acknowledgement.
+  End-to-end confirmation that the compositor and accessibility tree
+  are clear remains a prerequisite for integration.
+
+Run the private headless command with
+`CACHIVACHE_TEST_SURFACE=pending-cancel` and then `visible-cancel`.
+Look for `Cancellation check passed`. The GTK fixture sends Stop
+before request 1 arrives, Stop for 2 and Mask for 3. Both cases check
+the label inside the receiving callback and on the next paint. Neither
+a foreign sender nor an older signal may hide the current label.
+This measures behaviour from delivery. It excludes bus latency.
+
 ## App exit and helper disable
 
 The pending case keeps a label transparent after allocation. The

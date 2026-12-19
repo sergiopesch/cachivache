@@ -254,7 +254,7 @@ for (const when of ['pending', 'before paint', 'workspace pending', 'workspace v
 
 // A launch must survive the credential lookup and every later paint.
 // Losing the name even briefly invalidates the session.
-for (const when of ['lost', 'replaced', 'disable', 'expiry', 'during prepare', 'during reveal',
+for (const when of ['lost', 'replaced', 'disable', 'expiry', 'interrupt', 'during prepare', 'during reveal',
     'wrong name', 'wrong sender', 'no owner', 'no signal', 'unreadable',
     'wrong pid', 'no pid', 'string pid', 'lookup error', 'already exited',
     'disabled during lookup', 'replaced during lookup', 'exit during lookup', 'exit before reveal', 'exit before paint']) {
@@ -322,6 +322,7 @@ for (const when of ['lost', 'replaced', 'disable', 'expiry', 'during prepare', '
         session.prepare({connection, sender, sequence: serial}, sizes,
             () => ({sequence: serial, expiresAtUs: 10, ...observe()}), actor);
     const early = () => { reads++; return request; };
+    session.cancelThrough({connection, sender, sequence: 99});
     check(!prepare(early, label()) && !reads, 'prepared before verification');
     if (when === 'disabled during lookup')
         session.disable();
@@ -351,6 +352,61 @@ for (const when of ['lost', 'replaced', 'disable', 'expiry', 'during prepare', '
         () => ({...request, sequence: refused, expiresAtUs: 10}), label()),
         'placed an oversized label');
     check(!prepare(early, label(), refused) && !reads, 'retried a refused request');
+    if (when === 'interrupt') {
+        const cancel = n => session.cancelThrough({connection, sender, sequence: n});
+        for (const at of ['prepare', 'reveal', 'paint']) {
+            let interrupt = at === 'prepare';
+            const handle = prepare(() => {
+                if (interrupt)
+                    cancel(sequence);
+                return request;
+            }, label());
+            if (at === 'prepare') {
+                check(!handle, 'prepared a cancelled request');
+            } else {
+                interrupt = at === 'reveal';
+                check(handle.reveal() === !interrupt, 'wrong reveal on interruption');
+                if (at === 'paint') {
+                    interrupt = true;
+                    hooks.get('before-paint')();
+                }
+            }
+            check(!timeout && !opacity && hooks.size === 1, 'incomplete cancellation at ' + at);
+        }
+        const active = prepare(() => request, label());
+        check(active.reveal(), 'no fresh reveal');
+        const paint = hooks.get('before-paint');
+        for (const invalid of [null, {}, {connection: {}, sender, sequence: 99},
+            {connection, sender: ':1.8', sequence: 99}])
+            session.cancelThrough(invalid);
+        for (const bad of [0, -1, 99.5, '99', NaN, Infinity, 2 ** 32, sequence - 1])
+            cancel(bad);
+        check(opacity === 255 && timeout, 'invalid cancellation hid the current result');
+        // The newest request may still be in transit or have lost the
+        // busy slot. A mask must also clear the older visible label.
+        check(!prepare(early, label()) && !reads, 'overlapping reveal');
+        const through = sequence + 2;
+        cancel(through);
+        cancel(through);
+        paint();
+        check(!opacity && !timeout && hooks.size === 1, 'mask missed the older result');
+        session.disable();
+        const rebound = createSurfaceSession(env, watchedMain(signals), proxy, sender, child, lookup, clock);
+        check(await rebound.ready, 'could not rebind after cancellation');
+        cancel(99); // Disabled receiver cannot spend a later sequence.
+        const late = {connection, sender, sequence: through};
+        check(!rebound.prepare(late, sizes, early, label()) && !reads, 'rebind revived cancelled work');
+        const fresh = {...late, sequence: through + 1};
+        const next = rebound.prepare(fresh, sizes,
+            () => ({...request, sequence: fresh.sequence, expiresAtUs: 10}), label());
+        check(next.reveal(), 'cancellation blocked a later request');
+        rebound.cancelThrough(late);
+        paint();
+        check(opacity === 255, 'stale cancellation hid the next result');
+        rebound.disable();
+        check(!opacity && !timeout && !hooks.size && queries === 2, 'leaked cancellation state');
+        continue;
+    }
     if (when === 'expiry') {
         check(!prepare(() => { throw new Error('lost result'); }, label()), 'unreadable result');
         for (const invalid of [{sequence: 0}, {context: 'card'}, {expiresAtUs: undefined},

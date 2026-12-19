@@ -5,10 +5,11 @@ import {APP_ID} from './target.mjs';
 
 // A helper can be disabled and rebound to the same running app. Keep
 // one high-water mark for the lifetime of the launcher's child handle.
-const lastReveal = new WeakMap();
+const spent = new WeakMap();
 
 export function createSurfaceSession(shell, main, proxy, sender, child, lookupPid, clock) {
     let disabled = false, preparing = false, current = null, signal;
+    let cancelledThrough = 0;
     let verified = false, identifier, connection;
     function disable() {
         if (disabled)
@@ -68,23 +69,39 @@ export function createSurfaceSession(shell, main, proxy, sender, child, lookupPi
 
     // The trusted adapter takes connection and sender from the bus
     // callback. Only the per-launch uint32 sequence comes from the app.
-    function prepare(message, sizes, observe, actor) {
+    function authenticatedSequence(message) {
         if (!verified || !currentLaunch() || !connection ||
             message?.connection !== connection || message.sender !== sender)
             return null;
         const sequence = message.sequence;
-        if (!Number.isInteger(sequence) || sequence > 0xffffffff ||
-            sequence <= (lastReveal.get(child) ?? 0))
+        return Number.isInteger(sequence) && sequence > 0 && sequence <= 0xffffffff ? sequence : null;
+    }
+
+    // On Stop or mask the app gives the last sequence issued, including
+    // work still in transit. An older cancellation cannot hide a successor.
+    function cancelThrough(message) {
+        const sequence = authenticatedSequence(message);
+        if (sequence === null)
+            return;
+        cancelledThrough = Math.max(cancelledThrough, sequence);
+        spent.set(child, Math.max(spent.get(child) ?? 0, sequence));
+        if (current && current.sequence <= sequence)
+            current.cancel();
+    }
+
+    function prepare(message, sizes, observe, actor) {
+        const sequence = authenticatedSequence(message);
+        if (sequence === null || sequence <= (spent.get(child) ?? 0))
             return null;
         // Consume before any callback, even if busy or no layout fits.
-        lastReveal.set(child, sequence);
+        spent.set(child, sequence);
         if (preparing || current)
             return null;
         // Only the trusted local result can supply the deadline. Pin
         // it on first observation. The surface pins the context object.
         let deadline, disarm;
         function live() {
-            if (!currentLaunch())
+            if (sequence <= cancelledThrough || !currentLaunch())
                 return false;
             if (deadline === undefined)
                 return true;
@@ -133,11 +150,11 @@ export function createSurfaceSession(shell, main, proxy, sender, child, lookupPi
                 handle.cancel();
                 return null;
             }
-            current = handle;
+            current = {sequence, cancel: handle.cancel};
             return handle;
         } finally {
             preparing = false;
         }
     }
-    return Object.freeze({ready: verify(), prepare, disable});
+    return Object.freeze({ready: verify(), prepare, cancelThrough, disable});
 }

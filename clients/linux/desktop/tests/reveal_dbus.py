@@ -10,6 +10,73 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "shell"))
 from reveal_sender import RevealSender  # noqa: E402
 
 INTERFACE = "org.example.CachivacheTest"
+APP = "org.example.TestApp"
+LOCAL = "org.example.TestLocal"
+
+
+def change_name(bus, name, method):
+    args = (
+        GLib.Variant("(su)", (name, int(Gio.BusNameOwnerFlags.DO_NOT_QUEUE)))
+        if method == "RequestName"
+        else GLib.Variant("(s)", (name,))
+    )
+    reply = bus.call_sync(
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        method,
+        args,
+        GLib.VariantType.new("(u)"),
+        Gio.DBusCallFlags.NONE,
+        1000,
+        None,
+    )
+    assert reply.unpack() == (1,)
+
+
+def check_name_loss(app, helper, other):
+    sender = RevealSender()
+    sent, ready, disabled = [], [], []
+    listener = listen(helper, app, "/loss")
+
+    def bind():
+        sender.watch(
+            app,
+            APP,
+            helper.get_unique_name(),
+            "/loss",
+            os.getpid(),
+            sent.append,
+            lambda: ready.append(True),
+            lambda: disabled.append(True),
+        )
+
+    try:
+        for i in range(40):
+            bind()
+            wait_for(lambda: ready)
+            ready.pop()
+            sender.queue()()
+            held = sender.queue()
+            change_name(app, APP, "ReleaseName")
+            change_name(other, APP, "RequestName")
+            wait_for(lambda: disabled)
+            held()
+            assert disabled == [True] and sender.queue() is None and sent == [2 * i + 1]
+            disabled.clear()
+            sent.clear()
+            # Same app connection, helper, PID and path, but a different owner.
+            bind()
+            wait_for(lambda: disabled or ready)
+            assert not ready and disabled == [True] and sender.queue() is None
+            disabled.clear()
+            change_name(other, APP, "ReleaseName")
+            change_name(app, APP, "RequestName")
+            assert sender._unwatch is None
+    finally:
+        sender.bind(None)
+        helper.signal_unsubscribe(listener)
+    print("40 app name losses passed. Only fresh bindings sent after ownership returned.")
 
 
 def listen(helper, app, path):
@@ -46,7 +113,14 @@ def check_startup(app, helper, other):
     try:
         for i in range(2):
             sender.watch(
-                app, peer, path, os.getpid(), lambda _: None, lambda: ready.append(True), lambda: disabled.append(True)
+                app,
+                APP,
+                peer,
+                path,
+                os.getpid(),
+                lambda _: None,
+                lambda: ready.append(True),
+                lambda: disabled.append(True),
             )
             wait_for(lambda i=i: len(probes) == i + 1)
             assert sender.queue() is None and not ready
@@ -133,10 +207,10 @@ def check_launcher(app, helper):
     wrong_pid = os.getpid() + 1
     sent, ready = [], []
     for i in range(40):
-        sender.watch(app, peer, "/test", wrong_pid, sent.append, lambda: ready.append(False))
+        sender.watch(app, APP, peer, "/test", wrong_pid, sent.append, lambda: ready.append(False))
         wait_for(lambda: sender._unwatch is None)
         assert not ready and sender.queue() is None
-        sender.watch(app, peer, "/test", os.getpid(), sent.append, lambda: ready.append(True))
+        sender.watch(app, APP, peer, "/test", os.getpid(), sent.append, lambda: ready.append(True))
         wait_for(lambda: ready)
         assert ready.pop()
         sender.queue()()
@@ -151,7 +225,9 @@ def check_disconnect(connect, app):
     sent, ready = [], []
 
     def watch(bus, name):
-        sender.watch(bus, name, "/test", os.getpid(), sent.append, lambda: ready.append(name))
+        sender.watch(
+            bus, APP if bus is app else LOCAL, name, "/test", os.getpid(), sent.append, lambda: ready.append(name)
+        )
         assert sender.queue() is None  # No work while appearance is pending.
 
     for i in range(40):
@@ -175,6 +251,7 @@ def check_disconnect(connect, app):
 
     # Close the local connection without giving the main loop a turn.
     local = connect()
+    change_name(local, LOCAL, "RequestName")
     listener = listen(app, local, "/test")
     try:
         watch(local, app.get_unique_name())
@@ -217,7 +294,14 @@ def check_disable(app, helper, other):
             path = f"/binding/{i}"
             listener = listen(helper, app, path)
             sender.watch(
-                app, peer, path, os.getpid(), sent.append, lambda: ready.append(True), lambda: disabled.append(True)
+                app,
+                APP,
+                peer,
+                path,
+                os.getpid(),
+                sent.append,
+                lambda: ready.append(True),
+                lambda: disabled.append(True),
             )
             wait_for(lambda: ready)
             ready.pop()
@@ -253,6 +337,7 @@ if __name__ == "__main__":
 
         app, helper = connect(), connect()
         try:
+            change_name(app, APP, "RequestName")
             check(app, helper)
             listener = listen(helper, app, "/test")
             check_launcher(app, helper)
@@ -260,6 +345,7 @@ if __name__ == "__main__":
             check_disconnect(connect, app)
             other = connect()
             try:
+                check_name_loss(app, helper, other)
                 check_startup(app, helper, other)
                 check_disable(app, helper, other)
             finally:

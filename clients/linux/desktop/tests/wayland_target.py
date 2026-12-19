@@ -138,7 +138,11 @@ held = None
 
 
 def start_delivery(destination, path):
+    sent = 0
+
     def emit(member, number):
+        nonlocal sent
+        sent += 1
         app.get_dbus_connection().emit_signal(
             destination,
             path if member == "Reveal" else "/test",
@@ -149,12 +153,15 @@ def start_delivery(destination, path):
 
     def disabled():
         # Run the old callback before a new bind could hide a missed reset.
+        before = sent
         if held is not None:
             held()
-        print(f"disabled {path}" if sender.queue() is None else "still bound", flush=True)
+        quiet = sent == before and sender.queue() is None
+        print(f"disabled {path}" if quiet else "still bound", flush=True)
 
     sender.watch(
         app.get_dbus_connection(),
+        app.get_application_id(),
         destination,
         path,
         launcher_pid,
@@ -218,19 +225,12 @@ def command(_source, _condition):
         )
         print(line if reply.unpack() == (1,) else "release failed", flush=True)
         return GLib.SOURCE_CONTINUE
-    if line == "sender-flush":
-        held()
-        return GLib.SOURCE_CONTINUE
     if line == "sender-hold":
         sender.queue()()  # Hold this signal in Shell across disable.
         held = sender.queue()  # Still in GTK when the helper goes away.
         return GLib.SOURCE_CONTINUE
     if line == "sender-disabled":
         print(line if sender.queue() is None else "still bound", flush=True)
-        return GLib.SOURCE_CONTINUE
-    if line == "sender-reset":
-        sender.bind(None)
-        print(line, flush=True)
         return GLib.SOURCE_CONTINUE
     if command_name in ("reveal", "stop", "mask"):
         # Send only a synthetic sequence number to the private Shell runner.

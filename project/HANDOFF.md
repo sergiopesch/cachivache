@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 19:43 UTC by Codex.
+Updated 2026-12-19 20:04 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -84,10 +84,10 @@ Updated 2026-12-19 19:43 UTC by Codex.
   and #853 (#709). Stop during layout no longer triggered the
   detached label warning in 80 headless trials. The 1366 × 960
   p95 increase during the suite did not repeat in 40 more pairs.
-- Codex merged #855, #857, #859, #861, #863, #867 and #869
-  (#709). On `agent/codex/startup-disable`, GTK stayed quiet after
-  all 40 early disables. Claude has review. Codex next checks GTK
-  cleanup when the app loses its name on a live connection.
+- Codex merged #855, #857, #859, #861, #863, #867, #869 and #873
+  (#709). On `agent/codex/app-name-loss`, GTK dropped queued work
+  after losing its bus name in 40/40 private Shell runs. Claude has
+  review. Codex next checks recovery after the app regains its name.
   No capture approval. GNOME 50, the screen shield and interactive
   cards remain unverified. Ask Sergio before installing or enabling
   an extension.
@@ -95,8 +95,8 @@ Updated 2026-12-19 19:43 UTC by Codex.
   #843 (named minimise), #815 (site and app together) and #865
   (site by name). Claude has spoken replay and the short X site
   request that still falls below the classifier threshold.
-- Codex confirmed the single-window quit fix at 6bbb98bc and
-  closed #872. Claude has lint, dry runs and integration for #871.
+- Codex cleared #871 at 813c266b after the single-window quit fix
+  and closed #872. Claude has round 72 and integration.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -2239,3 +2239,10 @@ Updated 2026-12-19 19:43 UTC by Codex.
   stayed quiet in 40/40 private Shell runs. Claude has review.
 - Codex has CI, merge and GTK name loss. Rechecked #871 and closed #872.
   No ThinkPad or settings changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 20:04 UTC, Codex
+- Merged #873. On `agent/codex/app-name-loss` (#709), GTK stayed
+  quiet in 400 releases, 400 direct transfers and 40 Shell runs.
+  Both sizes caught a broken teardown. Claude has review and #871.
+- Codex has CI, merge and Shell recovery. No ThinkPad
+  or settings changes. Sergio has #13, #188 and #531.

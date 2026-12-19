@@ -470,10 +470,12 @@ its own GTK child. No process starts from the enable hook.
 - On the fourth confirmed binding, keep the extension enabled and the GTK
   process alive. Have GTK release its well-known name on the private
   bus. By the end of the owner notification, the listener, reveal
-  path, label and accessible text must all be gone. Run the fifth
-  callback on the same unique connection. Only the independent
-  listener may receive it. Check the next paint before disabling
-  the extension.
+  path, label and accessible text must all be gone. GTK runs the
+  held callback on its own loss notification. It must send nothing
+  and refuse new work without a reset over the test pipe. Send a
+  separate probe from the same connection to the old path. Only
+  the independent listener may receive it. Check the next paint
+  before disabling the extension.
 - After the last disable, GTK must refuse to queue new work.
   Check for extra app window maps, window or Shell key focus
   changes and changes to either extension list.
@@ -534,15 +536,17 @@ lifetime. The counter survives a change of helper.
 1. In the private Shell test, GTK records its direct parent's PID
    once at startup. Shell provides its unique bus name and fresh path
    over the inherited launch pipe. Call
-   `watch(connection, destination, path, launcher_pid, emit, ready, disabled)`.
-   Once the name appears, GTK asks the bus for that exact connection's
-   PID with `GetConnectionUnixProcessID`. The lookup is asynchronous
-   with a one-second timeout. A mismatch or error removes both watches.
+   `watch(connection, app_name, destination, path, launcher_pid, emit, ready, disabled)`.
+   GTK waits for its own connection to own the well-known app name
+   and for the unique helper name to appear, in either order. It then
+   asks the bus for the helper's PID with `GetConnectionUnixProcessID`.
+   The lookup is asynchronous with a one-second timeout. A mismatch
+   or error removes both name watches and the signal subscription.
    After a match, GTK sends a unicast `Check` with a fresh UUID on
    the reveal path. Only the verified child can ask the active
    listener to echo it in `Ready`. GTK accepts that reply once, from
    the same unique sender on the same path. A failed send or a
-   one-second timeout removes both watches and reports disable.
+   one-second timeout also tears down the binding and reports disable.
    Discard requests until `ready()`. The trusted `emit` callback
    sends one uint32 to the verified destination and reveal path.
 2. Call `queue()` when accepting a requested result, before scheduling
@@ -553,15 +557,18 @@ lifetime. The counter survives a change of helper.
    nonempty return value as the inclusive cancellation limit. This
    covers requests already in transit. Shell still checks ownership,
    replay, expiry and placement before display.
-4. Helper name loss clears the binding when GTK receives the
-   notification. The sender also checks for a closed local connection
-   just before emitting. Reconnect with a fresh watch. Late callbacks
-   from the old watch cannot bind or disconnect the new helper.
+4. When GTK learns that either name is gone, it drops the binding
+   and queued work, even if both connections are still open. App name
+   loss also calls `disabled()` if supplied. Recovering the name
+   requires a fresh `watch()` and verification. Late callbacks cannot
+   retire that new binding. GTK checks for a closed local connection
+   just before emitting.
 5. Shell can stay connected after unloading the extension. Listen
    for an empty unicast `org.example.CachivacheTest.Disable` from
    the same unique sender on the current path, including during
    the name, PID and listener checks. On receipt, cancel any timer,
-   drop pending work and remove both watches before calling the
+   drop pending work and remove both name watches and the signal
+   subscription before calling the
    optional `disabled()` callback.
    Call `bind(None)` for local teardown. Shell must still refuse
    requests already in transit. This test signal grants no authority
@@ -586,6 +593,11 @@ The test starts its own bus. No extension or desktop session is needed.
 Across 40 rebinds the receiver saw only reveals 2 and 5, Stop 3 and
 Mask 4, in that order per trial. Removing the pending reset in
 `bind` let reveal 1 reach the new path.
+
+In 40 trials GTK gives up the app name and another connection takes
+it. After notification the held callback must send nothing. GTK must
+refuse a new binding to the same helper while the other connection
+owns the name. Once GTK owns it again, only a fresh binding can send.
 
 The startup test lets the first probe time out, then retries on the
 same path. A reply from another sender or path, a replay of the old

@@ -496,6 +496,22 @@ def test_one_mistaken_reader_never_opens_the_camera(monkeypatch, said, fast):
     assert not reached
 
 
+@pytest.mark.parametrize("fast", [None, "ignore", ("take_photo", "none", 0.4)])
+def test_his_fixed_photo_words_do_not_overrule_a_reader_who_heard_no_photo(monkeypatch, fast):
+    # Sergio's test, 19 Dec 12:28Z: take_photo was not agreed by both
+    # readers, early_photo matched his words, and the camera ran 35 s.
+    reached = _camera(monkeypatch)
+    _decides(monkeypatch, ("take_photo", {}), fast=fast)
+    _go(monkeypatch, "Take my picture.", answered=answers.Outcome("answer", "Done.", ms={"route": 1.0}))
+    assert not reached
+
+
+def test_his_fixed_photo_words_still_work_without_the_decision_step(monkeypatch):
+    reached = _camera(monkeypatch)
+    _go(monkeypatch, "Take my picture.", on=False)
+    assert len(reached) == 1
+
+
 def test_the_real_decision_shape_reaches_the_tool(monkeypatch):
     # The session once formatted Decision.ms (a dict) as one number and died.
     async def classify(message, key):

@@ -110,6 +110,14 @@ export async function run() {
         for (const command of ['waiting', 'waiting', 'clear'])
             await checkTray(command, 1);
         print('Tray check passed. No extra maps or focus changes.');
+        if (GLib.getenv('CACHIVACHE_TEST_SURFACE') === '1') {
+            const {checkSurface} = await import('./wayland_surface.mjs');
+            await checkSurface(other, check, waitFor);
+            check(mapped === 1 && !focused.size && global.display.focus_window === other,
+                'surface mapped a window or changed focus');
+            print('Surface check passed. No new window or focus change. Overlap withdrew the surface.');
+            return;
+        }
         const first = await exchange('result');
         await waitFor(() => firstFrame, 'no matched first frame');
         await sleep(250);

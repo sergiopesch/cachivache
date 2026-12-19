@@ -1,6 +1,6 @@
 // Synthetic Meta.Window and Clutter.Actor objects only.
 import {createReuseGuard} from '../shell/withdrawal.mjs';
-import {planForShell, planReuse} from '../shell/snapshot.mjs';
+import {planForShell, planReuse, planShellSurface} from '../shell/snapshot.mjs';
 
 function check(ok, reason) {
     if (!ok)
@@ -128,6 +128,39 @@ invalidate(areas, 0, box(0, 30, 100, 54));
 invalidate(areas, 0, {get x() { throw new Error('monitor gone'); }});
 invalidate(view, 'get_transformed_position', () => [61, 24]);
 invalidate(shell.workspace_manager, 'get_active_workspace', () => ({...workspace}));
+
+// The Shell surface may occupy the remaining space at x=12. Never
+// exclude the app's window or accept a surface that can take input.
+const surface = {
+    reactive: false, can_focus: false, clip_to_allocation: true,
+    is_mapped: () => true, has_allocation: () => true,
+    get_transformed_position: () => [12, 24], get_transformed_size: () => [40, 40],
+};
+const place = () => planShellSurface(shell, main, sizes, request, surface);
+check(!planShellSurface(shell, main, sizes, next, surface), 'excluded a window for a surface');
+check(!planShellSurface(shell, main, sizes, request, null), 'missing surface');
+const reserved = place();
+check(reserved.rect.x === 12 && reserved.revalidate(request), 'wrong surface bounds');
+check(!reserved.revalidate(next) && !reserved.revalidate(request), 'switched to window placement');
+for (const [key, bad] of [
+    ['reactive', true], ['can_focus', true], ['clip_to_allocation', false],
+    ['is_mapped', () => false], ['has_allocation', () => false],
+    ['get_transformed_position', () => [12.1, 24]],
+    ['get_transformed_size', () => [40, 41]],
+    ['get_transformed_size', () => { throw new Error('destroyed'); }],
+]) {
+    const pending = place();
+    const original = surface[key];
+    surface[key] = bad;
+    check(!pending.revalidate(request), 'accepted ' + key);
+    surface[key] = original;
+    check(!pending.revalidate(request), 'surface revived after ' + key);
+}
+const shown = place();
+actors.push(actor(areas[0]));
+check(!place() && !shown.revalidate(request), 'surface covered a window');
+actors.pop();
+check(!shown.revalidate(request), 'surface revived after overlap');
 
 // Reuse never substitutes another free position. A later unmap,
 // opacity change or overlap must permanently retire the request.

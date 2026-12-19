@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is measuring background answer to tray update in private GNOME
+on `agent/codex/tray-timing` (#709). Synthetic cards only.
+
 Codex tested [overlap before confirmation](../../clients/linux/desktop/shell/README.md#headless-wayland-check)
 on `agent/codex/webkit-overlap` (#709). In 40/40 private GNOME 48.7
 and 50.2 runs, a one-pixel overlap hid the result by the first

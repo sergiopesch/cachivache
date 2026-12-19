@@ -116,7 +116,7 @@ def helper_bus(monkeypatch):
         assert (source, interface, member, path, arg, flags) == (
             watches[-1][2],
             "org.example.CachivacheTest",
-            "Disable",
+            None,
             "/test",
             None,
             1,
@@ -135,7 +135,17 @@ def helper_bus(monkeypatch):
             raise result
         return SimpleNamespace(unpack=lambda: (result,))
 
+    probes, timers = [], {}
+
+    def timeout(ms, callback):
+        assert ms == 1000
+        timers[1] = callback
+        return 1
+
     bus = SimpleNamespace(
+        emit_signal=lambda *args: probes.append(args),
+        probes=probes,
+        timers=timers,
         is_closed=lambda: False,
         signal_subscribe=subscribe,
         signal_unsubscribe=unsubscribed.append,
@@ -161,9 +171,26 @@ def helper_bus(monkeypatch):
         return signature, value
 
     variant.is_object_path = lambda path: path.startswith("/")
-    glib = SimpleNamespace(Variant=variant, VariantType=SimpleNamespace(new=str), Error=OSError)
+    glib = SimpleNamespace(
+        Variant=variant,
+        VariantType=SimpleNamespace(new=str),
+        Error=OSError,
+        uuid_string_random=lambda: f"nonce-{len(probes)}",
+        timeout_add=timeout,
+        source_remove=timers.pop,
+        SOURCE_REMOVE=False,
+    )
     monkeypatch.setitem(sys.modules, "gi.repository", SimpleNamespace(Gio=gio, GLib=glib))
     return bus, watches, queries, callbacks, removed, unsubscribed
+
+
+def reply_ready(bus, callback, token=None, kind="(s)"):
+    peer, path, interface, member, payload = bus.probes[-1]
+    assert (path, interface, member) == ("/test", "org.example.CachivacheTest", "Check")
+    signature, (value,) = payload
+    assert signature == "(s)"
+    answer = SimpleNamespace(get_type_string=lambda: kind, unpack=lambda: (token if token is not None else value,))
+    callback(bus, peer, path, interface, "Ready", answer)
 
 
 def test_late_name_notifications_cannot_replace_or_retire_a_new_helper(helper_bus):
@@ -178,6 +205,8 @@ def test_late_name_notifications_cannot_replace_or_retire_a_new_helper(helper_bu
     watches[1][0](bus, ":1.2", ":1.2")
     assert not ready and sender.queue() is None
     queries.pop()(bus, 123)
+    assert bus.probes[-1][0] == ":1.2" and sender.queue() is None and not ready
+    reply_ready(bus, callbacks[1])
     pending = sender.queue()
     old_down(bus, ":1.1")
     empty = SimpleNamespace(get_type_string=lambda: "()")
@@ -212,6 +241,7 @@ def test_late_pid_reply_cannot_touch_a_replacement(helper_bus, reply):
     sender.watch(bus, ":1.2", "/test", 123, sent.append, lambda: ready.append("new"))
     watches[1][0](bus, ":1.2", ":1.2")
     queries[1](bus, 123)
+    reply_ready(bus, callbacks[1])
     held = sender.queue()
     queries[0](bus, reply)
     held()
@@ -226,7 +256,7 @@ def test_wrong_launcher_or_pid_lookup_error_retires_both_watches(helper_bus, rep
     sender.watch(bus, ":1.1", "/test", 123, lambda _: None, lambda: ready.append(True))
     watches[0][0](bus, ":1.1", ":1.1")
     queries[0](bus, reply)
-    assert not ready and sender.queue() is None and removed == unsubscribed == [1]
+    assert not bus.probes and not ready and sender.queue() is None and removed == unsubscribed == [1]
 
 
 @pytest.mark.parametrize("pid", [0, 1, True, "123"])
@@ -236,3 +266,52 @@ def test_missing_or_invalid_launcher_leaves_no_binding(helper_bus, pid):
     sender.bind(lambda _: None)
     sender.watch(bus, ":1.1", "/test", pid, lambda _: None, lambda: None)
     assert not watches and not queries and not callbacks and sender.queue() is None
+
+
+def test_only_a_fresh_matching_reply_can_enable_the_sender(helper_bus):
+    bus, watches, queries, callbacks, removed, unsubscribed = helper_bus
+    sender = RevealSender()
+    ready, sent = [], []
+    for i in range(2):
+        sender.watch(bus, ":1.1", "/test", 123, sent.append, lambda: ready.append(True))
+        watches[i][0](bus, ":1.1", ":1.1")
+        queries[i](bus, 123)
+        assert bus.timers and not ready and sender.queue() is None
+    assert removed == unsubscribed == [1]
+    reply_ready(bus, callbacks[0])  # even with the current nonce
+    reply_ready(bus, callbacks[1], token=bus.probes[0][-1][1][0])
+    reply_ready(bus, callbacks[1], kind="(u)")
+    assert not ready and sender.queue() is None and bus.timers
+    reply_ready(bus, callbacks[1])
+    held = sender.queue()
+    reply_ready(bus, callbacks[1])
+    held()
+    assert ready == [True] and sent == [1] and not bus.timers
+
+
+@pytest.mark.parametrize("event", ["disable", "timeout", "lost", "send_error"])
+def test_no_live_listener_cannot_leave_a_sender_armed(helper_bus, event):
+    bus, watches, queries, callbacks, removed, unsubscribed = helper_bus
+    sender = RevealSender()
+    ready, disabled = [], []
+    sender.watch(bus, ":1.1", "/test", 123, lambda _: None, lambda: ready.append(True), lambda: disabled.append(True))
+    watches[0][0](bus, ":1.1", ":1.1")
+    if event == "send_error":
+
+        def fail(*args):
+            bus.probes.append(args)
+            raise OSError("closed")
+
+        bus.emit_signal = fail
+    queries[0](bus, 123)
+    if event == "timeout":
+        assert bus.timers.pop(1)() is False
+    elif event == "disable":
+        callbacks[0](
+            bus, ":1.1", "/test", "org.example.CachivacheTest", "Disable", SimpleNamespace(get_type_string=lambda: "()")
+        )
+    elif event == "lost":
+        watches[0][1](bus, ":1.1")
+    reply_ready(bus, callbacks[0])
+    assert not bus.timers and not ready and sender.queue() is None
+    assert removed == unsubscribed == [1] and disabled == ([] if event == "lost" else [True])

@@ -37,19 +37,54 @@ class RevealSender:
         if connection.is_closed() or not Gio.dbus_is_unique_name(destination) or not GLib.Variant.is_object_path(path):
             return
 
+        challenge = timer = None
+
+        def stop_timer():
+            nonlocal timer
+            if timer is not None:
+                GLib.source_remove(timer)
+                timer = None
+
         def unwatch():
+            stop_timer()
             try:
                 connection.signal_unsubscribe(subscription)
             finally:
                 Gio.bus_unwatch_name(watch_id)
 
-        def disable(_bus, _source, _path, _interface, _member, payload):
-            # Gio filters the unique sender and path. A queued callback
-            # from the old subscription must not cancel the replacement.
-            if self._unwatch is unwatch and payload.get_type_string() == "()":
+        def retire():
+            if self._unwatch is unwatch:
                 self.bind(None)
                 if disabled:
                     disabled()
+
+        def expired():
+            nonlocal timer
+            timer = None
+            retire()
+            return GLib.SOURCE_REMOVE
+
+        def receive(_bus, _source, _path, _interface, member, payload):
+            nonlocal challenge
+            # Gio filters the unique sender and path. A queued callback
+            # from the old subscription must not affect the replacement.
+            if self._unwatch is not unwatch:
+                return
+            if member == "Disable" and payload.get_type_string() == "()":
+                retire()
+            elif (
+                member == "Ready"
+                and challenge is not None
+                and payload.get_type_string() == "(s)"
+                and payload.unpack() == (challenge,)
+            ):
+                challenge = None
+                stop_timer()
+                if connection.is_closed():
+                    self.bind(None)
+                    return
+                self._emit = deliver
+                ready()
 
         def vanished(_bus, _name):
             # A late notification must not retire the replacement binding.
@@ -64,6 +99,7 @@ class RevealSender:
                 emit(number)
 
         def verified(bus, result):
+            nonlocal challenge, timer
             try:
                 (pid,) = bus.call_finish(result).unpack()
             except GLib.Error:
@@ -74,8 +110,16 @@ class RevealSender:
             if bus != connection or connection.is_closed() or pid != launcher_pid:
                 self.bind(None)
                 return
-            self._emit = deliver
-            ready()
+            # Shell can outlive the extension. If Disable arrived before
+            # subscription, only a live listener can answer a fresh probe.
+            challenge = GLib.uuid_string_random()
+            timer = GLib.timeout_add(1000, expired)
+            try:
+                bus.emit_signal(
+                    destination, path, "org.example.CachivacheTest", "Check", GLib.Variant("(s)", (challenge,))
+                )
+            except GLib.Error:
+                retire()
 
         def appeared(bus, name, owner):
             if self._unwatch is not unwatch:
@@ -108,11 +152,11 @@ class RevealSender:
             subscription = connection.signal_subscribe(
                 destination,
                 "org.example.CachivacheTest",
-                "Disable",
+                None,
                 path,
                 None,
                 Gio.DBusSignalFlags.NO_MATCH_RULE,
-                disable,
+                receive,
             )
         except Exception:
             Gio.bus_unwatch_name(watch_id)

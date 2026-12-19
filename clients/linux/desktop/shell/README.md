@@ -426,8 +426,8 @@ even while the proxy still remembers its owner.
 
 Use the [headless command](#headless-wayland-check) on GNOME Shell 48
 with `CACHIVACHE_TEST_SURFACE=lifecycle` inside `env -i`. Run at both
-1366 × 768 and 1366 × 960. Look for `Name loss check passed` and
-`Lifecycle check passed`.
+1366 × 768 and 1366 × 960. Look for `Early disable check passed`,
+`Name loss check passed` and `Lifecycle check passed`.
 
 The test loads [a fixture](../tests/cachivache-lifecycle@example.org/extension.js)
 directly from the checkout. It calls the Shell 48 extension manager's
@@ -437,6 +437,11 @@ its own GTK child. No process starts from the enable hook.
 
 - Hold the first PID reply until a replacement session is ready.
   The old verifier must fail and leave no reveal path.
+- On a separate binding, the test observer waits for the actual
+  `Disable` signal before starting the GTK sender. Shell and its
+  bus connection stay alive, but the extension has already detached
+  its listener. GTK must report that binding retired and leave the
+  first request number available for the next session.
 - Disable with a transparent label and again after a visible paint.
   Both the label and its accessible text must be gone before the
   disable call returns and stay gone through the next paint.
@@ -444,7 +449,7 @@ its own GTK child. No process starts from the enable hook.
   After verification, the fixture listens for private signals from
   that child. It handles each signal as it arrives. GTK waits for
   Shell to allocate or paint before sending the last reveal.
-- Reserve five numbers per binding. For each of Stop and Mask,
+- Reserve five numbers per confirmed binding. For each of Stop and Mask,
   GTK runs the withdrawn callback (which must send nothing) and
   deliberately sends a retry with the same number. Neither retry
   may reach the result reader. The third number can place a label.
@@ -457,12 +462,12 @@ its own GTK child. No process starts from the enable hook.
   the retired path without instructing GTK to unbind.
 - Retry the held request on the disabled session, then send a
   probe to its old path. An independent listener must receive the
-  probe while the fixture's count stays at six signals (two
+  probe while the fixture's count stays at six result signals (two
   withdrawals and four reveals).
 - After rebind, try the old request and the previous placement
   number before any newer cancellation. Run the old GTK callback
   before reserving a new number. It must send nothing on either path.
-- On the fourth binding, keep the extension enabled and the GTK
+- On the fourth confirmed binding, keep the extension enabled and the GTK
   process alive. Have GTK release its well-known name on the private
   bus. By the end of the owner notification, the listener, reveal
   path, label and accessible text must all be gone. Run the fifth
@@ -533,6 +538,11 @@ lifetime. The counter survives a change of helper.
    Once the name appears, GTK asks the bus for that exact connection's
    PID with `GetConnectionUnixProcessID`. The lookup is asynchronous
    with a one-second timeout. A mismatch or error removes both watches.
+   After a match, GTK sends a unicast `Check` with a fresh UUID on
+   the reveal path. Only the verified child can ask the active
+   listener to echo it in `Ready`. GTK accepts that reply once, from
+   the same unique sender on the same path. A failed send or a
+   one-second timeout removes both watches and reports disable.
    Discard requests until `ready()`. The trusted `emit` callback
    sends one uint32 to the verified destination and reveal path.
 2. Call `queue()` when accepting a requested result, before scheduling
@@ -550,8 +560,9 @@ lifetime. The counter survives a change of helper.
 5. Shell can stay connected after unloading the extension. Listen
    for an empty unicast `org.example.CachivacheTest.Disable` from
    the same unique sender on the current path, including during
-   the name and PID checks. On receipt, drop pending work and remove
-   both watches before calling the optional `disabled()` callback.
+   the name, PID and listener checks. On receipt, cancel any timer,
+   drop pending work and remove both watches before calling the
+   optional `disabled()` callback.
    Call `bind(None)` for local teardown. Shell must still refuse
    requests already in transit. This test signal grants no authority
    to display a result or capture the screen.
@@ -560,8 +571,9 @@ The test assumes a trusted direct launch in one PID namespace. The
 PID check ties a bus connection to the launcher. It cannot establish
 trust in the launcher itself or identify a particular extension in
 Shell. Never infer a helper from an arbitrary parent, an advertised
-PID or a well-known name alone. Disable before GTK subscribes still
-needs a handshake. The installed app stays on the tray path.
+PID or a well-known name alone. The handshake covers disable
+before subscription. It grants no reveal permission. The installed
+app stays on the tray path.
 
 Run from the repository root with PyGObject and a local D-Bus daemon.
 The test starts its own bus. No extension or desktop session is needed.
@@ -574,6 +586,11 @@ The test starts its own bus. No extension or desktop session is needed.
 Across 40 rebinds the receiver saw only reveals 2 and 5, Stop 3 and
 Mask 4, in that order per trial. Removing the pending reset in
 `bind` let reveal 1 reach the new path.
+
+The startup test lets the first probe time out, then retries on the
+same path. A reply from another sender or path, a replay of the old
+probe and an empty reply leave GTK unbound. Repeating the correct
+reply must not call `ready()` twice.
 
 In 40 trials with a live peer and a mismatched launcher PID,
 GTK refused to queue work. Each retry with the correct PID sent

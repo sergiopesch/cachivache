@@ -615,6 +615,20 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
         await waitFor(() => release, 'missing PID reply');
         await disable(old);
 
+        // Delay GTK subscription until after a verified extension has
+        // already disabled itself. Shell and the GTK child stay alive.
+        const early = await enable(lookupPid);
+        check(await early.ready, 'could not bind before early disable');
+        const retiredPath = early.revealPath;
+        let unexpected = false;
+        fixture.stateObj.listen(sender, () => { unexpected = true; });
+        await exchange(`sender-wait ${Gio.DBus.session.get_unique_name()} ${retiredPath}`, 'waiting');
+        await disable(early);
+        await exchange(null, `disabled ${retiredPath}`);
+        await exchange('sender-disabled');
+        check(!unexpected, 'unexpected delivery before early disable');
+        print('Early disable check passed. A late subscriber stayed quiet.');
+
         // Each binding reserves five numbers in GTK. Stop, Mask, the
         // fresh reveal, a held bus message and a held GTK callback.
         let previous;

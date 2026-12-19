@@ -17,6 +17,11 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking one-use reveal requests from the verified desktop
+process on `agent/codex/reveal-once` (#709), following #799. Reject
+replayed or misdirected requests before reading desktop geometry.
+The fixture stays on a disposable bus.
+
 Codex is testing the desktop launcher on a private Shell bus on
 `agent/codex/app-launch` (#709), following #796. Check the actual
 background entry point, a forwarded invocation and a replacement

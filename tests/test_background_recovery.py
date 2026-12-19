@@ -472,3 +472,42 @@ def test_a_session_with_a_target_or_on_macos_is_not_blind(monkeypatch):
             assert not s.screen_unreachable()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "said", ["Minimise Brave.", "Minimiza Brave.", "Close all Brave windows.", "Cierra Brave.", "Hide Brave please."]
+)
+def test_a_blind_close_or_hide_never_sends_an_open_even_on_the_first_turn(monkeypatch, said):
+    # Codex on #825: the planner's first line was open "Brave" and it went out.
+    seen = []
+    planner(monkeypatch, [['open "Brave"', "press ctrl+w"], ['done "x"']], seen)
+
+    async def run():
+        async with client("background", platform="linux") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "input.text.append", text=said)
+            async with asyncio.timeout(8):
+                while True:
+                    event = json.loads(await ws.recv())
+                    assert event["type"] != "computer.commands", event
+                    if event["type"] == "task.updated" and event["data"].get("state") == "stopped":
+                        break
+
+    asyncio.run(run())
+
+
+def test_an_explicit_open_in_a_blind_session_still_opens(monkeypatch):
+    seen = []
+    planner(monkeypatch, [['open "Brave"', 'done "opened"']], seen)
+
+    async def run():
+        async with client("background", platform="linux") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "input.text.append", text="Open Brave and then the downloads page.")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == 'open "Brave"'
+            await ack(ws, c)
+            await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])  # done "opened"
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())

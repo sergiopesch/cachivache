@@ -3547,6 +3547,16 @@ class Session:
                 raise ValueError("waiting for a fresh frame")
             self.fresh_after = None
 
+    # A request to close, quit, hide or minimise something (English and
+    # Spanish). In the full-screen Linux session the planner may not open
+    # anything for it: an open is all it can run there, and it re-opened the
+    # very app (Sergio's test, 19 Dec 12:28Z).
+    _CLOSE_OR_HIDE = re.compile(
+        r"\b(?:close|closing|quit|exit|shut|kill|hide|minimi[sz]e|minimi[sz]ing|cierra|cerrar|cierre|ci[eé]rralo|"
+        r"sal(?:ir)? de|minimiza|minimizar|minim[ií]zalo|oculta|ocultar|esconde|esconder|quita|quitar)\b",
+        re.I,
+    )
+
     def screen_unreachable(self) -> bool:
         """Clicks and keys cannot run here: a Linux Background session with
         no target app (the desktop app's full-screen session), whose client
@@ -3561,6 +3571,11 @@ class Session:
     async def plan(self, b, t, budget=None, request=None):
         """budget: seconds left of the task limit (the answer tier may have
         used some of it already); default the whole limit."""
+        # Codex on #825: the hint alone still let a first-turn open of the
+        # app he asked to close or minimise go out. Enforced in dispatch.
+        executor = getattr(b, "executor", None)
+        if executor is not None:
+            executor.no_opens = self.screen_unreachable() and bool(self._CLOSE_OR_HIDE.search(request or t.title))
         try:
             await self._drop_working()  # the planner hides the stage; nothing waits under the mask
             await self.publish_tasks()

@@ -1037,6 +1037,19 @@ def test_two_questions_are_looked_up_together(monkeypatch):
     assert GIVEN["weather"] is False and not planned and not _lines(seen)
 
 
+def test_several_questions_never_run_whats_playing(monkeypatch):
+    # Codex on #746: the router's "what's playing" for the combined text
+    # ran the one command a single decided lookup may run.
+    _decides(
+        monkeypatch,
+        ("weather", {"place": "Lisbon", "when": "tomorrow"}),
+        ("weather", {"place": "Madrid", "when": None}),
+    )
+    out = answers.Outcome("do", "what's playing", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=out, capabilities=(*CAPS, "media.now"))
+    assert len(asked) == 1 and not planned and not _lines(seen)
+
+
 def test_one_question_keeps_the_forecast_card(monkeypatch):
     _decides(monkeypatch, ("weather", {"place": "Lisbon", "when": None}))
     out = answers.Outcome("answer", "Done.", ms={"route": 1.0})

@@ -1799,7 +1799,7 @@ class Session:
                 started,
                 stream,
                 lookup=decided is not None,
-                **({"weather": False} if decided is not None and decided.several else {}),
+                several=decided is not None and decided.several,
             )
         finally:
             if stream is not None:
@@ -2367,7 +2367,7 @@ class Session:
         else:
             self._last_question = held
 
-    async def _answer(self, b, t, request, provider, today, started, stream, weather=True, lookup=False):
+    async def _answer(self, b, t, request, provider, today, started, stream, weather=True, lookup=False, several=False):
         from ..tools import answer as answers
         from ..tools.web import SearchError, SearchKeyError
 
@@ -2390,7 +2390,8 @@ class Session:
                     early_questions=self.cfg.answers_early_search,
                     partial=stream.update if stream is not None else None,
                     previous=previous,
-                    weather=weather,
+                    # Several questions: not the forecast card of one city.
+                    weather=weather and not several,
                 )
         except answers.RouteError as exc:
             # The router never decided: no planner run on its own (#214).
@@ -2432,7 +2433,8 @@ class Session:
             # only reads and shows, so it may run; no other command may.
             # A question he asked sideways is never a command, whatever
             # the decision step's shorter wording of it looks like.
-            asked = answers.wondered(request) or t.id in self._sideways_lookups
+            # Nor are several questions one command (Codex on #746).
+            asked = several or answers.wondered(request) or t.id in self._sideways_lookups
             intent = None if asked else self._routed_intent(out.text, request)
             if (
                 intent is not None
@@ -2505,7 +2507,9 @@ class Session:
                 self.keep_question(" ".join(p for p in (word, out.query, out.text) if p))
                 return await self._answer_finished(t)
             # The weather service failed: answer from the web in the time left.
-            return await self._answer(b, t, request, provider, today, started, stream, weather=False, lookup=lookup)
+            return await self._answer(
+                b, t, request, provider, today, started, stream, weather=False, lookup=lookup, several=several
+            )
         if out.kind == "shop":
             if stream is not None:
                 await stream.close()  # nothing was written into it

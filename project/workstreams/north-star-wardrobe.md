@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking fresh delivery after the app regains its bus
+name on `agent/codex/app-name-recovery` (#709). Private Shell only.
+
 Codex checked [app name loss](../../clients/linux/desktop/shell/README.md#cancelling-queued-sends-in-the-app)
 on `agent/codex/app-name-loss` (#709), following #873. GTK
 discarded pending work in 400 private bus trials and 40 Shell

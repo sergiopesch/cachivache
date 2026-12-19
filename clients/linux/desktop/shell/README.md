@@ -331,3 +331,29 @@ or session bus is needed.
 
 Run `node clients/linux/desktop/tests/snapshot.mjs` (or use `gjs -m`) to
 exercise the reader with synthetic windows, monitors and actor changes.
+
+## App exit and helper disable
+
+In the private headless command use `CACHIVACHE_TEST_SURFACE=pending-owner`
+or `CACHIVACHE_TEST_SURFACE=visible-owner` alone. Look for
+`Owner check passed` in each run. The first case keeps a label
+transparent after allocation. The second waits for a visible paint.
+Each case disables the session, then creates a fresh session and
+quits the fixture app. Both labels must be hidden by the first
+paint after disable or notification of owner loss. Neither a late
+reveal nor another owner of the same name can revive a session.
+
+- After verifying the fixture process and sender, Shell builds a local
+  `Gio.DBusProxy` for the app name without activation or property
+  loading. `createSurfaceSession(global, Main, proxy, sender)` watches
+  ownership before comparing the cached owner with that sender.
+  This check alone cannot authenticate the app.
+- Use `session.prepare(sizes, observe, actor)` for one placement at a
+  time. Cancel the old handle before preparing another. An ordinary
+  withdrawal frees the slot. Call `session.disable()` before tearing
+  down the helper. Disable and any owner change end the session and
+  cancel even a placement waiting for allocation.
+- The bus delivers name changes asynchronously. This test measures
+  from the notification. The delay between exit and notification is unknown.
+  The proxy exposes no service. The fixture still uses only a local
+  synthetic label and no real result or launch credential.

@@ -1,9 +1,12 @@
 // Private Shell session only. Never accept app content or publish a bus API.
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {planShellSurface} from '../shell/snapshot.mjs';
+import {createSurfaceSession} from '../shell/owner.mjs';
+import {APP_ID} from '../shell/target.mjs';
 import {prepareSurface} from '../shell/surface.mjs';
 
 const size = {width: 320, height: 88};
@@ -16,9 +19,11 @@ function makeLabel() {
     });
 }
 
-function allocate(label, check) {
+function allocate(label, check, session = null) {
     const context = {};
-    const handle = prepareSurface(global, Main, [size], () => ({stable: true, context}), label);
+    const observe = () => ({stable: true, context});
+    const handle = session ? session.prepare([size], observe, label)
+        : prepareSurface(global, Main, [size], observe, label);
     check(handle, 'no room for the test surface');
     const {x, y, width, height} = handle.rect;
     label.set_position(x, y);
@@ -137,4 +142,53 @@ export async function checkSurface(other, check, waitFor) {
         global.stage.disconnect(focus);
     }
     check(!focusChanged, 'Shell key focus changed');
+}
+
+// Observe only the private fixture's name. Do not start the app or
+// fetch properties. The test process and sender were checked by the caller.
+export async function checkOwner(sender, quit, visible, check, waitFor) {
+    const flags = Gio.DBusProxyFlags.DO_NOT_AUTO_START | Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES;
+    const proxy = await Gio.DBusProxy.new(Gio.DBus.session, flags, null,
+        APP_ID, '/io/github/sergiopesch/Cachivache',
+        'org.freedesktop.Application', null);
+    for (const exit of [false, true]) {
+        const session = createSurfaceSession(global, Main, proxy, sender);
+        check(session, 'could not bind the fixture owner');
+        const label = makeLabel();
+        let paint, shown = false, checked = false, exposed = false, disabled = false;
+        try {
+            const handle = allocate(label, check, session);
+            paint = global.stage.connect('paint-view', () => {
+                if (disabled || proxy.get_name_owner() !== sender) {
+                    checked = true;
+                    if (label.is_mapped() || label.get_opacity() !== 0)
+                        exposed = true;
+                } else if (label.is_mapped() && label.get_paint_opacity() === 255) {
+                    shown = true;
+                }
+            });
+            await waitFor(() => label.has_allocation(), 'missing label allocation');
+            if (visible) {
+                check(handle.reveal(), 'could not show the label');
+                await waitFor(() => shown, 'no paint before teardown');
+            }
+            if (exit) {
+                quit();
+                await waitFor(() => !proxy.get_name_owner(), 'app name still owned');
+            } else {
+                session.disable();
+                disabled = true;
+            }
+            check(!label.visible && !label.is_mapped() && label.get_opacity() === 0,
+                'owner teardown missed the label');
+            global.stage.queue_redraw();
+            await waitFor(() => checked, 'no paint after teardown');
+            check(!exposed && !handle.reveal() && shown === visible, 'stale reveal after teardown');
+        } finally {
+            if (paint)
+                global.stage.disconnect(paint);
+            session.disable();
+            label.destroy();
+        }
+    }
 }

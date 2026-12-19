@@ -1891,6 +1891,13 @@ class Session:
             return False
         return (cls._decided_command(call) or "").startswith("play ")
 
+    @staticmethod
+    def _said_words(call, said) -> bool:
+        """Every word of the call's query is a word he said."""
+        words = lambda text: re.findall(r"\w+", str(text).casefold())  # noqa: E731
+        asked, heard = words(call.args.get("query") or ""), set(words(said))
+        return bool(asked) and all(w in heard for w in asked)
+
     def _play_without_line(self, call, said) -> bool:
         if call.name != "play_music":
             return False
@@ -2307,13 +2314,16 @@ class Session:
                 # Round 57: the music was stopped, but the thing the tool
                 # caller had named as music got no card (13 of 20 runs on
                 # one line), and when both things were named as music
-                # nothing ran. Where the classifier, sure of it, read the
-                # sentence as shopping, the two readers differ only on the
+                # nothing ran. Where the classifier read the sentence as
+                # shopping, a request, the two readers differ only on the
                 # tool: its tool, the tool caller's words.
                 shopping = (
                     f is not None
                     and f.route == "shop"
-                    and (f.confidence or 0.0) >= deciding.FAST_CONFIDENCE_FROM
+                    # No floor on how sure it was of the route: beside a
+                    # skip ("…a black jacket and skip this song") shopping
+                    # was on top at about 0.6 and the jacket got no card.
+                    # The words must be his own (below).
                     and (f.request or 0.0) >= deciding.FAST_REQUEST_FROM
                 )
                 # One key for both kinds: the text the answer tier would
@@ -2327,7 +2337,10 @@ class Session:
                         kept.append(c)
                         continue
                     shop = deciding.Call("shop", {"query": c.args["query"]})
-                    if shopping and same(shop) and same(shop) not in sought:
+                    # Round 57: a play of "now" became a search for "now",
+                    # it failed, and the two real searches after it never
+                    # ran. Only his own words are shopped for.
+                    if shopping and same(shop) and same(shop) not in sought and self._said_words(shop, said):
                         sought.add(same(shop))
                         kept.append(shop)
                 share = "none" if f is None or f.play is None else format(f.play, ".2f")

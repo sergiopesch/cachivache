@@ -1627,3 +1627,21 @@ def test_music_repeating_a_shop_search_never_costs_another_item(monkeypatch, spa
     seen, planned, asked, titles, states = _all(monkeypatch, "Show me black jeans and white sneakers.")
     assert [a.casefold() for a in asked] == ["shop for black jeans", "shop for white sneakers"]
     assert not _lines(seen) and not planned
+
+
+@pytest.mark.parametrize("words", ["now", "white trainers", "sneakers now"])
+def test_music_in_words_he_did_not_say_is_never_shopped_for(monkeypatch, words):
+    # Round 57: a play of "now" became a search, it failed, and the two
+    # real searches behind it never ran.
+    calls = (("play_music", {"query": words}), ("shop", {"query": "running shoes"}), ("shop", {"query": "rain coat"}))
+    _decides(monkeypatch, *calls, fast=SHOP_HEARD, play=0.0)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Show me running shoes and a rain coat.")
+    assert asked == ["shop for running shoes", "shop for rain coat"] and not _lines(seen) and not planned
+
+
+def test_a_jacket_named_as_music_beside_a_skip_is_shopped_for(monkeypatch):
+    # Round 57: play{black jacket} + next; shopping on top at about 0.6.
+    calls = (("play_music", {"query": "black jacket"}), NEXT)
+    _decides(monkeypatch, *calls, fast=("shop", "none", 0.6, 0.95), play=0.0)
+    seen, planned, asked = _go(monkeypatch, "Find me a black jacket and skip this song.", answered=DONE)
+    assert asked == ["shop for black jacket"] and _lines(seen) == ["media next"] and not planned

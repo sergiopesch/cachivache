@@ -1787,7 +1787,11 @@ class Session:
         which = answers.early_tryon(request) if decided is None else None
         if which is not None:
             return await self._tryon(t, which)
-        if decided.photo if decided is not None else (answers.early_photo(request) and t.id not in self._photo_declined):
+        if (
+            decided.photo
+            if decided is not None
+            else (answers.early_photo(request) and t.id not in self._photo_declined)
+        ):
             # Local only: the camera, the pose check and the cut-out run on
             # this machine, so no model is looked up or asked.
             return await self._photo(t)

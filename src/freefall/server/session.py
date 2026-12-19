@@ -1754,6 +1754,10 @@ class Session:
             decided = await self._decide(t, began)
             if decided is _DECIDED:
                 return None
+            # With the step on, only its own agreed take_photo opens the
+            # camera: never the fixed-words fallback, whatever path (a
+            # mixed decision, an error) left `decided` empty (Codex on #831).
+            self._photo_declined.add(t.id)
             request = decided.request if decided is not None else None
             if decided is not None:
                 # From here the title is the step's wording, for good.

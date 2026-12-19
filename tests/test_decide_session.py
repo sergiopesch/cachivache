@@ -506,6 +506,16 @@ def test_his_fixed_photo_words_do_not_overrule_a_reader_who_heard_no_photo(monke
     assert not reached
 
 
+def test_a_mixed_or_failed_decision_never_falls_back_to_the_camera(monkeypatch):
+    # Codex on #831: an unasked play beside take_photo, and a decision error.
+    reached = _camera(monkeypatch)
+    _decides(monkeypatch, ("play_music", {"query": "test"}), ("take_photo", {}), fast="ignore", play=0.001)
+    _go(monkeypatch, "Take my picture.", answered=answers.Outcome("answer", "Done.", ms={"route": 1.0}))
+    _decides(monkeypatch, ("take_photo", {}), fail=deciding.DecideError("http 500"))
+    _go(monkeypatch, "Take my picture.", answered=answers.Outcome("answer", "Done.", ms={"route": 1.0}))
+    assert not reached
+
+
 def test_his_fixed_photo_words_still_work_without_the_decision_step(monkeypatch):
     reached = _camera(monkeypatch)
     _go(monkeypatch, "Take my picture.", on=False)

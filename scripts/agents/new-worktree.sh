@@ -36,11 +36,16 @@ if [ -e "$dest" ]; then
   exit 1
 fi
 
+# Scan every commit and push for keys before it reaches GitHub (the repo is public).
+# Adds two hooks beside any the clone already has; it replaces nothing. If it cannot
+# (a different pre-commit or pre-push is there), it says what to add and the worktree
+# is still created.
+if ! "$script_dir/../hooks/install.sh"; then
+  echo "WARNING: the secret scan is NOT on for this clone. See the lines above." >&2
+fi
+
 git -C "$root" fetch --quiet origin main
 git -C "$root" worktree add -b "$branch" "$dest" origin/main
-# Scan every commit and push for keys before it reaches GitHub (the repo is public).
-# One setting covers the checkout and all its worktrees; each uses its own scripts/hooks.
-git -C "$root" config core.hooksPath scripts/hooks
 echo
 echo "Worktree: $dest"
 echo "Branch:   $branch"

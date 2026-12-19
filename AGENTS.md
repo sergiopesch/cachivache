@@ -113,7 +113,8 @@ A rule written here is still up to the model that reads it. These are also check
 - **A secret scan before every commit and push** (`scripts/hooks/`, gitleaks with
   `.gitleaks.toml`): the repository is public, so a key that reaches GitHub is leaked even if
   CI then fails. `scripts/agents/new-worktree.sh` turns the hooks on; in any other clone run
-  `make hooks` once. Never commit with `--no-verify`. Keys live in the GNOME keyring only.
+  `make hooks` once. It adds to the hooks a clone has and replaces none. Never commit with
+  `--no-verify`. Keys live in the GNOME keyring only.
 - **A stop hook** (`.claude/hooks/on-stop.sh`): in a Claude Code cloud session it runs
   `scripts/check.sh` when the session wants to stop and sends it back while the checks fail,
   up to three times.

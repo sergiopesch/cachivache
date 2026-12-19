@@ -3,7 +3,7 @@
 # The repository is public: CI's gitleaks job only sees a key after it is on
 # GitHub, where it must be treated as leaked. This runs before that, on the
 # machine that made the commit. Turn it on once per clone with `make hooks`
-# (scripts/agents/new-worktree.sh does it for you).
+# (scripts/agents/new-worktree.sh does it for you); install.sh has the details.
 #
 #   pre-commit  scans what is staged
 #   pre-push    scans the commits about to be pushed (git passes the remote's name)

@@ -165,10 +165,10 @@ PYTEST_ARGS := -p no:cacheprovider --basetemp .scratch/pytest-tmp
 LEAK_SCAN = $(TPY)/python scripts/ci/gate.py leaks
 
 # Turn on the local secret scan for this clone and its worktrees: commits and
-# pushes are checked before anything reaches GitHub (scripts/hooks/).
+# pushes are checked before anything reaches GitHub. Adds two hooks beside any
+# the clone already has; changes no git setting (scripts/hooks/install.sh).
 hooks: tools
-	git config core.hooksPath scripts/hooks
-	@echo "hooks: commits and pushes are now scanned for keys"
+	@scripts/hooks/install.sh
 
 .PHONY: ci tools hooks fmt ci-lint ci-types ci-schema ci-python ci-rust ci-swift ci-security ci-secrets ci-deps ci-workflows ci-leaks ci-conflicts
 

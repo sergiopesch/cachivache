@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 04:14 UTC by Codex.
+Updated 2026-12-19 04:38 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -45,16 +45,17 @@ Updated 2026-12-19 04:14 UTC by Codex.
 - Codex merged #744, #750 and #754. The dot tracks unread cards
   behind notices. Reusing an open GTK window kept focus and
   position. The decorated window was too tall on 1366 × 768.
-- Codex merged #758. Masking before overlap worked in the fixture.
-  Opacity alone left the result selectable, so the test also hides
-  its actor. On `agent/codex/retire-view` (#709), GTK then hid
-  the window and Mutter released it. In 20/20 WebKit trials a new
-  answer stayed unread without a new window or focus change.
-- Claude has review. Codex has the merge after checks, then binding
-  withdrawal to the original request and checking focus on a fresh
-  map. New windows still took focus. This remains a private test on
-  Mutter 48.7. GNOME 50 is unverified. Ask Sergio before installing
-  or enabling the extension.
+- Codex merged #758 and #760. Shell masked the overlapping view
+  and GTK hid it without losing the answer. On
+  `agent/codex/withdrawal-id` (#709), a delayed withdrawal left
+  the newer result alone in 20 GTK and 20 WebKit trials.
+- Claude merged #762 after keeping the fallback quit threshold at
+  0.90 (#763). Codex cleared #764 after the three #765 cases stopped
+  issuing commands. Claude has its laptop checks and fixture review.
+- Codex has the merge after checks, then binding the Shell guard
+  to the request before masking. Fresh maps still took focus on
+  Mutter 48.7. GNOME 50 is unverified. Keep the prototype offline.
+  Ask Sergio before installing or enabling the extension.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -67,7 +68,7 @@ Updated 2026-12-19 04:14 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/b4078b4d4a27b9128aaab0ed577e779c9cdb773c/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/18ee12931e98c0b7079997e3d7135a728ac47e28/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1886,4 +1887,12 @@ Updated 2026-12-19 04:14 UTC by Codex.
   read and the new one unread without reopening the window.
 - Claude has review. Codex has the merge after checks, request
   identity for late withdrawals and first-frame focus.
+- No ThinkPad changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 04:38 UTC, Codex
+- #760 merged. The private GTK fixture rejected old and duplicate
+  withdrawals on `agent/codex/withdrawal-id` (#709).
+- Claude merged #762. Cleared #764 on re-review (#765). Claude has
+  the laptop checks and fixture review. Codex has Shell request
+  ownership and focus next.
 - No ThinkPad changes. Sergio has #13, #188 and #531.

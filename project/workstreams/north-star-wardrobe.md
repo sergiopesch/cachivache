@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is binding withdrawal to one request on
+`agent/codex/withdrawal-id` (#709). Replay a delayed withdrawal
+against the same GTK window on the private cloud display.
+
 Codex is checking that GTK retires the masked Wayland surface on
 `agent/codex/retire-view` (#709). Verify quiet updates after withdrawal
 with only the cloud fixture and its own synthetic windows.

@@ -126,6 +126,26 @@ export async function run() {
             print('Cancellation check passed. Stop and mask retired the label before the next paint.');
             return;
         }
+        if (mode === 'lifecycle') {
+            const {checkLifecycle} = await import('./wayland_surface.mjs');
+            let keyFocusChanged = false, settingsChanged = false;
+            signals.push([global.stage, global.stage.connect('notify::key-focus', () => {
+                keyFocusChanged = true;
+            })]);
+            for (const key of ['enabled-extensions', 'disabled-extensions']) {
+                signals.push([global.settings, global.settings.connect('changed::' + key, () => {
+                    settingsChanged = true;
+                })]);
+                // GSettings only signals a key read after connecting.
+                global.settings.get_strv(key);
+            }
+            await checkLifecycle(child, sender, lookupPid, send, check, waitFor);
+            check(!settingsChanged, 'extension lists changed');
+            check(mapped === 1 && !focused.size && !keyFocusChanged && global.display.focus_window === other,
+                'extension lifecycle opened a window or changed focus');
+            print('Lifecycle check passed. Only fresh requests survived re-enable.');
+            return;
+        }
         if (mode === 'pending-owner' || mode === 'visible-owner') {
             const {checkOwner} = await import('./wayland_surface.mjs');
             await checkOwner(child, sender, lookupPid, send,

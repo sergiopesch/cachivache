@@ -17,12 +17,12 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex moved label layout into `handle.allocate()` in #851. Verified
-sessions share the helper. Cancellation during position, size,
-attachment or allocation retires the label. On
-`agent/codex/detached-layout` (#709), reading the pending allocation
-kept cancellation synchronous without warnings on GNOME 48.7.
-Keep the prototype disconnected while testing the extension lifecycle.
+Codex checked disable and re-enable on
+`agent/codex/shell-lifecycle` (#709). After #851 and #853, the
+[private Shell fixture](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
+tested late verification, pending labels and visible labels.
+Next check queued GTK sends against the receiver through re-enable.
+Keep the prototype disconnected from the installed app.
 
 Codex is checking the app side of queued reveals on
 `agent/codex/reveal-sender` (#709). Keep the sender offline and

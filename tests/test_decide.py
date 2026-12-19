@@ -247,3 +247,9 @@ def test_the_classifier_is_waited_for_when_the_tool_caller_names_a_site():
     other = Fast("open_site", "other", **SURE)
     out, _ = _run("take me to that page", fast=other, calls=calls, fast_s=0.05, calls_s=0.01)
     assert out.source == "luna" and out.calls == calls and out.fast == other
+
+
+def test_music_may_be_asked_for_without_naming_any():
+    schema = next(p for n, _, p in decide.TOOLS if n == "play_music")
+    assert schema["properties"]["query"]["type"] == ["string", "null"]
+    assert decide._checked("play_music", {"query": None}) == Call("play_music", {"query": None})

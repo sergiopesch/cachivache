@@ -65,7 +65,14 @@ TOOLS: list[tuple[str, str, dict]] = [
     (
         "play_music",
         "Play music on Spotify: a genre, mood, artist, song or playlist.",
-        _schema({"query": {"type": "string", "description": "what to play, e.g. 'jazz'"}}),
+        _schema(
+            {
+                "query": {
+                    "type": ["string", "null"],
+                    "description": "what he named, e.g. 'jazz'; null when he named nothing in particular",
+                }
+            }
+        ),
     ),
     (
         "music_control",

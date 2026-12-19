@@ -154,6 +154,9 @@ def _lines(seen):
     [
         (("music_control", {"action": "pause"}), "media pause"),
         (("music_control", {"action": "next"}), "media next"),
+        # 19 Dec, "play something, you choose": no search for a made-up name.
+        (("play_music", {"query": None}), "media play"),
+        (("play_music", {"query": "  "}), "media play"),
         (("volume", {"action": "up", "amount": None}), "volume +10"),
         (("volume", {"action": "set", "amount": 30}), "volume 30"),
         (("open_site", {"site": "youtube"}), 'open "https://www.youtube.com/"'),

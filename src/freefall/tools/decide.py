@@ -326,6 +326,11 @@ async def decisions(message: str, key: str, base_url: str = OPENAI) -> Fast:
 
 
 SURE_FROM = 0.9  # a yes below this is a no
+# The quit question, measured on the laptop (round 51, 139 answers): real
+# close requests scored 0.90 to 0.97, the nearest non-request ("how do I
+# close it?") 0.74 to 0.78. At 0.9 his "let's close all browser windows"
+# (0.90 to 0.91) was a coin flip; halfway between the two groups is not.
+QUIT_SURE_FROM = 0.85
 SURE_TIMEOUT_S = 1.0
 
 
@@ -378,6 +383,7 @@ async def sure(
     typesafe_key: str | None = None,
     ask=jev_yes,
     fallback=decisions_yes,
+    yes_from: float = SURE_FROM,
 ) -> bool:
     """One yes-or-no question about what he said, for an action that cannot
     be taken back. True only for a clear yes; any failure is a no."""
@@ -392,8 +398,8 @@ async def sure(
             log(f"decide: {name} could not confirm ({_failure(exc)})")
             continue
         # The score only (never his words): how close a "no" was.
-        log(f"decide: {name} sure score={'none' if p is None else format(p, '.2f')} (yes from {SURE_FROM})")
-        return p is not None and p >= SURE_FROM
+        log(f"decide: {name} sure score={'none' if p is None else format(p, '.2f')} (yes from {yes_from})")
+        return p is not None and p >= yes_from
     return False
 
 

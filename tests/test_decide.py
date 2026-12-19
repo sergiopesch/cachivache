@@ -238,6 +238,12 @@ def test_a_check_is_yes_only_for_a_clear_yes_and_any_failure_is_a_no():
     assert sure(ask=ask(error=RuntimeError("secret text")), fallback=ask(0.95)) is True
     assert sure(ask=ask(error=RuntimeError("x")), fallback=ask(error=RuntimeError("y"))) is False
     assert asyncio.run(decide.sure("close brave", "q?", openai_key=None)) is False
+    # The quit question has its own line, measured between real close
+    # requests and the nearest non-request; every other question keeps 0.9.
+    assert decide.QUIT_SURE_FROM < decide.SURE_FROM
+    assert sure(ask=ask(0.87)) is False
+    assert sure(ask=ask(0.87), yes_from=decide.QUIT_SURE_FROM) is True
+    assert sure(ask=ask(0.78), yes_from=decide.QUIT_SURE_FROM) is False
 
 
 def test_the_classifier_is_waited_for_when_the_tool_caller_names_a_site():

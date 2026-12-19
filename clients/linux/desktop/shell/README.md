@@ -538,6 +538,40 @@ This cannot authenticate a separately started app or protect against
 a modified installation. GNOME 50 and configured services still need
 separate verification.
 
+## From a spoken request to a Shell signal
+
+[ShellPageState](result_request.py) extends the embedded stage's
+[PageState](../cachivache_desktop/stage_page.py) in the offline
+prototype. Use one state and one sender on the GTK main loop.
+
+1. When the host accepts a fresh Working timestamp, reserve a callback
+   on the current sender. A missing binding loses this opportunity.
+   Never reserve again when the result arrives or a helper connects.
+2. Let the stage match the marked card and current `shown` reply,
+   including a stream update within the original 30-second deadline.
+   Only its one-use reveal triggers the reserved callback. Switching
+   helpers or withdrawing the request invalidates that callback.
+3. Pass a quiet availability update to GTK. The item stays unread
+   and the app does not open a window, even if no signal was sent.
+   Only a sequence number crosses the private bus. A renderer reply
+   proves neither visibility nor permission to capture.
+
+Run `.venv/bin/python -m pytest tests/test_result_request.py` from the
+repository root. The [private Shell test](#disable-and-re-enable-in-a-private-shell)
+uses this state for the fresh reveal in each binding. It supplies
+synthetic renderer replies for a marked answer, a duplicate and an
+unmarked update. Only the first reply may reach Shell.
+
+With WebKitGTK 6.0, set both `CACHIVACHE_TEST_SURFACE=lifecycle`
+and `CACHIVACHE_TEST_WEBKIT=1` inside the headless command's
+`env -i`. The hidden stage now renders Working and an answer in
+each binding. Its own `shown` reply drives delivery. Check for
+`Recovery check passed` and `Lifecycle check passed` at both sizes.
+The GTK results view must remain unmapped with one unread answer.
+Shell still paints a synthetic label. The installed app keeps its
+existing GTK path. Forwarding cancellation for a signal already in
+transit is separate from dropping a local callback.
+
 ## Cancelling queued sends in the app
 
 [RevealSender](reveal_sender.py) is the app side of the offline

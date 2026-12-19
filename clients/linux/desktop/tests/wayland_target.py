@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -12,6 +13,7 @@ if os.environ.get("WAYLAND_DISPLAY") != "cv-target-test" or os.environ.get("GSET
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cachivache_desktop.app import CachivacheApp, GLib, StatusWindow  # noqa: E402
 from gi.repository import Gio, Gtk  # noqa: E402
+from shell.result_request import ShellPageState  # noqa: E402
 from shell.reveal_sender import RevealSender  # noqa: E402
 
 # The private Shell launches this child directly. Never learn the parent
@@ -134,6 +136,13 @@ result.connect("unmap", forget_request)
 
 # One real sender for the lifetime of the synthetic GTK child.
 sender = RevealSender()
+page = ShellPageState(time.monotonic, sender)
+renderer = app.stage_window if os.environ.get("CACHIVACHE_TEST_SURFACE") == "lifecycle" else None
+if renderer is not None:
+    # The private fixture has not started the GTK main loop yet.
+    renderer.state = page
+else:
+    page.from_page('{"type":"loaded"}')
 held = None
 
 
@@ -183,7 +192,26 @@ def deliver(emit):
         emit(member, number)
         late()
         emit("Reveal", number)  # Deliberately retry the withdrawn request.
-    sender.queue()()  # For this binding.
+    # Only the first matching shown reply can send a reveal.
+    mark = time.monotonic_ns() // 1000
+    card = dict(type="card", id="c_answer", title="Weather", actions=[], private=False)
+    working = dict(card, kind="status", state="pending", data=dict(variant="working", accepted_mono_us=mark))
+    data = dict(text="14 C", sources=[])
+    response = dict(card, kind="answer", state="ready", data=dict(data, reveal_mono_us=mark))
+    if renderer is not None:
+        renderer.show(working)
+        renderer.show(response)
+        return
+
+    # Without WebKit, simulate a duplicate reply and an unmarked replay too.
+    page.from_brain(working)
+    for update in (response, dict(response, data=data)):
+        page.from_brain(update)
+        shown = json.dumps(dict(type="shown", card=card["id"], state="ready", paint_seq=page.paint_seq))
+        for _ in range(2):
+            if page.from_page(shown) != [("present", False)]:
+                raise RuntimeError("Shell delivery requested a GTK window")
+            app._stage_results(True, unread=page.unread)
     # Wait for Shell to allocate or paint before sending the next request.
 
 
@@ -233,6 +261,8 @@ def command(_source, _condition):
         print(line if reply.unpack() == (1,) else "name change failed", flush=True)
         return GLib.SOURCE_CONTINUE
     if line == "sender-hold":
+        if result.get_mapped() or page.unread != 1 or app.unread_results != 1:
+            raise RuntimeError("delivery exposed the view or lost the unread result")
         sender.queue()()  # Hold this signal in Shell across disable.
         held = sender.queue()  # Still in GTK when the helper goes away.
         return GLib.SOURCE_CONTINUE

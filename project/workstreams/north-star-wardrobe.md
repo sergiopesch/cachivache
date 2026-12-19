@@ -17,12 +17,11 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex checked [app name recovery](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
-on `agent/codex/app-name-recovery` (#709), following #875. On
-the same connection the old label stayed hidden and a fresh request
-painted after verification in 40/40 private Shell runs. Next check
-how to pass one-use result requests from the app to the sender
-offline. Keep installed behaviour unchanged.
+Codex connected [one-use result requests](../../clients/linux/desktop/shell/README.md#from-a-spoken-request-to-a-shell-signal)
+to the offline sender on `agent/codex/result-request` (#709),
+following #877. The hidden stage stayed unread in 10 WebKit runs
+and 40 more runs with simulated replies. Next connect Stop and Mask
+to Shell for requests already sent. Keep installed behaviour unchanged.
 
 Codex is checking delayed reveal requests after a Shell helper
 reconnect on `agent/codex/reveal-binding` (#709). Private bus and

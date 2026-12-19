@@ -72,7 +72,7 @@ def check_disconnect(connect, app):
     sent, ready = [], []
 
     def watch(bus, name):
-        sender.watch(bus, name, sent.append, lambda: ready.append(name))
+        sender.watch(bus, name, "/test", sent.append, lambda: ready.append(name))
         assert sender.queue() is None  # No work while appearance is pending.
 
     for i in range(40):
@@ -107,6 +107,55 @@ def check_disconnect(connect, app):
     print("40 helper disconnects passed. Closed connections and stale callbacks stayed quiet.")
 
 
+def check_disable(app, helper, other):
+    sender = RevealSender()
+    ready, sent, disabled, fences = [], [], [], []
+    destination = app.get_unique_name()
+    peer = helper.get_unique_name()
+
+    def signal(source, path, payload=None):
+        source.emit_signal(destination, path, INTERFACE, "Disable", payload)
+        # Bound each check by a later unicast from that same connection.
+        source.emit_signal(destination, path, INTERFACE, "Fence", None)
+        wait_for(lambda: fences)
+        assert fences.pop() == (source.get_unique_name(), path)
+
+    observer = app.signal_subscribe(
+        None,
+        INTERFACE,
+        "Fence",
+        None,
+        None,
+        Gio.DBusSignalFlags.NO_MATCH_RULE,
+        lambda _bus, source, path, *_: fences.append((source, path)),
+    )
+    try:
+        previous = "/old"
+        for i in range(40):
+            path = f"/binding/{i}"
+            sender.watch(app, peer, path, sent.append, lambda: ready.append(True), lambda: disabled.append(True))
+            wait_for(lambda: ready)
+            ready.pop()
+            current = sender.queue()
+            signal(other, path)
+            signal(helper, previous)
+            signal(helper, path, GLib.Variant("(u)", (1,)))
+            current()
+            assert not disabled and sent == [2 * i + 1]
+            sent.clear()
+            held = sender.queue()
+            signal(helper, path)
+            held()
+            signal(helper, path)
+            assert disabled == [True] and not sent and sender.queue() is None
+            disabled.clear()
+            previous = path
+    finally:
+        sender.bind(None)
+        app.signal_unsubscribe(observer)
+    print("40 explicit disables passed. Only the current helper and path retired the sender.")
+
+
 if __name__ == "__main__":
     bus = Gio.TestDBus.new(Gio.TestDBusFlags.NONE)
     bus.up()
@@ -120,6 +169,11 @@ if __name__ == "__main__":
         try:
             check(app, helper)
             check_disconnect(connect, app)
+            other = connect()
+            try:
+                check_disable(app, helper, other)
+            finally:
+                other.close_sync(None)
         finally:
             app.close_sync(None)
             helper.close_sync(None)

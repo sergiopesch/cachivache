@@ -684,7 +684,8 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
                 } else {
                     retired = true;
                     await disable(session, cleared);
-                    await exchange('sender-disable');
+                    // GTK must retire its sender from the unicast signal alone.
+                    await exchange(null, `disabled ${path}`);
                 }
                 expectRefusal(delivery.delayed);
                 // A separate one-shot listener proves the old address was
@@ -701,7 +702,9 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
                 check(delivery.count === 6 && !delivery.error, 'listener survived disable or extra GTK signal');
                 check(!exposed && shown === visible, 'unexpected lifecycle paint');
                 if (loseName) {
-                    await exchange('sender-disable');
+                    // Name loss already invalidated the binding. Clean up
+                    // the deliberately retained GTK sender in the fixture.
+                    await exchange('sender-reset');
                     await disable(session, cleared);
                     print('Name loss check passed. The former owner could not reach the listener.');
                 }

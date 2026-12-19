@@ -17,13 +17,11 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is checking explicit disable over the live private connection
-on `agent/codex/explicit-disable` (#709). Offline fixture only.
-
-Codex checked [GTK sender cleanup](../../clients/linux/desktop/shell/README.md#cancelling-queued-sends-in-the-app)
-on `agent/codex/helper-disconnect` (#709), following #861.
-Next check an explicit disable from the verified helper while Shell
-stays connected. Keep the prototype disconnected from the installed app.
+Codex checked [explicit disable](../../clients/linux/desktop/shell/README.md#cancelling-queued-sends-in-the-app)
+on `agent/codex/explicit-disable` (#709), following #863.
+GTK discarded pending work in 400/400 private bus trials while
+Shell stayed connected. Next verify the helper at launch and check
+disable before registration. Keep this prototype offline.
 
 Codex is checking delayed reveal requests after a Shell helper
 reconnect on `agent/codex/reveal-binding` (#709). Private bus and

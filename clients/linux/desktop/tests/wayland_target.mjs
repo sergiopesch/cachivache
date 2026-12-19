@@ -88,7 +88,8 @@ export async function run() {
         // The synthetic configuration error exercises the attention icon.
         focused.clear();
         async function exchange(command, expected = command) {
-            send(command);
+            if (command !== null)
+                send(command);
             const [reply] = await stream.read_line_async(GLib.PRIORITY_DEFAULT, null);
             const response = reply && new TextDecoder().decode(reply);
             if (command === 'result' || command === 'prepare') {

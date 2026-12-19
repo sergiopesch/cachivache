@@ -18,16 +18,35 @@ class RevealSender:
         if unwatch:
             unwatch()
 
-    def watch(self, connection, destination: str, emit: Callable[[int], None], ready: Callable[[], None]) -> None:
+    def watch(
+        self,
+        connection,
+        destination: str,
+        path: str,
+        emit: Callable[[int], None],
+        ready: Callable[[], None],
+        disabled: Callable[[], None] | None = None,
+    ) -> None:
         """Watch an already verified helper. Discard work until its unique name is present."""
         self.bind(None)
-        from gi.repository import Gio
+        from gi.repository import Gio, GLib
 
-        if connection.is_closed() or not Gio.dbus_is_unique_name(destination):
+        if connection.is_closed() or not Gio.dbus_is_unique_name(destination) or not GLib.Variant.is_object_path(path):
             return
 
         def unwatch():
-            Gio.bus_unwatch_name(watch_id)
+            try:
+                connection.signal_unsubscribe(subscription)
+            finally:
+                Gio.bus_unwatch_name(watch_id)
+
+        def disable(_bus, _source, _path, _interface, _member, payload):
+            # Gio filters the unique sender and path. A queued callback
+            # from the old subscription must not cancel the replacement.
+            if self._unwatch is unwatch and payload.get_type_string() == "()":
+                self.bind(None)
+                if disabled:
+                    disabled()
 
         def vanished(_bus, _name):
             # A late notification must not retire the replacement binding.
@@ -53,8 +72,26 @@ class RevealSender:
         watch_id = Gio.bus_watch_name_on_connection(
             connection, destination, Gio.BusNameWatcherFlags.NONE, appeared, vanished
         )
-        if watch_id:
-            self._unwatch = unwatch
+        if not watch_id:
+            return
+        # Listen even while the asynchronous name check is pending.
+        try:
+            subscription = connection.signal_subscribe(
+                destination,
+                "org.example.CachivacheTest",
+                "Disable",
+                path,
+                None,
+                Gio.DBusSignalFlags.NO_MATCH_RULE,
+                disable,
+            )
+        except Exception:
+            Gio.bus_unwatch_name(watch_id)
+            raise
+        if not subscription:
+            Gio.bus_unwatch_name(watch_id)
+            return
+        self._unwatch = unwatch
 
     def queue(self) -> Callable[[], None] | None:
         """Reserve a number now. Schedule the returned callback only for this result."""

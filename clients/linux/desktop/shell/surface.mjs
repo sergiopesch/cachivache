@@ -5,7 +5,7 @@ import {createReuseGuard} from './withdrawal.mjs';
 
 const used = new WeakSet();
 
-export function prepareSurface(shell, main, sizes, observe, actor) {
+export function prepareSurface(shell, main, sizes, observe, actor, retired = null) {
     if (!actor || used.has(actor) || actor.get_opacity() !== 0)
         return null;
     const request = observe();
@@ -20,6 +20,14 @@ export function prepareSurface(shell, main, sizes, observe, actor) {
         if (closed)
             return;
         closed = true;
+        try {
+            mask();
+        } finally {
+            retired?.();
+        }
+    }
+
+    function mask() {
         try {
             actor.set_opacity(0);
             actor.hide();

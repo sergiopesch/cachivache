@@ -1,6 +1,6 @@
 // Shell-local comparison only. The caller must independently authenticate
 // the app, resolve the sender's credentials and track ownership changes.
-const APP_ID = 'io.github.sergiopesch.Cachivache';
+export const APP_ID = 'io.github.sergiopesch.Cachivache';
 const APP_PATH = '/' + APP_ID.replaceAll('.', '/');
 
 export function matchesResultsWindow(Meta, window, peer) {

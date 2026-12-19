@@ -1,4 +1,6 @@
 // Synthetic Meta.Window and Clutter.Actor objects only.
+import {createSurfaceSession} from '../shell/owner.mjs';
+import {APP_ID} from '../shell/target.mjs';
 import {prepareSurface} from '../shell/surface.mjs';
 import {createReuseGuard} from '../shell/withdrawal.mjs';
 import {planForShell, planReuse, planShellSurface} from '../shell/snapshot.mjs';
@@ -219,6 +221,82 @@ for (const when of ['pending', 'before paint', 'workspace pending', 'workspace v
     paint?.();
     handle.cancel();
     check(!handle.reveal() && !opacity && hides === 1 && reads === count, 'stale surface callback');
+}
+
+// The proxy and credential check belong to the caller. A session must
+// retire on any owner change, even if the original name comes back.
+for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during reveal',
+    'wrong name', 'wrong sender', 'no owner', 'no signal', 'unreadable']) {
+    const hooks = new Map();
+    const signals = {
+        connect(name, callback) {
+            if (when === 'no signal')
+                return 0;
+            check(!hooks.has(name), 'duplicate hook');
+            hooks.set(name, callback);
+            return name;
+        },
+        disconnect: id => check(hooks.delete(id), 'unknown hook'),
+    };
+    const env = {...shell, stage: signals, workspace_manager: {...shell.workspace_manager, ...signals}};
+    let lateReads = 0;
+    const sender = ':1.7';
+    let owner = when === 'no owner' ? null : sender;
+    const proxy = {
+        ...signals,
+        get_name: () => when === 'wrong name' ? 'other.app' : APP_ID,
+        get_name_owner() {
+            if (when === 'unreadable')
+                throw new Error('lost proxy');
+            return owner;
+        },
+    };
+    const session = createSurfaceSession(env, main, proxy, when === 'wrong sender' ? ':1.8' : sender);
+    if (['wrong name', 'wrong sender', 'no owner', 'no signal', 'unreadable'].includes(when)) {
+        check(!session && !hooks.size, 'invalid session at ' + when);
+        continue;
+    }
+    const changed = hooks.get('notify::g-name-owner');
+    let opacity = 0, hides = 0, reads = 0;
+    const label = () => ({...surface, get_opacity: () => opacity, set_opacity: value => { opacity = value; },
+        hide: () => { hides++; }});
+    const first = session.prepare(sizes, () => request, label());
+    check(first && !session.prepare(sizes, () => request, label()), 'accepted overlapping requests');
+    first.cancel();
+    function observe() {
+        reads++;
+        if (when === 'during prepare' && reads === 1) {
+            check(!session.prepare(sizes, () => request, label()), 'nested prepare');
+            session.disable();
+            env.get_window_actors = () => { lateReads++; return actors; };
+        }
+        if (when === 'during reveal' && reads === 2)
+            changed();
+        return request;
+    }
+    const next = session.prepare(sizes, observe, label());
+    first.cancel();
+    if (when === 'during prepare')
+        check(!next && !lateReads, 'read the desktop after disable');
+    else if (when !== 'lost')
+        check(next.reveal() === (when !== 'during reveal'), 'wrong reveal at ' + when);
+    const paint = hooks.get('before-paint');
+    if (when === 'disable')
+        session.disable();
+    else {
+        owner = when === 'replaced' ? ':1.8' : null;
+        changed();
+        owner = sender;
+    }
+    // No allocation or hide for a request refused during preparation.
+    const expectedHides = when === 'during prepare' ? 1 : 2;
+    check(!opacity && hides === expectedHides && !hooks.size, 'incomplete teardown at ' + when);
+    const count = reads;
+    paint?.();
+    changed();
+    session.disable();
+    check(!next?.reveal() && !session.prepare(sizes, observe, label()) && reads === count,
+        'retired session revived at ' + when);
 }
 
 // Reuse never substitutes another free position. A later unmap,

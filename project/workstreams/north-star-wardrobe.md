@@ -17,10 +17,11 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex checked the [launcher PID](../../clients/linux/desktop/shell/README.md#cancelling-queued-sends-in-the-app)
-on `agent/codex/helper-identity` (#709), following #867.
-GTK rejected a live peer with the wrong PID in all 400 trials.
-Next check disable before GTK subscribes. Keep the prototype offline.
+Codex checked [disable before subscription](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
+on `agent/codex/startup-disable` (#709), following #869.
+GTK stayed quiet in 40 private Shell sessions. Next check the GTK
+sender when the app loses its name but stays connected. Keep this
+prototype offline.
 
 Codex is checking delayed reveal requests after a Shell helper
 reconnect on `agent/codex/reveal-binding` (#709). Private bus and

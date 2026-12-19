@@ -16,9 +16,19 @@ export default class LifecycleFixture extends Extension {
     listen(sender, receive) {
         if (!this.session?.revealPath || this.subscription)
             throw new Error('expected one verified binding');
+        const session = this.session;
         this.sender = sender;
         this.subscription = Gio.DBus.session.signal_subscribe(sender, 'org.example.CachivacheTest',
-            null, null, null, Gio.DBusSignalFlags.NO_MATCH_RULE, receive);
+            null, null, null, Gio.DBusSignalFlags.NO_MATCH_RULE,
+            (bus, source, path, iface, member, payload) => {
+                if (member !== 'Check') {
+                    receive(bus, source, path, iface, member, payload);
+                    return;
+                }
+                if (this.session === session && session.revealPath === path &&
+                    payload.get_type_string() === '(s)')
+                    bus.emit_signal(sender, path, iface, 'Ready', payload);
+            });
     }
 
     disable() {

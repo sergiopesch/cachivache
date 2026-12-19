@@ -185,6 +185,20 @@ def command(_source, _condition):
     global populating, held
     line = sys.stdin.readline().removesuffix("\n")
     command_name, _, request_id = line.partition(" ")
+    if command_name == "sender-wait":
+        # Observe the actual Disable before installing the sender. No
+        # scheduler timing or sleep determines which event came first.
+        destination, path = request_id.split()
+
+        def missed(bus, *_):
+            bus.signal_unsubscribe(observer)
+            GLib.idle_add(start_delivery, destination, path)
+
+        observer = app.get_dbus_connection().signal_subscribe(
+            destination, "org.example.CachivacheTest", "Disable", path, None, Gio.DBusSignalFlags.NO_MATCH_RULE, missed
+        )
+        print("waiting", flush=True)
+        return GLib.SOURCE_CONTINUE
     if command_name == "sender-bind":
         destination, path = request_id.split()
         GLib.idle_add(start_delivery, destination, path)

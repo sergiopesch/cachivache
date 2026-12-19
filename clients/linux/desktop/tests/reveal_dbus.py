@@ -12,6 +12,62 @@ from reveal_sender import RevealSender  # noqa: E402
 INTERFACE = "org.example.CachivacheTest"
 
 
+def listen(helper, app, path):
+    def respond(bus, source, address, interface, _member, payload):
+        assert payload.get_type_string() == "(s)"
+        bus.emit_signal(source, address, interface, "Ready", payload)
+
+    return helper.signal_subscribe(
+        app.get_unique_name(), INTERFACE, "Check", path, None, Gio.DBusSignalFlags.NO_MATCH_RULE, respond
+    )
+
+
+def check_startup(app, helper, other):
+    sender = RevealSender()
+    peer = helper.get_unique_name()
+    ready, disabled, probes, fences = [], [], [], []
+    path = "/startup"
+
+    def record(_bus, _source, _path, _interface, _member, payload):
+        probes.append(payload)
+
+    def reply(bus, address, payload):
+        bus.emit_signal(app.get_unique_name(), address, INTERFACE, "Ready", payload)
+        bus.emit_signal(app.get_unique_name(), address, INTERFACE, "Fence", None)
+        wait_for(lambda: fences)
+        fences.pop()
+
+    observer = helper.signal_subscribe(
+        app.get_unique_name(), INTERFACE, "Check", path, None, Gio.DBusSignalFlags.NO_MATCH_RULE, record
+    )
+    fence = app.signal_subscribe(
+        None, INTERFACE, "Fence", None, None, Gio.DBusSignalFlags.NO_MATCH_RULE, lambda *_: fences.append(True)
+    )
+    try:
+        for i in range(2):
+            sender.watch(
+                app, peer, path, os.getpid(), lambda _: None, lambda: ready.append(True), lambda: disabled.append(True)
+            )
+            wait_for(lambda i=i: len(probes) == i + 1)
+            assert sender.queue() is None and not ready
+            if not i:
+                wait_for(lambda: disabled)
+                assert sender._unwatch is None and disabled == [True]
+        reply(other, path, probes[1])
+        reply(helper, "/old", probes[1])
+        reply(helper, path, probes[0])
+        reply(helper, path, None)
+        assert not ready and sender.queue() is None
+        reply(helper, path, probes[1])
+        reply(helper, path, probes[1])
+        assert ready == [True] and sender.queue() is not None and disabled == [True]
+    finally:
+        sender.bind(None)
+        helper.signal_unsubscribe(observer)
+        app.signal_unsubscribe(fence)
+    print("Startup check passed. Timeout stayed quiet and only the fresh reply enabled delivery.")
+
+
 def check(app, helper):
     received = []
     expected = []
@@ -22,7 +78,7 @@ def check(app, helper):
         if member == "End":
             loop.quit()
 
-    helper.signal_subscribe(
+    subscription = helper.signal_subscribe(
         app.get_unique_name(), INTERFACE, None, None, None, Gio.DBusSignalFlags.NO_MATCH_RULE, receive
     )
 
@@ -51,6 +107,7 @@ def check(app, helper):
     expected.append(("/test", "End", 1))
     GLib.timeout_add_seconds(5, loop.quit)
     loop.run()
+    helper.signal_unsubscribe(subscription)
     assert received == expected, received
     print("40 rebinds passed. Only fresh reveals and the expected withdrawals arrived.")
 
@@ -100,6 +157,7 @@ def check_disconnect(connect, app):
     for i in range(40):
         helper = connect()
         name = helper.get_unique_name()
+        listen(helper, app, "/test")
         try:
             watch(app, name)
             wait_for(lambda i=i: len(ready) == i + 1)
@@ -117,11 +175,13 @@ def check_disconnect(connect, app):
 
     # Close the local connection without giving the main loop a turn.
     local = connect()
+    listener = listen(app, local, "/test")
     try:
         watch(local, app.get_unique_name())
         wait_for(lambda: len(ready) == 41)
         held = sender.queue()
     finally:
+        app.signal_unsubscribe(listener)
         local.close_sync(None)
     held()
     assert sender.queue() is None
@@ -155,6 +215,7 @@ def check_disable(app, helper, other):
         previous = "/old"
         for i in range(40):
             path = f"/binding/{i}"
+            listener = listen(helper, app, path)
             sender.watch(
                 app, peer, path, os.getpid(), sent.append, lambda: ready.append(True), lambda: disabled.append(True)
             )
@@ -173,6 +234,7 @@ def check_disable(app, helper, other):
             signal(helper, path)
             assert disabled == [True] and not sent and sender.queue() is None
             disabled.clear()
+            helper.signal_unsubscribe(listener)
             previous = path
     finally:
         sender.bind(None)
@@ -192,10 +254,13 @@ if __name__ == "__main__":
         app, helper = connect(), connect()
         try:
             check(app, helper)
+            listener = listen(helper, app, "/test")
             check_launcher(app, helper)
+            helper.signal_unsubscribe(listener)
             check_disconnect(connect, app)
             other = connect()
             try:
+                check_startup(app, helper, other)
                 check_disable(app, helper, other)
             finally:
                 other.close_sync(None)

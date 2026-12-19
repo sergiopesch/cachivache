@@ -246,14 +246,25 @@ export async function checkSurface(other, check, waitFor) {
 
 // Observe only the private fixture's name. Do not start the app or
 // fetch properties. The test process and sender were checked by the caller.
-export async function checkOwner(sender, quit, visible, check, waitFor) {
+export async function checkOwner(child, sender, lookupPid, quit, visible, check, waitFor) {
     const flags = Gio.DBusProxyFlags.DO_NOT_AUTO_START | Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES;
     const proxy = await Gio.DBusProxy.new(Gio.DBus.session, flags, null,
         APP_ID, '/io/github/sergiopesch/Cachivache',
         'org.freedesktop.Application', null);
+    const bind = process => createSurfaceSession(global, Main, proxy, sender, process, lookupPid);
+    // Keep a second child alive while checking the real app's bus name.
+    const other = Gio.Subprocess.new(['/usr/bin/cat'], Gio.SubprocessFlags.STDIN_PIPE);
+    try {
+        const wrong = bind(other);
+        check(wrong && !await wrong.ready, 'accepted the owner for a different launch');
+    } finally {
+        other.get_stdin_pipe().close(null);
+        await other.wait_check_async(null);
+    }
+    print('Launch check passed. The app name alone could not authorize another child.');
     for (const exit of [false, true]) {
-        const session = createSurfaceSession(global, Main, proxy, sender);
-        check(session, 'could not bind the fixture owner');
+        const session = bind(child);
+        check(session && await session.ready, 'could not bind the fixture owner');
         const label = makeLabel();
         let paint, shown = false, checked = false, exposed = false, disabled = false;
         try {

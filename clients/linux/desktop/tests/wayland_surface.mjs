@@ -11,6 +11,10 @@ import {clock} from '../shell/clock.mjs';
 import {APP_ID} from '../shell/target.mjs';
 import {prepareSurface} from '../shell/surface.mjs';
 
+// Mutter 48 needs the axes. Mutter 50 always maximizes both and
+// warns on extra arguments, even though it still exports MaximizeFlags.
+const maximizeArgs = Meta.Window.prototype.maximize.length ? [Meta.MaximizeFlags.BOTH] : [];
+
 const size = {width: 320, height: 88};
 const weather = 'Weather   14 °C';
 const updatedWeather = 'Weather   18 °C';
@@ -127,7 +131,9 @@ export async function checkScale(other, check, waitFor, mixed) {
 
     // In either layout the shadow starts a quarter of a physical pixel past a boundary.
     // In the mixed case only the shadow should reach the primary monitor.
-    const left = mixed ? 1501 : 1201;
+    // Keep the frame on the neighbour even with GTK's narrower
+    // 25-pixel shadow. The buffer still crosses the monitor boundary.
+    const left = mixed ? target.width - 15 : 1201;
     const actor = other.get_compositor_private();
     const frameX = left + other.get_frame_rect().x - other.get_buffer_rect().x;
     other.move_frame(false, frameX, 52);
@@ -271,7 +277,7 @@ export async function checkSurface(other, check, waitFor, fixture) {
         // Even a fresh request must be refused on a full desktop.
         const workspace = global.workspace_manager.get_active_workspace();
         const area = workspace.get_work_area_for_monitor(other.get_monitor());
-        other.maximize(Meta.MaximizeFlags.BOTH);
+        other.maximize(...maximizeArgs);
         await waitFor(() => {
             const frame = other.get_frame_rect();
             return frame.x === area.x && frame.y === area.y &&
@@ -307,7 +313,7 @@ async function checkRestoredSpace(other, {child, sender, lookupPid, send}, check
         check(!session.prepare(first, [size], observe, label) && reads === 1,
             'expected a placement refusal on the full desktop');
 
-        other.unmaximize(Meta.MaximizeFlags.BOTH);
+        other.unmaximize(...maximizeArgs);
         await waitFor(() => {
             const plan = planShellSurface(global, Main, [size], result, label);
             plan?.cancel();
@@ -615,7 +621,7 @@ async function paintReplacement(session, label, message, oldStop, check, waitFor
     }
 }
 
-// GNOME 48's internal lifecycle calls run the real extension hooks
+// On GNOME 48 and 50 these internal calls run the real extension hooks
 // without writing the enabled or disabled extension lists.
 export async function checkLifecycle(child, sender, lookupPid, send, exchange, check, waitFor) {
     const {ExtensionState, ExtensionType} = await import('resource:///org/gnome/shell/misc/extensionUtils.js');

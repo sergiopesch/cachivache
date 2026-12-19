@@ -46,7 +46,9 @@ mapped, and the view took focus from the other window by its first frame
 even without a call to `present()`. Matching and then moving the view
 at map time cannot guarantee a quiet reveal. Keep the integration
 disconnected. The existing tray can signal available results without
-mapping a window. Verify the first frame separately on GNOME 50.
+mapping a window. The same focus transfer occurred in 20/20 headless
+Mutter 50.2 runs, ten at each size below. The synthetic Shell label
+kept focus on the other window in the separate surface check.
 
 The second part switches from status to a synthetic result in the
 already mapped GTK window. Only the test arranges its own two windows.
@@ -122,8 +124,13 @@ bwrap --ro-bind / / --tmpfs /tmp --tmpfs /run --dev /dev --proc /proc \
 mkdir -m700 "$HOME" "$XDG_RUNTIME_DIR"
 timeout -k 2 15 dbus-run-session -- sh -ec '
   export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"
-  exec gnome-shell --headless --no-x11 --virtual-monitor=1366x768 \
-    --wayland-display=cv-target-test --sm-disable \
+  case "$(gnome-shell --version)" in
+    *" 48."*) set -- --sm-disable ;;
+    *" 50."*|*" 50") set -- --force-animations ;;
+    *) set -- ;;
+  esac
+  exec gnome-shell "$@" --headless --no-x11 --virtual-monitor=1366x768 \
+    --wayland-display=cv-target-test \
     --automation-script="$PWD/clients/linux/desktop/tests/wayland_target.mjs"
 ' > /tmp/shell.log 2>&1 || { cat /tmp/shell.log; exit 1; }
 cat /tmp/shell.log
@@ -138,11 +145,23 @@ fi
 SH
 ```
 
+Use the version-specific options only on this disposable display.
+Shell 50.2 rejects `--sm-disable`. With software rendering, startup
+sometimes finished before Shell connected its automation callback.
+`--force-animations` kept startup active through the import here.
+It changes the conditions for timings. Keep the original flags on 48.
+
 Run again with `--virtual-monitor=1366x960`. Check both the target and
 reuse verdicts. With Mutter 48.7 here the 480 × 680 GTK view had a
 602 × 802 buffer including shadows. On the shorter display, reuse was
 refused because the buffer exceeded the 736-pixel work area. On the
 taller display, the in-place switch kept focus and bounds stable.
+
+Mutter 50.2 with GTK 4.22.4 gave the same verdicts with a smaller
+530 × 730 buffer. On the short display it began at y = 63, so its
+bottom reached 793 while the work area ended at 768. A height check
+alone would miss that overhang. Look for `Reuse refusal check passed`
+on the short display. This also checks rejection of a stale retry.
 Look for `Withdrawal check passed`, `Guard check passed`,
 `Request check passed` and `Retirement check passed` on the taller
 display. The default test
@@ -324,8 +343,9 @@ only to the unread count. It cannot authorize a camera or provider
 disclosure. Larger pages, withdrawal during confirmation and peer loss
 remain unverified. Keep the prototype disconnected.
 
-The GNOME 50 APIs, bounds of actual painted content, ownership checks and
-first-frame and focus behaviour still need verification in Shell.
+The headless checks cover synthetic windows and labels only. Bounds
+of actual app content and ownership, first-frame and focus behaviour
+on the installed desktop still need verification.
 
 ## Geometry calculation
 
@@ -424,7 +444,7 @@ even while the proxy still remembers its owner.
 
 ## Disable and re-enable in a private Shell
 
-Use the [headless command](#headless-wayland-check) on GNOME Shell 48
+Use the [headless command](#headless-wayland-check) on GNOME Shell 48 or 50
 with `CACHIVACHE_TEST_SURFACE=lifecycle` inside `env -i`. Run at both
 1366 × 768 and 1366 × 960. Look for `Early disable check passed`,
 `Name loss check passed` and `Lifecycle check passed`.
@@ -518,8 +538,12 @@ its own GTK child. No process starts from the enable hook.
   changes and changes to either extension list.
 
 The manager unloads the fixture before the test exits. This checks
-the hooks in a disposable session. GNOME 50, installed use and the
-screen shield still need separate verification.
+the hooks in a disposable session. The lifecycle and surface checks
+each passed at both heights on Shell 48.7 and 50.2. In additional
+50.2 runs with WebKit, the notification timer sometimes fired after
+Shell disposed of the tray during shutdown. Count a critical error
+as a failure even after a passing verdict. Installed use and the
+real screen shield still need separate verification.
 
 ## The desktop launcher and an existing app
 
@@ -561,8 +585,8 @@ label paint for the first, withdrawal on exit, and rejection of the
 old session after a fresh launch. No desktop window may map and focus
 must stay put. No request interface or launch action is installed.
 This cannot authenticate a separately started app or protect against
-a modified installation. GNOME 50 and configured services still need
-separate verification.
+a modified installation. Six private runs on Shell 50.2 passed with
+an empty configuration. Configured services remain unverified.
 
 ## From a spoken request to a Shell signal
 
@@ -1065,7 +1089,7 @@ cat >"$HOME/.config/monitors.xml" <<'XML'
 XML
 ```
 
-These virtual monitor identifiers are for Mutter 48.7. Look for
+These virtual monitor identifiers worked on Mutter 48.7 and 50.2. Look for
 `Scale check passed`. The fixture requires a 1536 × 960 logical stage
 and checks that the monitor and paint view both report 125%.
 
@@ -1099,9 +1123,11 @@ following element just before `</configuration>`.
 ```
 
 Look for `Mixed check passed`. The focused window's frame stays on
-the right display at 100%. Its buffer extends 35 logical pixels onto
-the left display at 125%. The fixture first checks that an unspecified
-placement follows focus, then cancels that plan without revealing it.
+the right display at 100%. Its buffer extends 15 logical pixels onto
+the left display at 125%. A 35-pixel overlap also moved part of the
+frame onto the left display with the narrower shadow on GTK 4.22.4.
+The fixture first checks that an unspecified placement follows focus,
+then cancels that plan without revealing it.
 
 An explicit request on the left must leave eight logical pixels between
 the label and the neighbouring shadow. The fixture observes paints on

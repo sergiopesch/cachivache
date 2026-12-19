@@ -25,8 +25,13 @@ dbus-run-session -- bash -ec '
   pipewire -c "$PWD/clients/linux/tests/stream_time/pipewire.conf" &
   daemon=$!
   until test -S "$XDG_RUNTIME_DIR/pipewire-0"; do kill -0 "$daemon"; sleep .02; done
-  exec gnome-shell --headless --no-x11 --virtual-monitor=1366x"$HEIGHT" \
-    --wayland-display=cv-target-test --sm-disable \
+  case "$(gnome-shell --version)" in
+    *" 48."*) set -- --sm-disable ;;
+    *" 50."*|*" 50") set -- --force-animations ;;
+    *) set -- ;;
+  esac
+  exec gnome-shell "$@" --headless --no-x11 --virtual-monitor=1366x"$HEIGHT" \
+    --wayland-display=cv-target-test \
     --automation-script="$PWD/clients/linux/desktop/tests/wayland_target.mjs"
 ' > /tmp/verdict || { cat /tmp/verdict; exit 1; }
 cat /tmp/verdict

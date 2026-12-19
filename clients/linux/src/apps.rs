@@ -345,7 +345,7 @@ impl AppIndex {
 /// The one installed web browser whose display name holds `query` as whole
 /// words ("chrome" -> "Google Chrome"), or None: no such browser, or more
 /// than one. Only for an open that carries a web address, after the exact
-/// name found nothing; `read` gives an entry's text.
+/// name found nothing; `read` gives an entry's text as it is now.
 pub fn browser_by_word(query: &str, apps: &[App], read: impl Fn(&App) -> String) -> Option<App> {
     let words = |s: &str| -> Vec<String> {
         s.to_lowercase()
@@ -358,13 +358,21 @@ pub fn browser_by_word(query: &str, apps: &[App], read: impl Fn(&App) -> String)
     if q.is_empty() {
         return None;
     }
+    // The index may be stale (an entry renamed or hidden in place, Codex on
+    // #803): every candidate is parsed again from its file as it is now,
+    // and only what it says now counts.
     let mut seen = std::collections::HashSet::new();
-    let mut hits = apps.iter().filter(|a| {
-        let name = words(&a.name);
-        name.windows(q.len()).any(|w| w == q.as_slice()) && seen.insert(a.id.clone()) && takes_web_address(&read(a))
+    let mut hits = apps.iter().filter_map(|a| {
+        if !seen.insert(a.id.clone()) {
+            return None;
+        }
+        let text = read(a);
+        let now = parse_entry(&a.id, &a.path, &text)?;
+        let name = words(&now.name);
+        (name.windows(q.len()).any(|w| w == q.as_slice()) && takes_web_address(&text)).then_some(now)
     });
     match (hits.next(), hits.next()) {
-        (Some(one), None) => Some(one.clone()),
+        (Some(one), None) => Some(one),
         _ => None,
     }
 }
@@ -1242,8 +1250,14 @@ mod tests {
             names: vec![name.to_lowercase()],
             name: name.into(),
         };
-        let browser = "[Desktop Entry]\nType=Application\nName=X\nMimeType=x-scheme-handler/https;\nCategories=Network;WebBrowser;\nExec=/usr/bin/x %U\n";
-        let other = "[Desktop Entry]\nType=Application\nName=X\nCategories=Utility;\nExec=/usr/bin/x\n";
+        let browser = |name: &str| {
+            format!(
+                "[Desktop Entry]\nType=Application\nName={name}\nMimeType=x-scheme-handler/https;\nCategories=Network;WebBrowser;\nExec=/usr/bin/x %U\n"
+            )
+        };
+        let other = |name: &str| {
+            format!("[Desktop Entry]\nType=Application\nName={name}\nCategories=Utility;\nExec=/usr/bin/x\n")
+        };
         let apps = vec![
             app("google-chrome", "Google Chrome"),
             app("chrome-remote", "Chrome Remote Desktop"),
@@ -1252,17 +1266,15 @@ mod tests {
         ];
         let read = |a: &App| {
             if a.id == "chrome-remote" || a.id.contains("Calculator") {
-                other.to_string()
+                other(&a.name)
             } else {
-                browser.to_string()
+                browser(&a.name)
             }
         };
+        let id = |found: Option<App>| found.map(|a| a.id);
+        assert_eq!(id(browser_by_word("Chrome", &apps, read)), Some("google-chrome".into()));
         assert_eq!(
-            browser_by_word("Chrome", &apps, read).map(|a| a.id),
-            Some("google-chrome".into())
-        );
-        assert_eq!(
-            browser_by_word("\"chrome\"", &apps, read).map(|a| a.id),
+            id(browser_by_word("\"chrome\"", &apps, read)),
             Some("google-chrome".into())
         );
         // Whole words only, and only web browsers.
@@ -1274,9 +1286,39 @@ mod tests {
         two.push(app("chrome-beta", "Google Chrome Beta"));
         assert!(browser_by_word("Chrome", &two, read).is_none());
         assert_eq!(
-            browser_by_word("Chrome Beta", &two, read).map(|a| a.id),
+            id(browser_by_word("Chrome Beta", &two, read)),
             Some("chrome-beta".into())
         );
+        // A stale index (Codex on #803): the entry was renamed in place,
+        // hidden, or is gone. What the file says now decides.
+        let renamed = |a: &App| {
+            if a.id == "google-chrome" {
+                browser("Other Browser")
+            } else {
+                read(a)
+            }
+        };
+        assert!(browser_by_word("Chrome", &apps, renamed).is_none());
+        assert_eq!(
+            id(browser_by_word("Other", &apps, renamed)),
+            Some("google-chrome".into())
+        );
+        let hidden = |a: &App| {
+            if a.id == "google-chrome" {
+                format!("{}NoDisplay=true\n", browser("Google Chrome"))
+            } else {
+                read(a)
+            }
+        };
+        assert!(browser_by_word("Chrome", &apps, hidden).is_none());
+        let gone = |a: &App| {
+            if a.id == "google-chrome" {
+                String::new()
+            } else {
+                read(a)
+            }
+        };
+        assert!(browser_by_word("Chrome", &apps, gone).is_none());
     }
 
     #[test]

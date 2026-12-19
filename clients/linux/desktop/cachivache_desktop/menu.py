@@ -35,7 +35,7 @@ IDS = {
 }
 
 
-def build(status: Status, autostart: bool, has_keys: bool, *, has_results: bool = False) -> list[Item]:
+def build(status: Status, autostart: bool, has_keys: bool, *, has_results: bool = False, unread: int = 0) -> list[Item]:
     items: list[Item] = []
     line = status.headline
     if status.hint:
@@ -46,6 +46,8 @@ def build(status: Status, autostart: bool, has_keys: bool, *, has_results: bool 
         items.append(Item(IDS["last"], describe_turn(last), enabled=False))
     items.append(Item(100, separator=True))
     label = "Show Cachivache · Results available" if has_results else "Show Cachivache"
+    if unread:
+        label = f"Show Cachivache · {unread} unread"
     items.append(Item(IDS["show"], label, "show"))
     if status.phase == Phase.OFF or status.phase == Phase.ERROR and not status.services_running:
         items.append(Item(IDS["start"], "Start", "start", enabled=status.controls_available))

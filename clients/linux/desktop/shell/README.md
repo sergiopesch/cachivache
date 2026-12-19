@@ -33,6 +33,10 @@ owner monitoring and control of the first frame are still required.
 runner. It creates two synthetic GTK windows on the same connection and
 checks the bus credentials against the launched process. It reports when
 the shared view can be identified and whether showing it changes focus.
+Before requesting a reveal, it sets, repeats and clears a background
+result. It checks both tray icon names over D-Bus and fails on any extra
+app window map or focus change during these updates. This checks the
+exported state. The headless session has no AppIndicator host.
 **A passing identity check can still report a focus transfer.**
 
 In 20 headless runs with Mutter 48.7, the shared view failed the
@@ -40,8 +44,8 @@ comparison at `window-created` and matched at `map`. Its actor was already
 mapped, and the view took focus from the other window by its first frame
 even without a call to `present()`. Matching and then moving the view
 at map time cannot guarantee a quiet reveal. Keep the integration
-disconnected. Test a non-focusable Shell indicator for waiting results
-and verify the first frame separately on GNOME 50.
+disconnected. The existing tray can signal available results without
+mapping a window. Verify the first frame separately on GNOME 50.
 
 Run only in an isolated, disposable cloud session with GNOME Shell, its
 performance helper, GTK 4, libadwaita and system PyGObject. From the repo

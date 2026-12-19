@@ -68,20 +68,25 @@ def tray_pixels(renderer, theme, name, size, ink):
 
 
 def check_tray(renderer, theme):
-    names = sorted({icon_name(phase) for phase in Phase})
+    names = {icon_name(phase): icon_name(phase, has_results=True) for phase in Phase}
     assert len(names) == 6  # Starting and Off share the power symbol.
     for size in (16, 20, 24):
         for ink in (0, 255):
             shapes = {}
-            for name in names:
+            for name in (*names, *names.values()):
+                assert theme.has_icon(name), f"Missing icon {name}"
                 shape = tray_pixels(renderer, theme, name, size, ink)
                 # Ignore faint edges. Require substantial ink and separation
                 # between states even on a 16 px panel.
                 assert len(shape) >= size * size / 8, f"{name} faint at {size}px"
                 for other, previous in shapes.items():
-                    assert len(shape ^ previous) >= size * size / 10, f"{name} too close to {other} at {size}px"
+                    if names.get(other) != name:
+                        assert len(shape ^ previous) >= size * size / 10, f"{name} too close to {other} at {size}px"
                 shapes[name] = shape
-        print(f"{size}px passed {len(names)} tray icons in black and white")
+            for plain, marked in names.items():
+                dot = {(x, y) for x, y in shapes[marked] - shapes[plain] if x >= size * 3 / 4 and y < size / 4}
+                assert len(dot) >= size * size / 32, f"{marked} missing results dot at {size}px"
+        print(f"{size}px passed {len(names)} tray icons with and without results in black and white")
 
 
 def check_history(window):

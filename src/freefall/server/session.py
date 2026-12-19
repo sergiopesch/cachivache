@@ -1975,7 +1975,8 @@ class Session:
         an open verb, then nothing but the site's name, then "in <browser>"
         (Codex on #810: "Open Calculator without opening YouTube in Firefox"
         names the site and the browser, but the open is of something else)."""
-        if not cls._asked_in(heard, browser, url):
+        # The listed name's binding is checked there; any other site's name below.
+        if not cls._asked_in(heard, browser, url if instant.is_site(url) else None):
             return False
         name = r"\s+".join(re.escape(w) for w in browser.split())
         m = re.search(rf"\b{cls._IN_APP}{name}", heard, re.I)
@@ -2682,9 +2683,12 @@ class Session:
                 "none",
                 " ".join(str(next(c for c in calls if c.name == "open_app").args.get("name") or "").split()).casefold(),
             )
-            and self._asked_in(
+            # The site itself is what he asks to open there (Codex on #815:
+            # "Open Calculator without opening YouTube in Firefox").
+            and self._opens_site_in(
                 said.replace("\u2019", "'").replace("\u2018", "'"),
                 " ".join(str(next(c for c in calls if c.name == "open_app").args.get("name") or "").split()),
+                instant.site_address(next(c for c in calls if c.name == "open_site").args.get("site")) or "",
             )
         ):
             # Round 58: for "open GitHub in Firefox" the tool caller named

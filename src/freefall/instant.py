@@ -789,6 +789,10 @@ def names_site(text: str, address: str) -> bool:
         said = " ".join(words)
         if said and (_SITES.get(said) == address or ("." in said and site_address(said) == address)):
             return True
+        # Any other site by its own name: "BBC" for https://bbc.co.uk/.
+        host = address.split("/")[2].removeprefix("www.") if address.count("/") >= 2 else ""
+        if said and " " not in said and not is_site(address) and said == host.split(".")[0]:
+            return True
         if not words or words[-1] not in _AFTER_SITE:
             return False
         words.pop()

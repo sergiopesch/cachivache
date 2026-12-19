@@ -2105,7 +2105,10 @@ def test_the_second_open_never_runs_after_the_first_failed(monkeypatch):
         ("example.org", "https://example.org/", True),
         ("leave YouTube alone", "https://www.youtube.com/", False),
         ("YouTube now", "https://www.youtube.com/", False),
-        ("example", "https://example.org/", False),
+        ("example", "https://example.org/", True),  # any other site by its own name
+        ("examples", "https://example.org/", False),
+        ("the example page now", "https://example.org/", False),
+        ("org", "https://example.org/", False),
         ("GitHub", "https://www.youtube.com/", False),
     ],
 )
@@ -2231,3 +2234,37 @@ def test_a_site_call_naming_another_browser_than_the_program_is_not_joined(monke
     _sure(monkeypatch, True)
     seen, planned, asked, titles, states = _all(monkeypatch, "Open YouTube in Firefox.", capabilities=SITE_AND_APP)
     assert not [line for line, address in _sent(seen) if address]
+
+
+@pytest.mark.parametrize("site_call", [FIREFOX_ON_SITE, YOUTUBE_ON])
+@pytest.mark.parametrize("order", [1, -1])
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Open Calculator without opening YouTube in Firefox.",
+        "Abre Calculadora sin abrir YouTube en Firefox.",
+        "Open Calculator while watching YouTube in Firefox.",
+    ],
+)
+def test_a_site_only_mentioned_beside_the_browser_is_never_joined_to_it(monkeypatch, said, order, site_call):
+    # Codex on #815: the join checked only how the browser was named.
+    _decides(monkeypatch, *(site_call, FIREFOX)[::order], fast=SAME)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, said, capabilities=SITE_AND_APP)
+    assert _no_address(seen)
+
+
+@pytest.mark.parametrize("site_call", [FIREFOX_ON_SITE, YOUTUBE_ON])
+@pytest.mark.parametrize("said", ["Open YouTube in Firefox.", "Abre YouTube en Firefox."])
+def test_the_direct_site_in_a_browser_still_joins(monkeypatch, said, site_call):
+    _decides(monkeypatch, site_call, FIREFOX, fast=SAME)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, said, capabilities=SITE_AND_APP)
+    assert _sent(seen) == [('open "Firefox"', "https://www.youtube.com/")] and not planned
+
+
+def test_an_off_list_site_by_its_own_name_still_joins(monkeypatch):
+    _decides(monkeypatch, ("open_site", {"site": "bbc.co.uk"}), FIREFOX, fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Open BBC in Firefox.", capabilities=SITE_AND_APP)
+    assert _sent(seen) == [('open "Firefox"', "https://bbc.co.uk/")] and not planned

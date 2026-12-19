@@ -1575,8 +1575,9 @@ class Session:
 
     async def _close_not_sure(self, t):
         """A close that only one of the two readers heard: nothing is
-        closed, by a direct tool or by the planner, and he is told so."""
-        message = "I wasn't sure you asked me to close something, so nothing was closed. Say it again if you did."
+        closed, by a direct tool or by the planner, and he is told so. The
+        words fit a sentence said right after a quit that did run (round 40)."""
+        message = "I wasn't sure about that one, so I left it alone. Say it again if you meant it."
         log(f"task {t.id} close not planned: the readers did not agree")
         self.stopped.add(t.id)
         self.tasks.note(message, t.id)

@@ -301,7 +301,7 @@ def test_a_close_the_checks_turned_down_never_reaches_the_planner(monkeypatch, c
     _sure(monkeypatch, yes)
     seen, planned, asked = _go(monkeypatch, "This is so slow, close it or whatever, Brave I mean.")
     assert not _lines(seen) and not planned and not asked
-    assert ["nothing was closed" in e["data"]["message"] for e in seen if e["type"] == "error"] == [True]
+    assert ["left it alone" in e["data"]["message"] for e in seen if e["type"] == "error"] == [True]
 
 
 def test_one_window_both_readers_heard_still_goes_to_the_planner(monkeypatch):

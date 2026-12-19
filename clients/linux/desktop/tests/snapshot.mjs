@@ -137,6 +137,7 @@ invalidate(shell.workspace_manager, 'get_active_workspace', () => ({...workspace
 // The Shell surface may occupy the remaining space at x=12. Never
 // exclude the app's window or accept a surface that can take input.
 const surface = {
+    text: 'Synthetic result', get_parent: () => null,
     reactive: false, can_focus: false, clip_to_allocation: true,
     is_mapped: () => true, has_allocation: () => true,
     get_transformed_position: () => [12, 24], get_transformed_size: () => [40, 40],
@@ -179,7 +180,8 @@ function watchedMain(signals) {
 // Signals must retire even unallocated labels without another paint.
 for (const when of ['pending', 'before paint', 'workspace pending', 'workspace visible',
     'overview pending', 'overview visible', 'lock pending', 'lock visible', 'disconnect visible',
-    'during observation', 'changed request', 'missing workspace hook', 'missing paint hook',
+    'during observation', 'changed request', 'during text', 'failed text',
+    'missing workspace hook', 'missing paint hook',
     'missing overview hook', 'missing mode hook']) {
     const hooks = new Map();
     function connect(name, callback) {
@@ -201,8 +203,22 @@ for (const when of ['pending', 'before paint', 'workspace pending', 'workspace v
     const signals = {connect, disconnect};
     const env = {...shell, stage: signals, workspace_manager: {...shell.workspace_manager, ...signals}};
     let opacity = 0, hides = 0, reads = 0, handle;
-    const label = {...surface, get_opacity: () => opacity, set_opacity: value => { opacity = value; },
-        hide: () => { hides++; }};
+    let parent = null, content = surface.text;
+    const label = {
+        ...surface,
+        get_parent: () => parent,
+        get_opacity: () => opacity,
+        set_opacity: value => { opacity = value; },
+        hide: () => { hides++; },
+        get text() { return content; },
+        set text(value) {
+            content = value;
+            if (value && when === 'during text')
+                handle.cancel();
+            if (value && when === 'failed text')
+                throw new Error('label failed');
+        },
+    };
     function observe() {
         reads++;
         if (handle && when === 'during observation')
@@ -211,6 +227,9 @@ for (const when of ['pending', 'before paint', 'workspace pending', 'workspace v
             return {...request, context: {}};
         return request;
     }
+    for (const invalid of [{get_parent: () => ({})}, {accessible_name: 'Separate name'}, {text: null}])
+        check(!prepareSurface(env, watchedMain(signals), sizes, observe, {...label, ...invalid}) && !reads,
+            'accepted an attached or unsupported label');
     handle = prepareSurface(env, watchedMain(signals), sizes, observe, label);
     if (['missing workspace hook', 'missing overview hook', 'missing mode hook'].includes(when)) {
         check(!handle && hides === 1 && !hooks.size, when);
@@ -219,7 +238,11 @@ for (const when of ['pending', 'before paint', 'workspace pending', 'workspace v
     const signal = when.startsWith('lock') ? 'updated'
         : when.startsWith('overview') ? 'showing' : 'active-workspace-changed';
     const changed = hooks.get(signal);
-    check(handle && changed && !opacity && hooks.size === 3, 'surface not pending');
+    check(handle && changed && !opacity && label.text === '' && hooks.size === 3, 'surface not pending');
+    parent = {remove_child(child) {
+        check(child === label && child.text === '', 'detached a readable label');
+        parent = null;
+    }};
     check(!prepareSurface(env, watchedMain(signals), sizes, observe, label), 'two handles for one actor');
     if (when === 'pending')
         handle.cancel();
@@ -227,6 +250,7 @@ for (const when of ['pending', 'before paint', 'workspace pending', 'workspace v
         changed();
     const visible = when === 'before paint' || when.endsWith(' visible');
     check(handle.reveal() === visible && opacity === (visible ? 255 : 0), 'wrong reveal at ' + when);
+    check(label.text === (visible ? surface.text : ''), 'wrong label text at ' + when);
     const paint = hooks.get('before-paint');
     if (visible) {
         check(paint && !handle.reveal(), 'repeated reveal');
@@ -244,7 +268,8 @@ for (const when of ['pending', 'before paint', 'workspace pending', 'workspace v
             handle.cancel();
         }
     }
-    check(!opacity && hides === 1 && !hooks.size, 'incomplete cancellation at ' + when);
+    check(!opacity && hides === 1 && !hooks.size && !parent && label.text === '',
+        'incomplete cancellation at ' + when);
     const count = reads;
     changed();
     paint?.();

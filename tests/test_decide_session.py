@@ -83,7 +83,8 @@ async def _events(ws, until=("done", "stopped"), unknown=()):
 def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
     """The decision step's answer. `fast`: the route the classifier chose on
     its own, or (route, site) with its answer to "which site" (None: it gave
-    no answer), or (route, site, how sure it was of the route)."""
+    no answer), or (route, site, how sure it was of the route[, how sure
+    that he asked for something])."""
 
     async def decide(text, earlier=(), **kw):
         if heard is not None:
@@ -92,8 +93,9 @@ def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
         if fail is not None:
             raise fail
         route, site = (fast, "none") if isinstance(fast, str) else (fast or (None, None))[:2]
-        sure = fast[2] if isinstance(fast, tuple) and len(fast) == 3 else 0.95
-        second = deciding.Fast(route, site, 0.9, sure, 0.1, "jev") if route else None
+        sure = fast[2] if isinstance(fast, tuple) and len(fast) >= 3 else 0.95
+        asked = fast[3] if isinstance(fast, tuple) and len(fast) == 4 else 0.9
+        second = deciding.Fast(route, site, asked, sure, 0.1, "jev") if route else None
         # The real shape: one time per call made (tools/decide.py).
         return deciding.Decision(
             [deciding.Call(n, a) for n, a in calls], "luna", {"classify": 140.0, "tools": 510.0}, second
@@ -367,6 +369,40 @@ def test_a_models_wording_is_looked_up_and_never_run(monkeypatch, question):
         assert asked == [question] and not planned and not reached and not _lines(seen)
         errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
         assert errors == [session_mod.LOOKUP_FAILED]
+
+
+def test_a_made_up_lookup_is_dropped_when_the_classifier_heard_no_request(monkeypatch):
+    # Final replay, 19 Dec: a ramble got "I couldn't look that up" for a
+    # question the tool caller made up; the classifier said ignore, 0.07.
+    _decides(monkeypatch, ("web_answer", {"question": "What was I going to do?"}), fast=("ignore", "none", 1.0, 0.07))
+    seen, planned, asked = _go(monkeypatch, "Hmm, what was I going to, oh yeah, pause it for a second.")
+    assert not asked and not planned and not _lines(seen)
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert len(errors) == 1 and "didn't sound like a request" in errors[0]
+
+
+@pytest.mark.parametrize("fast", [("ignore", "none", 0.6, 0.9), ("weather", "none", 0.5, 0.08), None])
+def test_a_lookup_is_kept_unless_the_classifier_is_sure_nothing_was_asked(monkeypatch, fast):
+    _decides(monkeypatch, ("web_answer", {"question": "Will it rain later?"}), fast=fast)
+    out = answers.Outcome("answer", "Done.", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, "Is it going to rain later, do you think?", answered=out)
+    assert asked == ["Will it rain later?"]
+
+
+def test_a_declined_close_says_nothing_right_after_a_quit_that_ran(monkeypatch):
+    # Final replay: the second sentence of "close all Brave windows. Close
+    # all windows." put the notice up beside the quit.
+    real = session_mod.Session._close_not_sure
+
+    async def just_quit(self, t):
+        self._quit_at = session_mod.time.monotonic()
+        return await real(self, t)
+
+    monkeypatch.setattr(session_mod.Session, "_close_not_sure", just_quit)
+    _decides(monkeypatch, ("close", {"what": "current", "scope": "all_windows"}), fast="close")
+    _sure(monkeypatch, False)
+    seen, planned, asked = _go(monkeypatch, "Close all windows.")
+    assert not _lines(seen) and not planned and not [e for e in seen if e["type"] == "error"]
 
 
 def _camera(monkeypatch):

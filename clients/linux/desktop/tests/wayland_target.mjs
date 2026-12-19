@@ -5,7 +5,7 @@ import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {sleep} from 'resource:///org/gnome/shell/ui/scripting.js';
-import {watchReuse} from '../shell/withdrawal.mjs';
+import {createReuseGuard} from '../shell/withdrawal.mjs';
 import {planReuse} from '../shell/snapshot.mjs';
 import {matchesResultsWindow} from '../shell/target.mjs';
 
@@ -84,7 +84,7 @@ export async function run() {
             send(command);
             const [reply] = await stream.read_line_async(GLib.PRIORITY_DEFAULT, null);
             const response = reply && new TextDecoder().decode(reply);
-            if (command === 'result' || command === 'reuse') {
+            if (command === 'result' || command === 'prepare') {
                 const [verb, id, extra] = (response || '').split(' ');
                 check(verb === command && /^[0-9a-f]{32}$/.test(id) && extra === undefined,
                     'missing GTK request ID');
@@ -135,20 +135,23 @@ export async function run() {
         other.activate(global.get_current_time());
         await waitFor(() => global.display.focus_window === other, 'could not focus fixture');
         await sleep(350);
-        const context = {};
-        const observe = () => ({stable: true, context, verifiedTarget: matches(view) ? view : null});
+        const pending = await exchange('prepare');
+        check(pending !== first, 'GTK recycled the request ID');
+        const observe = context => ({stable: true, context, verifiedTarget: matches(view) ? view : null});
         const {width, height} = view.get_buffer_rect();
-        const reuse = planReuse(global, Main, [{width, height}], observe());
+        const reuse = planReuse(global, Main, [{width, height}], observe(pending));
         const workspace = global.workspace_manager.get_active_workspace();
         const area = workspace.get_work_area_for_monitor(view.get_monitor());
         if (height > area.height) {
             check(!reuse, 'accepted a buffer taller than the work area');
+            await exchange(`cancel ${pending}`);
+            await exchange(`reuse ${pending}`, 'stale');
             print('Reuse refusal check passed. The decorated view is too tall.');
             return;
         }
         check(reuse, 'no in-place plan for fixture');
         focused.clear();
-        const current = await checkWithdrawal(view, other, reuse, observe, exchange, first);
+        const current = await checkWithdrawal(view, other, exchange, observe, {first, pending, initial: reuse});
         await retire(view, exchange, current);
         await exchange(`retire ${current}`, 'stale');
         print('Request check passed. Status and reuse survived stale withdrawal. Duplicate ignored.');
@@ -165,18 +168,20 @@ export async function run() {
 
 // The private test owns both synthetic windows. Check paint order
 // independently of the snapshot guard using the two buffer rectangles.
-async function checkWithdrawal(view, other, reuse, observe, exchange, first) {
+async function checkWithdrawal(view, other, exchange, observe, {first, pending, initial}) {
     const actor = view.get_compositor_private();
     let withdrawals = 0, visibleOverlap = false, overlaps = 0, clearAgain = false;
-    let frames = 0;
-    const stop = watchReuse(global.stage, reuse, observe, () => {
+    let frames = 0, withdrawn = null;
+    const arm = createReuseGuard(global.stage, request => {
+        withdrawn = request;
         withdrawals++;
         // Zero opacity alone leaves the actor in the pointer pick tree.
         actor.set_opacity(0);
         actor.hide();
     });
-    check(stop, 'could not watch the valid view');
-    let paint;
+    const previous = arm(pending, initial, () => observe(pending));
+    check(previous, 'could not guard the pending view');
+    let paint, stop;
     try {
         paint = global.stage.connect('paint-view', () => {
             frames++;
@@ -190,13 +195,25 @@ async function checkWithdrawal(view, other, reuse, observe, exchange, first) {
                 clearAgain = true;
             }
         });
-        const current = await exchange('reuse');
-        check(current !== first, 'GTK recycled the request ID');
+        // Supersede the pending request before GTK switches pages.
+        const current = await exchange('prepare');
+        check(current !== first && current !== pending && !withdrawals, 'invalid replacement');
+        const {width, height} = view.get_buffer_rect();
+        const reuse = planReuse(global, Main, [{width, height}], observe(current));
+        check(reuse, 'no replacement plan');
+        stop = arm(current, reuse, () => observe(current));
+        check(stop && !withdrawals && !initial.revalidate(observe(pending)), 'guard transfer failed');
+        await exchange(`reuse ${pending}`, 'stale');
+        check(!withdrawals, 'withdrawn before the switch');
+        await exchange(`reuse ${current}`);
+        previous();  // a delayed Stop for the old guard cannot mask the new result
+        await exchange(`reuse ${current}`, 'stale');
         await exchange('retire', 'stale');
         await exchange(`retire ${current} extra`, 'stale');
+        await exchange(`retire ${pending}`, 'stale');
         await exchange(`retire ${first}`, 'stale');
         await sleep(250);
-        check(frames > 0 && !withdrawals && !overlaps && reuse.revalidate(observe()),
+        check(frames > 0 && !withdrawals && !overlaps && reuse.revalidate(observe(current)),
             'bounds changed during reuse');
         // Same point before and after withdrawal. Never inject input.
         const r = view.get_frame_rect();
@@ -211,16 +228,19 @@ async function checkWithdrawal(view, other, reuse, observe, exchange, first) {
         check(!visibleOverlap && withdrawals === 1, 'too late to mask the result');
         other.move_frame(false, 800, 100);
         await waitFor(() => clearAgain, 'no clear paint after overlap');
-        check(!visibleOverlap && withdrawals === 1 && !reuse.revalidate(observe()) &&
+        check(!visibleOverlap && withdrawals === 1 && !reuse.revalidate(observe(current)) &&
             actor.get_paint_opacity() === 0,
             'reuse revived after overlap');
         check(!picksResult() && !actor.is_mapped(), 'hidden result still intercepts pointer picks');
         print('Withdrawal check passed. Masked before overlap and removed from pointer picking.');
-        return current;
+        check(withdrawn === current, 'masked the wrong request');
+        print('Guard check passed. Only the replacement withdrew on overlap.');
+        return withdrawn;
     } finally {
         if (paint)
             global.stage.disconnect(paint);
-        stop();
+        stop?.();
+        previous();
     }
 }
 

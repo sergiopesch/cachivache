@@ -61,13 +61,19 @@ Clutter which actor would receive a pointer event, without sending
 one. It must pick the result before overlap and exclude it once
 the other window moves away.
 
-The fixture uses the same GTK window for two requests. GTK returns a
-fresh ID for each one on the private pipe. Leaving the results page
-revokes the first ID when its widget unmaps. Shell sends that old
-withdrawal on the status page and again after the new result paints.
-Both must be ignored, as must a missing ID and a valid ID with extra
-data. Only the current ID can retire the result. GTK consumes it
-before hiding the window, so a duplicate must also be ignored.
+The same GTK window handles successive requests. Leaving the results
+page revokes the original ID. On the status page GTK issues a fresh
+pending ID over the private pipe before switching pages. A second
+preparation replaces the first. Shell installs the new guard, then
+replays the obsolete switch. Only the newest ID may switch pages,
+and only once. If the window is too tall, Shell cancels the request
+and checks that GTK refuses the cancelled switch.
+
+After the switch, calling the old guard's stop function must leave
+the result visible. GTK rejects withdrawals for the original view
+and the superseded request, a missing ID and an ID with extra data.
+Only the current guard can mask the actor on overlap. GTK consumes
+its ID before hiding the window, so a duplicate is ignored.
 
 After masking, Shell sends the withdrawal for the current request.
 Closing the window would dismiss the results. GTK checks that the
@@ -101,8 +107,9 @@ reuse verdicts. With Mutter 48.7 here the 480 × 680 GTK view had a
 602 × 802 buffer including shadows. On the shorter display, reuse was
 refused because the buffer exceeded the 736-pixel work area. On the
 taller display, the in-place switch kept focus and bounds stable.
-Look for `Withdrawal check passed`, `Request check passed` and
-`Retirement check passed` on the taller display. The default test
+Look for `Withdrawal check passed`, `Guard check passed`,
+`Request check passed` and `Retirement check passed` on the taller
+display. The default test
 uses a label in the real status window. With WebKitGTK 6.0 installed,
 repeat the taller run with
 `CACHIVACHE_TEST_WEBKIT=1` beside `GDK_BACKEND=wayland` inside
@@ -159,23 +166,27 @@ resize, move or activate a window.
 
 ## Withdrawing an in-place result
 
-For the offline trial, `watchReuse(global.stage, plan, observe, withdraw)`
-subscribes to `before-paint` on a successful reuse plan. It checks
-immediately and before each paint. `observe` must return the fresh
-trusted request synchronously. On a failed check or missing hook the
-guard cancels the plan, disconnects and calls `withdraw` once. A null
-return means the guard could not start. Otherwise call the returned
-stop function on cancellation, disconnect or disable, even if no
-further frames arrive.
+Create one `arm = createReuseGuard(global.stage, withdraw)` per
+verified view. After accepting a fresh authorized request, call
+`arm(request, plan, observe)` before switching pages. Use that
+request as the context of both the reuse plan and the synchronous
+observations. The guard checks immediately and before each paint.
+
+A replacement takes ownership before cancelling the old plan and
+disconnecting its hook. A delayed old callback cannot withdraw the
+replacement. Failure to start returns null. A failed check or missing
+hook cancels the plan and calls `withdraw(request)` once for the
+current owner. Call the returned stop function on cancellation,
+disconnect or disable, even if no further frames arrive.
 
 Withdrawal must synchronously suppress the surface. A message to GTK
 could arrive a frame late. On Mutter 48.7, zero opacity alone left the
 actor selectable. Only the fixture sets opacity and hides its own actor.
 The private pipe tests delayed delivery to GTK. The ID correlates a
 reply with a request and does not authenticate a peer. Real integration
-must authenticate the connection, bind the Shell guard to the same
-request before it can mask an actor and invalidate both ends on
-disconnect. Keep it disconnected.
+must authenticate the connection and invalidate both ends on disconnect.
+The pipe does not prove that a switch already in transit can be revoked
+before GTK acts on it. Keep the prototype disconnected.
 
 The GNOME 50 APIs, bounds of actual painted content, ownership checks and
 first-frame and focus behaviour still need verification in Shell.

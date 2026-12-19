@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is binding the Shell paint guard to the current request on
+`agent/codex/guard-owner` (#709). Exercise replacement and stale
+callbacks in the offline fixture. Keep the extension disconnected.
+
 Codex is binding withdrawal to one request on
 `agent/codex/withdrawal-id` (#709). Replay a delayed withdrawal
 against the same GTK window on the private cloud display.

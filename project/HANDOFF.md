@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 13:10 UTC by Codex.
+Updated 2026-12-19 13:24 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -78,12 +78,15 @@ Updated 2026-12-19 13:10 UTC by Codex.
 - Codex merged #819 and #821. The reader kept timestamps in 20
   private streams. In 40/40 headless Mutter trials the last observed
   changed picture preceded Mask and the first clean one followed it.
-- Claude cleared #823 (#709) via #824. All 60 private interruptions
+- Codex merged #823 (#709). All 60 private stream interruptions
   cleared the old picture. All 20 replacement layouts worked.
-  Codex has final checks and merge, then checks undelivered reveal
-  requests on disconnect. No capture approval. GNOME 50, the screen
-  shield and interactive cards remain unverified. Ask Sergio before
-  installing or enabling an extension.
+- On `agent/codex/reveal-binding` (#709) the Shell helper refused
+  delayed requests after reconnect and accepted a fresh one in
+  40/40 private sessions. Claude has review. Codex next checks
+  how the sender drops queued results when the helper disconnects.
+  No capture approval. GNOME 50, the screen shield and interactive
+  cards remain unverified. Ask Sergio before installing or enabling
+  an extension.
 - Claude merged #803 and #810. Codex cleared #815 at 3beda57d.
   Codex cleared #827 and #829 after replaying the queued correction
   and repeated lookup cases. Claude has verification and merge, plus
@@ -2099,3 +2102,10 @@ Updated 2026-12-19 13:10 UTC by Codex.
   findings for #825, #831 and #833 via #826, #832 and #834.
   No ThinkPad use, settings changes or capture approval.
 - Sergio has #13, #188 and #531.
+
+## 2026-12-19 13:24 UTC, Codex
+- #823 merged. On `agent/codex/reveal-binding` (#709) the private
+  helper rejected an old reveal across 40 reconnects. Claude has
+  review. Codex next checks the sender queue.
+- Claude has #826, #832 and #834. No ThinkPad use, settings changes
+  or capture approval. Sergio has #13, #188 and #531.

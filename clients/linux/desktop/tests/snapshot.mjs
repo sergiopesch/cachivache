@@ -280,8 +280,8 @@ for (const when of ['pending', 'before paint', 'workspace pending', 'workspace v
 // A launch must survive the credential lookup and every later paint.
 // Losing the name even briefly invalidates the session.
 for (const when of ['lost', 'replaced', 'disable', 'expiry', 'interrupt', 'during prepare', 'during reveal',
-    'wrong name', 'wrong sender', 'no owner', 'no signal', 'unreadable',
-    'wrong pid', 'no pid', 'string pid', 'lookup error', 'already exited',
+    'wrong name', 'wrong sender', 'no owner', 'no signal', 'unreadable', 'closed bus',
+    'wrong pid', 'no pid', 'string pid', 'lookup error', 'already exited', 'bad path',
     'disabled during lookup', 'replaced during lookup', 'exit during lookup', 'exit before reveal', 'exit before paint']) {
     const hooks = new Map();
     const signals = {
@@ -298,7 +298,8 @@ for (const when of ['lost', 'replaced', 'disable', 'expiry', 'interrupt', 'durin
     let lateReads = 0;
     const sender = ':1.7';
     let owner = when === 'no owner' ? null : sender;
-    const connection = {};
+    let closed = false;
+    const connection = {is_closed: () => closed};
     const proxy = {
         ...signals,
         get_connection: () => connection,
@@ -332,19 +333,22 @@ for (const when of ['lost', 'replaced', 'disable', 'expiry', 'interrupt', 'durin
             return () => { timeout = null; };
         },
     };
+    let generation = 0;
+    const newPath = () => when === 'bad path' ? 'not a path' : '/test/r' + ++generation;
     const session = createSurfaceSession(env, watchedMain(signals), proxy,
-        when === 'wrong sender' ? ':1.8' : sender, child, lookup, clock);
+        when === 'wrong sender' ? ':1.8' : sender, child, lookup, clock, newPath);
     if (['wrong name', 'wrong sender', 'no owner', 'no signal', 'unreadable'].includes(when)) {
         check(!session && !hooks.size && !queries, 'invalid session at ' + when);
         continue;
     }
+    check(session.revealPath === null, 'published a path before verification');
     const changed = hooks.get('notify::g-name-owner');
     let opacity = 0, hides = 0, reads = 0;
     const label = () => ({...surface, get_opacity: () => opacity, set_opacity: value => { opacity = value; },
         hide: () => { hides++; }});
     let sequence = 0;
     const prepare = (observe, actor, serial = ++sequence) =>
-        session.prepare({connection, sender, sequence: serial}, sizes,
+        session.prepare({connection, sender, path: session.revealPath, sequence: serial}, sizes,
             () => ({sequence: serial, expiresAtUs: 10, ...observe()}), actor);
     const early = () => { reads++; return request; };
     session.cancelThrough({connection, sender, sequence: 99});
@@ -359,21 +363,29 @@ for (const when of ['lost', 'replaced', 'disable', 'expiry', 'interrupt', 'durin
     if (when === 'exit during lookup')
         identifier = null;
     const ready = await session.ready;
-    if (['wrong pid', 'no pid', 'string pid', 'lookup error', 'already exited',
+    if (['wrong pid', 'no pid', 'string pid', 'lookup error', 'already exited', 'bad path',
         'disabled during lookup', 'replaced during lookup', 'exit during lookup'].includes(when)) {
         check(!ready && !hooks.size && !prepare(early, label()) && !reads,
             'accepted a failed or stale lookup at ' + when);
         continue;
     }
     check(ready && queries === 1, 'missing launch check');
-    for (const invalid of [null, {}, {connection: {}, sender, sequence: 99},
-        {connection, sender: ':1.8', sequence: 99}])
+    const path = session.revealPath;
+    if (when === 'closed bus') {
+        // The proxy still caches the old owner until its notification.
+        closed = true;
+        check(!prepare(early, label()) && !reads && !hooks.size && session.revealPath === null,
+            'dispatched queued reveal on a closed bus');
+        continue;
+    }
+    for (const invalid of [null, {}, {connection, sender, sequence: 99},
+        {connection: {}, sender, path, sequence: 99}, {connection, sender: ':1.8', path, sequence: 99}])
         check(!session.prepare(invalid, sizes, early, label()) && !reads, 'wrong reveal source');
     for (const bad of [0, -1, 1.1, '3', NaN, Infinity, 2 ** 32])
         check(!prepare(early, label(), bad) && !reads, 'bad reveal sequence');
     const refused = ++sequence;
     const large = [{width: 1000, height: 1000}];
-    check(!session.prepare({connection, sender, sequence: refused}, large,
+    check(!session.prepare({connection, sender, path: session.revealPath, sequence: refused}, large,
         () => ({...request, sequence: refused, expiresAtUs: 10}), label()),
         'placed an oversized label');
     check(!prepare(early, label(), refused) && !reads, 'retried a refused request');
@@ -416,10 +428,10 @@ for (const when of ['lost', 'replaced', 'disable', 'expiry', 'interrupt', 'durin
         paint();
         check(!opacity && !timeout && hooks.size === 1, 'mask missed the older result');
         session.disable();
-        const rebound = createSurfaceSession(env, watchedMain(signals), proxy, sender, child, lookup, clock);
+        const rebound = createSurfaceSession(env, watchedMain(signals), proxy, sender, child, lookup, clock, newPath);
         check(await rebound.ready, 'could not rebind after cancellation');
         cancel(99); // Disabled receiver cannot spend a later sequence.
-        const late = {connection, sender, sequence: through};
+        const late = {connection, sender, path: rebound.revealPath, sequence: through};
         check(!rebound.prepare(late, sizes, early, label()) && !reads, 'rebind revived cancelled work');
         const fresh = {...late, sequence: through + 1};
         const next = rebound.prepare(fresh, sizes,
@@ -523,12 +535,18 @@ for (const when of ['lost', 'replaced', 'disable', 'expiry', 'interrupt', 'durin
     paint?.();
     changed();
     session.disable();
+    check(session.revealPath === null, 'retired path still published');
     check(queries === 1 && !next?.reveal() && !prepare(observe, label()) && reads === count,
         'retired session revived at ' + when);
-    if (when === 'disable') {
-        const rebound = createSurfaceSession(env, watchedMain(signals), proxy, sender, child, lookup, clock);
+    if (when === 'disable' || when === 'lost') {
+        const rebound = createSurfaceSession(env, watchedMain(signals), proxy, sender, child, lookup, clock, newPath);
         check(await rebound.ready, 'could not rebind the same launch');
-        const last = {connection, sender, sequence: sequence - 1};
+        // The app issued this number before disconnect, but the old
+        // receiver never consumed it. It is above the last spent number.
+        const delayed = {connection, sender, path, sequence};
+        check(!rebound.prepare(delayed, sizes, early, label()) && reads === count,
+            'undelivered request reached the new receiver');
+        const last = {connection, sender, path: rebound.revealPath, sequence: sequence - 1};
         check(!rebound.prepare(last, sizes, early, label()) && reads === count, 'rebind reset the sequence');
         const final = {...last, sequence: 0xffffffff};
         const end = rebound.prepare(final, sizes,

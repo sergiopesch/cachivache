@@ -135,10 +135,14 @@ def command(_source, _condition):
     command_name, _, request_id = line.partition(" ")
     if command_name in ("reveal", "stop", "mask"):
         # Send only a synthetic sequence number to the private Shell runner.
-        destination, sequence = request_id.split()
+        if command_name == "reveal":
+            destination, sequence, path = request_id.split()
+        else:
+            destination, sequence = request_id.split()
+            path = "/test"
         app.get_dbus_connection().emit_signal(
             destination,
-            "/test",
+            path,
             "org.example.CachivacheTest",
             command_name.title(),
             GLib.Variant("(u)", (int(sequence),)),

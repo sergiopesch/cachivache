@@ -188,7 +188,7 @@ export async function checkScale(other, check, waitFor, mixed) {
     }
 }
 
-export async function checkSurface(other, check, waitFor) {
+export async function checkSurface(other, check, waitFor, fixture) {
     const label = makeLabel();
     let handle, paint, focusChanged = false;
     const focus = global.stage.connect('notify::key-focus', () => { focusChanged = true; });
@@ -241,6 +241,7 @@ export async function checkSurface(other, check, waitFor) {
         check(!planShellSurface(global, Main, [size], {stable: true, context: {}}, label),
             'accepted a surface over a maximized window');
         print('Refusal check passed. Maximized blocker left no room.');
+        await checkRestoredSpace(other, fixture, check, waitFor);
     } finally {
         if (paint)
             global.stage.disconnect(paint);
@@ -249,6 +250,53 @@ export async function checkSurface(other, check, waitFor) {
         global.stage.disconnect(focus);
     }
     check(!focusChanged, 'Shell key focus changed');
+}
+
+// Only the synthetic blocker changes size. A retry arrives while the
+// original result is still live and the same label now has room.
+async function checkRestoredSpace(other, {child, sender, lookupPid, send}, check, waitFor) {
+    const session = createSurfaceSession(global, Main, await appProxy(), sender,
+        child, lookupPid, clock, newRevealPath);
+    check(session && await session.ready, 'could not verify the fixture for placement');
+    const label = makeLabel();
+    let paint, shown = false;
+    try {
+        const result = liveResult(1);
+        let reads = 0;
+        const observe = () => { reads++; return result; };
+        const first = await revealMessage(send, session.revealPath, 1, waitFor);
+        check(!session.prepare(first, [size], observe, label) && reads === 1,
+            'expected a placement refusal on the full desktop');
+
+        other.unmaximize(Meta.MaximizeFlags.BOTH);
+        await waitFor(() => {
+            const plan = planShellSurface(global, Main, [size], result, label);
+            plan?.cancel();
+            return plan;
+        }, 'restoring the blocker did not free space');
+        const retry = await revealMessage(send, session.revealPath, 1, waitFor);
+        check(retry.sender === sender && retry.path === first.path && retry.sequence === first.sequence,
+            'expected the same request on the same binding');
+        check(clock.nowUs() < result.expiresAtUs, 'result expired before the retry');
+        check(!session.prepare(retry, [size], observe, label) && reads === 1,
+            'restoring the blocker revived a refused request');
+
+        const message = await revealMessage(send, session.revealPath, 2, waitFor);
+        const handle = allocate(label, check, {session, message, result: liveResult(2)});
+        await waitFor(() => label.has_allocation(), 'no allocation after restore');
+        paint = global.stage.connect('paint-view', () => {
+            if (label.is_mapped() && label.get_paint_opacity() === 255)
+                shown = true;
+        });
+        check(handle.reveal(), 'a fresh request could not use the restored space');
+        await waitFor(() => shown, 'no paint after restore');
+        print('Restore check passed. Only the new request could use the free space.');
+    } finally {
+        if (paint)
+            global.stage.disconnect(paint);
+        session.disable();
+        label.destroy();
+    }
 }
 
 // No exported method. The test bus delivers unicast signals from two

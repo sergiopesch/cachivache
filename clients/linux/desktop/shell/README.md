@@ -183,9 +183,16 @@ or use `gjs -m` in place of Node.
 Run the headless command above with `CACHIVACHE_TEST_SURFACE=1`
 inside `env -i`, at both 1366 × 768 and 1366 × 960. Use this flag
 on its own. After the tray checks, this path skips the GTK results
-window entirely. Look for `Stop check passed`, `Refusal check passed`
-and `Surface check passed`. A failure in Shell's automation script may
-appear only in the log.
+window entirely. Look for `Stop check passed`, `Refusal check passed`,
+`Restore check passed` and `Surface check passed`. A failure in Shell's
+automation script may appear only in the log.
+
+The fixture maximizes its own GTK window and sends a reveal signal
+over the private bus. Shell must read the result and refuse placement.
+After restoring the window, the fixture checks that the same label
+fits and the original deadline has yet to pass. Repeating the signal
+must fail before a second read. Only a fresh request may paint the
+label, with no new window or focus change.
 
 The fixture draws a fixed synthetic weather label in Shell. There is
 no connection for the app to send text, images, scripts or actor IDs.

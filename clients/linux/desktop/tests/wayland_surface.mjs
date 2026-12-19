@@ -32,6 +32,11 @@ function allocate(label, check, {session, message, result, main = Main, monitor}
     const handle = session ? session.prepare(message, [size], observe, label)
         : prepareSurface(global, main, [size], observe, label);
     check(handle, 'no room for the test surface');
+    if (session) {
+        check(handle.allocate(), 'could not allocate a transparent label');
+        return handle;
+    }
+    // Keep the standalone probes for cancellation before Clutter allocates.
     const {x, y, width, height} = handle.rect;
     label.set_position(x, y);
     label.set_size(width, height);
@@ -285,9 +290,6 @@ async function checkRestoredSpace(other, {child, sender, lookupPid, send}, check
         const start = clock.nowUs();
         const message = await revealMessage(send, session.revealPath, 2);
         const handle = allocate(label, check, {session, message, result: liveResult(2)});
-        // Allocate the empty, fixed-size label before the next layout.
-        // Setting its text needs a layout pass of its own.
-        label.allocate_preferred_size(handle.rect.x, handle.rect.y);
         check(label.has_allocation() && label.get_opacity() === 0 && label.text === '',
             'expected an empty transparent allocation after restore');
         const painted = await waitForEvent(resolve => {
@@ -436,7 +438,6 @@ export async function checkInterrupt(child, sender, lookupPid, send, mode, check
                 const result = liveResult(sequence);
                 const message = await revealMessage(send, session.revealPath, sequence);
                 handle = allocate(label, check, {session, message, result});
-                await waitFor(() => label.has_allocation(), 'no allocation before interruption');
                 cancelled.watch = watchLabel(label);
                 check(cancelled.watch.pending(), 'pending label exposed text');
                 if (probe) {
@@ -533,7 +534,6 @@ export async function checkOwner(child, sender, lookupPid, send, visible, check,
         const result = liveResult(1, 500000);
         const message = await revealMessage(send, expiring.revealPath, 1);
         const handle = allocate(pending, check, {session: expiring, message, result});
-        await waitFor(() => pending.has_allocation(), 'no allocation before expiry');
         if (visible) {
             check(handle.reveal(), 'cannot reveal before expiry');
             await waitFor(() => painted, 'no visible paint before expiry');
@@ -588,7 +588,6 @@ export async function checkOwner(child, sender, lookupPid, send, visible, check,
                     shown = true;
                 }
             });
-            await waitFor(() => label.has_allocation(), 'missing label allocation');
             if (exit)
                 print('Rebind check passed. Refused the delayed reveal and accepted a fresh one.');
             if (visible) {
@@ -673,7 +672,6 @@ export async function checkAppLaunch(lookupPid, check, waitFor) {
         // the bus callback here, using the verified launch.
         const message = {connection: proxy.get_connection(), sender: first, path: session.revealPath, sequence: 1};
         handle = allocate(label, check, {session, message, result: liveResult(1)});
-        await waitFor(() => label.has_allocation(), 'no app label allocation');
         check(handle.reveal(), 'primary could not reveal');
         await waitFor(() => painted, 'no visible paint');
 

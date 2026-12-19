@@ -1927,7 +1927,21 @@ class Session:
         if m is None:
             return False
         before = heard[: m.start()]
-        return not (cls._OTHER_BROWSER.search(before) or cls._OR_NOT.search(before))
+        if cls._OTHER_BROWSER.search(before) or cls._OR_NOT.search(before) or re.search(r"\bbrave\b", before, re.I):
+            return False
+        # The linking phrase must belong to the request itself (Codex on
+        # #810: "open YouTube, I'm already in Firefox" is where he is, not
+        # where he wants it): no clause break before it, and the words
+        # right before it are not the start of another statement.
+        if re.search(r"[,;:]|\s[-\u2013\u2014]\s", before):
+            return False
+        tail = re.findall(r"[\w']+", before.casefold())[-3:]
+        return not (set(tail) & cls._NEW_CLAUSE)
+
+    _NEW_CLAUSE = frozenset(
+        "i i'm im i've we we're it it's that was were am is are been already currently still and "
+        "yo estoy estaba estamos está ya sigo y".split()
+    )
 
     def _play_without_line(self, call, said) -> bool:
         if call.name != "play_music":

@@ -1810,6 +1810,12 @@ def test_a_listed_site_goes_to_the_one_browser_his_words_ask_for(monkeypatch, sa
         ("Open YouTube in Firefox.", SAME, True, CAPS),  # a client that cannot
         ("Open YouTube in Chrome, not Firefox.", SAME, True, IN_APP),  # two browsers named
         ("Open YouTube and Firefox.", SAME, True, IN_APP),  # not asked for in it
+        # Codex on #810: a browser named as context, or beside the default one.
+        ("Open YouTube in Brave, I'm already in Firefox.", SAME, True, (*IN_APP, "open.url_brave")),
+        ("Open YouTube, I'm already in Firefox.", SAME, True, IN_APP),
+        ("Open YouTube I'm already in Firefox.", SAME, True, IN_APP),
+        ("Open YouTube in Brave and in Firefox.", SAME, True, (*IN_APP, "open.url_brave")),
+        ("Open YouTube - I was in Firefox", SAME, True, IN_APP),
         ("Is YouTube open in Firefox?", SAME, True, IN_APP),
         ("Open GitHub in Firefox.", SAME, True, IN_APP),  # he named another listed site
     ],
@@ -1879,6 +1885,12 @@ def test_a_site_and_a_program_are_two_requests(monkeypatch, calls):
         ("Open GitHub in Firefox, Firefox is faster.", "Firefox", False),
         ("Open GitHub in Chrome in Firefox.", "Firefox", False),
         ("Open GitHub in Firefox.", "", False),
+        ("I want to open GitHub in Firefox.", "Firefox", True),
+        ("Open GitHub, I'm already in Firefox.", "Firefox", False),
+        ("Open GitHub I am in Firefox.", "Firefox", False),
+        ("Open GitHub in Brave and in Firefox.", "Firefox", False),
+        ("Open GitHub in Brave, in Firefox.", "Firefox", False),
+        ("Abre GitHub, ya estoy en Firefox.", "Firefox", False),
     ],
 )
 def test_asked_in(said, browser, yes):

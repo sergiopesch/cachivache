@@ -1849,6 +1849,12 @@ class Session:
             return True
         return bool(self._NOT_A_NAME.search(intent.text))
 
+    @staticmethod
+    def _plays_anything(call) -> bool:
+        from ..tools import decide as deciding
+
+        return deciding.plays_anything(call)
+
     def _decide_services(self) -> list[str]:
         """The services a whole utterance goes to for the decision step, or
         [] when it is off or cannot run here."""
@@ -1870,7 +1876,7 @@ class Session:
         a = call.args
         match call.name:
             case "play_music":
-                return f"play {a['query']}" if str(a.get("query") or "").strip() else "play music"
+                return "play music" if cls._plays_anything(call) else f"play {a['query']}"
             case "music_control":
                 return cls._DECIDE_MEDIA.get(a.get("action"))
             case "volume":
@@ -2116,6 +2122,26 @@ class Session:
                 return await self._out_of_time(t)
             return None
         calls = [c for c in decision.calls if c.name != "ignore"]
+        if len(decision.calls) > 1:
+            # Round 45: beside two weather questions the tool caller once
+            # added a play with nothing named, and music he never asked for
+            # started. Music with nothing named is the weakest thing a
+            # reader can claim: beside any other call (an "ignore" too) it
+            # runs only when the classifier, sure of itself, heard a
+            # request to play music; a pause or a skip is no such request.
+            f = decision.fast
+            heard_play = (
+                f is not None
+                and f.route == "play_music"
+                # Round 48: "turn it down and put some music on" scored
+                # 0.80 to 0.84; the stray plays had another route on top.
+                and (f.confidence or 0.0) >= deciding.PLAY_HEARD
+                and (f.request or 0.0) >= deciding.FAST_REQUEST_FROM
+            )
+            kept = [c for c in calls if heard_play or not self._plays_anything(c)]
+            if len(kept) != len(calls):
+                log(f"task {t.id} decide: a play with nothing named was left out")
+                calls = kept
         took = max(decision.ms.values(), default=0.0)  # the two calls overlap
         log(
             f"task {t.id} decide: {decision.source} {took:.0f}ms "

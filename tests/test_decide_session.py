@@ -154,6 +154,10 @@ def _lines(seen):
     [
         (("music_control", {"action": "pause"}), "media pause"),
         (("music_control", {"action": "next"}), "media next"),
+        # 19 Dec, "play something, you choose": no search for a made-up name.
+        (("play_music", {"query": None}), "media play"),
+        (("play_music", {"query": "  "}), "media play"),
+        (("play_music", {"query": "null"}), "media play"),  # round 45: the word, not the value
         (("volume", {"action": "up", "amount": None}), "volume +10"),
         (("volume", {"action": "set", "amount": 30}), "volume 30"),
         (("open_site", {"site": "youtube"}), 'open "https://www.youtube.com/"'),
@@ -985,6 +989,7 @@ def test_the_tool_callers_site_opens_on_a_yes_about_that_host_and_is_not_vouched
 
 
 RAMBLE = "Um, I meant, you know, that thing and the other thing."
+WEATHER_HEARD = ("weather", "none", 0.9, 0.9)
 UNMUTE = ("volume", {"action": "unmute", "amount": None})
 NEXT = ("music_control", {"action": "next"})
 PAUSE = ("music_control", {"action": "pause"})
@@ -1099,3 +1104,38 @@ def test_commands_then_a_lookup_end_the_task_once_after_the_answer(monkeypatch):
     seen, at_end = asyncio.run(go())
     ends = [e for e in seen if e["type"] == "task.updated" and e["data"]["state"] in ("done", "stopped")]
     assert _lines(seen) == ["volume unmute"] and len(ends) == 1 and at_end == ["asked", "answered"]
+
+
+@pytest.mark.parametrize("query", [None, "null"])
+def test_a_play_with_nothing_named_beside_other_calls_does_not_start_music(monkeypatch, query):
+    # Round 45: two weather questions, and the tool caller added a play.
+    _decides(monkeypatch, ("play_music", {"query": query}), ("weather", {"place": "Lisbon"}), fast=WEATHER_HEARD)
+    out = answers.Outcome("answer", "Done.", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=out)
+    assert not _lines(seen) and asked == ["what's the weather in Lisbon"] and not planned
+
+
+def test_a_play_with_nothing_named_runs_beside_other_calls_when_both_heard_music(monkeypatch):
+    _decides(monkeypatch, ("play_music", {"query": None}), DOWN, fast=("play_music", "none", 0.9, 0.9))
+    seen, planned, asked = _go(monkeypatch, RAMBLE)
+    assert _lines(seen) == ["media play", "volume -10"]
+
+
+@pytest.mark.parametrize(
+    "calls, fast, lines",
+    [
+        # Codex on #748: a pause is not a request to play, in either order.
+        ((("play_music", {"query": "null"}), PAUSE), ("music_control", "none", 0.93, 0.95), ["media pause"]),
+        ((PAUSE, ("play_music", {"query": None})), ("music_control", "none", 0.93, 0.95), ["media pause"]),
+        # A weak or unsure classifier is no evidence.
+        ((("play_music", {"query": None}), DOWN), ("play_music", "none", 0.49, 0.9), ["volume -10"]),
+        ((("play_music", {"query": None}), DOWN), ("play_music", "none", 0.9, 0.2), ["volume -10"]),
+        ((("play_music", {"query": None}), DOWN), None, ["volume -10"]),
+        # Beside "ignore" alone, nothing is left to run.
+        ((("play_music", {"query": None}), ("ignore", {"reason": "rambling"})), ("ignore", "none", 0.9, 0.1), []),
+    ],
+)
+def test_a_play_with_nothing_named_needs_the_classifier_to_have_heard_one(monkeypatch, calls, fast, lines):
+    _decides(monkeypatch, *calls, fast=fast)
+    seen, planned, asked = _go(monkeypatch, RAMBLE)
+    assert _lines(seen) == lines and not planned and not asked

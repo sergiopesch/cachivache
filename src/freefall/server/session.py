@@ -2284,16 +2284,25 @@ class Session:
         (`decide.agreed`), his own words must name the app, and a separate
         yes-or-no question about exactly this app and "every window" must
         come back a clear yes. Anything less quits nothing. One window or
-        one tab has no direct tool yet."""
+        one tab has no direct tool yet.
+
+        Round 71 (19 Dec): the classifier chose close for "Quit Spotify"
+        and "Shut Spotify down" but only 0.47 to 0.68 sure, and the tool
+        caller called "Close the calculator" one window in half the runs.
+        So a classifier that leans to close (`decide.leaning`) is grounds
+        to ask, at the default, stricter line; and a "window" close of an
+        app his words name is asked about as the whole app, which the
+        question turns down for "close this Firefox window" (0.13-0.16)."""
         from ..tools import answer as answers
         from ..tools import decide as deciding
 
         what = " ".join(str(call.args.get("what") or "").split()).lower()
-        if call.args.get("scope") != "all_windows" or "quit.app" not in self.capabilities:
+        if call.args.get("scope") not in ("all_windows", "window") or "quit.app" not in self.capabilities:
             return None
         if not what or len(what) > instant.MAX_OPEN_CHARS or not instant._OPEN_NAME.match(what):
             return None
-        if answers.wondered(said) or not deciding.agreed(decision, "close"):
+        both = deciding.agreed(decision, "close")
+        if answers.wondered(said) or not (both or deciding.leaning(decision, "close")):
             return None
         if not re.search(rf"\b{re.escape(what)}\b", said.lower()):
             return None
@@ -2302,7 +2311,7 @@ class Session:
             deciding.Q_QUIT.format(what=what),
             openai_key=self.cfg.api_key("openai"),
             typesafe_key=self.cfg.api_key("typesafe"),
-            yes_from=deciding.QUIT_SURE_FROM,
+            yes_from=deciding.QUIT_SURE_FROM if both else deciding.SURE_FROM,
         )
         log(f"task {t.id} decide: quit confirmed={yes}")
         return instant.Intent("quit", text=what) if yes else None

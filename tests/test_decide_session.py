@@ -339,7 +339,8 @@ def test_a_mistaken_close_quits_nothing_unless_every_check_agrees(monkeypatch, s
         # 19 Dec: the classifier at 0.56 and 0.59; the planner pressed keys.
         (("close", {"what": "current", "scope": "window"}), ("close", "none", 0.56), True),
         (("close", {"what": "current", "scope": "window"}), "ignore", True),
-        (CLOSE_BRAVE, ("close", "none", 0.59), True),
+        (CLOSE_BRAVE, ("close", "none", 0.59), False),  # leaning: asked, and the check said no
+        (CLOSE_BRAVE, ("close", "none", 0.59, 0.3), True),  # leaning, but no request heard
         (CLOSE_BRAVE, "close", False),  # both heard it, the check said no
         (("close", {"what": "firefox", "scope": "all_windows"}), "close", True),  # he did not name that app
         (("close", {"what": "brave"}), "close", True),  # no scope
@@ -352,6 +353,81 @@ def test_a_close_the_checks_turned_down_never_reaches_the_planner(monkeypatch, c
     seen, planned, asked = _go(monkeypatch, "This is so slow, close it or whatever, Brave I mean.")
     assert not _lines(seen) and not planned and not asked
     assert ["left it alone" in e["data"]["message"] for e in seen if e["type"] == "error"] == [True]
+
+
+QUIT_SPOTIFY = ("close", {"what": "spotify", "scope": "all_windows"})
+
+
+@pytest.mark.parametrize("said", ["Quit Spotify.", "Shut Spotify down."])
+def test_a_classifier_that_leans_to_close_is_asked_at_the_stricter_line(monkeypatch, said):
+    # Round 71: the classifier chose close 0.47 to 0.61 sure; nothing quit.
+    _decides(monkeypatch, QUIT_SPOTIFY, fast=("close", "none", 0.52))
+    lines = []
+
+    async def sure(text, question, earlier=(), **kw):
+        lines.append(kw.get("yes_from"))
+        return True
+
+    monkeypatch.setattr(deciding, "sure", sure)
+    seen, planned, asked = _go(monkeypatch, said)
+    assert _lines(seen) == ['quit "spotify"'] and not planned and not asked
+    assert lines == [deciding.SURE_FROM]
+
+
+@pytest.mark.parametrize(
+    "fast",
+    [
+        ("ignore", "none", 0.52),  # another route
+        ("close", "none", 0.52, 0.3),  # no request heard
+        ("open_app", "none", 0.95),
+        None,
+    ],
+)
+def test_only_a_close_the_classifier_chose_is_asked_about(monkeypatch, fast):
+    _decides(monkeypatch, QUIT_SPOTIFY, fast=fast)
+    questions = []
+    _sure(monkeypatch, True, questions)
+    seen, _, _ = _go(monkeypatch, "Quit Spotify.")
+    assert not questions and not any(line.startswith("quit") for line in _lines(seen))
+
+
+CLOSE_CALC_WINDOW = ("close", {"what": "calculator", "scope": "window"})
+
+
+def test_one_window_of_an_app_he_names_is_asked_about_as_the_whole_app(monkeypatch):
+    # Round 71: "Close the calculator" came back as one window in half the runs.
+    _decides(monkeypatch, CLOSE_CALC_WINDOW, fast="close")
+    questions, lines = [], []
+
+    async def sure(text, question, earlier=(), **kw):
+        questions.append(question)
+        lines.append(kw.get("yes_from"))
+        return True
+
+    monkeypatch.setattr(deciding, "sure", sure)
+    seen, planned, asked = _go(monkeypatch, "Please close the calculator.")
+    assert _lines(seen) == ['quit "calculator"'] and not planned and not asked
+    assert len(questions) == 1 and '"calculator"' in questions[0] and lines == [deciding.QUIT_SURE_FROM]
+
+
+def test_one_window_the_check_turns_down_is_still_declined_in_the_full_screen_session(monkeypatch):
+    # "Close this Firefox window": the question said no (0.13 to 0.16).
+    _decides(monkeypatch, ("close", {"what": "firefox", "scope": "window"}), fast="close")
+    _sure(monkeypatch, False)
+    monkeypatch.setattr(session_mod.Session, "screen_unreachable", lambda self: True)
+    seen, planned, asked = _go(monkeypatch, "Close this Firefox window.")
+    assert not planned and not asked and not _lines(seen)
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert errors == [session_mod.Session.CANT_CLOSE_ONE]
+
+
+def test_one_tab_is_never_asked_about_as_the_whole_app(monkeypatch):
+    _decides(monkeypatch, ("close", {"what": "firefox", "scope": "tab"}), fast="close")
+    questions = []
+    _sure(monkeypatch, True, questions)
+    monkeypatch.setattr(session_mod.Session, "screen_unreachable", lambda self: True)
+    seen, _, _ = _go(monkeypatch, "Close this Firefox tab.")
+    assert not questions and not _lines(seen)
 
 
 def test_one_window_both_readers_heard_still_goes_to_the_planner(monkeypatch):

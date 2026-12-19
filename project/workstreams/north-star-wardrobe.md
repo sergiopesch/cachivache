@@ -17,15 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is checking the helper PID against the GTK launcher on
-`agent/codex/helper-identity` (#709). Use the private bus and
-headless Shell only.
-
-Codex checked [explicit disable](../../clients/linux/desktop/shell/README.md#cancelling-queued-sends-in-the-app)
-on `agent/codex/explicit-disable` (#709), following #863.
-GTK discarded pending work in 400/400 private bus trials while
-Shell stayed connected. Next verify the helper at launch and check
-disable before registration. Keep this prototype offline.
+Codex checked the [launcher PID](../../clients/linux/desktop/shell/README.md#cancelling-queued-sends-in-the-app)
+on `agent/codex/helper-identity` (#709), following #867.
+GTK rejected a live peer with the wrong PID in all 400 trials.
+Next check disable before GTK subscribes. Keep the prototype offline.
 
 Codex is checking delayed reveal requests after a Shell helper
 reconnect on `agent/codex/reveal-binding` (#709). Private bus and

@@ -526,11 +526,14 @@ separate verification.
 prototype. Keep one instance on the GTK main loop for the app's
 lifetime. The counter survives a change of helper.
 
-1. After verifying the helper, call
-   `watch(connection, destination, path, emit, ready, disabled)`.
-   Watch only its unique D-Bus name on that connection. The watch
-   checks presence. The launcher still has to establish identity.
-   Before `ready()`, discard requests. The trusted `emit` callback
+1. In the private Shell test, GTK records its direct parent's PID
+   once at startup. Shell provides its unique bus name and fresh path
+   over the inherited launch pipe. Call
+   `watch(connection, destination, path, launcher_pid, emit, ready, disabled)`.
+   Once the name appears, GTK asks the bus for that exact connection's
+   PID with `GetConnectionUnixProcessID`. The lookup is asynchronous
+   with a one-second timeout. A mismatch or error removes both watches.
+   Discard requests until `ready()`. The trusted `emit` callback
    sends one uint32 to the verified destination and reveal path.
 2. Call `queue()` when accepting a requested result, before scheduling
    work. Keep its one-shot callback with that result. A newer request
@@ -547,11 +550,18 @@ lifetime. The counter survives a change of helper.
 5. Shell can stay connected after unloading the extension. Listen
    for an empty unicast `org.example.CachivacheTest.Disable` from
    the same unique sender on the current path, including during
-   the initial name check. On receipt, drop pending work and remove
+   the name and PID checks. On receipt, drop pending work and remove
    both watches before calling the optional `disabled()` callback.
    Call `bind(None)` for local teardown. Shell must still refuse
    requests already in transit. This test signal grants no authority
    to display a result or capture the screen.
+
+The test assumes a trusted direct launch in one PID namespace. The
+PID check ties a bus connection to the launcher. It cannot establish
+trust in the launcher itself or identify a particular extension in
+Shell. Never infer a helper from an arbitrary parent, an advertised
+PID or a well-known name alone. Disable before GTK subscribes still
+needs a handshake. The installed app stays on the tray path.
 
 Run from the repository root with PyGObject and a local D-Bus daemon.
 The test starts its own bus. No extension or desktop session is needed.
@@ -564,6 +574,14 @@ The test starts its own bus. No extension or desktop session is needed.
 Across 40 rebinds the receiver saw only reveals 2 and 5, Stop 3 and
 Mask 4, in that order per trial. Removing the pending reset in
 `bind` let reveal 1 reach the new path.
+
+In 40 trials with a live peer and a mismatched launcher PID,
+GTK refused to queue work. Each retry with the correct PID sent
+one fresh number. Delayed success, timeout and mismatch replies in
+the unit tests left replacement work intact. As a negative check in
+the [private Shell test](#disable-and-re-enable-in-a-private-shell),
+substituting GTK's own PID for its parent's prevented allocation at
+both display sizes.
 
 The test also disconnects 40 helpers on the private bus. It counts
 emission attempts locally because a send to a vanished destination

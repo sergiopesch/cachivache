@@ -23,14 +23,17 @@ class RevealSender:
         connection,
         destination: str,
         path: str,
+        launcher_pid: int,
         emit: Callable[[int], None],
         ready: Callable[[], None],
         disabled: Callable[[], None] | None = None,
     ) -> None:
-        """Watch an already verified helper. Discard work until its unique name is present."""
+        """Check the unique peer against the trusted launch PID before accepting work."""
         self.bind(None)
         from gi.repository import Gio, GLib
 
+        if type(launcher_pid) is not int or launcher_pid <= 1:
+            return
         if connection.is_closed() or not Gio.dbus_is_unique_name(destination) or not GLib.Variant.is_object_path(path):
             return
 
@@ -60,14 +63,40 @@ class RevealSender:
             else:
                 emit(number)
 
+        def verified(bus, result):
+            try:
+                (pid,) = bus.call_finish(result).unpack()
+            except GLib.Error:
+                pid = None
+            # An old reply (including a timeout) belongs to its original watch.
+            if self._unwatch is not unwatch:
+                return
+            if bus != connection or connection.is_closed() or pid != launcher_pid:
+                self.bind(None)
+                return
+            self._emit = deliver
+            ready()
+
         def appeared(bus, name, owner):
             if self._unwatch is not unwatch:
                 return
             if bus != connection or name != destination or owner != destination or connection.is_closed():
                 self.bind(None)
                 return
-            self._emit = deliver
-            ready()
+            # Ask the bus about the exact connection from the launch pipe.
+            # Never take a PID from a signal or block the GTK main loop.
+            bus.call(
+                "org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "GetConnectionUnixProcessID",
+                GLib.Variant("(s)", (destination,)),
+                GLib.VariantType.new("(u)"),
+                Gio.DBusCallFlags.NONE,
+                1000,
+                None,
+                verified,
+            )
 
         watch_id = Gio.bus_watch_name_on_connection(
             connection, destination, Gio.BusNameWatcherFlags.NONE, appeared, vanished

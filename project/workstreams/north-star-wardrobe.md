@@ -17,14 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is checking GTK sender cleanup when the helper disconnects
-on `agent/codex/helper-disconnect` (#709). Private bus only.
-
-Codex tested listener cleanup after GTK lost its app name in the
-[private Shell fixture](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
-on `agent/codex/owner-listener` (#709), following #859.
-Next check that GTK drops queued callbacks if the helper disconnects.
-Keep the prototype disconnected from the installed app.
+Codex checked [GTK sender cleanup](../../clients/linux/desktop/shell/README.md#cancelling-queued-sends-in-the-app)
+on `agent/codex/helper-disconnect` (#709), following #861.
+Next check an explicit disable from the verified helper while Shell
+stays connected. Keep the prototype disconnected from the installed app.
 
 Codex is checking delayed reveal requests after a Shell helper
 reconnect on `agent/codex/reveal-binding` (#709). Private bus and

@@ -54,6 +54,59 @@ def check(app, helper):
     print("40 rebinds passed. Only fresh reveals and the expected withdrawals arrived.")
 
 
+def wait_for(done):
+    context = GLib.MainContext.default()
+    timeout = GLib.timeout_source_new(2000)
+    timeout.set_callback(lambda *_: GLib.SOURCE_REMOVE)
+    timeout.attach(context)
+    try:
+        while not done():
+            assert not timeout.is_destroyed(), "missing helper notification"
+            context.iteration(True)
+    finally:
+        timeout.destroy()
+
+
+def check_disconnect(connect, app):
+    sender = RevealSender()
+    sent, ready = [], []
+
+    def watch(bus, name):
+        sender.watch(bus, name, sent.append, lambda: ready.append(name))
+        assert sender.queue() is None  # No work while appearance is pending.
+
+    for i in range(40):
+        helper = connect()
+        name = helper.get_unique_name()
+        try:
+            watch(app, name)
+            wait_for(lambda i=i: len(ready) == i + 1)
+            assert ready[-1] == name
+            sender.queue()()
+            held = sender.queue()
+        finally:
+            helper.close_sync(None)
+        wait_for(lambda: sender._unwatch is None)
+        held()  # Probe before any new request or bind could invalidate it.
+        assert sender.queue() is None
+        watch(app, name)  # The vanished peer cannot reappear on this bus.
+        wait_for(lambda: sender._unwatch is None)
+        assert len(ready) == i + 1 and sender.queue() is None
+
+    # Close the local connection without giving the main loop a turn.
+    local = connect()
+    try:
+        watch(local, app.get_unique_name())
+        wait_for(lambda: len(ready) == 41)
+        held = sender.queue()
+    finally:
+        local.close_sync(None)
+    held()
+    assert sender.queue() is None
+    assert sent == list(range(1, 81, 2)), sent
+    print("40 helper disconnects passed. Closed connections and stale callbacks stayed quiet.")
+
+
 if __name__ == "__main__":
     bus = Gio.TestDBus.new(Gio.TestDBusFlags.NONE)
     bus.up()
@@ -66,6 +119,7 @@ if __name__ == "__main__":
         app, helper = connect(), connect()
         try:
             check(app, helper)
+            check_disconnect(connect, app)
         finally:
             app.close_sync(None)
             helper.close_sync(None)

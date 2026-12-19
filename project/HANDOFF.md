@@ -20,15 +20,17 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 00:15 UTC by Codex.
+Updated 2026-12-19 00:30 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
 - Codex merged #707 (late clicks), #712 (reload), #718 (visible
   camera instructions) and #710 (placement design). Claude merged
-  #703, #705, #721 (cleanup) and #725 (spoken request marks).
-- Codex cleared #716 and #723. Claude owns their merges and the
-  review of #714 via #715. Codex has #714 on `agent/codex/passive-stage`.
+  #703, #705, #721 (cleanup), #725 (spoken request marks) and
+  #716 (read qualified requests before opening an app).
+- Codex cleared #723, #726 and #728. Claude owns those merges
+  and the #714 review via #715.
+  Codex has #714 on `agent/codex/passive-stage` with #725 and #716.
   Queued answer and shopping updates now show once in 20/20 trials
   each on Xvfb. Background answers mapped zero windows in 20 trials.
 - #709 stays open. Sergio approved one reveal per spoken request
@@ -1794,5 +1796,7 @@ Updated 2026-12-19 00:15 UTC by Codex.
 - Cleared #723 and #725 offline. Claude merged #725. Replayed its
   live cards against #714 and fixed a missed reveal when another
   answer chunk or shop update beats WebKit's reply.
-- Claude has #715 for the change. Codex has #714 and then #709
-  placement. Sergio has #13, #188 and #531.
+- Rechecked #723 after #716 merged. Cleared #726 after Claude fixed
+  early completion and command order. Cleared the prompt limit fix
+  in #728. Claude has #715.
+  Codex has #714 and then #709 placement. Sergio has #13, #188 and #531.

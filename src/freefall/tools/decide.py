@@ -47,7 +47,7 @@ SYSTEM = (
     "The transcript often mishears the names of sites, apps and artists as ordinary words; when a "
     "sentence only makes sense as a request with such a name, act on the name it sounds like. "
     "Websites open with open_site; installed programs with open_app. "
-    "Minimising or hiding a program's window is minimise, never close. "
+    "Minimising a program is minimise, never close. "
     "A question about the news or any fact is web_answer, even when he also names the browser."
 )
 
@@ -118,7 +118,7 @@ TOOLS: list[tuple[str, str, dict]] = [
     ),
     (
         "minimise",
-        "Minimise (hide) the windows of a running program, without closing it.",
+        "Minimise a running program to the dock by name (it keeps running).",
         _schema({"name": {"type": "string", "description": "the program, e.g. 'Spotify'"}}),
     ),
     (
@@ -407,8 +407,9 @@ Q_QUIT = (
 
 Q_MINIMISE = (
     'Does he ask, now, for the windows of the app named "{what}" to be minimised (hidden, not closed)? '
-    "Answer no if he says not to, takes it back, asks how it is done, means a different app, "
-    "or means only the window in front without naming this app."
+    "Answer no if he says not to, takes it back, asks how it is done, asks whether it was done, "
+    "says it should have been done, means a different app, or means only the window in front "
+    "without naming this app."
 )
 
 Q_OPEN_SITE = (

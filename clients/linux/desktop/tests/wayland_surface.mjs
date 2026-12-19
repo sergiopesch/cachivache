@@ -4,35 +4,91 @@ import Meta from 'gi://Meta';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {planShellSurface} from '../shell/snapshot.mjs';
-import {createReuseGuard} from '../shell/withdrawal.mjs';
+import {prepareSurface} from '../shell/surface.mjs';
 
-export async function checkSurface(other, check, waitFor) {
-    const context = {};
-    const observe = () => ({stable: true, context});
-    const size = {width: 320, height: 88};
-    const label = new St.Label({
+const size = {width: 320, height: 88};
+
+function makeLabel() {
+    return new St.Label({
         text: 'Weather   14 °C', reactive: false, can_focus: false,
         opacity: 0, clip_to_allocation: true,
         style: 'background-color: #183345; color: white; border-radius: 18px; padding: 20px; font-size: 22px;',
     });
-    let stop, paint, focusChanged = false;
+}
+
+function allocate(label, check) {
+    const context = {};
+    const handle = prepareSurface(global, Main, [size], () => ({stable: true, context}), label);
+    check(handle, 'no room for the test surface');
+    const {x, y, width, height} = handle.rect;
+    label.set_position(x, y);
+    label.set_size(width, height);
+    Main.uiGroup.add_child(label);
+    return handle;
+}
+
+export async function checkCancellation(check, waitFor, when) {
+    const label = makeLabel();
+    let handle, paint, visible = false, cancelled = false, checked = false, exposed = false;
+    try {
+        handle = allocate(label, check);
+        paint = global.stage.connect('paint-view', () => {
+            if (cancelled) {
+                checked = true;
+                if (label.is_mapped() || label.get_opacity() !== 0)
+                    exposed = true;
+            } else if (label.is_mapped() && label.get_paint_opacity() === 255) {
+                visible = true;
+            }
+        });
+        if (when !== 'pending') {
+            await waitFor(() => label.has_allocation(), 'missing transparent allocation');
+            check(handle.reveal(), 'initial reveal failed');
+        }
+        if (when === 'workspace') {
+            await waitFor(() => visible, 'label never visible');
+            const manager = global.workspace_manager;
+            const start = manager.get_active_workspace();
+            const other = manager.get_workspace_by_index(1);
+            check(other && other !== start, 'second fixture workspace missing');
+            other.activate(global.get_current_time());
+            check(manager.get_active_workspace() === other && !label.is_mapped(),
+                'workspace switch did not immediately hide the label');
+            start.activate(global.get_current_time());
+            check(manager.get_active_workspace() === start, 'workspace did not return');
+        } else {
+            check(!visible, 'paint before Stop');
+            handle.cancel();
+        }
+        cancelled = true;
+        // A premature reveal can fail on its own while allocation is
+        // pending. Check that cancellation itself did the hiding first.
+        check(!label.visible && !label.is_mapped() && label.get_opacity() === 0,
+            'label not hidden after ' + when);
+        global.stage.queue_redraw();
+        await waitFor(() => checked, 'no paint after cancellation');
+        check(!exposed && !handle.reveal(), 'label returned after ' + when);
+    } finally {
+        if (paint)
+            global.stage.disconnect(paint);
+        handle?.cancel();
+        label.destroy();
+    }
+}
+
+export async function checkSurface(other, check, waitFor) {
+    const label = makeLabel();
+    let handle, paint, focusChanged = false;
     const focus = global.stage.connect('notify::key-focus', () => { focusChanged = true; });
     let withdrawals = 0, visible = false, overlap = false, exposed = false, clear = false;
     try {
-        const plan = planShellSurface(global, Main, [size], observe(), label);
-        check(plan, 'no room for the test surface');
-        const {x, y, width, height} = plan.rect;
-        label.set_position(x, y);
-        label.set_size(width, height);
-        Main.uiGroup.add_child(label);
+        await checkCancellation(check, waitFor, 'pending');
+        await checkCancellation(check, waitFor, 'before paint');
+        print('Stop check passed. No reveal while pending or on the first paint.');
+        handle = allocate(label, check);
+        const {x, y, width, height} = handle.rect;
         await waitFor(() => label.has_allocation(), 'no allocation while transparent');
-        const arm = createReuseGuard(global.stage, () => {
-            withdrawals++;
-            label.set_opacity(0);
-            label.hide();
-        });
-        stop = arm(context, plan, observe);
-        check(stop, 'surface did not fit before reveal');
+        label.connect('hide', () => { withdrawals++; });
         paint = global.stage.connect('paint-view', () => {
             const b = other.get_buffer_rect();
             const intersects = x < b.x + b.width && b.x < x + width &&
@@ -46,7 +102,7 @@ export async function checkSurface(other, check, waitFor) {
             if (!overlap && label.is_mapped() && label.get_paint_opacity() === 255)
                 visible = true;
         });
-        label.set_opacity(255);
+        check(handle.reveal(), 'surface did not fit before reveal');
         await waitFor(() => visible, 'surface never appeared');
         const picked = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE,
             x + width / 2, y + height / 2);
@@ -58,7 +114,7 @@ export async function checkSurface(other, check, waitFor) {
         check(withdrawals === 1 && !exposed, 'surface visible on overlap');
         other.move_frame(false, 120, 180);
         await waitFor(() => clear, 'no clear paint after overlap');
-        check(!exposed && withdrawals === 1 && !plan.revalidate(observe()),
+        check(!exposed && withdrawals === 1 && !handle.reveal(),
             'surface revived after withdrawal');
 
         // Even a fresh request must be refused on a full desktop.
@@ -76,7 +132,7 @@ export async function checkSurface(other, check, waitFor) {
     } finally {
         if (paint)
             global.stage.disconnect(paint);
-        stop?.();
+        handle?.cancel();
         label.destroy();
         global.stage.disconnect(focus);
     }

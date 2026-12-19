@@ -17,10 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is testing a non-interactive Shell surface on
-`agent/codex/shell-surface` (#709), following #778. Check a fresh
-placement without mapping a GTK window or taking focus. Use only
-a synthetic local example and keep the extension disconnected.
+Codex is testing cancellation before a Shell surface appears on
+`agent/codex/surface-cancel` (#709), following #780. A Stop or
+workspace change must invalidate the placement even if the original
+workspace returns before paint. Keep the prototype disconnected.
 
 Codex is binding the Shell paint guard to the current request on
 `agent/codex/guard-owner` (#709). Exercise replacement and stale

@@ -110,6 +110,12 @@ export async function run() {
         for (const command of ['waiting', 'waiting', 'clear'])
             await checkTray(command, 1);
         print('Tray check passed. No extra maps or focus changes.');
+        if (GLib.getenv('CACHIVACHE_TEST_SURFACE') === 'workspace') {
+            const {checkCancellation} = await import('./wayland_surface.mjs');
+            await checkCancellation(check, waitFor, 'workspace');
+            print('Workspace check passed. The label stayed hidden on return.');
+            return;
+        }
         if (GLib.getenv('CACHIVACHE_TEST_SURFACE') === '1') {
             const {checkSurface} = await import('./wayland_surface.mjs');
             await checkSurface(other, check, waitFor);

@@ -2209,3 +2209,25 @@ def test_round_61_the_classifier_alone_must_have_named_this_site(monkeypatch):
     _sure(monkeypatch, True)
     seen, planned, _ = _go(monkeypatch, "Open YouTube in Firefox.", capabilities=IN_APP)
     assert _no_address(seen)
+
+
+FIREFOX_ON_SITE = ("open_site", {"site": "youtube.com", "browser": "Firefox"})
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_a_site_in_a_browser_named_twice_stays_one_addressed_open(monkeypatch, order):
+    # Codex on #815: with the browser on the site call and as a program
+    # call too, "Open YouTube in Firefox." went to the planner.
+    _decides(monkeypatch, *(FIREFOX_ON_SITE, FIREFOX)[::order], fast=SAME)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Open YouTube in Firefox.", capabilities=SITE_AND_APP)
+    assert _sent(seen) == [('open "Firefox"', "https://www.youtube.com/")] and not planned and len(titles) == 1
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_a_site_call_naming_another_browser_than_the_program_is_not_joined(monkeypatch, order):
+    other = ("open_site", {"site": "youtube.com", "browser": "Chromium"})
+    _decides(monkeypatch, *(other, FIREFOX)[::order], fast=SAME)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Open YouTube in Firefox.", capabilities=SITE_AND_APP)
+    assert not [line for line, address in _sent(seen) if address]

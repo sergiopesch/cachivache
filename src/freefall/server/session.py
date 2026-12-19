@@ -2670,7 +2670,18 @@ class Session:
         if (
             len(calls) == 2
             and {c.name for c in calls} == {"open_site", "open_app"}
-            and not next(c for c in calls if c.name == "open_site").args.get("browser")
+            # No browser on the site call, or the same one as the program
+            # (round 61: "Open YouTube in Firefox" came as both); a
+            # different one is a conflict and is not joined.
+            and " ".join(
+                str(next(c for c in calls if c.name == "open_site").args.get("browser") or "").split()
+            ).casefold()
+            in (
+                "",
+                "null",
+                "none",
+                " ".join(str(next(c for c in calls if c.name == "open_app").args.get("name") or "").split()).casefold(),
+            )
             and self._asked_in(
                 said.replace("\u2019", "'").replace("\u2018", "'"),
                 " ".join(str(next(c for c in calls if c.name == "open_app").args.get("name") or "").split()),

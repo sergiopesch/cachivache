@@ -86,10 +86,11 @@ The fixture separates three events on the same one-use request.
    result. It counts a result as read only after both confirmation
    and a matching heading observation. Unmapping drops the observations.
 
-In all three cancellation tests, stopping the guard must remove the
-actor from pointer picking immediately and keep it masked through the
-next Shell paint. The first two stop just after writing the command,
-before reading the reply, and check another paint after the reply.
+In all four cancellation tests, withdrawal must remove the actor from
+pointer picking and keep it unmapped through the next Shell paint.
+The first three call the guard’s stop function directly. The first two
+do so just after writing the command, before reading the reply, and
+check another paint after the reply.
 With the default empty page, expect the following outcomes.
 
 - During the switch, the answer never reaches the label or WebKit.
@@ -103,6 +104,13 @@ With the default empty page, expect the following outcomes.
   checks that the observations are still held at withdrawal and drops
   them on retirement. Both answers stay unread. A late confirmation
   must fail.
+- At that same point, a separate run moves the other window until its
+  buffer overlaps Results by one logical pixel. Shell withholds
+  confirmation and lets the guard detect the overlap. The first
+  overlapping paint must already have an unmapped Results actor with
+  zero opacity. The test checks the width on that paint and checks
+  pointer picking at the unobstructed centre before moving the window
+  back. Neither answer may be counted as read.
 
 In the normal run, calling the old guard's stop function must leave
 the result visible. GTK rejects withdrawals for the original view
@@ -189,6 +197,7 @@ use `WEBKIT_DISABLE_DMABUF_RENDERER=1` for WebKit in that environment.
 | `CACHIVACHE_TEST_CANCEL_SWITCH=1` | `Cancellation check passed` |
 | `CACHIVACHE_TEST_CANCEL_DELIVERY=1` | `Delivery check passed` |
 | `CACHIVACHE_TEST_CANCEL_OBSERVED=1` (WebKit only) | `Observation check passed` |
+| `CACHIVACHE_TEST_CANCEL_OVERLAP=1` (WebKit only) | `Overlap check passed` |
 
 To test an existing answer, add `CACHIVACHE_TEST_POPULATED=1` to
 the taller WebKit run. Repeat without cancellation and with each
@@ -203,7 +212,8 @@ background answer.
 | Confirmed before overlap | 1 | Only the final answer. Both earlier headings were observed. |
 | Cancelled during the switch | 2 | The previous and final answers. Delivery was skipped. |
 | Cancelled during delivery | 3 | All three answers. Shell never confirmed the placement. |
-| Cancelled after heading observations | 3 | Both observed answers and the final answer. |
+| Stopped after heading observations | 3 | Both observed answers and the final answer. |
+| Overlap before confirmation | 3 | Moving the other window back leaves all three unread. |
 
 The fixture inspects actor state. It cannot certify the final pixels,
 keyboard focus on a new map, input routing across the whole surface

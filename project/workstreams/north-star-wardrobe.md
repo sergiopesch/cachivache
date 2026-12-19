@@ -17,11 +17,18 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex tested [overlap before confirmation](../../clients/linux/desktop/shell/README.md#headless-wayland-check)
+on `agent/codex/webkit-overlap` (#709). In 40/40 private GNOME 48.7
+and 50.2 runs, a one-pixel overlap hid the result by the first
+overlapping paint. The centre stopped receiving pointer picks and
+all cards stayed unread. Next measure how long a background answer
+takes to update the tray indicator in the private session.
+
 Codex tested [WebKit cancellation](../../clients/linux/desktop/shell/README.md#headless-wayland-check)
-on `agent/codex/webkit-cancel-50` (#709). After WebKit observed the
+in #889 (#709). After WebKit observed the
 headings but before Shell confirmed placement, Stop kept every answer
-unread in 20/20 private GNOME 50.2 trials and 4/4 on 48.7. Next check
-overlap during that same interval. No installed changes.
+unread in 20/20 private GNOME 50.2 trials and 4/4 on 48.7. No installed
+changes.
 
 Codex checked [headless GNOME 50.2](../../clients/linux/desktop/shell/README.md#headless-wayland-check)
 in #887 (#709). A newly mapped GTK result took focus

@@ -2023,27 +2023,35 @@ def test_a_site_and_a_program_open_together_only_when_safe(monkeypatch, said, ca
     assert len(titles) == 1
 
 
-@pytest.mark.parametrize("calls", [(GITHUB_ON, CALCULATOR), (CALCULATOR, GITHUB_ON)])
+GH = 'open "https://github.com/"'
+CALC = 'open "Calculator"'
+
+
+@pytest.mark.parametrize("order", [1, -1])
 @pytest.mark.parametrize(
-    "said",
+    "said, site, fast, lines",
     [
-        "How do I open GitHub and Calculator?",
-        "Don't open GitHub and Calculator.",
-        # Codex on #815: a mention, an alternative or a negation is no second open.
-        "Open GitHub, not Calculator.",
-        "Open GitHub or Calculator.",
-        "Open GitHub and leave Calculator alone.",
-        "Open Calculator, not GitHub.",
-        "Open Calculator or GitHub.",
-        "Open GitHub and keep Calculator closed.",
-        "Open GitHub and Calculator and Spotify.",
+        ("How do I open GitHub and Calculator?", GITHUB_ON, BOTH, []),
+        ("Don't open GitHub and Calculator.", GITHUB_ON, BOTH, []),
+        # Codex on #815: a mention, an alternative or a negation is no
+        # second open. Only the open his verb leads with runs.
+        ("Open GitHub, not Calculator.", GITHUB_ON, BOTH, [GH]),
+        ("Open GitHub or Calculator.", GITHUB_ON, BOTH, [GH]),
+        ("Open GitHub and leave Calculator alone.", GITHUB_ON, BOTH, [GH]),
+        ("Open Calculator, not GitHub.", GITHUB_ON, BOTH, [CALC]),
+        ("Open Calculator or GitHub.", GITHUB_ON, BOTH, [CALC]),
+        # A word for closing anywhere keeps the site shut, as for a site alone.
+        ("Open GitHub and keep Calculator closed.", GITHUB_ON, BOTH, []),
+        ("Open Calculator and leave YouTube alone.", YOUTUBE_ON, SAME, [CALC]),
+        ("Open Calculator and leave GitHub alone.", GITHUB_ON, BOTH, [CALC]),
+        ("Open GitHub and Calculator and Spotify.", GITHUB_ON, BOTH, [GH]),
     ],
 )
-def test_only_two_requested_opens_open_two_things(monkeypatch, said, calls):
-    _decides(monkeypatch, *calls, fast=BOTH)
+def test_only_two_requested_opens_open_two_things(monkeypatch, said, site, fast, lines, order):
+    _decides(monkeypatch, *(site, CALCULATOR)[::order], fast=fast)
     _sure(monkeypatch, True)
     seen, planned, asked, titles, states = _all(monkeypatch, said, capabilities=SITE_AND_APP)
-    assert len(titles) == 1 and len(_sent(seen)) <= 1
+    assert [line for line, address in _sent(seen)] == lines and len(titles) == 1
 
 
 @pytest.mark.parametrize(
@@ -2078,3 +2086,23 @@ def test_the_second_open_never_runs_after_the_first_failed(monkeypatch):
         monkeypatch, "Open Calculator and GitHub.", capabilities=SITE_AND_APP, fail_line='open "Calculator"'
     )
     assert [line for line, address in _sent(seen)] == ['open "Calculator"'] and not planned
+
+
+@pytest.mark.parametrize(
+    "text, address, yes",
+    [
+        ("YouTube", "https://www.youtube.com/", True),
+        ("the YouTube website", "https://www.youtube.com/", True),
+        ("my X feed", "https://x.com/home", True),
+        ("github.com", "https://github.com/", True),
+        ("example.org", "https://example.org/", True),
+        ("leave YouTube alone", "https://www.youtube.com/", False),
+        ("YouTube now", "https://www.youtube.com/", False),
+        ("example", "https://example.org/", False),
+        ("GitHub", "https://www.youtube.com/", False),
+    ],
+)
+def test_names_site_is_the_whole_part_and_nothing_else(text, address, yes):
+    from freefall import instant
+
+    assert instant.names_site(text, address) is yes

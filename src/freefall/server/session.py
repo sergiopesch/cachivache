@@ -2343,7 +2343,37 @@ class Session:
         site = b if named(a) else a
         if re.search(rf"(?<!\w){re.escape(key)}(?!\w)", site.casefold()):
             return None
-        return f"{m['verb']} {site}", named(a)
+        return m["verb"], site, named(a)
+
+    _LEAD = re.compile(
+        r"^\W*(?:(?:please|hey|ok(?:ay)?|can you|could you|por favor|puedes)\s+)*"
+        rf"{_OPEN_VERB}\s+(?P<rest>.+)$",
+        re.I,
+    )
+
+    @classmethod
+    def _lead_open(cls, calls, heard):
+        """Of an open_site and an open_app that are not two requested opens,
+        the one whose name comes straight after his open verb ("open GitHub,
+        not Calculator"), as a one-call list; None when neither or both do.
+        The other is only mentioned, refused or an alternative (Codex on #815)."""
+        m = cls._LEAD.match(heard.strip())
+        if m is None:
+            return None
+        rest = re.sub(r"^(?:the|my|el|la|mi)\s+", "", m["rest"].strip(), flags=re.I)
+        head = re.split(r"[,;:.!?]|\s(?:and|or|not|but|then|y|o|no|pero|luego)\b", rest, maxsplit=1, flags=re.I)[0]
+        led = []
+        for c in calls:
+            if c.name == "open_app":
+                key = " ".join(str(c.args.get("name") or "").split())
+                n = cls._NAME_ONLY.match(" ".join(head.split()))
+                if key and n is not None and n["name"].casefold() == key.casefold():
+                    led.append(c)
+            elif c.name == "open_site":
+                url = instant.site_address(c.args.get("site"))
+                if url is not None and instant.names_site(head, url):
+                    led.append(c)
+        return led if len(led) == 1 else None
 
     async def _site_and_app(self, t, calls, said, decision, began):
         """ "Open GitHub and Calculator": a site and a program named as two
@@ -2372,18 +2402,13 @@ class Session:
         two = self._two_opens(heard, name)
         if two is None:
             return None
-        clause, program_first = two
+        verb, words, program_first = two
         url = instant.site_address(site.args.get("site"))
-        if url is None:
+        # His part of the sentence is nothing but the name of the site the
+        # step named (Codex on #815: "…and leave YouTube alone" opened it).
+        if url is None or not instant.names_site(words, url):
             return None
-        # The site the step named is the one his own part of the sentence names.
-        if instant.is_site(url):
-            if instant.sites_said(clause) != {url}:
-                return None
-        else:
-            host = url.split("/")[2].removeprefix("www.")
-            if host.split(".")[0] not in re.findall(r"[\w-]+", clause.casefold()):
-                return None
+        clause = f"{verb} {words}"
         command = self._decided_command(app)
         program = None if command is None else self._routed_intent(command, said)
         if program is None or program is self._REFUSED_OPEN or not program.app_only:
@@ -2616,6 +2641,13 @@ class Session:
             opened = await self._site_and_app(t, calls, said, decision, began)
             if opened is not None:
                 return opened
+            # Not two requested opens: only the one his verb leads with runs,
+            # with its own checks; anything less clear goes on as before.
+            led = self._lead_open(calls, said.replace("\u2019", "'").replace("\u2018", "'"))
+            if led is None:
+                log(f"task {t.id} decide: a site and a program, neither clearly asked for alone")
+                return None
+            calls = led
         call = calls[0]
         if len(calls) > 1:
             # 19 Dec, round 37: "unmute and next", "turn it down, who's

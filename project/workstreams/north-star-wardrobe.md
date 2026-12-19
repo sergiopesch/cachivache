@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is binding one-use requests to the current result and its
+expiry on `agent/codex/reveal-expiry` (#709), following #801.
+Check pending and visible labels in isolated Shell sessions.
+
 Codex is checking one-use reveal requests from the verified desktop
 process on `agent/codex/reveal-once` (#709), following #799. Reject
 replayed or misdirected requests before reading desktop geometry.

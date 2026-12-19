@@ -1947,6 +1947,35 @@ class Session:
                 return text("question") or None
         return None
 
+    def _decided_chain(self, calls, said):
+        """Several decided calls as (direct intents in spoken order, one
+        lookup or None), or None when they are not safely run together:
+        anything that is not music, playback or the sound (an app, a site,
+        a close, the camera keep their own checks, one at a time), two
+        lookups, two commands of one kind (they undo or replace each other)
+        or a pause beside a play. A music search can only come first."""
+        intents, kinds, lookup = [], [], None
+        for call in calls:
+            command = self._decided_command(call)
+            if command is not None:
+                intent = self._routed_intent(command, said)
+                if intent is None or intent is self._REFUSED_OPEN:
+                    return None
+                if intent.kind not in ("music", "media", "volume") or (intent.kind == "music" and intents):
+                    return None
+                intents.append(intent)
+                kinds.append(intent.text if intent.kind == "media" else intent.kind)
+                continue
+            request = self._decided_request(call)
+            if request is None or lookup is not None:
+                return None
+            lookup = request
+        if not intents or len(kinds) != len(set(kinds)):
+            return None
+        if any("pause" in k for k in kinds) and any(k == "music" or "play" in k for k in kinds):
+            return None
+        return intents, lookup
+
     async def _decide(self, t, began):
         """Ask the decision step about the whole utterance. Returns _DECIDED
         when the task was run and ended here, a request for the answer tier
@@ -1984,9 +2013,24 @@ class Session:
             return _DECIDED
         call = calls[0]
         if len(calls) > 1:
-            # Several requests in one utterance are split before this point
-            # (start_chain); what is left over here is logged, not run.
-            log(f"task {t.id} decide: {len(calls) - 1} more calls not run")
+            # 19 Dec, round 37: "unmute and next", "turn it down, who's
+            # singing" ran their first half only. Direct commands the step
+            # named run in spoken order; one lookup, if any, comes after.
+            chain = None if answers.wondered(said) else self._decided_chain(calls, said)
+            if chain is None:
+                log(f"task {t.id} decide: {len(calls) - 1} more calls not run")
+            else:
+                intents, lookup = chain
+                log(f"task {t.id} decide: {len(intents)} direct commands" + (", then a lookup" if lookup else ""))
+                await self._clear_stage(True)
+                if self._spent(began):
+                    return await self._out_of_time(t)
+                # One send: the client reads the lines in order and stops at
+                # the first that fails, and the task ends once.
+                await self.run_instant(t, intents[0], budget=self._left(began), more=intents[1:])
+                if lookup is None or t.id in self.stopped:
+                    return _DECIDED
+                return _Lookup(lookup)
         if call.name == "hide_card":
             if self.stage is not None:
                 await self.stage.clear()
@@ -3174,7 +3218,7 @@ class Session:
         p = self.request_pointer
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
 
-    async def run_instant(self, t, intent, decider=None, *, stt_ms=None, budget=None):
+    async def run_instant(self, t, intent, decider=None, *, stt_ms=None, budget=None, more=()):
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called."""
         found = None
@@ -3202,6 +3246,8 @@ class Session:
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
+                for later in more:  # further decided commands, in spoken order
+                    lines += instant.plan(later, frame.width, frame.height, self.pointer_px(frame))
                 b = self.brain(decider=decider, model=NoModel())
                 b.executor.app_only = intent.app_only
                 b.executor.web_ok = intent.kind == "open" and (instant.is_site(intent.text) or intent.web)

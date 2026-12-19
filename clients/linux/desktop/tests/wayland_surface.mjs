@@ -19,11 +19,11 @@ function makeLabel() {
     });
 }
 
-function allocate(label, check, session = null) {
+function allocate(label, check, session = null, main = Main) {
     const context = {};
     const observe = () => ({stable: true, context});
     const handle = session ? session.prepare([size], observe, label)
-        : prepareSurface(global, Main, [size], observe, label);
+        : prepareSurface(global, main, [size], observe, label);
     check(handle, 'no room for the test surface');
     const {x, y, width, height} = handle.rect;
     label.set_position(x, y);
@@ -32,11 +32,18 @@ function allocate(label, check, session = null) {
     return handle;
 }
 
-export async function checkCancellation(check, waitFor, when) {
+export async function checkCancellation(check, waitFor, when, pending = when === 'pending') {
+    // Exercise the real mode signals on a separate instance. Never lock
+    // the active session or touch the system screen shield.
+    let main = Main;
+    if (when === 'lock') {
+        const {SessionMode} = await import('resource:///org/gnome/shell/ui/sessionMode.js');
+        main = {sessionMode: new SessionMode(), overview: Main.overview, layoutManager: Main.layoutManager};
+    }
     const label = makeLabel();
     let handle, paint, visible = false, cancelled = false, checked = false, exposed = false;
     try {
-        handle = allocate(label, check);
+        handle = allocate(label, check, null, main);
         paint = global.stage.connect('paint-view', () => {
             if (cancelled) {
                 checked = true;
@@ -46,12 +53,21 @@ export async function checkCancellation(check, waitFor, when) {
                 visible = true;
             }
         });
-        if (when !== 'pending') {
+        if (!pending) {
             await waitFor(() => label.has_allocation(), 'missing transparent allocation');
             check(handle.reveal(), 'initial reveal failed');
         }
-        if (when === 'workspace') {
+        if (!pending && when !== 'before paint')
             await waitFor(() => visible, 'label never visible');
+        if (when === 'overview') {
+            Main.overview.show();
+            check(Main.overview.visibleTarget && !label.visible, 'overview missed the label');
+        } else if (when === 'lock') {
+            main.sessionMode.pushMode('unlock-dialog');
+            check(main.sessionMode.isLocked && !label.visible, 'lock missed the label');
+            main.sessionMode.popMode('unlock-dialog');
+            check(!main.sessionMode.isLocked, 'fixture did not unlock');
+        } else if (when === 'workspace') {
             const manager = global.workspace_manager;
             const start = manager.get_active_workspace();
             const other = manager.get_workspace_by_index(1);
@@ -70,6 +86,12 @@ export async function checkCancellation(check, waitFor, when) {
         // pending. Check that cancellation itself did the hiding first.
         check(!label.visible && !label.is_mapped() && label.get_opacity() === 0,
             'label not hidden after ' + when);
+        if (when === 'overview') {
+            await waitFor(() => checked, 'no overview paint');
+            Main.overview.hide();
+            await waitFor(() => !Main.overview.visible, 'overview did not close');
+            checked = false;
+        }
         global.stage.queue_redraw();
         await waitFor(() => checked, 'no paint after cancellation');
         check(!exposed && !handle.reveal(), 'label returned after ' + when);

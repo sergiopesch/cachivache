@@ -357,3 +357,25 @@ reveal nor another owner of the same name can revive a session.
   from the notification. The delay between exit and notification is unknown.
   The proxy exposes no service. The fixture still uses only a local
   synthetic label and no real result or launch credential.
+
+## Overview and lock transitions
+
+Run the private headless command with `CACHIVACHE_TEST_SURFACE=overview`
+and then with `CACHIVACHE_TEST_SURFACE=lock`. Look for
+`Privacy check passed` in both logs. Each run first interrupts a
+pending label and then interrupts a fresh label after a visible paint.
+
+- The overview case opens Activities inside the disposable Shell.
+  The `showing` signal must hide the label synchronously. The fixture
+  observes a paint in Activities and another after returning.
+- The lock case pushes and pops `unlock-dialog` on a separate GNOME
+  `SessionMode` instance between paints. It checks the lock flag and
+  immediate withdrawal before returning to user mode. This exercises
+  the mode signals without locking a desktop or testing the screen
+  shield itself.
+
+Every session mode update retires the current placement. A snapshot
+alone can miss a lock and unlock between frames. The caller needs a
+fresh request after returning, even if the desktop looks identical.
+An unavailable signal prevents preparation. Snapshots also refuse the
+login screen or an unknown greeter state.

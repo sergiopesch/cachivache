@@ -5,6 +5,21 @@ import {createReuseGuard} from './withdrawal.mjs';
 
 const used = new WeakSet();
 
+// A disappearing source must not leave the other callbacks installed.
+function disconnectAll(hooks) {
+    let failure;
+    for (const [source, id] of hooks) {
+        try {
+            source.disconnect(id);
+        } catch (error) {
+            failure ??= error;
+        }
+    }
+    hooks.length = 0;
+    if (failure)
+        throw failure;
+}
+
 export function prepareSurface(shell, main, sizes, observe, actor, retired = null) {
     if (!actor || used.has(actor) || actor.get_opacity() !== 0)
         return null;
@@ -14,8 +29,8 @@ export function prepareSurface(shell, main, sizes, observe, actor, retired = nul
         return null;
     used.add(actor);
 
-    const manager = shell.workspace_manager;
-    let closed = false, attempted = false, signal, stop;
+    const hooks = [];
+    let closed = false, attempted = false, stop;
     function cancel() {
         if (closed)
             return;
@@ -33,8 +48,7 @@ export function prepareSurface(shell, main, sizes, observe, actor, retired = nul
             actor.hide();
         } finally {
             try {
-                if (signal)
-                    manager.disconnect(signal);
+                disconnectAll(hooks);
             } finally {
                 if (stop)
                     stop();
@@ -45,14 +59,20 @@ export function prepareSurface(shell, main, sizes, observe, actor, retired = nul
     }
 
     // A round trip between paints would pass the snapshot comparison.
-    // Subscribe before handing the rectangle to the allocating caller.
+    // Retire on entry to overview and on any session mode change,
+    // including lock. Subscribe before handing out the rectangle.
     try {
-        signal = manager.connect('active-workspace-changed', cancel);
+        for (const [source, name] of [
+            [shell.workspace_manager, 'active-workspace-changed'],
+            [main.overview, 'showing'],
+            [main.sessionMode, 'updated'],
+        ]) {
+            const id = source.connect(name, cancel);
+            if (!id)
+                throw new Error('missing Shell signal');
+            hooks.push([source, id]);
+        }
     } catch {
-        cancel();
-        return null;
-    }
-    if (!signal) {
         cancel();
         return null;
     }

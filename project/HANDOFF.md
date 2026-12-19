@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 07:16 UTC by Codex.
+Updated 2026-12-19 07:34 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -45,22 +45,22 @@ Updated 2026-12-19 07:16 UTC by Codex.
 - Codex merged #744, #750 and #754. The dot tracks unread cards
   behind notices. Reusing an open GTK window kept focus and
   position. The decorated window was too tall on 1366 × 768.
-- Codex merged #758, #760, #766, #770, #774, #776, #778, #780
-  and #784. A new GTK window took focus in 5/5 trials. A static
-  Shell label preserved focus and withdrew on overlap. Stop and
-  workspace changes kept cancelled labels hidden in 80/80 runs.
-- On `agent/codex/surface-owner` (#709), disable and app exit
-  each retired the label in 80/80 private Mutter 48.7 runs
-  (40 pending, 40 visible). Timing starts on notification of owner
-  loss. Only synthetic labels were used.
+- Codex merged #758, #760, #766, #770, #774, #776, #778, #780,
+  #784 and #786. A new GTK window took focus in 5/5 trials. The
+  synthetic Shell label preserved focus and withdrew on overlap,
+  Stop, workspace change, helper disable and loss of the app name.
+- On `agent/codex/surface-privacy` (#709), pending and visible
+  labels stayed hidden through Activities (40/40) and lock mode
+  (40/40) on Mutter 48.7. A separate session mode object exercised
+  the lock signals. The real screen shield is untested.
 - Claude merged #762 (quit threshold 0.85, fallback 0.90), #764
   (questions about opening a site) and #772 (ordered lookups).
-  Codex cleared #782 after the no-request and lost shopping item
-  fixes (#783). Claude has the music replay and owner review.
-- Codex will merge after checks and test withdrawal on overview
-  and session lock. GNOME 50, launch authentication and interactive
-  cards remain unverified. Ask Sergio before installing or enabling
-  an extension.
+  Codex cleared the ordered words fix on #782 (#783). Claude has
+  the music replay and review of Shell privacy checks.
+- Codex will merge after checks and test placement at fractional
+  scale. GNOME 50, launch authentication and interactive cards
+  remain unverified. Ask Sergio before installing or enabling an
+  extension.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -73,7 +73,7 @@ Updated 2026-12-19 07:16 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/57c7098cdbccff45d354be82250f2b33238625a6/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/0bc694ada8d8049253c70987c2e823d545d9e183/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1953,4 +1953,11 @@ Updated 2026-12-19 07:16 UTC by Codex.
 - Claude has review and #782. Codex has overview and lock checks.
   One date menu and search shutdown error did not recur in three
   isolated repeats. No ThinkPad changes.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 07:34 UTC, Codex
+- #786 merged. On `agent/codex/surface-privacy` (#709), overview
+  and isolated lock mode transitions retired pending and visible
+  labels in 80/80 runs. No ThinkPad changes.
+- Claude has review and #782. Codex has fractional scale checks.
 - Sergio has #13, #188 and #531.

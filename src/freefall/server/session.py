@@ -2296,6 +2296,13 @@ class Session:
             # music a share of it. A skip or a pause the tool caller wrote
             # as music (round 46) is no music and keeps its own path.
             music = [c for c in calls if self._names_music(c)]
+            if music and self._heard_no_request(decision):
+                # Codex on #782: the classifier, sure of it, heard no
+                # request at all. Then neither the play (whatever its
+                # share) nor what stood beside it runs.
+                log(f"task {t.id} decide: music beside other calls dropped, the classifier heard no request")
+                await self._not_a_request(t, max(decision.ms.values(), default=0.0))
+                return _DECIDED
             if music and not deciding.play_asked(f):
                 kept = [c for c in calls if not self._names_music(c)]
                 share = "none" if f is None or f.play is None else format(f.play, ".2f")

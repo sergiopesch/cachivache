@@ -1562,3 +1562,27 @@ def test_a_skip_written_as_music_is_not_held_to_the_music_share(monkeypatch):
     _decides(monkeypatch, ("play_music", {"query": "skip this song"}), JEANS, fast=SHOP_HEARD, play=0.0)
     seen, planned, asked = _go(monkeypatch, RAMBLE, answered=DONE)
     assert _lines(seen) == ["media next"] and asked == ["shop for black jeans"]
+
+
+NO_REQUEST = ("ignore", "none", 0.90, 0.07)
+
+
+@pytest.mark.parametrize(
+    "calls, play",
+    [((SNEAKERS, JEANS), 0.08), ((SNEAKERS, DOWN), 0.0), ((SNEAKERS, DOWN, JEANS), 0.0), ((SNEAKERS, DOWN), 0.08)],
+)
+def test_music_beside_other_calls_runs_nothing_when_the_classifier_heard_no_request(monkeypatch, calls, play):
+    # Codex on #782: the share kept the play, or leaving it out promoted
+    # the command beside it, past the "no request" veto.
+    monkeypatch.setattr(session_mod.Session, "music_search_ok", lambda self: True)
+    ran = []
+    _decides(monkeypatch, *calls, fast=NO_REQUEST, play=play)
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=DONE, ran=ran)
+    assert not ran and not _lines(seen) and not asked and not planned
+
+
+def test_a_weak_ignore_does_not_stop_what_stood_beside_unasked_music(monkeypatch):
+    # "ignore" as the largest of several small scores is no veto (round 44).
+    _decides(monkeypatch, SNEAKERS, DOWN, fast=("ignore", "none", 0.43, 0.07), play=0.0)
+    seen, planned, asked = _go(monkeypatch, RAMBLE)
+    assert _lines(seen) == ["volume -10"] and not planned

@@ -242,6 +242,10 @@ class Session:
         # tasks still queued, and the queued task the next start() takes over.
         self.chain = None
         self.chain_rest: list[int] = []
+        # The tasks of the latest spoken chain and the lookups they decided:
+        # the same lookup said again in one go is answered once.
+        self._chain_ids: set = set()
+        self._chain_lookups: set = set()
         self._adopt = None
         self._chain_later = False
         self._working: str | None = None  # this request's "working" card, until a result takes its id
@@ -1649,6 +1653,8 @@ class Session:
         # request other than the one it is handling (#173).
         self.chain_rest = [self.tasks.add(QUEUED_TITLE).id for _ in requests[1:]]
         self.user_tasks.update(self.chain_rest)
+        self._chain_ids = {first["task_id"], *self.chain_rest}
+        self._chain_lookups = set()
         log(f"chain: {len(requests)} spoken requests")
 
         async def run():
@@ -2685,6 +2691,16 @@ class Session:
             log(f"task {t.id} decide: lookup dropped, the classifier heard no request")
             await self._not_a_request(t, took)
             return _DECIDED
+        if t.id in self._chain_ids:
+            # Sergio's test, 19 Dec 12:28Z: the weather asked three times in
+            # one breath gave three cards, the last 14 s late. The same
+            # lookup again in one go is answered once, by the first card.
+            if request.casefold() in self._chain_lookups:
+                log(f"task {t.id} decide: the same lookup again in one go, answered once")
+                self.tasks.note("Already shown.", t.id)
+                await self._answer_finished(t)
+                return _DECIDED
+            self._chain_lookups.add(request.casefold())
         return _Lookup(request)
 
     _OTHER_BROWSER = re.compile(r"\b(?:firefox|chrome|chromium|safari|edge|opera|tor|vivaldi)\b", re.I)

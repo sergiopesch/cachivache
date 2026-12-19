@@ -421,7 +421,7 @@ fn request(
     match &result {
         Ok(()) => eprintln!("✓ done ({:.1} s)", t0.elapsed().as_secs_f64()),
         Err(e) => {
-            let unclear = e.starts_with("I heard more than one thing");
+            let unclear = NOT_A_REQUEST.iter().any(|m| e.starts_with(m));
             if unclear && hands_free {
                 // Hands-free hears everything said in the room: speech that
                 // was not a request is ignored quietly, never an error.
@@ -470,6 +470,13 @@ fn request_error(e: &str, ordered: bool) -> String {
 /// drops that turn).
 #[cfg(target_os = "linux")]
 const IGNORED: &str = "(ignored: not a request)";
+
+/// The brain's `unclear` messages for speech that held no request
+/// (session.py `_unclear` and `_not_a_request`). Hands-free, both are
+/// ignored quietly. Sergio's test, 19 Dec 12:28Z: the second one was not
+/// listed here and showed 24 error lines, four of them from a video.
+#[cfg(any(target_os = "linux", test))]
+const NOT_A_REQUEST: [&str; 2] = ["I heard more than one thing", "That didn't sound like a request"];
 
 /// Hands-free: after a tap of the talk keys the microphone stays open and
 /// every utterance is sent as a request, until the talk keys are pressed
@@ -647,6 +654,14 @@ pub fn listen(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_not_a_request_messages_match_the_brain() {
+        let brain = include_str!("../../../src/freefall/server/session.py");
+        for m in NOT_A_REQUEST {
+            assert!(brain.contains(&format!("message = \"{m}")), "{m}");
+        }
+    }
 
     #[test]
     fn desktop_output_keeps_multiline_speech_inside_one_private_record() {

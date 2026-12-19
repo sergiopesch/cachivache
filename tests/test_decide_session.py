@@ -2016,3 +2016,35 @@ def test_round_61_the_classifier_alone_must_have_named_this_site(monkeypatch):
     _sure(monkeypatch, True)
     seen, planned, _ = _go(monkeypatch, "Open YouTube in Firefox.", capabilities=IN_APP)
     assert _no_address(seen)
+
+
+def test_the_same_lookup_said_again_in_one_go_is_answered_once(monkeypatch):
+    # Sergio's test, 19 Dec 12:28Z: the weather asked three times in one
+    # breath gave three cards, the last 14 s late.
+    _decides(monkeypatch, ("weather", {"place": None}), fast="weather")
+    asked = []
+
+    async def answer(request, provider, key, **k):
+        asked.append(request)
+        return answers.Outcome("answer", "Sunny.", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def go():
+        async with _session(monkeypatch, capabilities=QUEUE) as (ws, s):
+            said = ["What's the weather?", "How's the weather today?", "What's the weather like?"]
+            await s.start_chain(said, stt_ms=5)
+            async with asyncio.timeout(5):
+                while s.chain is None or not s.chain.done():
+                    await asyncio.sleep(0.01)
+            first = [t.status for t in s.tasks.list()]
+            # A new utterance is a new chain: asked again, answered again.
+            await s.start_chain(["What's the weather?", "Capital of France?"], stt_ms=5)
+            async with asyncio.timeout(5):
+                while not s.chain.done():
+                    await asyncio.sleep(0.01)
+            return first
+
+    states = asyncio.run(go())
+    assert asked == ["what's the weather", "what's the weather"]
+    assert states == ["done", "done", "done"]

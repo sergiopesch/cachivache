@@ -251,8 +251,9 @@ class Config:
     stt_language: str = ""
     # Names the user says often that the local speech model otherwise writes
     # as ordinary words (18 Dec: a site heard as "ex", another as "what's
-    # up"): a comma-separated list, his own, put in front of the word list
-    # the loopback Whisper server is primed with. They never leave this
+    # up"): a comma-separated list, his own, added to the word list the
+    # loopback Whisper server is primed with, just before its command words.
+    # Keep it short (four names measured best). They never leave this
     # machine. "" = none.
     stt_names: str = ""
     partial_every_s: float = 1.0

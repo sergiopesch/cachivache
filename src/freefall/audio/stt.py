@@ -243,17 +243,26 @@ NAMES_MAX = 16
 
 
 def local_prompt(names: str = "") -> str:
-    """The word list the loopback Whisper server is primed with: the user's
-    own names first (config `stt_names`: at most 16, each a plain name of up
-    to three words, anything else dropped), then the fixed words. The command words
-    stay last: they keep "Pause" from being heard as a name (17 Dec)."""
+    """The word list the loopback Whisper server is primed with, with the
+    user's own names (config `stt_names`: at most 16, each a plain name of
+    up to three words, anything else dropped) after the fixed names and
+    just before the command words. Measured on his 34 clips (19 Dec): names
+    put first bled into his words ("rock" came out as the first name with
+    its initial, one command was lost); in this place all 15 names and 16
+    of 17 clean clips are right. The command words stay last: they keep
+    "Pause" from being heard as a name (17 Dec)."""
+    fixed, _, commands = LOCAL_PROMPT.partition(". ")
+    have = {w.strip().lower() for w in fixed.split(",")}
     kept: list[str] = []
     for raw in names.split(","):
         name = " ".join(raw.split())
         plain = _NAME.fullmatch(name) and len(name.split()) <= 3 and ". " not in name
-        if plain and name.lower() not in {k.lower() for k in kept}:
+        if plain and name.lower() not in have:
+            have.add(name.lower())
             kept.append(name)
-    return (", ".join(kept[:NAMES_MAX]) + ", " if kept else "") + LOCAL_PROMPT
+    if not kept:
+        return LOCAL_PROMPT
+    return f"{fixed}, {', '.join(kept[:NAMES_MAX])}. {commands}"
 
 
 class LocalWhisper(OpenAITranscription):

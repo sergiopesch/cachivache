@@ -111,7 +111,12 @@ TOOLS: list[tuple[str, str, dict]] = [
         _schema(
             {
                 "what": {"type": "string", "description": "app or thing to close, e.g. 'brave', or 'current'"},
-                "scope": {"type": "string", "enum": ["all_windows", "window", "tab"]},
+                "scope": {
+                    "type": "string",
+                    "enum": ["all_windows", "window", "tab"],
+                    "description": "all_windows when he names an app to close or quit; "
+                    "window or tab only when he says one window or one tab",
+                },
             }
         ),
     ),
@@ -259,6 +264,18 @@ def agreed(decision: Decision, name: str) -> bool:
     return f.confidence >= FAST_CONFIDENCE_FROM and f.request >= FAST_REQUEST_FROM and f.multi < FAST_MULTI_BELOW
 
 
+def leaning(decision: Decision, name: str) -> bool:
+    """The tool caller called `name` and the classifier chose the same route
+    for one request, but below its own confidence line (round 71: "Quit
+    Spotify" 0.47 to 0.61). Not agreement: only grounds to ask."""
+    f = decision.fast
+    if decision.source != "luna" or f is None or not any(c.name == name for c in decision.calls):
+        return False
+    if f.route != name or f.confidence is None or f.request is None or f.multi is None:
+        return False
+    return f.request >= FAST_REQUEST_FROM and f.multi < FAST_MULTI_BELOW
+
+
 # What the computer found out about the request, never the user's words.
 NO_APP = "No program with the name he said is installed on this computer."
 
@@ -373,6 +390,13 @@ SURE_FROM = 0.9  # a yes below this is a no
 # close it?") 0.74 to 0.78. At 0.9 his "let's close all browser windows"
 # (0.90 to 0.91) was a coin flip; halfway between the two groups is not.
 # Those are the first reader's scores: the second reader keeps SURE_FROM.
+# Round 71 (19 Dec, 5 answers each, the wording below): real requests
+# 0.89 to 0.97 ("Close the calculator" 0.89 to 0.91), the nearest no
+# ("Close Spotify later") 0.73; the old wording let "You should have
+# closed Spotify" through at 0.85 to 0.87 (one quit in 5 runs).
+# Round 72: without "every window" in the question, a request to close
+# all of a browser's windows fell under the bar; the last sentence of
+# Q_QUIT brings it back (10/10).
 QUIT_SURE_FROM = 0.85
 # The minimise question (rounds 65-66, 5-10 answers each): real requests
 # 0.82-0.97 ("Hide Spotify" 0.88-0.91, "Esconde Spotify" 0.82-0.86),
@@ -413,9 +437,10 @@ async def decisions_yes(message: str, question: str, key: str, base_url: str = O
 
 
 Q_QUIT = (
-    'Does he ask, now, for the whole app named "{what}" to be closed, every one of its windows? '
-    "Answer no if he says not to, asks how it is done, means only one tab or one window, "
-    "means a different app, or wants this one kept open."
+    'Does he ask, now, for the app named "{what}" to be closed or quit (all of it)? '
+    "Answer no if he says not to, asks how it is done, asks whether he should, asks whether it was done, "
+    "says it should have been done, means only one tab or one window of it, means a different app, "
+    "or wants this one kept open. Closing all of its windows is closing the app."
 )
 
 Q_MINIMISE = (

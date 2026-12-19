@@ -1784,6 +1784,24 @@ def test_sites_said_keeps_the_longest_name():
         "https://drive.google.com/",
     }
     assert session_mod.instant.sites_said("open the box") == set()
+    # The bot on #792: a spoken domain is not the bare name inside it.
+    assert session_mod.instant.sites_said("Open drive.google.com in Firefox") == set()
+    assert session_mod.instant.sites_said("Open github.io and Google") == {"https://www.google.com/"}
+
+
+@pytest.mark.parametrize(
+    "said, site, address",
+    [
+        ("Open drive.google.com in Firefox.", "drive.google.com", "https://drive.google.com/"),
+        ("Open amazon.com in Firefox.", "amazon.com", "https://amazon.com/"),
+        ("Open github.io in Firefox.", "github.io", "https://github.io/"),
+    ],
+)
+def test_a_spoken_domain_in_a_named_browser_is_not_a_bare_listed_name(monkeypatch, said, site, address):
+    _decides(monkeypatch, ("open_site", {"site": site, "browser": "Firefox"}), fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, said, capabilities=IN_APP)
+    assert [a for line, a in _sent(seen) if a] == [address]
 
 
 @pytest.mark.parametrize(

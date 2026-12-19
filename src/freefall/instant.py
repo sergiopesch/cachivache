@@ -744,7 +744,10 @@ def sites_said(text: str) -> set[str]:
     """The addresses of the listed sites named, as whole words, in `text`.
     Where names overlap the longest wins: "Google Maps" is the map, not
     also the search page (Codex on #792)."""
-    low = " ".join(re.findall(r"[\w']+", str(text).lower()))
+    # A domain he spoke is not a bare name: "drive.google.com" is not
+    # "google", "github.io" is not "github". Domains have their own check.
+    low = re.sub(r"(?<![\w@.-])(?:[a-z0-9-]+\.)+[a-z]{2,12}(?![\w-])", " . ", str(text).lower())
+    low = " ".join(re.findall(r"[\w']+|\.", low))
     found = []
     for name, page in _SITES.items():
         for m in re.finditer(rf"(?<![\w']){re.escape(name)}(?![\w'])", low):

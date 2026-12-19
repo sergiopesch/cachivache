@@ -630,6 +630,9 @@ pub fn listen(
     use std::sync::mpsc::TryRecvError;
     const STOPPED: &str = "Stopped listening.";
     let mut peeks = Peeks::new();
+    // What was already read from `heard` and waits its turn (after a
+    // superseded request), ahead of anything newer on the channel.
+    let mut backlog: std::collections::VecDeque<(Heard, Instant)> = std::collections::VecDeque::new();
     listening();
     loop {
         // Short: an utterance waits at most this long before its request
@@ -647,10 +650,11 @@ pub fn listen(
             Ok(Signal::Lost) | Err(RecvTimeoutError::Disconnected) => return Err(LOST.into()),
             Ok(Signal::User(_)) | Err(RecvTimeoutError::Timeout) => {}
         }
-        let mut next = heard.try_recv();
+        let mut pull = || backlog.pop_front().map(Ok).unwrap_or_else(|| heard.try_recv());
+        let mut next = pull();
         // A peek queued while a request ran is stale once more came after it.
         while matches!(next, Ok((Heard::Peek(..), _))) {
-            match heard.try_recv() {
+            match pull() {
                 Ok(newer) => next = Ok(newer),
                 Err(_) => break,
             }
@@ -680,6 +684,22 @@ pub fn listen(
                 }
                 if latch.ends_listening() {
                     return Ok(STOPPED);
+                }
+                if latch.superseded.load(Ordering::SeqCst) {
+                    // Stopped for newer words: of what he said meanwhile only
+                    // the newest whole utterance runs (Codex on #827: B then
+                    // C, and C is the correction). Peeks after it stay, in
+                    // order, with the utterance still being heard.
+                    backlog.extend(heard.try_iter());
+                    if let Some(last) = backlog.iter().rposition(|(h, _)| matches!(h, Heard::Utterance(..))) {
+                        let older = backlog
+                            .drain(..last)
+                            .filter(|(h, _)| matches!(h, Heard::Utterance(..)))
+                            .count();
+                        if older > 0 {
+                            eprintln!("skipped: {older} older utterance(s), a newer one was said");
+                        }
+                    }
                 }
                 listening();
             }
@@ -947,6 +967,57 @@ mod tests {
         }
         assert_eq!(g.step(&Signal::TalkUp, ms(5800)), Idle::Ignore);
         assert_eq!(g.step(&Signal::TalkDown, ms(9000)), Idle::Talk);
+    }
+
+    /// Codex on #827: A runs, B stops it, C (the correction) closes before A
+    /// returns. Only C runs next; later utterances keep their order.
+    #[test]
+    fn after_a_superseded_request_only_the_newest_utterance_runs() {
+        use crate::vad::Heard;
+        use std::sync::{Arc, Mutex};
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (htx, heard) = std::sync::mpsc::channel();
+        htx.send((Heard::Utterance(vec![b'A'], None), Instant::now())).unwrap();
+        let rx = Mutex::new(rx);
+        let mut gate = Gate::new(Instant::now());
+        let mut ran = Vec::new();
+        let mut peeked = Vec::new();
+        let end = listen(
+            &rx,
+            &heard,
+            &mut gate,
+            || {},
+            |pcm, _id, _cancel| peeked.push(pcm[0]),
+            |pcm, _peeked| {
+                ran.push(pcm[0]);
+                let latch = Latch::default();
+                match pcm[0] {
+                    b'A' => {
+                        for (h, _) in [
+                            (Heard::Utterance(vec![b'B'], None), 0),
+                            (Heard::Utterance(vec![b'C'], None), 0),
+                            (Heard::Peek(vec![b'p'], 9), 0),
+                        ] {
+                            htx.send((h, Instant::now())).unwrap();
+                        }
+                        latch.superseded.store(true, Ordering::SeqCst);
+                    }
+                    _ => {
+                        // Later utterances keep their order (FIFO) as before.
+                        htx.send((Heard::Utterance(vec![b'D'], None), Instant::now())).unwrap();
+                        htx.send((Heard::Utterance(vec![b'E'], None), Instant::now())).unwrap();
+                        if pcm[0] == b'E' {
+                            tx.send(Signal::Stop).unwrap();
+                        }
+                    }
+                }
+                Ok(Arc::new(latch))
+            },
+        );
+        assert_eq!(end, Ok("Stopped listening."));
+        assert_eq!(&ran[..4], b"ACDE");
+        // The peek behind C was overtaken by D: stale, never sent.
+        assert!(peeked.is_empty());
     }
 
     /// The hands-free loop with fake shortcuts and a fake microphone: two

@@ -27,7 +27,10 @@ Agent names in use: `claude`, `codex`. Add new ones here.
   in `models/MODELS.md` (file, source, revision, sha256, who added it), and never delete another
   agent's model.
 - **Nothing secret, nothing personal kept.** No keys, no `.env`, no camera frames or voice
-  recordings left behind. Delete them when the test ends; keep only text results.
+  recordings of your own making left behind. Delete them when the test ends; keep only text
+  results. The one exception is Sergio's: recordings of his own sessions that he asked for stay
+  in the place he chose, untouched. Never copy them, never put media in `artifacts/` beside
+  them for longer than a test, never commit them.
 - **Clean up when merged.** `git -C repo worktree remove ../worktrees/<agent>-<topic>`, delete the
   branch, and delete or summarise `artifacts/<agent>/<topic>/` into the PR.
 - **Keep `repo/` current.** `git -C repo pull --ff-only` before creating a worktree (the script

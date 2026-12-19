@@ -1189,3 +1189,104 @@ def test_leaving_out_a_play_never_promotes_an_open_or_the_camera(monkeypatch, ot
     _decides(monkeypatch, ("play_music", {"query": "next"}), other)
     seen, planned, asked = _go(monkeypatch, RAMBLE)
     assert not _lines(seen)
+
+
+QUEUE = (*CAPS, "requests.queue")
+FRANCE = ("web_answer", {"question": "What is the capital of France?"})
+PERU = ("web_answer", {"question": "What is the capital of Peru?"})
+
+
+def _all(monkeypatch, said, *, capabilities=QUEUE, fail_on=None, stop_after=None):
+    """Say `said` and wait for every task of the turn; returns (events,
+    planned, requests the answer tier got, task titles in order, times the
+    decision step was asked)."""
+    planned, asked = [], []
+
+    async def answer(request, provider, key, **k):
+        asked.append(request)
+        if request == fail_on:
+            return None
+        return answers.Outcome("answer", f"About: {request}", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def go():
+        async with _session(monkeypatch, capabilities=capabilities) as (ws, s):
+            original = s.plan
+
+            async def plan(*a, **k):
+                planned.append(k.get("request"))
+                return await original(*a, **k)
+
+            s.plan = plan
+            await s.start(said, user=True, stt_ms=5)
+            seen = []
+            async with asyncio.timeout(5):
+                while s.turn_busy() or (s.chain is not None and not s.chain.done()):
+                    try:
+                        async with asyncio.timeout(0.1):
+                            seen.append(json.loads(await ws.recv()))
+                    except TimeoutError:
+                        continue
+                    if stop_after and len(asked) >= stop_after and not s.stopping:
+                        await s.stop()
+            return seen, [t.title for t in s.tasks.list()], [t.status for t in s.tasks.list()]
+
+    seen, titles, states = asyncio.run(go())
+    return seen, planned, asked, titles, states
+
+
+def test_two_questions_in_one_sentence_are_each_looked_up_in_order(monkeypatch):
+    # Round 37 and both replay gates: only the first was answered.
+    heard = []
+    _decides(monkeypatch, FRANCE, PERU, heard=heard)
+    said = "What's the capital of France and what's the capital of Peru?"
+    seen, planned, asked, titles, states = _all(monkeypatch, said)
+    assert asked == ["What is the capital of France?", "What is the capital of Peru?"]
+    assert titles == asked and states == ["done", "done"]
+    # The second is the step's own wording: not decided again, not planned.
+    assert len(heard) == 1 and not planned and not _lines(seen)
+
+
+def test_three_lookups_of_different_kinds_all_run(monkeypatch):
+    _decides(monkeypatch, FRANCE, ("shop", {"query": "white sneakers"}), PERU)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Capital of France, white sneakers, capital of Peru.")
+    assert asked == ["What is the capital of France?", "shop for white sneakers", "What is the capital of Peru?"]
+    assert states == ["done"] * 3 and not planned
+
+
+@pytest.mark.parametrize(
+    "calls, kw",
+    [
+        ((FRANCE, PERU), {"capabilities": CAPS}),  # a client that would not wait for the second
+        ((FRANCE, FRANCE), {}),  # the same thing twice
+        ((FRANCE, PERU, FRANCE, PERU), {}),  # more than three
+        ((FRANCE, ("open_app", {"name": "Calculator"})), {}),  # not only lookups
+        ((FRANCE, ("close", {"what": "brave", "scope": "all_windows"})), {}),
+    ],
+)
+def test_anything_else_keeps_the_first_call_only(monkeypatch, calls, kw):
+    _decides(monkeypatch, *calls)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Capital of France and the other thing.", **kw)
+    assert asked == ["What is the capital of France?"] and len(titles) == 1 and not _lines(seen)
+
+
+def test_a_question_asked_sideways_is_not_split_into_lookups(monkeypatch):
+    _decides(monkeypatch, FRANCE, PERU)
+    said = "I wonder what the capital of France is and what the capital of Peru is."
+    seen, planned, asked, titles, states = _all(monkeypatch, said)
+    assert len(titles) == 1 and len(asked) <= 1
+
+
+def test_a_lookup_that_fails_ends_the_ones_after_it(monkeypatch):
+    _decides(monkeypatch, FRANCE, PERU)
+    seen, planned, asked, titles, states = _all(
+        monkeypatch, "Capital of France and capital of Peru?", fail_on="What is the capital of France?"
+    )
+    assert asked == ["What is the capital of France?"] and not planned and states == ["done", "done"]
+
+
+def test_a_stop_ends_the_lookups_still_waiting(monkeypatch):
+    _decides(monkeypatch, FRANCE, PERU, ("shop", {"query": "white sneakers"}))
+    seen, planned, asked, titles, states = _all(monkeypatch, "Capital of France, of Peru, and sneakers.", stop_after=1)
+    assert "shop for white sneakers" not in asked and not planned

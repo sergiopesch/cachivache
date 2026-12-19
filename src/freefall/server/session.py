@@ -248,6 +248,8 @@ class Session:
         self._asked: tuple[str, int] | None = None  # (that card, its acceptance mark) of a spoken request
         self._quit_at = float("-inf")  # when a quit line last ran (monotonic)
         self._sideways_lookups: set = set()  # tasks whose decided lookup he asked sideways
+        self._decided_next = None  # a decided lookup the next start() runs as it is
+        self._handed: dict = {}  # task id -> the decided lookup it was started with
         self._working_up: str | None = None  # the same id, kept until the request ends, for the clean-up
         self._closing = None  # the Stop started by closing a working card
         self._closed_request = None  # the task whose working card the user closed, until that Stop ends
@@ -1418,10 +1420,16 @@ class Session:
         if not text.strip():
             raise ValueError("empty task")
         self.validate_mode(mode or self.mode)
+        # A lookup the decision step named beside another (below, in
+        # _follow_with): a model's wording, so no phrase rule reads it and
+        # it is never decided again, run as a command or planned.
+        handed, self._decided_next = self._decided_next, None
+        if handed is not None and (key is not None or provider is not None):
+            raise ValueError("a decided lookup starts as a new task")
         # Instant commands ("scroll down", "next tab", ...) run without a model.
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
-        if key is None and provider is None:
+        if key is None and provider is None and handed is None:
 
             def matched(words):
                 found = instant.match(
@@ -1546,6 +1554,12 @@ class Session:
         # Only for clients that tell the user where the answer model and web
         # search send the request (session.created answers/web_search).
         answers = self.cfg.answers and key is None and provider is None and "answers.disclosed" in self.capabilities
+        if handed is not None:
+            if not answers:
+                self.tasks.done(t.id)
+                self.stopped.add(t.id)
+                raise ValueError("no answer tier for a decided lookup")
+            self._handed[t.id] = handed
         self.job = asyncio.create_task(
             self.answer_or_plan(b, t, spoken=stt_ms is not None, fresh=user, accepted=time.monotonic())
             if answers
@@ -1720,7 +1734,10 @@ class Session:
         # The decision step has no try-on tool yet: a request the try-on
         # grammar reads in his own words keeps its path (bot review, #699).
         tryon = clause is not None and answers.early_tryon(clause) is not None
-        if spoken and not tryon and self._decide_services():
+        handed = self._handed.pop(t.id, None)
+        if handed is not None:
+            decided, request = handed, handed.request
+        elif spoken and not tryon and self._decide_services():
             # 18 Dec: corrections ("I said…", "I meant the application") were
             # dropped below before any model read them. The decision step
             # reads the whole utterance and names the tool.
@@ -2118,6 +2135,62 @@ class Session:
             return None
         return intents, lookup
 
+    LOOKUPS_AT_MOST = 3  # as for spoken requests in one go (answers.spoken_requests)
+
+    def _decided_lookups(self, calls):
+        """Two or three decided lookups (weather, shop, a web question) as
+        their requests in the order named, or None: anything else among
+        them, the same request twice, a client that would not wait for the
+        later ones, or a chain of spoken requests already under way."""
+        if (
+            "requests.queue" not in self.capabilities
+            or self.chain_rest
+            or (self.chain is not None and not self.chain.done())
+        ):
+            return None
+        if not 2 <= len(calls) <= self.LOOKUPS_AT_MOST:
+            return None
+        if any(c.name not in ("weather", "shop", "web_answer") for c in calls):
+            return None
+        requests = [self._decided_request(c) for c in calls]
+        if any(r is None for r in requests) or len({r.casefold() for r in requests}) != len(requests):
+            return None
+        return requests
+
+    def _follow_with(self, t, requests):
+        """The decided lookups after the first: listed as queued tasks now,
+        each started when the one before it has ended, like spoken requests
+        in one go. One that fails, or a Stop, ends the rest."""
+        self.chain_rest = [self.tasks.add(QUEUED_TITLE).id for _ in requests]
+        self.user_tasks.update(self.chain_rest)
+        first, current = self.job, t.id
+
+        async def run():
+            previous = current
+            try:
+                await asyncio.gather(first, return_exceptions=True)
+                for request in requests:
+                    if previous in self.stopped or not self.chain_rest:
+                        break
+                    self._adopt = self.chain_rest[0]
+                    self._chain_later = True
+                    self._decided_next = _Lookup(request)
+                    try:
+                        started = await self.start(request, user=True, stt_ms=0)
+                    except (ValueError, DryRunOnly) as exc:  # refused before it began
+                        log(f"chain: lookup not started: {redact(type(exc).__name__)}")
+                        break
+                    finally:
+                        self._adopt = None
+                        self._decided_next = None
+                    previous = started["task_id"]
+                    await asyncio.gather(self.job, return_exceptions=True)
+            finally:
+                self._chain_later = False
+                await self._drop_chain()
+
+        self.chain = asyncio.create_task(run())
+
     async def _decide(self, t, began, no_app=False):
         """Ask the decision step about the whole utterance. Returns _DECIDED
         when the task was run and ended here, a request for the answer tier
@@ -2202,6 +2275,17 @@ class Session:
                 if len(kept) != len(calls) and (alone or rest is not None):
                     log(f"task {t.id} decide: a play with no line was left out")
                     calls, call, chain = kept, kept[0], rest
+            lookups = None
+            if chain is None and len(calls) > 1 and not answers.wondered(said):
+                lookups = self._decided_lookups(calls)
+            if lookups is not None:
+                # Round 37 and the replay gates: of two questions in one
+                # sentence ("…in Lisbon and in Madrid?") only the first was
+                # answered. Each is looked up as a task of its own, in the
+                # order said, each with its own card.
+                log(f"task {t.id} decide: {len(lookups)} lookups, one after another")
+                self._follow_with(t, lookups[1:])
+                return _Lookup(lookups[0])
             if len(calls) == 1:
                 pass
             elif chain is None:

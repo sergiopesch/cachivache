@@ -3,9 +3,13 @@
 import {prepareSurface} from './surface.mjs';
 import {APP_ID} from './target.mjs';
 
+// A helper can be disabled and rebound to the same running app. Keep
+// one high-water mark for the lifetime of the launcher's child handle.
+const lastReveal = new WeakMap();
+
 export function createSurfaceSession(shell, main, proxy, sender, child, lookupPid) {
     let disabled = false, preparing = false, current = null, signal;
-    let verified = false, identifier;
+    let verified = false, identifier, connection;
     function disable() {
         if (disabled)
             return;
@@ -48,7 +52,8 @@ export function createSurfaceSession(shell, main, proxy, sender, child, lookupPi
         try {
             identifier = child.get_identifier();
             if (typeof identifier === 'string' && /^[1-9][0-9]*$/.test(identifier)) {
-                const pid = await lookupPid(proxy.get_connection(), sender);
+                connection = proxy.get_connection();
+                const pid = await lookupPid(connection, sender);
                 if (Number.isSafeInteger(pid) && String(pid) === identifier && currentLaunch()) {
                     verified = true;
                     return true;
@@ -61,8 +66,19 @@ export function createSurfaceSession(shell, main, proxy, sender, child, lookupPi
         return false;
     }
 
-    function prepare(sizes, observe, actor) {
-        if (!verified || preparing || current || !currentLaunch())
+    // The trusted adapter takes connection and sender from the bus
+    // callback. Only the per-launch uint32 sequence comes from the app.
+    function prepare(message, sizes, observe, actor) {
+        if (!verified || !currentLaunch() || !connection ||
+            message?.connection !== connection || message.sender !== sender)
+            return null;
+        const sequence = message.sequence;
+        if (!Number.isInteger(sequence) || sequence > 0xffffffff ||
+            sequence <= (lastReveal.get(child) ?? 0))
+            return null;
+        // Consume before any callback, even if busy or no layout fits.
+        lastReveal.set(child, sequence);
+        if (preparing || current)
             return null;
         // An observation may synchronously cause disable or another request.
         function read() {

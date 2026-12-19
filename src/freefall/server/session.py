@@ -2103,6 +2103,11 @@ class Session:
         spoken = {h.lower() for h in self._SAID_HOST.findall(heard)}
         if len(spoken) > 1 or (spoken and instant.site_address(next(iter(spoken))) != url):
             return None
+        # A listed site he named is the one that opens: readers who both
+        # heard YouTube for "GitHub" open nothing directly (Codex on #815).
+        named_sites = instant.sites_said(heard)
+        if named_sites and url not in named_sites:
+            return None
         # The classifier, asked separately which site, may have named one of
         # its few itself. A different concrete site is a conflict: nothing
         # opens directly. Only the same site, or "another website" for a
@@ -2302,17 +2307,56 @@ class Session:
             return None
         return requests
 
+    _OPEN_VERB = r"(?:open|launch|start|abre|abrir|lanza|inicia)"
+    # "Open GitHub and Calculator", "abre YouTube y Firefox": one verb (or
+    # one for each), two names, one joining word, and nothing else.
+    _TWO_OPENS = re.compile(
+        r"^\W*(?:(?:please|hey|ok(?:ay)?|can you|could you|por favor|puedes)\s+)*"
+        rf"(?P<verb>{_OPEN_VERB})\s+(?P<a>[^,;:.!?]+?)\s*,?\s+"
+        r"(?:and|y|e|plus)(?:\s+(?:also|then|luego|también))?\s+"
+        rf"(?:{_OPEN_VERB}\s+)?(?P<b>[^,;:.!?]+?)"
+        r"(?:[,\s]+(?:please|for me|por favor))?\W*$",
+        re.I,
+    )
+    _NAME_ONLY = re.compile(
+        r"^(?:(?:the|my|el|la|mi)\s+)?(?P<name>.+?)(?:\s+(?:app|application|program|aplicación|programa))?$", re.I
+    )
+
+    @classmethod
+    def _two_opens(cls, heard: str, program: str):
+        """(site words, program first) when his whole sentence is an open of
+        exactly two names, one of them the program as he said it; else None.
+        No "not", "or", "but" anywhere: positive evidence only (Codex on #815:
+        "open GitHub, not Calculator" and "…and leave Calculator alone")."""
+        m = cls._TWO_OPENS.match(heard.strip())
+        if m is None or cls._OR_NOT.search(heard) or not program:
+            return None
+        key = " ".join(program.split()).casefold()
+
+        def named(part):
+            n = cls._NAME_ONLY.match(" ".join(part.split()))
+            return n is not None and n["name"].casefold() == key
+
+        a, b = m["a"], m["b"]
+        if any(re.search(r"\b(?:and|y|e)\b", p, re.I) for p in (a, b)) or named(a) == named(b):
+            return None
+        site = b if named(a) else a
+        if re.search(rf"(?<!\w){re.escape(key)}(?!\w)", site.casefold()):
+            return None
+        return f"{m['verb']} {site}", named(a)
+
     async def _site_and_app(self, t, calls, said, decision, began):
         """ "Open GitHub and Calculator": a site and a program named as two
         requests in one sentence (handoff 19 Dec: the program was dropped).
-        Each opens with every check it has alone, the site's included, in
-        the order the step named them; the second is queued behind the
+        Only when the whole sentence is those two opens (`_two_opens`); the
+        site is then checked against its own words alone, with every check
+        it has when said alone, and must be the site he named there. They
+        open in the order he said them; the second is queued behind the
         first and never runs if the first failed or was stopped. _DECIDED,
-        or None to go on as before (one of them has no direct line, the
-        program is not in his words, a question or a refusal, a client
-        that would not wait for the second, or another chain under way)."""
+        or None to go on as before (one of them has no direct line, a
+        question or a refusal, a client that would not wait for the second,
+        or another chain under way)."""
         from ..tools import answer as answers
-        from ..tools import decide as deciding
 
         if (
             "requests.queue" not in self.capabilities
@@ -2325,9 +2369,21 @@ class Session:
         app = next(c for c in calls if c.name == "open_app")
         name = " ".join(str(app.args.get("name") or "").split())
         heard = said.replace("\u2019", "'").replace("\u2018", "'")
-        # The program in his own words, and not the browser he put the site in.
-        if not self._said_words(deciding.Call("open_app", {"query": name}), heard) or self._asked_in(heard, name):
+        two = self._two_opens(heard, name)
+        if two is None:
             return None
+        clause, program_first = two
+        url = instant.site_address(site.args.get("site"))
+        if url is None:
+            return None
+        # The site the step named is the one his own part of the sentence names.
+        if instant.is_site(url):
+            if instant.sites_said(clause) != {url}:
+                return None
+        else:
+            host = url.split("/")[2].removeprefix("www.")
+            if host.split(".")[0] not in re.findall(r"[\w-]+", clause.casefold()):
+                return None
         command = self._decided_command(app)
         program = None if command is None else self._routed_intent(command, said)
         if program is None or program is self._REFUSED_OPEN or not program.app_only:
@@ -2335,16 +2391,16 @@ class Session:
         try:
             # The confirming question shares the task's one limit.
             async with asyncio.timeout(self._left(began)):
-                page = await self._decided_site(t, site, said, decision)
+                page = await self._decided_site(t, site, clause, decision)
         except TimeoutError:
             page = None
         if self._spent(began):
             return await self._out_of_time(t)
         if page is None:
             return None
-        first, second = (page, program) if calls[0] is site else (program, page)
+        first, second = (program, page) if program_first else (page, program)
+        title = f"open {name}" if second is program else clause
         log(f"task {t.id} decide: a site and a program, one after another")
-        title = f"open {name}" if second is program else f"open {site.args.get('site')}"
         self._follow_with(t, [_Run(title, second)])
         await self._clear_stage(True)
         if self._spent(began):

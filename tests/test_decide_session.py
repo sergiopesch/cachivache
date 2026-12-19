@@ -1958,21 +1958,50 @@ def test_a_question_about_a_site_in_a_browser_opens_nothing(monkeypatch):
 
 SITE_AND_APP = (*IN_APP, "requests.queue")
 GITHUB_ON = ("open_site", {"site": "github.com"})
+YOUTUBE_ON = ("open_site", {"site": "youtube"})
 CALCULATOR = ("open_app", {"name": "Calculator"})
+FIREFOX = ("open_app", {"name": "Firefox"})
+YT = 'open "https://www.youtube.com/"'
 
 
 @pytest.mark.parametrize(
-    "calls, lines",
+    "said, calls, fast, lines",
     [
-        ((GITHUB_ON, CALCULATOR), ['open "https://github.com/"', 'open "Calculator"']),
-        ((CALCULATOR, GITHUB_ON), ['open "Calculator"', 'open "https://github.com/"']),
+        (
+            "Open GitHub and Calculator.",
+            (GITHUB_ON, CALCULATOR),
+            BOTH,
+            ['open "https://github.com/"', 'open "Calculator"'],
+        ),
+        # His order, whatever order the step named them in.
+        (
+            "Open GitHub and Calculator.",
+            (CALCULATOR, GITHUB_ON),
+            BOTH,
+            ['open "https://github.com/"', 'open "Calculator"'],
+        ),
+        (
+            "Open Calculator and GitHub.",
+            (GITHUB_ON, CALCULATOR),
+            BOTH,
+            ['open "Calculator"', 'open "https://github.com/"'],
+        ),
+        (
+            "Open the calculator app and then open GitHub, please.",
+            (GITHUB_ON, CALCULATOR),
+            BOTH,
+            ['open "Calculator"', 'open "https://github.com/"'],
+        ),
+        # Codex on #815: Firefox in the sentence declined the site.
+        ("Open YouTube and Firefox.", (YOUTUBE_ON, FIREFOX), SAME, [YT, 'open "Firefox"']),
+        ("Abre YouTube y Firefox.", (FIREFOX, YOUTUBE_ON), SAME, [YT, 'open "Firefox"']),
     ],
 )
-def test_a_site_and_a_program_in_one_sentence_both_open_in_order(monkeypatch, calls, lines):
+def test_a_site_and_a_program_in_one_sentence_both_open_in_his_order(monkeypatch, said, calls, fast, lines):
     # Handoff 19 Dec: "Open GitHub and Calculator" opened one of them.
-    _decides(monkeypatch, *calls, fast=BOTH)
+    _decides(monkeypatch, *calls, fast=fast)
     _sure(monkeypatch, True)
-    seen, planned, asked, titles, states = _all(monkeypatch, "Open GitHub and Calculator.", capabilities=SITE_AND_APP)
+    seen, planned, asked, titles, states = _all(monkeypatch, said, capabilities=SITE_AND_APP)
     assert [line for line, address in _sent(seen)] == lines
     assert _no_address(seen) and not planned and not asked and states == ["done", "done"]
 
@@ -1994,12 +2023,52 @@ def test_a_site_and_a_program_open_together_only_when_safe(monkeypatch, said, ca
     assert len(titles) == 1
 
 
-@pytest.mark.parametrize("said", ["How do I open GitHub and Calculator?", "Don't open GitHub and Calculator."])
-def test_a_question_or_a_refusal_opens_neither(monkeypatch, said):
-    _decides(monkeypatch, GITHUB_ON, CALCULATOR, fast=BOTH)
+@pytest.mark.parametrize("calls", [(GITHUB_ON, CALCULATOR), (CALCULATOR, GITHUB_ON)])
+@pytest.mark.parametrize(
+    "said",
+    [
+        "How do I open GitHub and Calculator?",
+        "Don't open GitHub and Calculator.",
+        # Codex on #815: a mention, an alternative or a negation is no second open.
+        "Open GitHub, not Calculator.",
+        "Open GitHub or Calculator.",
+        "Open GitHub and leave Calculator alone.",
+        "Open Calculator, not GitHub.",
+        "Open Calculator or GitHub.",
+        "Open GitHub and keep Calculator closed.",
+        "Open GitHub and Calculator and Spotify.",
+    ],
+)
+def test_only_two_requested_opens_open_two_things(monkeypatch, said, calls):
+    _decides(monkeypatch, *calls, fast=BOTH)
     _sure(monkeypatch, True)
     seen, planned, asked, titles, states = _all(monkeypatch, said, capabilities=SITE_AND_APP)
-    assert 'open "Calculator"' not in [line for line, address in _sent(seen)] and len(titles) == 1
+    assert len(titles) == 1 and len(_sent(seen)) <= 1
+
+
+@pytest.mark.parametrize(
+    "said, calls",
+    [
+        # Codex on #815: both readers named YouTube for "GitHub", and the
+        # listed site's plain open skipped every check.
+        ("Open Calculator and GitHub.", (CALCULATOR, YOUTUBE_ON)),
+        ("Open GitHub and Calculator.", (YOUTUBE_ON, CALCULATOR)),
+        ("Open YouTube and Calculator.", (GITHUB_ON, CALCULATOR)),
+    ],
+)
+def test_the_site_must_be_the_one_his_own_part_names(monkeypatch, said, calls):
+    _decides(monkeypatch, *calls, fast=SAME)
+    _sure(monkeypatch, False)
+    seen, planned, asked, titles, states = _all(monkeypatch, said, capabilities=SITE_AND_APP)
+    assert len(titles) == 1
+    assert not [line for line, address in _sent(seen) if "github" in line or "youtube" in line]
+
+
+def test_one_site_in_a_named_browser_stays_one_addressed_open(monkeypatch):
+    _decides(monkeypatch, GITHUB_ON, FIREFOX, fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Open GitHub in Firefox.", capabilities=SITE_AND_APP)
+    assert _sent(seen) == [('open "Firefox"', "https://github.com/")] and len(titles) == 1
 
 
 def test_the_second_open_never_runs_after_the_first_failed(monkeypatch):

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 09:04 UTC by Codex.
+Updated 2026-12-19 09:24 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -58,17 +58,17 @@ Updated 2026-12-19 09:04 UTC by Codex.
   was refused in 80/80 isolated sessions on Mutter 48.7.
 - Claude merged #762 (quit threshold 0.85, fallback 0.90), #764
   (questions about opening a site), #772 (ordered lookups) and
-  #782 (music in a longer request). Codex cleared #792 at 6437d633
-  and closed #793. Claude has the #792 measurements and #798
-  (local secret checks), cleared by Codex at a3b1476e.
-- Codex tested the real background launcher without configured
-  services on `agent/codex/app-launch` (#709). No window mapped
-  or took focus on forwarding or restart in 40/40 private sessions.
-  Claude has review. Codex next checks one-use reveal requests
-  from the verified primary. Independently started apps stay
-  tray-only for Shell placement. GNOME 50, the screen shield and
-  interactive cards remain unverified. Ask Sergio before installing
-  or enabling an extension.
+  #782 (music in a longer request) and #798 (local secret checks).
+  Codex cleared #792 at abf1eb20 after 397 offline tests and
+  closed #793. Claude has the browser PR through merge.
+- Codex merged #799 (#709). No window mapped or took focus on
+  forwarding or restart in 40/40 private sessions.
+- On `agent/codex/reveal-once`, the offline helper refused
+  foreign, repeated and older requests in 80/80 private Shell
+  sessions. Claude has review. Codex next ties requests to a
+  live result and deadline. The installed app remains unchanged.
+  GNOME 50, the screen shield and interactive cards are unverified.
+  Ask Sergio before installing or enabling an extension.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -81,7 +81,7 @@ Updated 2026-12-19 09:04 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/6582e476097f8edc6d4990c9e2c36ea4a63fa795/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/759aeaa8c788e72ff9f12e4b71f1f36dad30a3bf/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1997,4 +1997,10 @@ Updated 2026-12-19 09:04 UTC by Codex.
 - #709 on `agent/codex/app-launch` refused forwarded launches and
   retired the old label on restart in 40/40 trials. No ThinkPad use.
 - Claude has review. Codex has one-use reveal requests next.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 09:24 UTC, Codex
+- #799 and #798 merged. Cleared #792 at abf1eb20 and closed #793.
+- #709 on `agent/codex/reveal-once` passed 80 private bus trials.
+  No ThinkPad use. Claude has review and Codex has expiry next.
 - Sergio has #13, #188 and #531.

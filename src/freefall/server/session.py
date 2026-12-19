@@ -1905,13 +1905,16 @@ class Session:
     _OR_NOT = re.compile(r"\b(?:not|no|or|but|instead|rather|except|o|ni|sino|pero|salvo|excepto)\b", re.I)
 
     @classmethod
-    def _asked_in(cls, heard: str, browser: str) -> bool:
+    def _asked_in(cls, heard: str, browser: str, site: str | None = None) -> bool:
         """His words ask for it in that browser, and nothing in them says
         otherwise (Codex on #792: a browser he ruled out, or only spoke of,
         was chosen because its name was among his words). One sentence; the
         name said once, straight after a linking word, closing the request;
         no other browser, and no "not", "or", "but" before it. Anything
-        less clear is declined."""
+        less clear is declined. `site`: the listed address that opens;
+        its name must then stand right before the linking phrase (Codex on
+        #810: with the browser read from his words alone, a later clause
+        ending "in Firefox" must not bind it to the site)."""
         words = browser.split()
         if not words or re.search(r"[.!?;]\s+\S", heard.strip()):
             return False
@@ -1927,7 +1930,45 @@ class Session:
         if m is None:
             return False
         before = heard[: m.start()]
-        return not (cls._OTHER_BROWSER.search(before) or cls._OR_NOT.search(before))
+        if cls._OTHER_BROWSER.search(before) or cls._OR_NOT.search(before) or re.search(r"\bbrave\b", before, re.I):
+            return False
+        # The linking phrase must belong to the request itself (Codex on
+        # #810: "open YouTube, I'm already in Firefox" is where he is, not
+        # where he wants it): no clause break before it, and the words
+        # right before it are not the start of another statement.
+        if re.search(r"[,;:]|\s[-\u2013\u2014]\s", before):
+            return False
+        if site is not None and not instant.ends_with_site(before, site):
+            return False
+        tail = re.findall(r"[\w']+", before.casefold())[-3:]
+        return not (set(tail) & cls._NEW_CLAUSE)
+
+    _OPEN_SITE_LEAD = re.compile(
+        r"^\W*(?:(?:ok(?:ay)?|so|now|hey|please|por favor)[,\s]+)*"
+        r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|i\s+want\s+to\s+|i'?d\s+like\s+to\s+"
+        r"|let'?s\s+|quiero\s+|puedes\s+|podrías\s+)?"
+        r"(?:open(?:\s+up)?|put(?:\s+on)?|pull\s+up|bring\s+up|show\s+me|go\s+(?:in)?to|take\s+me\s+to|launch"
+        r"|abre|abrir|ábreme|pon|ponme|muéstrame|ve\s+a)\s+(?P<site>.+)$",
+        re.I,
+    )
+
+    @classmethod
+    def _opens_site_in(cls, heard: str, browser: str, url: str) -> bool:
+        """His whole sentence is a request to open that site in that browser:
+        an open verb, then nothing but the site's name, then "in <browser>"
+        (Codex on #810: "Open Calculator without opening YouTube in Firefox"
+        names the site and the browser, but the open is of something else)."""
+        if not cls._asked_in(heard, browser, url):
+            return False
+        name = r"\s+".join(re.escape(w) for w in browser.split())
+        m = re.search(rf"\b{cls._IN_APP}{name}", heard, re.I)
+        lead = cls._OPEN_SITE_LEAD.match(heard[: m.start()].strip()) if m else None
+        return lead is not None and instant.names_site(lead["site"], url)
+
+    _NEW_CLAUSE = frozenset(
+        "i i'm im i've we we're it it's that was were am is are been already currently still and "
+        "yo estoy estaba estamos está ya sigo y".split()
+    )
 
     def _play_without_line(self, call, said) -> bool:
         if call.name != "play_music":
@@ -2041,6 +2082,19 @@ class Session:
         browser = " ".join(str(call.args.get("browser") or "").split())
         if browser.casefold() in ("", "null", "none") or re.fullmatch(r"brave(?: (?:web )?browser)?", browser, re.I):
             browser = ""
+        if not browser and "open.url_in_app" in self.capabilities:
+            # Round 60: for a site the classifier knows by name the tool
+            # caller leaves the browser out (49 of 50 runs), whatever the
+            # field's description says, and the other browser in his words
+            # then declined the open (the planner opened it and typed).
+            # That one browser name, as he said it, is the candidate; every
+            # check a browser from the tool caller gets applies to it.
+            others = {m.casefold(): m for m in self._OTHER_BROWSER.findall(heard)}
+            if len(others) == 1:
+                (candidate,) = others.values()
+                # Only a listed site has a name to bind the phrase to.
+                if instant.is_site(url) and self._asked_in(heard, candidate, url):
+                    browser = candidate
         if browser and not (
             "open.url_in_app" in self.capabilities and len(browser) <= 40 and self._asked_in(heard, browser)
         ):
@@ -2069,6 +2123,23 @@ class Session:
                 return None
         named = {instant.site_address(k) for k in deciding.SITES if k not in ("other", "none")}
         same_site = f is not None and (theirs == url or (f.site == "other" and url not in named))
+        # Round 61: for a listed site the classifier, sure of the route and
+        # the site, decides alone (no tool caller, so no `agreed`), and the
+        # browser read from his words was then always declined. That
+        # decision counts as both readers for this one listed site; the
+        # yes/no question below still has to come back yes.
+        c = decision.fast
+        alone = (
+            decision.source != "luna"
+            and c is not None
+            and c.route == "open_site"
+            and instant.is_site(url)
+            and instant.site_address(c.site) == url
+            and [x.name for x in decision.calls] == ["open_site"]
+            # His words must be the request itself, not only name the site.
+            and (not browser or self._opens_site_in(heard, browser, url))
+        )
+        both_chose = (deciding.agreed(decision, "open_site") and same_site) or alone
         if browser:
             # Codex on #792: the gate reads only the browser line, so the
             # destination needs its own evidence here. A listed site he
@@ -2078,13 +2149,13 @@ class Session:
             spoken_sites = instant.sites_said(heard)
             if spoken_sites and spoken_sites != {url}:
                 return None
-            if not (deciding.agreed(decision, "open_site") and same_site):
+            if not both_chose:
                 return None
         if both or browser or not instant.is_site(url):
             # Any host at all: the wording guards above cannot be complete,
             # so both readers must have chosen open_site and a separate
             # yes-or-no question about exactly this host must come back yes.
-            agreed = deciding.agreed(decision, "open_site") and same_site
+            agreed = both_chose
             # After "no such program" (round 39: the classifier, hearing
             # "open <name>", mostly says a program, or a site below its
             # threshold; 18 of 25 real sites stayed shut): the tool caller's

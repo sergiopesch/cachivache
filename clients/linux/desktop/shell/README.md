@@ -2,9 +2,10 @@
 
 [ADR 0005](../../../../project/decisions/0005-quiet-results.md) describes
 the proposed extension. This directory contains the placement calculation,
-a read-only workspace adapter and a check for the shared GTK window.
-The desktop installer leaves it out. It has no Shell hooks, bus service or
-window operations. GTK still lets GNOME decide placement and focus.
+a read-only workspace adapter, a check for the shared GTK window and
+an offline paint guard. Only the isolated test connects the guard.
+The desktop installer leaves it out. GTK still lets GNOME decide
+placement and focus.
 
 ## Identifying the shared window
 
@@ -50,9 +51,12 @@ mapping a window. Verify the first frame separately on GNOME 50.
 The second part switches from status to a synthetic result in the
 already mapped GTK window. Only the test arranges its own two windows.
 It gives focus to the other one, waits for the GTK paint and rechecks
-the bounds after each Shell paint during the switch. A new map, focus
-change or invalid position fails the check. Moving the other window
-over the result must then invalidate reuse.
+the bounds before each Shell paint during the switch. A new map, focus
+change or invalid position fails the check. The test then moves the
+other window over the result and back. At `paint-view` it compares
+both buffer rectangles independently. The results actor must already
+have zero paint opacity on the first overlapping paint and stay masked
+when space opens up again.
 
 Run only in an isolated, disposable cloud session with GNOME Shell, its
 performance helper, GTK 4, libadwaita and system PyGObject. From the repo
@@ -79,12 +83,13 @@ reuse verdicts. With Mutter 48.7 here the 480 × 680 GTK view had a
 602 × 802 buffer including shadows. On the shorter display, reuse was
 refused because the buffer exceeded the 736-pixel work area. On the
 taller display, the in-place switch kept focus and bounds stable.
-The test uses a label in the real status window. It does not prove
-that every WebKit card will fit, or that an extension can withdraw
-a view before a conflicting frame becomes visible.
+Look for `Withdrawal check passed` on the taller display. The test
+uses a label in the real status window and inspects actor state.
+It cannot certify the final pixels, input handling of a transparent
+window or the fit of every WebKit card.
 
-The test starts no voice
-services and uses neither an installed extension nor a real user bus.
+The test starts no voice services and uses neither an installed
+extension nor a real user bus.
 For the portable checks, run `node clients/linux/desktop/tests/target.mjs`
 or use `gjs -m` in place of Node.
 
@@ -124,6 +129,22 @@ outer bounds already fit. It never searches for another position.
 An unmap or fade on recheck cancels the plan permanently. Keep results
 pending on refusal. A reuse plan grants no permission to map, raise,
 resize, move or activate a window.
+
+## Withdrawing an in-place result
+
+For the offline trial, `watchReuse(global.stage, plan, observe, withdraw)`
+subscribes to `before-paint` on a successful reuse plan. It checks
+immediately and before each paint. `observe` must return the fresh
+trusted request synchronously. On a failed check or missing hook the
+guard cancels the plan, disconnects and calls `withdraw` once. A null
+return means the guard could not start. Otherwise call the returned
+stop function on cancellation, disconnect or disable, even if no
+further frames arrive.
+
+Withdrawal must synchronously suppress the surface. A message to GTK
+could arrive a frame late. Only the private fixture sets opacity on
+its own synthetic actor. A real implementation must also prevent
+invisible input targets and safely retire the window. Keep it disconnected.
 
 The GNOME 50 APIs, bounds of actual painted content, ownership checks and
 first-frame and focus behaviour still need verification in Shell.

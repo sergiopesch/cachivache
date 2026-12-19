@@ -4,6 +4,7 @@ import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {sleep} from 'resource:///org/gnome/shell/ui/scripting.js';
+import {watchReuse} from '../shell/withdrawal.mjs';
 import {planReuse} from '../shell/snapshot.mjs';
 import {matchesResultsWindow} from '../shell/target.mjs';
 
@@ -134,30 +135,59 @@ export async function run() {
         }
         check(reuse, 'no in-place plan for fixture');
         focused.clear();
-        let frames = 0, conflict = false;
-        const paint = global.stage.connect('after-paint', () => {
-            frames++;
-            if (!reuse.revalidate(observe()))
-                conflict = true;
-        });
-        try {
-            await switchPage('reuse');
-            await sleep(250);
-            check(frames > 0 && !conflict && reuse.revalidate(observe()), 'bounds changed during reuse');
-            check(mapped === 2 && !focused.size && global.display.focus_window === other,
-                'reuse mapped a window or changed focus');
-            // An approaching fixture window invalidates the position.
-            other.move_frame(false, 180, 180);
-            await waitFor(() => !reuse.revalidate(observe()), 'overlap did not cancel reuse');
-            print('Reuse check passed. Stable bounds, no extra maps or focus changes. Overlap cancelled reuse.');
-        } finally {
-            global.stage.disconnect(paint);
-            reuse.cancel();
-        }
+        await checkWithdrawal(view, other, reuse, observe, switchPage);
+        check(mapped === 2 && !focused.size && global.display.focus_window === other,
+            'reuse or withdrawal mapped a window or changed focus');
+        print('Reuse check passed. Stable bounds, no extra maps or focus changes. Overlap cancelled reuse.');
     } finally {
         for (const [obj, id] of signals)
             obj.disconnect(id);
         child.get_stdin_pipe().close(null);
         await child.wait_check_async(null);
+    }
+}
+
+// The private test owns both synthetic windows. Check paint order
+// independently of the snapshot guard using the two buffer rectangles.
+async function checkWithdrawal(view, other, reuse, observe, switchPage) {
+    const actor = view.get_compositor_private();
+    let withdrawals = 0, visibleOverlap = false, overlaps = 0, clearAgain = false;
+    let frames = 0;
+    const stop = watchReuse(global.stage, reuse, observe, () => {
+        withdrawals++;
+        actor.set_opacity(0);
+    });
+    check(stop, 'could not watch the valid view');
+    let paint;
+    try {
+        paint = global.stage.connect('paint-view', () => {
+            frames++;
+            const a = view.get_buffer_rect(), b = other.get_buffer_rect();
+            if (a.x < b.x + b.width && b.x < a.x + a.width &&
+                a.y < b.y + b.height && b.y < a.y + a.height) {
+                overlaps++;
+                if (withdrawals !== 1 || actor.get_paint_opacity() !== 0)
+                    visibleOverlap = true;
+            } else if (overlaps) {
+                clearAgain = true;
+            }
+        });
+        await switchPage('reuse');
+        await sleep(250);
+        check(frames > 0 && !withdrawals && !overlaps && reuse.revalidate(observe()),
+            'bounds changed during reuse');
+        other.move_frame(false, 180, 180);
+        await waitFor(() => overlaps > 0, 'no overlapping paint');
+        check(!visibleOverlap && withdrawals === 1, 'too late to mask the result');
+        other.move_frame(false, 800, 100);
+        await waitFor(() => clearAgain, 'no clear paint after overlap');
+        check(!visibleOverlap && withdrawals === 1 && !reuse.revalidate(observe()) &&
+            actor.get_paint_opacity() === 0,
+            'reuse revived after overlap');
+        print('Withdrawal check passed. Masked before the overlapping paint.');
+    } finally {
+        if (paint)
+            global.stage.disconnect(paint);
+        stop();
     }
 }

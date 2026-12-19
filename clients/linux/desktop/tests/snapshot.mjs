@@ -1,4 +1,5 @@
 // Synthetic Meta.Window and Clutter.Actor objects only.
+import {watchReuse} from '../shell/withdrawal.mjs';
 import {planForShell, planReuse} from '../shell/snapshot.mjs';
 
 function check(ok, reason) {
@@ -150,6 +151,57 @@ check(plan(current)?.rect.x === 42, 'expected a free alternative');
 check(!reuse() && !held.revalidate(next), 'reuse would move the view');
 actors.pop();
 check(!held.revalidate(next), 'reuse revived after overlap');
+
+// The first check closes the gap between planning and subscribing.
+// Replaying a queued callback after withdrawal must not read the desktop.
+for (const cause of ['overlap', 'lost owner', 'stale start', 'stop']) {
+    let paint, observations = 0, disconnects = 0, withdrawals = 0;
+    const stage = {
+        connect(name, callback) {
+            check(name === 'before-paint', 'late paint hook');
+            paint = callback;
+            return 7;
+        },
+        disconnect(id) {
+            check(id === 7, 'wrong hook disconnected');
+            disconnects++;
+        },
+    };
+    const plan = reuse();
+    let lost = cause === 'stale start';
+    const stop = watchReuse(stage, plan, () => {
+        observations++;
+        if (lost)
+            throw new Error('gone');
+        return next;
+    }, () => { withdrawals++; });
+    check(observations === 1 && Boolean(stop) === !lost, 'missed initial check');
+    if (stop) {
+        paint();
+        check(observations === 2 && !withdrawals, 'unexpected withdrawal');
+        if (cause === 'overlap') {
+            actors.push(actor(box(90, 24, 10, 10)));
+            paint();
+            actors.pop();
+        } else if (cause === 'lost owner') {
+            lost = true;
+            paint();
+        } else {
+            stop();
+        }
+    }
+    check(withdrawals === 1 && disconnects === 1 && !plan.revalidate(next), 'still active');
+    const count = observations;
+    stop?.();
+    paint();
+    check(observations === count && withdrawals === 1 && disconnects === 1, 'stale callback');
+}
+for (const connect of [() => 0, () => { throw new Error('missing signal'); }]) {
+    const plan = reuse();
+    let withdrawn = false;
+    check(!watchReuse({connect}, plan, () => next, () => { withdrawn = true; }) &&
+        withdrawn && !plan.revalidate(next), 'missing paint hook left a live plan');
+}
 
 const stopped = plan(current);
 const stale = plan(current);

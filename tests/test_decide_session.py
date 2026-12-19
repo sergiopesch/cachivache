@@ -1777,6 +1777,51 @@ def test_the_listed_site_he_named_is_the_only_one_that_opens_there(monkeypatch, 
         assert address.split("//")[1].rstrip("/") in questions[0]
 
 
+YOUTUBE = "https://www.youtube.com/"
+SAME = ("open_site", "youtube")  # the classifier chose the open and named the same listed site
+
+
+@pytest.mark.parametrize(
+    "said, browser",
+    [
+        ("Open YouTube in Firefox.", "firefox"),
+        ("Open YouTube in Firefox please.", "firefox"),
+        ("Abre YouTube en Chromium.", "chromium"),
+        ("Can you put YouTube on in Chrome for me?", "chrome"),
+    ],
+)
+@pytest.mark.parametrize("given", [None, "", "null"])
+def test_a_listed_site_goes_to_the_one_browser_his_words_ask_for(monkeypatch, said, browser, given):
+    # Round 60: the tool caller named the site and left the browser out.
+    _decides(monkeypatch, ("open_site", {"site": "youtube", "browser": given}), fast=SAME)
+    questions = []
+    _sure(monkeypatch, True, questions)
+    seen, planned, asked = _go(monkeypatch, said, capabilities=IN_APP)
+    assert [(line.lower(), address) for line, address in _sent(seen)] == [(f'open "{browser}"', YOUTUBE)]
+    assert not planned and len(questions) == 1 and "www.youtube.com" in questions[0]
+
+
+@pytest.mark.parametrize(
+    "said, fast, yes, caps",
+    [
+        ("Open YouTube in Firefox.", SAME, False, IN_APP),  # the question came back no
+        ("Open YouTube in Firefox.", ("open_site", "x"), True, IN_APP),  # the classifier named another site
+        ("Open YouTube in Firefox.", ("open_app", "none"), True, IN_APP),  # it did not choose the open
+        ("Open YouTube in Firefox.", SAME, True, CAPS),  # a client that cannot
+        ("Open YouTube in Chrome, not Firefox.", SAME, True, IN_APP),  # two browsers named
+        ("Open YouTube and Firefox.", SAME, True, IN_APP),  # not asked for in it
+        ("Is YouTube open in Firefox?", SAME, True, IN_APP),
+        ("Open GitHub in Firefox.", SAME, True, IN_APP),  # he named another listed site
+    ],
+)
+def test_a_listed_site_stays_out_of_a_browser_without_every_check(monkeypatch, said, fast, yes, caps):
+    _decides(monkeypatch, ("open_site", {"site": "youtube"}), fast=fast)
+    _sure(monkeypatch, yes)
+    seen, planned, asked = _go(monkeypatch, said, capabilities=caps)
+    # No address in a browser, and no plain open in the default one either.
+    assert _no_address(seen) and not [line for line, _ in _sent(seen) if "youtube" in line]
+
+
 def test_sites_said_keeps_the_longest_name():
     assert session_mod.instant.sites_said("Open Google Maps") == {"https://www.google.com/maps"}
     assert session_mod.instant.sites_said("Google and Google Drive") == {

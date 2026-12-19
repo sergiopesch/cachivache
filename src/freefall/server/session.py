@@ -2041,6 +2041,18 @@ class Session:
         browser = " ".join(str(call.args.get("browser") or "").split())
         if browser.casefold() in ("", "null", "none") or re.fullmatch(r"brave(?: (?:web )?browser)?", browser, re.I):
             browser = ""
+        if not browser and "open.url_in_app" in self.capabilities:
+            # Round 60: for a site the classifier knows by name the tool
+            # caller leaves the browser out (49 of 50 runs), whatever the
+            # field's description says, and the other browser in his words
+            # then declined the open (the planner opened it and typed).
+            # That one browser name, as he said it, is the candidate; every
+            # check a browser from the tool caller gets applies to it.
+            others = {m.casefold(): m for m in self._OTHER_BROWSER.findall(heard)}
+            if len(others) == 1:
+                (candidate,) = others.values()
+                if self._asked_in(heard, candidate):
+                    browser = candidate
         if browser and not (
             "open.url_in_app" in self.capabilities and len(browser) <= 40 and self._asked_in(heard, browser)
         ):

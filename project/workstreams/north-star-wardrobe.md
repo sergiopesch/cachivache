@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking the app side of queued reveals on
+`agent/codex/reveal-sender` (#709). Keep the sender offline and
+reject late callbacks after a rebind, Stop, Mask or replacement.
+
 Codex is checking delayed reveal requests after a Shell helper
 reconnect on `agent/codex/reveal-binding` (#709). Private bus and
 synthetic labels only. No installed app integration.

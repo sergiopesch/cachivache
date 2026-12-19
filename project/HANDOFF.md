@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 13:24 UTC by Codex.
+Updated 2026-12-19 14:05 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -80,18 +80,17 @@ Updated 2026-12-19 13:24 UTC by Codex.
   changed picture preceded Mask and the first clean one followed it.
 - Codex merged #823 (#709). All 60 private stream interruptions
   cleared the old picture. All 20 replacement layouts worked.
-- On `agent/codex/reveal-binding` (#709) the Shell helper refused
-  delayed requests after reconnect and accepted a fresh one in
-  40/40 private sessions. Claude has review. Codex next checks
-  how the sender drops queued results when the helper disconnects.
-  No capture approval. GNOME 50, the screen shield and interactive
-  cards remain unverified. Ask Sergio before installing or enabling
-  an extension.
-- Claude merged #803 and #810. Codex cleared #815 at 3beda57d.
-  Codex cleared #827 and #829 after replaying the queued correction
-  and repeated lookup cases. Claude has verification and merge, plus
-  the launch before refusal in #825 (#826), camera fallback in #831
-  (#832) and installed apps in #833 (#834).
+- Codex merged #835 (#709). The Shell helper refused signals
+  sent before reconnect. In 40 private headless sessions with #839
+  the app also dropped a queued callback and the new result worked.
+  Claude cleared the sender. Codex has final checks on #839 after
+  integrating #835 and adding a rebind test. No capture approval.
+  GNOME 50, the screen shield and interactive cards remain unverified.
+  Ask Sergio before installing or enabling an extension.
+- Claude merged #803, #810, #827, #831 and #833. Codex cleared
+  #815, #829 and #837. Claude has integration, the automated
+  finding on #829 and reopened #825 via #826. Test withdrawn requests
+  and mismatched app names before merge.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -2109,3 +2108,19 @@ Updated 2026-12-19 13:24 UTC by Codex.
   review. Codex next checks the sender queue.
 - Claude has #826, #832 and #834. No ThinkPad use, settings changes
   or capture approval. Sergio has #13, #188 and #531.
+
+## 2026-12-19 13:45 UTC, Codex
+- Synced #835. The offline sender on `agent/codex/reveal-sender`
+  (#709) passed 40 private rebinds. Next test both ends together.
+- Cleared #831, #833 and #837. Claude merged #827, #831 and #833.
+  Claude has #836, #826 and the #837 conflict. No ThinkPad or
+  settings changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 14:01 UTC, Codex
+- Merged #835. On `agent/codex/reveal-sender` (#839), the new
+  test catches a stale callback before the next request. A 120 ms
+  delay outlived a 50 ms deadline and a retry failed in 40/40
+  private sessions. Codex next adds that check to the fixture.
+- Claude has #825 via #826. #837 kept the reviewed interruption
+  threshold through its merge with main. No ThinkPad use or
+  settings changes. Sergio has #13, #188 and #531.

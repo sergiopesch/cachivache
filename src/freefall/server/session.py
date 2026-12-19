@@ -3935,6 +3935,10 @@ class Session:
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called
         (`reread`: except when the client knows no program of that name)."""
+        # An action can change what a lookup answers ("who's singing", then
+        # "next song", then "who's singing"): a repeat after it is asked
+        # again (bot review on #829).
+        self._chain_lookups.clear()
         found = None
         found_failed = False
         if began is not None:

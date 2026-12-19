@@ -2153,3 +2153,44 @@ def test_a_lookup_asked_again_after_its_card_was_hidden_is_answered_again(monkey
 
     asyncio.run(go())
     assert asked == ["what's the weather", "what's the weather"]
+
+
+def test_a_lookup_asked_again_after_an_action_is_answered_again(monkeypatch):
+    # Bot review on #829: "who's singing", "next song", "who's singing".
+    async def decide(text, earlier=(), **kw):
+        # "Next song." may also run by its own instant words, without this step.
+        name, args = (
+            ("music_control", {"action": "next"})
+            if "next" in text.lower()
+            else ("web_answer", {"question": "Who is singing?"})
+        )
+        return deciding.Decision([deciding.Call(name, args)], "luna", {"classify": 1.0}, None)
+
+    monkeypatch.setattr(deciding, "decide", decide)
+    asked = []
+
+    async def answer(request, provider, key, **k):
+        asked.append(request)
+        return answers.Outcome("answer", "Someone.", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def go():
+        async with _session(monkeypatch, capabilities=QUEUE) as (ws, s):
+
+            async def acks():
+                while True:
+                    ev = json.loads(await ws.recv())
+                    if ev["type"] == "computer.commands":
+                        results = [dict(cmd_id=c["cmd_id"], at=1, ok=True) for c in ev["data"]["cmds"]]
+                        await _send(ws, "computer.command.results", results=results)
+
+            reader = asyncio.create_task(acks())
+            await s.start_chain(["Who's singing?", "Next song.", "Who's singing?"], stt_ms=5)
+            async with asyncio.timeout(5):
+                while s.chain is None or not s.chain.done():
+                    await asyncio.sleep(0.01)
+            reader.cancel()
+
+    asyncio.run(go())
+    assert asked == ["Who is singing?", "Who is singing?"]

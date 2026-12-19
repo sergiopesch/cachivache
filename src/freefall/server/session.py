@@ -1476,7 +1476,25 @@ class Session:
                     # Nor when one of them undoes itself (Codex on #584).
                     clash = clash or instant.it_is_loose(text, several) or any(instant.it_both_ways(r) for r in several)
                     if not clash:
-                        return await self.start_chain(several, mode, decider, stt_ms=stt_ms)
+                        # Round 49: "show me white sneakers and skip to the
+                        # next track" skipped only after the shop search
+                        # (1.6 to 8 s). When all but one of them are music
+                        # or sound commands with a direct line, those run
+                        # first, in the order said, and the one that takes
+                        # time follows; it still runs if a command fails.
+                        quick = [
+                            (i is not None and i.kind in ("music", "media", "volume"))
+                            or instant.bare_pause(r)
+                            or instant.bare_it(r)
+                            for r, i in found
+                        ]
+                        slow_last = quick.count(False) == 1 and not quick[-1]
+                        if quick.count(False) == 1 and not slow_last:
+                            at = quick.index(False)
+                            several = [*several[:at], *several[at + 1 :], several[at]]
+                            log("chain: the direct commands go first")
+                            slow_last = True
+                        return await self.start_chain(several, mode, decider, stt_ms=stt_ms, keep_last=slow_last)
                     # Also when they came in one sentence ("turn it down and
                     # turn it up"), which would otherwise read as one request.
                     t = self._new_task(text)
@@ -1609,13 +1627,15 @@ class Session:
     def _spoken_intent(matched):
         return lambda clause: matched(clause) or matched(instant.spoken_form(clause))
 
-    async def start_chain(self, requests, mode=None, decider=None, *, stt_ms=None):
+    async def start_chain(self, requests, mode=None, decider=None, *, stt_ms=None, keep_last=False):
         """Several spoken requests, one after another in the order said. The
         first starts now; the rest are listed as queued tasks, so the client
         keeps the session open until the last is done. Each runs exactly as
         if said alone (instant line, answer or planner) and sees only its
         own clause. A request that fails, or a Stop, ends the chain: the
-        ones after it are stopped, never run."""
+        ones after it are stopped, never run. `keep_last`: the last is a
+        lookup behind direct music or sound commands; a command that fails
+        does not take the lookup with it (a Stop still ends everything)."""
         self._one_of_several = True
         try:
             first = await self.start(requests[0], mode, decider=decider, user=True, stt_ms=stt_ms)
@@ -1635,8 +1655,17 @@ class Session:
             try:
                 for request in requests[1:]:
                     await asyncio.gather(self.job, return_exceptions=True)
-                    if previous in self.stopped or not self.chain_rest:
+                    if not self.chain_rest:
                         break
+                    if previous in self.stopped:
+                        if not keep_last:
+                            break
+                        if request is not requests[-1]:
+                            # A command behind the one that failed: not run.
+                            key = self.chain_rest.pop(0)
+                            self.stopped.add(key)
+                            self.tasks.done(key)
+                            continue
                     self._adopt = self.chain_rest[0]
                     self._chain_later = True
                     self._one_of_several = True

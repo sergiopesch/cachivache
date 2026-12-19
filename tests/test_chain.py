@@ -813,3 +813,70 @@ def test_a_newt_among_other_words_or_greeted_stays_a_newt(said):
 
     asyncio.run(run())
     assert not planned
+
+
+def _order(monkeypatch, said, fail=None):
+    """The chain's requests in the order they were given to start_chain, the
+    command lines sent, and the requests the answer tier got. `fail`: a
+    command line the client answers with an error."""
+    asked, chains = [], []
+
+    async def answer(request, provider, key, **k):
+        asked.append(request)
+        return answers.Outcome("answer", "Done.", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            real = s.start_chain
+
+            async def start_chain(requests, *a, **k):
+                chains.append((list(requests), k.get("keep_last", False)))
+                return await real(requests, *a, **k)
+
+            s.start_chain = start_chain
+            await s.start(said, user=True, stt_ms=4)
+            lines = []
+            async with asyncio.timeout(5):
+                while s.chain is not None and not s.chain.done():
+                    try:
+                        async with asyncio.timeout(0.2):
+                            event = json.loads(await ws.recv())
+                    except TimeoutError:
+                        continue
+                    if event["type"] == "computer.commands":
+                        for cmd in event["data"]["cmds"]:
+                            lines.append(cmd["line"])
+                            if cmd["line"] == fail:
+                                bad = dict(cmd_id=cmd["cmd_id"], at=1, ok=False, error="failed")
+                                await send(ws, "computer.command.results", results=[bad])
+                            else:
+                                await ack(ws, cmd)
+            return lines
+
+    return chains, asyncio.run(run()), asked
+
+
+def test_direct_commands_run_before_the_one_request_that_takes_time(monkeypatch):
+    # Round 49: the skip waited 1.6 to 8 s behind the shop search.
+    chains, lines, asked = _order(monkeypatch, "What's the capital of France? Then turn the volume down.")
+    assert chains == [(["turn the volume down.", "What's the capital of France?"], True)]
+    assert lines == ["volume -10"] and asked == ["What's the capital of France?"]
+
+
+def test_a_request_that_takes_time_and_is_already_last_keeps_its_place(monkeypatch):
+    chains, lines, asked = _order(monkeypatch, "Turn the volume down and what's the capital of France?")
+    assert chains == [(["Turn the volume down", "what's the capital of France?"], True)]
+    assert lines == ["volume -10"] and len(asked) == 1
+
+
+def test_a_command_that_fails_does_not_take_the_lookup_with_it(monkeypatch):
+    chains, lines, asked = _order(monkeypatch, "What's the capital of France? Then turn the volume down.", "volume -10")
+    assert lines == ["volume -10"] and asked == ["What's the capital of France?"]
+
+
+def test_an_app_to_open_is_not_moved_in_front_of_anything(monkeypatch):
+    chains, lines, asked = _order(monkeypatch, "What's the capital of France? Then open the calculator.")
+    assert chains == [(["What's the capital of France?", "open the calculator."], False)]

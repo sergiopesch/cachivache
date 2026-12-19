@@ -19,6 +19,23 @@ from freefall.tools import decide as deciding
 CAPS = ("answers.disclosed", "decides.disclosed", "media.mpris", "open.url", "open.app_only", "quit.app")
 
 
+_REAL_SITE_EXISTS = session_mod.Session._site_exists
+
+
+@pytest.fixture(autouse=True)
+def looked_up(monkeypatch):
+    """No test asks a real resolver: every name exists unless a test says
+    otherwise. Returns the hosts that were looked up."""
+    hosts = []
+
+    async def exists(host):
+        hosts.append(host)
+        return True
+
+    monkeypatch.setattr(session_mod.Session, "_site_exists", staticmethod(exists))
+    return hosts
+
+
 @asynccontextmanager
 async def _session(monkeypatch, capabilities=CAPS, on=True, keys=("OPENAI_API_KEY", "TYPESAFE_API_KEY")):
     for name in ("OPENAI_API_KEY", "TYPESAFE_API_KEY"):
@@ -676,6 +693,52 @@ def test_a_spoken_name_that_is_no_program_is_read_again_and_opens_as_a_site(monk
     seen, planned, asked = _go(monkeypatch, "Open El País.", unknown=[NO_APP])
     assert _opens(seen) == [NO_APP, 'open "https://elpais.com/"']
     assert len(heard) == 1 and not planned and not _errors(seen)
+
+
+def test_a_name_only_the_tool_caller_made_a_site_of_must_exist(monkeypatch, looked_up):
+    # Round 39, candidate build: a made-up word opened <word>.com 2 of 3
+    # times; the classifier said a program, the yes/no said yes.
+    async def missing(host):
+        looked_up.append(host)
+        return False
+
+    monkeypatch.setattr(session_mod.Session, "_site_exists", staticmethod(missing))
+    _decides(monkeypatch, ("open_site", {"site": "blorptastic.com"}), fast="open_app")
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Open Blorptastic.", unknown=['open "Blorptastic"'])
+    assert _opens(seen) == ['open "Blorptastic"'] and not planned and not asked
+    assert len(_errors(seen)) == 1 and looked_up == ["blorptastic.com"]
+
+
+def test_a_site_both_readers_chose_is_not_looked_up(monkeypatch, looked_up):
+    _decides(monkeypatch, ("open_site", {"site": "elpais.com"}), fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, _, _ = _go(monkeypatch, "Open El País.", unknown=[NO_APP])
+    assert _opens(seen) == [NO_APP, 'open "https://elpais.com/"'] and not looked_up
+
+
+def test_a_name_lookup_that_fails_or_is_slow_is_a_no(monkeypatch):
+    class Loop:
+        def __init__(self, how):
+            self.how = how
+
+        async def getaddrinfo(self, host, port):
+            if self.how == "slow":
+                await asyncio.sleep(5)
+            if self.how == "fail":
+                raise OSError("no such name")
+            return [("x",)]
+
+    async def ask(how):
+        monkeypatch.setattr(session_mod.asyncio, "get_running_loop", lambda: Loop(how))
+        try:
+            return await _REAL_SITE_EXISTS("example.org")
+        finally:
+            monkeypatch.undo()
+
+    for how, want in (("ok", True), ("fail", False), ("slow", False)):
+        monkeypatch.setattr(session_mod.Session, "SITE_EXISTS_S", 0.05)
+        assert asyncio.run(ask(how)) is want
 
 
 def test_the_second_reading_is_told_there_is_no_such_program_and_nothing_of_his_words(monkeypatch):

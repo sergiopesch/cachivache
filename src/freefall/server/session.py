@@ -1869,6 +1869,19 @@ class Session:
     )
     _SAID_HOST = re.compile(r"(?<![\w@.-])(?:[a-z0-9-]+\.)+[a-z]{2,12}(?![\w-])", re.I)
 
+    SITE_EXISTS_S = 0.4  # a name lookup slower than this counts as no such site
+
+    @classmethod
+    async def _site_exists(cls, host: str) -> bool:
+        """Whether the system resolver knows the host. Only the host name
+        goes out, to the resolver this computer already uses; a failure or
+        a slow answer is a no."""
+        try:
+            async with asyncio.timeout(cls.SITE_EXISTS_S):
+                return bool(await asyncio.get_running_loop().getaddrinfo(host, 443))
+        except (OSError, TimeoutError):
+            return False
+
     async def _decided_site(self, t, call, said, decision, both=False):
         """The open line for a decided `open_site`, or None. The model names
         the site (any site, as a name or a domain); the address is the
@@ -1933,14 +1946,25 @@ class Session:
             asked_only = both and decision.source == "luna" and (f is None or f.route != "open_site" or same_site)
             if not (agreed or asked_only):
                 return None
-            yes = await deciding.sure(
-                said,
-                deciding.Q_OPEN_SITE.format(host=url.split("/")[2]),
-                openai_key=self.cfg.api_key("openai"),
-                typesafe_key=self.cfg.api_key("typesafe"),
-            )
-            log(f"task {t.id} decide: site confirmed={yes}")
-            if not yes:
+            host = url.split("/")[2]
+            # Without the classifier's own open_site the name may be no site
+            # at all (round 39: a made-up word opened <word>.com 2 of 3 times
+            # because the yes/no cannot know): the name must exist. Asked
+            # while the question is out, so it adds no time.
+            exists = asyncio.ensure_future(self._site_exists(host)) if not agreed else None
+            try:
+                yes = await deciding.sure(
+                    said,
+                    deciding.Q_OPEN_SITE.format(host=host),
+                    openai_key=self.cfg.api_key("openai"),
+                    typesafe_key=self.cfg.api_key("typesafe"),
+                )
+                real = True if exists is None else await exists
+            finally:
+                if exists is not None:
+                    exists.cancel()
+            log(f"task {t.id} decide: site confirmed={yes}" + ("" if real else " (no such name)"))
+            if not yes or not real:
                 return None
         # Both readers chose this open and this site (or the classifier alone,
         # sure of a listed site): the gate needs no third hosted opinion.

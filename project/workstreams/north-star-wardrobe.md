@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking Stop and Mask after a Shell label becomes visible
+on `agent/codex/visible-withdrawal` (#709). No installed changes.
+
 Codex connected [stage withdrawals](../../clients/linux/desktop/shell/README.md#from-a-spoken-request-to-a-shell-signal)
 to the offline sender on `agent/codex/result-withdrawal` (#709),
 following #879. Shell rejected delayed requests after Stop and Mask

@@ -210,20 +210,27 @@ def command(_source, _condition):
         destination, path = request_id.split()
         GLib.idle_add(start_delivery, destination, path)
         return GLib.SOURCE_CONTINUE
-    if line == "release-name":
-        # Keep the child and its unique connection alive to probe the retired listener.
+    if line in ("release-name", "reclaim-name"):
+        # Keep the same child and connection. Never queue behind another owner.
+        reclaim = line == "reclaim-name"
+        name = app.get_application_id()
+        args = (
+            GLib.Variant("(su)", (name, int(Gio.BusNameOwnerFlags.DO_NOT_QUEUE)))
+            if reclaim
+            else GLib.Variant("(s)", (name,))
+        )
         reply = app.get_dbus_connection().call_sync(
             "org.freedesktop.DBus",
             "/org/freedesktop/DBus",
             "org.freedesktop.DBus",
-            "ReleaseName",
-            GLib.Variant("(s)", (app.get_application_id(),)),
+            "RequestName" if reclaim else "ReleaseName",
+            args,
             GLib.VariantType.new("(u)"),
             Gio.DBusCallFlags.NONE,
             1000,
             None,
         )
-        print(line if reply.unpack() == (1,) else "release failed", flush=True)
+        print(line if reply.unpack() == (1,) else "name change failed", flush=True)
         return GLib.SOURCE_CONTINUE
     if line == "sender-hold":
         sender.queue()()  # Hold this signal in Shell across disable.

@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking Stop and capture mask from the verified app on
+`agent/codex/reveal-cancel` (#709), following #805. Retire pending
+and visible labels and reject delayed requests on a private bus.
+
 Codex is binding one-use requests to the current result and its
 expiry on `agent/codex/reveal-expiry` (#709), following #801.
 Check pending and visible labels in isolated Shell sessions.

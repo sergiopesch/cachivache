@@ -273,6 +273,93 @@ async function revealMessage(send, sequence, waitFor) {
     }
 }
 
+// Receive both interruptions synchronously on the verified app's bus.
+// The fixture never captures the desktop or acknowledges a capture.
+export async function checkInterrupt(child, sender, lookupPid, send, visible, check, waitFor) {
+    const proxy = await appProxy();
+    const session = createSurfaceSession(global, Main, proxy, sender, child, lookupPid, clock);
+    check(session && await session.ready, 'could not bind for cancellation');
+    const bus = proxy.get_connection();
+    const destination = bus.get_unique_name();
+    const iface = 'org.example.CachivacheTest';
+    let received, cancelled, failed = false;
+    const id = bus.signal_subscribe(null, iface, null, '/test', null,
+        Gio.DBusSignalFlags.NO_MATCH_RULE, (connection, source, _path, _iface, member, args) => {
+            if (member !== 'Stop' && member !== 'Mask')
+                return;
+            const [sequence] = args.deepUnpack();
+            session.cancelThrough({connection, sender: source, sequence});
+            received = {source, member, sequence};
+            if (source === sender && sequence === cancelled?.sequence) {
+                const label = cancelled.label;
+                cancelled.delivered = true;
+                if (label.visible || label.is_mapped() || label.get_opacity() !== 0)
+                    failed = true;
+            }
+        });
+
+    async function interrupt(member, sequence, foreign = false) {
+        received = null;
+        if (foreign)
+            bus.emit_signal(destination, '/test', iface, member, new GLib.Variant('(u)', [sequence]));
+        else
+            send(`${member.toLowerCase()} ${destination} ${sequence}`);
+        await waitFor(() => received, 'missing interruption');
+        check(received.source === (foreign ? destination : sender) &&
+            received.member === member && received.sequence === sequence, 'wrong interruption');
+    }
+
+    try {
+        // Stop overtakes the first request. Neither that late request nor
+        // the next cancelled request can place a label again.
+        await interrupt('Stop', 1);
+        for (const [member, sequence] of [['Stop', 2], ['Mask', 3]]) {
+            const label = makeLabel();
+            let handle, shown = false, checked = false;
+            cancelled = {label, sequence, delivered: false};
+            const paint = global.stage.connect('paint-view', () => {
+                if (cancelled.delivered) {
+                    checked = true;
+                    if (label.is_mapped() || label.get_opacity() !== 0)
+                        failed = true;
+                } else if (label.is_mapped() && label.get_paint_opacity() === 255) {
+                    shown = true;
+                }
+            });
+            try {
+                const late = await revealMessage(send, sequence - 1, waitFor);
+                let read = false;
+                check(!session.prepare(late, [size], () => { read = true; }, label) && !read,
+                    'cancelled request reached placement');
+                const result = liveResult(sequence);
+                const message = await revealMessage(send, sequence, waitFor);
+                handle = allocate(label, check, {session, message, result});
+                await waitFor(() => label.has_allocation(), 'no allocation before interruption');
+                if (visible) {
+                    check(handle.reveal(), 'initial reveal failed');
+                    await waitFor(() => shown, 'no paint before interruption');
+                }
+                await interrupt(member, 99, true);
+                await interrupt(member, sequence - 1);
+                check(label.visible && label.get_opacity() === (visible ? 255 : 0),
+                    'foreign or stale interruption retired the label');
+                await interrupt(member, sequence);
+                check(cancelled.delivered && !failed && !handle.reveal(), 'late withdrawal on ' + member);
+                global.stage.queue_redraw();
+                await waitFor(() => checked, 'no paint after interruption');
+                check(!failed && shown === visible, 'exposure after ' + member);
+            } finally {
+                global.stage.disconnect(paint);
+                handle?.cancel();
+                label.destroy();
+            }
+        }
+    } finally {
+        bus.signal_unsubscribe(id);
+        session.disable();
+    }
+}
+
 // Observe only the private fixture's name. Do not start the app or
 // fetch properties. The test process and sender were checked by the caller.
 export async function checkOwner(child, sender, lookupPid, send, visible, check, waitFor) {

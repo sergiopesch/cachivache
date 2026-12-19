@@ -244,6 +244,12 @@ def test_a_check_is_yes_only_for_a_clear_yes_and_any_failure_is_a_no():
     assert sure(ask=ask(0.87)) is False
     assert sure(ask=ask(0.87), yes_from=decide.QUIT_SURE_FROM) is True
     assert sure(ask=ask(0.78), yes_from=decide.QUIT_SURE_FROM) is False
+    # That line was measured on the first reader only: the second, asked
+    # because the first failed or has no key, keeps 0.9 (Codex on #762).
+    quit_line = {"yes_from": decide.QUIT_SURE_FROM, "fallback": ask(0.87)}
+    assert sure(ask=ask(error=TimeoutError()), **quit_line) is False
+    assert asyncio.run(decide.sure("close brave", "q?", openai_key="o", typesafe_key=None, **quit_line)) is False
+    assert sure(ask=ask(error=TimeoutError()), yes_from=decide.QUIT_SURE_FROM, fallback=ask(0.93)) is True
 
 
 def test_the_classifier_is_waited_for_when_the_tool_caller_names_a_site():

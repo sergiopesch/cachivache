@@ -131,6 +131,9 @@ if [ "${CACHIVACHE_TEST_SURFACE:-}" = 1 ]; then
   grep -q '^Layout Stop check passed' /tmp/shell.log
   grep -q '^Surface check passed' /tmp/shell.log
   if grep -q 'Spurious clutter_actor_allocate' /tmp/shell.log; then exit 1; fi
+elif [ "${CACHIVACHE_TEST_SURFACE:-}" = lifecycle ]; then
+  grep -q '^Lifecycle check passed' /tmp/shell.log
+  if grep -Eq 'Script failed|Spurious clutter_actor_allocate|CRITICAL' /tmp/shell.log; then exit 1; fi
 fi
 SH
 ```
@@ -413,6 +416,32 @@ ownership changes invalidate even a successful late reply. On reveal
 and before each paint the guard checks the child identifier, cached
 owner and connection state locally. It rejects a closed connection
 even while the proxy still remembers its owner.
+
+## Disable and re-enable in a private Shell
+
+Use the [headless command](#headless-wayland-check) on GNOME Shell 48
+with `CACHIVACHE_TEST_SURFACE=lifecycle` inside `env -i`. Run at both
+1366 × 768 and 1366 × 960. Look for `Lifecycle check passed`.
+
+The test loads [a fixture](../tests/cachivache-lifecycle@example.org/extension.js)
+directly from the checkout. It calls the Shell 48 extension manager's
+internal lifecycle methods to run the hooks without installing files
+or changing extension settings. The runner provides the binding for
+its own GTK child. No process starts from the enable hook.
+
+- Hold the first PID reply until a replacement session is ready.
+  The old verifier must fail and leave no reveal path.
+- Disable with a transparent label and again after a visible paint.
+  Both the label and its accessible text must be gone before the
+  disable call returns and stay gone through the next paint.
+- On each re-enable, try the delayed signal from the previous binding
+  and the spent number on the new path. Neither may read a result.
+  Only a fresh request may paint. Check for extra app window maps,
+  window or Shell key focus changes, and changes to either extension list.
+
+The manager unloads the fixture before the test exits. This checks
+the hooks in a disposable session. GNOME 50, installed use and the
+screen shield still need separate verification.
 
 ## The desktop launcher and an existing app
 

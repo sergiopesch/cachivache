@@ -17,12 +17,12 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex checked [app name loss](../../clients/linux/desktop/shell/README.md#cancelling-queued-sends-in-the-app)
-on `agent/codex/app-name-loss` (#709), following #873. GTK
-discarded pending work in 400 private bus trials and 40 Shell
-sessions. A separate 400 direct ownership transfers also passed.
-Next check fresh delivery in Shell after the app regains its name.
-Keep the prototype offline.
+Codex checked [app name recovery](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
+on `agent/codex/app-name-recovery` (#709), following #875. On
+the same connection the old label stayed hidden and a fresh request
+painted after verification in 40/40 private Shell runs. Next check
+how to pass one-use result requests from the app to the sender
+offline. Keep installed behaviour unchanged.
 
 Codex is checking delayed reveal requests after a Shell helper
 reconnect on `agent/codex/reveal-binding` (#709). Private bus and

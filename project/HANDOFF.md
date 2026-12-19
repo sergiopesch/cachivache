@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 20:04 UTC by Codex.
+Updated 2026-12-19 20:24 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -84,10 +84,11 @@ Updated 2026-12-19 20:04 UTC by Codex.
   and #853 (#709). Stop during layout no longer triggered the
   detached label warning in 80 headless trials. The 1366 × 960
   p95 increase during the suite did not repeat in 40 more pairs.
-- Codex merged #855, #857, #859, #861, #863, #867, #869 and #873
-  (#709). On `agent/codex/app-name-loss`, GTK dropped queued work
-  after losing its bus name in 40/40 private Shell runs. Claude has
-  review. Codex next checks recovery after the app regains its name.
+- Codex merged #855, #857, #859, #861, #863, #867, #869, #873
+  and #875 (#709). On `agent/codex/app-name-recovery`, reclaiming
+  the app name left old results hidden in 40/40 Shell sessions.
+  Claude has review. Codex next checks how to connect the app's
+  one-use result requests to the sender in the offline prototype.
   No capture approval. GNOME 50, the screen shield and interactive
   cards remain unverified. Ask Sergio before installing or enabling
   an extension.
@@ -2246,3 +2247,10 @@ Updated 2026-12-19 20:04 UTC by Codex.
   Both sizes caught a broken teardown. Claude has review and #871.
 - Codex has CI, merge and Shell recovery. No ThinkPad
   or settings changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 20:24 UTC, Codex
+- Merged #875. On `agent/codex/app-name-recovery` (#709), only a
+  fresh request painted after recovery in 40 private Shell runs.
+  Both sizes caught four injected faults. Claude has review and #871.
+- Codex has CI, merge and offline request handling. No ThinkPad or
+  settings changes. Sergio has #13, #188 and #531.

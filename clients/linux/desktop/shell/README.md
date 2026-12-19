@@ -453,7 +453,7 @@ its own GTK child. No process starts from the enable hook.
   GTK runs the withdrawn callback (which must send nothing) and
   deliberately sends a retry with the same number. Neither retry
   may reach the result reader. The third number can place a label.
-  Leave the first label transparent and reveal the next three.
+  Leave the first label transparent and reveal the next four.
 - Hold the fourth request in Shell and the fifth callback in GTK.
   On explicit disable the extension removes its listener and sends
   an empty `Disable` signal to GTK on that binding's reveal path.
@@ -476,6 +476,17 @@ its own GTK child. No process starts from the enable hook.
   separate probe from the same connection to the old path. Only
   the independent listener may receive it. Check the next paint
   before disabling the extension.
+- Before disabling the extension, let the same GTK connection reclaim
+  the app name with `DO_NOT_QUEUE`. Wait for the proxy to report
+  the original unique owner. GTK must still refuse new work. Retry
+  the held request and send another probe to the retired path.
+  Neither may reach placement. Check the listener, label and
+  accessible text again through the next paint.
+- Disable and re-enable for a fifth binding. Check the child's PID
+  again and require a new reveal path. Before sending Stop or Mask,
+  reject request 19 on the retired path and the already displayed
+  request 18 on the new path. Only fresh request 23 may paint.
+  Look for `Recovery check passed` and `Lifecycle check passed`.
 - After the last disable, GTK must refuse to queue new work.
   Check for extra app window maps, window or Shell key focus
   changes and changes to either extension list.

@@ -632,9 +632,16 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
         // Each binding reserves five numbers in GTK. Stop, Mask, the
         // fresh reveal, a held bus message and a held GTK callback.
         let previous;
-        for (const [sequence, visible, loseName] of [[3, false], [8, true], [13, true], [18, true, true]]) {
-            const session = await enable(lookupPid);
-            check(await session.ready, 'could not verify after re-enable');
+        for (const [sequence, visible, loseName] of [
+            [3, false], [8, true], [13, true], [18, true, true], [23, true],
+        ]) {
+            let verified = false;
+            const session = await enable(async (connection, name) => {
+                const pid = await lookupPid(connection, name);
+                verified = name === sender && pid === Number(child.get_identifier());
+                return pid;
+            });
+            check(await session.ready && verified, 'could not verify after re-enable');
             if (!previous) {
                 release();
                 check(!await old.ready && !old.revealPath, 'late verification revived a binding');
@@ -673,12 +680,14 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
                 if (visible) {
                     check(handle.reveal(), 'fresh reveal failed');
                     await waitFor(() => shown, 'missing fresh paint');
+                    if (previous?.lostName)
+                        print('Recovery check passed. Only a fresh binding painted after name recovery.');
                 }
                 send('sender-hold');
                 await waitFor(() => delivery.error || delivery.delayed, 'missing held signal');
                 if (delivery.error)
                     throw delivery.error;
-                previous = {delayed: delivery.delayed, sequence};
+                previous = {delayed: delivery.delayed, sequence, lostName: loseName};
                 if (loseName) {
                     // Observe the same notification after the session's own
                     // handler. Waiting a frame could hide a late unsubscribe.
@@ -716,8 +725,24 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
                 check(delivery.count === 6 && !delivery.error, 'listener survived disable or extra GTK signal');
                 check(!exposed && shown === visible, 'unexpected lifecycle paint');
                 if (loseName) {
-                    await disable(session, cleared);
                     print('Name loss check passed. The former owner could not reach the listener.');
+                    // Recover the same unique owner while the extension is
+                    // still active. Ownership alone must revive neither end.
+                    await exchange('reclaim-name');
+                    await waitFor(() => proxy.get_name_owner() === sender, 'missing original owner');
+                    await exchange('sender-disabled');
+                    expectRefusal(delivery.delayed);
+                    const replay = await revealMessage(send, path, number);
+                    check(replay.sender === sender && replay.path === path && replay.sequence === number,
+                        'wrong recovery probe');
+                    expectRefusal(replay);
+                    checked = false;
+                    global.stage.queue_redraw();
+                    await waitFor(() => checked, 'missing paint after reclaim');
+                    check(fixture.state === ExtensionState.ACTIVE && !session.revealPath &&
+                        !fixture.stateObj.subscription && delivery.count === 6 && cleared() && !exposed,
+                        'reclaim revived the retired binding');
+                    await disable(session, cleared);
                 }
             } finally {
                 if (paint)

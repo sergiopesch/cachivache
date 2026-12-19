@@ -519,12 +519,13 @@ separate verification.
 
 [RevealSender](reveal_sender.py) is the app side of the offline
 prototype. Keep one instance on the GTK main loop for the app's
-lifetime. It holds only a counter, a pending number and a callback.
+lifetime. The counter survives a change of helper.
 
-1. After verifying the helper, call `bind(emit)`. The trusted callback
-   sends one uint32 to that specific connection, unique destination
-   and reveal path. Bind again on reconnect, even to the same helper.
-   Call `bind(None)` immediately on disable, disconnect or owner loss.
+1. After verifying the helper, call `watch(connection, destination, emit, ready)`.
+   Watch only its unique D-Bus name on that connection. The watch
+   checks presence. The launcher still has to establish identity.
+   Before `ready()`, discard requests. The trusted `emit` callback
+   sends one uint32 to the verified destination and reveal path.
 2. Call `queue()` when accepting a requested result, before scheduling
    work. Keep its one-shot callback with that result. A newer request
    supersedes it. A missing callback means stay quiet. Never call
@@ -533,6 +534,12 @@ lifetime. It holds only a counter, a pending number and a callback.
    nonempty return value as the inclusive cancellation limit. This
    covers requests already in transit. Shell still checks ownership,
    replay, expiry and placement before display.
+4. Helper name loss clears the binding when GTK receives the
+   notification. The sender also checks for a closed local connection
+   just before emitting. Reconnect with a fresh watch. Late callbacks
+   from the old watch cannot bind or disconnect the new helper.
+   Call `bind(None)` on explicit disable, since the Shell process
+   can stay connected after it unloads an extension.
 
 Run from the repository root with PyGObject and a local D-Bus daemon.
 The test starts its own bus. No extension or desktop session is needed.
@@ -544,8 +551,15 @@ The test starts its own bus. No extension or desktop session is needed.
 
 Across 40 rebinds the receiver saw only reveals 2 and 5, Stop 3 and
 Mask 4, in that order per trial. Removing the pending reset in
-`bind` let reveal 1 reach the new path. Nothing here enables display
-in the installed app.
+`bind` let reveal 1 reach the new path.
+
+The test also disconnects 40 helpers on the private bus. It counts
+emission attempts locally because a send to a vanished destination
+could go unnoticed. After each loss notification it runs the held
+callback before any rebind or new request. Only the 40 fresh numbers
+(1, 3, …, 79) may reach the emitter. Finally it closes the local
+connection and runs a queued callback before the main loop resumes.
+Nothing here enables display in the installed app.
 
 ## One reveal per request
 

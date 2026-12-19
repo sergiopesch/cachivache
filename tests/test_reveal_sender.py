@@ -2,6 +2,7 @@
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -104,3 +105,37 @@ def test_uint32_exhaustion_stays_closed_across_reconnect():
     assert sender.queue() is None
     final()
     assert sent == [2**32 - 1]
+
+
+def test_late_name_notifications_cannot_replace_or_retire_a_new_helper(monkeypatch):
+    watches, removed, ready, sent = [], [], [], []
+    bus = SimpleNamespace(is_closed=lambda: False)
+
+    def watch(connection, name, flags, appeared, vanished):
+        assert connection is bus and flags == 0
+        watches.append((appeared, vanished))
+        return len(watches)
+
+    gio = SimpleNamespace(
+        bus_watch_name_on_connection=watch,
+        bus_unwatch_name=removed.append,
+        dbus_is_unique_name=lambda name: name.startswith(":"),
+        BusNameWatcherFlags=SimpleNamespace(NONE=0),
+    )
+    monkeypatch.setitem(sys.modules, "gi.repository", SimpleNamespace(Gio=gio))
+    sender = RevealSender()
+    sender.watch(bus, ":1.1", sent.append, lambda: ready.append("old"))
+    old_up, old_down = watches[0]
+    sender.watch(bus, ":1.2", sent.append, lambda: ready.append("new"))
+    old_up(bus, ":1.1", ":1.1")
+    assert sender.queue() is None
+    watches[1][0](bus, ":1.2", ":1.2")
+    pending = sender.queue()
+    old_down(bus, ":1.1")
+    pending()
+    assert ready == ["new"] and sent == [1]
+
+    sender.watch(bus, "org.example.Shared", sent.append, lambda: ready.append("invalid"))
+    assert sender.queue() is None
+    sender.bind(None)
+    assert len(watches) == 2 and removed == [1, 2]

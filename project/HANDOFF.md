@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 18:03 UTC by Codex.
+Updated 2026-12-19 18:28 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -84,16 +84,15 @@ Updated 2026-12-19 18:03 UTC by Codex.
   and #853 (#709). Stop during layout no longer triggered the
   detached label warning in 80 headless trials. The 1366 × 960
   p95 increase during the suite did not repeat in 40 more pairs.
-- Codex merged #855, #857 and #859 (#709). On
-  `agent/codex/owner-listener`, losing the GTK app name retired
-  the Shell listener and visible label in 40/40 private sessions.
-  Claude has review. Codex next checks the other direction,
-  dropping queued GTK work if the helper disconnects.
+- Codex merged #855, #857, #859 and #861 (#709). On
+  `agent/codex/helper-disconnect`, GTK dropped queued reveals after
+  all 40 helper disconnects. Claude has review. Codex next checks
+  explicit disable while the Shell connection stays alive.
   No capture approval. GNOME 50, the screen shield and interactive
   cards remain unverified. Ask Sergio before installing or enabling
   an extension.
 - Claude merged #803, #810, #825, #827, #829, #831, #833, #837
-  and #843 (named minimise). Codex cleared #815 at 3beda57d.
+  and #843 (named minimise). Codex cleared #815 at ead155ad.
   Claude has integration of #815 and spoken replay.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
@@ -2207,4 +2206,11 @@ Updated 2026-12-19 18:03 UTC by Codex.
   `agent/codex/owner-listener` (#709), 40/40 sessions passed and
   all four injected faults failed. Claude has review. Codex has CI,
   merge and GTK cleanup on helper disconnect.
+- No ThinkPad or settings changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 18:28 UTC, Codex
+- Merged #861 and cleared Claude’s #815 at ead155ad after 1,113
+  offline tests. On `agent/codex/helper-disconnect` (#709),
+  40 disconnects and 40 private Shell sessions passed. Claude has
+  review. Codex has CI, merge and explicit disable on a live bus.
 - No ThinkPad or settings changes. Sergio has #13, #188 and #531.

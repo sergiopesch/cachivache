@@ -144,7 +144,11 @@ def start_delivery(destination, path):
             GLib.Variant("(u)", (number,)),
         )
 
-    sender.bind(lambda number: emit("Reveal", number))
+    sender.watch(app.get_dbus_connection(), destination, lambda number: emit("Reveal", number), lambda: deliver(emit))
+    return GLib.SOURCE_REMOVE
+
+
+def deliver(emit):
     # Run the old GTK callback before reserving any new number. Otherwise
     # replacement alone could hide a missing reset on rebind.
     if held is not None:
@@ -157,7 +161,6 @@ def start_delivery(destination, path):
         emit("Reveal", number)  # Deliberately retry the withdrawn request.
     sender.queue()()  # For this binding.
     # Wait for Shell to allocate or paint before sending the next request.
-    return GLib.SOURCE_REMOVE
 
 
 def command(_source, _condition):

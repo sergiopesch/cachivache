@@ -17,10 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is testing cancellation during delivery on
-`agent/codex/cancel-delivery` (#709), following #774. Check that
-Shell masks the view without waiting on WebKit and a hidden answer
-stays unread. Keep the extension disconnected.
+Codex is checking reuse with an existing unread answer on
+`agent/codex/reuse-unread` (#709), following #776. Verify the
+unread count on a confirmed switch and both withdrawal paths in
+the disconnected WebKit fixture.
 
 Codex is binding the Shell paint guard to the current request on
 `agent/codex/guard-owner` (#709). Exercise replacement and stale

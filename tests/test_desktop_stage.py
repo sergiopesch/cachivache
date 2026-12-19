@@ -1198,3 +1198,77 @@ def test_shown_reply_over_the_local_socket():
         server.settimeout(1)
         with server.makefile("rb") as reader:
             assert json.loads(reader.readline()) == {"type": "shown", "card": "c_1", "ack": "token"}
+
+
+def _viewed(cid, seq, **extra):
+    return json.dumps(dict(type="viewed", card=cid, state="ready", paint_seq=seq) | extra)
+
+
+def test_only_the_visible_current_result_is_read_and_cannot_confirm_disclosure():
+    st = stage_page.PageState(_Clock(), embedded=True)
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_working())
+    st.from_page(_shown("w_1", 1, "pending"))
+    assert not st.unread
+    st.from_brain(_card("c_1"))
+    assert not st.unread
+    st.from_page(_shown("c_1", 2))
+    st.from_brain(_sending())
+    st.from_page(_shown("c_1", 3))
+    st.from_brain(_card("c_2"))
+    st.from_page(_shown("c_2", 4))
+    assert st.unread == 2
+    assert st.from_page(_viewed("c_1", 3)) == []  # hidden native window
+    for report in (_viewed("c_1", 2), _viewed("c_1", 3, state="pending"), _viewed("c_1", 3, disclosed=True)):
+        assert st.from_page(report, mapped=True) == []
+    assert st.unread == 2
+    assert st.from_page(_viewed("c_1", 3), mapped=True) == [("results",)]
+    assert st.unread == 1
+    assert st.from_page(_viewed("c_1", 3), mapped=True) == []
+    assert st.from_page(_shown("c_1", 3).replace("shown", "painted")) == [("painted", "c_1", "ready", 0)]
+    st.from_brain(_card("c_1"))
+    st.from_page(_shown("c_1", 5))
+    assert st.unread == 1
+    assert st.from_brain({"type": "dismiss", "id": "c_2"})[0] == ("results",)
+    assert st.unread == 0 and st.results == {"c_1"}
+    st.from_brain({"type": "dismiss", "id": "c_1"})
+    st.from_brain(_card("c_1"))
+    st.from_page(_shown("c_1", 6))
+    assert st.from_page(_viewed("c_1", 3), mapped=True) == []
+    assert st.unread == 1
+
+
+@pytest.mark.parametrize("reset", ["mask", "disconnected", "gone"])
+def test_replaying_a_read_result_does_not_mark_it_unread(reset):
+    st = stage_page.PageState(_Clock(), embedded=True)
+    st.from_page('{"type":"loaded"}')
+
+    def publish_pair(i):
+        st.from_brain(_card("seen"))
+        st.from_page(_shown("seen", i))
+        st.from_brain(_card("waiting"))
+        st.from_page(_shown("waiting", i + 1))
+
+    publish_pair(1)
+    st.from_page(_viewed("seen", 1), mapped=True)
+    assert st.unread == 1
+    getattr(st, reset)()
+    assert not st.unread and not st.results
+    st.from_page('{"type":"loaded"}')
+    publish_pair(3)
+    assert not st.from_page(_viewed("waiting", 2), mapped=True)
+    assert st.unread == 1
+    assert st.from_page(_viewed("waiting", 4).replace("viewed", "evicted")) == [("results",)]
+    assert not st.unread
+
+
+def test_notice_eviction_does_not_hide_the_replacement_before_shown():
+    st = stage_page.PageState(_Clock(), embedded=True)
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_card("notice"))
+    st.from_page(_shown("notice", 1))
+    st.from_brain(_card("answer"))
+    assert st.from_page(_shown("notice", 1).replace("shown", "evicted")) == [("results",)]
+    assert st.unread == 0
+    assert st.from_page(_shown("answer", 2)) == [("present", False)]
+    assert st.unread == 1

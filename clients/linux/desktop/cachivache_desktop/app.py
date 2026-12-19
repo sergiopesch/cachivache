@@ -72,6 +72,7 @@ class CachivacheApp(BaseApp):
         self.stage_ready = False
         self.stage_window = None
         self.has_results = False
+        self.unread_results = 0
         self.results_only = False
         self.stage_port: int | None = None
         self.quitting = False
@@ -199,13 +200,14 @@ class CachivacheApp(BaseApp):
         if self.stage is not None and not self.quitting:
             self.stage.send_shown(card, ack)
 
-    def _stage_results(self, available: bool, reveal: bool = False) -> None:
-        if not self.quitting and self.has_results != available:
+    def _stage_results(self, available: bool, reveal: bool = False, *, unread: int) -> None:
+        if not self.quitting and (self.has_results != available or self.unread_results != unread):
             # On Stop, never uncover the status history in a window that
             # appeared solely to show a spoken result.
             if not available and self.results_only and self.window.results.get_active():
                 self.window.set_visible(False)
             self.has_results = available
+            self.unread_results = unread
             self.refresh()
 
         if available and reveal and not self.quitting and StatusWindow is not None:
@@ -271,10 +273,11 @@ class CachivacheApp(BaseApp):
                 autostart_path().exists(),
                 bool(self.config and self.config.keys_command),
                 has_results=self.has_results,
+                unread=self.unread_results,
             )
             hint = self.status.hint
             self.tray.update(
-                icon_name(self.status.phase, has_results=self.has_results),
+                icon_name(self.status.phase, has_results=self.unread_results > 0),
                 self.status.phase == Phase.ERROR,
                 f"Cachivache: {self.status.headline}",
                 hint,

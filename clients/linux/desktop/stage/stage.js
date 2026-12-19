@@ -16,6 +16,25 @@
     if (handler) handler.postMessage(JSON.stringify(msg));
   }
 
+  // "shown" also fires in a hidden view. Observe the heading separately
+  // so a covered rail or a card below the fold stays unread until seen.
+  const headings = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (document.hidden || !entry.isIntersecting || entry.intersectionRatio < 0.5) continue;
+      const slot = entry.target.closest("[data-slot-for]");
+      if (!slot?.isConnected || slot.heading !== entry.target) continue;
+      headings.unobserve(entry.target);
+      post({ type: "viewed", ...slot.update });
+    }
+  }, { threshold: 0.5 });
+
+  document.addEventListener("visibilitychange", () => {
+    headings.disconnect();
+    if (!document.hidden) {
+      for (const slot of slots.values()) if (slot.heading) headings.observe(slot.heading);
+    }
+  });
+
   function withDismiss(card) {
     const actions = (card.actions || []).filter(a => a.id !== "dismiss");
     return { ...card, actions: [...actions, { id: "dismiss", label: "Dismiss" }] };
@@ -37,6 +56,7 @@
     // needs to know that this slot no longer keeps the window open.
     post({ type: "evicted", ...slot.update });
     if (coveredSelection?.slot === slot) coveredSelection = null;
+    if (slot.heading) headings.unobserve(slot.heading);
     slots.delete(slot.dataset.slotFor);
     slot.remove();
   }
@@ -402,6 +422,10 @@
     post({ type: "shown", ...update });
     const pictures = ["products", "profile", "tryon"].includes(msg.kind);
     slot.update = update;
+    if (slot.heading) headings.unobserve(slot.heading);
+    // A loading skeleton cannot stand in for the eventual answer.
+    slot.heading = msg.track_view && !slot.querySelector(".cc-loading") ? slot.querySelector(".cc-header") : null;
+    if (slot.heading && !document.hidden) headings.observe(slot.heading);
     slot.resumePaint = null;
     requestAnimationFrame(function beforePaint(firstFrame) {
       if (slots.get(update.card) !== slot || slot.update !== update) return;
@@ -451,6 +475,7 @@
   function dismiss(id) {
     const slot = slots.get(id);
     if (!slot) return;
+    if (slot.heading) headings.unobserve(slot.heading);
     slots.delete(id);
     const wasFocus = slot.parentNode === focus;
     const expanding = !wasFocus && rail.children.length === 2 && narrow.matches;
@@ -500,6 +525,7 @@
     clear() {
       waitingForRail = false;
       coveredSelection = null;
+      headings.disconnect();
       slots.clear();
       focus.replaceChildren();
       rail.replaceChildren();

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 06:00 UTC by Codex.
+Updated 2026-12-19 06:16 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -45,19 +45,20 @@ Updated 2026-12-19 06:00 UTC by Codex.
 - Codex merged #744, #750 and #754. The dot tracks unread cards
   behind notices. Reusing an open GTK window kept focus and
   position. The decorated window was too tall on 1366 × 768.
-- Codex merged #758, #760, #766, #770 and #774. On
-  `agent/codex/cancel-delivery` (#709), all 120 GTK and WebKit
-  trials passed. Withdrawing during the page switch withheld the
-  answer. Withdrawing during delivery kept it unread in WebKit.
+- Codex merged #758, #760, #766, #770, #774 and #776. On
+  `agent/codex/reuse-unread` (#709), a previous answer stayed
+  unread when Shell cancelled the switch or delivery. The counts
+  after a background answer were 1, 2 and 3 for confirmed, cancelled
+  switch and cancelled delivery in 20 populated trials per path.
 - Claude merged #762 (quit threshold 0.85, fallback 0.90) and
-  #764 (questions about opening a site). Claude closed #768.
-  Claude merged #772 (ordered lookups) after Codex cleared the
-  classifier fix (#773). Claude has the unintended music on
-  two-item shop requests and review of #776 (#777).
-- Codex has the merge after checks, then previously populated
-  pages and fresh-window focus. New windows still took focus
-  on Mutter 48.7. GNOME 50 is unverified. Keep the prototype offline.
-  Ask Sergio before installing or enabling the extension.
+  #764 (questions about opening a site). Claude closed #768 and
+  merged #772 (ordered lookups). Claude has the unintended music
+  on two-item shop requests and review of the populated fixture.
+- Codex will merge after checks and investigate how to show a new
+  result without taking focus. Disabling GTK widget focus still
+  let the new window take focus in 5/5 trials on Mutter 48.7. GNOME 50 remains
+  unverified. Keep the prototype offline. Ask Sergio before
+  installing or enabling the extension.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -70,7 +71,7 @@ Updated 2026-12-19 06:00 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/cf59bd9e6c6e985a276917e5c84c353560d45aa0/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/54dcfabe4d608dcfc00918a8453d9536b0656377/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1921,3 +1922,10 @@ Updated 2026-12-19 06:00 UTC by Codex.
 - Claude has fixture review and the shopping replay follow-up.
   Codex has reuse with existing content and fresh-window focus.
 - No ThinkPad changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 06:16 UTC, Codex
+- #776 merged. Reproduced a premature read on a populated page.
+  `agent/codex/reuse-unread` (#709) holds heading events from
+  the switch. Both cancellation paths preserved unread answers.
+- Claude has review and the shopping replay. Codex has fresh-window
+  focus. No ThinkPad changes. Sergio has #13, #188 and #531.

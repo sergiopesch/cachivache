@@ -71,18 +71,20 @@ and checks that GTK refuses the cancelled switch.
 
 The fixture separates three events on the same one-use request.
 
-1. GTK switches to the empty page. The stack child mapped synchronously
+1. GTK switches to Results. The stack child mapped synchronously
    in these runs. A hidden actor may never get another frame, so the
    switch reply does not depend on a GTK paint.
 2. Shell rechecks the plan and sends the answer. GTK acknowledges
    submission immediately, even when WebKit has yet to render the card.
 3. After a Shell paint with the guard still valid, Shell confirms the
    placement. GTK rejects early, duplicate, superseded and retired
-   confirmations. The WebKit fixture counts the card as read only after
-   both this confirmation and a matching heading observation. It can
-   hold one early observation and discards it on unmap.
+   confirmations. WebKit can report a previous heading as soon as GTK
+   switches pages, even if Shell has already masked the window. From
+   the start of the switch the fixture holds one observation per live
+   result. It counts a result as read only after both confirmation
+   and a matching heading observation. Unmapping drops the observations.
 
-Each cancellation test calls the guard's stop function just after
+With the default empty page, each cancellation test calls the guard's stop function just after
 writing a command and before reading the reply. The actor must
 leave the pick tree immediately and stay masked through a Shell paint
 after the reply.
@@ -153,6 +155,20 @@ use `WEBKIT_DISABLE_DMABUF_RENDERER=1` for WebKit in that environment.
 | `CACHIVACHE_TEST_CANCEL_SWITCH=1` | `Cancellation check passed` |
 | `CACHIVACHE_TEST_CANCEL_DELIVERY=1` | `Delivery check passed` |
 
+To test an existing answer, add `CACHIVACHE_TEST_POPULATED=1` to
+the taller WebKit run. Repeat without cancellation and with each
+cancellation flag separately. Look for `Population check passed`.
+The first background answer must arrive behind the status page with
+one unread result, a marked tray icon and no map or focus change.
+The fixture then checks these counts after withdrawal and a final
+background answer.
+
+| Placement | Unread | Which answers remain unread |
+| --- | --- | --- |
+| Confirmed before overlap | 1 | Only the final answer. Both earlier headings were observed. |
+| Cancelled during the switch | 2 | The previous and final answers. Delivery was skipped. |
+| Cancelled during delivery | 3 | All three answers. Shell never confirmed the placement. |
+
 The fixture inspects actor state. It cannot certify the final pixels,
 keyboard focus on a new map, input routing across the whole surface
 or the fit of every WebKit card.
@@ -221,10 +237,10 @@ The private pipe tests delayed delivery to GTK. The ID correlates a
 reply with a request and does not authenticate a peer. Real integration
 must authenticate the connection and invalidate both ends on disconnect.
 The fixture covers cancellation during the switch and delivery on
-an initially empty page. Its confirmation applies only to the unread
-count of one synthetic answer. It cannot authorize a camera or provider
-disclosure. Existing page content, withdrawal during confirmation and
-peer loss remain unverified. Keep the prototype disconnected.
+an empty page and one with a single unread answer. Confirmation applies
+only to the unread count. It cannot authorize a camera or provider
+disclosure. Larger pages, withdrawal during confirmation and peer loss
+remain unverified. Keep the prototype disconnected.
 
 The GNOME 50 APIs, bounds of actual painted content, ownership checks and
 first-frame and focus behaviour still need verification in Shell.

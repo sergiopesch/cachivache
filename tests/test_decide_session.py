@@ -587,3 +587,67 @@ def test_an_off_list_site_needs_the_classifier_to_have_meant_another_site(monkey
     _sure(monkeypatch, True)
     seen, planned, asked = _go(monkeypatch, "Take me to that page I like.")
     assert not _opens(seen)
+
+
+def test_a_bare_spoken_open_keeps_its_shortcut(monkeypatch):
+    heard = []
+    _decides(monkeypatch, ("ignore", {"reason": "x"}), heard=heard)
+    seen, planned, asked = _go(monkeypatch, "Open YouTube.")
+    assert _opens(seen) == ['open "https://www.youtube.com/"'] and not heard
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "How do I open GitHub?",  # round 35: opened it 3 of 3
+        "Don't open YouTube, I am working.",
+        "No abras YouTube ahora.",
+        "Open GitHub in Firefox for me.",  # opened Firefox 3 of 3
+        # Codex on #716: a choice, a change of mind, a later time.
+        "Open YouTube or Gmail?",
+        "Open Gmail no wait",
+        "Open YouTube tomorrow",
+        "Open the calculator or the files",
+        "Abre YouTube mañana",
+        "Open YouTube next Friday",  # a known site with a tail is not an app of that name
+        "Open YouTube next week",
+        "Open YouTube without sound",
+    ],
+)
+def test_a_sentence_that_is_more_than_the_bare_open_is_read_by_the_decision_step(monkeypatch, said):
+    heard = []
+    _decides(monkeypatch, ("ignore", {"reason": "not a request to open"}), heard=heard)
+    seen, planned, asked = _go(monkeypatch, said)
+    assert len(heard) == 1 and not _opens(seen) and not planned
+
+
+@pytest.mark.parametrize(
+    "said, line",
+    [
+        ("Open Webex.", 'open "Webex"'),  # names that only look like site words
+        ("Open WebStorm.", 'open "WebStorm"'),
+        ("Open Firefox for me.", 'open "Firefox"'),
+        ("Open Firefox Developer Edition.", 'open "Firefox Developer Edition"'),
+        ("Open the calculator", 'open "calculator"'),
+    ],
+)
+def test_a_plain_app_name_keeps_its_shortcut(monkeypatch, said, line):
+    heard = []
+    _decides(monkeypatch, ("ignore", {"reason": "x"}), heard=heard)
+    seen, planned, asked = _go(monkeypatch, said)
+    assert _opens(seen) == [line] and not heard
+
+
+def test_a_site_named_as_a_website_is_not_looked_up_as_an_app(monkeypatch):
+    # Round 35: "open the <name> website" ran open "<name> website" (no such app).
+    _decides(monkeypatch, ("open_site", {"site": "bbc.co.uk"}), fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Open the BBC website.")
+    assert _opens(seen) == ['open "https://bbc.co.uk/"'] and not planned
+
+
+def test_without_the_decision_step_the_phrase_rule_stands(monkeypatch):
+    heard = []
+    _decides(monkeypatch, ("ignore", {"reason": "x"}), heard=heard)
+    seen, planned, asked = _go(monkeypatch, "Open the calculator website.", on=False)
+    assert not heard and _opens(seen)

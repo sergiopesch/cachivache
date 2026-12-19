@@ -1422,7 +1422,7 @@ class Session:
         if key is None and provider is None:
 
             def matched(words):
-                return instant.match(
+                found = instant.match(
                     words,
                     last_scroll=self.last_scroll,
                     now=self.clock.now(),
@@ -1438,6 +1438,11 @@ class Session:
                     supports_url_brave="open.url_brave" in self.capabilities,
                     supports_music_search=self.music_search_ok(),
                 )
+                if found is not None and found.kind == "open" and stt_ms is not None and self._read_first(text, found):
+                    # The phrase rule only sees "open <name>" somewhere in the
+                    # sentence. The decision step reads the whole of it.
+                    return None
+                return found
 
             if stt_ms is not None:
                 # A misheard "um" for every spoken request; "Playhouse music"
@@ -1771,6 +1776,54 @@ class Session:
                         with suppress(Exception):
                             await self.stage.dismiss(stream.cid)
 
+    # A name the phrase rule took for an app is a bare name only when none
+    # of its words is a joiner, a change of mind, a time or a word for a web
+    # page ("YouTube or Gmail", "Gmail no wait", "YouTube tomorrow", "BBC
+    # website" are sentences, not names). Whole words, so Webex and WebStorm
+    # are names.
+    _NOT_A_NAME = re.compile(
+        r"\b(?:or|and|but|no|not|nor|wait|instead|actually|maybe|perhaps|then|later|tomorrow|tonight|today|now|soon"
+        r"|after|before|when|if|unless|website|site|page|homepage|web|tab|link"
+        r"|o|y|pero|ni|espera|mejor|quiz[aá]s?|luego|despu[eé]s|ma[nñ]ana|hoy|ahora|cuando|si|sitio|p[aá]gina|pesta[nñ]a)\b",
+        re.I,
+    )
+    # "… in Firefox", "… con Chrome": the browser is where, not what.
+    _IN_BROWSER = re.compile(
+        r"\b(?:in|on|with|using|through|via|en|con|desde)\s+(?:the\s+|el\s+)?"
+        r"(?:firefox|chrome|chromium|safari|edge|opera|tor|vivaldi|brave)\b",
+        re.I,
+    )
+
+    def _read_first(self, said: str, intent) -> bool:
+        """Whether a spoken sentence the phrase rules read as an `open` goes
+        to the decision step instead (round 35: "how do I open X?" opened X,
+        "open X in Firefox" opened Firefox, "open the X website" looked for
+        an app of that name). The shortcut is kept only for a bare target:
+        a site from the brain's list or a plain name, in a sentence that is
+        not a question, a refusal, a request to close or about where to open
+        it. Only when the decision step can run; the bare command keeps its
+        1 to 3 ms."""
+        from ..tools import answer as answers
+
+        if not self._decide_services():
+            return False
+        heard = said.replace("\u2019", "'").replace("\u2018", "'")
+        if answers.wondered(heard) or self._NO_OPEN.search(heard) or self._NOT_OPEN.search(heard):
+            return True
+        if self._IN_BROWSER.search(heard):
+            return True
+        if instant.is_site(intent.text):
+            # The listed site was the whole target; anything said after it
+            # that is not a name ("tomorrow", "or Gmail") still needs reading.
+            return bool(self._NOT_A_NAME.search(heard.split(None, 1)[1] if " " in heard.strip() else ""))
+        words = intent.text.lower().split()
+        if len(words) > 1 and any(" ".join(words[:n]) in instant._SITES for n in (1, 2) if n < len(words)):
+            # A site the brain knows followed by more words ("YouTube next
+            # Friday", "YouTube without sound") is a qualified request for
+            # that site, not an app of that whole name.
+            return True
+        return bool(self._NOT_A_NAME.search(intent.text))
+
     def _decide_services(self) -> list[str]:
         """The services a whole utterance goes to for the decision step, or
         [] when it is off or cannot run here."""
@@ -2003,7 +2056,7 @@ class Session:
         if command is not None:
             # A question asked sideways is never a command (as for DO).
             intent = None if answers.wondered(said) else self._routed_intent(command, said)
-            if intent is None:
+            if intent is None or intent is self._REFUSED_OPEN:
                 log(f"task {t.id} decide: {call.name} has no instant line")
                 return None
             await self._clear_stage(True)
@@ -2032,6 +2085,10 @@ class Session:
     )
     _DO_VOLUME = re.compile(r"[+-]?\d{1,3}|mute|unmute")
 
+    # What `_routed_intent` returns for an open his own words refuse or
+    # only ask about: no instant line, and no planner either.
+    _REFUSED_OPEN = object()
+
     def _routed_intent(self, command, request):
         """The instant line for a command the router wrote for `request`, or
         None (plan it instead). Only the operations the router's prompt
@@ -2039,6 +2096,19 @@ class Session:
         volume step, level or mute, an app by name (never a folder), a site
         from the brain's list. Never typed text, a click, a key press, an
         output or device switch."""
+        # Refusal first, on what the command means, whatever this client
+        # can run: an open his words refuse or only ask about is never
+        # planned either (Codex on #716: without open.url it was).
+        meant = instant.match(
+            command,
+            platform=self.platform,
+            supports_media=True,
+            supports_now_playing=True,
+            supports_url=True,
+            supports_url_brave=True,
+        )
+        if meant is not None and meant.kind == "open" and self._NO_OPEN.search(request.replace("\u2019", "'")):
+            return self._REFUSED_OPEN
         if self.mode == "guide" or self.private_capture:
             return None
         intent = instant.match(
@@ -2185,8 +2255,10 @@ class Session:
                 intent = self._routed_intent(out.text, request)
             log(
                 f"task {t.id} router: DO after {out.ms.get('route', 0):.0f}ms "
-                f"-> {intent.kind if intent else 'no instant line'}"
+                f"-> {getattr(intent, 'kind', 'no instant line')}"
             )
+            if intent is self._REFUSED_OPEN:
+                return await self._asked_not_told(t, "a question or refusal about opening")
             if intent is not None:
                 return await self.run_instant(t, intent, stt_ms=b.stt_ms, budget=self._left(started))
             out = None

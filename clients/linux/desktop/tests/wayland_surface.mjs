@@ -253,20 +253,24 @@ export async function checkSurface(other, check, waitFor) {
 
 // No exported method. The test bus delivers unicast signals from two
 // different connections. Only the app is allowed to issue requests.
-async function revealMessage(send, sequence, waitFor) {
+function newRevealPath() {
+    return '/test/reveal/r' + GLib.uuid_string_random().replaceAll('-', '');
+}
+
+async function revealMessage(send, destinationPath, sequence, waitFor) {
     const bus = Gio.DBus.session;
     const destination = bus.get_unique_name();
     const iface = 'org.example.CachivacheTest';
     let message;
-    const id = bus.signal_subscribe(null, iface, 'Reveal', '/test', null,
-        Gio.DBusSignalFlags.NO_MATCH_RULE, (connection, sender, _path, _iface, _name, args) => {
-            message = {connection, sender, sequence: args.deepUnpack()[0]};
+    const id = bus.signal_subscribe(null, iface, 'Reveal', null, null,
+        Gio.DBusSignalFlags.NO_MATCH_RULE, (connection, sender, path, _iface, _name, args) => {
+            message = {connection, sender, path, sequence: args.deepUnpack()[0]};
         });
     try {
         if (send)
-            send(`reveal ${destination} ${sequence}`);
+            send(`reveal ${destination} ${sequence} ${destinationPath}`);
         else
-            bus.emit_signal(destination, '/test', iface, 'Reveal', new GLib.Variant('(u)', [sequence]));
+            bus.emit_signal(destination, destinationPath, iface, 'Reveal', new GLib.Variant('(u)', [sequence]));
         await waitFor(() => message, 'missing reveal signal');
         return message;
     } finally {
@@ -297,7 +301,7 @@ export async function checkInterrupt(child, sender, lookupPid, send, mode, check
     const visible = mode !== 'pending-cancel';
     const probe = mode === 'visible-frame' ? await import('./wayland_frame.mjs') : null;
     const proxy = await appProxy();
-    const session = createSurfaceSession(global, Main, proxy, sender, child, lookupPid, clock);
+    const session = createSurfaceSession(global, Main, proxy, sender, child, lookupPid, clock, newRevealPath);
     check(session && await session.ready, 'could not bind for cancellation');
     const bus = proxy.get_connection();
     const destination = bus.get_unique_name();
@@ -348,12 +352,12 @@ export async function checkInterrupt(child, sender, lookupPid, send, mode, check
                 }
             });
             try {
-                const late = await revealMessage(send, sequence - 1, waitFor);
+                const late = await revealMessage(send, session.revealPath, sequence - 1, waitFor);
                 let read = false;
                 check(!session.prepare(late, [size], () => { read = true; }, label) && !read,
                     'cancelled request reached placement');
                 const result = liveResult(sequence);
-                const message = await revealMessage(send, sequence, waitFor);
+                const message = await revealMessage(send, session.revealPath, sequence, waitFor);
                 handle = allocate(label, check, {session, message, result});
                 await waitFor(() => label.has_allocation(), 'no allocation before interruption');
                 cancelled.watch = watchLabel(label);
@@ -406,7 +410,7 @@ export async function checkInterrupt(child, sender, lookupPid, send, mode, check
 // fetch properties. The test process and sender were checked by the caller.
 export async function checkOwner(child, sender, lookupPid, send, visible, check, waitFor) {
     const proxy = await appProxy();
-    const bind = process => createSurfaceSession(global, Main, proxy, sender, process, lookupPid, clock);
+    const bind = process => createSurfaceSession(global, Main, proxy, sender, process, lookupPid, clock, newRevealPath);
     // Keep a second child alive while checking the real app's bus name.
     const other = Gio.Subprocess.new(['/usr/bin/cat'], Gio.SubprocessFlags.STDIN_PIPE);
     try {
@@ -427,7 +431,7 @@ export async function checkOwner(child, sender, lookupPid, send, visible, check,
     });
     try {
         const result = liveResult(1, 500000);
-        const message = await revealMessage(send, 1, waitFor);
+        const message = await revealMessage(send, expiring.revealPath, 1, waitFor);
         const handle = allocate(pending, check, {session: expiring, message, result});
         await waitFor(() => pending.has_allocation(), 'no allocation before expiry');
         if (visible) {
@@ -444,6 +448,7 @@ export async function checkOwner(child, sender, lookupPid, send, visible, check,
         expiring.disable();
         pending.destroy();
     }
+    let delayed;
     for (const exit of [false, true]) {
         const session = bind(child);
         check(session && await session.ready, 'could not bind the fixture owner');
@@ -453,15 +458,25 @@ export async function checkOwner(child, sender, lookupPid, send, visible, check,
             // Repeat the first request after disable and rebind. A fresh
             // actor and free space must not let an old request through.
             for (const sequence of exit ? [2, 1] : [99]) {
-                const invalid = await revealMessage(exit ? send : null, sequence, waitFor);
+                const invalid = await revealMessage(exit ? send : null, session.revealPath, sequence, waitFor);
                 check(invalid.sender === (exit ? sender : proxy.get_connection().get_unique_name()) &&
                     invalid.sequence === sequence, 'wrong test signal');
                 let observed = false;
                 const refused = session.prepare(invalid, [size], () => { observed = true; }, label);
                 check(!refused && !observed, 'unauthorized or replayed request reached placement');
             }
-            const result = liveResult(exit ? 3 : 2);
-            const message = await revealMessage(send, result.sequence, waitFor);
+            if (exit) {
+                // Dispatch the held callback only after re-verifying the
+                // same live child. Its number was never spent.
+                let observed = false;
+                check(delayed.sender === sender && delayed.sequence === 3 &&
+                    delayed.connection === proxy.get_connection() && delayed.path !== session.revealPath,
+                    'wrong delayed signal');
+                check(!session.prepare(delayed, [size], () => { observed = true; }, label) && !observed,
+                    'accepted an undelivered reveal from a retired binding');
+            }
+            const result = liveResult(exit ? 4 : 2);
+            const message = await revealMessage(send, session.revealPath, result.sequence, waitFor);
             const handle = allocate(label, check, {session, message, result});
             paint = global.stage.connect('paint-view', () => {
                 if (disabled || proxy.get_name_owner() !== sender) {
@@ -473,6 +488,8 @@ export async function checkOwner(child, sender, lookupPid, send, visible, check,
                 }
             });
             await waitFor(() => label.has_allocation(), 'missing label allocation');
+            if (exit)
+                print('Rebind check passed. Refused the delayed reveal and accepted a fresh one.');
             if (visible) {
                 check(handle.reveal(), 'could not show the label');
                 await waitFor(() => shown, 'no paint before teardown');
@@ -481,6 +498,7 @@ export async function checkOwner(child, sender, lookupPid, send, visible, check,
                 send('quit');
                 await waitFor(() => !proxy.get_name_owner(), 'app name still owned');
             } else {
+                delayed = await revealMessage(send, session.revealPath, 3, waitFor);
                 session.disable();
                 disabled = true;
             }
@@ -520,7 +538,8 @@ export async function checkAppLaunch(lookupPid, check, waitFor) {
         children.push(child);
         return child;
     }
-    const bind = child => createSurfaceSession(global, Main, proxy, proxy.get_name_owner(), child, lookupPid, clock);
+    const bind = child => createSurfaceSession(global, Main, proxy, proxy.get_name_owner(),
+        child, lookupPid, clock, newRevealPath);
     // Owning the name can precede do_startup and its SIGTERM handler.
     // Wait for an app main-loop reply on this verified unique connection.
     async function ready(sender) {
@@ -551,7 +570,7 @@ export async function checkAppLaunch(lookupPid, check, waitFor) {
         check(proxy.get_name_owner() === first, 'forwarding changed owner');
         // The desktop entry point has no request interface. Simulate
         // the bus callback here, using the verified launch.
-        const message = {connection: proxy.get_connection(), sender: first, sequence: 1};
+        const message = {connection: proxy.get_connection(), sender: first, path: session.revealPath, sequence: 1};
         handle = allocate(label, check, {session, message, result: liveResult(1)});
         await waitFor(() => label.has_allocation(), 'no app label allocation');
         check(handle.reveal(), 'primary could not reveal');
@@ -572,7 +591,7 @@ export async function checkAppLaunch(lookupPid, check, waitFor) {
         const fresh = makeLabel();
         try {
             const request = liveResult(1);
-            const nextMessage = {...message, sender: secondOwner};
+            const nextMessage = {...message, sender: secondOwner, path: replacement.revealPath};
             check(!session.prepare({...message, sequence: 2}, [size], () => request, fresh),
                 'old session accepted a new request');
             check(!replacement.prepare(message, [size], () => request, fresh), 'accepted a stale sender');

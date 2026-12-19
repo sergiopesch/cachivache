@@ -121,16 +121,57 @@ def test_install_stops_at_someone_elses_pre_commit(repo: Path) -> None:
     assert not (hooks / "pre-push").exists()  # nothing half-installed
 
 
-def test_install_follows_an_existing_hooks_path(repo: Path, tmp_path: Path) -> None:
-    custom = tmp_path / "team-hooks"
-    custom.mkdir()
-    git(repo, "config", "core.hooksPath", str(custom))
+def test_install_leaves_a_custom_hooks_path_alone(repo: Path, tmp_path: Path) -> None:
+    """A custom path may be shared with other projects or differ per worktree."""
+    for value in (str(tmp_path / "team-hooks"), ".githooks"):
+        git(repo, "config", "core.hooksPath", value)
 
+        result = install(repo)
+
+        assert result.returncode == 1
+        assert "NOT on" in result.stderr and "scan-secrets.sh" in result.stderr
+        assert not (tmp_path / "team-hooks").exists()
+        assert not (repo / ".githooks").exists()
+        assert not (repo / ".git" / "hooks" / "pre-commit").exists()
+
+
+def test_install_leaves_a_hooks_path_from_the_users_config_alone(repo: Path, tmp_path: Path) -> None:
+    shared = tmp_path / "shared-hooks"
+    shared.mkdir()
+    global_config = tmp_path / "gitconfig"
+    global_config.write_text(f"[core]\n\thooksPath = {shared}\n")
+
+    result = subprocess.run(
+        [str(repo / "scripts" / "hooks" / "install.sh")],
+        text=True,
+        capture_output=True,
+        env={**os.environ, "GIT_CONFIG_GLOBAL": str(global_config), "GIT_CONFIG_SYSTEM": os.devnull},
+    )
+
+    assert result.returncode == 1
+    assert list(shared.iterdir()) == []  # other projects' git is untouched
+
+
+def test_a_linked_worktree_is_scanned_too(repo: Path, tmp_path: Path) -> None:
     assert install(repo).returncode == 0
+    linked = tmp_path / "linked"
+    git(repo, "worktree", "add", "-q", "-b", "topic", str(linked))
 
-    assert git(repo, "config", "--get", "core.hooksPath").stdout.strip() == str(custom)
-    assert (custom / "pre-commit").exists() and (custom / "pre-push").exists()
-    assert commit_file(repo, "marker.txt").returncode == 1
+    assert commit_file(linked, "ok.txt").returncode == 0
+    blocked = commit_file(linked, "marker.txt")
+    assert blocked.returncode == 1 and "BLOCKED" in blocked.stderr
+    commit_file(linked, "marker.txt", verify=False)
+    assert git(linked, "push", "-q", "public", "topic", check=False).returncode == 1
+
+    # Installing again from inside the linked worktree writes to the same place.
+    again = subprocess.run(
+        [str(linked / "scripts" / "hooks" / "install.sh")],
+        text=True,
+        capture_output=True,
+        env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull},
+    )
+    assert again.returncode == 0
+    assert not (linked / ".git" / "hooks").exists()
 
 
 def test_commit_is_blocked_when_the_staged_change_has_a_leak(repo: Path) -> None:

@@ -38,10 +38,11 @@ fi
 
 # Scan every commit and push for keys before it reaches GitHub (the repo is public).
 # Adds two hooks beside any the clone already has; it replaces nothing. If it cannot
-# (a different pre-commit or pre-push is there), it says what to add and the worktree
-# is still created.
+# (a custom hooks path, or a different pre-commit or pre-push), it says what to add,
+# the worktree is still created, and the last lines say it is not protected.
+scan_on=yes
 if ! "$script_dir/../hooks/install.sh"; then
-  echo "WARNING: the secret scan is NOT on for this clone. See the lines above." >&2
+  scan_on=no
 fi
 
 git -C "$root" fetch --quiet origin main
@@ -51,3 +52,7 @@ echo "Worktree: $dest"
 echo "Branch:   $branch"
 echo "Artifacts: $base/artifacts/${agent}/"
 echo "Remove when merged: git worktree remove \"$dest\" && git branch -d \"$branch\""
+if [ "$scan_on" = no ]; then
+  echo "WARNING: commits and pushes from this worktree are NOT scanned for keys." >&2
+  echo "The reason and what to add are in the lines above the worktree's creation." >&2
+fi

@@ -2,24 +2,43 @@
 # Turns on the secret scan (scan-secrets.sh) for this clone and all its
 # worktrees. Run by `make hooks` and scripts/agents/new-worktree.sh.
 #
-# It adds two small hooks, pre-commit and pre-push, to the folder git already
-# reads hooks from (.git/hooks, or wherever core.hooksPath points). It changes
-# no git setting and touches no other hook, so checks a clone already has keep
-# running. Safe to run again. If a different pre-commit or pre-push is already
-# there it stops and says what to add, without changing anything.
+# It adds two small hooks, pre-commit and pre-push, to this clone's own hooks
+# folder (.git/hooks of the main checkout, which every worktree shares). It
+# changes no git setting and touches no other hook, so checks a clone already
+# has keep running. Safe to run again.
+#
+# It writes nowhere else. It stops, changes nothing and says what to add when
+#   - core.hooksPath is set (in this clone or in the user's git config): that
+#     folder may be shared with other projects, or be a path inside each
+#     worktree, so it is not ours to write to;
+#   - a different pre-commit or pre-push is already there.
 set -euo pipefail
 
 marker="cachivache-secret-scan"
 cd "$(dirname "${BASH_SOURCE[0]}")"
-hooks_dir=$(git rev-parse --path-format=absolute --git-path hooks)
+guidance() { # hook name
+  echo "  \"\$(git rev-parse --show-toplevel)/scripts/hooks/scan-secrets.sh\" $1 \"\$@\" || exit 1" >&2
+}
+
+if custom=$(git config --get core.hooksPath) && [ -n "$custom" ]; then
+  echo "hooks: core.hooksPath is set to '$custom'. Nothing was changed, and the" >&2
+  echo "secret scan is NOT on. That folder is yours: add these lines to its hooks." >&2
+  echo "In pre-commit:" >&2
+  guidance pre-commit
+  echo "In pre-push:" >&2
+  guidance pre-push
+  exit 1
+fi
+
+hooks_dir=$(git rev-parse --path-format=absolute --git-common-dir)/hooks
 mkdir -p "$hooks_dir"
 
 for name in pre-commit pre-push; do
   hook="$hooks_dir/$name"
   if [ -e "$hook" ] && ! grep -q "$marker" "$hook"; then
     echo "hooks: $hook already exists and is not ours. Nothing was changed." >&2
-    echo "Add this line to it, or move it away and run this again:" >&2
-    echo "  \"\$(git rev-parse --show-toplevel)/scripts/hooks/scan-secrets.sh\" $name \"\$@\" || exit 1" >&2
+    echo "The secret scan is NOT on. Add this line to it, or move it away and run this again:" >&2
+    guidance "$name"
     exit 1
   fi
 done

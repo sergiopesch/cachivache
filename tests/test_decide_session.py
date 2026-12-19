@@ -1777,6 +1777,78 @@ def test_the_listed_site_he_named_is_the_only_one_that_opens_there(monkeypatch, 
         assert address.split("//")[1].rstrip("/") in questions[0]
 
 
+YOUTUBE = "https://www.youtube.com/"
+SAME = ("open_site", "youtube")  # the classifier chose the open and named the same listed site
+
+
+@pytest.mark.parametrize(
+    "said, browser",
+    [
+        ("Open YouTube in Firefox.", "firefox"),
+        ("Open YouTube in Firefox please.", "firefox"),
+        ("Abre YouTube en Chromium.", "chromium"),
+        ("Can you put YouTube on in Chrome for me?", "chrome"),
+        ("Open the YouTube website in Firefox.", "firefox"),
+        ("I want to open YouTube in Firefox.", "firefox"),
+    ],
+)
+@pytest.mark.parametrize("given", [None, "", "null"])
+def test_a_listed_site_goes_to_the_one_browser_his_words_ask_for(monkeypatch, said, browser, given):
+    # Round 60: the tool caller named the site and left the browser out.
+    _decides(monkeypatch, ("open_site", {"site": "youtube", "browser": given}), fast=SAME)
+    questions = []
+    _sure(monkeypatch, True, questions)
+    seen, planned, asked = _go(monkeypatch, said, capabilities=IN_APP)
+    assert [(line.lower(), address) for line, address in _sent(seen)] == [(f'open "{browser}"', YOUTUBE)]
+    assert not planned and len(questions) == 1 and "www.youtube.com" in questions[0]
+
+
+@pytest.mark.parametrize(
+    "said, fast, yes, caps",
+    [
+        ("Open YouTube in Firefox.", SAME, False, IN_APP),  # the question came back no
+        ("Open YouTube in Firefox.", ("open_site", "x"), True, IN_APP),  # the classifier named another site
+        ("Open YouTube in Firefox.", ("open_app", "none"), True, IN_APP),  # it did not choose the open
+        ("Open YouTube in Firefox.", SAME, True, CAPS),  # a client that cannot
+        ("Open YouTube in Chrome, not Firefox.", SAME, True, IN_APP),  # two browsers named
+        ("Open YouTube and Firefox.", SAME, True, IN_APP),  # not asked for in it
+        # Codex on #810: a browser named as context, or beside the default one.
+        ("Open YouTube in Brave, I'm already in Firefox.", SAME, True, (*IN_APP, "open.url_brave")),
+        ("Open YouTube, I'm already in Firefox.", SAME, True, IN_APP),
+        ("Open YouTube I'm already in Firefox.", SAME, True, IN_APP),
+        ("Open YouTube in Brave and in Firefox.", SAME, True, (*IN_APP, "open.url_brave")),
+        ("Open YouTube - I was in Firefox", SAME, True, IN_APP),
+        # Codex on #810, second round: the browser belongs to another clause.
+        ("Open YouTube and keep this tab in Firefox.", SAME, True, IN_APP),
+        ("Abre YouTube que tengo una reunión en Firefox.", SAME, True, IN_APP),
+        (
+            "Open YouTube because the thing my brother sent me yesterday about the match only plays in Firefox.",
+            SAME,
+            True,
+            IN_APP,
+        ),
+        ("Open YouTube for the video I started in Firefox.", SAME, True, IN_APP),
+        ("Is YouTube open in Firefox?", SAME, True, IN_APP),
+        ("Open GitHub in Firefox.", SAME, True, IN_APP),  # he named another listed site
+    ],
+)
+def test_a_listed_site_stays_out_of_a_browser_without_every_check(monkeypatch, said, fast, yes, caps):
+    _decides(monkeypatch, ("open_site", {"site": "youtube"}), fast=fast)
+    _sure(monkeypatch, yes)
+    seen, planned, asked = _go(monkeypatch, said, capabilities=caps)
+    # No address in a browser, and no plain open in the default one either.
+    assert _no_address(seen) and not [line for line, _ in _sent(seen) if "youtube" in line]
+
+
+def test_ends_with_site():
+    ends = session_mod.instant.ends_with_site
+    x, maps, google = "https://x.com/home", "https://www.google.com/maps", "https://www.google.com/"
+    assert ends("Open my X feed", x) and ends("put YouTube on", YOUTUBE) and ends("Abre YouTube", YOUTUBE)
+    assert ends("open Google Maps", maps) and not ends("open Google Maps", google)
+    assert not ends("Open YouTube and keep this tab", YOUTUBE) and not ends("Open GitHub", YOUTUBE)
+    assert not ends("", YOUTUBE) and not ends("on on on", YOUTUBE)
+
+
 def test_sites_said_keeps_the_longest_name():
     assert session_mod.instant.sites_said("Open Google Maps") == {"https://www.google.com/maps"}
     assert session_mod.instant.sites_said("Google and Google Drive") == {
@@ -1834,6 +1906,12 @@ def test_a_site_and_a_program_are_two_requests(monkeypatch, calls):
         ("Open GitHub in Firefox, Firefox is faster.", "Firefox", False),
         ("Open GitHub in Chrome in Firefox.", "Firefox", False),
         ("Open GitHub in Firefox.", "", False),
+        ("I want to open GitHub in Firefox.", "Firefox", True),
+        ("Open GitHub, I'm already in Firefox.", "Firefox", False),
+        ("Open GitHub I am in Firefox.", "Firefox", False),
+        ("Open GitHub in Brave and in Firefox.", "Firefox", False),
+        ("Open GitHub in Brave, in Firefox.", "Firefox", False),
+        ("Abre GitHub, ya estoy en Firefox.", "Firefox", False),
     ],
 )
 def test_asked_in(said, browser, yes):
@@ -1867,3 +1945,74 @@ def test_a_question_about_a_site_in_a_browser_opens_nothing(monkeypatch):
     _decides(monkeypatch, ("open_site", {"site": "github.com", "browser": "Firefox"}), fast=BOTH)
     seen, planned, asked = _go(monkeypatch, "How do I open GitHub in Firefox?", capabilities=IN_APP)
     assert not _sent(seen) and not planned
+
+
+def _classifier_alone(monkeypatch, site, sure=0.95):
+    """The classifier, sure of the open and of one of its listed sites,
+    decided without the tool caller (tools/decide.py `_fast`)."""
+
+    async def decide(text, earlier=(), **kw):
+        fast = deciding.Fast("open_site", site, 0.9, sure, 0.1, "jev")
+        return deciding.Decision([deciding.Call("open_site", {"site": site})], "jev", {"classify": 140.0}, fast)
+
+    monkeypatch.setattr(deciding, "decide", decide)
+
+
+@pytest.mark.parametrize(
+    "said, site, address",
+    [
+        ("Open YouTube in Firefox.", "youtube", "https://www.youtube.com/"),
+        ("Open YouTube in Firefox please.", "youtube", "https://www.youtube.com/"),
+        ("Open my X feed in Firefox.", "x", "https://x.com/home"),
+        ("Abre YouTube en Firefox.", "youtube", "https://www.youtube.com/"),
+        ("Open the YouTube website in Firefox.", "youtube", "https://www.youtube.com/"),
+        ("I want to open YouTube in Firefox.", "youtube", "https://www.youtube.com/"),
+        ("Put YouTube on in Firefox.", "youtube", "https://www.youtube.com/"),
+        ("Can you open Gmail in Chromium please?", "gmail", "https://mail.google.com/"),
+    ],
+)
+def test_round_61_a_listed_site_the_classifier_decided_alone_opens_in_his_browser(monkeypatch, said, site, address):
+    # Round 61: 0 of 50 got the direct open; the browser path wanted the
+    # tool caller's agreement, which a classifier-alone decision never has.
+    _classifier_alone(monkeypatch, site)
+    asked = []
+    _sure(monkeypatch, True, asked)
+    seen, planned, _ = _go(monkeypatch, said, capabilities=IN_APP)
+    browser = "Chromium" if "Chromium" in said else "Firefox"
+    assert _sent(seen) == [(f'open "{browser}"', address)] and not planned
+    assert len(asked) == 1  # the yes/no about that page in that browser was still asked
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Open YouTube in Brave, I'm already in Firefox.",
+        "Open YouTube, I'm already in Firefox.",
+        "Open YouTube and keep this tab in Firefox.",
+        "Open YouTube in Chrome, not Firefox.",
+        "Is YouTube open in Firefox?",
+        # Codex on #810: the site and the browser named, the open of something else.
+        "Open Calculator without opening YouTube in Firefox.",
+        "Abre Calculadora sin abrir YouTube en Firefox.",
+        "Open Calculator while watching YouTube in Firefox.",
+    ],
+)
+def test_round_61_a_classifier_alone_still_needs_his_words_to_ask_for_the_browser(monkeypatch, said):
+    _classifier_alone(monkeypatch, "youtube")
+    _sure(monkeypatch, True)
+    seen, planned, _ = _go(monkeypatch, said, capabilities=IN_APP)
+    assert _no_address(seen)
+
+
+def test_round_61_a_no_keeps_a_classifier_alone_site_out_of_the_browser(monkeypatch):
+    _classifier_alone(monkeypatch, "youtube")
+    _sure(monkeypatch, False)
+    seen, planned, _ = _go(monkeypatch, "Open YouTube in Firefox.", capabilities=IN_APP)
+    assert _no_address(seen)
+
+
+def test_round_61_the_classifier_alone_must_have_named_this_site(monkeypatch):
+    _classifier_alone(monkeypatch, "netflix")
+    _sure(monkeypatch, True)
+    seen, planned, _ = _go(monkeypatch, "Open YouTube in Firefox.", capabilities=IN_APP)
+    assert _no_address(seen)

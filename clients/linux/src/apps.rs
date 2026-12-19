@@ -552,6 +552,10 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         true
     }
 
+    fn supports_minimise(&self) -> bool {
+        true
+    }
+
     fn supports_url_in_app(&self) -> bool {
         true
     }
@@ -601,6 +605,20 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         let entry = std::fs::read_to_string(&app.path).unwrap_or_default();
         let key = quit_key(&app.id, &entry);
         quit_running(&key, &app.name)
+    }
+
+    fn minimise(&self, name: &str) -> Result<&'static str, String> {
+        let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("no HOME")?;
+        let data_home = std::env::var("XDG_DATA_HOME").ok();
+        let data_dirs = std::env::var("XDG_DATA_DIRS").ok();
+        let dirs = app_dirs(&home, data_home.as_deref(), data_dirs.as_deref());
+        // An installed app by name only, as for quit: never a folder.
+        let app = match self.index.borrow_mut().resolve(&dirs, name, &[], OpenScope::AppOnly)? {
+            Target::App(app) => app,
+            Target::Folder(_) => return Err(format!("unknown_app: \"{name}\" is not an app")),
+        };
+        let entry = std::fs::read_to_string(&app.path).unwrap_or_default();
+        minimise_running(&quit_key(&app.id, &entry), &window_classes(&app.id, &entry), &app.name)
     }
 
     fn supports_desktop_id(&self) -> bool {
@@ -792,6 +810,44 @@ pub enum QuitKey {
     Snap { snap: String, app: String },
     /// Anything else: `app-[gnome-]<desktop id>-<n>.scope` or `app-<id>.service`.
     DesktopId(String),
+}
+
+/// The window classes an app's X11 windows may carry: the entry's
+/// `StartupWMClass`, and the last part of its desktop id (`spotify` for
+/// `spotify_spotify` or `com.spotify.Client`... `Client` is skipped only by
+/// not matching). Matched ignoring case.
+pub fn window_classes(id: &str, entry: &str) -> Vec<String> {
+    let mut out: Vec<String> = entry
+        .lines()
+        .filter_map(|l| l.strip_prefix("StartupWMClass="))
+        .map(|c| c.trim().to_string())
+        .filter(|c| !c.is_empty())
+        .take(1)
+        .collect();
+    let last = id.rsplit(['.', '_']).next().unwrap_or(id);
+    for c in [id, last] {
+        if !c.is_empty() && !out.iter().any(|o| o.eq_ignore_ascii_case(c)) {
+            out.push(c.to_string());
+        }
+    }
+    out
+}
+
+/// Minimise the shown windows of the app behind `key`: its processes, or
+/// its window classes. Nothing is closed.
+#[cfg(target_os = "linux")]
+fn minimise_running(key: &QuitKey, classes: &[String], name: &str) -> Result<&'static str, String> {
+    let pids: std::collections::HashSet<u32> = running()
+        .iter()
+        .filter(|p| p.pid > 1 && in_quit_group(&p.unit, key))
+        .map(|p| p.pid)
+        .collect();
+    crate::hide::minimise_app(classes, &pids, name)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn minimise_running(_key: &QuitKey, _classes: &[String], _name: &str) -> Result<&'static str, String> {
+    Err("bad_command: minimising an app needs Linux".into())
 }
 
 /// The key for the desktop entry `id` with the file text `entry`.
@@ -998,6 +1054,25 @@ fn read_proc(pid: u32, base: &Path) -> Option<Proc> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_classes_come_from_the_entry_and_the_desktop_id() {
+        assert_eq!(
+            window_classes(
+                "spotify_spotify",
+                "[Desktop Entry]\nName=Spotify\nStartupWMClass=spotify\n"
+            ),
+            vec!["spotify".to_string(), "spotify_spotify".to_string()]
+        );
+        assert_eq!(
+            window_classes("org.gnome.Nautilus", "Name=Files\n"),
+            vec!["org.gnome.Nautilus".to_string(), "Nautilus".to_string()]
+        );
+        assert_eq!(
+            window_classes("spotify", "StartupWMClass=\n"),
+            vec!["spotify".to_string()]
+        );
+    }
 
     fn snap(snap: &str, app: &str) -> QuitKey {
         QuitKey::Snap {

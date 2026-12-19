@@ -2217,6 +2217,31 @@ class Session:
             return instant.Intent("open", text=browser, app_only=True, address=url)
         return instant.Intent("open", text=url, web=True, vouched=vouched)
 
+    def _decided_minimise(self, call, said, decision):
+        """The minimise line for a decided `minimise`, or None. Sergio's test,
+        19 Dec 12:28Z: "minimise Spotify" had no tool, the two readers
+        disagreed and nothing happened. Minimising closes nothing and is
+        undone from the dock, so one reader is enough when his own words
+        name the app; a name his words do not hold ("minimise the music
+        player" -> Spotify) needs both readers. Never for a question."""
+        from ..tools import answer as answers
+        from ..tools import decide as deciding
+
+        what = " ".join(str(call.args.get("name") or "").split())
+        heard = said.replace("\u2019", "'")
+        if "minimise.app" not in self.capabilities or answers.wondered(heard) or self._heard_no_request(decision):
+            return None
+        if self._NO_OPEN.search(heard):  # "don't minimise it", "how do I minimise..."
+            return None
+        if not what or len(what) > instant.MAX_OPEN_CHARS or not instant._OPEN_NAME.match(what):
+            return None
+        if what.lower() in ("current", "this", "that", "it", "window", "this window", "the window"):
+            return None
+        named = re.search(rf"\b{re.escape(what.lower())}\b", heard.lower())
+        if not named and not deciding.agreed(decision, "minimise"):
+            return None
+        return instant.Intent("minimise", text=what)
+
     async def _decided_quit(self, t, call, said, decision):
         """The quit line for a decided `close`, or None. Only the whole app,
         every window (Sergio, 18 Dec 21:50 UTC), on a client that can.
@@ -2661,6 +2686,16 @@ class Session:
                     return await self._close_not_sure(
                         t, *(["no direct tool for that, and only one window or tab is ever planned"] if both else [])
                     )
+                return None
+            await self._clear_stage(True)
+            if self._spent(began):
+                return await self._out_of_time(t)
+            await self.run_instant(t, intent, budget=self._left(began))
+            return _DECIDED
+        if call.name == "minimise":
+            intent = self._decided_minimise(call, said, decision)
+            if intent is None:
+                log(f"task {t.id} decide: minimise has no direct tool for that")
                 return None
             await self._clear_stage(True)
             if self._spent(began):
@@ -3977,6 +4012,7 @@ class Session:
                 b.executor.address = (intent.address or None) if intent.kind == "open" and not more else None
                 b.gate.brain_line = lines[0] if intent.web and intent.vouched and len(lines) == 1 else None
                 b.executor.quit_ok = intent.kind == "quit"
+                b.executor.minimise_ok = intent.kind == "minimise"
                 await self.publish_tasks()
                 b.stt_ms = stt_ms
                 with timed_turn(b, 1, instant=True):

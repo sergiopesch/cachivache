@@ -188,7 +188,8 @@ def test_the_request_bodies_match_the_benchmark(monkeypatch):
     assert luna_url == "https://api.openai.com/v1/responses"
     assert luna_body["reasoning"] == {"effort": "none"} and luna_body["service_tier"] == "fast"
     assert luna_body["tool_choice"] == "required" and luna_body["store"] is False
-    assert all(t["strict"] for t in luna_body["tools"]) and len(luna_body["tools"]) == 12
+    # 13 since minimise (19 Dec).
+    assert all(t["strict"] for t in luna_body["tools"]) and len(luna_body["tools"]) == 13
 
 
 def test_a_sensitive_tool_needs_both_readers():

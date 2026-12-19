@@ -2194,3 +2194,54 @@ def test_a_lookup_asked_again_after_an_action_is_answered_again(monkeypatch):
 
     asyncio.run(go())
     assert asked == ["Who is singing?", "Who is singing?"]
+
+
+MIN_CAPS = (*CAPS, "minimise.app")
+
+
+@pytest.mark.parametrize("said", ["Minimise Spotify.", "Minimize the Spotify window, please."])
+@pytest.mark.parametrize("fast", ["minimise", "ignore", None])
+def test_minimise_with_the_app_in_his_words_minimises_it(monkeypatch, said, fast):
+    # Sergio's test, 19 Dec 12:28Z: "minimise Spotify" had no tool and nothing happened.
+    if fast == "ignore":
+        fast = ("ignore", "none", 0.4, 0.3)  # unsure there was no request: one reader is enough
+    _decides(monkeypatch, ("minimise", {"name": "Spotify"}), fast=fast)
+    seen, planned, asked = _go(monkeypatch, said, capabilities=MIN_CAPS)
+    assert _lines(seen) == ['minimise "Spotify"'] and not planned and not asked
+
+
+def test_an_app_his_words_do_not_name_needs_both_readers(monkeypatch):
+    call = ("minimise", {"name": "Spotify"})
+    _decides(monkeypatch, call, fast="minimise")
+    seen, _, _ = _go(monkeypatch, "Minimise the music player.", capabilities=MIN_CAPS)
+    assert _lines(seen) == ['minimise "Spotify"']
+    _decides(monkeypatch, call, fast=("open_app", "none"))
+    seen, _, _ = _go(monkeypatch, "Minimise the music player.", capabilities=MIN_CAPS)
+    assert not any(line.startswith("minimise") for line in _lines(seen))
+
+
+@pytest.mark.parametrize(
+    "said, call",
+    [
+        ("Don't minimise Spotify.", ("minimise", {"name": "Spotify"})),
+        ("How do I minimise Spotify?", ("minimise", {"name": "Spotify"})),
+        ("Minimise this window.", ("minimise", {"name": "current"})),
+        ("Minimise Spotify.", ("minimise", {"name": ""})),
+    ],
+)
+def test_a_minimise_the_checks_turn_down_sends_no_line(monkeypatch, said, call):
+    _decides(monkeypatch, call, fast="minimise")
+    seen, _, _ = _go(monkeypatch, said, capabilities=MIN_CAPS)
+    assert not any(line.startswith("minimise") for line in _lines(seen))
+
+
+def test_nothing_is_minimised_for_a_client_that_cannot(monkeypatch):
+    _decides(monkeypatch, ("minimise", {"name": "Spotify"}), fast="minimise")
+    seen, _, _ = _go(monkeypatch, "Minimise Spotify.")
+    assert not any(line.startswith("minimise") for line in _lines(seen))
+
+
+def test_a_classifier_sure_he_asked_nothing_minimises_nothing(monkeypatch):
+    _decides(monkeypatch, ("minimise", {"name": "Spotify"}), fast=("ignore", "none", 0.9, 0.2))
+    seen, _, _ = _go(monkeypatch, "Spotify is so annoying.", capabilities=MIN_CAPS)
+    assert not any(line.startswith("minimise") for line in _lines(seen))

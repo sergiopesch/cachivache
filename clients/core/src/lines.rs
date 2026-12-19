@@ -97,6 +97,12 @@ pub enum Line {
     Quit {
         target: String,
     },
+    /// Minimise the shown windows of a running app, by name. Nothing is
+    /// closed; the app comes back from the dock. Posts no input events, but
+    /// it acts.
+    Minimise {
+        target: String,
+    },
     /// The default audio output's volume. Posts no input events, but it acts.
     Volume {
         change: Volume,
@@ -322,6 +328,7 @@ impl Line {
             self,
             Line::Open { .. }
                 | Line::Quit { .. }
+                | Line::Minimise { .. }
                 | Line::Volume { .. }
                 | Line::Bluetooth { .. }
                 | Line::Wifi { .. }
@@ -560,6 +567,16 @@ pub fn parse(line: &str) -> Result<Line, String> {
             }
             Line::Quit { target }
         }
+        "minimise" => {
+            let target = unquote(quoted)?;
+            if target.trim().is_empty()
+                || target.chars().count() > MAX_OPEN_CHARS
+                || target.chars().any(char::is_control)
+            {
+                return Err("minimise needs an app name".into());
+            }
+            Line::Minimise { target }
+        }
         "volume" => Line::Volume { change: volume(rest)? },
         "bluetooth" => {
             let (sub, name) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
@@ -717,6 +734,22 @@ mod tests {
             "quit acts, so the mode gate applies"
         );
         assert!(parse(r#"quit """#).is_err());
+    }
+
+    #[test]
+    fn parses_minimise() {
+        let line = parse(r#"minimise "Spotify""#).unwrap();
+        assert_eq!(
+            line,
+            Line::Minimise {
+                target: "Spotify".into()
+            }
+        );
+        assert!(
+            line.posts_input() && line.is_system(),
+            "minimise acts, so the mode gate applies"
+        );
+        assert!(parse(r#"minimise """#).is_err());
     }
 
     #[test]

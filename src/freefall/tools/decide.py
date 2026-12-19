@@ -47,6 +47,7 @@ SYSTEM = (
     "The transcript often mishears the names of sites, apps and artists as ordinary words; when a "
     "sentence only makes sense as a request with such a name, act on the name it sounds like. "
     "Websites open with open_site; installed programs with open_app. "
+    "Minimising or hiding a program's window is minimise, never close. "
     "A question about the news or any fact is web_answer, even when he also names the browser."
 )
 
@@ -114,6 +115,11 @@ TOOLS: list[tuple[str, str, dict]] = [
                 "scope": {"type": "string", "enum": ["all_windows", "window", "tab"]},
             }
         ),
+    ),
+    (
+        "minimise",
+        "Minimise (hide) the windows of a running program, without closing it.",
+        _schema({"name": {"type": "string", "description": "the program, e.g. 'Spotify'"}}),
     ),
     (
         "web_answer",

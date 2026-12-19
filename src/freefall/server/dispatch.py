@@ -337,6 +337,8 @@ class WireSink(Executor):
         # True only while the brain runs its own `quit` line for a request
         # that named the app: a model never quits one.
         self.quit_ok = False
+        # The same for the brain's own `minimise` line.
+        self.minimise_ok = False
         self.clipboard_said = False
 
     async def execute(self, cmd, frame):
@@ -360,6 +362,8 @@ class WireSink(Executor):
             return ExecResult(cmd, error="bad_command: this client cannot open an address in a named browser")
         if cmd.verb == "quit" and not (self.quit_ok and "quit.app" in s.capabilities):
             return ExecResult(cmd, error="bad_command: only a spoken request that names the app quits it")
+        if cmd.verb == "minimise" and not (self.minimise_ok and "minimise.app" in s.capabilities):
+            return ExecResult(cmd, error="bad_command: only a spoken request that names the app minimises it")
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:
             # The brain refuses these first; this holds even if a caller skips it.
             return ExecResult(cmd, error="guide_mode: Guide never acts")

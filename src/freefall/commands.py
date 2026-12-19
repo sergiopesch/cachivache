@@ -63,6 +63,7 @@ VERBS = {
     "focus",
     "open",
     "quit",
+    "minimise",
     "volume",
     "bluetooth",
     "wifi",
@@ -99,6 +100,7 @@ MUTATING = {
     "scroll",
     "open",
     "quit",
+    "minimise",
     "volume",
     "bluetooth",
     "wifi",
@@ -122,8 +124,8 @@ GUIDE_VERBS = {"say", "done", "note", "task", "wait", "inspect"} | SHOW_VERBS
 # Act on the whole computer, not inside one app: launching apps, the output
 # volume, Bluetooth devices, Wi-Fi. A scripted planner bound to a fixture app
 # (Session.scripted_ok) may only touch that app, so these stay in dry-run.
-SYSTEM_VERBS = {"open", "quit", "volume", "bluetooth", "wifi", "media"}
-STRING_VERBS = {"type", "say", "done", "note", "point", "open", "quit"}
+SYSTEM_VERBS = {"open", "quit", "minimise", "volume", "bluetooth", "wifi", "media"}
+STRING_VERBS = {"type", "say", "done", "note", "point", "open", "quit", "minimise"}
 MAX_WAIT_MS = 10_000
 # `media play|pause|toggle|next|previous` drives the music app (Spotify) over
 # MPRIS; `media open "spotify:playlist:ID"` plays one Spotify item. Linux only.
@@ -496,6 +498,8 @@ def parse_line(
             return bad(f"open needs an app or folder name (1-{MAX_OPEN_CHARS} printable chars)")
         if verb == "quit" and not (text.strip() and len(text) <= MAX_OPEN_CHARS and text.isprintable()):
             return bad(f"quit needs an app name (1-{MAX_OPEN_CHARS} printable chars)")
+        if verb == "minimise" and not (text.strip() and len(text) <= MAX_OPEN_CHARS and text.isprintable()):
+            return bad(f"minimise needs an app name (1-{MAX_OPEN_CHARS} printable chars)")
         return Command(verb, {"text": text}, raw, index)
 
     tokens = [t for t in re.split(r"[\s,]+", rest) if t]

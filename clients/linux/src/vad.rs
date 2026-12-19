@@ -35,6 +35,11 @@ pub struct Params {
     /// answer came. Below the hangover, or it changes nothing.
     pub close_ms: u32,
     /// Utterances with less voiced audio than this are dropped (a cough, a click).
+    /// Sergio's test, 19 Dec 12:28Z: "Louder" said alone over music had
+    /// 200 and 220 ms voiced (music raised the floor, so less of the word
+    /// counted) and was dropped at 300. Speech that is no request now ends
+    /// quietly hands-free, so a cough that gets through costs a transcript
+    /// and shows nothing.
     pub min_voiced_ms: u32,
     /// Longest utterance; a longer one is cut here and sent.
     pub max_ms: u32,
@@ -50,7 +55,7 @@ impl Default for Params {
             preroll_ms: 300,
             peek_ms: 150,
             close_ms: 300,
-            min_voiced_ms: 300,
+            min_voiced_ms: 150,
             max_ms: 20_000,
         }
     }
@@ -302,6 +307,19 @@ mod tests {
         // 1.5 + 0.4 + 0.5 s of it, the hangover, and up to 0.3 s before it.
         assert!((2.4..3.6).contains(&secs), "{secs}");
         assert!(!v.active());
+    }
+
+    #[test]
+    fn a_short_word_is_heard_and_a_click_is_not() {
+        // Sergio's "Louder", 19 Dec: 200 and 220 ms voiced.
+        let mut v = Vad::new(Params::default());
+        assert!(v.feed(&hiss(1000)).is_empty());
+        assert!(v.feed(&tone(200, 8000.0)).is_empty());
+        assert_eq!(v.feed(&hiss(1000)).len(), 1);
+        let mut v = Vad::new(Params::default());
+        assert!(v.feed(&hiss(1000)).is_empty());
+        assert!(v.feed(&tone(120, 8000.0)).is_empty());
+        assert!(v.feed(&hiss(1000)).is_empty());
     }
 
     #[test]

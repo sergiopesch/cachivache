@@ -255,6 +255,10 @@ def local_prompt(names: str = "") -> str:
     have = {w.strip().lower() for w in fixed.split(",")}
     kept: list[str] = []
     for raw in names.split(","):
+        if len(kept) == NAMES_MAX:
+            break  # this runs for every utterance: never read a long list to its end
+        if "\n" in raw.strip() or "\r" in raw.strip():
+            continue  # a name is on one line
         name = " ".join(raw.split())
         plain = _NAME.fullmatch(name) and len(name.split()) <= 3 and ". " not in name
         if plain and name.lower() not in have:
@@ -262,7 +266,7 @@ def local_prompt(names: str = "") -> str:
             kept.append(name)
     if not kept:
         return LOCAL_PROMPT
-    return f"{fixed}, {', '.join(kept[:NAMES_MAX])}. {commands}"
+    return f"{fixed}, {', '.join(kept)}. {commands}"
 
 
 class LocalWhisper(OpenAITranscription):

@@ -130,6 +130,12 @@ the sender and the target surface belong to this running app. No arbitrary
 window IDs, scripts, commands, screen contents, titles or general window
 control. Discard pending requests and placements on disconnect or disable.
 
+**Launch boundary (#709).** The [desktop launcher check](../../clients/linux/desktop/shell/README.md#the-desktop-launcher-and-an-existing-app)
+covers a primary process started by the helper. An already running app
+keeps its tray and receives no placement authority. A forwarded launch
+cannot upgrade it. A separate login or app-grid start still needs a
+trusted launch path before it can use Shell placement.
+
 **Feasibility gate.** A Shell window-created signal or a call to move a
 Meta window alone does not prove that the first frame stayed hidden or
 focus was preserved. Before using a GTK toplevel, demonstrate that Shell

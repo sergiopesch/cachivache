@@ -347,8 +347,9 @@ only from a trusted launcher. The offline runner supplies these inputs.
 - `Main` comes from Shell. The proxy observes the well-known app name
   on the private bus without activation or property loading.
 - `child` is the launcher's own `Gio.Subprocess`. Read the unique
-  sender from that child's private pipe. Never take a PID or a
-  process handle from a placement request.
+  sender from that child's private pipe in the GTK fixture. For
+  the desktop launcher, use the candidate owner described below.
+  Never take a PID or a process handle from a placement request.
 - `lookupPid(connection, sender)` asks the bus for
   `GetConnectionUnixProcessID` on the proxy's connection with a
   one-second timeout. The session watches ownership before starting
@@ -360,9 +361,48 @@ ownership changes invalidate even a successful late reply. On reveal
 and before each paint the guard checks the local child identifier
 and cached owner without sending another bus request.
 
-This proves the match for a direct child on the fixture's bus. The
-installed app starts separately. Its trusted launch channel still
-needs to be designed and verified before integration.
+## The desktop launcher and an existing app
+
+For #709 the proposed trust boundary is the launch itself. Only an
+explicit local launch through a trusted Shell action could start a
+placement session. Enabling the extension, receiving a message or
+seeing an app name appear must never start a process. The current
+installer, app grid and login entry stay unchanged.
+
+1. Observe the app name without activation. If the app is already
+   running independently, leave it alone. Keep the tray path. Never
+   adopt a process, restart it or send it a command to prove identity.
+2. For a requested start with no owner, the trusted launcher would use
+   the fixed installed `cachivache-app --background` entry point in a
+   trusted launch environment. The script uses `exec` to run Python
+   in the same process. Keep the resulting `Gio.Subprocess`. Accept
+   no caller-supplied executable, interpreter, arguments or environment.
+3. Treat the first unique owner as a candidate. Pass it to
+   `createSurfaceSession` with that live child. A concurrent start can
+   win the name and receive the forwarded invocation. Refuse the
+   mismatch even when the invocation exits successfully. Stop observing
+   on a timeout, disable or owner loss. Never retry with a new owner.
+4. A verified launch identifies a peer only. A future request must
+   come from that unique sender on the same connection and carry
+   fresh, one-use reveal intent as in [ADR 0005](../../../../project/decisions/0005-quiet-results.md).
+   Discard all pending work on teardown. A relaunch starts empty.
+
+To check the process boundary, run the [headless command](#headless-wayland-check)
+with `CACHIVACHE_TEST_SURFACE=app-launch` inside `env -i`. Look for
+`Desktop launch check passed`. The test uses the checkout's real
+launcher and a fresh empty configuration directory. Three missing
+`app.toml` messages are expected. No supervisor or voice services run.
+The fixture waits for the app's action list before signalling shutdown
+because owning the name can precede installation of the signal handlers.
+
+The test deliberately runs a second background invocation while the
+first is alive. It checks rejection of the second child, a synthetic
+label paint for the first, withdrawal on exit, and rejection of the
+old session after a fresh launch. No desktop window may map and focus
+must stay put. No request interface or launch action is installed.
+This cannot authenticate a separately started app or protect against
+a modified installation. GNOME 50 and configured services still need
+separate verification.
 
 ## App exit and helper disable
 

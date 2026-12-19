@@ -2984,3 +2984,79 @@ def test_a_spanish_request_to_open_still_runs(monkeypatch):
     seen = asyncio.run(_decided(monkeypatch, "Abre YouTube, por favor.", "DO go to YouTube", ["open.url"], planned))
     lines = [c["line"] for e in seen if e["type"] == "computer.commands" for c in e["data"]["cmds"]]
     assert lines == ['open "https://www.youtube.com/"'] and not planned
+
+
+def _asked_session(monkeypatch, said, *, spoken=True, fake=None, second=None):
+    """One request through a real hub with a window on it; returns the cards
+    the window got live and the cards a later window gets on replay."""
+    from freefall.server.stage import StageHub, _Stage
+
+    from test_stage import TOKEN
+
+    async def summary(request, provider, key, partial=None, **kw):
+        if partial is not None:
+            partial("First words", [])  # the answer grows: the same card again
+            await asyncio.sleep(0.05)
+        return answers.Outcome("search", SUMMARY, "who", WEATHER, {"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", fake or summary)
+
+    async def go():
+        hub = StageHub(TOKEN)
+        window, late = _Window(), _Window()
+        hub.stages.add(_Stage(writer=window))
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        async with _session(cfg, "dry-run", ("answers.disclosed",)) as (ws, s):
+            s.stage = hub
+            for text in (said, second) if second else (said,):
+                await s.start(text, user=True, stt_ms=5 if spoken else None)
+                await s.job
+            await _events(ws)
+            for live in hub.cards.values():
+                late.got.append(live.msg)
+        return [m for m in window.got if m["type"] == "card"], late.got
+
+    return asyncio.run(go())
+
+
+def _marks(cards):
+    return [(m["kind"], m["data"].get("reveal_mono_us")) for m in cards]
+
+
+def test_the_first_result_of_a_spoken_request_carries_the_working_cards_mark_once(monkeypatch):
+    """Sergio, 18 Dec: what he asked for aloud may appear once by itself
+    (#709, #720). The mark is the working card's own acceptance point, on
+    the same card id, on the first result only, and never kept for replay."""
+    cards, replay = _asked_session(monkeypatch, "Who is Ada Lovelace?")
+    working, results = cards[0], cards[1:]
+    assert working["data"]["variant"] == "working" and "reveal_mono_us" not in working["data"]
+    assert results and {m["id"] for m in results} == {working["id"]}
+    assert results[0]["data"]["reveal_mono_us"] == working["data"]["accepted_mono_us"]
+    assert type(results[0]["data"]["reveal_mono_us"]) is int
+    assert not [m for m in results[1:] if "reveal_mono_us" in m["data"]]  # later updates of the same answer
+    assert replay and not [m for m in replay if "reveal_mono_us" in m["data"] or "accepted_mono_us" in m["data"]]
+
+
+def test_a_typed_request_is_not_marked(monkeypatch):
+    cards, replay = _asked_session(monkeypatch, "Who is Ada Lovelace?", spoken=False)
+    assert len(cards) > 1 and not [m for m in cards if "reveal_mono_us" in m["data"]]
+
+
+def test_an_error_uses_the_mark_up_and_is_never_revealed(monkeypatch):
+    from freefall.tools.web import SearchError
+
+    async def failing(request, provider, key, **kw):
+        raise SearchError("HTTP 429")
+
+    cards, replay = _asked_session(monkeypatch, "Who is Ada Lovelace?", fake=failing)
+    assert cards[-1]["state"] == "error" and not [m for m in cards if "reveal_mono_us" in m["data"]]
+
+
+def test_each_spoken_request_marks_only_its_own_result(monkeypatch):
+    cards, replay = _asked_session(monkeypatch, "Who is Ada Lovelace?", second="Who is Alan Turing?")
+    working = [m for m in cards if m["data"].get("variant") == "working"]
+    marked = [m for m in cards if "reveal_mono_us" in m["data"]]
+    assert len(working) == 2 and len(marked) == 2
+    assert [(m["id"], m["data"]["reveal_mono_us"]) for m in marked] == [
+        (w["id"], w["data"]["accepted_mono_us"]) for w in working
+    ]

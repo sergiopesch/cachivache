@@ -66,6 +66,8 @@ _ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _TOKEN = re.compile(r"[0-9a-f]{64}")
 _CARD_KEYS = frozenset({"id", "kind", "state", "title", "data", "actions", "private", "revision"})
 _REQUIRED = frozenset({"id", "kind", "state", "title", "data", "actions", "private"})
+# Marks that belong to the live send only, never to a replay (#478, #720).
+_LIVE_ONLY = frozenset({"accepted_mono_us", "reveal_mono_us"})
 
 ActionHandler = Callable[[str], Awaitable[None]]
 
@@ -290,8 +292,8 @@ class StageHub:
             # capture, must not count as one. Stored without it before the
             # send, so a publish cancelled mid-send leaves no mark behind.
             kept = msg
-            if "accepted_mono_us" in msg["data"]:
-                kept = dict(msg, data={k: v for k, v in msg["data"].items() if k != "accepted_mono_us"})
+            if _LIVE_ONLY & msg["data"].keys():
+                kept = dict(msg, data={k: v for k, v in msg["data"].items() if k not in _LIVE_ONLY})
             self.cards[msg["id"]] = _Live(
                 kept, offered, owner, on_action, undo, card_undo=undo is not None, on_dismiss=on_dismiss
             )

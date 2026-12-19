@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is marking available results in the existing top bar icon on
+`agent/codex/quiet-indicator` (#709). Check focus and window maps on
+an isolated display and keep the installed and standalone themes in sync.
+
 Codex is designing quiet results and desktop-aware placement on
 `agent/codex/quiet-results` (#709). Scope includes a proposed decision
 in `project/decisions/` and offline placement examples.

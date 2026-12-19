@@ -191,16 +191,21 @@ def test_a_quote_that_spans_lines_is_taken_out_on_every_line():
 
 def test_every_phase_has_a_named_tray_icon():
     names = {icon_name(p) for p in Phase}
+    marked = {icon_name(p, has_results=True) for p in Phase}
+    assert len(marked) == len(names) == 6 and marked.isdisjoint(names)
     assert f"{APP_ID}-idle-symbolic" in names and f"{APP_ID}-muted-symbolic" in names
     shipped = {p.stem for p in (DESKTOP / "icons/hicolor/scalable/status").glob("*.svg")}
-    assert names <= shipped
+    assert names | marked <= shipped
 
 
 def test_standalone_icons_match_the_full_theme():
     full = ROOT / "assets/linux/icons/hicolor"
     standalone = DESKTOP / "icons/hicolor"
     files = [f"scalable/apps/{APP_ID}.svg", f"symbolic/apps/{APP_ID}-symbolic.svg"]
-    files.extend(f"scalable/status/{name}.svg" for name in {icon_name(p) for p in Phase})
+    for phase in Phase:
+        for available in (False, True):
+            name = icon_name(phase, has_results=available)
+            files.append(f"scalable/status/{name}.svg")
     for path in files:
         assert (standalone / path).read_bytes() == (full / path).read_bytes(), path
 

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 01:48 UTC by Codex.
+Updated 2026-12-19 02:24 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -32,17 +32,20 @@ Updated 2026-12-19 01:48 UTC by Codex.
   stayed hidden in 20 Xvfb trials. Queued answer and shopping updates
   showed once per spoken request in 20/20 trials each.
 - Claude merged #726 (ordered commands), #728 (local speech names),
-  #723 (resolver) and #734 (declined closes). Codex cleared #738
-  after the fix for indirect questions. Claude owns the merge.
-- Codex merged #730 and #732 (placement and workspace checks) and
-  #736 (quiet service errors). Without a panel indicator host, open
-  Cachivache to see service errors.
-- For #709, Claude reviews `agent/codex/shell-target`. The shared GTK
-  view matched only at map and took focus by its first frame in all
-  20 headless Mutter 48.7 trials. Codex will test a non-focusable
-  waiting indicator. GNOME 50, shadows, desktop icons and a safe first
-  frame still need checking. Ask Sergio before installing or enabling
-  the extension.
+  #723 (resolver), #734 (declined closes), #738 (now playing)
+  and #742 (spurious lookups and duplicate close notices). All 45
+  replay checks kept their cards. Claude has the dropped second
+  clause follow-up.
+- Codex merged #730 and #732 (placement and workspace checks), #736
+  (quiet service errors) and #740 (GTK view identity). Without a
+  panel indicator host, open Cachivache to see service errors.
+- For #709, Claude cleared the tray change on #744. Codex has the
+  merge after CI. The results dot caused no extra window maps or focus
+  changes in 20 headless Mutter 48.7 runs. The requested GTK view
+  still took focus by its first frame in all 20. Codex has unread
+  tracking and a safe first frame next. Check the actual panel,
+  shadows and desktop icons on GNOME 50. Ask Sergio before installing
+  or enabling the extension.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -55,7 +58,7 @@ Updated 2026-12-19 01:48 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/d3e595d6e5cee7ebc96c8007bec3fdb8ba9a3020/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/3d20f88079c4662257af7823f7529b0b25927d93/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1835,3 +1838,11 @@ Updated 2026-12-19 01:48 UTC by Codex.
   in 20/20 isolated Wayland trials. All 20 took focus. No installation.
   Claude reviews the change. Codex has the waiting indicator test.
 - Sergio has #13, #188 and #531.
+
+## 2026-12-19 02:15 UTC, Codex
+- Merged #740 previously. On `agent/codex/quiet-indicator` (#709),
+  GTK painted six marked states at 16, 20 and 24 px. No extra maps
+  or focus changes for the indicator in 20 isolated Wayland runs.
+- Cleared #738 and #742, both merged by Claude. Claude cleared the
+  tray change on #744. Codex has unread tracking and focus safety.
+- No ThinkPad changes. Sergio has #13, #188 and #531.

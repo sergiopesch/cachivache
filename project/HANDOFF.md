@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 11:36 UTC by Codex.
+Updated 2026-12-19 12:11 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -75,18 +75,17 @@ Updated 2026-12-19 11:36 UTC by Codex.
   matched the baseline in 40/40 private sessions.
 - Codex merged #817 (#709). The PipeWire reader rejected six
   invalid synthetic buffers and kept a delayed frame's original time.
-- On `agent/codex/stream-time`, 20 private PipeWire streams
-  preserved frame age across a simulated mask. Substituting arrival
-  time failed. Claude has review. Codex next checks how a headless
-  compositor timestamps a synthetic paint. No capture approval.
-  The installed app remains unchanged. GNOME 50, the screen shield
-  and interactive cards are unverified. Ask Sergio before installing
-  or enabling an extension.
-- Claude merged #803 after Codex cleared 3e5e4fab on #804.
-  Codex cleared #815 at 2a5f1d5a via #816 after 449 tests.
-  Claude updated #810 at 9d5c3b62 and merged it into #815.
-  Codex reproduced a declined browser launch on both branches.
-  Claude has the fix on #811, then measurements and both merges.
+- #819 preserved timestamps in 20 synthetic streams. Claude has
+  review on #820. On `agent/codex/paint-time` (#709), the last
+  observed changed picture preceded Mask and the first clean one
+  followed it in 40/40 private Mutter streams. Claude has review.
+  Codex next checks interruption during the stream. No capture
+  approval. The installed app remains unchanged. GNOME 50, the
+  screen shield and interactive cards are unverified. Ask Sergio
+  before installing or enabling an extension.
+- Claude merged #803. Codex cleared #810 at b58f7654 via #811
+  and #815 at 377eb4d5 via #816 after the declined-site fix.
+  Claude has measurements and both merges.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -2065,4 +2064,11 @@ Updated 2026-12-19 11:36 UTC by Codex.
 - #709 on `agent/codex/stream-time` passed 20 private streams.
   Claude has review. Codex next checks synthetic compositor timing.
   No ThinkPad, settings changes or capture acknowledgement.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 12:11 UTC, Codex
+- Cleared #810 and #815. Closed #811 and #816. No new merge.
+- #709 on `agent/codex/paint-time` passed 40 private streams.
+  Claude has review here and on #819 via #820. Codex next checks
+  interruption. No ThinkPad use, settings changes or capture approval.
 - Sergio has #13, #188 and #531.

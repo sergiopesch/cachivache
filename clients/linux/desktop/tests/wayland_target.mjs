@@ -63,10 +63,11 @@ export async function run() {
             if (matches(w)) {
                 matched++;
                 alreadyMapped = actor.is_mapped();
-                signals.push([actor, actor.connect('first-frame', () => {
+                const id = actor.connect('first-frame', () => {
+                    actor.disconnect(id);
                     firstFrame = true;
                     focusedByFirstFrame = focused.has(w) || w.has_focus();
-                })]);
+                });
             }
         })]);
         signals.push([global.display, global.display.connect('notify::focus-window', display => {
@@ -79,10 +80,13 @@ export async function run() {
         // Observe the exported tray properties even without a panel host.
         // The synthetic configuration error exercises the attention icon.
         focused.clear();
-        for (const command of ['waiting', 'waiting', 'clear']) {
+        async function exchange(command) {
             send(command);
             const [reply] = await stream.read_line_async(GLib.PRIORITY_DEFAULT, null);
-            check(new TextDecoder().decode(reply) === 'updated', 'missing tray update');
+            check(reply && new TextDecoder().decode(reply) === command, `missing GTK reply for ${command}`);
+        }
+        async function checkTray(command, expectedMaps) {
+            await exchange(command);
             const suffix = command === 'clear' ? 'error' : 'error-results';
             for (const prop of ['IconName', 'AttentionIconName']) {
                 const result = await Gio.DBus.session.call(sender, '/StatusNotifierItem',
@@ -93,9 +97,11 @@ export async function run() {
                 check(icon === `io.github.sergiopesch.Cachivache-${suffix}-symbolic`, 'wrong tray icon');
             }
             await sleep(100);
-            check(mapped === 1 && !focused.size && global.display.focus_window === other,
+            check(mapped === expectedMaps && !focused.size && global.display.focus_window === other,
                 'background tray update mapped a window or changed focus');
         }
+        for (const command of ['waiting', 'waiting', 'clear'])
+            await checkTray(command, 1);
         print('Tray check passed. No extra maps or focus changes.');
         send('result');
         await waitFor(() => firstFrame, 'no matched first frame');
@@ -112,12 +118,7 @@ export async function run() {
 
         // Prepare two synthetic, non-overlapping windows. Only the private
         // fixture moves its own windows, before measuring the page switch.
-        async function switchPage(command) {
-            send(command);
-            const [reply] = await stream.read_line_async(GLib.PRIORITY_DEFAULT, null);
-            check(new TextDecoder().decode(reply) === command, 'missing GTK paint');
-        }
-        await switchPage('status');
+        await exchange('status');
         view.move_frame(false, 128, 120);
         other.move_frame(false, 800, 100);
         other.activate(global.get_current_time());
@@ -136,9 +137,10 @@ export async function run() {
         }
         check(reuse, 'no in-place plan for fixture');
         focused.clear();
-        await checkWithdrawal(view, other, reuse, observe, switchPage);
-        check(mapped === 2 && !focused.size && global.display.focus_window === other,
-            'reuse or withdrawal mapped a window or changed focus');
+        await checkWithdrawal(view, other, reuse, observe, exchange);
+        await retire(view, exchange);
+        await checkTray('background', 2);
+        print('Retirement check passed. GTK unmapped, Shell removed the view and the tray update stayed quiet.');
         print('Reuse check passed. Stable bounds, no extra maps or focus changes. Overlap cancelled reuse.');
     } finally {
         for (const [obj, id] of signals)
@@ -201,5 +203,31 @@ async function checkWithdrawal(view, other, reuse, observe, switchPage) {
         if (paint)
             global.stage.disconnect(paint);
         stop();
+    }
+}
+
+// Follow the masked actor until Mutter releases it. An acknowledgement
+// from GTK alone cannot rule out a closing animation or a surviving actor.
+async function retire(view, exchange) {
+    const actor = view.get_compositor_private();
+    let remapped = false, unmanaged = false, destroyed = false;
+    const mapping = actor.connect('notify::mapped', () => {
+        if (actor.is_mapped())
+            remapped = true;
+    });
+    const destroy = actor.connect('destroy', () => { destroyed = true; });
+    const unmanage = view.connect('unmanaged', () => { unmanaged = true; });
+    try {
+        await exchange('retire');
+        await waitFor(() => unmanaged && destroyed, 'Shell retained the withdrawn window');
+        check(!remapped && !global.get_window_actors().includes(actor),
+            'withdrawn actor reappeared during teardown');
+    } finally {
+        if (!destroyed) {
+            actor.disconnect(mapping);
+            actor.disconnect(destroy);
+        }
+        if (!unmanaged)
+            view.disconnect(unmanage);
     }
 }

@@ -61,6 +61,13 @@ Clutter which actor would receive a pointer event, without sending
 one. It must pick the result before overlap and exclude it once
 the other window moves away.
 
+The fixture then asks GTK to hide the shared window over the private
+test pipe. Closing it would dismiss the results. GTK checks that the
+view unmapped and the Results toggle reset. Shell independently waits
+for the window's `unmanaged` signal and the actor's `destroy` signal.
+The actor must stay unmapped until destruction. A background update
+must leave the tray marked without another map or focus change.
+
 Run only in an isolated, disposable cloud session with GNOME Shell, its
 performance helper, GTK 4, libadwaita and system PyGObject. From the repo
 root on a machine with those packages and Bubblewrap, use
@@ -86,10 +93,18 @@ reuse verdicts. With Mutter 48.7 here the 480 × 680 GTK view had a
 602 × 802 buffer including shadows. On the shorter display, reuse was
 refused because the buffer exceeded the 736-pixel work area. On the
 taller display, the in-place switch kept focus and bounds stable.
-Look for `Withdrawal check passed` on the taller display. The test
-uses a label in the real status window and inspects actor state.
-It cannot certify the final pixels, keyboard focus on a new map,
-input routing across the whole surface or the fit of every WebKit card.
+Look for `Withdrawal check passed` and `Retirement check passed`
+on the taller display. The default test uses a label in the real status
+window. With WebKitGTK 6.0 installed, repeat the taller run with
+`CACHIVACHE_TEST_WEBKIT=1` beside `GDK_BACKEND=wayland` inside
+`env -i`. That run embeds the real stage, sends a synthetic weather
+answer and waits for the renderer to report a second, unread answer
+after withdrawal. The first answer must remain available and read.
+Only the new answer should count toward the unread badge.
+
+The fixture inspects actor state. It cannot certify the final pixels,
+keyboard focus on a new map, input routing across the whole surface
+or the fit of every WebKit card.
 
 The test starts no voice services and uses neither an installed
 extension nor a real user bus.
@@ -147,8 +162,9 @@ further frames arrive.
 Withdrawal must synchronously suppress the surface. A message to GTK
 could arrive a frame late. On Mutter 48.7, zero opacity alone left the
 actor selectable. Only the fixture sets opacity and hides its own actor.
-A real implementation must also retire the client window safely and
-prevent it from remapping. Keep it disconnected.
+The pipe simulates a trusted withdrawal after masking. Real integration
+still needs authenticated, request-specific cancellation so a late
+withdrawal cannot hide a newer request. Keep it disconnected.
 
 The GNOME 50 APIs, bounds of actual painted content, ownership checks and
 first-frame and focus behaviour still need verification in Shell.

@@ -21,7 +21,39 @@ if not app.register() or app.get_is_remote():
 other = Gtk.ApplicationWindow(application=app, title="Cachivache")
 other.set_default_size(240, 180)
 app.window = StatusWindow(app, app.do)
-result = Gtk.Label(label="Synthetic result")
+
+
+def on_results(available, reveal=False, *, unread):
+    app._stage_results(available, reveal, unread=unread)
+    if "c_late" in app.stage_window.state.results:
+        if app.window.get_visible() or unread != 1 or "c_first" not in app.stage_window.state.results:
+            raise RuntimeError("hidden update reopened the view or lost a result")
+        print("background", flush=True)
+
+
+def answer(cid):
+    app.stage_window.show(
+        dict(
+            type="card",
+            id=cid,
+            kind="answer",
+            state="ready",
+            title="Weather",
+            data={"text": "14 C", "sources": []},
+            actions=[],
+            private=False,
+        )
+    )
+
+
+if os.environ.get("CACHIVACHE_TEST_WEBKIT") == "1":
+    from cachivache_desktop.stage_window import StageWindow
+
+    app.stage_window = StageWindow(app, lambda *_: None, lambda *_: None, on_results=on_results)
+    app.stage_window.window.set_child(None)
+    result = app.stage_window.view
+else:
+    result = Gtk.Label(label="Synthetic result")
 app.window.attach_results(result)
 print(json.dumps(dict(sender=app.get_dbus_connection().get_unique_name(), statusId=app.window.get_id())), flush=True)
 
@@ -30,9 +62,19 @@ def command(_source, _condition):
     line = sys.stdin.readline().strip()
     if line == "other":
         other.present()
+    elif line == "background":
+        if app.window.get_visible() or not app.has_results:
+            raise RuntimeError("withdrawal lost the result or reopened the view")
+        if app.stage_window:
+            if "c_first" not in app.stage_window.state.results or app.unread_results != 0:
+                raise RuntimeError("original answer missing or not viewed")
+            answer("c_late")  # wait for the renderer to update the tray
+        else:
+            app._stage_results(True, unread=2)
+            print("background", flush=True)
     elif line in ("waiting", "clear"):
         app._stage_results(line == "waiting", unread=int(line == "waiting"))
-        print("updated", flush=True)
+        print(line, flush=True)
     elif line in ("status", "reuse"):
 
         def painted(clock):
@@ -45,8 +87,19 @@ def command(_source, _condition):
         if line == "status":
             app.window.results.set_active(False)
         else:
+            if app.stage_window:
+                answer("c_first")
             app._stage_results(True, reveal=True, unread=1)
         app.window.queue_draw()
+    elif line == "retire":
+        # Only this fixture's shared view. Closing it would dismiss the
+        # cards, so hide it instead and leave the result available.
+        if not (app.window.get_mapped() and result.get_mapped() and app.has_results):
+            raise RuntimeError("expected a mapped result before GTK withdrawal")
+        app.window.set_visible(False)
+        if app.window.get_mapped() or result.get_mapped() or app.window.results.get_active() or not app.has_results:
+            raise RuntimeError("GTK did not retire the view with its result intact")
+        print(line, flush=True)
     elif line == "result":
         app._stage_results(True, reveal=True, unread=1)
     else:

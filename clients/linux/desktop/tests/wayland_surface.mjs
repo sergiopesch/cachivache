@@ -259,7 +259,7 @@ async function checkRestoredSpace(other, {child, sender, lookupPid, send}, check
         child, lookupPid, clock, newRevealPath);
     check(session && await session.ready, 'could not verify the fixture for placement');
     const label = makeLabel();
-    let allocation, paint;
+    let paint;
     try {
         const result = liveResult(1);
         let reads = 0;
@@ -281,31 +281,27 @@ async function checkRestoredSpace(other, {child, sender, lookupPid, send}, check
         check(!session.prepare(retry, [size], observe, label) && reads === 1,
             'restoring the blocker revived a refused request');
 
-        // Timestamp the first opaque paint in the callback itself.
-        // Polling for the signal or allocation adds up to two 25 ms sleeps.
+        // Include the private bus round trip and placement in the sample.
         const start = clock.nowUs();
         const message = await revealMessage(send, session.revealPath, 2);
         const handle = allocate(label, check, {session, message, result: liveResult(2)});
-        if (!label.has_allocation()) {
-            await waitForEvent(resolve => {
-                allocation = label.connect('notify::allocation', () => {
-                    if (label.has_allocation())
-                        resolve();
-                });
-            }, 'no allocation after restore');
-        }
+        // Allocate the empty, fixed-size label before the next layout.
+        // Setting its text needs a layout pass of its own.
+        label.allocate_preferred_size(handle.rect.x, handle.rect.y);
+        check(label.has_allocation() && label.get_opacity() === 0 && label.text === '',
+            'expected an empty transparent allocation after restore');
         const painted = await waitForEvent(resolve => {
             paint = global.stage.connect('paint-view', () => {
-                if (label.is_mapped() && label.get_paint_opacity() === 255)
-                    resolve(clock.nowUs());
+                // A later paint must not conceal a missed first frame.
+                const visible = label.is_mapped() && label.get_paint_opacity() === 255;
+                resolve(visible ? clock.nowUs() : null);
             });
             check(handle.reveal(), 'a fresh request could not use the restored space');
         }, 'no paint after restore');
+        check(painted !== null, 'label missed the first paint after restore');
         print(`Fresh reveal to paint (us) ${painted - start}`);
         print('Restore check passed. Only the new request could use the free space.');
     } finally {
-        if (allocation)
-            label.disconnect(allocation);
         if (paint)
             global.stage.disconnect(paint);
         session.disable();

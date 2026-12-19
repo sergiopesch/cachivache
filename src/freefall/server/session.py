@@ -1560,7 +1560,7 @@ class Session:
         question asked sideways is not planned from here either."""
         from ..tools import answer as answers
 
-        if user and answers.wondered(t.title):
+        if (user and answers.wondered(t.title)) or t.id in self._asked_about_opening:
             return await self._asked_not_told(t, "no answer tier")
         return await self.plan(b, t)
 
@@ -1781,7 +1781,7 @@ class Session:
                 self.tasks.note(FOLLOW_UP_NO_MODEL, t.id)
                 await self._refuse("unclear", FOLLOW_UP_NO_MODEL, notice_code="no_model")
                 return await self._answer_finished(t)
-            if answers.wondered(request):
+            if answers.wondered(request) or t.id in self._asked_about_opening:
                 return await self._asked_not_told(t, "no answer model")
             return await self.plan(b, t, request=request)
         today = time.strftime("%A %d %B %Y, %H:%M %Z")
@@ -2516,7 +2516,12 @@ class Session:
             # A follow-up with nothing to follow and a question asked
             # sideways keep their own endings below: neither is a command.
             intent = None
-            if subject is None and not answers.wondered(request):
+            if t.id in self._asked_about_opening:
+                # His words ask about or refuse an open the decision step
+                # named: no command of the router's runs for them either
+                # (Codex on #764).
+                intent = self._REFUSED_OPEN
+            elif subject is None and not answers.wondered(request):
                 intent = self._routed_intent(out.text, request)
             log(
                 f"task {t.id} router: DO after {out.ms.get('route', 0):.0f}ms "

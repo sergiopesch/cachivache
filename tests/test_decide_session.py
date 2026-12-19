@@ -1212,3 +1212,56 @@ def test_a_close_of_every_window_says_why_it_was_left(monkeypatch):
     seen, planned, asked = _go(monkeypatch, "Close all windows.")
     assert not planned and not any("did not agree" in line for line in logged)
     assert any("close not planned: no direct tool" in line for line in logged)
+
+
+def test_an_asked_about_open_is_not_planned_when_the_answer_model_cannot_start(monkeypatch):
+    # Codex on #764: each exit to the planner, not only the last one.
+    real = session_mod.get_provider
+
+    def get_provider(name, cfg):
+        if name == "fake:router":
+            raise RuntimeError("no such model")
+        return real(name, cfg)
+
+    monkeypatch.setattr(session_mod, "get_provider", get_provider)
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "How do I get to example.org?")
+    assert not planned and not _lines(seen)
+
+
+def test_an_asked_about_open_runs_no_command_the_router_names(monkeypatch):
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, True)
+    out = answers.Outcome("do", "pause the music", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, "How do I get to example.org to pause the music?", answered=out)
+    assert not planned and not _lines(seen)
+
+
+def test_an_asked_about_open_stays_unplanned_when_its_task_is_activated_again(monkeypatch):
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, True)
+
+    async def no_answer(request, provider, key, **k):
+        return None
+
+    monkeypatch.setattr(answers, "answer", no_answer)
+
+    async def go():
+        async with _session(monkeypatch) as (ws, s):
+            planned = []
+            original = s.plan
+
+            async def plan(*a, **k):
+                planned.append(1)
+                return await original(*a, **k)
+
+            s.plan = plan
+            await s.start("How do I get to example.org?", user=True, stt_ms=5)
+            first = await _events(ws)
+            key = next(iter(s._asked_about_opening))
+            await _send(ws, "task.activate", task_id=key)
+            return first + await _events(ws), planned
+
+    seen, planned = asyncio.run(go())
+    assert not planned and not _lines(seen)

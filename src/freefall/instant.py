@@ -200,7 +200,12 @@ _MEDIA_EN = [
     # the planner asked "What would you like to play?").
     (re.compile(r"^(?:let'?s\s+)?(?:play|resume|unpause|keep\s+playing|continue\s+playing)$"), "play"),
     (re.compile(rf"^(?:pause|stop|turn\s+off)\s+{_MUSIC}$"), "pause"),
-    (re.compile(r"^(?:next|skip)(?:\s+(?:this|the))?\s+(?:song|track)$|^play\s+the\s+next\s+(?:song|track)$"), "next"),
+    (
+        re.compile(
+            r"^(?:next|skip)(?:\s+(?:this|the|current|the\s+current))?\s+(?:song|track)$|^play\s+the\s+next\s+(?:song|track)$"
+        ),
+        "next",
+    ),
     (
         re.compile(
             r"^(?:previous|last)\s+(?:song|track)$|^(?:play|go\s+back\s+to)\s+the\s+(?:previous|last)\s+(?:song|track)$"

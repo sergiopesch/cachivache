@@ -64,7 +64,8 @@ _STR = {"type": "string"}
 TOOLS: list[tuple[str, str, dict]] = [
     (
         "play_music",
-        "Play music on Spotify: a genre, mood, artist, song or playlist.",
+        "Start music on Spotify: a genre, mood, artist, song or playlist. "
+        "Not for skipping, going back, pausing or resuming what is playing: that is music_control.",
         _schema(
             {
                 "query": {

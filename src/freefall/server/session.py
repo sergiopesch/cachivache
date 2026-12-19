@@ -1855,6 +1855,20 @@ class Session:
 
         return deciding.plays_anything(call)
 
+    def _play_without_line(self, call, said) -> bool:
+        if call.name != "play_music":
+            return False
+        command = self._decided_command(call)
+        return command is None or self._routed_intent(command, said) is None
+
+    def _runs_alone(self, call, said) -> bool:
+        """A lookup, or a music or sound command that has a line."""
+        command = self._decided_command(call)
+        if command is None:
+            return self._decided_request(call) is not None
+        intent = self._routed_intent(command, said)
+        return intent is not None and intent is not self._REFUSED_OPEN and intent.kind in ("music", "media", "volume")
+
     def _decide_services(self) -> list[str]:
         """The services a whole utterance goes to for the decision step, or
         [] when it is off or cannot run here."""
@@ -1876,7 +1890,17 @@ class Session:
         a = call.args
         match call.name:
             case "play_music":
-                return "play music" if cls._plays_anything(call) else f"play {a['query']}"
+                if cls._plays_anything(call):
+                    return "play music"
+                # Round 46: for "skip this song" the tool caller often named
+                # this tool with those words as the music ("next song",
+                # "skip this song"), and a track of that name played. Words
+                # that are one of the fixed playback commands are that command.
+                query = " ".join(str(a["query"]).split())
+                control = instant.match(query, platform="linux", supports_media=True)
+                if control is not None and control.kind == "media" and control.text in ("next", "previous", "pause"):
+                    return query
+                return f"play {query}"
             case "music_control":
                 return cls._DECIDE_MEDIA.get(a.get("action"))
             case "volume":
@@ -2160,7 +2184,26 @@ class Session:
             # singing" ran their first half only. Direct commands the step
             # named run in spoken order; one lookup, if any, comes after.
             chain = None if answers.wondered(said) else self._decided_chain(calls, said)
-            if chain is None:
+            if chain is None and not answers.wondered(said):
+                # Round 46: "find me a black jacket and skip this song" came
+                # back as a play of "next" (no such music) and the shop
+                # search. The play had no line, the search was not run, and
+                # the old path sent the sentence to the screen planner,
+                # which opened a browser. A play that cannot run is left
+                # out when the step named something else as well.
+                kept = [c for c in calls if not self._play_without_line(c, said)]
+                # Only what could have run without it: one lookup, one
+                # music or sound command, or a chain of those. An app, a
+                # site, a close or the camera is never promoted this way
+                # (Codex on #756).
+                rest = self._decided_chain(kept, said) if len(kept) > 1 else None
+                alone = len(kept) == 1 and self._runs_alone(kept[0], said)
+                if len(kept) != len(calls) and (alone or rest is not None):
+                    log(f"task {t.id} decide: a play with no line was left out")
+                    calls, call, chain = kept, kept[0], rest
+            if len(calls) == 1:
+                pass
+            elif chain is None:
                 log(f"task {t.id} decide: {len(calls) - 1} more calls not run")
             else:
                 intents, lookup = chain

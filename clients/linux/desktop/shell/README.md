@@ -454,7 +454,7 @@ its own GTK child. No process starts from the enable hook.
   Stop after sending the first and Mask after the second. Release each
   request once its withdrawal arrives. Neither may reach the result
   reader. The third number can place a label.
-  Leave the first label transparent and reveal the next four.
+  Leave the first label transparent and reveal the next six.
 - Hold the fourth request in Shell and the fifth callback in GTK.
   On explicit disable the extension removes its listener and sends
   an empty `Disable` signal to GTK on that binding's reveal path.
@@ -463,8 +463,9 @@ its own GTK child. No process starts from the enable hook.
   the retired path without instructing GTK to unbind.
 - Retry the held request on the disabled session, then send a
   probe to its old path. An independent listener must receive the
-  probe while the fixture's count stays at six result signals (two
-  withdrawals and four reveals).
+  probe while the fixture's signal count stays fixed. Expect four
+  reveals and two withdrawals per binding, plus one more withdrawal
+  in each of the last two bindings.
 - After rebind, try the old request and the previous placement
   number before any newer cancellation. Run the old GTK callback
   before reserving a new number. It must send nothing on either path.
@@ -488,6 +489,17 @@ its own GTK child. No process starts from the enable hook.
   reject request 19 on the retired path and the already displayed
   request 18 on the new path. Only fresh request 23 may paint.
   Look for `Recovery check passed` and `Lifecycle check passed`.
+- On bindings six and seven, wait for an opaque paint before asking
+  GTK to dismiss the answer (Stop for 28) or clear the stage (Mask
+  for 33). Check for one unread answer before each action and none
+  afterwards. The view must stay unmapped.
+- In the signal handler, check the label is still visible and its
+  accessible name and child text match the synthetic answer. Apply
+  the withdrawal. Before returning, the label must be transparent,
+  unmapped and detached, both accessible texts empty and the handle
+  unable to reveal again. Check the next paint while the same helper
+  still listens. Look for `Visible Stop check passed` and
+  `Visible Mask check passed`.
 - After the last disable, GTK must refuse to queue new work.
   Check for extra app window maps, window or Shell key focus
   changes and changes to either extension list.
@@ -575,10 +587,29 @@ and `CACHIVACHE_TEST_WEBKIT=1` inside the headless command's
 `env -i`. The hidden stage now renders Working and an answer in
 each binding. Its own `shown` reply drives delivery. Check for
 `Recovery check passed` and `Lifecycle check passed` at both sizes.
-The GTK results view must remain unmapped with one unread answer.
-Shell still paints a synthetic label. The installed app keeps its
-existing GTK path. Forwarding cancellation for a signal already in
-transit is separate from dropping a local callback.
+The last two bindings exercise dismissal through `StageWindow.show`
+and clearing through `StageWindow.mask`. GTK reports local completion
+on the private test pipe. Shell independently checks its synthetic
+label. Neither observation authorizes capture. The installed app
+keeps its existing GTK path.
+
+On GNOME Shell 48.7 with software rendering and WebKitGTK 2.52,
+40 more private sessions timed the visible cases under concurrent
+test load. In a disposable copy, read `clock.nowUs()` just before
+`exchange` sends the withdrawal command, after the synchronous
+clear check and at the first subsequent `paint-view`. Both columns
+include the test pipe and bus delivery. Each pair is median / p95
+in milliseconds over 20 runs at that size (nearest rank).
+
+| Size | Action | Through handler | Through next paint |
+| --- | --- | --- | --- |
+| 1366 × 768 | Stop | 1.44 / 2.07 | 4.78 / 7.23 |
+| 1366 × 768 | Mask | 1.46 / 3.60 | 4.70 / 6.33 |
+| 1366 × 960 | Stop | 1.42 / 3.54 | 4.51 / 6.75 |
+| 1366 × 960 | Mask | 1.30 / 6.76 | 4.66 / 7.85 |
+
+These observations cover the actor and accessible text only. They
+do not measure physical display or capture latency.
 
 ## Cancelling queued sends in the app
 

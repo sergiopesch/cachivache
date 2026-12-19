@@ -391,6 +391,8 @@ async def sure(
         except Exception as exc:
             log(f"decide: {name} could not confirm ({_failure(exc)})")
             continue
+        # The score only (never his words): how close a "no" was.
+        log(f"decide: {name} sure score={'none' if p is None else format(p, '.2f')} (yes from {SURE_FROM})")
         return p is not None and p >= SURE_FROM
     return False
 

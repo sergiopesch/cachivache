@@ -1463,3 +1463,14 @@ def test_a_lookup_that_ends_on_an_exception_ends_the_ones_after_it(monkeypatch):
     assert asked == ["What is the capital of France?"] and states == ["done", "done"] and not busy
     # The turn is given back: nothing is current and the label is not left on Thinking.
     assert current is None and "Listening" in json.dumps(labels[-1])
+
+
+def test_several_lookups_the_classifier_heard_no_request_for_are_dropped(monkeypatch):
+    # Bot review on #772: the veto for one made-up lookup holds for several.
+    _decides(monkeypatch, FRANCE, PERU, fast=("ignore", "none", 1.0, 0.07))
+    seen, planned, asked, titles, states = _all(monkeypatch, "So yeah, anyway, never mind all that.")
+    assert not asked and not planned and len(titles) == 1 and not _lines(seen)
+    # Only when it is sure: a weak "ignore" still lets them run.
+    _decides(monkeypatch, FRANCE, PERU, fast=("ignore", "none", 0.43, 0.08))
+    seen, planned, asked, titles, states = _all(monkeypatch, "Capital of France and capital of Peru?")
+    assert len(asked) == 2

@@ -2146,6 +2146,16 @@ class Session:
             return None
         return intents, lookup
 
+    @staticmethod
+    def _heard_no_request(decision) -> bool:
+        """The tool caller named a lookup while the classifier, sure of
+        itself, chose "ignore" and scored no request."""
+        from ..tools import decide as deciding
+
+        f = decision.fast if decision.source == "luna" else None
+        heard_none = f is not None and f.route == "ignore" and (f.confidence or 0.0) >= deciding.IGNORE_SURE
+        return heard_none and (f.request if f.request is not None else 1.0) < 0.5
+
     LOOKUPS_AT_MOST = 3  # as for spoken requests in one go (answers.spoken_requests)
 
     def _decided_lookups(self, calls):
@@ -2309,6 +2319,12 @@ class Session:
             lookups = None
             if chain is None and len(calls) > 1 and not answers.wondered(said):
                 lookups = self._decided_lookups(calls)
+            if lookups is not None and self._heard_no_request(decision):
+                # The same veto as for one lookup, below (bot review on
+                # #772): the classifier, sure of it, heard no request.
+                log(f"task {t.id} decide: lookups dropped, the classifier heard no request")
+                await self._not_a_request(t, took)
+                return _DECIDED
             if lookups is not None:
                 # Round 37 and the replay gates: of two questions in one
                 # sentence ("…in Lisbon and in Madrid?") only the first was
@@ -2422,9 +2438,7 @@ class Session:
         request = self._decided_request(call)
         if request is None:
             return None
-        f = decision.fast if decision.source == "luna" else None
-        heard_none = f is not None and f.route == "ignore" and (f.confidence or 0.0) >= deciding.IGNORE_SURE
-        if heard_none and (f.request if f.request is not None else 1.0) < 0.5:
+        if self._heard_no_request(decision):
             # Final replay, 19 Dec: for a ramble ending "…pause it for a
             # second" the tool caller made up a question ("What was I going
             # to do?") while the classifier heard no request (ignore, 0.07);

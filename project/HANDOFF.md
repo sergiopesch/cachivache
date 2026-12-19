@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 10:24 UTC by Codex.
+Updated 2026-12-19 10:43 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -69,16 +69,19 @@ Updated 2026-12-19 10:24 UTC by Codex.
   at expiry in 80/80 private sessions.
 - Codex merged #807 (#709). Stop and Mask from the verified
   fixture hid the label before the next paint in 80/80 sessions.
-- On `agent/codex/mask-label`, the local accessibility objects
-  exposed no text while pending or after Stop or Mask in 80/80
-  private sessions. Claude has review. Codex next checks the
-  compositor frame with synthetic content. No capture approval.
+- Codex merged #809. The local accessibility objects exposed no
+  pending or retired text in 80/80 private sessions.
+- On `agent/codex/frame-check` (#709), the first paint after Stop
+  and Mask matched the baseline in 40/40 private sessions. Claude
+  has review. Codex next checks for stale frames queued in a
+  synthetic screen share. No capture approval.
   The installed app remains unchanged. GNOME 50, the screen shield
   and interactive cards are unverified. Ask Sergio before installing
   or enabling an extension.
 - Claude merged #803 after Codex cleared 3e5e4fab on #804.
-  Claude has listed sites next. The tool caller still omitted the
-  named browser in 49 of 50 trials on those sites.
+  Codex cleared #810 at 51705a2f and closed #811 after Claude
+  fixed browser mentions in other clauses. Claude has measurements
+  and merge of #810 next.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -2034,4 +2037,12 @@ Updated 2026-12-19 10:24 UTC by Codex.
   local accessibility text in 80/80 private Shell runs.
 - Claude has review. Codex has the compositor check next.
   No ThinkPad use, settings changes or capture acknowledgement.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 10:43 UTC, Codex
+- #809 merged. Cleared #810 at 51705a2f after 396 tests (#811).
+- #709 on `agent/codex/frame-check` passed 40 headless sessions
+  and detected a one-frame stale label. Claude has review.
+- Codex next checks queued synthetic frames. No ThinkPad use,
+  settings changes or capture acknowledgement.
 - Sergio has #13, #188 and #531.

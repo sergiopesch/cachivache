@@ -2217,13 +2217,15 @@ class Session:
             return instant.Intent("open", text=browser, app_only=True, address=url)
         return instant.Intent("open", text=url, web=True, vouched=vouched)
 
-    def _decided_minimise(self, call, said, decision):
+    async def _decided_minimise(self, t, call, said, decision):
         """The minimise line for a decided `minimise`, or None. Sergio's test,
         19 Dec 12:28Z: "minimise Spotify" had no tool, the two readers
-        disagreed and nothing happened. Minimising closes nothing and is
-        undone from the dock, so one reader is enough when his own words
-        name the app; a name his words do not hold ("minimise the music
-        player" -> Spotify) needs both readers. Never for a question."""
+        disagreed and nothing happened. The app must be named in his own
+        words, and a separate yes-or-no question about exactly this app must
+        come back a clear yes: a model's app name is never taken on trust
+        (Codex on #843: "Minimise Firefox instead of Spotify", "Minimise
+        Spotify, actually cancel that", "Minimise this window" with the tool
+        caller naming Spotify). Never for a question or a refusal."""
         from ..tools import answer as answers
         from ..tools import decide as deciding
 
@@ -2235,12 +2237,16 @@ class Session:
             return None
         if not what or len(what) > instant.MAX_OPEN_CHARS or not instant._OPEN_NAME.match(what):
             return None
-        if what.lower() in ("current", "this", "that", "it", "window", "this window", "the window"):
+        if not re.search(rf"\b{re.escape(what.lower())}\b", heard.lower()):
             return None
-        named = re.search(rf"\b{re.escape(what.lower())}\b", heard.lower())
-        if not named and not deciding.agreed(decision, "minimise"):
-            return None
-        return instant.Intent("minimise", text=what)
+        yes = await deciding.sure(
+            said,
+            deciding.Q_MINIMISE.format(what=what),
+            openai_key=self.cfg.api_key("openai"),
+            typesafe_key=self.cfg.api_key("typesafe"),
+        )
+        log(f"task {t.id} decide: minimise confirmed={yes}")
+        return instant.Intent("minimise", text=what) if yes else None
 
     async def _decided_quit(self, t, call, said, decision):
         """The quit line for a decided `close`, or None. Only the whole app,
@@ -2693,7 +2699,14 @@ class Session:
             await self.run_instant(t, intent, budget=self._left(began))
             return _DECIDED
         if call.name == "minimise":
-            intent = self._decided_minimise(call, said, decision)
+            try:
+                # The confirming question shares the task's one limit.
+                async with asyncio.timeout(self._left(began)):
+                    intent = await self._decided_minimise(t, call, said, decision)
+            except TimeoutError:
+                intent = None
+            if self._spent(began):
+                return await self._out_of_time(t)
             if intent is None:
                 log(f"task {t.id} decide: minimise has no direct tool for that")
                 return None

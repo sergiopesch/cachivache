@@ -2197,51 +2197,76 @@ def test_a_lookup_asked_again_after_an_action_is_answered_again(monkeypatch):
 
 
 MIN_CAPS = (*CAPS, "minimise.app")
+MIN_SPOTIFY = ("minimise", {"name": "Spotify"})
 
 
 @pytest.mark.parametrize("said", ["Minimise Spotify.", "Minimize the Spotify window, please."])
-@pytest.mark.parametrize("fast", ["minimise", "ignore", None])
-def test_minimise_with_the_app_in_his_words_minimises_it(monkeypatch, said, fast):
+@pytest.mark.parametrize("fast", ["minimise", ("ignore", "none", 0.4, 0.3), None])
+def test_minimise_with_the_app_in_his_words_and_a_clear_yes_minimises_it(monkeypatch, said, fast):
     # Sergio's test, 19 Dec 12:28Z: "minimise Spotify" had no tool and nothing happened.
-    if fast == "ignore":
-        fast = ("ignore", "none", 0.4, 0.3)  # unsure there was no request: one reader is enough
-    _decides(monkeypatch, ("minimise", {"name": "Spotify"}), fast=fast)
+    _decides(monkeypatch, MIN_SPOTIFY, fast=fast)
+    questions = []
+    _sure(monkeypatch, True, questions)
     seen, planned, asked = _go(monkeypatch, said, capabilities=MIN_CAPS)
     assert _lines(seen) == ['minimise "Spotify"'] and not planned and not asked
-
-
-def test_an_app_his_words_do_not_name_needs_both_readers(monkeypatch):
-    call = ("minimise", {"name": "Spotify"})
-    _decides(monkeypatch, call, fast="minimise")
-    seen, _, _ = _go(monkeypatch, "Minimise the music player.", capabilities=MIN_CAPS)
-    assert _lines(seen) == ['minimise "Spotify"']
-    _decides(monkeypatch, call, fast=("open_app", "none"))
-    seen, _, _ = _go(monkeypatch, "Minimise the music player.", capabilities=MIN_CAPS)
-    assert not any(line.startswith("minimise") for line in _lines(seen))
+    assert len(questions) == 1 and '"Spotify"' in questions[0]
 
 
 @pytest.mark.parametrize(
-    "said, call",
+    "said",
     [
-        ("Don't minimise Spotify.", ("minimise", {"name": "Spotify"})),
-        ("How do I minimise Spotify?", ("minimise", {"name": "Spotify"})),
-        ("Minimise this window.", ("minimise", {"name": "current"})),
-        ("Minimise Spotify.", ("minimise", {"name": ""})),
+        # Codex on #843, with the tool caller naming Spotify each time.
+        "Minimise Spotify, actually cancel that.",
+        "Minimise Firefox instead of Spotify.",
+        "No minimices Spotify.",
+        "Minimise this window.",
+        # And the rest of the refusals.
+        "Don't minimise Spotify.",
+        "How do I minimise Spotify?",
+        "Minimise the music player.",
     ],
 )
-def test_a_minimise_the_checks_turn_down_sends_no_line(monkeypatch, said, call):
-    _decides(monkeypatch, call, fast="minimise")
+def test_a_minimise_the_confirming_question_turns_down_sends_no_line(monkeypatch, said):
+    _decides(monkeypatch, MIN_SPOTIFY, fast="minimise")
+    _sure(monkeypatch, False)
     seen, _, _ = _go(monkeypatch, said, capabilities=MIN_CAPS)
     assert not any(line.startswith("minimise") for line in _lines(seen))
 
 
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Minimise this window.",  # the tool caller's app is not in his words
+        "Minimise the music player.",
+        "Don't minimise Spotify.",
+        "How do I minimise Spotify?",
+    ],
+)
+def test_without_the_app_in_his_affirmative_words_no_question_is_even_asked(monkeypatch, said):
+    _decides(monkeypatch, MIN_SPOTIFY, fast="minimise")
+    questions = []
+    _sure(monkeypatch, True, questions)
+    seen, _, _ = _go(monkeypatch, said, capabilities=MIN_CAPS)
+    assert not any(line.startswith("minimise") for line in _lines(seen)) and not questions
+
+
+@pytest.mark.parametrize("name", ["", "current", "Spotify; rm"])
+def test_a_minimise_with_no_usable_app_name_sends_no_line(monkeypatch, name):
+    _decides(monkeypatch, ("minimise", {"name": name}), fast="minimise")
+    _sure(monkeypatch, True)
+    seen, _, _ = _go(monkeypatch, "Minimise Spotify.", capabilities=MIN_CAPS)
+    assert not any(line.startswith("minimise") for line in _lines(seen))
+
+
 def test_nothing_is_minimised_for_a_client_that_cannot(monkeypatch):
-    _decides(monkeypatch, ("minimise", {"name": "Spotify"}), fast="minimise")
+    _decides(monkeypatch, MIN_SPOTIFY, fast="minimise")
+    _sure(monkeypatch, True)
     seen, _, _ = _go(monkeypatch, "Minimise Spotify.")
     assert not any(line.startswith("minimise") for line in _lines(seen))
 
 
 def test_a_classifier_sure_he_asked_nothing_minimises_nothing(monkeypatch):
-    _decides(monkeypatch, ("minimise", {"name": "Spotify"}), fast=("ignore", "none", 0.9, 0.2))
+    _decides(monkeypatch, MIN_SPOTIFY, fast=("ignore", "none", 0.9, 0.2))
+    _sure(monkeypatch, True)
     seen, _, _ = _go(monkeypatch, "Spotify is so annoying.", capabilities=MIN_CAPS)
     assert not any(line.startswith("minimise") for line in _lines(seen))

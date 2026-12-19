@@ -168,8 +168,8 @@ on one side and not here fails the tests.
   never because a model wrote it.
 - `minimise.app`: the client runs `minimise "App"`: it minimises the shown
   windows of the running app with that name (an installed app, never a
-  folder), found by the app's processes or window class. Nothing is
-  closed. Only windows the client can ask the window manager about
+  folder), found by the app's processes (a window that gives no pid: by
+  its window class). Nothing is closed. Only windows the client can ask the window manager about
   (X11 windows, so XWayland apps on GNOME) are minimised; an app with none
   is an error. Full-screen sessions only. The brain sends the line only for
   a spoken request, never because a model wrote it.

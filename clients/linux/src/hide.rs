@@ -220,14 +220,27 @@ pub struct Win {
     pub shown: bool,
 }
 
+/// The class part of WM_CLASS (the second string), matched ignoring case.
+pub fn class_is(raw: &[u8], class: &str) -> bool {
+    !class.is_empty()
+        && raw
+            .split(|b| *b == 0)
+            .nth(1)
+            .is_some_and(|s| String::from_utf8_lossy(s).eq_ignore_ascii_case(class))
+}
+
 /// What a `minimise "App"` found: the shown windows to minimise, and
-/// whether the app had any window here at all (shown or not).
-pub fn app_windows(wins: &[Win], classes: &[String], pids: &HashSet<u32>) -> (Vec<u32>, bool) {
+/// whether the app had any window here at all (shown or not). A window
+/// is the app's when its `_NET_WM_PID` is one of the app's processes.
+/// Only a window that gives no pid may be matched by class instead, and
+/// then only on the class part: a window of another process is never
+/// taken for this app because its class looks alike (Codex on #843).
+pub fn app_windows(wins: &[Win], class: Option<&str>, pids: &HashSet<u32>) -> (Vec<u32>, bool) {
     let ours: Vec<&Win> = wins
         .iter()
-        .filter(|w| {
-            w.pid.is_some_and(|p| pids.contains(&p))
-                || classes.iter().any(|c| !c.is_empty() && class_matches(&w.class, c))
+        .filter(|w| match w.pid {
+            Some(p) => pids.contains(&p),
+            None => class.is_some_and(|c| class_is(&w.class, c)),
         })
         .collect();
     (
@@ -237,16 +250,16 @@ pub fn app_windows(wins: &[Win], classes: &[String], pids: &HashSet<u32>) -> (Ve
 }
 
 /// Minimise every shown window of one app: its processes (`pids`, from
-/// its systemd scope) or its window class (`classes`). Only X11 windows
+/// its systemd scope), or for a window that gives no pid its window class. Only X11 windows
 /// (XWayland apps such as Spotify) can be asked; a native Wayland window is
 /// not listed here, so such an app reads as having no window this client
 /// can minimise. Nothing is closed.
 #[cfg(target_os = "linux")]
-pub fn minimise_app(classes: &[String], pids: &HashSet<u32>, name: &str) -> Result<&'static str, String> {
+pub fn minimise_app(class: Option<&str>, pids: &HashSet<u32>, name: &str) -> Result<&'static str, String> {
     let mut x =
         X11Windows::connect().map_err(|e| format!("bad_command: cannot reach the windows to minimise {name} ({e})"))?;
     let wins = x.all()?;
-    match app_windows(&wins, classes, pids) {
+    match app_windows(&wins, class, pids) {
         (ids, _) if !ids.is_empty() => {
             for id in ids {
                 x.minimise(id)?;
@@ -362,25 +375,36 @@ mod tests {
     }
 
     #[test]
-    fn an_apps_shown_windows_are_found_by_its_processes_or_its_class() {
+    fn an_apps_shown_windows_are_found_by_its_processes() {
         let wins = [
             win(1, Some(10), b"spotify\0Spotify\0", true),
             win(2, Some(10), b"spotify\0Spotify\0", false),
             win(3, None, b"spotify\0Spotify\0", true),
             win(4, Some(20), b"brave-browser\0Brave-browser\0", true),
-            win(5, Some(30), b"x\0Other\0", true),
+            win(5, Some(30), b"spotify\0Spotify\0", true),
         ];
         let pids: HashSet<u32> = [10].into();
-        // By pid (1) and by class (3); 2 is already minimised; others are not his.
-        assert_eq!(app_windows(&wins, &["spotify".into()], &pids), (vec![1, 3], true));
-        assert_eq!(app_windows(&wins, &[], &pids), (vec![1], true));
+        // 1 by pid, 3 (no pid) by class; 2 is already minimised; 4 and 5
+        // belong to other processes, 5 even with the same class.
+        assert_eq!(app_windows(&wins, Some("spotify"), &pids), (vec![1, 3], true));
+        assert_eq!(app_windows(&wins, None, &pids), (vec![1], true));
         // Every window already minimised: found, nothing to send.
         let hidden = [win(2, Some(10), b"spotify\0Spotify\0", false)];
-        assert_eq!(app_windows(&hidden, &[], &pids), (vec![], true));
+        assert_eq!(app_windows(&hidden, None, &pids), (vec![], true));
         // No window of the app here at all (a Wayland app, or not running).
-        assert_eq!(app_windows(&wins, &["files".into()], &[99].into()), (vec![], false));
-        // An empty class never matches every window.
-        assert_eq!(app_windows(&wins, &[String::new()], &HashSet::new()), (vec![], false));
+        assert_eq!(app_windows(&wins, Some("files"), &[99].into()), (vec![], false));
+        assert_eq!(app_windows(&wins, Some(""), &HashSet::new()), (vec![], false));
+    }
+
+    #[test]
+    fn another_process_with_a_lookalike_class_is_never_taken() {
+        // Codex on #843: org.example.Code, StartupWMClass ExampleEditor, pid 42.
+        let wins = [
+            win(1, Some(42), b"editor\0ExampleEditor\0", true),
+            win(2, Some(66), b"code\0Code\0", true),
+            win(3, None, b"exampleeditor\0Other\0", true), // instance only
+        ];
+        assert_eq!(app_windows(&wins, Some("ExampleEditor"), &[42].into()), (vec![1], true));
     }
 
     #[test]

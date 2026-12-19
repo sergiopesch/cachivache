@@ -405,6 +405,12 @@ Q_QUIT = (
     "means a different app, or wants this one kept open."
 )
 
+Q_MINIMISE = (
+    'Does he ask, now, for the windows of the app named "{what}" to be minimised (hidden, not closed)? '
+    "Answer no if he says not to, takes it back, asks how it is done, means a different app, "
+    "or means only the window in front without naming this app."
+)
+
 Q_OPEN_SITE = (
     'Does he want the website "{host}" on his screen now (to open it, go to it, see it or read it)? '
     "Answer no if he says not to, only asks how it is done or asks a question about the site, "

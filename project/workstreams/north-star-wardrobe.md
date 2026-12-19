@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is connecting stage withdrawals to the offline Shell sender
+on `agent/codex/result-withdrawal` (#709). No installed changes.
+
 Codex connected [one-use result requests](../../clients/linux/desktop/shell/README.md#from-a-spoken-request-to-a-shell-signal)
 to the offline sender on `agent/codex/result-request` (#709),
 following #877. The hidden stage stayed unread in 10 WebKit runs

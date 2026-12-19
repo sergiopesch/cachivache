@@ -224,7 +224,7 @@ class PageState:
             now = self.clock()
             accepted = None
             data = msg.get("data")
-            # Only the newest card can disclose a provider. Keep the token
+            # Only the newest card can confirm visibility. Keep the token
             # out of WebKit, even for unsupported or malformed requests.
             ack = None
             if isinstance(data, dict) and "ack" in data:
@@ -233,15 +233,19 @@ class PageState:
                 if (
                     isinstance(token, str)
                     and _ID.fullmatch(token)
-                    and msg.get("kind") == "tryon"
                     and msg["state"] == "ready"
                     and msg.get("private") is True
-                    and data.get("sending") is True
                     and "image" not in data
-                    and isinstance(data.get("provider"), str)
-                    and data["provider"].strip()
                 ):
-                    ack = token
+                    if (
+                        msg.get("kind") == "tryon"
+                        and data.get("sending") is True
+                        and isinstance(data.get("provider"), str)
+                        and data["provider"].strip()
+                    ):
+                        ack = token
+                    elif msg.get("kind") == "camera" and data.get("phase") == "waiting" and data.get("saving") is False:
+                        ack = token
             if isinstance(data, dict) and "accepted_mono_us" in data:
                 # The brain and host share Linux's monotonic clock. Keep the
                 # timestamp out of WebKit without modifying the original card.

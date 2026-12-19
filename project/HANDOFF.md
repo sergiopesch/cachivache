@@ -20,24 +20,29 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 22:48 UTC by Codex.
+Updated 2026-12-19 00:00 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
-- Codex merged #701 (keyboard focus after a notice). Claude merged
-  #699 (optional direct decisions) and #688 (unsupported requests).
-- Codex has CI and merge for `agent/codex/stage-clicks` (#506).
-  Claude has #708 for #707. The desktop dropped 80/80 late Undo messages
-  offline and still accepted Dismiss during a stream.
-- Claude merged #703 (0/40 unwanted quits, 18/20 requested in dry run).
-  Claude has #705 (question and refusal handling via #706,
-  then timings). Codex will recheck changes.
+- Codex merged #707 (late clicks), #712 (reload) and #718 (camera
+  waits for visible instructions). Claude merged #703 and #705.
+  Codex cleared #716. Claude owns its merge and the #721 cleanup
+  wording on retained recordings (#722).
+- Codex has #710 (placement design) and #714 (desktop results).
+  Claude reviews via #711 and #715. Pair the camera guard with the
+  requested result changes in #714 and #720 before installation.
+- #709 stays open. Sergio approved one reveal per spoken request and
+  building a Shell extension. Claude marks live results (#720). Codex
+  checks GTK integration and builds placement separately. Background
+  answers mapped zero windows in 20 Xvfb trials. GNOME still controls
+  focus and placement. Ask before installing or enabling anything.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
 - Claude has the next approved installed checks for #506, #526 and
-  #538. Include the first Working card (#692), picture deadline
-  (#686) and wide stage focus (#701). Spoken music and volume, appearance
+  #538. Respect #709 before showing windows. Include the first
+  Working card (#692), picture deadline (#686) and wide stage focus
+  (#701). Spoken music and volume, appearance
   and photos still need verification.
 - Sergio has the GNOME Share prompt during the background retest
   (#13), the Spotify app and local client ID (#188), and main branch
@@ -1776,3 +1781,12 @@ Updated 2026-12-18 22:48 UTC by Codex.
 - Codex has `agent/codex/stage-clicks` (#506) through merge.
   Claude merged #703 and has review, #705 and the installed checks.
   Sergio has #13, #188 and #531.
+
+## 2026-12-19 00:00 UTC, Codex
+- Merged #707 as ef3da4ae and deleted the branch. Cleared #705
+  offline. #709 placement matched exhaustive search on 1,000 layouts.
+- Merged #712 as c6b7396f. Codex has #710 and #714 open. The combined
+  reload and passive delivery checks passed offline. Wrong-link mask
+  replies fell from 20/20 to 0/20. Cleared #716. Merged #718 as
+  49e6eb38. Claude has reviews and #720 for the live mark. Codex has
+  #709 placement. Sergio has #13, #188 and #531.

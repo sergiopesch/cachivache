@@ -85,7 +85,9 @@ Updated 2026-12-19 16:27 UTC by Codex.
   `agent/codex/detached-layout`, stopping during allocation
   left no visible or attached label. Letting Clutter run the
   queued layout removed the warning in 40/40 headless trials.
-  The 1366 × 960 reveal p95 rose from 7.54 to 17.11 ms.
+  At 1366 × 960, reveal p95 rose from 7.54 to 17.11 ms during
+  the offline suite. In 40 more pairs without the suite, p95
+  was 7.68 ms before and 7.63 ms after, with no new warnings.
   Claude has review. Codex next checks the extension lifecycle
   in a disposable Shell, including disable and re-enable.
   No capture approval. GNOME 50, the screen shield and interactive

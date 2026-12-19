@@ -779,9 +779,11 @@ login screen or an unknown greeter state.
 ## Fractional scale and the gap beside a window
 
 Use the [private headless command](#headless-wayland-check) with
-`--virtual-monitor=1920x1200` and `CACHIVACHE_TEST_SURFACE=scale` inside
-`env -i`. Insert this block just after `mkdir -m700` inside the disposable
-shell. Its home lives on the private tmpfs. Never use a desktop profile.
+`--virtual-monitor=1920x1200`. Add `XDG_CURRENT_DESKTOP=GNOME` and
+`CACHIVACHE_TEST_SURFACE=scale` inside `env -i`. Without the GNOME
+desktop identifier, Mutter 48.7 can ignore the requested scale.
+Insert this block just after `mkdir -m700` inside the disposable shell.
+Its home lives on the private tmpfs. Never use a desktop profile.
 
 ```sh
 test "$HOME" = /tmp/home || exit 1

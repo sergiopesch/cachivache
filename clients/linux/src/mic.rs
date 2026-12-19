@@ -134,7 +134,12 @@ pub struct Listener {
     child: std::process::Child,
     reader: Option<std::thread::JoinHandle<()>>,
     complete: Complete,
+    said: Said,
 }
+
+/// How many utterances the detector has closed so far. A request that is
+/// still running when this grows was talked over (see `talk::Supersede`).
+pub type Said = std::sync::Arc<std::sync::atomic::AtomicU64>;
 
 /// The peek (its serial number and byte length) whose words the brain read
 /// as one complete instant command, until the reader takes it at its next
@@ -159,6 +164,8 @@ impl Listener {
         let (tx, rx) = mpsc::channel();
         let complete = Complete::default();
         let told = complete.clone();
+        let said = Said::default();
+        let counted = said.clone();
         let reader = std::thread::spawn(move || {
             let mut vad = crate::vad::Vad::new(p);
             let mut buf = [0u8; crate::vad::FRAME_BYTES];
@@ -178,6 +185,7 @@ impl Listener {
                                 // timestamp marks when the VAD closed it, so the
                                 // time from here to the transcript can be measured.
                                 eprintln!("heard: {:.2} s of audio", u.len() as f64 / 2.0 / f64::from(voice::RATE));
+                                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                             }
                             // With the moment it was heard: speech that waits
                             // behind a long request must not act long after.
@@ -194,6 +202,7 @@ impl Listener {
                 child,
                 reader: Some(reader),
                 complete,
+                said,
             },
             rx,
         ))
@@ -204,6 +213,11 @@ impl Listener {
     /// Where a peek's thread reports [`Complete`].
     pub fn complete(&self) -> Complete {
         self.complete.clone()
+    }
+
+    /// The count of closed utterances, for a running request to watch.
+    pub fn said(&self) -> Said {
+        self.said.clone()
     }
 }
 

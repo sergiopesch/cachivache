@@ -17,6 +17,18 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking whether the Linux reader still offers a cached
+picture after stream interruption on `agent/codex/stream-stop`
+(#709). Use an isolated PipeWire daemon and synthetic pixels only.
+
+Codex is comparing synthetic headless compositor paints with stream
+timestamps on `agent/codex/paint-time` (#709). Isolated software
+renderer and private bus only. No live desktop or mask acknowledgement.
+
+Codex is checking timestamps through a private PipeWire stream on
+`agent/codex/stream-time` (#709), following #817. Synthetic pixels
+only. No portal, desktop capture or mask acknowledgement.
+
 Codex is checking queued PipeWire frame validity across the mask
 boundary on `agent/codex/frame-validity` (#709), following #813.
 Use synthetic buffers only. No capture acknowledgement.

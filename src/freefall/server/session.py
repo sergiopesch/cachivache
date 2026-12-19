@@ -16,6 +16,7 @@ from collections import deque
 from contextlib import AsyncExitStack, suppress
 from dataclasses import asdict, dataclass, replace
 from io import BytesIO
+from urllib.parse import urlsplit
 
 from PIL import Image
 
@@ -256,6 +257,7 @@ class Session:
         self._handed: dict = {}  # task id -> the decided lookup it was started with
         self._lookup_only: set = set()  # tasks whose title is a decided lookup: a model's wording
         self._asked_about_opening: set = set()  # tasks whose decided open his own words ask or refuse
+        self._photo_declined: set = set()  # tasks whose take_photo only one reader heard
         self._working_up: str | None = None  # the same id, kept until the request ends, for the clean-up
         self._closing = None  # the Stop started by closing a working card
         self._closed_request = None  # the task whose working card the user closed, until that Stop ends
@@ -1759,6 +1761,10 @@ class Session:
             decided = await self._decide(t, began)
             if decided is _DECIDED:
                 return None
+            # With the step on, only its own agreed take_photo opens the
+            # camera: never the fixed-words fallback, whatever path (a
+            # mixed decision, an error) left `decided` empty (Codex on #831).
+            self._photo_declined.add(t.id)
             request = decided.request if decided is not None else None
             if decided is not None:
                 # From here the title is the step's wording, for good.
@@ -1792,7 +1798,11 @@ class Session:
         which = answers.early_tryon(request) if decided is None else None
         if which is not None:
             return await self._tryon(t, which)
-        if decided.photo if decided is not None else answers.early_photo(request):
+        if (
+            decided.photo
+            if decided is not None
+            else (answers.early_photo(request) and t.id not in self._photo_declined)
+        ):
             # Local only: the camera, the pose check and the cut-out run on
             # this machine, so no model is looked up or asked.
             return await self._photo(t)
@@ -2594,6 +2604,9 @@ class Session:
         if call.name == "hide_card":
             if self.stage is not None:
                 await self.stage.clear()
+            # The cards that answered this chain are gone: asked again, a
+            # lookup is answered again (bot review on #829).
+            self._chain_lookups.clear()
             self.tasks.note("Hidden.", t.id)
             await self._answer_finished(t)
             return _DECIDED
@@ -2669,10 +2682,12 @@ class Session:
             return _DECIDED
         if call.name == "take_photo":
             # The camera only when both readers, asked separately, heard a
-            # request for a picture; otherwise the older check of his own
-            # words decides (answers.early_photo, below in the caller).
+            # request for a picture. Sergio's test, 19 Dec 12:28Z: one reader
+            # heard it, the older check of his own words (answers.early_photo)
+            # then opened the camera anyway, for 35 s. Not any more.
             if answers.wondered(said) or not deciding.agreed(decision, "take_photo"):
                 log(f"task {t.id} decide: take_photo not agreed by both readers")
+                self._photo_declined.add(t.id)
                 return None
             return _Lookup("take my picture", photo=True)
         request = self._decided_request(call)
@@ -3621,6 +3636,22 @@ class Session:
 
     # ------------------------------------------------------- instant commands
     _NO_SUCH_APP = ("unknown_app", "open_not_found")
+    SITE_TAB = "That's a website ({name}) in your browser, not an app, and I can't close single tabs yet."
+
+    @staticmethod
+    def _no_app_called(why: str) -> bool:
+        """The client found no installed app by that name at all (not an
+        installed app that is only not running: Codex on #833). Its text
+        is clients/linux/src/apps.rs `resolve`."""
+        return why.startswith("unknown_app: no app or folder called")
+
+    @staticmethod
+    def _site_tab(name: str) -> str | None:
+        """The site's host, for a quit of a name that is no app but a site
+        on the brain's list (whatsapp -> web.whatsapp.com, a browser tab)."""
+        address = instant.site_address(name) if instant.listed_site(name) else None
+        return urlsplit(address).hostname if address else None
+
     INSTANT_ERRORS = {
         "open_not_found": "no app or folder by that name",
         "off_target_app": "this session only acts in its target app",
@@ -3990,6 +4021,13 @@ class Session:
                     await self.emit(
                         "say", text=app_choice_es(intent.text, why, exact="open.desktop_id" in self.capabilities)
                     )
+                elif intent.kind == "quit" and self._no_app_called(why) and self._site_tab(intent.text):
+                    # Sergio's test, 19 Dec 12:28Z: "close WhatsApp" quit an
+                    # app named whatsapp, and there is none: WhatsApp is a
+                    # tab (WhatsApp Web) in his browser.
+                    message = self.SITE_TAB.format(name=self._site_tab(intent.text))
+                    self.tasks.note(message, t.id)
+                    await self._refuse("instant", message)
                 else:
                     why = self.INSTANT_ERRORS.get(why.split(":")[0], why)
                     await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])

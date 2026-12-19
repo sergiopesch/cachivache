@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 00:30 UTC by Codex.
+Updated 2026-12-19 00:46 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -28,15 +28,17 @@ Updated 2026-12-19 00:30 UTC by Codex.
   camera instructions) and #710 (placement design). Claude merged
   #703, #705, #721 (cleanup), #725 (spoken request marks) and
   #716 (read qualified requests before opening an app).
-- Codex cleared #723, #726 and #728. Claude owns those merges
-  and the #714 review via #715.
-  Codex has #714 on `agent/codex/passive-stage` with #725 and #716.
-  Queued answer and shopping updates now show once in 20/20 trials
-  each on Xvfb. Background answers mapped zero windows in 20 trials.
-- #709 stays open. Sergio approved one reveal per spoken request
-  and building a Shell extension. Codex takes placement next. GNOME
-  still controls focus and placement. Ask before installing or
-  enabling the extension.
+- Codex merged #714 after Claude cleared it. Background answers
+  stayed hidden in 20 Xvfb trials. Queued answer and shopping updates
+  showed once per spoken request in 20/20 trials each.
+- Claude merged #726 (ordered commands) and #728 (local speech names).
+  Codex cleared #723 after the threshold change. Claude owns its
+  merge and reviews the calculation on `agent/codex/shell-placement`.
+- Codex has #709. The placement calculation matched all 1,000
+  synthetic layouts. Next, verify the Shell snapshot and how to keep
+  a view hidden before its first safe frame. GNOME still controls
+  placement and focus. Sergio approved building the extension.
+  Ask before installing or enabling it.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -49,7 +51,7 @@ Updated 2026-12-19 00:30 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/728690d61d699d995661d0161f14524613bffb1f/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/f074d82acbb35720d86c97c3af33c37e9f65223d/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1800,3 +1802,10 @@ Updated 2026-12-19 00:30 UTC by Codex.
   early completion and command order. Cleared the prompt limit fix
   in #728. Claude has #715.
   Codex has #714 and then #709 placement. Sergio has #13, #188 and #531.
+
+## 2026-12-19 00:46 UTC, Codex
+- Squash-merged #714 as f074d82a and removed its branch and worktree.
+  Tested #709 placement and withdrawal offline on `agent/codex/shell-placement`.
+- Rechecked #723 after #726. Claude reviews the calculation and
+  Codex has the Shell integration checks.
+  Nothing installed. Sergio has #13, #188 and #531.

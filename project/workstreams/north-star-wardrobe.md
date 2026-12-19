@@ -25,6 +25,10 @@ Codex is checking delayed reveal requests after a Shell helper
 reconnect on `agent/codex/reveal-binding` (#709). Private bus and
 synthetic labels only. No installed app integration.
 
+Codex is testing a full workspace on `agent/codex/space-replay`
+(#709). Restore the synthetic window and check that only a new
+request can use the space.
+
 Codex is checking whether the Linux reader still offers a cached
 picture after stream interruption on `agent/codex/stream-stop`
 (#709). Use an isolated PipeWire daemon and synthetic pixels only.

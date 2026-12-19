@@ -38,10 +38,12 @@ function fits(area, blocks, r) {
             r.y >= b.bottom || r.y + r.height <= b.top);
 }
 
-function choose(area, blocks, sizes, current) {
+function choose(area, blocks, sizes, current, reuseOnly) {
     if (current && sizes.some(s => s.width === current.width && s.height === current.height) &&
         fits(area, blocks, current))
         return current;
+    if (reuseOnly)
+        return null;
 
     // A highest fit touches the work area top or a padded bottom. At each
     // height sweep left, visiting each blocker just once in right-edge order.
@@ -87,12 +89,12 @@ function placement(context, {x, y, width, height}) {
     });
 }
 
-export function planPlacement(scene, sizes, current = null) {
+export function planPlacement(scene, sizes, current = null, {reuseOnly = false} = {}) {
     const blocks = exclusions(scene);
     if (!blocks || !Array.isArray(sizes) || sizes.length < 1 || sizes.length > 2 ||
         !size(sizes[0]) || (sizes.length === 2 && !size(sizes[1])) ||
         (current !== null && !exact(current)))
         return null;
-    const box = choose(scene.area, blocks, sizes, current);
+    const box = choose(scene.area, blocks, sizes, current, reuseOnly);
     return box && placement(scene.context, box);
 }

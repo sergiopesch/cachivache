@@ -4,6 +4,7 @@ import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {sleep} from 'resource:///org/gnome/shell/ui/scripting.js';
+import {planReuse} from '../shell/snapshot.mjs';
 import {matchesResultsWindow} from '../shell/target.mjs';
 
 function check(ok, reason) {
@@ -106,6 +107,53 @@ export async function run() {
         check(mapped === 2 && matched === 1, 'expected exactly one matching map');
         print(`Target check passed. Matched at creation ${created.get(view)}, at map ${matched}/${mapped}, ` +
             `already mapped ${alreadyMapped}, focused by first frame ${focusedByFirstFrame}, took focus ${focused.has(view)}.`);
+
+        // Prepare two synthetic, non-overlapping windows. Only the private
+        // fixture moves its own windows, before measuring the page switch.
+        async function switchPage(command) {
+            send(command);
+            const [reply] = await stream.read_line_async(GLib.PRIORITY_DEFAULT, null);
+            check(new TextDecoder().decode(reply) === command, 'missing GTK paint');
+        }
+        await switchPage('status');
+        view.move_frame(false, 128, 120);
+        other.move_frame(false, 800, 100);
+        other.activate(global.get_current_time());
+        await waitFor(() => global.display.focus_window === other, 'could not focus fixture');
+        await sleep(350);
+        const context = {};
+        const observe = () => ({stable: true, context, verifiedTarget: matches(view) ? view : null});
+        const {width, height} = view.get_buffer_rect();
+        const reuse = planReuse(global, Main, [{width, height}], observe());
+        const workspace = global.workspace_manager.get_active_workspace();
+        const area = workspace.get_work_area_for_monitor(view.get_monitor());
+        if (height > area.height) {
+            check(!reuse, 'accepted a buffer taller than the work area');
+            print('Reuse refusal check passed. The decorated view is too tall.');
+            return;
+        }
+        check(reuse, 'no in-place plan for fixture');
+        focused.clear();
+        let frames = 0, conflict = false;
+        const paint = global.stage.connect('after-paint', () => {
+            frames++;
+            if (!reuse.revalidate(observe()))
+                conflict = true;
+        });
+        try {
+            await switchPage('reuse');
+            await sleep(250);
+            check(frames > 0 && !conflict && reuse.revalidate(observe()), 'bounds changed during reuse');
+            check(mapped === 2 && !focused.size && global.display.focus_window === other,
+                'reuse mapped a window or changed focus');
+            // An approaching fixture window invalidates the position.
+            other.move_frame(false, 180, 180);
+            await waitFor(() => !reuse.revalidate(observe()), 'overlap did not cancel reuse');
+            print('Reuse check passed. Stable bounds, no extra maps or focus changes. Overlap cancelled reuse.');
+        } finally {
+            global.stage.disconnect(paint);
+            reuse.cancel();
+        }
     } finally {
         for (const [obj, id] of signals)
             obj.disconnect(id);

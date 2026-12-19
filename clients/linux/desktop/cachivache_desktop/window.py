@@ -274,7 +274,7 @@ class StatusWindow(Adw.ApplicationWindow):
         else:
             self.primary_action, label = "pause", "Pause listening"
         self.primary.set_label(label)
-        self.primary.set_sensitive(status.phase != Phase.STARTING)
+        self.primary.set_sensitive(status.controls_available and status.phase != Phase.STARTING)
 
         turns = list(status.turns)[-6:]
         self.turns_empty.set_visible(not turns)

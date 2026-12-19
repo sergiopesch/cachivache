@@ -16,7 +16,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -188,6 +188,41 @@ stage_loaded = threading.Event()
 stage_refs = {}
 
 
+def check_quiet_errors():
+    # A failed client can retry several times. Keep the reason available
+    # without raising the window or sending the same banner on each retry.
+    app = CachivacheApp(SimpleNamespace(keys_command=None))
+    app.tray = Mock()
+    service = SimpleNamespace(detail="fixture unavailable")
+    app.supervisor = SimpleNamespace(services={"client": service}, paused=False, running=True)
+    with patch.object(app, "send_notification") as notify:
+        app._service_state("client", "failed", service.detail)
+        assert app.window is None
+        assert app.tray.update.call_args.args[:2] == (icon_name(Phase.ERROR), True)
+        assert "fixture unavailable" in app.tray.update.call_args.args[3]
+        app.window = Mock()
+        app._service_state("client", "failed", service.detail)
+        app.window.render.assert_called_once_with(app.status)
+        app.window.present.assert_not_called()
+        app.window.set_visible.assert_not_called()
+        app._service_state("client", "running", "")
+        assert app.tray.update.call_args.args[1] is False
+        assert "fixture unavailable" not in app.status.hint
+        notify.assert_not_called()
+
+    # Even a queued action that bypasses the disabled menu must stay quiet.
+    app = CachivacheApp(None, "Missing client configuration")
+    app.refresh()
+    with patch("cachivache_desktop.app.StatusWindow", None), patch.object(app, "send_notification") as notify:
+        for action in ("start", "restart", "pause", "resume", "logs", "keys"):
+            assert not app.lookup_action(action).get_enabled()
+            app.do(action)
+        notify.assert_not_called()
+        assert app.lookup_action("show").get_enabled()
+        app.do("show")
+        notify.assert_called_once_with("status", ANY)
+
+
 def check_stage_reload():
     # Hold GTK delivery until the new page has replaced the old link.
     app = CachivacheApp(None)
@@ -314,6 +349,7 @@ try:
         retained = [name for name, ref in stage_refs.items() if ref() is not None]
         assert not retained, f"Quit retained stage objects: {retained}"
     check_stage_reload()
+    check_quiet_errors()
     print("app e2e: OK")
 finally:
     external.kill()

@@ -258,6 +258,9 @@ def main():
                     window.primary.emit("clicked")
                     assert events == [action]
                     events.clear()
+            window.render(Status(phase=Phase.ERROR, detail="Missing client configuration", controls_available=False))
+            assert not window.primary.get_sensitive()
+            assert window.hint.get_label() == "Missing client configuration"
             check_history(window)
             check_idle_ages(window)
             print(f"{scheme.value_nick} passed {len(cases)} states, high contrast={manager.get_high_contrast()}")

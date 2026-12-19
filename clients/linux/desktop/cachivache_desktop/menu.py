@@ -48,16 +48,18 @@ def build(status: Status, autostart: bool, has_keys: bool, *, has_results: bool 
     label = "Show Cachivache · Results available" if has_results else "Show Cachivache"
     items.append(Item(IDS["show"], label, "show"))
     if status.phase == Phase.OFF or status.phase == Phase.ERROR and not status.services_running:
-        items.append(Item(IDS["start"], "Start", "start"))
+        items.append(Item(IDS["start"], "Start", "start", enabled=status.controls_available))
     elif status.phase == Phase.PAUSED:
         items.append(Item(IDS["resume"], "Resume listening", "resume"))
     else:
         items.append(Item(IDS["pause"], "Pause listening", "pause", enabled=status.phase != Phase.STARTING))
-    items.append(Item(IDS["restart"], "Restart", "restart", enabled=status.phase != Phase.STARTING))
+    items.append(
+        Item(IDS["restart"], "Restart", "restart", enabled=status.controls_available and status.phase != Phase.STARTING)
+    )
     items.append(Item(101, separator=True))
     if has_keys:
         items.append(Item(IDS["keys"], "API keys…", "keys"))
-    items.append(Item(IDS["logs"], "Open logs folder", "logs"))
+    items.append(Item(IDS["logs"], "Open logs folder", "logs", enabled=status.controls_available))
     items.append(Item(IDS["autostart"], "Start at login", "autostart", toggle=autostart))
     items.append(Item(102, separator=True))
     items.append(Item(IDS["quit"], "Quit Cachivache", "quit"))

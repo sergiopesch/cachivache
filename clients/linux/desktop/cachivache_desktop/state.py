@@ -64,6 +64,7 @@ class Status:
     turns: deque[Turn] = field(default_factory=lambda: deque(maxlen=20))
     services: dict[str, str] = field(default_factory=dict)  # name -> state word
     hands_free: bool = False  # listening after a tap; each utterance is a request
+    controls_available: bool = True  # false when the service configuration could not load
 
     @property
     def headline(self) -> str:

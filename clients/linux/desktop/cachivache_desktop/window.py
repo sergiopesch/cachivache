@@ -136,7 +136,7 @@ class StatusWindow(Adw.ApplicationWindow):
         manager = Adw.StyleManager.get_default()
         manager.connect_object("notify::high-contrast", StatusWindow._contrast, self)
         self._contrast()
-        self.connect("close-request", lambda *_: (self.set_visible(False), True)[1])
+        self.connect("close-request", self._close_status)
 
         view = Adw.ToolbarView()
         header = Adw.HeaderBar()
@@ -148,6 +148,8 @@ class StatusWindow(Adw.ApplicationWindow):
         menu = Gtk.PopoverMenu.new_from_model(self._menu_model())
         menu_btn.set_popover(menu)
         header.pack_end(menu_btn)
+        self.results = Gtk.ToggleButton(label="Results", visible=False)
+        header.pack_start(self.results)
         view.add_top_bar(header)
 
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -193,8 +195,33 @@ class StatusWindow(Adw.ApplicationWindow):
         page.append(prefs)
         prefs.set_vexpand(True)
 
-        view.set_content(page)
+        self.pages = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
+        self.pages.add_named(page, "status")
+        view.set_content(self.pages)
         self.set_content(view)
+        self.results.connect("toggled", self._toggle_results)
+        self.connect("unmap", lambda *_: self.results.set_active(False))
+
+    def _close_status(self, *_):
+        if self.results.get_active():
+            self.on_action("dismiss_results")
+        self.set_visible(False)
+        return True
+
+    def attach_results(self, webview):
+        self.pages.add_named(webview, "results")
+
+    def detach_results(self, webview):
+        self.results.set_active(False)
+        self.pages.remove(webview)
+
+    def set_results_available(self, available):
+        if not available:
+            self.results.set_active(False)
+        self.results.set_visible(available)
+
+    def _toggle_results(self, button):
+        self.pages.set_visible_child_name("results" if button.get_active() else "status")
 
     def _cancel_age_timer(self, *_):
         if self._age_timer:

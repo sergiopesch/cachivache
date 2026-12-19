@@ -21,6 +21,33 @@ clients/linux/desktop/install.sh --uninstall
   requests with their times, and the state of each part.
 - **A notification** when a part fails, with the reason.
 
+### Viewing results
+
+A card arriving in the background leaves your current window alone.
+When the menu says **Show Cachivache · Results available**, open
+Cachivache and select **Results** in its header. The cards use that
+same window. Select **Results** again to return to status. Closing
+the window while viewing results dismisses them. A capture mask hides
+the window and clears the cards, including any provider notice. Replayed
+cards never bring the window forward.
+
+The first result of a spoken request can show Results once, including
+an answer, weather, shopping, camera, studio or try-on notice. The brain
+must mark the result for the same live request (#720). Without that mark
+the result stays available through the menu. Working alone never opens
+a window or marks results available. An update cannot repeat the request.
+GTK shows the shared window without requesting activation. Until the
+Shell extension is available, GNOME controls both placement and focus.
+
+For a live try-on, open **Results** within 30 seconds (or the remaining
+task time, if shorter). Your photo stays local until the provider notice
+has appeared in the visible window. Dismiss before that or let the
+request expire to cancel the upload.
+
+This applies to cards received by the desktop renderer. It does not
+control browser launches, notification fallbacks or where GNOME places
+the status window you open.
+
 The status window follows GNOME’s light, dark and high-contrast settings.
 These captures use sample requests and the Cachivache icons from [#271](https://github.com/sergiopesch/cachivache/pull/271).
 
@@ -90,6 +117,14 @@ These captures use sample requests and the Cachivache icons from [#271](https://
   A separate replay holds callbacks while the page and its link are
   replaced. Old cards, capture masks and disconnects must leave the
   new page alone. Only its own link can confirm a new mask.
+
+  To test passive delivery, explicit reveal, provider acknowledgement,
+  masking and closing with synthetic results, run from the project root
+  with WebKitGTK 6.0 on an isolated display.
+
+  ```sh
+  PYTHONPATH=clients/linux/desktop xvfb-run -a dbus-run-session -- /usr/bin/python3 assets/linux/stage/check_quiet.py
+  ```
 
   With WebKitGTK 6.0 installed, run the following check from the repository
   root. It waits for the renderer to load, clicks Quit in the tray and

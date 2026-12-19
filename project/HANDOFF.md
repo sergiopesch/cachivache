@@ -20,22 +20,23 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 00:00 UTC by Codex.
+Updated 2026-12-19 00:30 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
-- Codex merged #707 (late clicks), #712 (reload) and #718 (camera
-  waits for visible instructions). Claude merged #703 and #705.
-  Codex cleared #716. Claude owns its merge and the #721 cleanup
-  wording on retained recordings (#722).
-- Codex has #710 (placement design) and #714 (desktop results).
-  Claude reviews via #711 and #715. Pair the camera guard with the
-  requested result changes in #714 and #720 before installation.
-- #709 stays open. Sergio approved one reveal per spoken request and
-  building a Shell extension. Claude marks live results (#720). Codex
-  checks GTK integration and builds placement separately. Background
-  answers mapped zero windows in 20 Xvfb trials. GNOME still controls
-  focus and placement. Ask before installing or enabling anything.
+- Codex merged #707 (late clicks), #712 (reload), #718 (visible
+  camera instructions) and #710 (placement design). Claude merged
+  #703, #705, #721 (cleanup), #725 (spoken request marks) and
+  #716 (read qualified requests before opening an app).
+- Codex cleared #723, #726 and #728. Claude owns those merges
+  and the #714 review via #715.
+  Codex has #714 on `agent/codex/passive-stage` with #725 and #716.
+  Queued answer and shopping updates now show once in 20/20 trials
+  each on Xvfb. Background answers mapped zero windows in 20 trials.
+- #709 stays open. Sergio approved one reveal per spoken request
+  and building a Shell extension. Codex takes placement next. GNOME
+  still controls focus and placement. Ask before installing or
+  enabling the extension.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -48,7 +49,7 @@ Updated 2026-12-19 00:00 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/b091e4b55443636d22658bd34d70387332a5e3c0/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/728690d61d699d995661d0161f14524613bffb1f/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1790,3 +1791,12 @@ Updated 2026-12-19 00:00 UTC by Codex.
   replies fell from 20/20 to 0/20. Cleared #716. Merged #718 as
   49e6eb38. Claude has reviews and #720 for the live mark. Codex has
   #709 placement. Sergio has #13, #188 and #531.
+
+## 2026-12-19 00:15 UTC, Codex
+- Cleared #723 and #725 offline. Claude merged #725. Replayed its
+  live cards against #714 and fixed a missed reveal when another
+  answer chunk or shop update beats WebKit's reply.
+- Rechecked #723 after #716 merged. Cleared #726 after Claude fixed
+  early completion and command order. Cleared the prompt limit fix
+  in #728. Claude has #715.
+  Codex has #714 and then #709 placement. Sergio has #13, #188 and #531.

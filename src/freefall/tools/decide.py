@@ -111,7 +111,12 @@ TOOLS: list[tuple[str, str, dict]] = [
         _schema(
             {
                 "what": {"type": "string", "description": "app or thing to close, e.g. 'brave', or 'current'"},
-                "scope": {"type": "string", "enum": ["all_windows", "window", "tab"]},
+                "scope": {
+                    "type": "string",
+                    "enum": ["all_windows", "window", "tab"],
+                    "description": "all_windows when he names an app to close or quit; "
+                    "window or tab only when he says one window or one tab",
+                },
             }
         ),
     ),

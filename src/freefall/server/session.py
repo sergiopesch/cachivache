@@ -2290,14 +2290,15 @@ class Session:
         and "Shut Spotify down" but only 0.47 to 0.68 sure, and the tool
         caller called "Close the calculator" one window in half the runs.
         So a classifier that leans to close (`decide.leaning`) is grounds
-        to ask, at the default, stricter line; and a "window" close of an
-        app his words name is asked about as the whole app, which the
-        question turns down for "close this Firefox window" (0.13-0.16)."""
+        to ask, at the default, stricter line. A "window" scope never
+        quits, even on a yes (Codex on #871: a wrong yes would end every
+        window); the tool's scope text asks for all_windows when he names
+        the app instead."""
         from ..tools import answer as answers
         from ..tools import decide as deciding
 
         what = " ".join(str(call.args.get("what") or "").split()).lower()
-        if call.args.get("scope") not in ("all_windows", "window") or "quit.app" not in self.capabilities:
+        if call.args.get("scope") != "all_windows" or "quit.app" not in self.capabilities:
             return None
         if not what or len(what) > instant.MAX_OPEN_CHARS or not instant._OPEN_NAME.match(what):
             return None

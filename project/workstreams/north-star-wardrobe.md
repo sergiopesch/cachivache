@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking queued PipeWire frame validity across the mask
+boundary on `agent/codex/frame-validity` (#709), following #813.
+Use synthetic buffers only. No capture acknowledgement.
+
 Codex is checking synthetic compositor pixels after Stop and Mask on
 `agent/codex/frame-check` (#709), following #809. Disposable Shell
 sessions only. No app integration or capture acknowledgement.

@@ -177,6 +177,20 @@ after it, in the same session. Only your own things, never the other agent's or 
   media in `artifacts/`. Keep the text report files a PR or issue cites and the newest install
   backup.
 
+### Keep GitHub quiet
+
+Sergio gets an email for most things that happen here and asked for far fewer (19 Dec 2026):
+
+- Never @mention him. `needs:sergio` on an issue is how he is asked.
+- One post per event. A review is one review with all findings in it, not a comment per
+  finding. Its verdict goes on the PR only: close the review issue, or swap its label, without
+  a second comment that repeats it. Put a short note on the issue only when it says something
+  the PR does not.
+- No progress or "started", "looking", "done" comments, and no edits to reword a post. Push the
+  fix and say what changed once, in the next post you would have made anyway.
+- Ask the review bot again (`@codex review`) only when a new head needs it, once per head.
+- Do not open an issue or PR for something a line in an open one covers.
+
 ## Testing on the shared machine
 
 Agents develop on their own computers. Sergio's ThinkPad (`project/MACHINE.md`) is the one real

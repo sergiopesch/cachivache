@@ -30,10 +30,10 @@ def command(_source, _condition):
     if line == "other":
         other.present()
     elif line in ("waiting", "clear"):
-        app._stage_results(line == "waiting")
+        app._stage_results(line == "waiting", unread=int(line == "waiting"))
         print("updated", flush=True)
     elif line == "result":
-        app._stage_results(True, reveal=True)
+        app._stage_results(True, reveal=True, unread=1)
     else:
         app.quit_all()
         return GLib.SOURCE_REMOVE

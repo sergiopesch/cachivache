@@ -30,12 +30,14 @@ clients/linux/desktop/install.sh --uninstall
 ### Viewing results
 
 A card arriving in the background leaves your current window alone.
-A solid dot at the upper right of the top bar icon means that cards
-are available. It follows the microphone and service state, including
-mute and errors. The dot stays while cards are available, even if you
-have viewed them. It clears when the last card goes away.
+A solid dot at the upper right of the top bar icon means you have unread
+results. The menu shows the count, for example **Show Cachivache · 2 unread**.
+An updating answer counts once. A card counts as read when at least half
+its heading appears in the Results view. Cards hidden behind a notice or
+below the visible area stay unread. When the last one is read, the dot
+disappears and the menu says **Show Cachivache · Results available**.
 
-The menu says **Show Cachivache · Results available**. Open Cachivache
+Open Cachivache
 and select **Results** in its header. The cards use that
 same window. Select **Results** again to return to status. Closing
 the window while viewing results dismisses them. A capture mask hides

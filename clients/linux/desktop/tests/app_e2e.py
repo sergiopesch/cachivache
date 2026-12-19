@@ -311,16 +311,19 @@ def drive():
         assert "open firefox" not in log and "<4 words, not kept>" in log, log
         # A background result marks the current phase without activating
         # the tray. The dot follows a phase change until the last result goes.
-        GLib.idle_add(lambda: Gio.Application.get_default()._stage_results(True))
+        GLib.idle_add(lambda: Gio.Application.get_default()._stage_results(True, unread=2))
         wait(lambda: prop("IconName") == icon_name(Phase.IDLE, has_results=True), "ready with results")
-        assert "Show Cachivache · Results available" in labels()
+        assert "Show Cachivache · 2 unread" in labels()
         assert prop("Status") == "Active"
         remember_client()
         click("Pause listening")
         wait(lambda: prop("IconName") == icon_name(Phase.PAUSED, has_results=True), "muted with results")
-        GLib.idle_add(lambda: Gio.Application.get_default()._stage_results(False))
+        GLib.idle_add(lambda: Gio.Application.get_default()._stage_results(True, unread=0))
+        wait(lambda: "Show Cachivache · Results available" in labels(), "read cards remain available")
+        assert prop("IconName") == icon_name(Phase.PAUSED)
+        GLib.idle_add(lambda: Gio.Application.get_default()._stage_results(False, unread=0))
         wait(lambda: prop("IconName").endswith("-muted-symbolic"), "the paused icon")
-        assert "Show Cachivache" in labels()
+        wait(lambda: "Show Cachivache" in labels(), "last card retired")
         wait(lambda: not clients[0].exists(), "the client to stop")
         assert port_open(brain_port), "pause must keep the brain warm"
         click("Resume listening")

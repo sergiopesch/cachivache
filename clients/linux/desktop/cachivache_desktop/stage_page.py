@@ -44,7 +44,7 @@ def allowed_navigation(uri: str) -> bool:
 
 def page_message(raw: str) -> dict | None:
     """A validated message from the page, or None. Kinds: loaded, empty,
-    shown/painted/evicted {card, state, paint_seq}, card_action {card, action, paint_seq}.
+    shown/painted/viewed/evicted {card, state, paint_seq}, card_action {card, action, paint_seq}.
     Only painted may carry frame timings or picture counts."""
     try:
         msg = json.loads(raw)
@@ -60,7 +60,7 @@ def page_message(raw: str) -> dict | None:
             return None
         if all(isinstance(msg[k], str) and _ID.fullmatch(msg[k]) for k in ("card", "action")):
             return msg
-    if kind in ("shown", "painted", "evicted"):
+    if kind in ("shown", "painted", "viewed", "evicted"):
         fields = {"type", "card", "state", "paint_seq"}
         if kind == "painted" and msg.get("disclosed") is True:
             fields.add("disclosed")
@@ -153,6 +153,7 @@ class PageState:
     Each method returns effects in order, for the window to apply:
       ("run", msg)            hand a brain message to the page
       ("present",) ("hide",)  window visibility
+      ("results",)           refresh the embedded indicator without revealing
       ("clear",)             remove the cards from WebKit
       ("page", bool)          page usable (renderer loaded) or gone: the app
                               starts or stops its link to the brain on this
@@ -179,6 +180,10 @@ class PageState:
         # A painted slot stays live until dismissed or evicted. A late
         # eviction must never remove a replacement with the same ID.
         self.live: dict[str, _LiveCard] = {}
+        # Only count results WebKit has accepted, once per live ID. Keep
+        # recent read IDs (no payloads) across a mask or link replay.
+        self.results: set[str] = set()
+        self._viewed: dict[str, None] = {}
         self.arrived: dict[str, _Arrival] = {}
         # Between a mask and the next card nothing may show the window: a late
         # "shown" can only belong to a card from before the mask.
@@ -186,6 +191,18 @@ class PageState:
         self._presented_stream: tuple[str, str] | None = None
         # IDs awaiting the hub's dismissal after closing a card or the window.
         self.closing: set[str] = set()
+
+    @property
+    def unread(self) -> int:
+        return len(self.results.difference(self._viewed))
+
+    def _retire_result(self, cid: str) -> list[tuple]:
+        # WebKit evicts a notice just before reporting its replacement.
+        # Keep the open view in place during that handover.
+        self.results.remove(cid)
+        if all(card.working for card in self.live.values()):
+            return [("hide",)]
+        return [("results",)]
 
     def close_window(self) -> list[tuple]:
         """Close the whole stage, including the rail. Hide before sending
@@ -207,6 +224,7 @@ class PageState:
         self.pending.clear()
         self.arrived.clear()
         self.live.clear()
+        self.results.clear()
         return [("hide",)]
 
     def from_brain(self, msg: dict) -> list[tuple]:
@@ -275,6 +293,9 @@ class PageState:
             fresh = accepted_us is not None and accepted_us > self.latest_acceptance_us
             if fresh:
                 self.latest_acceptance_us = accepted_us
+                self._viewed.pop(cid, None)
+            if self.embedded and not working and cid not in self._viewed:
+                msg["track_view"] = True
             self.live[cid] = _LiveCard(first, self.paint_seq, msg["state"], working, accepted_us if fresh else None)
             reveal_until = None
             if (
@@ -322,12 +343,16 @@ class PageState:
             )
         elif msg.get("type") == "dismiss":
             cid = msg.get("id")
+            if isinstance(cid, str):
+                self._viewed.pop(cid, None)
             if isinstance(cid, str) and cid in self.closing:
                 self.closing.remove(cid)
                 return []  # the local slot was already cleared
             if isinstance(cid, str) and cid in self.live:
                 del self.live[cid]
                 self.arrived.pop(cid, None)
+                if cid in self.results:
+                    return [*self._retire_result(cid), ("run", msg)]
                 if self.loaded and (not self.live or self.embedded and all(c.working for c in self.live.values())):
                     return [("hide",), ("run", msg)]
         if self.loaded:
@@ -335,7 +360,7 @@ class PageState:
         self.pending.append(msg)
         return []
 
-    def from_page(self, raw: str) -> list[tuple]:
+    def from_page(self, raw: str, *, mapped=False) -> list[tuple]:
         msg = page_message(raw)
         if msg is None:
             return []
@@ -352,12 +377,36 @@ class PageState:
         if kind == "empty":
             self._presented_stream = None
             return [("hide",)]
+        if kind == "viewed":
+            cid = msg["card"]
+            live = self.live.get(cid)
+            if (
+                mapped
+                and cid in self.results
+                and cid not in self._viewed
+                and live
+                and not live.working
+                and live.paint_seq == msg["paint_seq"]
+                and live.state == msg["state"]
+            ):
+                self._viewed[cid] = None
+                # One foreground slot and at most eight in the rail. Never
+                # turn a still visible result unread when another arrives.
+                if len(self._viewed) > 9:
+                    for key in self._viewed:
+                        if key not in self.results:
+                            del self._viewed[key]
+                            break
+                return [("results",)]
+            return []
         if kind == "evicted":
             cid = msg["card"]
             live = self.live.get(cid)
             if live and live.paint_seq == msg["paint_seq"] and live.state == msg["state"]:
                 del self.live[cid]
                 self.arrived.pop(cid, None)
+                if cid in self.results:
+                    return self._retire_result(cid)
                 if self.embedded and all(c.working for c in self.live.values()):
                     return [("hide",)]
             return []
@@ -372,7 +421,10 @@ class PageState:
                     return []
                 if self.embedded:
                     if self.live[msg["card"]].working:
+                        if msg["card"] in self.results:
+                            return self._retire_result(msg["card"])
                         return [("hide",)] if all(c.working for c in self.live.values()) else []
+                    self.results.add(msg["card"])
                     self.arrived[msg["card"]] = arrival._replace(reveal_until=None)
                     reveal = (
                         arrival.paint_seq == self.paint_seq
@@ -434,4 +486,5 @@ class PageState:
         self.pending.clear()
         self.arrived.clear()
         self.live.clear()
+        self.results.clear()
         return [("hide",)] + ([("page", False)] if was else [])

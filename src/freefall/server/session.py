@@ -2027,8 +2027,10 @@ class Session:
         log(f"task {t.id} decide: quit confirmed={yes}")
         return instant.Intent("quit", text=what) if yes else None
 
-    @staticmethod
-    def _decided_request(call) -> str | None:
+    _NOW = frozenset({"now", "right now", "today", "currently", "at the moment"})
+
+    @classmethod
+    def _decided_request(cls, call) -> str | None:
         """A decision's lookup as the text the answer tier looks up (weather,
         shops, the web), or None. Data only: `_answer(lookup=True)` never
         runs it as a command."""
@@ -2038,7 +2040,11 @@ class Session:
             case "shop":
                 return f"shop for {text('query')}" if text("query") else None
             case "weather":
-                return f"what's the weather in {text('place')}" if text("place") else "what's the weather"
+                where = f" in {text('place')}" if text("place") else ""
+                # "now" is the weather with no day: it keeps the forecast card.
+                day = text("when")[:40]
+                when = f" {day}" if day and day.lower() not in cls._NOW else ""
+                return f"what's the weather{where}{when}"
             case "web_answer":
                 return text("question") or None
         return None
@@ -2215,13 +2221,17 @@ class Session:
         if request is None:
             return None
         f = decision.fast if decision.source == "luna" else None
-        if f is not None and f.route == "ignore" and (f.request if f.request is not None else 1.0) < 0.5:
+        heard_none = f is not None and f.route == "ignore" and (f.confidence or 0.0) >= deciding.IGNORE_SURE
+        if heard_none and (f.request if f.request is not None else 1.0) < 0.5:
             # Final replay, 19 Dec: for a ramble ending "…pause it for a
             # second" the tool caller made up a question ("What was I going
             # to do?") while the classifier heard no request (ignore, 0.07);
             # the made-up question ended in "I couldn't look that up". One
             # reader's lookup against the other's sure "nothing" is dropped
             # like any other speech that was not a request.
+            # Round 44: "is it going to rain later?" was dropped when
+            # "ignore" was only the largest of several small scores (0.43),
+            # so the classifier has to be sure of it.
             log(f"task {t.id} decide: lookup dropped, the classifier heard no request")
             await self._not_a_request(t, took)
             return _DECIDED

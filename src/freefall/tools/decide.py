@@ -106,7 +106,12 @@ TOOLS: list[tuple[str, str, dict]] = [
     (
         "weather",
         "Show the weather.",
-        _schema({"place": {"type": ["string", "null"], "description": "place, or null for where he is"}}),
+        _schema(
+            {
+                "place": {"type": ["string", "null"], "description": "place, or null for where he is"},
+                "when": {"type": ["string", "null"], "description": "the day or time he asked about, or null for now"},
+            }
+        ),
     ),
     ("shop", "Search his clothes shops for an item.", _schema({"query": _STR})),
     ("take_photo", "Take his picture with the camera.", _schema({})),
@@ -150,6 +155,9 @@ FAST_CONFIDENCE_FROM = 0.8
 # `music_control` and `volume` need an action the classifier is not asked
 # for, and `close` needs a target, so they wait for the tool caller.
 FAST_ROUTES = frozenset({"hide_card"})
+# How sure the classifier is of "ignore" before its "no request" outweighs a
+# lookup the tool caller named.
+IGNORE_SURE = 0.5
 # Tools that cannot be taken back or that touch his privacy (quitting an app
 # loses unsaved text; the camera): one model's word is not enough. The
 # classifier and the tool caller, asked separately, must both name the tool

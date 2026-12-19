@@ -87,6 +87,15 @@ class _Lookup:
     photo: bool = False  # the camera, decided from the user's own utterance
 
 
+@dataclass(frozen=True)
+class _Run:
+    """A decided open that runs, as its own task, after the one before it
+    (a site and a program named in one sentence). Never planned."""
+
+    request: str
+    intent: object
+
+
 UNCLEAR_TITLE = "(unclear speech, nothing sent)"
 # A spoken request waiting behind an earlier one of the same utterance.
 QUEUED_TITLE = "Next request"
@@ -1754,6 +1763,14 @@ class Session:
         # grammar reads in his own words keeps its path (bot review, #699).
         tryon = clause is not None and answers.early_tryon(clause) is not None
         handed = self._handed.pop(t.id, None)
+        if isinstance(handed, _Run):
+            # Decided with the request before it: no model reads it again.
+            self._lookup_only.add(t.id)
+            await self._clear_stage(fresh)
+            if self._spent(began):
+                return await self._out_of_time(t)
+            await self.run_instant(t, handed.intent, budget=self._left(began))
+            return None
         if handed is not None:
             decided, request = handed, handed.request
             self._lookup_only.add(t.id)
@@ -1978,7 +1995,8 @@ class Session:
         an open verb, then nothing but the site's name, then "in <browser>"
         (Codex on #810: "Open Calculator without opening YouTube in Firefox"
         names the site and the browser, but the open is of something else)."""
-        if not cls._asked_in(heard, browser, url):
+        # The listed name's binding is checked there; any other site's name below.
+        if not cls._asked_in(heard, browser, url if instant.is_site(url) else None):
             return False
         name = r"\s+".join(re.escape(w) for w in browser.split())
         m = re.search(rf"\b{cls._IN_APP}{name}", heard, re.I)
@@ -2127,6 +2145,11 @@ class Session:
         # built from it must be the address built from the model's.
         spoken = {h.lower() for h in self._SAID_HOST.findall(heard)}
         if len(spoken) > 1 or (spoken and instant.site_address(next(iter(spoken))) != url):
+            return None
+        # A listed site he named is the one that opens: readers who both
+        # heard YouTube for "GitHub" open nothing directly (Codex on #815).
+        named_sites = instant.sites_said(heard)
+        if named_sites and url not in named_sites:
             return None
         # The classifier, asked separately which site, may have named one of
         # its few itself. A different concrete site is a conflict: nothing
@@ -2376,6 +2399,139 @@ class Session:
             return None
         return requests
 
+    _OPEN_VERB = r"(?:open|launch|start|abre|abrir|lanza|inicia)"
+    # "Open GitHub and Calculator", "abre YouTube y Firefox": one verb (or
+    # one for each), two names, one joining word, and nothing else.
+    _TWO_OPENS = re.compile(
+        r"^\W*(?:(?:please|hey|ok(?:ay)?|can you|could you|por favor|puedes)\s+)*"
+        rf"(?P<verb>{_OPEN_VERB})\s+(?P<a>(?:[^,;:.!?]|\.(?=\w))+?)\s*,?\s+"
+        r"(?:and|y|e|plus)(?:\s+(?:also|then|luego|también))?\s+"
+        rf"(?:{_OPEN_VERB}\s+)?(?P<b>(?:[^,;:.!?]|\.(?=\w))+?)"
+        r"(?:[,\s]+(?:please|for me|por favor))?\W*$",
+        re.I,
+    )
+    _NAME_ONLY = re.compile(
+        r"^(?:(?:the|my|el|la|mi)\s+)?(?P<name>.+?)(?:\s+(?:app|application|program|aplicación|programa))?$", re.I
+    )
+
+    @classmethod
+    def _two_opens(cls, heard: str, program: str):
+        """(site words, program first) when his whole sentence is an open of
+        exactly two names, one of them the program as he said it; else None.
+        No "not", "or", "but" anywhere: positive evidence only (Codex on #815:
+        "open GitHub, not Calculator" and "…and leave Calculator alone")."""
+        m = cls._TWO_OPENS.match(heard.strip())
+        if m is None or cls._OR_NOT.search(heard) or not program:
+            return None
+        key = " ".join(program.split()).casefold()
+
+        def named(part):
+            n = cls._NAME_ONLY.match(" ".join(part.split()))
+            return n is not None and n["name"].casefold() == key
+
+        a, b = m["a"], m["b"]
+        if any(re.search(r"\b(?:and|y|e)\b", p, re.I) for p in (a, b)) or named(a) == named(b):
+            return None
+        site = b if named(a) else a
+        if re.search(rf"(?<!\w){re.escape(key)}(?!\w)", site.casefold()):
+            return None
+        return m["verb"], site, named(a)
+
+    _LEAD = re.compile(
+        r"^\W*(?:(?:please|hey|ok(?:ay)?|can you|could you|por favor|puedes)\s+)*"
+        rf"{_OPEN_VERB}\s+(?P<rest>.+)$",
+        re.I,
+    )
+
+    @classmethod
+    def _lead_open(cls, calls, heard):
+        """Of an open_site and an open_app that are not two requested opens,
+        the one whose name comes straight after his open verb ("open GitHub,
+        not Calculator"), as a one-call list; None when neither or both do.
+        The other is only mentioned, refused or an alternative (Codex on #815)."""
+        m = cls._LEAD.match(heard.strip())
+        if m is None:
+            return None
+        rest = re.sub(r"^(?:the|my|el|la|mi)\s+", "", m["rest"].strip(), flags=re.I)
+        head = re.split(
+            r"[,;:!?]|\.(?!\w)|\s(?:and|or|not|but|then|y|o|no|pero|luego)\b", rest, maxsplit=1, flags=re.I
+        )[0]
+        led = []
+        for c in calls:
+            if c.name == "open_app":
+                key = " ".join(str(c.args.get("name") or "").split())
+                n = cls._NAME_ONLY.match(" ".join(head.split()))
+                if key and n is not None and n["name"].casefold() == key.casefold():
+                    led.append(c)
+            elif c.name == "open_site":
+                url = instant.site_address(c.args.get("site"))
+                if url is not None and instant.names_site(head, url):
+                    led.append(c)
+        return led if len(led) == 1 else None
+
+    async def _site_and_app(self, t, calls, said, decision, began):
+        """ "Open GitHub and Calculator": a site and a program named as two
+        requests in one sentence (handoff 19 Dec: the program was dropped).
+        Only when the whole sentence is those two opens (`_two_opens`); the
+        site is then checked against its own words alone, with every check
+        it has when said alone, and must be the site he named there. They
+        open in the order he said them; the second is queued behind the
+        first and never runs if the first failed or was stopped. _DECIDED,
+        or None to go on as before (one of them has no direct line, a
+        question or a refusal, a client that would not wait for the second,
+        or another chain under way)."""
+        from ..tools import answer as answers
+        from ..tools import decide as deciding
+
+        if (
+            "requests.queue" not in self.capabilities
+            or self.chain_rest
+            or (self.chain is not None and not self.chain.done())
+            or answers.wondered(said)
+        ):
+            return None
+        site = next(c for c in calls if c.name == "open_site")
+        app = next(c for c in calls if c.name == "open_app")
+        name = " ".join(str(app.args.get("name") or "").split())
+        heard = said.replace("\u2019", "'").replace("\u2018", "'")
+        two = self._two_opens(heard, name)
+        if two is None:
+            return None
+        verb, words, program_first = two
+        url = instant.site_address(site.args.get("site"))
+        # His part of the sentence is nothing but the name of the site the
+        # step named (Codex on #815: "…and leave YouTube alone" opened it).
+        if url is None or not instant.names_site(words, url):
+            return None
+        clause = f"{verb} {words}"
+        command = self._decided_command(app)
+        program = None if command is None else self._routed_intent(command, said)
+        if program is None or program is self._REFUSED_OPEN or not program.app_only:
+            return None
+        try:
+            # The confirming question shares the task's one limit.
+            async with asyncio.timeout(self._left(began)):
+                # Round 61: for "Open YouTube and Firefox" the tool caller
+                # also put Firefox on the site call. His part for the site
+                # names no browser, so it opens as said alone.
+                alone = deciding.Call("open_site", {"site": site.args.get("site")})
+                page = await self._decided_site(t, alone, clause, decision)
+        except TimeoutError:
+            page = None
+        if self._spent(began):
+            return await self._out_of_time(t)
+        if page is None:
+            return None
+        first, second = (program, page) if program_first else (page, program)
+        title = f"open {name}" if second is program else clause
+        log(f"task {t.id} decide: a site and a program, one after another")
+        self._follow_with(t, [_Run(title, second)])
+        await self._clear_stage(True)
+        if self._spent(began):
+            return await self._out_of_time(t)
+        await self.run_instant(t, first, budget=self._left(began))
+        return _DECIDED
+
     def _follow_with(self, t, requests):
         """The decided lookups after the first: listed as queued tasks now,
         each started when the one before it has ended, like spoken requests
@@ -2412,9 +2568,10 @@ class Session:
                         break
                     self._adopt = self.chain_rest[0]
                     self._chain_later = True
-                    self._decided_next = _Lookup(request)
+                    self._decided_next = request if isinstance(request, _Run) else _Lookup(request)
                     try:
-                        started = await self.start(request, user=True, stt_ms=0)
+                        text = request.request if isinstance(request, _Run) else request
+                        started = await self.start(text, user=True, stt_ms=0)
                     except (ValueError, DryRunOnly) as exc:  # refused before it began
                         log(f"chain: lookup not started: {redact(type(exc).__name__)}")
                         break
@@ -2566,10 +2723,24 @@ class Session:
         if (
             len(calls) == 2
             and {c.name for c in calls} == {"open_site", "open_app"}
-            and not next(c for c in calls if c.name == "open_site").args.get("browser")
-            and self._asked_in(
+            # No browser on the site call, or the same one as the program
+            # (round 61: "Open YouTube in Firefox" came as both); a
+            # different one is a conflict and is not joined.
+            and " ".join(
+                str(next(c for c in calls if c.name == "open_site").args.get("browser") or "").split()
+            ).casefold()
+            in (
+                "",
+                "null",
+                "none",
+                " ".join(str(next(c for c in calls if c.name == "open_app").args.get("name") or "").split()).casefold(),
+            )
+            # The site itself is what he asks to open there (Codex on #815:
+            # "Open Calculator without opening YouTube in Firefox").
+            and self._opens_site_in(
                 said.replace("\u2019", "'").replace("\u2018", "'"),
                 " ".join(str(next(c for c in calls if c.name == "open_app").args.get("name") or "").split()),
+                instant.site_address(next(c for c in calls if c.name == "open_site").args.get("site")) or "",
             )
         ):
             # Round 58: for "open GitHub in Firefox" the tool caller named
@@ -2579,6 +2750,17 @@ class Session:
             site = next(c for c in calls if c.name == "open_site")
             app = next(c for c in calls if c.name == "open_app")
             calls = [deciding.Call("open_site", {**site.args, "browser": app.args.get("name")})]
+        if len(calls) == 2 and {c.name for c in calls} == {"open_site", "open_app"}:
+            opened = await self._site_and_app(t, calls, said, decision, began)
+            if opened is not None:
+                return opened
+            # Not two requested opens: only the one his verb leads with runs,
+            # with its own checks; anything less clear goes on as before.
+            led = self._lead_open(calls, said.replace("\u2019", "'").replace("\u2018", "'"))
+            if led is None:
+                log(f"task {t.id} decide: a site and a program, neither clearly asked for alone")
+                return None
+            calls = led
         call = calls[0]
         if len(calls) > 1:
             # 19 Dec, round 37: "unmute and next", "turn it down, who's

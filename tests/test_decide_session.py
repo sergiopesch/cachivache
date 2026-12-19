@@ -1238,10 +1238,11 @@ FRANCE = ("web_answer", {"question": "What is the capital of France?"})
 PERU = ("web_answer", {"question": "What is the capital of Peru?"})
 
 
-def _all(monkeypatch, said, *, capabilities=QUEUE, fail_on=None, stop_after=None):
+def _all(monkeypatch, said, *, capabilities=QUEUE, fail_on=None, stop_after=None, fail_line=None):
     """Say `said` and wait for every task of the turn; returns (events,
     planned, requests the answer tier got, task titles in order, times the
-    decision step was asked)."""
+    decision step was asked). Command lines succeed, except `fail_line`,
+    which the client answers with "no such program"."""
     planned, asked = [], []
 
     async def answer(request, provider, key, **k):
@@ -1270,6 +1271,14 @@ def _all(monkeypatch, said, *, capabilities=QUEUE, fail_on=None, stop_after=None
                             seen.append(json.loads(await ws.recv()))
                     except TimeoutError:
                         continue
+                    if seen[-1]["type"] == "computer.commands":
+                        results = []
+                        for c in seen[-1]["data"]["cmds"]:
+                            result = dict(cmd_id=c["cmd_id"], at=1, ok=True)
+                            if c["line"] == fail_line:
+                                result.update(ok=False, error="unknown_app: no app or folder called that")
+                            results.append(result)
+                        await _send(ws, "computer.command.results", results=results)
                     if stop_after and len(asked) >= stop_after and not s.stopping:
                         await s.stop()
             return seen, [t.title for t in s.tasks.list()], [t.status for t in s.tasks.list()]
@@ -1988,6 +1997,193 @@ def test_a_question_about_a_site_in_a_browser_opens_nothing(monkeypatch):
     assert not _sent(seen) and not planned
 
 
+SITE_AND_APP = (*IN_APP, "requests.queue")
+GITHUB_ON = ("open_site", {"site": "github.com"})
+YOUTUBE_ON = ("open_site", {"site": "youtube"})
+CALCULATOR = ("open_app", {"name": "Calculator"})
+FIREFOX = ("open_app", {"name": "Firefox"})
+YT = 'open "https://www.youtube.com/"'
+
+
+@pytest.mark.parametrize(
+    "said, calls, fast, lines",
+    [
+        (
+            "Open GitHub and Calculator.",
+            (GITHUB_ON, CALCULATOR),
+            BOTH,
+            ['open "https://github.com/"', 'open "Calculator"'],
+        ),
+        # His order, whatever order the step named them in.
+        (
+            "Open GitHub and Calculator.",
+            (CALCULATOR, GITHUB_ON),
+            BOTH,
+            ['open "https://github.com/"', 'open "Calculator"'],
+        ),
+        (
+            "Open Calculator and GitHub.",
+            (GITHUB_ON, CALCULATOR),
+            BOTH,
+            ['open "Calculator"', 'open "https://github.com/"'],
+        ),
+        (
+            "Open the calculator app and then open GitHub, please.",
+            (GITHUB_ON, CALCULATOR),
+            BOTH,
+            ['open "Calculator"', 'open "https://github.com/"'],
+        ),
+        # Codex on #815: Firefox in the sentence declined the site.
+        ("Open YouTube and Firefox.", (YOUTUBE_ON, FIREFOX), SAME, [YT, 'open "Firefox"']),
+        ("Abre YouTube y Firefox.", (FIREFOX, YOUTUBE_ON), SAME, [YT, 'open "Firefox"']),
+        # Round 61: the tool caller also put the browser on the site call.
+        (
+            "Open YouTube and Firefox.",
+            (("open_site", {"site": "youtube.com", "browser": "Firefox"}), FIREFOX),
+            SAME,
+            [YT, 'open "Firefox"'],
+        ),
+    ],
+)
+def test_a_site_and_a_program_in_one_sentence_both_open_in_his_order(monkeypatch, said, calls, fast, lines):
+    # Handoff 19 Dec: "Open GitHub and Calculator" opened one of them.
+    _decides(monkeypatch, *calls, fast=fast)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, said, capabilities=SITE_AND_APP)
+    assert [line for line, address in _sent(seen)] == lines
+    assert _no_address(seen) and not planned and not asked and states == ["done", "done"]
+
+
+@pytest.mark.parametrize(
+    "said, calls, kw",
+    [
+        # A client that would not wait for the second: the first only, as before.
+        ("Open GitHub and Calculator.", (GITHUB_ON, CALCULATOR), {"capabilities": IN_APP}),
+        # A program he never named is not opened beside the site.
+        ("Open GitHub and the sums app.", (GITHUB_ON, CALCULATOR), {}),
+    ],
+)
+def test_a_site_and_a_program_open_together_only_when_safe(monkeypatch, said, calls, kw):
+    _decides(monkeypatch, *calls, fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, said, **{"capabilities": SITE_AND_APP, **kw})
+    assert 'open "Calculator"' not in [line for line, address in _sent(seen)]
+    assert len(titles) == 1
+
+
+GH = 'open "https://github.com/"'
+CALC = 'open "Calculator"'
+
+
+@pytest.mark.parametrize("order", [1, -1])
+@pytest.mark.parametrize(
+    "said, site, fast, lines",
+    [
+        ("How do I open GitHub and Calculator?", GITHUB_ON, BOTH, []),
+        ("Don't open GitHub and Calculator.", GITHUB_ON, BOTH, []),
+        # Codex on #815: a mention, an alternative or a negation is no
+        # second open. Only the open his verb leads with runs.
+        ("Open GitHub, not Calculator.", GITHUB_ON, BOTH, [GH]),
+        ("Open GitHub or Calculator.", GITHUB_ON, BOTH, [GH]),
+        ("Open GitHub and leave Calculator alone.", GITHUB_ON, BOTH, [GH]),
+        ("Open Calculator, not GitHub.", GITHUB_ON, BOTH, [CALC]),
+        ("Open Calculator or GitHub.", GITHUB_ON, BOTH, [CALC]),
+        # A word for closing anywhere keeps the site shut, as for a site alone.
+        ("Open GitHub and keep Calculator closed.", GITHUB_ON, BOTH, []),
+        ("Open Calculator and leave YouTube alone.", YOUTUBE_ON, SAME, [CALC]),
+        ("Open Calculator and leave GitHub alone.", GITHUB_ON, BOTH, [CALC]),
+        ("Open GitHub and Calculator and Spotify.", GITHUB_ON, BOTH, [GH]),
+    ],
+)
+def test_only_two_requested_opens_open_two_things(monkeypatch, said, site, fast, lines, order):
+    _decides(monkeypatch, *(site, CALCULATOR)[::order], fast=fast)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, said, capabilities=SITE_AND_APP)
+    assert [line for line, address in _sent(seen)] == lines and len(titles) == 1
+
+
+@pytest.mark.parametrize(
+    "said, calls",
+    [
+        # Codex on #815: both readers named YouTube for "GitHub", and the
+        # listed site's plain open skipped every check.
+        ("Open Calculator and GitHub.", (CALCULATOR, YOUTUBE_ON)),
+        ("Open GitHub and Calculator.", (YOUTUBE_ON, CALCULATOR)),
+        ("Open YouTube and Calculator.", (GITHUB_ON, CALCULATOR)),
+    ],
+)
+def test_the_site_must_be_the_one_his_own_part_names(monkeypatch, said, calls):
+    _decides(monkeypatch, *calls, fast=SAME)
+    _sure(monkeypatch, False)
+    seen, planned, asked, titles, states = _all(monkeypatch, said, capabilities=SITE_AND_APP)
+    assert len(titles) == 1
+    assert not [line for line, address in _sent(seen) if "github" in line or "youtube" in line]
+
+
+def test_one_site_in_a_named_browser_stays_one_addressed_open(monkeypatch):
+    _decides(monkeypatch, GITHUB_ON, FIREFOX, fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Open GitHub in Firefox.", capabilities=SITE_AND_APP)
+    assert _sent(seen) == [('open "Firefox"', "https://github.com/")] and len(titles) == 1
+
+
+def test_the_second_open_never_runs_after_the_first_failed(monkeypatch):
+    _decides(monkeypatch, CALCULATOR, GITHUB_ON, fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(
+        monkeypatch, "Open Calculator and GitHub.", capabilities=SITE_AND_APP, fail_line='open "Calculator"'
+    )
+    assert [line for line, address in _sent(seen)] == ['open "Calculator"'] and not planned
+
+
+@pytest.mark.parametrize(
+    "text, address, yes",
+    [
+        ("YouTube", "https://www.youtube.com/", True),
+        ("the YouTube website", "https://www.youtube.com/", True),
+        ("my X feed", "https://x.com/home", True),
+        ("github.com", "https://github.com/", True),
+        ("example.org", "https://example.org/", True),
+        ("leave YouTube alone", "https://www.youtube.com/", False),
+        ("YouTube now", "https://www.youtube.com/", False),
+        ("example", "https://example.org/", True),  # any other site by its own name
+        ("examples", "https://example.org/", False),
+        ("the example page now", "https://example.org/", False),
+        ("org", "https://example.org/", False),
+        ("GitHub", "https://www.youtube.com/", False),
+    ],
+)
+def test_names_site_is_the_whole_part_and_nothing_else(text, address, yes):
+    from freefall import instant
+
+    assert instant.names_site(text, address) is yes
+
+
+ZOOM_SITE = ("open_site", {"site": "zoom.us"})
+ZOOM_APP = ("open_app", {"name": "Zoom"})
+
+
+@pytest.mark.parametrize("yes", [True, False])
+@pytest.mark.parametrize("order", [1, -1])
+@pytest.mark.parametrize("said", ["Open zoom.us, not Zoom.", "Open zoom.us and leave Zoom alone."])
+def test_a_spoken_domain_is_one_name_and_never_starts_the_declined_app(monkeypatch, said, order, yes):
+    # Codex on #815: "zoom.us" was cut at its dot and read as the program.
+    _decides(monkeypatch, *(ZOOM_SITE, ZOOM_APP)[::order], fast=BOTH)
+    _sure(monkeypatch, yes)
+    seen, planned, asked, titles, states = _all(monkeypatch, said, capabilities=SITE_AND_APP)
+    assert [line for line, address in _sent(seen)] == (['open "https://zoom.us/"'] if yes else [])
+    assert len(titles) == 1
+
+
+def test_a_spoken_domain_and_a_program_both_open(monkeypatch):
+    _decides(monkeypatch, GITHUB_ON, CALCULATOR, fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(
+        monkeypatch, "Open github.com and Calculator.", capabilities=SITE_AND_APP
+    )
+    assert [line for line, address in _sent(seen)] == [GH, CALC] and states == ["done", "done"]
+
+
 def _classifier_alone(monkeypatch, site, sure=0.95):
     """The classifier, sure of the open and of one of its listed sites,
     decided without the tool caller (tools/decide.py `_fast`)."""
@@ -2057,6 +2253,62 @@ def test_round_61_the_classifier_alone_must_have_named_this_site(monkeypatch):
     _sure(monkeypatch, True)
     seen, planned, _ = _go(monkeypatch, "Open YouTube in Firefox.", capabilities=IN_APP)
     assert _no_address(seen)
+
+
+FIREFOX_ON_SITE = ("open_site", {"site": "youtube.com", "browser": "Firefox"})
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_a_site_in_a_browser_named_twice_stays_one_addressed_open(monkeypatch, order):
+    # Codex on #815: with the browser on the site call and as a program
+    # call too, "Open YouTube in Firefox." went to the planner.
+    _decides(monkeypatch, *(FIREFOX_ON_SITE, FIREFOX)[::order], fast=SAME)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Open YouTube in Firefox.", capabilities=SITE_AND_APP)
+    assert _sent(seen) == [('open "Firefox"', "https://www.youtube.com/")] and not planned and len(titles) == 1
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_a_site_call_naming_another_browser_than_the_program_is_not_joined(monkeypatch, order):
+    other = ("open_site", {"site": "youtube.com", "browser": "Chromium"})
+    _decides(monkeypatch, *(other, FIREFOX)[::order], fast=SAME)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Open YouTube in Firefox.", capabilities=SITE_AND_APP)
+    assert not [line for line, address in _sent(seen) if address]
+
+
+@pytest.mark.parametrize("site_call", [FIREFOX_ON_SITE, YOUTUBE_ON])
+@pytest.mark.parametrize("order", [1, -1])
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Open Calculator without opening YouTube in Firefox.",
+        "Abre Calculadora sin abrir YouTube en Firefox.",
+        "Open Calculator while watching YouTube in Firefox.",
+    ],
+)
+def test_a_site_only_mentioned_beside_the_browser_is_never_joined_to_it(monkeypatch, said, order, site_call):
+    # Codex on #815: the join checked only how the browser was named.
+    _decides(monkeypatch, *(site_call, FIREFOX)[::order], fast=SAME)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, said, capabilities=SITE_AND_APP)
+    assert _no_address(seen)
+
+
+@pytest.mark.parametrize("site_call", [FIREFOX_ON_SITE, YOUTUBE_ON])
+@pytest.mark.parametrize("said", ["Open YouTube in Firefox.", "Abre YouTube en Firefox."])
+def test_the_direct_site_in_a_browser_still_joins(monkeypatch, said, site_call):
+    _decides(monkeypatch, site_call, FIREFOX, fast=SAME)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, said, capabilities=SITE_AND_APP)
+    assert _sent(seen) == [('open "Firefox"', "https://www.youtube.com/")] and not planned
+
+
+def test_an_off_list_site_by_its_own_name_still_joins(monkeypatch):
+    _decides(monkeypatch, ("open_site", {"site": "bbc.co.uk"}), FIREFOX, fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Open BBC in Firefox.", capabilities=SITE_AND_APP)
+    assert _sent(seen) == [('open "Firefox"', "https://bbc.co.uk/")] and not planned
 
 
 def test_the_same_lookup_said_again_in_one_go_is_answered_once(monkeypatch):

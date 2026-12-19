@@ -161,7 +161,7 @@ export async function run() {
         }
         if (mode === '1') {
             const {checkSurface} = await import('./wayland_surface.mjs');
-            await checkSurface(other, check, waitFor);
+            await checkSurface(other, check, waitFor, {child, sender, lookupPid, send});
             check(mapped === 1 && !focused.size && global.display.focus_window === other,
                 'surface mapped a window or changed focus');
             print('Surface check passed. No new window or focus change. Overlap withdrew the surface.');

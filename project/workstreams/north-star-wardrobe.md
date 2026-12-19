@@ -29,6 +29,10 @@ Codex is checking expiry between dispatch and placement on
 `agent/codex/queued-expiry` (#709). Exercise a delayed private
 GTK signal, replay and a fresh result on the same binding.
 
+Codex is testing a full workspace on `agent/codex/space-replay`
+(#709). Restore the synthetic window and check that only a new
+request can use the space.
+
 Codex is checking whether the Linux reader still offers a cached
 picture after stream interruption on `agent/codex/stream-stop`
 (#709). Use an isolated PipeWire daemon and synthetic pixels only.

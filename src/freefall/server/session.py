@@ -246,6 +246,7 @@ class Session:
         self._chain_later = False
         self._working: str | None = None  # this request's "working" card, until a result takes its id
         self._asked: tuple[str, int] | None = None  # (that card, its acceptance mark) of a spoken request
+        self._sideways_lookups: set = set()  # tasks whose decided lookup he asked sideways
         self._working_up: str | None = None  # the same id, kept until the request ends, for the clean-up
         self._closing = None  # the Stop started by closing a working card
         self._closed_request = None  # the task whose working card the user closed, until that Stop ends
@@ -1714,10 +1715,13 @@ class Session:
             # 18 Dec: corrections ("I said…", "I meant the application") were
             # dropped below before any model read them. The decision step
             # reads the whole utterance and names the tool.
+            sideways = answers.wondered(t.title)  # his words, before the step rewrites them
             decided = await self._decide(t, began)
             if decided is _DECIDED:
                 return None
             request = decided.request if decided is not None else None
+            if decided is not None and sideways:
+                self._sideways_lookups.add(t.id)
         if request is None:
             request = answers.spoken_clause(t.title) if spoken else t.title
         if request is None:
@@ -2360,9 +2364,26 @@ class Session:
                 with suppress(Exception):
                     await self.stage.dismiss(stream.cid)
                 stream.final = True
+        if lookup and out is not None and out.kind == "do":
+            # 19 Dec, "turn it down and tell me who's singing": the decision
+            # step called it a lookup and the router called it the fixed
+            # "what's playing" command; nothing was shown. That one command
+            # only reads and shows, so it may run; no other command may.
+            # A question he asked sideways is never a command, whatever
+            # the decision step's shorter wording of it looks like.
+            asked = answers.wondered(request) or t.id in self._sideways_lookups
+            intent = None if asked else self._routed_intent(out.text, request)
+            if (
+                intent is not None
+                and intent is not self._REFUSED_OPEN
+                and (intent.kind, intent.text) == ("media", "now")
+            ):
+                log(f"task {t.id} decided lookup is what's playing")
+                return await self.run_instant(t, intent, stt_ms=b.stt_ms, budget=self._left(started))
         if lookup and (out is None or out.kind in ("do", "none")):
             # The text came from the decision step, not from the user: it is
-            # looked up or nothing. It is never run as a command or planned.
+            # looked up or nothing. Apart from the read-only command above
+            # it is never run as a command or planned.
             log(f"task {t.id} decided lookup not answered: {'; '.join(why) or (out.kind if out else 'no route')}")
             self.stopped.add(t.id)
             self.tasks.note(LOOKUP_FAILED, t.id)

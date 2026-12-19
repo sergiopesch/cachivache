@@ -44,14 +44,20 @@ async def _session(monkeypatch, capabilities=CAPS, on=True, keys=("OPENAI_API_KE
             yield ws, next(iter(hub.sessions))
 
 
-async def _events(ws, until=("done", "stopped")):
+async def _events(ws, until=("done", "stopped"), unknown=()):
+    """`unknown`: open lines the client answers with "no such program"."""
     seen = []
     async with asyncio.timeout(5):
         while True:
             ev = json.loads(await ws.recv())
             if ev["type"] == "computer.commands":
                 for c in ev["data"]["cmds"]:
-                    await _send(ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)])
+                    result = dict(cmd_id=c["cmd_id"], at=1, ok=True)
+                    if c["line"] in unknown:
+                        result = dict(
+                            cmd_id=c["cmd_id"], at=1, ok=False, error="unknown_app: no app or folder called that"
+                        )
+                    await _send(ws, "computer.command.results", results=[result])
             seen.append(ev)
             if ev["type"] == "task.updated" and ev["data"]["state"] in until:
                 return seen
@@ -78,7 +84,7 @@ def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
     monkeypatch.setattr(deciding, "decide", decide)
 
 
-def _go(monkeypatch, said, *, spoken=True, answered=None, limit=None, slow_clear=0.0, ran=None, **kw):
+def _go(monkeypatch, said, *, spoken=True, answered=None, limit=None, slow_clear=0.0, ran=None, unknown=(), **kw):
     """Say `said`; returns (events, planned, requests the answer tier got)."""
     planned, asked = [], []
 
@@ -114,7 +120,7 @@ def _go(monkeypatch, said, *, spoken=True, answered=None, limit=None, slow_clear
 
                 s.run_instant = run_instant
             await s.start(said, user=True, stt_ms=5 if spoken else None)
-            return await _events(ws)
+            return await _events(ws, unknown=unknown)
 
     return asyncio.run(go()), planned, asked
 
@@ -651,3 +657,75 @@ def test_without_the_decision_step_the_phrase_rule_stands(monkeypatch):
     _decides(monkeypatch, ("ignore", {"reason": "x"}), heard=heard)
     seen, planned, asked = _go(monkeypatch, "Open the calculator website.", on=False)
     assert not heard and _opens(seen)
+
+
+NO_APP = 'open "El País"'
+
+
+def _errors(seen):
+    return [e["data"]["message"] for e in seen if e["type"] == "error"]
+
+
+def test_a_spoken_name_that_is_no_program_is_read_again_and_opens_as_a_site(monkeypatch):
+    # 18 Dec: a newspaper asked for by its plain name ran as a program of
+    # that name and ended with "no app or folder by that name".
+    heard = []
+    _decides(monkeypatch, ("open_site", {"site": "elpais.com"}), fast=BOTH, heard=heard)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Open El País.", unknown=[NO_APP])
+    assert _opens(seen) == [NO_APP, 'open "https://elpais.com/"']
+    assert len(heard) == 1 and not planned and not _errors(seen)
+
+
+def test_the_second_reading_is_told_there_is_no_such_program_and_nothing_of_his_words(monkeypatch):
+    notes = []
+
+    async def decide(text, earlier=(), **kw):
+        notes.append(kw.get("note"))
+        raise deciding.DecideError("x")
+
+    monkeypatch.setattr(deciding, "decide", decide)
+    seen, planned, asked = _go(monkeypatch, "Open El País.", unknown=[NO_APP])
+    assert notes == [deciding.NO_APP] and "País" not in deciding.NO_APP
+    assert deciding.said("Open it.", ["a"], deciding.NO_APP) == f"Earlier: a\nNow: Open it.\nNote: {deciding.NO_APP}"
+    assert deciding.said("Open it.") == "Now: Open it."
+
+
+@pytest.mark.parametrize(
+    "calls, fast, yes",
+    [
+        ((("open_app", {"name": "El País"}),), None, True),  # the same program again
+        ((("ignore", {"reason": "x"}),), None, True),  # he did ask: the old message, not silence
+        ((("web_answer", {"question": "El País"}),), None, True),  # a lookup nobody asked for
+        ((("open_site", {"site": "elpais.com"}),), "open_app", True),  # one reader only
+        ((("open_site", {"site": "elpais.com"}),), BOTH, False),  # the check says no
+    ],
+)
+def test_a_second_reading_that_names_no_agreed_site_says_no_such_program(monkeypatch, calls, fast, yes):
+    _decides(monkeypatch, *calls, fast=fast)
+    _sure(monkeypatch, yes)
+    seen, planned, asked = _go(monkeypatch, "Open El País.", unknown=[NO_APP])
+    assert _opens(seen) == [NO_APP] and not planned and not asked
+    assert len(_errors(seen)) == 1 and "did not run" in _errors(seen)[0]
+
+
+def test_a_failed_second_reading_says_no_such_program(monkeypatch):
+    _decides(monkeypatch, fail=deciding.DecideError("tool call failed: timeout"))
+    seen, planned, asked = _go(monkeypatch, "Open El País.", unknown=[NO_APP])
+    assert _opens(seen) == [NO_APP] and len(_errors(seen)) == 1 and not planned
+
+
+@pytest.mark.parametrize("kw", [dict(on=False), dict(spoken=False)])
+def test_no_second_reading_without_the_step_or_for_typed_text(monkeypatch, kw):
+    heard = []
+    _decides(monkeypatch, ("open_site", {"site": "elpais.com"}), fast=BOTH, heard=heard)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Open El País.", unknown=[NO_APP], **kw)
+    assert not heard and _opens(seen) == [NO_APP] and len(_errors(seen)) == 1
+
+
+def test_a_program_that_exists_is_never_read_again(monkeypatch):
+    heard = []
+    _decides(monkeypatch, ("open_site", {"site": "elpais.com"}), fast=BOTH, heard=heard)
+    seen, planned, asked = _go(monkeypatch, "Open El País.")
+    assert not heard and _opens(seen) == [NO_APP]

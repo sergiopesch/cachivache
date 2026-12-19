@@ -1947,11 +1947,13 @@ class Session:
                 return text("question") or None
         return None
 
-    async def _decide(self, t, began):
+    async def _decide(self, t, began, no_app=False):
         """Ask the decision step about the whole utterance. Returns _DECIDED
         when the task was run and ended here, a request for the answer tier
         to run, or None to go on as before (the step failed, or named
-        something no direct tool does yet)."""
+        something no direct tool does yet). `no_app`: the phrase rule's
+        open found no program of that name; the step is told so, and only
+        a site it then names (with every check of a decided site) opens."""
         from ..tools import answer as answers
         from ..tools import decide as deciding
 
@@ -1965,6 +1967,7 @@ class Session:
                     [previous] if previous else [],
                     openai_key=self.cfg.api_key("openai"),
                     typesafe_key=self.cfg.api_key("typesafe"),
+                    **({"note": deciding.NO_APP} if no_app else {}),
                 )
         except (deciding.DecideError, TimeoutError) as exc:
             # Fixed categories only: never the provider's text or the words.
@@ -1979,6 +1982,9 @@ class Session:
             f"({' '.join(f'{k}={v:.0f}' for k, v in decision.ms.items())}) -> "
             f"{','.join(c.name for c in decision.calls) or 'nothing'}"
         )
+        if no_app and (not calls or calls[0].name != "open_site"):
+            # He asked for something by name: the caller says none was found.
+            return None
         if not calls:
             await self._not_a_request(t, took)
             return _DECIDED
@@ -2921,6 +2927,7 @@ class Session:
         await self.emit("error", code="task", message=message)
 
     # ------------------------------------------------------- instant commands
+    _NO_SUCH_APP = ("unknown_app", "open_not_found")
     INSTANT_ERRORS = {
         "open_not_found": "no app or folder by that name",
         "off_target_app": "this session only acts in its target app",
@@ -3162,10 +3169,29 @@ class Session:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant=intent.kind)
         self.stopped.discard(t.id)
         self.current = t.id
+        # A spoken name that turns out to be no program here is read again
+        # by the decision step, which may know it as a site.
+        reread = (
+            stt_ms is not None
+            and user
+            and intent.kind == "open"
+            and not intent.web
+            and not instant.is_site(intent.text)
+            and bool(self._decide_services())
+        )
         self.job = asyncio.create_task(
-            self._fresh_stage(user, lambda: self.run_instant(t, intent, decider, stt_ms=stt_ms))
+            self._fresh_stage(user, lambda: self.run_instant(t, intent, decider, stt_ms=stt_ms, reread=reread))
         )
         return self.describe(t)
+
+    async def _no_such_app(self, t, began) -> bool:
+        """True when the decision step, told there is no such program, ran
+        the request another way (or ended it)."""
+        try:
+            return await self._decide(t, began, no_app=True) is _DECIDED
+        except Exception as exc:
+            log(f"task {t.id} reread failed: {redact(type(exc).__name__)}")
+            return False
 
     def pointer_px(self, frame):
         """The pointer sent with this request (push to talk), in `frame`
@@ -3174,11 +3200,13 @@ class Session:
         p = self.request_pointer
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
 
-    async def run_instant(self, t, intent, decider=None, *, stt_ms=None, budget=None):
+    async def run_instant(self, t, intent, decider=None, *, stt_ms=None, budget=None, reread=False):
         """The matched lines go through the same safety gate, mode checks and
-        client acknowledgements as a model's lines; no model is called."""
+        client acknowledgements as a model's lines; no model is called
+        (`reread`: except when the client knows no program of that name)."""
         found = None
         found_failed = False
+        began = time.monotonic()
         try:
             # `budget`: what is left of the task's one limit when a router
             # call already used part of it.
@@ -3230,7 +3258,6 @@ class Session:
                     # A dry run played nothing, so it shows nothing.
                     await self._show_playing(found)
             if failed or len(b.timings) < len(lines):
-                self.stopped.add(t.id)
                 why = (
                     failed[0].extra.get("error")
                     if failed and failed[0].extra.get("error")
@@ -3242,6 +3269,9 @@ class Session:
                         else "stopped"
                     )
                 )
+                if reread and why.split(":")[0] in self._NO_SUCH_APP and await self._no_such_app(t, began):
+                    return
+                self.stopped.add(t.id)
                 if intent.app_only and not self.private_capture and why.startswith("ambiguous_app:"):
                     # The launcher refused before acting. Never guess or retry the launch.
                     await self.emit(

@@ -34,8 +34,8 @@ function expected(window, workspace) {
 
 function read(shell, main, request, reuse) {
     if (request?.stable !== true || !request.context ||
-        main.sessionMode.isLocked !== false || main.overview.visible !== false ||
-        main.overview.visibleTarget !== false)
+        main.sessionMode.isLocked !== false || main.sessionMode.isGreeter !== false ||
+        main.overview.visible !== false || main.overview.visibleTarget !== false)
         return null;
 
     const display = shell.display;

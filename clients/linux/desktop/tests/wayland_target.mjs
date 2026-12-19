@@ -118,6 +118,14 @@ export async function run() {
             print('Owner check passed. Disable and app exit retired the label.');
             return;
         }
+        if (mode === 'overview' || mode === 'lock') {
+            const {checkCancellation} = await import('./wayland_surface.mjs');
+            await checkCancellation(check, waitFor, mode, true);
+            await checkCancellation(check, waitFor, mode);
+            check(mapped === 1, 'privacy check opened a window');
+            print('Privacy check passed. Both pending and visible labels stayed hidden on return.');
+            return;
+        }
         if (mode === 'workspace') {
             const {checkCancellation} = await import('./wayland_surface.mjs');
             await checkCancellation(check, waitFor, 'workspace');

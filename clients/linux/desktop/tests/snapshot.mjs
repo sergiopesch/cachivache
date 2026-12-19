@@ -17,7 +17,7 @@ const monitors = [{}, {}];
 const main = {
     layoutManager: {primaryIndex: 0, monitors},
     overview: {visible: false, visibleTarget: false},
-    sessionMode: {isLocked: false},
+    sessionMode: {isLocked: false, isGreeter: false},
 };
 const display = {
     focus_window: null, scale: 1.25, fullscreen: false,
@@ -105,6 +105,8 @@ function invalidate(obj, key, value) {
     check(!pending.revalidate(next), 'revived after ' + key);
 }
 invalidate(main.sessionMode, 'isLocked', true);
+invalidate(main.sessionMode, 'isGreeter', true);
+invalidate(main.sessionMode, 'isGreeter', undefined);
 invalidate(main.overview, 'visibleTarget', true);
 invalidate(main.overview, 'visible', true);
 invalidate(display, 'fullscreen', true);
@@ -165,20 +167,38 @@ check(!place() && !shown.revalidate(request), 'surface covered a window');
 actors.pop();
 check(!shown.revalidate(request), 'surface revived after overlap');
 
-// Stop and workspace changes invalidate even an unallocated surface.
-// The next observation sees the original workspace in every case.
+function watchedMain(signals) {
+    return {
+        ...main,
+        overview: {...main.overview, ...signals},
+        sessionMode: {...main.sessionMode, ...signals},
+    };
+}
+
+// The next observation sees the original desktop in every case.
+// Signals must retire even unallocated labels without another paint.
 for (const when of ['pending', 'before paint', 'workspace pending', 'workspace visible',
-    'during observation', 'changed request', 'missing workspace hook', 'missing paint hook']) {
+    'overview pending', 'overview visible', 'lock pending', 'lock visible', 'disconnect visible',
+    'during observation', 'changed request', 'missing workspace hook', 'missing paint hook',
+    'missing overview hook', 'missing mode hook']) {
     const hooks = new Map();
     function connect(name, callback) {
-        if ((when === 'missing workspace hook' && name === 'active-workspace-changed') ||
+        if (when === 'missing mode hook' && name === 'updated')
+            throw new Error('missing signal');
+        if ((when === 'missing overview hook' && name === 'showing') ||
+            (when === 'missing workspace hook' && name === 'active-workspace-changed') ||
             (when === 'missing paint hook' && name === 'before-paint'))
             return 0;
         check(!hooks.has(name), 'duplicate subscription');
         hooks.set(name, callback);
         return name;
     }
-    const signals = {connect, disconnect: id => check(hooks.delete(id), 'wrong subscription')};
+    function disconnect(id) {
+        check(hooks.delete(id), 'wrong subscription');
+        if (when === 'disconnect visible' && id === 'active-workspace-changed')
+            throw new Error('source gone');
+    }
+    const signals = {connect, disconnect};
     const env = {...shell, stage: signals, workspace_manager: {...shell.workspace_manager, ...signals}};
     let opacity = 0, hides = 0, reads = 0, handle;
     const label = {...surface, get_opacity: () => opacity, set_opacity: value => { opacity = value; },
@@ -191,26 +211,35 @@ for (const when of ['pending', 'before paint', 'workspace pending', 'workspace v
             return {...request, context: {}};
         return request;
     }
-    handle = prepareSurface(env, main, sizes, observe, label);
-    if (when === 'missing workspace hook') {
-        check(!handle && hides === 1 && !hooks.size, 'missing workspace hook');
+    handle = prepareSurface(env, watchedMain(signals), sizes, observe, label);
+    if (['missing workspace hook', 'missing overview hook', 'missing mode hook'].includes(when)) {
+        check(!handle && hides === 1 && !hooks.size, when);
         continue;
     }
-    const changed = hooks.get('active-workspace-changed');
-    check(handle && changed && !opacity && hooks.size === 1, 'surface not pending');
-    check(!prepareSurface(env, main, sizes, observe, label), 'two handles for one actor');
+    const signal = when.startsWith('lock') ? 'updated'
+        : when.startsWith('overview') ? 'showing' : 'active-workspace-changed';
+    const changed = hooks.get(signal);
+    check(handle && changed && !opacity && hooks.size === 3, 'surface not pending');
+    check(!prepareSurface(env, watchedMain(signals), sizes, observe, label), 'two handles for one actor');
     if (when === 'pending')
         handle.cancel();
-    if (when === 'workspace pending')
+    if (when.endsWith(' pending'))
         changed();
-    const visible = when === 'before paint' || when === 'workspace visible';
+    const visible = when === 'before paint' || when.endsWith(' visible');
     check(handle.reveal() === visible && opacity === (visible ? 255 : 0), 'wrong reveal at ' + when);
     const paint = hooks.get('before-paint');
     if (visible) {
         check(paint && !handle.reveal(), 'repeated reveal');
-        if (when === 'workspace visible') {
+        if (when.endsWith(' visible')) {
             paint();
-            changed();
+            let failure;
+            try {
+                changed();
+            } catch (error) {
+                failure = error.message;
+            }
+            check(failure === (when === 'disconnect visible' ? 'source gone' : undefined),
+                'unexpected disconnect result');
         } else {
             handle.cancel();
         }
@@ -251,7 +280,7 @@ for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during rev
             return owner;
         },
     };
-    const session = createSurfaceSession(env, main, proxy, when === 'wrong sender' ? ':1.8' : sender);
+    const session = createSurfaceSession(env, watchedMain(signals), proxy, when === 'wrong sender' ? ':1.8' : sender);
     if (['wrong name', 'wrong sender', 'no owner', 'no signal', 'unreadable'].includes(when)) {
         check(!session && !hooks.size, 'invalid session at ' + when);
         continue;

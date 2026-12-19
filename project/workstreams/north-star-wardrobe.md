@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking listener cleanup after GTK loses its bus name
+on `agent/codex/owner-listener` (#709). Private fixture only.
+
 Codex tested live GTK delivery and listener teardown in the
 [private Shell fixture](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
 on `agent/codex/live-delivery` (#709), following #855 and #857.

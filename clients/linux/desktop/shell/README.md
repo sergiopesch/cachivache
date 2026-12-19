@@ -193,11 +193,13 @@ The existing tray still handles the waiting state. This experiment
 does not display any real result or change the installed app.
 
 1. Give `prepareSurface(global, Main, sizes, observe, actor)` a fresh
-   transparent actor. The observation supplies the stable request
+   transparent, detached `St.Label` with plain text and no separate
+   accessible name. The observation supplies the stable request
    context without a window exemption. All Meta windows count as
    potential blockers. Keep the handle from the start of allocation.
 2. Allocate at `handle.rect`, clipped, non-reactive and unable to
-   take focus. Call `handle.reveal()` once after allocation. It arms
+   take focus. Keep the outer size fixed while the label is empty.
+   Call `handle.reveal()` once after allocation. It arms
    the paint guard and checks the measured bounds against a fresh
    snapshot before raising opacity. Call `handle.cancel()` on Stop
    and before destruction, even while waiting for allocation. Test
@@ -486,6 +488,31 @@ before request 1 arrives, Stop for 2 and Mask for 3. Both cases check
 the label inside the receiving callback and on the next paint. Neither
 a foreign sender nor an older signal may hide the current label.
 This measures behaviour from delivery. It excludes bus latency.
+
+## Label accessibility during masking
+
+An invisible label can still expose its name and text through ATK.
+On Mutter 48.7 the synthetic label retained all 15 characters at
+zero opacity and after hiding. Removing the actor alone left the
+original text object readable.
+
+- Prepare the label before parenting it. The helper keeps the text
+  out of the attached label until the reveal guard passes. Leave
+  its text and accessibility properties under the helper's control
+  until cancellation.
+- Cancellation hides the label, clears its text and removes it from
+  its parent. The caller still destroys the actor. A cancelled
+  handle can never repopulate the label.
+- Look for `Accessibility check passed` in both [cancellation
+  tests](#stop-and-capture-mask). The test retains the same label
+  and child accessibility objects across the transition. Both start
+  empty. In the visible case both expose the synthetic result.
+  Stop and Mask must leave them empty and the label detached inside
+  the receiving callback and again at the next paint.
+
+These checks cover the local Shell objects only. They cannot revoke
+a copy held by an external client or verify a captured frame. The
+prototype sends no mask acknowledgement.
 
 ## App exit and helper disable
 

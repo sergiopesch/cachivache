@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking what remains of a retired label in the Shell
+accessibility tree on `agent/codex/mask-label` (#709), following
+#807. Use synthetic results in a disposable session only.
+
 Codex is checking Stop and capture mask from the verified app on
 `agent/codex/reveal-cancel` (#709), following #805. Retire pending
 and visible labels and reject delayed requests on a private bus.

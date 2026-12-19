@@ -29,6 +29,10 @@ Codex is checking expiry between dispatch and placement on
 `agent/codex/queued-expiry` (#709). Exercise a delayed private
 GTK signal, replay and a fresh result on the same binding.
 
+Codex is measuring fresh reveal to first visible paint on
+`agent/codex/reveal-paint` (#709). Use event callbacks in the
+private headless fixture and keep installed timing separate.
+
 Codex is testing a full workspace on `agent/codex/space-replay`
 (#709). Restore the synthetic window and check that only a new
 request can use the space.

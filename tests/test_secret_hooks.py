@@ -50,9 +50,7 @@ def git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProces
         "GIT_COMMITTER_NAME": "t",
         "GIT_COMMITTER_EMAIL": "t@example.com",
     }
-    return subprocess.run(
-        ["git", *args], cwd=cwd, env=env, text=True, capture_output=True, check=check
-    )
+    return subprocess.run(["git", *args], cwd=cwd, env=env, text=True, capture_output=True, check=check)
 
 
 def commit_file(repo: Path, name: str, *, verify: bool = True) -> subprocess.CompletedProcess[str]:
@@ -146,9 +144,7 @@ def test_commit_is_blocked_when_the_staged_change_has_a_leak(repo: Path) -> None
 def test_commit_is_blocked_when_the_scanner_is_missing(repo: Path) -> None:
     install(repo)
     (repo / ".tools" / "bin" / "gitleaks").unlink()
-    env_path = os.pathsep.join(
-        p for p in os.environ["PATH"].split(os.pathsep) if not (Path(p) / "gitleaks").exists()
-    )
+    env_path = os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep) if not (Path(p) / "gitleaks").exists())
     (repo / "ok.txt").write_text("x\n")
     git(repo, "add", "ok.txt")
     result = subprocess.run(

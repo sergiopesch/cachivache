@@ -25,6 +25,10 @@ Codex is checking delayed reveal requests after a Shell helper
 reconnect on `agent/codex/reveal-binding` (#709). Private bus and
 synthetic labels only. No installed app integration.
 
+Codex is checking expiry between dispatch and placement on
+`agent/codex/queued-expiry` (#709). Exercise a delayed private
+GTK signal, replay and a fresh result on the same binding.
+
 Codex is testing a full workspace on `agent/codex/space-replay`
 (#709). Restore the synthetic window and check that only a new
 request can use the space.

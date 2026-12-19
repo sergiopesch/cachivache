@@ -454,6 +454,29 @@ export async function checkInterrupt(child, sender, lookupPid, send, mode, check
     }
 }
 
+// The sender is still authorized. A result can expire while the
+// original D-Bus callback waits to run, before any surface exists.
+async function checkQueuedExpiry(session, send, label, check, waitFor) {
+    const result = liveResult(4, 50000);
+    const message = await revealMessage(send, session.revealPath, result.sequence, waitFor);
+    await waitFor(() => clock.nowUs() >= result.expiresAtUs, 'result clock did not advance');
+
+    let reads = 0;
+    const expired = session.prepare(message, [size], () => {
+        reads++;
+        return result;
+    }, label);
+    check(!expired && reads === 1 && !label.is_mapped(), 'queued result outlived its deadline');
+
+    // A retry must be refused before it can pick up a replacement's lifetime.
+    const retry = session.prepare(message, [size], () => {
+        reads++;
+        return liveResult(result.sequence);
+    }, label);
+    check(!retry && reads === 1, 'replayed an expired result with a new deadline');
+    print('Queue expiry check passed. An expired signal could not borrow a new deadline.');
+}
+
 // Observe only the private fixture's name. Do not start the app or
 // fetch properties. The test process and sender were checked by the caller.
 export async function checkOwner(child, sender, lookupPid, send, visible, check, waitFor) {
@@ -522,8 +545,9 @@ export async function checkOwner(child, sender, lookupPid, send, visible, check,
                     'wrong delayed signal');
                 check(!session.prepare(delayed, [size], () => { observed = true; }, label) && !observed,
                     'accepted an undelivered reveal from a retired binding');
+                await checkQueuedExpiry(session, send, label, check, waitFor);
             }
-            const result = liveResult(exit ? 4 : 2);
+            const result = liveResult(exit ? 5 : 2);
             const message = await revealMessage(send, session.revealPath, result.sequence, waitFor);
             const handle = allocate(label, check, {session, message, result});
             paint = global.stage.connect('paint-view', () => {

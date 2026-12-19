@@ -337,6 +337,7 @@ class WireSink(Executor):
         # True only while the brain runs its own `quit` line for a request
         # that named the app: a model never quits one.
         self.quit_ok = False
+        self.no_opens = False  # set per plan: the full-screen Linux session, where the planner opens nothing
         self.clipboard_said = False
 
     async def execute(self, cmd, frame):
@@ -358,6 +359,8 @@ class WireSink(Executor):
                 return ExecResult(cmd, error="bad_command: open takes an app or folder name, not an address")
         if cmd.verb == "open" and self.address is not None and "open.url_in_app" not in s.capabilities:
             return ExecResult(cmd, error="bad_command: this client cannot open an address in a named browser")
+        if cmd.verb == "open" and self.no_opens:
+            return ExecResult(cmd, error="bad_command: the planner opens nothing in this session")
         if cmd.verb == "quit" and not (self.quit_ok and "quit.app" in s.capabilities):
             return ExecResult(cmd, error="bad_command: only a spoken request that names the app quits it")
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:
@@ -590,7 +593,14 @@ class SessionBrain(Brain):
             if error == "stale_target":
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
                     self.killswitch.trigger("no fresh frame")
-            elif (hint := recoverable(error, s.mode)) and self._recoveries < MAX_RECOVERIES:
+            elif (
+                (hint := recoverable(error, s.mode))
+                and self._recoveries < MAX_RECOVERIES
+                # With no target app on Linux every click and key is refused
+                # (the planner was told so up front): another turn only
+                # re-opens apps (Sergio's test, 19 Dec 12:28Z).
+                and not (error.startswith("no_target_app") and s.screen_unreachable())
+            ):
                 # The client refused the line and posted nothing: tell the
                 # planner why and let it try another way on the next turn.
                 self._recoveries += 1

@@ -274,7 +274,30 @@ def test_the_classifier_is_waited_for_when_a_play_names_nothing_beside_other_cal
     heard = Fast("play_music", "none", **SURE)
     out, _ = _run("turn it down and play anything", fast=heard, calls=calls, fast_s=0.05, calls_s=0.01)
     assert out.source == "luna" and out.calls == calls and out.fast == heard
-    # Alone, or with music named, the tool caller is enough.
-    for other in ([Call("play_music", {"query": None})], [calls[0], Call("play_music", {"query": "jazz"})]):
-        out, _ = _run("play", fast=heard, calls=other, fast_s=0.3, calls_s=0.01)
-        assert out.fast is None
+    # Round 56: music named beside another call needs that word as well.
+    named = [calls[0], Call("play_music", {"query": "jazz"})]
+    out, _ = _run("turn it down and play jazz", fast=heard, calls=named, fast_s=0.05, calls_s=0.01)
+    assert out.calls == named and out.fast == heard
+    # Alone, the tool caller is enough.
+    out, _ = _run("play", fast=heard, calls=[Call("play_music", {"query": None})], fast_s=0.3, calls_s=0.01)
+    assert out.fast is None
+
+
+def test_the_share_for_playing_music_is_read_from_either_reader():
+    assert decide._share({"play_music": 0.14, "shop": 0.6}, "play_music") == 0.14
+    assert (
+        decide._share(
+            [{"value": "shop", "probability": 0.31}, {"value": "play_music", "probability": 0.04}], "play_music"
+        )
+        == 0.04
+    )
+    for missing in (None, {}, [], "x", {"play_music": True}, [{"value": "play_music"}]):
+        assert decide._share(missing, "play_music") is None
+
+
+def test_music_beside_other_calls_needs_the_first_reader_s_share_or_its_top_route():
+    asked = lambda **k: decide.play_asked(Fast(k.pop("route", "shop"), "none", **{**SURE, **k}))  # noqa: E731
+    assert asked(play=0.11) and asked(play=0.05) and asked(route="play_music")
+    assert not asked(play=0.0) and not asked(play=0.04) and not asked() and not decide.play_asked(None)
+    # The second reader spreads its shares over every route: its top route only.
+    assert not asked(play=0.3, backend="decisions") and asked(route="play_music", backend="decisions")

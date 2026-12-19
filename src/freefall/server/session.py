@@ -1883,6 +1883,24 @@ class Session:
 
         return deciding.plays_anything(call)
 
+    @classmethod
+    def _names_music(cls, call) -> bool:
+        """A play of music the tool caller named: not a play of anything,
+        and not a skip or a pause written as music."""
+        if call.name != "play_music" or cls._plays_anything(call):
+            return False
+        return (cls._decided_command(call) or "").startswith("play ")
+
+    @staticmethod
+    def _said_words(call, said) -> bool:
+        """The call's query is a run of whole words he said, in his order
+        (Codex on #782: words recombined from the sentence were an item
+        he never asked for)."""
+        words = lambda text: re.findall(r"\w+", str(text).casefold())  # noqa: E731
+        asked, heard = words(call.args.get("query") or ""), words(said)
+        n = len(asked)
+        return bool(n) and any(heard[i : i + n] == asked for i in range(len(heard) - n + 1))
+
     def _play_without_line(self, call, said) -> bool:
         if call.name != "play_music":
             return False
@@ -2280,6 +2298,78 @@ class Session:
             kept = [c for c in calls if heard_play or not self._plays_anything(c)]
             if len(kept) != len(calls):
                 log(f"task {t.id} decide: a play with nothing named was left out")
+                calls = kept
+            # Round 56: two things to shop for ("white sneakers and black
+            # jeans") came back as a shop search and a play of one of them,
+            # and a track played. Music named beside another call runs only
+            # when the classifier, reading the same sentence, gave playing
+            # music a share of it. A skip or a pause the tool caller wrote
+            # as music (round 46) is no music and keeps its own path.
+            music = [c for c in calls if self._names_music(c)]
+            if music and self._heard_no_request(decision):
+                # Codex on #782: the classifier, sure of it, heard no
+                # request at all. Then neither the play (whatever its
+                # share) nor what stood beside it runs.
+                log(f"task {t.id} decide: music beside other calls dropped, the classifier heard no request")
+                await self._not_a_request(t, max(decision.ms.values(), default=0.0))
+                return _DECIDED
+            if music and not deciding.play_asked(f):
+                # Round 57: the music was stopped, but the thing the tool
+                # caller had named as music got no card (13 of 20 runs on
+                # one line), and when both things were named as music
+                # nothing ran. Where the classifier read the sentence as
+                # shopping, a request, the two readers differ only on the
+                # tool: its tool, the tool caller's words.
+                shopping = (
+                    f is not None
+                    and f.route == "shop"
+                    # No floor on how sure it was of the route: beside a
+                    # skip ("…a black jacket and skip this song") shopping
+                    # was on top at about 0.6 and the jacket got no card.
+                    # The words must be his own (below).
+                    and (f.request or 0.0) >= deciding.FAST_REQUEST_FROM
+                )
+                # One key for both kinds: the text the answer tier would
+                # get (Codex on #782: a shop query that differed only in
+                # its spaces passed here and failed the lookups' own
+                # "same request twice" check, losing a distinct item).
+                same = lambda c: (self._decided_request(c) or "").casefold()  # noqa: E731
+                kept, sought = [], {same(c) for c in calls if c.name == "shop"}
+                for c in calls:
+                    if not self._names_music(c):
+                        kept.append(c)
+                        continue
+                    shop = deciding.Call("shop", {"query": c.args["query"]})
+                    # Round 57: a play of "now" became a search for "now",
+                    # it failed, and the two real searches after it never
+                    # ran. Only his own words are shopped for.
+                    if shopping and same(shop) and same(shop) not in sought and self._said_words(shop, said):
+                        sought.add(same(shop))
+                        kept.append(shop)
+                share = "none" if f is None or f.play is None else format(f.play, ".2f")
+                # As for a play with no line (Codex on #756): only what
+                # could have run without it; an app, a site, a close or
+                # the camera is never promoted by leaving the play out.
+
+                def safe(left):
+                    if len(left) <= 1:
+                        return not left or self._runs_alone(left[0], said)
+                    if answers.wondered(said):
+                        return False
+                    return self._decided_chain(left, said) is not None or self._decided_lookups(left) is not None
+
+                without = [c for c in calls if not self._names_music(c)]
+                if not safe(kept) and len(kept) != len(without):
+                    # A client that cannot run them one after another.
+                    kept = without
+                if not safe(kept):
+                    log(f"task {t.id} decide: music nobody asked for beside other calls (play share {share})")
+                    return None
+                turned = sum(c.name == "shop" for c in kept) - sum(c.name == "shop" for c in calls)
+                log(
+                    f"task {t.id} decide: a play beside other calls was left out (play share {share})"
+                    + (f", {turned} read as shopping" if turned else "")
+                )
                 calls = kept
         took = max(decision.ms.values(), default=0.0)  # the two calls overlap
         log(

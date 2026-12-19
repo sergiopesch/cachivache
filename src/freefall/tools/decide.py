@@ -169,6 +169,13 @@ IGNORE_SURE = 0.5
 # A play that names no music, said beside other calls, runs only when the
 # classifier put "play music" on top with at least this confidence.
 PLAY_HEARD = 0.5
+# A play that names music, said beside other calls, runs only when the
+# first reader gave "play music" at least this share for the same sentence.
+# Round 56 on the laptop (110 runs): two things to shop for ("white sneakers
+# and black jeans") came back as a shop search and a play of one of them in
+# half the runs, and a track played; the first reader gave "play music" 0.00
+# on every one of those and 0.11 to 0.23 whenever music was asked for.
+PLAY_ASKED = 0.05
 # Tools that cannot be taken back or that touch his privacy (quitting an app
 # loses unsaved text; the camera): one model's word is not enough. The
 # classifier and the tool caller, asked separately, must both name the tool
@@ -210,6 +217,7 @@ class Fast:
     confidence: float | None
     multi: float | None
     backend: str = ""
+    play: float | None = None  # its share for the route "play_music", when it gave shares
 
 
 @dataclass
@@ -252,6 +260,18 @@ def _number(value) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
+def _share(shares, route: str) -> float | None:
+    """The classifier's share for one route. The first reader gives a dict
+    (route -> number), the second a list of {value, probability}."""
+    if isinstance(shares, dict):
+        return _number(shares.get(route))
+    if isinstance(shares, list):
+        for row in shares:
+            if isinstance(row, dict) and row.get("value") == route:
+                return _number(row.get("probability"))
+    return None
+
+
 async def jev(message: str, key: str, base_url: str = TYPESAFE) -> Fast:
     body = {
         "model": JEV_MODEL,
@@ -286,6 +306,7 @@ async def jev(message: str, key: str, base_url: str = TYPESAFE) -> Fast:
         _number(a["route"].get("confidence")),
         _number(a["multi"].get("noul")),
         "jev",
+        _share(a["route"].get("probabilities"), "play_music"),
     )
 
 
@@ -322,6 +343,7 @@ async def decisions(message: str, key: str, base_url: str = OPENAI) -> Fast:
         _number(a["route"].get("confidence")),
         _number(a["multi"].get("probability")),
         "decisions",
+        _share(a["route"].get("probabilities"), "play_music"),
     )
 
 
@@ -418,6 +440,19 @@ def plays_anything(call: Call) -> bool:
     if call.name != "play_music":
         return False
     return str(call.args.get("query") or "").strip().lower() in ("", "null", "none")
+
+
+def play_asked(fast: Fast | None) -> bool:
+    """The classifier's word that he asked for music, for a play the tool
+    caller named beside other calls. Its top route says so, or the first
+    reader gave "play music" a share (PLAY_ASKED). The second reader spreads
+    its shares over every route (0.04 for "play music" on a plain shopping
+    line, round 56), so there only its top route counts. No answer: no."""
+    if fast is None:
+        return False
+    if fast.route == "play_music":
+        return True
+    return fast.backend == "jev" and (fast.play or 0.0) >= PLAY_ASKED
 
 
 def _checked(name, args) -> Call | None:
@@ -526,7 +561,8 @@ async def decide(
         if not calls:
             raise DecideError("tool call empty")
         if fast is None and (
-            any(c.name in SECOND_READER for c in calls) or (len(calls) > 1 and any(plays_anything(c) for c in calls))
+            any(c.name in SECOND_READER for c in calls)
+            or (len(calls) > 1 and any(c.name == "play_music" for c in calls))
         ):
             # The second reader's word is needed: its own short limit applies.
             fast = await quick

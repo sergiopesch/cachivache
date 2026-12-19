@@ -394,6 +394,16 @@ async def sure(
     return False
 
 
+def plays_anything(call: Call) -> bool:
+    """A play that names no music. The tool caller sometimes writes the
+    missing value as a word ("null") instead of leaving it out: that is not
+    something to search for. Beside other calls such a play needs the
+    classifier's word (PLAY_HEARD), so `decide` waits for it."""
+    if call.name != "play_music":
+        return False
+    return str(call.args.get("query") or "").strip().lower() in ("", "null", "none")
+
+
 def _checked(name, args) -> Call | None:
     """A call whose name and argument names are ours; anything else is dropped."""
     if name not in NAMES or not isinstance(args, dict):
@@ -499,7 +509,9 @@ async def decide(
         ms["tools"] = (perf_counter() - t0) * 1000
         if not calls:
             raise DecideError("tool call empty")
-        if fast is None and any(c.name in SECOND_READER for c in calls):
+        if fast is None and (
+            any(c.name in SECOND_READER for c in calls) or (len(calls) > 1 and any(plays_anything(c) for c in calls))
+        ):
             # The second reader's word is needed: its own short limit applies.
             fast = await quick
             ms["classify"] = (perf_counter() - t0) * 1000

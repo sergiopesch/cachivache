@@ -253,3 +253,16 @@ def test_music_may_be_asked_for_without_naming_any():
     schema = next(p for n, _, p in decide.TOOLS if n == "play_music")
     assert schema["properties"]["query"]["type"] == ["string", "null"]
     assert decide._checked("play_music", {"query": None}) == Call("play_music", {"query": None})
+
+
+def test_the_classifier_is_waited_for_when_a_play_names_nothing_beside_other_calls():
+    # Bot on #748: with the tool caller first, the play had no second word
+    # and was dropped from "turn it down and play anything".
+    calls = [Call("volume", {"action": "down", "amount": None}), Call("play_music", {"query": None})]
+    heard = Fast("play_music", "none", **SURE)
+    out, _ = _run("turn it down and play anything", fast=heard, calls=calls, fast_s=0.05, calls_s=0.01)
+    assert out.source == "luna" and out.calls == calls and out.fast == heard
+    # Alone, or with music named, the tool caller is enough.
+    for other in ([Call("play_music", {"query": None})], [calls[0], Call("play_music", {"query": "jazz"})]):
+        out, _ = _run("play", fast=heard, calls=other, fast_s=0.3, calls_s=0.01)
+        assert out.fast is None

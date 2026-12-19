@@ -1851,12 +1851,9 @@ class Session:
 
     @staticmethod
     def _plays_anything(call) -> bool:
-        """A decided play that names no music. The tool caller sometimes
-        writes the missing value as a word ("null") instead of leaving it
-        out: that is not something to search for."""
-        if call.name != "play_music":
-            return False
-        return str(call.args.get("query") or "").strip().lower() in ("", "null", "none")
+        from ..tools import decide as deciding
+
+        return deciding.plays_anything(call)
 
     def _decide_services(self) -> list[str]:
         """The services a whole utterance goes to for the decision step, or

@@ -29,6 +29,10 @@ Codex is checking expiry between dispatch and placement on
 `agent/codex/queued-expiry` (#709). Exercise a delayed private
 GTK signal, replay and a fresh result on the same binding.
 
+Codex is checking whether the private Shell fixture can safely paint
+on the first allocation frame on `agent/codex/first-frame` (#709).
+Keep the placement guard and verify what the frame actually draws.
+
 Codex is measuring fresh reveal to first visible paint on
 `agent/codex/reveal-paint` (#709). Use event callbacks in the
 private headless fixture and keep installed timing separate.

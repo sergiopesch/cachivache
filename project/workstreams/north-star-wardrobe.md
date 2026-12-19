@@ -17,11 +17,16 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex checked [visible withdrawals](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
-on `agent/codex/visible-withdrawal` (#709), following #881. Stage
-dismissal and masking cleared a visible Shell label, its accessible
-text and the tray count. Next verify replacement with a fresh answer
-on the same binding. No installed changes or capture approval.
+Codex checked [visible replacement](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
+on `agent/codex/visible-replacement` (#709), following #883. A fresh
+request cleared the old label and its accessible text. Its answer
+survived a replay of the old Stop while both cards stayed unread.
+Next check GNOME 50 compatibility in the cloud. No extension
+installation, settings change or capture approval.
+
+In #883 Codex checked [visible withdrawals](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell).
+Stage dismissal and masking cleared a visible Shell label, its
+accessible text and the tray count.
 
 Codex is checking delayed reveal requests after a Shell helper
 reconnect on `agent/codex/reveal-binding` (#709). Private bus and

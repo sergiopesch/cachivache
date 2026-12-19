@@ -449,9 +449,9 @@ its own GTK child. No process starts from the enable hook.
   After verification, the fixture listens for private signals from
   that child. It handles each signal as it arrives. GTK waits for
   Shell to allocate or paint before sending the last reveal.
-- Reserve five numbers per confirmed binding. Hold the first two
-  synthetic reveals in Shell before placement. GTK calls the stage's
-  Stop after sending the first and Mask after the second. Release each
+- Reserve five numbers on each of the first seven bindings. Hold
+  the first two synthetic reveals in Shell before placement. GTK calls
+  the stage's Stop after sending the first and Mask after the second. Release each
   request once its withdrawal arrives. Neither may reach the result
   reader. The third number can place a label.
   Leave the first label transparent and reveal the next six.
@@ -465,7 +465,7 @@ its own GTK child. No process starts from the enable hook.
   probe to its old path. An independent listener must receive the
   probe while the fixture's signal count stays fixed. Expect four
   reveals and two withdrawals per binding, plus one more withdrawal
-  in each of the last two bindings.
+  on each of bindings six through eight.
 - After rebind, try the old request and the previous placement
   number before any newer cancellation. Run the old GTK callback
   before reserving a new number. It must send nothing on either path.
@@ -500,6 +500,19 @@ its own GTK child. No process starts from the enable hook.
   unable to reveal again. Check the next paint while the same helper
   still listens. Look for `Visible Stop check passed` and
   `Visible Mask check passed`.
+- Keep the eighth binding active across two synthetic answers. After
+  withdrawing 36 and 37 as above, paint 38. Let GTK start a second
+  request with a distinct card ID. Its Working mark must send Stop 38
+  and clear the label and accessible text through the next paint.
+  Hold the second answer until this happens.
+- Deliver the marked answer. Only its matching `shown` reply may
+  trigger Reveal 39. Allocate a separate label with different synthetic
+  text and verify that text is absent until reveal. After an opaque
+  paint, replay the original Stop 38 inside Shell and require another
+  opaque paint with the new accessible text. The old label must stay
+  clear. GTK and the tray must count both answers as unread without
+  mapping the view. Disable must retire the new label as well.
+  Look for `Replacement check passed`.
 - After the last disable, GTK must refuse to queue new work.
   Check for extra app window maps, window or Shell key focus
   changes and changes to either extension list.
@@ -587,8 +600,9 @@ and `CACHIVACHE_TEST_WEBKIT=1` inside the headless command's
 `env -i`. The hidden stage now renders Working and an answer in
 each binding. Its own `shown` reply drives delivery. Check for
 `Recovery check passed` and `Lifecycle check passed` at both sizes.
-The last two bindings exercise dismissal through `StageWindow.show`
-and clearing through `StageWindow.mask`. GTK reports local completion
+Bindings six and seven exercise dismissal through `StageWindow.show`
+and clearing through `StageWindow.mask`. Binding eight delivers both
+answers through the hidden WebKit view. GTK reports local completion
 on the private test pipe. Shell independently checks its synthetic
 label. Neither observation authorizes capture. The installed app
 keeps its existing GTK path.
@@ -610,6 +624,29 @@ in milliseconds over 20 runs at that size (nearest rank).
 
 These observations cover the actor and accessible text only. They
 do not measure physical display or capture latency.
+
+### Replacement timing in the fixture
+
+At 1366 × 768 on the same headless setup, the runner used to check
+for the second answer every 25 ms. Waiting for its signal directly
+removed most of the delay between receipt and allocation.
+
+| Interval | Poll every 25 ms | Wait for signal |
+| --- | --- | --- |
+| Command to receipt of Reveal 39 | 8.52 / 21.79 | 10.77 / 21.68 |
+| Receipt to start of replacement placement | 17.02 / 22.58 | 0.41 / 1.14 |
+| Start of placement to first opaque paint | 2.45 / 6.87 | 4.80 / 11.35 |
+| Command to first opaque paint | 28.46 / 36.09 | 17.62 / 24.15 |
+
+Values are median / p95 milliseconds (nearest rank) in 20 alternating
+pairs under concurrent test load. In disposable copies, record
+`clock.nowUs()` before sending `sender-finish`, when the listener
+stores Reveal 39, on entry to `paintReplacement` and on its first
+opaque `paint-view`. Compare `waitFor` with `waitForEvent` for this
+reply only, reversing run order each pair. All runs reached the
+lifecycle verdict. Four polling runs logged errors during GNOME
+shutdown afterwards. The timings include those runs and apply only
+to the synthetic test, starting after the previous label is gone.
 
 ## Cancelling queued sends in the app
 

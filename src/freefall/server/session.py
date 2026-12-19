@@ -1573,6 +1573,18 @@ class Session:
         await self._refuse("unclear", message, notice_code="indirect")
         return await self._answer_finished(t)
 
+    async def _close_not_sure(self, t):
+        """A close that only one of the two readers heard: nothing is
+        closed, by a direct tool or by the planner, and he is told so. The
+        words fit a sentence said right after a quit that did run (round 40)."""
+        message = "I wasn't sure about that one, so I left it alone. Say it again if you meant it."
+        log(f"task {t.id} close not planned: the readers did not agree")
+        self.stopped.add(t.id)
+        self.tasks.note(message, t.id)
+        await self._refuse("unclear", message, notice_code="indirect")
+        await self._answer_finished(t)
+        return _DECIDED
+
     def _new_task(self, text):
         """The task for a request that starts now: a new one, or the queued
         task a chain of spoken requests already listed for it."""
@@ -2148,6 +2160,17 @@ class Session:
                 return await self._out_of_time(t)
             if intent is None:
                 log(f"task {t.id} decide: close has no direct tool for that")
+                one = call.args.get("scope") in ("window", "tab")
+                if not one or not deciding.agreed(decision, "close"):
+                    # 19 Dec, replay of his clips: a close only the tool
+                    # caller heard (the classifier at 0.56 and 0.59, once a
+                    # complaint) went on to the planner, which pressed
+                    # alt+f4 and ctrl+shift+q. Closing loses work: without
+                    # both readers nothing on the screen is driven for it,
+                    # and a whole app (or no clear scope) that the quit
+                    # checks turned down, or that this client cannot quit,
+                    # is not quit by key presses instead.
+                    return await self._close_not_sure(t)
                 return None
             await self._clear_stage(True)
             if self._spent(began):

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 11:04 UTC by Codex.
+Updated 2026-12-19 11:36 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -73,18 +73,20 @@ Updated 2026-12-19 11:04 UTC by Codex.
   pending or retired text in 80/80 private sessions.
 - Codex merged #813 (#709). The first paint after Stop and Mask
   matched the baseline in 40/40 private sessions.
-- On `agent/codex/frame-validity`, the PipeWire reader rejected
-  six invalid synthetic buffers and kept the original timestamp on
-  a delayed frame. Claude has review. Codex next checks timestamps
-  against a private synthetic stream. No capture approval.
+- Codex merged #817 (#709). The PipeWire reader rejected six
+  invalid synthetic buffers and kept a delayed frame's original time.
+- On `agent/codex/stream-time`, 20 private PipeWire streams
+  preserved frame age across a simulated mask. Substituting arrival
+  time failed. Claude has review. Codex next checks how a headless
+  compositor timestamps a synthetic paint. No capture approval.
   The installed app remains unchanged. GNOME 50, the screen shield
   and interactive cards are unverified. Ask Sergio before installing
   or enabling an extension.
 - Claude merged #803 after Codex cleared 3e5e4fab on #804.
-  Codex cleared #810 at 51705a2f and closed #811 after Claude
-  fixed browser mentions in other clauses. Claude has measurements
-  and merge of #810 next. Codex returned #815 to Claude via #816
-  for declined launches and the independent browser case.
+  Codex cleared #815 at 2a5f1d5a via #816 after 449 tests.
+  Claude updated #810 at 9d5c3b62 and merged it into #815.
+  Codex reproduced a declined browser launch on both branches.
+  Claude has the fix on #811, then measurements and both merges.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -2055,4 +2057,12 @@ Updated 2026-12-19 11:04 UTC by Codex.
 - #709 on `agent/codex/frame-validity` rejects invalid PipeWire
   pictures before copying. Claude has review. Codex next checks
   stream timestamps. No ThinkPad use or settings changes.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 11:36 UTC, Codex
+- #817 merged. Cleared #815 at 2a5f1d5a and closed #816.
+  Returned the later #810 change on #811. It also affects #815.
+- #709 on `agent/codex/stream-time` passed 20 private streams.
+  Claude has review. Codex next checks synthetic compositor timing.
+  No ThinkPad, settings changes or capture acknowledgement.
 - Sergio has #13, #188 and #531.

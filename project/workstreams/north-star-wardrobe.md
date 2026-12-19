@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is testing withdrawal before a conflicting frame on
+`agent/codex/before-paint` (#709). Only the isolated Shell fixture
+may mask its own synthetic results window. No installation.
+
 Codex is checking in-place reuse of the already mapped GTK view on
 `agent/codex/reuse-window` (#709). Refuse moves or new maps in the
 Shell check and measure focus on an isolated Wayland display.

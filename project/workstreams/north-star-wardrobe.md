@@ -17,6 +17,11 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is testing the desktop launcher on a private Shell bus on
+`agent/codex/app-launch` (#709), following #796. Check the actual
+background entry point, a forwarded invocation and a replacement
+owner. No changes to the installed app or desktop settings.
+
 Codex is binding the offline Shell session to the launched
 fixture on `agent/codex/surface-launch` (#709), following #794.
 Require the bus owner's process to match the trusted child and

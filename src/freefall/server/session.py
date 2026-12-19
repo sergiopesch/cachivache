@@ -1478,30 +1478,57 @@ class Session:
                     if not clash:
                         # Round 49: "show me white sneakers and skip to the
                         # next track" skipped only after the shop search
-                        # (1.6 to 8 s). When all but one of them are music
-                        # or sound commands with a direct line, those run
-                        # first, in the order said, and the one that takes
-                        # time follows; it still runs if a command fails.
+                        # (1.6 to 8 s). When one of them is a shop search
+                        # or a forecast (read-only, and nothing about the
+                        # music or the sound) and every other one is a
+                        # music or sound command with a direct line, the
+                        # commands run first, in the order said; the lookup
+                        # follows, also when a command fails. Anything
+                        # else (an app to open, a question about what is
+                        # playing or how loud it is, a clause no rule
+                        # reads) keeps the order said (Codex on #768).
                         quick = [
                             (i is not None and i.kind in ("music", "media", "volume"))
                             or instant.bare_pause(r)
                             or instant.bare_it(r)
                             for r, i in found
                         ]
-                        slow_last = quick.count(False) == 1 and not quick[-1]
-                        if quick.count(False) == 1 and not slow_last:
-                            at = quick.index(False)
+                        apart = [
+                            i is None
+                            and not q
+                            and (answers.early_shop(r) is not None or answers.weather_place(r) is not None)
+                            for (r, i), q in zip(found, quick, strict=True)
+                        ]
+                        slow_last = apart.count(True) == 1 and quick.count(True) == len(found) - 1
+                        if slow_last and not apart[-1]:
+                            at = apart.index(True)
                             several = [*several[:at], *several[at + 1 :], several[at]]
                             log("chain: the direct commands go first")
-                            slow_last = True
-                        return await self.start_chain(several, mode, decider, stt_ms=stt_ms, keep_last=slow_last)
-                    # Also when they came in one sentence ("turn it down and
-                    # turn it up"), which would otherwise read as one request.
-                    t = self._new_task(text)
-                    self.user_tasks.add(t.id)
-                    self.current = t.id
-                    self.job = asyncio.create_task(self._unclear(t))
-                    return self.describe(t)
+                        # The same sentence with a command no phrase rule
+                        # reads ("…and skip to the next track"): the rest
+                        # would wait as a task of its own behind the lookup.
+                        # The decision step reads the whole sentence instead
+                        # and runs the commands it names before the lookup.
+                        unread = [
+                            i is None and not q and not a for (_, i), q, a in zip(found, quick, apart, strict=True)
+                        ]
+                        whole = (
+                            apart.count(True) == 1
+                            and any(unread)
+                            and quick.count(True) + unread.count(True) == len(found) - 1
+                            and bool(self._decide_services())
+                        )
+                        if not whole:
+                            return await self.start_chain(several, mode, decider, stt_ms=stt_ms, keep_last=slow_last)
+                        log("chain: one sentence for the decision step")
+                    else:
+                        # Also when they came in one sentence ("turn it down and
+                        # turn it up"), which would otherwise read as one request.
+                        t = self._new_task(text)
+                        self.user_tasks.add(t.id)
+                        self.current = t.id
+                        self.job = asyncio.create_task(self._unclear(t))
+                        return self.describe(t)
             if stt_ms is not None and (intent is None or intent.kind == "music"):
                 # Spoken: people wrap the request in filler and asides ("That
                 # is too loud. Okay, turn the music down a bit please."; 17

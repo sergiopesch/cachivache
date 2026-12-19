@@ -1189,3 +1189,30 @@ def test_leaving_out_a_play_never_promotes_an_open_or_the_camera(monkeypatch, ot
     _decides(monkeypatch, ("play_music", {"query": "next"}), other)
     seen, planned, asked = _go(monkeypatch, RAMBLE)
     assert not _lines(seen)
+
+
+QUEUE = (*CAPS, "requests.queue")
+
+
+def test_a_lookup_beside_a_command_no_rule_reads_is_one_sentence_for_the_step(monkeypatch):
+    # Round 49: split into two tasks, the skip waited 1.6 to 8 s behind the
+    # shop search. The step reads the sentence whole and the skip goes first.
+    heard = []
+    _decides(monkeypatch, ("shop", {"query": "white sneakers"}), NEXT, heard=heard)
+    out = answers.Outcome("answer", "Done.", ms={"route": 1.0})
+    said = "Show me white sneakers and skip to the next track."
+    seen, planned, asked = _go(monkeypatch, said, answered=out, capabilities=QUEUE)
+    assert len(heard) == 1 and heard[0][0] == said
+    assert _lines(seen) == ["media next"] and len(asked) == 1 and not planned
+
+
+def test_the_same_sentence_stays_a_list_of_tasks_without_the_step(monkeypatch):
+    heard = []
+    _decides(monkeypatch, ("shop", {"query": "white sneakers"}), NEXT, heard=heard)
+
+    async def go():
+        async with _session(monkeypatch, capabilities=QUEUE, on=False) as (ws, s):
+            await s.start("Show me white sneakers and skip to the next track.", user=True, stt_ms=5)
+            return s.chain is not None
+
+    assert asyncio.run(go()) and not heard

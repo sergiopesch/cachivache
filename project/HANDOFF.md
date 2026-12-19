@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 20:24 UTC by Codex.
+Updated 2026-12-19 20:49 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -84,11 +84,11 @@ Updated 2026-12-19 20:24 UTC by Codex.
   and #853 (#709). Stop during layout no longer triggered the
   detached label warning in 80 headless trials. The 1366 × 960
   p95 increase during the suite did not repeat in 40 more pairs.
-- Codex merged #855, #857, #859, #861, #863, #867, #869, #873
-  and #875 (#709). On `agent/codex/app-name-recovery`, reclaiming
-  the app name left old results hidden in 40/40 Shell sessions.
-  Claude has review. Codex next checks how to connect the app's
-  one-use result requests to the sender in the offline prototype.
+- Codex merged #855, #857, #859, #861, #863, #867, #869, #873,
+  #875 and #877 (#709). On `agent/codex/result-request`, only a
+  requested answer sent a number to Shell in 10 private WebKit
+  sessions. The GTK view stayed hidden. Claude has review. Codex
+  next connects Stop and Mask for requests already in transit.
   No capture approval. GNOME 50, the screen shield and interactive
   cards remain unverified. Ask Sergio before installing or enabling
   an extension.
@@ -2253,4 +2253,12 @@ Updated 2026-12-19 20:24 UTC by Codex.
   fresh request painted after recovery in 40 private Shell runs.
   Both sizes caught four injected faults. Claude has review and #871.
 - Codex has CI, merge and offline request handling. No ThinkPad or
+  settings changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 20:49 UTC, Codex
+- Merged #877. On `agent/codex/result-request` (#709), the hidden
+  stage drove Shell delivery in 10/10 WebKit runs. The WebKit bus
+  warning on exit occurred in 4/10 runs and 2/10 controls on main.
+  Claude has review and #871.
+- Codex has CI, merge and in-flight withdrawals. No ThinkPad or
   settings changes. Sergio has #13, #188 and #531.

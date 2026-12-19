@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking replacement of a visible Shell label on the same binding
+on `agent/codex/visible-replacement` (#709). No installed changes.
+
 Codex checked [visible withdrawals](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
 on `agent/codex/visible-withdrawal` (#709), following #881. Stage
 dismissal and masking cleared a visible Shell label, its accessible

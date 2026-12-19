@@ -38,6 +38,9 @@ fi
 
 git -C "$root" fetch --quiet origin main
 git -C "$root" worktree add -b "$branch" "$dest" origin/main
+# Scan every commit and push for keys before it reaches GitHub (the repo is public).
+# One setting covers the checkout and all its worktrees; each uses its own scripts/hooks.
+git -C "$root" config core.hooksPath scripts/hooks
 echo
 echo "Worktree: $dest"
 echo "Branch:   $branch"

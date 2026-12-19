@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 02:15 UTC by Codex.
+Updated 2026-12-19 02:19 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -32,9 +32,9 @@ Updated 2026-12-19 02:15 UTC by Codex.
   stayed hidden in 20 Xvfb trials. Queued answer and shopping updates
   showed once per spoken request in 20/20 trials each.
 - Claude merged #726 (ordered commands), #728 (local speech names),
-  #723 (resolver) and #734 (declined closes). Codex cleared #738 after
-  Claude reverted the unreliable fallback. Claude owns that merge
-  and the replay comparison on draft #742 (code reviewed).
+  #723 (resolver), #734 (declined closes) and #738 (now playing).
+  Claude owns the replay comparison on draft #742 (code reviewed)
+  and the follow-up for a dropped second clause.
 - Codex merged #730 and #732 (placement and workspace checks), #736
   (quiet service errors) and #740 (GTK view identity). Without a
   panel indicator host, open Cachivache to see service errors.

@@ -2022,7 +2022,7 @@ def test_the_same_lookup_said_again_in_one_go_is_answered_once(monkeypatch):
     # Sergio's test, 19 Dec 12:28Z: the weather asked three times in one
     # breath gave three cards, the last 14 s late.
     _decides(monkeypatch, ("weather", {"place": None}), fast="weather")
-    asked = []
+    asked, planned = [], []
 
     async def answer(request, provider, key, **k):
         asked.append(request)
@@ -2038,6 +2038,18 @@ def test_the_same_lookup_said_again_in_one_go_is_answered_once(monkeypatch):
                 while s.chain is None or not s.chain.done():
                     await asyncio.sleep(0.01)
             first = [t.status for t in s.tasks.list()]
+            # The skipped repeats are lookups too: never re-run as a plan.
+            original = s.plan
+
+            async def plan(*a, **k):
+                planned.append(1)
+                return await original(*a, **k)
+
+            s.plan = plan
+            for task in s.tasks.list():
+                with contextlib.suppress(Exception):
+                    await s.receive(json.dumps({"type": "task.activate", "data": {"task_id": task.id}}))
+                await asyncio.sleep(0.05)
             # A new utterance is a new chain: asked again, answered again.
             await s.start_chain(["What's the weather?", "Capital of France?"], stt_ms=5)
             async with asyncio.timeout(5):
@@ -2046,5 +2058,6 @@ def test_the_same_lookup_said_again_in_one_go_is_answered_once(monkeypatch):
             return first
 
     states = asyncio.run(go())
+    assert not planned
     assert asked == ["what's the weather", "what's the weather"]
     assert states == ["done", "done", "done"]

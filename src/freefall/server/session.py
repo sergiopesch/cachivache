@@ -2697,6 +2697,8 @@ class Session:
             # lookup again in one go is answered once, by the first card.
             if request.casefold() in self._chain_lookups:
                 log(f"task {t.id} decide: the same lookup again in one go, answered once")
+                # Like any decided lookup: never re-run as a plan (Codex on #829).
+                self._lookup_only.add(t.id)
                 self.tasks.note("Already shown.", t.id)
                 await self._answer_finished(t)
                 return _DECIDED

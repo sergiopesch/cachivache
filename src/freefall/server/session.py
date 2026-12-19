@@ -1977,8 +1977,9 @@ class Session:
         lookup or None), or None when they are not safely run together:
         anything that is not music, playback or the sound (an app, a site,
         a close, the camera keep their own checks, one at a time), two
-        lookups, two commands of one kind (they undo or replace each other)
-        or a pause beside a play. A music search can only come first."""
+        lookups or a lookup that is not said last, or two commands of one
+        kind (the sound; play, pause or a search; next or previous): they
+        undo or replace each other. A music search can only come first."""
         intents, kinds, lookup = [], [], None
         for call in calls:
             command = self._decided_command(call)
@@ -1989,15 +1990,18 @@ class Session:
                 if intent.kind not in ("music", "media", "volume") or (intent.kind == "music" and intents):
                     return None
                 intents.append(intent)
-                kinds.append(intent.text if intent.kind == "media" else intent.kind)
+                # One of each: the sound, what plays (play, pause, a search)
+                # and which song (next, previous). Two of one undo each other.
+                skip = intent.kind == "media" and any(w in intent.text for w in ("next", "previous"))
+                kinds.append("volume" if intent.kind == "volume" else "skip" if skip else "playback")
                 continue
             request = self._decided_request(call)
-            if request is None or lookup is not None:
+            # Only as the last thing said: a command after a question may
+            # change what the question is about ("who sings this? next").
+            if request is None or call is not calls[-1]:
                 return None
             lookup = request
         if not intents or len(kinds) != len(set(kinds)):
-            return None
-        if any("pause" in k for k in kinds) and any(k == "music" or "play" in k for k in kinds):
             return None
         return intents, lookup
 
@@ -2052,7 +2056,9 @@ class Session:
                     return await self._out_of_time(t)
                 # One send: the client reads the lines in order and stops at
                 # the first that fails, and the task ends once.
-                await self.run_instant(t, intents[0], budget=self._left(began), more=intents[1:])
+                # The task ends once: after the lookup when there is one,
+                # here when a command failed or nothing follows.
+                await self.run_instant(t, intents[0], budget=self._left(began), more=intents[1:], finish=lookup is None)
                 if lookup is None or t.id in self.stopped:
                     return _DECIDED
                 return _Lookup(lookup)
@@ -3261,7 +3267,7 @@ class Session:
         p = self.request_pointer
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
 
-    async def run_instant(self, t, intent, decider=None, *, stt_ms=None, budget=None, more=()):
+    async def run_instant(self, t, intent, decider=None, *, stt_ms=None, budget=None, more=(), finish=True):
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called."""
         found = None
@@ -3359,6 +3365,8 @@ class Session:
             await self.emit("error", code="timeout", message=message)
         except Exception as exc:
             await self.task_crashed(t, exc)
+        if not finish and t.id not in self.stopped:
+            return  # the caller goes on with this task (a lookup after the commands)
         self.tasks.done(t.id)
         self.current = None
         await self.publish_tasks()

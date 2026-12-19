@@ -685,6 +685,8 @@ def test_direct_commands_run_and_then_the_one_lookup_is_answered(monkeypatch):
         ((NEXT, ("open_site", {"site": "example.org"})), ["media next"]),
         ((NEXT, ("volume", {"action": "set", "amount": 900})), ["media next"]),  # one of them is no command
         ((NEXT, ("open_app", {"name": "Calculator"})), ["media next"]),  # an app opens alone
+        # Codex on #726: next then previous undo each other.
+        ((NEXT, ("music_control", {"action": "previous"})), ["media next"]),
     ],
 )
 def test_calls_that_are_not_safely_run_together_run_the_first_only_as_before(monkeypatch, calls, lines):
@@ -711,3 +713,36 @@ def test_several_commands_stop_at_the_task_limit(monkeypatch):
     _decides(monkeypatch, UNMUTE, NEXT, wait=0.3)
     seen, planned, asked = _go(monkeypatch, RAMBLE, limit=0.2)
     assert not _lines(seen)
+
+
+def test_a_command_said_after_a_question_does_not_run_ahead_of_it(monkeypatch):
+    # Codex on #726: it would change what the question is about.
+    _decides(monkeypatch, ("web_answer", {"question": "who sings this song"}), NEXT)
+    out = answers.Outcome("answer", "Done.", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=out)
+    assert asked == ["who sings this song"] and not _lines(seen)
+
+
+def test_commands_then_a_lookup_end_the_task_once_after_the_answer(monkeypatch):
+    # Codex on #726: the task was finished after the commands, so a client
+    # could leave before the answer.
+    order = []
+
+    async def slow(request, provider, key, **k):
+        order.append("asked")
+        await asyncio.sleep(0.2)
+        order.append("answered")
+        return answers.Outcome("answer", "Done.", ms={"route": 1.0})
+
+    _decides(monkeypatch, UNMUTE, ("web_answer", {"question": "who sings this song"}))
+
+    async def go():
+        async with _session(monkeypatch) as (ws, s):
+            monkeypatch.setattr(answers, "answer", slow)
+            await s.start(RAMBLE, user=True, stt_ms=5)
+            seen = await _events(ws)
+            return seen, list(order)
+
+    seen, at_end = asyncio.run(go())
+    ends = [e for e in seen if e["type"] == "task.updated" and e["data"]["state"] in ("done", "stopped")]
+    assert _lines(seen) == ["volume unmute"] and len(ends) == 1 and at_end == ["asked", "answered"]

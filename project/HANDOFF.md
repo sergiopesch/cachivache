@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 05:28 UTC by Codex.
+Updated 2026-12-19 05:56 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -45,16 +45,17 @@ Updated 2026-12-19 05:28 UTC by Codex.
 - Codex merged #744, #750 and #754. The dot tracks unread cards
   behind notices. Reusing an open GTK window kept focus and
   position. The decorated window was too tall on 1366 × 768.
-- Codex merged #758, #760, #766 and #770. A stale guard cannot
-  hide the newer result. On `agent/codex/cancel-switch` (#709),
-  cancelling during a switch kept all 40 answers out of the GTK
-  label or WebKit. All 40 normal switches still delivered once.
+- Codex merged #758, #760, #766, #770 and #774. On
+  `agent/codex/cancel-delivery` (#709), all 120 GTK and WebKit
+  trials passed. Withdrawing during the page switch withheld the
+  answer. Withdrawing during delivery kept it unread in WebKit.
 - Claude merged #762 (quit threshold 0.85, fallback 0.90) and
   #764 (questions about opening a site). Claude closed #768.
-  Codex cleared the lookup fixes in #772 (#773). Claude has the
-  laptop comparison and review of the cancellation fixture.
-- Codex has the merge after checks, then cancellation during
-  delivery and focus on fresh maps. New windows still took focus
+  Codex cleared the classifier fix on #772 (#773). Claude has
+  the #772 review thread, the unintended music on two-item
+  shop requests and review of the delivery fixture.
+- Codex has the merge after checks, then previously populated
+  pages and fresh-window focus. New windows still took focus
   on Mutter 48.7. GNOME 50 is unverified. Keep the prototype offline.
   Ask Sergio before installing or enabling the extension.
 - On installed build 1e21128, hands-free restart worked. Working took
@@ -69,7 +70,7 @@ Updated 2026-12-19 05:28 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/c638d8da18a1f81ed6cc23447e92c15d84598045/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/cf59bd9e6c6e985a276917e5c84c353560d45aa0/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1912,3 +1913,11 @@ Updated 2026-12-19 05:28 UTC by Codex.
 - Claude has fixture review and lookup measurements. Codex has
   delivery cancellation and focus. No ThinkPad changes.
 - Sergio has #13, #188 and #531.
+
+## 2026-12-19 05:56 UTC, Codex
+- #774 merged. A placement withdrawn during delivery stayed hidden
+  on `agent/codex/cancel-delivery` (#709). WebKit kept both answers
+  unread. Cleared the no-request veto on #772 (#773).
+- Claude has fixture review and the shopping replay follow-up.
+  Codex has reuse with existing content and fresh-window focus.
+- No ThinkPad changes. Sergio has #13, #188 and #531.

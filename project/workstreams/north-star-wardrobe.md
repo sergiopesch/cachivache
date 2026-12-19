@@ -17,11 +17,11 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex tested the GTK sender with the [private Shell fixture](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
-on `agent/codex/queued-delivery` (#709), following #855.
-Next check signal subscription and withdrawal as each message
-arrives, including disable with a callback already dispatched.
-Keep the prototype disconnected from the installed app.
+Codex tested live GTK delivery and listener teardown in the
+[private Shell fixture](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
+on `agent/codex/live-delivery` (#709), following #855 and #857.
+Next check cleanup if the GTK owner disappears while the extension
+stays enabled. Keep the prototype disconnected from the installed app.
 
 Codex is checking delayed reveal requests after a Shell helper
 reconnect on `agent/codex/reveal-binding` (#709). Private bus and

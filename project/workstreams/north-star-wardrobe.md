@@ -24,6 +24,10 @@ attachment or allocation retires the label. On
 kept cancellation synchronous without warnings on GNOME 48.7.
 Keep the prototype disconnected while testing the extension lifecycle.
 
+Codex is testing GTK queued callbacks against the Shell receiver
+on `agent/codex/queued-delivery` (#709). Use only a synthetic
+GTK child and private bus across disable, rebind, Stop and Mask.
+
 Codex is checking the app side of queued reveals on
 `agent/codex/reveal-sender` (#709). Keep the sender offline and
 reject late callbacks after a rebind, Stop, Mask or replacement.

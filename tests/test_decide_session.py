@@ -369,6 +369,34 @@ def test_a_models_wording_is_looked_up_and_never_run(monkeypatch, question):
         assert errors == [session_mod.LOOKUP_FAILED]
 
 
+def test_a_decided_lookup_the_router_calls_whats_playing_shows_it(monkeypatch):
+    # 19 Dec, "turn it down and then tell me who's singing": nothing shown.
+    _decides(monkeypatch, ("web_answer", {"question": "Who's singing right now?"}))
+    out = answers.Outcome("do", "what's playing", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, "Tell me who's singing.", answered=out, capabilities=(*CAPS, "media.now"))
+    assert _lines(seen) == ["media now"] and not planned
+    assert not [e for e in seen if e["type"] == "error"]
+
+
+@pytest.mark.parametrize("said", ["I was wondering how to tell who's singing.", "I wonder who sings this song."])
+def test_a_sideways_question_the_step_shortened_still_sends_no_command(monkeypatch, said):
+    # Codex on #738: the step's shorter wording hid the sideways question.
+    _decides(monkeypatch, ("web_answer", {"question": "Who's singing right now?"}))
+    out = answers.Outcome("do", "what's playing", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, said, answered=out, capabilities=(*CAPS, "media.now"))
+    assert not _lines(seen) and not planned
+    assert [e["data"]["message"] for e in seen if e["type"] == "error"] == [session_mod.LOOKUP_FAILED]
+
+
+@pytest.mark.parametrize("command", ["pause the music", "next song", "volume up", "open Brave", "play jazz"])
+def test_no_other_command_runs_from_a_decided_lookup(monkeypatch, command):
+    _decides(monkeypatch, ("web_answer", {"question": "Who's singing right now?"}))
+    out = answers.Outcome("do", command, ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, "Tell me who's singing.", answered=out, capabilities=(*CAPS, "media.now"))
+    assert not _lines(seen) and not planned
+    assert [e["data"]["message"] for e in seen if e["type"] == "error"] == [session_mod.LOOKUP_FAILED]
+
+
 def _camera(monkeypatch):
     reached = []
 

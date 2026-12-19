@@ -212,9 +212,15 @@ def agreed(decision: Decision, name: str) -> bool:
     return f.confidence >= FAST_CONFIDENCE_FROM and f.request >= FAST_REQUEST_FROM and f.multi < FAST_MULTI_BELOW
 
 
-def said(text: str, earlier: list[str] | tuple[str, ...] = ()) -> str:
-    """The user message: up to two earlier utterances, then this one."""
-    return "".join(f"Earlier: {line}\n" for line in list(earlier)[-2:]) + f"Now: {text}"
+# What the computer found out about the request, never the user's words.
+NO_APP = "No program with the name he said is installed on this computer."
+
+
+def said(text: str, earlier: list[str] | tuple[str, ...] = (), note: str | None = None) -> str:
+    """The user message: up to two earlier utterances, then this one, then
+    a fact about this computer that bears on it (`note`)."""
+    message = "".join(f"Earlier: {line}\n" for line in list(earlier)[-2:]) + f"Now: {text}"
+    return message + (f"\nNote: {note}" if note else "")
 
 
 def _failure(exc: BaseException) -> str:
@@ -442,6 +448,7 @@ async def decide(
     *,
     openai_key: str | None,
     typesafe_key: str | None = None,
+    note: str | None = None,
     classify=jev,
     fallback=decisions,
     tools=luna,
@@ -450,7 +457,7 @@ async def decide(
     caller fails and the classifier could not decide alone."""
     if not openai_key:
         raise DecideError("no OpenAI key")
-    message = said(text, earlier)
+    message = said(text, earlier, note)
     t0 = perf_counter()
     ms: dict[str, float] = {}
     slow = asyncio.create_task(tools(message, openai_key))
@@ -462,7 +469,9 @@ async def decide(
             fast = quick.result()
             ms["classify"] = (perf_counter() - t0) * 1000
             call = _fast(fast) if fast is not None else None
-            if call is not None:
+            # With a note (a second reading, after "no such program") both
+            # readers are wanted: the classifier never decides that alone.
+            if call is not None and note is None:
                 return Decision([call], fast.backend, ms, fast)
         try:
             async with asyncio.timeout(TOOLS_TIMEOUT_S):

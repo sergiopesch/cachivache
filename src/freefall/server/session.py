@@ -1881,7 +1881,20 @@ class Session:
     )
     _SAID_HOST = re.compile(r"(?<![\w@.-])(?:[a-z0-9-]+\.)+[a-z]{2,12}(?![\w-])", re.I)
 
-    async def _decided_site(self, t, call, said, decision):
+    SITE_EXISTS_S = 0.4  # a name lookup slower than this counts as no such site
+
+    @classmethod
+    async def _site_exists(cls, host: str) -> bool:
+        """Whether the system resolver knows the host. Only the host name
+        goes out, to the resolver this computer already uses; a failure or
+        a slow answer is a no."""
+        try:
+            async with asyncio.timeout(cls.SITE_EXISTS_S):
+                return bool(await asyncio.get_running_loop().getaddrinfo(host, 443))
+        except (OSError, TimeoutError):
+            return False
+
+    async def _decided_site(self, t, call, said, decision, both=False):
         """The open line for a decided `open_site`, or None. The model names
         the site (any site, as a name or a domain); the address is the
         brain's: `https://<host>/` and nothing else of the model's. A valid
@@ -1889,7 +1902,11 @@ class Session:
         refusal, never when his words ask to close, a named other browser is
         planned, Brave named needs Brave to be the default, a host he spoke
         must be the host that opens, and a site off the brain's list needs
-        both readers to have chosen open_site."""
+        both readers to have chosen open_site. `both`: after "no such program" a
+        listed site is asked about like any other, and the tool caller's
+        site may be asked about without the classifier's open_site; it opens
+        only on a yes about exactly that host, and is vouched for at the
+        gate only when both readers chose it."""
         from ..tools import answer as answers
         from ..tools import decide as deciding
 
@@ -1916,23 +1933,52 @@ class Session:
         theirs = instant.site_address(f.site) if f is not None and f.route == "open_site" else None
         if f is not None and f.site not in ("other", "none") and theirs is not None and theirs != url:
             return None
+        if both and f is not None and f.site not in ("other", "none", None):
+            # Which site is asked separately from which tool: whatever
+            # route it chose, a different site of its own is a conflict.
+            if instant.site_address(f.site) != url:
+                return None
         named = {instant.site_address(k) for k in deciding.SITES if k not in ("other", "none")}
         same_site = f is not None and (theirs == url or (f.site == "other" and url not in named))
-        if not instant.is_site(url):
+        if both or not instant.is_site(url):
             # Any host at all: the wording guards above cannot be complete,
             # so both readers must have chosen open_site and a separate
             # yes-or-no question about exactly this host must come back yes.
-            if not (deciding.agreed(decision, "open_site") and same_site):
+            agreed = deciding.agreed(decision, "open_site") and same_site
+            # After "no such program" (round 39: the classifier, hearing
+            # "open <name>", mostly says a program, or a site below its
+            # threshold; 18 of 25 real sites stayed shut): the tool caller's
+            # site is enough to ASK about, as long as the classifier did not
+            # itself choose a site that is not this one. A classifier that
+            # chose open_site for this same site below its threshold (round
+            # 39 repeat: 0.67 to 0.79, never asked, 6 of 10 lost) leans the
+            # same way as the tool caller, so that is asked about too. The
+            # answer to the question below, and then the safety gate (never
+            # vouched for here), are the second and third opinions.
+            asked_only = both and decision.source == "luna" and (f is None or f.route != "open_site" or same_site)
+            if not (agreed or asked_only):
                 return None
+            host = url.split("/")[2]
             yes = await deciding.sure(
                 said,
-                deciding.Q_OPEN_SITE.format(host=url.split("/")[2]),
+                deciding.Q_OPEN_SITE.format(host=host),
                 openai_key=self.cfg.api_key("openai"),
                 typesafe_key=self.cfg.api_key("typesafe"),
             )
             log(f"task {t.id} decide: site confirmed={yes}")
             if not yes:
                 return None
+            if not agreed:
+                # Without the classifier's own open_site the name may be no
+                # site at all (round 39: a made-up word opened <word>.com 2
+                # of 3 times; the yes/no cannot know): the name must exist.
+                # Only after the yes, so a name nobody confirmed never
+                # reaches the resolver; the caller's limit covers the wait.
+                asked = time.monotonic()
+                real = await self._site_exists(host)
+                log(f"task {t.id} decide: site name exists={real} {(time.monotonic() - asked) * 1000:.0f}ms")
+                if not real:
+                    return None
         # Both readers chose this open and this site (or the classifier alone,
         # sure of a listed site): the gate needs no third hosted opinion.
         vouched = decision.source != "luna" or (deciding.agreed(decision, "open_site") and same_site)
@@ -2017,11 +2063,13 @@ class Session:
             return None
         return intents, lookup
 
-    async def _decide(self, t, began):
+    async def _decide(self, t, began, no_app=False):
         """Ask the decision step about the whole utterance. Returns _DECIDED
         when the task was run and ended here, a request for the answer tier
         to run, or None to go on as before (the step failed, or named
-        something no direct tool does yet)."""
+        something no direct tool does yet). `no_app`: the phrase rule's
+        open found no program of that name; the step is told so, and only
+        a site it then names (with every check of a decided site) opens."""
         from ..tools import answer as answers
         from ..tools import decide as deciding
 
@@ -2035,6 +2083,7 @@ class Session:
                     [previous] if previous else [],
                     openai_key=self.cfg.api_key("openai"),
                     typesafe_key=self.cfg.api_key("typesafe"),
+                    **({"note": deciding.NO_APP} if no_app else {}),
                 )
         except (deciding.DecideError, TimeoutError) as exc:
             # Fixed categories only: never the provider's text or the words.
@@ -2049,6 +2098,9 @@ class Session:
             f"({' '.join(f'{k}={v:.0f}' for k, v in decision.ms.items())}) -> "
             f"{','.join(c.name for c in decision.calls) or 'nothing'}"
         )
+        if no_app and (not calls or calls[0].name != "open_site"):
+            # He asked for something by name: the caller says none was found.
+            return None
         if not calls:
             await self._not_a_request(t, took)
             return _DECIDED
@@ -2084,7 +2136,7 @@ class Session:
             try:
                 # The confirming question shares the task's one limit.
                 async with asyncio.timeout(self._left(began)):
-                    intent = await self._decided_site(t, call, said, decision)
+                    intent = await self._decided_site(t, call, said, decision, both=no_app)
             except TimeoutError:
                 intent = None
             if self._spent(began):
@@ -3042,6 +3094,7 @@ class Session:
         await self.emit("error", code="task", message=message)
 
     # ------------------------------------------------------- instant commands
+    _NO_SUCH_APP = ("unknown_app", "open_not_found")
     INSTANT_ERRORS = {
         "open_not_found": "no app or folder by that name",
         "off_target_app": "this session only acts in its target app",
@@ -3283,10 +3336,34 @@ class Session:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant=intent.kind)
         self.stopped.discard(t.id)
         self.current = t.id
+        # A spoken name that turns out to be no program here is read again
+        # by the decision step, which may know it as a site.
+        reread = (
+            stt_ms is not None
+            and user
+            and intent.kind == "open"
+            and not intent.web
+            and not instant.is_site(intent.text)
+            and bool(self._decide_services())
+        )
+        # One limit for the open, the second reading and what it runs,
+        # from before the stage is cleared (Codex on #723).
+        began = time.monotonic() if reread else None
         self.job = asyncio.create_task(
-            self._fresh_stage(user, lambda: self.run_instant(t, intent, decider, stt_ms=stt_ms))
+            self._fresh_stage(
+                user, lambda: self.run_instant(t, intent, decider, stt_ms=stt_ms, reread=reread, began=began)
+            )
         )
         return self.describe(t)
+
+    async def _no_such_app(self, t, began) -> bool:
+        """True when the decision step, told there is no such program, ran
+        the request another way (or ended it)."""
+        try:
+            return await self._decide(t, began, no_app=True) is _DECIDED
+        except Exception as exc:
+            log(f"task {t.id} reread failed: {redact(type(exc).__name__)}")
+            return False
 
     def pointer_px(self, frame):
         """The pointer sent with this request (push to talk), in `frame`
@@ -3295,15 +3372,22 @@ class Session:
         p = self.request_pointer
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
 
-    async def run_instant(self, t, intent, decider=None, *, stt_ms=None, budget=None, more=(), finish=True):
+    async def run_instant(
+        self, t, intent, decider=None, *, stt_ms=None, budget=None, more=(), finish=True, reread=False, began=None
+    ):
         """The matched lines go through the same safety gate, mode checks and
-        client acknowledgements as a model's lines; no model is called."""
+        client acknowledgements as a model's lines; no model is called
+        (`reread`: except when the client knows no program of that name)."""
         found = None
         found_failed = False
+        if began is not None:
+            budget = self._left(began)  # the stage clear before this used part of it
         try:
             # `budget`: what is left of the task's one limit when a router
             # call already used part of it.
             async with asyncio.timeout(self.cfg.max_seconds if budget is None else max(budget, 0.0)):
+                if began is not None and self._spent(began):
+                    raise TimeoutError  # the limit went on the stage clear: nothing is sent
                 # "Play house music": Spotify's search runs while the frame comes.
                 search = asyncio.create_task(self._spotify_find(intent.text)) if intent.kind == "music" else None
                 try:
@@ -3353,7 +3437,6 @@ class Session:
                     # A dry run played nothing, so it shows nothing.
                     await self._show_playing(found)
             if failed or len(b.timings) < len(lines):
-                self.stopped.add(t.id)
                 why = (
                     failed[0].extra.get("error")
                     if failed and failed[0].extra.get("error")
@@ -3365,6 +3448,14 @@ class Session:
                         else "stopped"
                     )
                 )
+                if (
+                    reread
+                    and began is not None
+                    and why.split(":")[0] in self._NO_SUCH_APP
+                    and await self._no_such_app(t, began)
+                ):
+                    return
+                self.stopped.add(t.id)
                 if intent.app_only and not self.private_capture and why.startswith("ambiguous_app:"):
                     # The launcher refused before acting. Never guess or retry the launch.
                     await self.emit(

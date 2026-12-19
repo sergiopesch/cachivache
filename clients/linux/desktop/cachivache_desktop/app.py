@@ -61,7 +61,7 @@ class CachivacheApp(BaseApp):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.config = config
         self.config_error = config_error
-        self.status = Status()
+        self.status = Status(controls_available=config is not None)
         self.client_phase: Phase | None = None
         self.window = None
         self.tray: Tray | None = None
@@ -79,6 +79,8 @@ class CachivacheApp(BaseApp):
         self.launcher = os.environ.get("CACHIVACHE_LAUNCHER") or str(Path(sys.argv[0]).resolve())
         for name in ("show", "start", "pause", "resume", "restart", "keys", "logs", "autostart", "quit"):
             action = Gio.SimpleAction.new(name, None)
+            if config is None and name in ("start", "pause", "resume", "restart", "keys", "logs"):
+                action.set_enabled(False)
             action.connect("activate", lambda _a, _p, n=name: self.do(n))
             self.add_action(action)
 
@@ -229,8 +231,8 @@ class CachivacheApp(BaseApp):
         self.status.services[service] = state
         if service == "client" and state != "running":
             self.client_phase = None
-        if state == "failed" and not self.quitting:
-            self.notify_error(f"{LABELS.get(service, service)} stopped", detail)
+        # The tray and any open status view already show the failure.
+        # A retry must not post a banner or bring a window forward.
         self.refresh()
         return False
 
@@ -282,12 +284,6 @@ class CachivacheApp(BaseApp):
             self.window.render(self.status)
             self.window.set_results_available(self.has_results)
 
-    def notify_error(self, title: str, body: str) -> None:
-        n = Gio.Notification.new(title)
-        n.set_body(body or "Open Cachivache from the top bar for details.")
-        n.set_default_action("app.show")
-        self.send_notification("error", n)
-
     # -- actions ---------------------------------------------------------------
     def do(self, action: str) -> None:
         sup = self.supervisor
@@ -315,7 +311,8 @@ class CachivacheApp(BaseApp):
         elif action == "keys":
             self.open_keys()
         elif sup is None:
-            self.show_window()
+            # A queued control action is never a request to show status.
+            return
         elif action == "start":
             self.in_thread(sup.start)
         elif action == "pause":

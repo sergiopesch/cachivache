@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is connecting one-use result requests to the offline Shell
+sender on `agent/codex/result-request` (#709). No installed changes.
+
 Codex checked [app name recovery](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
 on `agent/codex/app-name-recovery` (#709), following #875. On
 the same connection the old label stayed hidden and a fresh request

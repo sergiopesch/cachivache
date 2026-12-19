@@ -10,7 +10,9 @@ from freefall.tools import decide
 from freefall.tools.decide import Call, DecideError, Fast
 
 
-def _run(text, *, fast=None, calls=None, fast_s=0.0, calls_s=0.02, typesafe="t", fast_error=None, calls_error=None):
+def _run(
+    text, *, fast=None, calls=None, fast_s=0.0, calls_s=0.02, typesafe="t", fast_error=None, calls_error=None, note=None
+):
     seen = {"classify": 0, "fallback": 0, "tools": 0, "cancelled": False}
 
     async def classify(message, key):
@@ -38,7 +40,7 @@ def _run(text, *, fast=None, calls=None, fast_s=0.0, calls_s=0.02, typesafe="t",
     async def go():
         return await decide.decide(
             text, ["Let's play some jazz."], openai_key="o", typesafe_key=typesafe,
-            classify=classify, fallback=fallback, tools=tools,
+            classify=classify, fallback=fallback, tools=tools, note=note,
         )  # fmt: skip
 
     return asyncio.run(go()), seen
@@ -51,6 +53,15 @@ def test_a_sure_listed_site_is_decided_by_the_classifier_and_the_tool_call_is_dr
     out, seen = _run("Let's go to YouTube.", fast=Fast("open_site", "youtube", **SURE), calls=[Call("ignore")])
     assert out.source == "jev" and out.calls == [Call("open_site", {"site": "youtube"})]
     assert seen["cancelled"] and "classify" in out.ms and "tools" not in out.ms
+
+
+def test_a_second_reading_always_waits_for_the_tool_caller():
+    # Bot on #723: after "no such program" the session needs both readers;
+    # a classifier that answered first with a listed site ended it alone.
+    site = Call("open_site", {"site": "youtube"})
+    out, seen = _run("Open YouTub.", fast=Fast("open_site", "youtube", **SURE), calls=[site], note=decide.NO_APP)
+    assert out.source == "luna" and out.calls == [site] and out.fast.site == "youtube"
+    assert not seen["cancelled"] and "tools" in out.ms
 
 
 @pytest.mark.parametrize("route", ["hide_card"])

@@ -469,7 +469,9 @@ async def decide(
             fast = quick.result()
             ms["classify"] = (perf_counter() - t0) * 1000
             call = _fast(fast) if fast is not None else None
-            if call is not None:
+            # With a note (a second reading, after "no such program") both
+            # readers are wanted: the classifier never decides that alone.
+            if call is not None and note is None:
                 return Decision([call], fast.backend, ms, fast)
         try:
             async with asyncio.timeout(TOOLS_TIMEOUT_S):

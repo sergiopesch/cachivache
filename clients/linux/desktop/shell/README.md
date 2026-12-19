@@ -194,15 +194,21 @@ fits and the original deadline has yet to pass. Repeating the signal
 must fail before a second read. Only a fresh request may paint the
 label, with no new window or focus change.
 
-The line `Fresh reveal to paint (us)` gives one monotonic sample
-for the new request after restoration. Start just before asking GTK
-to send the signal. Stop in the first `paint-view` callback with the
-label mapped at full opacity. This includes the private bus round
-trip, placement and allocation. The signal and allocation callbacks
-avoid the fixture's 25 ms polling waits. A missing event fails after
-2.5 seconds. Count a sample only if the Restore and Surface checks
-pass. Keep the two display sizes separate when reporting median
-and p95. This measures a Shell paint callback in a synthetic session.
+For the fresh request, call `allocate_preferred_size(x, y)` on the
+empty, transparent label at the planned position. Its outer size
+is already fixed. This leaves the next layout pass for the
+text. Waiting for the allocation notification would spend that
+pass on an empty label. The reveal still checks the measured
+bounds and arms the overlap guard before adding text.
+
+The line `Fresh reveal to paint (us)` gives one monotonic sample.
+Start just before asking GTK to send the signal. Stop in the first
+`paint-view` callback after reveal. If the label is unmapped or
+below full opacity then, fail even if a later frame would pass.
+A missing signal or paint fails after 2.5 seconds. Count a sample
+only if the Restore and Surface checks pass. Report median and p95
+separately for each display size. This includes the private bus
+round trip, placement and allocation in a synthetic Shell session.
 It excludes speech, result generation and physical display time.
 
 The fixture draws a fixed synthetic weather label in Shell. There is

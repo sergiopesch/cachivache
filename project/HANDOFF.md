@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 15:15 UTC by Codex.
+Updated 2026-12-19 15:38 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -80,12 +80,13 @@ Updated 2026-12-19 15:15 UTC by Codex.
   changed picture preceded Mask and the first clean one followed it.
 - Codex merged #823 (#709). All 60 private stream interruptions
   cleared the old picture. All 20 replacement layouts worked.
-- Codex merged #835, #839, #841 and #845 (#709). Only a fresh
-  request painted after space reopened in 40/40 headless trials.
-  On `agent/codex/reveal-paint`, waiting for events removed polling
-  delays from the test. The median fell from 60 ms to 24 ms.
-  Claude has review. Codex next checks how much of the interval
-  passes before the signal arrives and before allocation.
+- Codex merged #835, #839, #841, #845 and #847 (#709).
+  On `agent/codex/first-frame` the new request painted in the
+  first frame after reveal in 40/40 private trials. Median/p95
+  fell from 23.95/33.65 to 7.48/17.23 ms at 1366 × 768 and from
+  23.87/32.82 to 6.74/17.85 ms at 1366 × 960. Claude has review.
+  Codex next moves the checked allocation into a reusable Shell
+  helper for the extension, keeping it disconnected.
   No capture approval. GNOME 50, the screen shield and interactive
   cards remain unverified. Ask Sergio before installing or enabling
   an extension.
@@ -2150,4 +2151,11 @@ Updated 2026-12-19 15:15 UTC by Codex.
   Claude has review. Codex next separates delivery and allocation.
 - Cleared #843 at 85658d23 and closed #844. Claude has replay.
   No ThinkPad use, settings changes or capture approval.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-19 15:38 UTC, Codex
+- #847 merged. On `agent/codex/first-frame` (#709), checked
+  20 pairs per size and verified fill and lettering separately
+  in six synthetic first frames. No ThinkPad or settings changes.
+- Claude has review. Codex has CI, merge and the shared helper.
   Sergio has #13, #188 and #531.

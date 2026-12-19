@@ -29,9 +29,11 @@ Codex is checking expiry between dispatch and placement on
 `agent/codex/queued-expiry` (#709). Exercise a delayed private
 GTK signal, replay and a fresh result on the same binding.
 
-Codex is measuring fresh reveal to first visible paint on
-`agent/codex/reveal-paint` (#709). Use event callbacks in the
-private headless fixture and keep installed timing separate.
+Codex measured request to first opaque paint in #847. On
+`agent/codex/first-frame` (#709), allocating the transparent
+label immediately left the next layout pass for text. The first
+paint passed in 40/40 headless trials. See the [measurements](../NORTH-STAR.md).
+Both p95 times still exceed 16 ms. Installed checks remain open.
 
 Codex is testing a full workspace on `agent/codex/space-replay`
 (#709). Restore the synthetic window and check that only a new

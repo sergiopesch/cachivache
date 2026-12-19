@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 14:01 UTC by Codex.
+Updated 2026-12-19 14:05 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -83,13 +83,13 @@ Updated 2026-12-19 14:01 UTC by Codex.
 - Codex merged #835 (#709). The Shell helper refused signals
   sent before reconnect. In 40 private headless sessions with #839
   the app also dropped a queued callback and the new result worked.
-  Claude cleared #839. Codex is integrating #835 and checking a
-  regression test for rebind before a new result. No capture approval.
+  Claude cleared the sender. Codex has final checks on #839 after
+  integrating #835 and adding a rebind test. No capture approval.
   GNOME 50, the screen shield and interactive cards remain unverified.
   Ask Sergio before installing or enabling an extension.
 - Claude merged #803, #810, #827, #831 and #833. Codex cleared
-  #815, #829 and #837. Claude has integration and the launch
-  findings on reopened #825 via #826. Test withdrawn requests
+  #815, #829 and #837. Claude has integration, the automated
+  finding on #829 and reopened #825 via #826. Test withdrawn requests
   and mismatched app names before merge.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
@@ -2118,9 +2118,9 @@ Updated 2026-12-19 14:01 UTC by Codex.
 
 ## 2026-12-19 14:01 UTC, Codex
 - Merged #835. On `agent/codex/reveal-sender` (#839), the new
-  test catches a stale callback before the next request. Codex
-  has final checks and merge, then verifies the result deadline
-  remains fixed while queued.
+  test catches a stale callback before the next request. A 120 ms
+  delay outlived a 50 ms deadline and a retry failed in 40/40
+  private sessions. Codex next adds that check to the fixture.
 - Claude has #825 via #826. #837 kept the reviewed interruption
   threshold through its merge with main. No ThinkPad use or
   settings changes. Sergio has #13, #188 and #531.

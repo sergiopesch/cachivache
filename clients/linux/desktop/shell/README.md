@@ -3,7 +3,7 @@
 [ADR 0005](../../../../project/decisions/0005-quiet-results.md) describes
 the proposed extension. This directory contains the placement calculation,
 a read-only workspace adapter, a check for the shared GTK window and
-an offline paint guard. Only the isolated test connects the guard.
+an offline paint guard. Only the isolated tests connect the guard.
 The desktop installer leaves it out. GTK still lets GNOME decide
 placement and focus.
 
@@ -177,6 +177,39 @@ The test starts no voice services and uses neither an installed
 extension nor a real user bus.
 For the portable checks, run `node clients/linux/desktop/tests/target.mjs`
 or use `gjs -m` in place of Node.
+
+## Trying a fresh surface without a window
+
+Run the headless command above with `CACHIVACHE_TEST_SURFACE=1`
+inside `env -i`, at both 1366 × 768 and 1366 × 960. Use this flag
+on its own. After the tray checks, this path skips the GTK results
+window entirely. Look for both `Refusal check passed` and
+`Surface check passed`. A failure in Shell's automation script may
+appear only in the log.
+
+The fixture draws a fixed synthetic weather label in Shell. There is
+no connection for the app to send text, images, scripts or actor IDs.
+The existing tray still handles the waiting state. This experiment
+does not display any real result or change the installed app.
+
+1. Pass the locally created actor to
+   `planShellSurface(global, Main, sizes, request, actor)`. Omit
+   `verifiedTarget`. All Meta windows count as potential blockers.
+2. Allocate the label at the planned rectangle with zero opacity.
+   Keep it clipped, non-reactive and unable to take focus. Arm the
+   paint guard before revealing it. It checks the measured position
+   and size of that same actor against a new workspace snapshot.
+   A mismatch ends the placement permanently.
+3. Observe Shell key focus, window focus and GTK maps. Check that a
+   reactive pick at the label's centre misses it. Move only the
+   private GTK blocker into the label and back. The label must be
+   hidden by the first overlapping paint and stay hidden. Maximize
+   the blocker and verify that a new request finds no free space.
+
+This checks a single clipped label on one monitor. It does not prove
+pixel bounds for effects, focus behaviour for interactive controls,
+or safe use with a real request. Keep this path disconnected. No app
+payload or disclosure acknowledgement belongs in this test.
 
 ## Reading a workspace
 

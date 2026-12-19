@@ -123,23 +123,46 @@ export function planReuse(shell, main, sizes, request) {
     return planView(shell, main, sizes, request, true);
 }
 
-function planView(shell, main, sizes, request, reuse) {
+// A local, non-interactive Shell actor is outside the Meta.Window
+// list. Every window remains a blocker, including the app's own.
+export function planShellSurface(shell, main, sizes, request, surface) {
+    if (!surface || request?.verifiedTarget)
+        return null;
+    return planView(shell, main, sizes, request, false, surface);
+}
+
+function surfaceBounds(surface) {
+    try {
+        if (surface.is_mapped() !== true || surface.has_allocation() !== true ||
+            surface.reactive !== false || surface.can_focus !== false ||
+            surface.clip_to_allocation !== true)
+            return null;
+        const [x, y] = surface.get_transformed_position();
+        const [width, height] = surface.get_transformed_size();
+        return {x, y, width, height};
+    } catch {
+        return null;
+    }
+}
+
+function planView(shell, main, sizes, request, reuse, surface = null) {
     const start = snapshot(shell, main, request, reuse);
     if (!start)
         return null;
     const plan = planPlacement(start.scene, sizes, start.current, {reuseOnly: reuse});
     if (!plan)
         return null;
-    return guard(shell, main, plan, start, request.verifiedTarget, reuse);
+    return guard(shell, main, plan, start, request.verifiedTarget, reuse, surface);
 }
 
 // Keep the full snapshot out of the closure. Stop reading the desktop after
 // cancellation, including callbacks queued before Stop or disconnection.
-function guard(shell, main, plan, {workspace, index, monitor, scale, scene: {context}}, target, reuse) {
+function guard(shell, main, plan, {workspace, index, monitor, scale, scene: {context}}, target, reuse, surface) {
     let active = true;
     function cancel() {
         active = false;
         target = null;
+        surface = null;
         plan.cancel();
         return false;
     }
@@ -147,13 +170,18 @@ function guard(shell, main, plan, {workspace, index, monitor, scale, scene: {con
         rect: plan.rect,
         cancel,
         revalidate(next) {
-            if (!active || next?.context !== context || !next.verifiedTarget ||
-                (target && target !== next.verifiedTarget))
+            if (!active || next?.context !== context)
                 return cancel();
+            if (surface) {
+                if (next.verifiedTarget)
+                    return cancel();
+            } else if (!next.verifiedTarget || (target && target !== next.verifiedTarget)) {
+                return cancel();
+            }
             const now = snapshot(shell, main, next, reuse);
             if (!now || now.workspace !== workspace || now.index !== index ||
                 now.monitor !== monitor || now.scale !== scale ||
-                !plan.revalidate(now.scene, now.current))
+                !plan.revalidate(now.scene, surface ? surfaceBounds(surface) : now.current))
                 return cancel();
             target = next.verifiedTarget;
             return true;

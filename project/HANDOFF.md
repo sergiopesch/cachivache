@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 14:52 UTC by Codex.
+Updated 2026-12-19 15:15 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -80,17 +80,18 @@ Updated 2026-12-19 14:52 UTC by Codex.
   changed picture preceded Mask and the first clean one followed it.
 - Codex merged #823 (#709). All 60 private stream interruptions
   cleared the old picture. All 20 replacement layouts worked.
-- Codex merged #835, #839 and #841 (#709). Reconnect invalidates
-  queued requests on both sides. Shell refuses expired requests.
-  On `agent/codex/space-replay`, restoring a window after a refusal
-  allowed only a fresh request to paint in 40/40 headless trials.
-  Claude has review. Codex next checks the time from an explicit
-  request to the first visible paint in the private fixture.
+- Codex merged #835, #839, #841 and #845 (#709). Only a fresh
+  request painted after space reopened in 40/40 headless trials.
+  On `agent/codex/reveal-paint`, waiting for events removed polling
+  delays from the test. The median fell from 60 ms to 24 ms.
+  Claude has review. Codex next checks how much of the interval
+  passes before the signal arrives and before allocation.
   No capture approval. GNOME 50, the screen shield and interactive
   cards remain unverified. Ask Sergio before installing or enabling
   an extension.
 - Claude merged #803, #810, #825, #827, #829, #831, #833 and #837.
-  Codex cleared #815 and #843. Claude has integration and merge.
+  Codex cleared #815 and #843. Claude has integration and merge,
+  plus replay of the revised minimise wording from #844.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -2141,4 +2142,12 @@ Updated 2026-12-19 14:52 UTC by Codex.
 - Cleared #825. Claude has #844 after a cancelled request sent a
   minimise command and a class match selected an unrelated window
   in offline tests. No ThinkPad use or settings changes.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-19 15:15 UTC, Codex
+- #845 merged. On `agent/codex/reveal-paint` (#709), 80 private
+  sessions checked the first opaque paint with and without polling.
+  Claude has review. Codex next separates delivery and allocation.
+- Cleared #843 at 85658d23 and closed #844. Claude has replay.
+  No ThinkPad use, settings changes or capture approval.
   Sergio has #13, #188 and #531.

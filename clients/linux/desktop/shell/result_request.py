@@ -11,6 +11,7 @@ class ShellPageState(PageState):
     def __init__(self, clock: Callable[[], float], sender: RevealSender):
         super().__init__(clock, embedded=True)
         self._sender = sender
+        self._requested: str | None = None
         self._deliver: Callable[[], None] | None = None
 
     def from_brain(self, msg: dict) -> list[tuple]:
@@ -19,11 +20,17 @@ class ShellPageState(PageState):
         if self.latest_acceptance_us > previous:
             # Reserve on a fresh Working mark. A helper that connects
             # later must not inherit a request, even for the same card.
+            if self._requested is not None:
+                self.stop()
+            self._requested = msg["id"]
             self._deliver = self._sender.queue()
+        else:
+            self._check_retired()
         return effects
 
     def from_page(self, raw: str, *, mapped=False) -> list[tuple]:
         effects = super().from_page(raw, mapped=mapped)
+        self._check_retired()
         # PageState checks the card, current paint, request and deadline.
         # Leave the result unread in the tray even when Shell is absent.
         for i, effect in enumerate(effects):
@@ -34,11 +41,22 @@ class ShellPageState(PageState):
                     deliver()
         return effects
 
+    def _check_retired(self) -> None:
+        # Dismiss and eviction can remove just one card from the rail.
+        if self._requested is not None and self._requested not in self.live:
+            self.stop()
+
+    def stop(self, *, mask: bool = False) -> None:
+        self._requested = self._deliver = None
+        self._sender.interrupt(mask=mask)
+
     def mask(self) -> list[tuple]:
         # Also covers close and stage link disconnect.
-        self._deliver = None
-        return super().mask()
+        effects = super().mask()
+        self.stop(mask=True)
+        return effects
 
     def gone(self) -> list[tuple]:
-        self._deliver = None
-        return super().gone()
+        effects = super().gone()
+        self.stop()
+        return effects

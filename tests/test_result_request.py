@@ -99,3 +99,34 @@ def test_background_replay_and_mismatched_marks_never_send(stage):
     working(page)
     assert page.from_page(answer(page, reveal_mono_us=1)) == [("present", False)]
     assert not sent
+
+
+@pytest.mark.parametrize("shown", [False, True])
+@pytest.mark.parametrize(
+    "event", ["dismiss", "evicted", "gone", "stop", "mask", "disconnected", "close_window", "newer"]
+)
+def test_withdrawal_covers_the_requested_card_before_and_after_delivery(stage, event, shown):
+    page, sender, sent = stage
+    sender.bind(sent.append, cancel=lambda member, number: sent.append((member, number)))
+    working(page)
+    reply = answer(page, reveal_mono_us=1)
+    if shown:
+        page.from_page(reply)
+    answer(page, "c_other")
+    page.from_brain(dict(type="dismiss", id="c_other"))
+    assert sent == ([1] if shown else [])
+    if event == "dismiss":
+        page.from_brain(dict(type="dismiss", id="c_1"))
+    elif event == "evicted":
+        page.from_page(reply.replace("shown", "evicted"))
+    elif event == "newer":
+        working(page, 2, "c_2")
+    else:
+        getattr(page, event)()
+    page.from_page(reply)
+    member = "Mask" if event in ("mask", "disconnected", "close_window") else "Stop"
+    assert sent == ([1] if shown else []) + [(member, 1)]
+    if event == "newer":
+        page.from_brain(dict(type="dismiss", id="c_1"))
+        page.from_page(answer(page, "c_2", reveal_mono_us=2))
+        assert sent[-2:] == [("Stop", 1), 2]

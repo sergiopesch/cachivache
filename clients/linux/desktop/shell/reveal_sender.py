@@ -6,14 +6,19 @@ from collections.abc import Callable
 class RevealSender:
     def __init__(self):
         self._issued = 0
+        self._cancelled = 0
+        self._cancel: Callable[[str, int], None] | None = None
         self._pending: int | None = None
         self._emit: Callable[[int], None] | None = None
         self._unwatch: Callable[[], None] | None = None
 
-    def bind(self, emit: Callable[[int], None] | None) -> None:
+    def bind(self, emit: Callable[[int], None] | None, *, cancel: Callable[[str, int], None] | None = None) -> None:
         """Install a verified unicast sender, or None on disable or owner loss."""
         self._pending = None
         self._emit = emit
+        # A replacement helper must never receive the previous limit.
+        self._cancelled = self._issued
+        self._cancel = cancel if emit is not None else None
         unwatch, self._unwatch = self._unwatch, None
         if unwatch:
             unwatch()
@@ -28,6 +33,8 @@ class RevealSender:
         emit: Callable[[int], None],
         ready: Callable[[], None],
         disabled: Callable[[], None] | None = None,
+        *,
+        cancel: Callable[[str, int], None] | None = None,
     ) -> None:
         """Require local ownership of the app name and verify the launch peer."""
         self.bind(None)
@@ -95,6 +102,7 @@ class RevealSender:
                     self.bind(None)
                     return
                 self._emit = deliver
+                self._cancel = send_cancel
                 ready()
 
         def vanished(_bus, _name):
@@ -110,6 +118,16 @@ class RevealSender:
                 self.bind(None)
             else:
                 emit(number)
+
+        def send_cancel(member, number):
+            if connection.is_closed():
+                self.bind(None)
+            elif cancel is not None:
+                try:
+                    cancel(member, number)
+                except GLib.Error:
+                    # A failed withdrawal must not prevent local teardown.
+                    retire()
 
         def verified(bus, result):
             nonlocal challenge, timer
@@ -208,3 +226,10 @@ class RevealSender:
         """Cancel queued work and return the inclusive Stop or Mask limit."""
         self._pending = None
         return self._issued or None
+
+    def interrupt(self, *, mask: bool = False) -> None:
+        """Drop queued work and cover in-flight requests on this binding."""
+        limit = self.withdraw()
+        if limit is not None and limit > self._cancelled and self._cancel is not None:
+            self._cancelled = limit
+            self._cancel("Mask" if mask else "Stop", limit)

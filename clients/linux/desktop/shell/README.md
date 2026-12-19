@@ -449,10 +449,11 @@ its own GTK child. No process starts from the enable hook.
   After verification, the fixture listens for private signals from
   that child. It handles each signal as it arrives. GTK waits for
   Shell to allocate or paint before sending the last reveal.
-- Reserve five numbers per confirmed binding. For each of Stop and Mask,
-  GTK runs the withdrawn callback (which must send nothing) and
-  deliberately sends a retry with the same number. Neither retry
-  may reach the result reader. The third number can place a label.
+- Reserve five numbers per confirmed binding. Hold the first two
+  synthetic reveals in Shell before placement. GTK calls the stage's
+  Stop after sending the first and Mask after the second. Release each
+  request once its withdrawal arrives. Neither may reach the result
+  reader. The third number can place a label.
   Leave the first label transparent and reveal the next four.
 - Hold the fourth request in Shell and the fifth callback in GTK.
   On explicit disable the extension removes its listener and sends
@@ -555,6 +556,13 @@ prototype. Use one state and one sender on the GTK main loop.
    and the app does not open a window, even if no signal was sent.
    Only a sequence number crosses the private bus. A renderer reply
    proves neither visibility nor permission to capture.
+4. Keep the requested card ID locally after sending. Stop on dismissal
+   or eviction of that card, renderer loss or a newer accepted request.
+   Withdraw the old request before reserving the new number. Dismissing
+   another card in the rail leaves the request alone.
+5. Mask clears the stage and sends the same inclusive limit with the
+   Mask signal. Closing or disconnecting the stage also takes this
+   path. No signal confirms that the screen is clear.
 
 Run `.venv/bin/python -m pytest tests/test_result_request.py` from the
 repository root. The [private Shell test](#disable-and-re-enable-in-a-private-shell)
@@ -598,10 +606,12 @@ lifetime. The counter survives a change of helper.
    work. Keep its one-shot callback with that result. A newer request
    supersedes it. A missing callback means stay quiet. Never call
    `queue()` again to retry a delayed result.
-3. On Stop or Mask, call `withdraw()` synchronously and send its
-   nonempty return value as the inclusive cancellation limit. This
-   covers requests already in transit. Shell still checks ownership,
-   replay, expiry and placement before display.
+3. Supply `cancel(member, number)` to `watch()` for private Stop
+   and Mask signals. The stage calls `interrupt()` synchronously.
+   It drops queued work and sends the highest number issued on this
+   binding once per limit, even after delivery. A replacement helper
+   never receives the previous limit. A failed bus send retires the
+   binding. Without a cancellation callback only local work is dropped.
 4. When GTK learns that either name is gone, it drops the binding
    and queued work, even if both connections are still open. App name
    loss also calls `disabled()` if supplied. Recovering the name
@@ -744,9 +754,9 @@ sends 1 for a synthetic result with a 500 ms lifetime. One test leaves
 the label transparent after allocation. The other waits for a visible
 paint. Both must hide and unmap without a second request.
 
-The fixture supplies the live state locally. The installed app has no
-request interface. Wiring Stop, mask and result changes from the real
-app and clearing the app's own outgoing queue on disconnect remain open.
+The fixture supplies the live state locally. The offline stage can
+withdraw requests, but the installed app has no Shell request interface.
+Connecting live results and verifying capture safety remain open.
 
 ## Stop and capture mask
 

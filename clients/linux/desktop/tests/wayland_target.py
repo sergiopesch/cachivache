@@ -21,7 +21,8 @@ if not app.register() or app.get_is_remote():
 other = Gtk.ApplicationWindow(application=app, title="Cachivache")
 other.set_default_size(240, 180)
 app.window = StatusWindow(app, app.do)
-app.window.attach_results(Gtk.Label(label="Synthetic result"))
+result = Gtk.Label(label="Synthetic result")
+app.window.attach_results(result)
 print(json.dumps(dict(sender=app.get_dbus_connection().get_unique_name(), statusId=app.window.get_id())), flush=True)
 
 
@@ -32,6 +33,20 @@ def command(_source, _condition):
     elif line in ("waiting", "clear"):
         app._stage_results(line == "waiting", unread=int(line == "waiting"))
         print("updated", flush=True)
+    elif line in ("status", "reuse"):
+
+        def painted(clock):
+            if result.get_mapped() == (line == "reuse"):
+                clock.disconnect(handler)
+                print(line, flush=True)
+
+        clock = app.window.get_frame_clock()
+        handler = clock.connect("after-paint", painted)
+        if line == "status":
+            app.window.results.set_active(False)
+        else:
+            app._stage_results(True, reveal=True, unread=1)
+        app.window.queue_draw()
     elif line == "result":
         app._stage_results(True, reveal=True, unread=1)
     else:

@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking in-place reuse of the already mapped GTK view on
+`agent/codex/reuse-window` (#709). Refuse moves or new maps in the
+Shell check and measure focus on an isolated Wayland display.
+
 Codex is tracking which live results have been viewed on
 `agent/codex/unread-results` (#709). Keep background updates quiet
 and check with synthetic cards on an isolated display.

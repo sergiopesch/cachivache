@@ -32,7 +32,7 @@ function expected(window, workspace) {
         window.showing_on_its_workspace() !== false;
 }
 
-function read(shell, main, request) {
+function read(shell, main, request, reuse) {
     if (request?.stable !== true || !request.context ||
         main.sessionMode.isLocked !== false || main.overview.visible !== false ||
         main.overview.visibleTarget !== false)
@@ -84,6 +84,10 @@ function read(shell, main, request) {
         if (!bounds)
             return null;
         if (target) {
+            // A pre-map measurement is useful for placement, but never
+            // sufficient to switch an existing view in place.
+            if (reuse && (!mapped || actor.get_paint_opacity() !== 255))
+                return null;
             if (current || w.minimized !== false || w.located_on_workspace(workspace) !== true ||
                 w.showing_on_its_workspace() !== true || w.get_monitor() !== index)
                 return null;
@@ -99,27 +103,39 @@ function read(shell, main, request) {
 }
 
 // Losing a compositor object during a read makes the whole snapshot unusable.
-function snapshot(shell, main, request) {
+function snapshot(shell, main, request, reuse) {
     try {
-        return read(shell, main, request);
+        return read(shell, main, request, reuse);
     } catch {
         return null;
     }
 }
 
 export function planForShell(shell, main, sizes, request) {
-    const start = snapshot(shell, main, request);
+    return planView(shell, main, sizes, request, false);
+}
+
+// No new toplevel, no relocation. Only the existing, verified surface
+// at its current outer size and position may be considered for reuse.
+export function planReuse(shell, main, sizes, request) {
+    if (!request?.verifiedTarget)
+        return null;
+    return planView(shell, main, sizes, request, true);
+}
+
+function planView(shell, main, sizes, request, reuse) {
+    const start = snapshot(shell, main, request, reuse);
     if (!start)
         return null;
-    const plan = planPlacement(start.scene, sizes, start.current);
+    const plan = planPlacement(start.scene, sizes, start.current, {reuseOnly: reuse});
     if (!plan)
         return null;
-    return guard(shell, main, plan, start, request.verifiedTarget);
+    return guard(shell, main, plan, start, request.verifiedTarget, reuse);
 }
 
 // Keep the full snapshot out of the closure. Stop reading the desktop after
 // cancellation, including callbacks queued before Stop or disconnection.
-function guard(shell, main, plan, {workspace, index, monitor, scale, scene: {context}}, target) {
+function guard(shell, main, plan, {workspace, index, monitor, scale, scene: {context}}, target, reuse) {
     let active = true;
     function cancel() {
         active = false;
@@ -134,7 +150,7 @@ function guard(shell, main, plan, {workspace, index, monitor, scale, scene: {con
             if (!active || next?.context !== context || !next.verifiedTarget ||
                 (target && target !== next.verifiedTarget))
                 return cancel();
-            const now = snapshot(shell, main, next);
+            const now = snapshot(shell, main, next, reuse);
             if (!now || now.workspace !== workspace || now.index !== index ||
                 now.monitor !== monitor || now.scale !== scale ||
                 !plan.revalidate(now.scene, now.current))

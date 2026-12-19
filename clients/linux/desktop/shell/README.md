@@ -545,7 +545,14 @@ cannot prove freshness after it. A missing timestamp gives no proof.
 A new timestamp alone is insufficient. Shared memory can be reused.
 The reader skips empty or corrupt chunks, gaps, corrupt buffers,
 codec headers and frames that require a previous frame to decode.
-Skipping leaves the previous picture and its original age together.
+Skipping leaves the previous picture and its original age together
+while the source is streaming.
+
+When PipeWire reports a pause, disconnect or error, the reader
+drops the cached picture. A late callback while paused returns
+its buffer without publishing it. A resumed stream has to supply
+another picture. This cannot retract an earlier copy or detect
+a stalled source that still reports itself as streaming.
 
 On Linux with PipeWire development headers and Clang, exercise the
 reader with synthetic shared memory and no running stream from the

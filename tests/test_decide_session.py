@@ -68,8 +68,9 @@ def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
         await asyncio.sleep(wait)
         if fail is not None:
             raise fail
-        route, site = (fast, "none") if isinstance(fast, str) else fast or (None, None)
-        second = deciding.Fast(route, site, 0.9, 0.95, 0.1, "jev") if route else None
+        route, site = (fast, "none") if isinstance(fast, str) else (fast or (None, None))[:2]
+        sure = fast[2] if isinstance(fast, tuple) and len(fast) == 3 else 0.95
+        second = deciding.Fast(route, site, 0.9, sure, 0.1, "jev") if route else None
         # The real shape: one time per call made (tools/decide.py).
         return deciding.Decision(
             [deciding.Call(n, a) for n, a in calls], "luna", {"classify": 140.0, "tools": 510.0}, second
@@ -171,8 +172,6 @@ def test_a_decided_lookup_goes_to_the_answer_tier_as_that_request(monkeypatch, c
 @pytest.mark.parametrize(
     "call",
     [
-        ("close", {"what": "current", "scope": "tab"}),  # one tab or window: no direct tool yet
-        ("close", {"what": "firefox", "scope": "all_windows"}),  # he did not name that app
         ("open_site", {"site": "localhost:8080"}),  # never a host that is not a public site name
         ("open_site", {"site": "file:///etc/passwd"}),
         ("volume", {"action": "set", "amount": 900}),
@@ -282,6 +281,31 @@ def test_a_mistaken_close_quits_nothing_unless_every_check_agrees(monkeypatch, s
     _sure(monkeypatch, yes)
     seen, planned, asked = _go(monkeypatch, said)
     assert not any(line.startswith("quit") for line in _lines(seen))
+
+
+@pytest.mark.parametrize(
+    "call, fast, yes",
+    [
+        # 19 Dec: the classifier at 0.56 and 0.59; the planner pressed keys.
+        (("close", {"what": "current", "scope": "window"}), ("close", "none", 0.56), True),
+        (("close", {"what": "current", "scope": "window"}), "ignore", True),
+        (CLOSE_BRAVE, ("close", "none", 0.59), True),
+        (CLOSE_BRAVE, "close", False),  # both heard it, the check said no
+        (("close", {"what": "firefox", "scope": "all_windows"}), "close", True),  # he did not name that app
+    ],
+)
+def test_a_close_the_checks_turned_down_never_reaches_the_planner(monkeypatch, call, fast, yes):
+    _decides(monkeypatch, call, fast=fast)
+    _sure(monkeypatch, yes)
+    seen, planned, asked = _go(monkeypatch, "This is so slow, close it or whatever, Brave I mean.")
+    assert not _lines(seen) and not planned and not asked
+    assert ["nothing was closed" in e["data"]["message"] for e in seen if e["type"] == "error"] == [True]
+
+
+def test_one_window_both_readers_heard_still_goes_to_the_planner(monkeypatch):
+    _decides(monkeypatch, ("close", {"what": "current", "scope": "tab"}), fast="close")
+    seen, planned, asked = _go(monkeypatch, "Close this tab.")
+    assert planned
 
 
 def test_nothing_quits_for_a_client_that_cannot(monkeypatch):

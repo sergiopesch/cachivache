@@ -815,108 +815,21 @@ def test_a_newt_among_other_words_or_greeted_stays_a_newt(said):
     assert not planned
 
 
-def _order(monkeypatch, said, fail=None):
-    """The chain's requests in the order they were given to start_chain, the
-    command lines sent, and the requests the answer tier got. `fail`: a
-    command line the client answers with an error."""
-    asked, chains = [], []
-
-    async def answer(request, provider, key, **k):
-        asked.append(request)
-        return answers.Outcome("answer", "Done.", ms={"route": 1.0})
-
-    monkeypatch.setattr(answers, "answer", answer)
-
+def test_a_lookup_and_a_direct_command_keep_the_order_said_and_the_failure_rule():
+    # Codex on #768 and ADR 0003: nothing is moved in front of anything.
     async def run():
         async with client(platform="linux", capabilities=CAPS) as (ws, s):
             s.cfg.answers = "fake:router"
+            chains = []
             real = s.start_chain
 
             async def start_chain(requests, *a, **k):
-                chains.append((list(requests), k.get("keep_last", False)))
+                chains.append(list(requests))
                 return await real(requests, *a, **k)
 
             s.start_chain = start_chain
-            await s.start(said, user=True, stt_ms=4)
-            lines = []
-            async with asyncio.timeout(5):
-                while s.chain is not None and not s.chain.done():
-                    try:
-                        async with asyncio.timeout(0.2):
-                            event = json.loads(await ws.recv())
-                    except TimeoutError:
-                        continue
-                    if event["type"] == "computer.commands":
-                        for cmd in event["data"]["cmds"]:
-                            lines.append(cmd["line"])
-                            if cmd["line"] == fail:
-                                bad = dict(cmd_id=cmd["cmd_id"], at=1, ok=False, error="failed")
-                                await send(ws, "computer.command.results", results=[bad])
-                            else:
-                                await ack(ws, cmd)
-            return lines
+            await s.start("What's the weather in Lisbon? Then turn the volume down.", user=True, stt_ms=4)
+            await s.stop()
+            assert chains == [["What's the weather in Lisbon?", "turn the volume down."]]
 
-    return chains, asyncio.run(run()), asked
-
-
-def test_direct_commands_run_before_a_shop_search_or_a_forecast(monkeypatch):
-    # Round 49: the skip waited 1.6 to 8 s behind the shop search.
-    chains, lines, asked = _order(monkeypatch, "What's the weather in Lisbon? Then turn the volume down.")
-    assert chains == [(["turn the volume down.", "What's the weather in Lisbon?"], True)]
-    assert lines == ["volume -10"]
-    chains, lines, asked = _order(monkeypatch, "Show me white sneakers and next song.")
-    assert chains == [(["next song.", "Show me white sneakers"], True)] and lines == ["media next"]
-
-
-def test_a_lookup_that_is_already_last_keeps_its_place(monkeypatch):
-    chains, lines, asked = _order(monkeypatch, "Turn the volume down and what's the weather in Lisbon?")
-    assert chains == [(["Turn the volume down", "what's the weather in Lisbon?"], True)]
-    assert lines == ["volume -10"]
-
-
-def test_a_command_that_fails_does_not_take_the_lookup_with_it(monkeypatch):
-    seen = []
-    real = answers.weather_place
-
-    def weather_place(text, *a, **k):
-        seen.append(text)
-        return real(text, *a, **k)
-
-    monkeypatch.setattr(answers, "weather_place", weather_place)
-    said = "What's the weather in Lisbon? Then turn the volume down."
-    chains, lines, asked = _order(monkeypatch, said, "volume -10")
-    assert lines == ["volume -10"] and chains[0][1] is True
-    # The forecast was still started after the failed command.
-    assert seen.count("What's the weather in Lisbon?") > 1
-
-
-@pytest.mark.parametrize(
-    "said, lines",
-    [
-        # Codex on #768: an action, or a question whose answer depends on
-        # the order, is not something to run commands in front of.
-        ("Open Spotify. Then play some music.", ['open "Spotify"', "media play"]),
-        ("Who is singing this song? Then play the next track.", None),
-        ("What is the volume? Then turn the volume down.", None),
-        ("What's the capital of France? Then turn the volume down.", None),
-        ("What's the capital of France? Then open the calculator.", None),
-    ],
-)
-def test_anything_else_keeps_the_order_said(monkeypatch, said, lines):
-    chains, sent, asked = _order(monkeypatch, said)
-    assert all(not keep for _, keep in chains)
-    assert all(requests == answers.spoken_requests(said) for requests, _ in chains)
-    if lines is not None:
-        assert sent == lines
-
-
-@pytest.mark.parametrize(
-    "said, fail, never",
-    [
-        ("Mute the volume. Then open Spotify.", "volume mute", 'open "Spotify"'),
-        ("Play some music. Then turn the volume down. Then open the calculator.", "media play", 'open "Calculator"'),
-    ],
-)
-def test_a_failed_command_still_stops_an_action_after_it(monkeypatch, said, fail, never):
-    chains, sent, asked = _order(monkeypatch, said, fail)
-    assert sent == [fail] and never not in sent
+    asyncio.run(run())

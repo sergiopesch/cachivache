@@ -1477,16 +1477,18 @@ class Session:
                     clash = clash or instant.it_is_loose(text, several) or any(instant.it_both_ways(r) for r in several)
                     if not clash:
                         # Round 49: "show me white sneakers and skip to the
-                        # next track" skipped only after the shop search
-                        # (1.6 to 8 s). When one of them is a shop search
-                        # or a forecast (read-only, and nothing about the
-                        # music or the sound) and every other one is a
-                        # music or sound command with a direct line, the
-                        # commands run first, in the order said; the lookup
-                        # follows, also when a command fails. Anything
-                        # else (an app to open, a question about what is
-                        # playing or how loud it is, a clause no rule
-                        # reads) keeps the order said (Codex on #768).
+                        # next track" was split here, and the skip (no
+                        # phrase rule reads it) waited as a task of its own
+                        # behind the shop search, 1.6 to 8 s. With the
+                        # decision step on, one shop search or forecast
+                        # beside clauses of which at least one has no
+                        # direct line is read by that step as one request:
+                        # it runs the music or sound commands it names and
+                        # then the lookup. Only the accepted clauses go to
+                        # it, never an aside or a request past the limit;
+                        # and never when he gave the order himself ("…,
+                        # then…"), which runs one after another as before
+                        # (Codex on #768, ADR 0003).
                         quick = [
                             (i is not None and i.kind in ("music", "media", "volume"))
                             or instant.bare_pause(r)
@@ -1499,16 +1501,6 @@ class Session:
                             and (answers.early_shop(r) is not None or answers.weather_place(r) is not None)
                             for (r, i), q in zip(found, quick, strict=True)
                         ]
-                        slow_last = apart.count(True) == 1 and quick.count(True) == len(found) - 1
-                        if slow_last and not apart[-1]:
-                            at = apart.index(True)
-                            several = [*several[:at], *several[at + 1 :], several[at]]
-                            log("chain: the direct commands go first")
-                        # The same sentence with a command no phrase rule
-                        # reads ("…and skip to the next track"): the rest
-                        # would wait as a task of its own behind the lookup.
-                        # The decision step reads the whole sentence instead
-                        # and runs the commands it names before the lookup.
                         unread = [
                             i is None and not q and not a for (_, i), q, a in zip(found, quick, apart, strict=True)
                         ]
@@ -1516,10 +1508,13 @@ class Session:
                             apart.count(True) == 1
                             and any(unread)
                             and quick.count(True) + unread.count(True) == len(found) - 1
+                            and not self._IN_TURN.search(text)
                             and bool(self._decide_services())
                         )
                         if not whole:
-                            return await self.start_chain(several, mode, decider, stt_ms=stt_ms, keep_last=slow_last)
+                            return await self.start_chain(several, mode, decider, stt_ms=stt_ms)
+                        text = " ".join(r if r.rstrip()[-1:] in ".?!" else r.rstrip(" ,;") + "." for r in several)
+                        intent = None
                         log("chain: one sentence for the decision step")
                     else:
                         # Also when they came in one sentence ("turn it down and
@@ -1654,15 +1649,18 @@ class Session:
     def _spoken_intent(matched):
         return lambda clause: matched(clause) or matched(instant.spoken_form(clause))
 
-    async def start_chain(self, requests, mode=None, decider=None, *, stt_ms=None, keep_last=False):
+    # He gave the order himself: "…, then…", "after that", "luego", "después".
+    _IN_TURN = re.compile(
+        r"\b(?:then|after\s+that|afterwards?|once\s+(?:that|it)|first|luego|despu[eé]s|primero)\b", re.I
+    )
+
+    async def start_chain(self, requests, mode=None, decider=None, *, stt_ms=None):
         """Several spoken requests, one after another in the order said. The
         first starts now; the rest are listed as queued tasks, so the client
         keeps the session open until the last is done. Each runs exactly as
         if said alone (instant line, answer or planner) and sees only its
         own clause. A request that fails, or a Stop, ends the chain: the
-        ones after it are stopped, never run. `keep_last`: the last is a
-        lookup behind direct music or sound commands; a command that fails
-        does not take the lookup with it (a Stop still ends everything)."""
+        ones after it are stopped, never run."""
         self._one_of_several = True
         try:
             first = await self.start(requests[0], mode, decider=decider, user=True, stt_ms=stt_ms)
@@ -1682,17 +1680,8 @@ class Session:
             try:
                 for request in requests[1:]:
                     await asyncio.gather(self.job, return_exceptions=True)
-                    if not self.chain_rest:
+                    if previous in self.stopped or not self.chain_rest:
                         break
-                    if previous in self.stopped:
-                        if not keep_last:
-                            break
-                        if request is not requests[-1]:
-                            # A command behind the one that failed: not run.
-                            key = self.chain_rest.pop(0)
-                            self.stopped.add(key)
-                            self.tasks.done(key)
-                            continue
                     self._adopt = self.chain_rest[0]
                     self._chain_later = True
                     self._one_of_several = True

@@ -7,7 +7,8 @@ import {APP_ID} from './target.mjs';
 // one high-water mark for the lifetime of the launcher's child handle.
 const spent = new WeakMap();
 
-export function createSurfaceSession(shell, main, proxy, sender, child, lookupPid, clock) {
+export function createSurfaceSession(shell, main, proxy, sender, child, lookupPid, clock, newRevealPath) {
+    let revealPath = null;
     let disabled = false, preparing = false, current = null, signal;
     let cancelledThrough = 0;
     let verified = false, identifier, connection;
@@ -15,6 +16,7 @@ export function createSurfaceSession(shell, main, proxy, sender, child, lookupPi
         if (disabled)
             return;
         disabled = true;
+        revealPath = null;
         try {
             current?.cancel();
         } finally {
@@ -35,12 +37,13 @@ export function createSurfaceSession(shell, main, proxy, sender, child, lookupPi
     if (disabled)
         return null;
 
-    // This check also runs before paint. Both getters are local.
+    // Before each paint, use only local state.
     function currentLaunch() {
         if (disabled)
             return false;
         try {
-            if (child.get_identifier() === identifier && proxy.get_name_owner() === sender)
+            if (!connection.is_closed() && child.get_identifier() === identifier &&
+                proxy.get_name_owner() === sender)
                 return true;
         } catch {
             // An unreadable child or proxy ends the session.
@@ -56,6 +59,15 @@ export function createSurfaceSession(shell, main, proxy, sender, child, lookupPi
                 connection = proxy.get_connection();
                 const pid = await lookupPid(connection, sender);
                 if (Number.isSafeInteger(pid) && String(pid) === identifier && currentLaunch()) {
+                    // A sequence still in transit is absent from spent.
+                    // Give this receiver its own address even when the
+                    // child, unique name and bus connection all survive.
+                    const path = newRevealPath();
+                    if (typeof path !== 'string' || !/^(\/[a-zA-Z0-9_]+)+$/.test(path) || disabled) {
+                        disable();
+                        return false;
+                    }
+                    revealPath = path;
                     verified = true;
                     return true;
                 }
@@ -67,10 +79,10 @@ export function createSurfaceSession(shell, main, proxy, sender, child, lookupPi
         return false;
     }
 
-    // The trusted adapter takes connection and sender from the bus
-    // callback. Only the per-launch uint32 sequence comes from the app.
+    // Connection, sender and reveal path are bus callback metadata.
+    // Only the per-launch uint32 sequence is in the signal body.
     function authenticatedSequence(message) {
-        if (!verified || !currentLaunch() || !connection ||
+        if (!verified || !currentLaunch() ||
             message?.connection !== connection || message.sender !== sender)
             return null;
         const sequence = message.sequence;
@@ -91,7 +103,7 @@ export function createSurfaceSession(shell, main, proxy, sender, child, lookupPi
 
     function prepare(message, sizes, observe, actor) {
         const sequence = authenticatedSequence(message);
-        if (sequence === null || sequence <= (spent.get(child) ?? 0))
+        if (sequence === null || message.path !== revealPath || sequence <= (spent.get(child) ?? 0))
             return null;
         // Consume before any callback, even if busy or no layout fits.
         spent.set(child, sequence);
@@ -156,5 +168,9 @@ export function createSurfaceSession(shell, main, proxy, sender, child, lookupPi
             preparing = false;
         }
     }
-    return Object.freeze({ready: verify(), prepare, cancelThrough, disable});
+    return Object.freeze({
+        ready: verify(),
+        get revealPath() { return revealPath; },
+        prepare, cancelThrough, disable,
+    });
 }

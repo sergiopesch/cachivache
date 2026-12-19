@@ -21,6 +21,10 @@ Codex is checking the app side of queued reveals on
 `agent/codex/reveal-sender` (#709). Keep the sender offline and
 reject late callbacks after a rebind, Stop, Mask or replacement.
 
+Codex is checking delayed reveal requests after a Shell helper
+reconnect on `agent/codex/reveal-binding` (#709). Private bus and
+synthetic labels only. No installed app integration.
+
 Codex is checking whether the Linux reader still offers a cached
 picture after stream interruption on `agent/codex/stream-stop`
 (#709). Use an isolated PipeWire daemon and synthetic pixels only.

@@ -23,8 +23,8 @@ async function waitFor(condition, reason) {
     throw new Error(reason);
 }
 
-async function busQuery(method, name) {
-    const result = await Gio.DBus.session.call('org.freedesktop.DBus',
+async function busQuery(method, name, connection = Gio.DBus.session) {
+    const result = await connection.call('org.freedesktop.DBus',
         '/org/freedesktop/DBus', 'org.freedesktop.DBus', method,
         new GLib.Variant('(s)', [name]), null, Gio.DBusCallFlags.NONE, 1000, null);
     return result.deepUnpack()[0];
@@ -45,7 +45,8 @@ export async function run() {
         const [line] = await stream.read_line_async(GLib.PRIORITY_DEFAULT, null);
         const {sender, statusId} = JSON.parse(new TextDecoder().decode(line));
         const owner = await busQuery('GetNameOwner', 'io.github.sergiopesch.Cachivache');
-        const pid = await busQuery('GetConnectionUnixProcessID', sender);
+        const lookupPid = (connection, name) => busQuery('GetConnectionUnixProcessID', name, connection);
+        const pid = await lookupPid(Gio.DBus.session, sender);
         check(pid === Number(child.get_identifier()), 'unexpected fixture process');
         const peer = {sender, owner, pid, statusId};
         const matches = w => matchesResultsWindow(Meta, w, peer);
@@ -113,7 +114,8 @@ export async function run() {
         const mode = GLib.getenv('CACHIVACHE_TEST_SURFACE');
         if (mode === 'pending-owner' || mode === 'visible-owner') {
             const {checkOwner} = await import('./wayland_surface.mjs');
-            await checkOwner(sender, () => send('quit'), mode === 'visible-owner', check, waitFor);
+            await checkOwner(child, sender, lookupPid, () => send('quit'),
+                mode === 'visible-owner', check, waitFor);
             check(mapped === 1, 'owner test opened a window');
             print('Owner check passed. Disable and app exit retired the label.');
             return;

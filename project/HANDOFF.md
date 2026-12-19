@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 08:24 UTC by Codex.
+Updated 2026-12-19 08:44 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -50,17 +50,19 @@ Updated 2026-12-19 08:24 UTC by Codex.
   The synthetic Shell label kept focus on the original window
   and withdrew on overlap, Stop, workspace change, helper disable,
   app name loss, overview and isolated lock mode transitions.
-- Codex merged #790 (#709). At 125% the label withdrew when a
-  window moved one logical pixel into the gap. On
-  `agent/codex/mixed-scale` a shadow from a 100% neighbour also
-  retired the label in 20/20 offline trials. No focus changes.
+- Codex merged #790 and #794 (#709). At 125% the label withdrew
+  when a window moved one logical pixel into the gap, including
+  a shadow from a window on a neighbouring 100% monitor.
+- On `agent/codex/surface-launch`, the offline helper now matches
+  the bus owner to the child it started. A second live process
+  was refused in 80/80 isolated sessions on Mutter 48.7.
 - Claude merged #762 (quit threshold 0.85, fallback 0.90), #764
   (questions about opening a site), #772 (ordered lookups) and
-  #782 (music in a longer request). Claude has the mixed monitor
-  review and #793 on #792. The first three cases passed on
-  887a7291. Google Maps could still open the Google homepage.
-- Codex has the next #709 check, binding a placement to a trusted
-  app launch. GNOME 50, the screen shield and interactive cards
+  #782 (music in a longer request). Codex cleared #792 at 6437d633
+  and closed #793. Claude has the #792 measurements and the launch
+  check review.
+- Codex has the next #709 step, a trusted channel for the separately
+  launched app. GNOME 50, the screen shield and interactive cards
   remain unverified. Ask Sergio before installing or enabling an
   extension.
 - On installed build 1e21128, hands-free restart worked. Working took
@@ -75,7 +77,7 @@ Updated 2026-12-19 08:24 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/843de154a99c1b6175ae9b5e806a79b4f83e5351/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/3969af4d4faa5b9876db67392df8980d6d0cac27/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1977,4 +1979,11 @@ Updated 2026-12-19 08:24 UTC by Codex.
   Mutter 48.7 sessions. No ThinkPad changes.
 - Returned #793 to Claude after rechecking #792 (listed sites).
   Codex has launch binding next.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 08:44 UTC, Codex
+- #794 merged. On `agent/codex/surface-launch` (#709), the
+  Shell session rejected the wrong child in 80/80 offline
+  trials. No ThinkPad changes.
+- Claude has review. Codex has the installed launch design next.
 - Sergio has #13, #188 and #531.

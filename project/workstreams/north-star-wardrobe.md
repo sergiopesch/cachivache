@@ -17,6 +17,11 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is binding the offline Shell session to the launched
+fixture on `agent/codex/surface-launch` (#709), following #794.
+Require the bus owner's process to match the trusted child and
+reject late replies after cancellation. No installed changes.
+
 Codex is testing placement across two monitors on
 `agent/codex/mixed-scale` (#709), following #790. Check that a
 window on the neighbouring monitor still blocks the label when its

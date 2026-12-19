@@ -173,7 +173,9 @@ after it, in the same session. Only your own things, never the other agent's or 
 - Stop test units and processes you started. Remove temp files, test harness output you no
   longer cite, old builds and install backups older than the last one that worked.
 - Remove scheduled tasks and automation that no longer has a job.
-- Keep Sergio's recordings, the report files a PR or issue cites, and the newest install backup.
+- Leave Sergio's own session recordings where they are, untouched; keep no copies or other
+  media in `artifacts/`. Keep the text report files a PR or issue cites and the newest install
+  backup.
 
 ## Testing on the shared machine
 
@@ -198,10 +200,12 @@ target, and agents may test on it before Sergio does. It is his daily machine, s
 6. **Do not collide with Sergio.** Run the brain on its own port (`freefall serve --port 87NN`,
    not the default 8765), and never stop processes you did not start.
 7. **No secrets on disk.** Model keys come from your own environment for the session; do not read
-   Sergio's keyring, `.env` files or browser profiles. Do not keep camera frames or audio.
-8. **Leave it clean.** Stop every process you started, delete recordings and temp files, remove
-   your worktree when the branch is merged, release the lock. Recordings Sergio asked to keep
-   (his own test sessions) stay.
+   Sergio's keyring, `.env` files or browser profiles. Do not keep camera frames or audio you
+   made for a test. Recordings of his own sessions that Sergio asked for are his: they stay
+   where he had them put, untouched, with no copies elsewhere, and never in the repo.
+8. **Leave it clean.** Stop every process you started, delete the test audio, frames and temp
+   files you made, remove your worktree when the branch is merged, release the lock. Leave
+   Sergio's own session recordings alone (item 7).
 9. **Report.** Add a "Tested on the ThinkPad" note to the PR: commands, session (Wayland),
    result, and anything you changed and then undid.
 

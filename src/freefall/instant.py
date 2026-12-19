@@ -759,6 +759,24 @@ def sites_said(text: str) -> set[str]:
     return {page for _, _, page in kept}
 
 
+_AFTER_SITE = frozenset("on up feed page website site homepage".split())
+
+
+def ends_with_site(text: str, address: str) -> bool:
+    """`text` ends with a listed name of `address`, followed at most by a
+    particle or two that belong to the site ("put YouTube on", "my X feed")."""
+    words = re.findall(r"[\w']+", str(text).lower())
+    for _ in range(3):
+        for name, page in _SITES.items():
+            said = name.split()
+            if page == address and words[-len(said) :] == said:
+                return True
+        if not words or words[-1] not in _AFTER_SITE:
+            return False
+        words.pop()
+    return False
+
+
 def is_site(address: str) -> bool:
     """True for an address on the brain's own list, and nothing else."""
     return address in _SITES.values()

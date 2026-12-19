@@ -1788,6 +1788,8 @@ SAME = ("open_site", "youtube")  # the classifier chose the open and named the s
         ("Open YouTube in Firefox please.", "firefox"),
         ("Abre YouTube en Chromium.", "chromium"),
         ("Can you put YouTube on in Chrome for me?", "chrome"),
+        ("Open the YouTube website in Firefox.", "firefox"),
+        ("I want to open YouTube in Firefox.", "firefox"),
     ],
 )
 @pytest.mark.parametrize("given", [None, "", "null"])
@@ -1816,6 +1818,16 @@ def test_a_listed_site_goes_to_the_one_browser_his_words_ask_for(monkeypatch, sa
         ("Open YouTube I'm already in Firefox.", SAME, True, IN_APP),
         ("Open YouTube in Brave and in Firefox.", SAME, True, (*IN_APP, "open.url_brave")),
         ("Open YouTube - I was in Firefox", SAME, True, IN_APP),
+        # Codex on #810, second round: the browser belongs to another clause.
+        ("Open YouTube and keep this tab in Firefox.", SAME, True, IN_APP),
+        ("Abre YouTube que tengo una reunión en Firefox.", SAME, True, IN_APP),
+        (
+            "Open YouTube because the thing my brother sent me yesterday about the match only plays in Firefox.",
+            SAME,
+            True,
+            IN_APP,
+        ),
+        ("Open YouTube for the video I started in Firefox.", SAME, True, IN_APP),
         ("Is YouTube open in Firefox?", SAME, True, IN_APP),
         ("Open GitHub in Firefox.", SAME, True, IN_APP),  # he named another listed site
     ],
@@ -1826,6 +1838,15 @@ def test_a_listed_site_stays_out_of_a_browser_without_every_check(monkeypatch, s
     seen, planned, asked = _go(monkeypatch, said, capabilities=caps)
     # No address in a browser, and no plain open in the default one either.
     assert _no_address(seen) and not [line for line, _ in _sent(seen) if "youtube" in line]
+
+
+def test_ends_with_site():
+    ends = session_mod.instant.ends_with_site
+    x, maps, google = "https://x.com/home", "https://www.google.com/maps", "https://www.google.com/"
+    assert ends("Open my X feed", x) and ends("put YouTube on", YOUTUBE) and ends("Abre YouTube", YOUTUBE)
+    assert ends("open Google Maps", maps) and not ends("open Google Maps", google)
+    assert not ends("Open YouTube and keep this tab", YOUTUBE) and not ends("Open GitHub", YOUTUBE)
+    assert not ends("", YOUTUBE) and not ends("on on on", YOUTUBE)
 
 
 def test_sites_said_keeps_the_longest_name():

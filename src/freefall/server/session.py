@@ -1905,13 +1905,16 @@ class Session:
     _OR_NOT = re.compile(r"\b(?:not|no|or|but|instead|rather|except|o|ni|sino|pero|salvo|excepto)\b", re.I)
 
     @classmethod
-    def _asked_in(cls, heard: str, browser: str) -> bool:
+    def _asked_in(cls, heard: str, browser: str, site: str | None = None) -> bool:
         """His words ask for it in that browser, and nothing in them says
         otherwise (Codex on #792: a browser he ruled out, or only spoke of,
         was chosen because its name was among his words). One sentence; the
         name said once, straight after a linking word, closing the request;
         no other browser, and no "not", "or", "but" before it. Anything
-        less clear is declined."""
+        less clear is declined. `site`: the listed address that opens;
+        its name must then stand right before the linking phrase (Codex on
+        #810: with the browser read from his words alone, a later clause
+        ending "in Firefox" must not bind it to the site)."""
         words = browser.split()
         if not words or re.search(r"[.!?;]\s+\S", heard.strip()):
             return False
@@ -1934,6 +1937,8 @@ class Session:
         # where he wants it): no clause break before it, and the words
         # right before it are not the start of another statement.
         if re.search(r"[,;:]|\s[-\u2013\u2014]\s", before):
+            return False
+        if site is not None and not instant.ends_with_site(before, site):
             return False
         tail = re.findall(r"[\w']+", before.casefold())[-3:]
         return not (set(tail) & cls._NEW_CLAUSE)
@@ -2065,7 +2070,8 @@ class Session:
             others = {m.casefold(): m for m in self._OTHER_BROWSER.findall(heard)}
             if len(others) == 1:
                 (candidate,) = others.values()
-                if self._asked_in(heard, candidate):
+                # Only a listed site has a name to bind the phrase to.
+                if instant.is_site(url) and self._asked_in(heard, candidate, url):
                     browser = candidate
         if browser and not (
             "open.url_in_app" in self.capabilities and len(browser) <= 40 and self._asked_in(heard, browser)

@@ -1,5 +1,5 @@
 // Offline prototype. The launcher supplies its own Gio.Subprocess and
-// the unique sender from its private pipe. Never accept a PID from IPC.
+// a candidate unique sender. The bus must tie it to that live child.
 import {prepareSurface} from './surface.mjs';
 import {APP_ID} from './target.mjs';
 

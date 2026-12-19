@@ -1,6 +1,7 @@
 // Private Shell session only. Never accept app content or publish a bus API.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -247,10 +248,7 @@ export async function checkSurface(other, check, waitFor) {
 // Observe only the private fixture's name. Do not start the app or
 // fetch properties. The test process and sender were checked by the caller.
 export async function checkOwner(child, sender, lookupPid, quit, visible, check, waitFor) {
-    const flags = Gio.DBusProxyFlags.DO_NOT_AUTO_START | Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES;
-    const proxy = await Gio.DBusProxy.new(Gio.DBus.session, flags, null,
-        APP_ID, '/io/github/sergiopesch/Cachivache',
-        'org.freedesktop.Application', null);
+    const proxy = await appProxy();
     const bind = process => createSurfaceSession(global, Main, proxy, sender, process, lookupPid);
     // Keep a second child alive while checking the real app's bus name.
     const other = Gio.Subprocess.new(['/usr/bin/cat'], Gio.SubprocessFlags.STDIN_PIPE);
@@ -300,6 +298,102 @@ export async function checkOwner(child, sender, lookupPid, quit, visible, check,
                 global.stage.disconnect(paint);
             session.disable();
             label.destroy();
+        }
+    }
+}
+
+function appProxy() {
+    const flags = Gio.DBusProxyFlags.DO_NOT_AUTO_START | Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES;
+    return Gio.DBusProxy.new(Gio.DBus.session, flags, null,
+        APP_ID, '/io/github/sergiopesch/Cachivache',
+        'org.freedesktop.Application', null);
+}
+
+// Exercise the real entry point in the disposable session. An empty
+// configuration directory keeps the supervisor and all services off.
+export async function checkAppLaunch(lookupPid, check, waitFor) {
+    const proxy = await appProxy();
+    check(!proxy.get_name_owner(), 'app already running on the test bus');
+    const desktop = Gio.File.new_for_uri(import.meta.url).get_parent().get_parent();
+    const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
+    launcher.setenv('XDG_CONFIG_HOME', GLib.dir_make_tmp('cv-config-XXXXXX'), true);
+    launcher.unsetenv('CACHIVACHE_PYTHON');
+    const children = [];
+    function launch() {
+        const child = launcher.spawnv([desktop.get_child('cachivache-app').get_path(), '--background']);
+        children.push(child);
+        return child;
+    }
+    const bind = child => createSurfaceSession(global, Main, proxy, proxy.get_name_owner(), child, lookupPid);
+    // Owning the name can precede do_startup and its SIGTERM handler.
+    // Wait for an app main-loop reply on this verified unique connection.
+    async function ready(sender) {
+        const actions = await proxy.get_connection().call(sender, proxy.get_object_path(),
+            'org.gtk.Actions', 'List', null, null, Gio.DBusCallFlags.NO_AUTO_START, 2000, null);
+        check(actions.deepUnpack()[0].includes('quit'), 'desktop actions missing');
+    }
+    const label = makeLabel();
+    let session, replacement, handle, mapped = 0, focused = 0, painted = false;
+    const map = global.window_manager.connect('map', () => mapped++);
+    const focus = global.display.connect('notify::focus-window', () => focused++);
+    const paint = global.stage.connect('paint-view', () => {
+        if (label.is_mapped() && label.get_paint_opacity() === 255)
+            painted = true;
+    });
+    try {
+        const primary = launch();
+        await waitFor(() => proxy.get_name_owner(), 'missing desktop owner');
+        const first = proxy.get_name_owner();
+        session = bind(primary);
+        check(session && await session.ready, 'launcher lost its process identity');
+
+        await ready(first);
+        const second = launch();
+        const forwarded = bind(second);
+        check(forwarded && !await forwarded.ready, 'forwarded launch inherited the primary');
+        await second.wait_check_async(null);
+        check(proxy.get_name_owner() === first, 'forwarding changed owner');
+        handle = allocate(label, check, {session});
+        await waitFor(() => label.has_allocation(), 'no app label allocation');
+        check(handle.reveal(), 'primary could not reveal');
+        await waitFor(() => painted, 'no visible paint');
+
+        primary.send_signal(15);
+        await primary.wait_check_async(null);
+        await waitFor(() => !proxy.get_name_owner(), 'primary retained its name');
+        check(!label.visible && !label.is_mapped(), 'label survived exit');
+        const next = launch();
+        await waitFor(() => proxy.get_name_owner(), 'missing replacement');
+        check(proxy.get_name_owner() !== first, 'replacement reused the sender');
+        const secondOwner = proxy.get_name_owner();
+        replacement = bind(next);
+        check(replacement && await replacement.ready, 'new launch did not verify');
+        await ready(secondOwner);
+        check(!handle.reveal() && !label.visible, 'old label returned on restart');
+        const fresh = makeLabel();
+        try {
+            const request = {stable: true, context: {}};
+            check(!session.prepare([size], () => request, fresh), 'old session accepted a new request');
+            const pending = replacement.prepare([size], () => request, fresh);
+            check(pending, 'new session refused the same request');
+            pending.cancel();
+        } finally {
+            fresh.destroy();
+        }
+        next.send_signal(15);
+        await next.wait_check_async(null);
+        check(!mapped && !focused, 'background launch mapped a window or changed focus');
+    } finally {
+        global.stage.disconnect(paint);
+        global.display.disconnect(focus);
+        global.window_manager.disconnect(map);
+        session?.disable();
+        replacement?.disable();
+        label.destroy();
+        for (const child of children) {
+            if (child.get_identifier())
+                child.force_exit();
+            await child.wait_check_async(null).catch(() => {});
         }
     }
 }

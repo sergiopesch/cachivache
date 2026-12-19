@@ -35,6 +35,13 @@ export async function run() {
         GLib.getenv('GSETTINGS_BACKEND') === 'memory', 'private session required');
     Main.overview.hide();
     await waitFor(() => !Main.overview.visible && !Main.overview.visibleTarget, 'overview still active');
+    const lookupPid = (connection, name) => busQuery('GetConnectionUnixProcessID', name, connection);
+    if (GLib.getenv('CACHIVACHE_TEST_SURFACE') === 'app-launch') {
+        const {checkAppLaunch} = await import('./wayland_surface.mjs');
+        await checkAppLaunch(lookupPid, check, waitFor);
+        print('Desktop launch check passed. Forwarding and restart stayed quiet.');
+        return;
+    }
     const fixture = Gio.File.new_for_uri(import.meta.url).get_parent().get_child('wayland_target.py');
     const child = Gio.Subprocess.new(['/usr/bin/python3', fixture.get_path()],
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
@@ -45,7 +52,6 @@ export async function run() {
         const [line] = await stream.read_line_async(GLib.PRIORITY_DEFAULT, null);
         const {sender, statusId} = JSON.parse(new TextDecoder().decode(line));
         const owner = await busQuery('GetNameOwner', 'io.github.sergiopesch.Cachivache');
-        const lookupPid = (connection, name) => busQuery('GetConnectionUnixProcessID', name, connection);
         const pid = await lookupPid(Gio.DBus.session, sender);
         check(pid === Number(child.get_identifier()), 'unexpected fixture process');
         const peer = {sender, owner, pid, statusId};

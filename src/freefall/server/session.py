@@ -1898,11 +1898,6 @@ class Session:
         except (OSError, TimeoutError):
             return False
 
-    # The classifier's routes that only look something up, and how sure it
-    # must be that he asked, for its word to stand against an `ignore`.
-    _ASKS = frozenset({"web_answer", "weather", "shop"})
-    ASKS_FROM = 0.9
-
     async def _decided_site(self, t, call, said, decision, both=False):
         """The open line for a decided `open_site`, or None. The model names
         the site (any site, as a name or a domain); the address is the
@@ -2111,19 +2106,6 @@ class Session:
             # He asked for something by name: the caller says none was found.
             return None
         if not calls:
-            f = decision.fast if decision.source == "luna" else None
-            asked = None
-            if f is not None and f.route in self._ASKS and (f.request or 0) >= self.ASKS_FROM:
-                asked = answers.spoken_clause(said)
-            if asked is not None and not answers.wondered(said):
-                # Round 41: "…then tell me who's singing" was ignored by the
-                # tool caller 4 of 10 times while the classifier heard a
-                # request (0.92) for a lookup. One reader's "nothing" does
-                # not drop what the other is sure he asked: it is looked
-                # up, as data only (never a command but the read-only one,
-                # never planned).
-                log(f"task {t.id} decide: ignored, but the classifier heard a request ({f.route})")
-                return _Lookup(asked)
             await self._not_a_request(t, took)
             return _DECIDED
         call = calls[0]

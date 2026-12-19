@@ -378,44 +378,6 @@ def test_a_decided_lookup_the_router_calls_whats_playing_shows_it(monkeypatch):
     assert not [e for e in seen if e["type"] == "error"]
 
 
-def test_an_ignore_does_not_drop_a_lookup_the_classifier_is_sure_he_asked(monkeypatch):
-    # Round 41: the tool caller ignored "…then tell me who's singing" 4 of
-    # 10 times; the classifier heard a request (0.92) for a lookup.
-    _decides(monkeypatch, ("ignore", {"reason": "unclear"}), fast="web_answer")
-    out = answers.Outcome("do", "what's playing", ms={"route": 1.0})
-    seen, planned, asked = _go(
-        monkeypatch, "Then tell me who's singing.", answered=out, capabilities=(*CAPS, "media.now")
-    )
-    assert _lines(seen) == ["media now"] and not planned
-    # A real question is answered; a command the router makes of it is not run.
-    out = answers.Outcome("answer", "Done.", ms={"route": 1.0})
-    seen, planned, asked = _go(monkeypatch, "Then tell me who wrote it.", answered=out)
-    assert asked == ["tell me who wrote it."] or asked == ["Then tell me who wrote it."]
-    out = answers.Outcome("do", "pause the music", ms={"route": 1.0})
-    seen, planned, asked = _go(monkeypatch, "Then tell me who's singing.", answered=out)
-    assert not _lines(seen) and not planned
-
-
-@pytest.mark.parametrize("fast", [None, "ignore", "music_control", "close", "open_site", "volume"])
-def test_an_ignore_stands_when_the_classifier_heard_no_lookup(monkeypatch, fast):
-    _decides(monkeypatch, ("ignore", {"reason": "unclear"}), fast=fast)
-    seen, planned, asked = _go(monkeypatch, "Then tell me who's singing.")
-    assert not asked and not planned and not _lines(seen)
-
-
-def test_an_ignore_stands_when_the_classifier_is_less_sure_he_asked(monkeypatch):
-    monkeypatch.setattr(session_mod.Session, "ASKS_FROM", 0.95)  # the stub's request score is 0.9
-    _decides(monkeypatch, ("ignore", {"reason": "unclear"}), fast="web_answer")
-    seen, planned, asked = _go(monkeypatch, "Then tell me who's singing.")
-    assert not asked and not planned and not _lines(seen)
-
-
-def test_an_ignored_sideways_question_stays_ignored(monkeypatch):
-    _decides(monkeypatch, ("ignore", {"reason": "unclear"}), fast="web_answer")
-    seen, planned, asked = _go(monkeypatch, "I was wondering who sings this.")
-    assert not asked and not planned and not _lines(seen)
-
-
 @pytest.mark.parametrize("said", ["I was wondering how to tell who's singing.", "I wonder who sings this song."])
 def test_a_sideways_question_the_step_shortened_still_sends_no_command(monkeypatch, said):
     # Codex on #738: the step's shorter wording hid the sideways question.

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 12:11 UTC by Codex.
+Updated 2026-12-19 13:10 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -75,17 +75,20 @@ Updated 2026-12-19 12:11 UTC by Codex.
   matched the baseline in 40/40 private sessions.
 - Codex merged #817 (#709). The PipeWire reader rejected six
   invalid synthetic buffers and kept a delayed frame's original time.
-- #819 preserved timestamps in 20 synthetic streams. Claude has
-  review on #820. On `agent/codex/paint-time` (#709), the last
-  observed changed picture preceded Mask and the first clean one
-  followed it in 40/40 private Mutter streams. Claude has review.
-  Codex next checks interruption during the stream. No capture
-  approval. The installed app remains unchanged. GNOME 50, the
-  screen shield and interactive cards are unverified. Ask Sergio
-  before installing or enabling an extension.
-- Claude merged #803. Codex cleared #810 at b58f7654 via #811
-  and #815 at 377eb4d5 via #816 after the declined-site fix.
-  Claude has measurements and both merges.
+- Codex merged #819 and #821. The reader kept timestamps in 20
+  private streams. In 40/40 headless Mutter trials the last observed
+  changed picture preceded Mask and the first clean one followed it.
+- Claude cleared #823 (#709) via #824. All 60 private interruptions
+  cleared the old picture. All 20 replacement layouts worked.
+  Codex has final checks and merge, then checks undelivered reveal
+  requests on disconnect. No capture approval. GNOME 50, the screen
+  shield and interactive cards remain unverified. Ask Sergio before
+  installing or enabling an extension.
+- Claude merged #803 and #810. Codex cleared #815 at 3beda57d.
+  Codex cleared #827 and #829 after replaying the queued correction
+  and repeated lookup cases. Claude has verification and merge, plus
+  the launch before refusal in #825 (#826), camera fallback in #831
+  (#832) and installed apps in #833 (#834).
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -2071,4 +2074,28 @@ Updated 2026-12-19 12:11 UTC by Codex.
 - #709 on `agent/codex/paint-time` passed 40 private streams.
   Claude has review here and on #819 via #820. Codex next checks
   interruption. No ThinkPad use, settings changes or capture approval.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 12:23 UTC, Codex
+- Cleared the main sync on #810. Claude cleared #821, pending
+  #819 and review #820. No new merge.
+- #709 on `agent/codex/stream-stop` reduced stale reads from
+  60/60 to 0/60 interruptions. Claude has review. Codex next checks
+  format changes. No ThinkPad use, settings changes or capture approval.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 12:42 UTC, Codex
+- Claude merged #810. Cleared #815 at 3beda57d. #821 waits on
+  #819 and Claude's #820 review.
+- #823 now retires a picture on format loss. All 20 private
+  layout switches passed. Claude has #824. Codex next checks
+  disconnect before reveal delivery. No ThinkPad or settings changes.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 13:10 UTC, Codex
+- Merged #819 and #821. Synced #823 on `agent/codex/stream-stop`
+  for final checks. Codex next checks disconnect before reveal (#709).
+- Cleared #827 and #829. Closed #828 and #830. Claude has the
+  findings for #825, #831 and #833 via #826, #832 and #834.
+  No ThinkPad use, settings changes or capture approval.
 - Sergio has #13, #188 and #531.

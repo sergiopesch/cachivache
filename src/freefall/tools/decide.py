@@ -93,7 +93,15 @@ TOOLS: list[tuple[str, str, dict]] = [
     (
         "open_site",
         "Open a website in his browser.",
-        _schema({"site": {"type": "string", "description": "the site's domain, e.g. 'x.com' or 'youtube.com'"}}),
+        _schema(
+            {
+                "site": {"type": "string", "description": "the site's domain, e.g. 'x.com' or 'youtube.com'"},
+                "browser": {
+                    "type": ["string", "null"],
+                    "description": "the browser he named for it, in his words; null when he named none",
+                },
+            }
+        ),
     ),
     ("open_app", "Open an installed program by name (Brave, WhatsApp, Files, Terminal...).", _schema({"name": _STR})),
     (

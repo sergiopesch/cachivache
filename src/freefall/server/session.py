@@ -2005,7 +2005,21 @@ class Session:
         heard = said.replace("\u2019", "'").replace("\u2018", "'")
         if answers.wondered(heard) or self._NO_OPEN.search(heard):
             return None
-        if self._NOT_OPEN.search(heard) or self._OTHER_BROWSER.search(heard):
+        # A browser he named for it (round 58, "open GitHub in Firefox":
+        # the planner opened Firefox and typed the address). The name is the
+        # tool caller's reading and must be a run of his own words; whether
+        # it is an installed web browser is the client's to check. The
+        # default browser named ("in Brave") keeps the plain open below.
+        browser = " ".join(str(call.args.get("browser") or "").split())
+        if browser.casefold() in ("", "null", "none") or re.fullmatch(r"brave(?: (?:web )?browser)?", browser, re.I):
+            browser = ""
+        if browser and not (
+            "open.url_in_app" in self.capabilities
+            and len(browser) <= 40
+            and self._said_words(deciding.Call("shop", {"query": browser}), heard)
+        ):
+            return None
+        if self._NOT_OPEN.search(heard) or (not browser and self._OTHER_BROWSER.search(heard)):
             return None
         if re.search(r"\bbrave\b", heard, re.I) and "open.url_brave" not in self.capabilities:
             return None
@@ -2071,6 +2085,10 @@ class Session:
         # Both readers chose this open and this site (or the classifier alone,
         # sure of a listed site): the gate needs no third hosted opinion.
         vouched = decision.source != "luna" or (deciding.agreed(decision, "open_site") and same_site)
+        if browser:
+            # The line names the browser; the address rides beside it and is
+            # only ever this one. Never vouched: the gate reads the line.
+            return instant.Intent("open", text=browser, app_only=True, address=url)
         return instant.Intent("open", text=url, web=True, vouched=vouched)
 
     async def _decided_quit(self, t, call, said, decision):
@@ -2383,6 +2401,16 @@ class Session:
         if not calls:
             await self._not_a_request(t, took)
             return _DECIDED
+        if (
+            len(calls) == 2
+            and {c.name for c in calls} == {"open_site", "open_app"}
+            and not next(c for c in calls if c.name == "open_site").args.get("browser")
+        ):
+            # Round 58: for "open GitHub in Firefox" the tool caller named
+            # the site and, as a second call, the browser. One request.
+            site = next(c for c in calls if c.name == "open_site")
+            app = next(c for c in calls if c.name == "open_app")
+            calls = [deciding.Call("open_site", {**site.args, "browser": app.args.get("name")})]
         call = calls[0]
         if len(calls) > 1:
             # 19 Dec, round 37: "unmute and next", "turn it down, who's
@@ -3777,6 +3805,7 @@ class Session:
                 b.executor.app_only = intent.app_only
                 b.executor.web_ok = intent.kind == "open" and (instant.is_site(intent.text) or intent.web)
                 b.executor.web_url = intent.text if b.executor.web_ok else None
+                b.executor.address = (intent.address or None) if intent.kind == "open" and not more else None
                 b.gate.brain_line = lines[0] if intent.web and intent.vouched and len(lines) == 1 else None
                 b.executor.quit_ok = intent.kind == "quit"
                 await self.publish_tasks()

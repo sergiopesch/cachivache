@@ -168,6 +168,7 @@ class Intent:
     remember_outcome: bool = False  # preserve planner follow-ups for newly instant requests
     web: bool = False  # open: `text` is an address the brain itself built
     vouched: bool = False  # open: both readers of the decision step chose this open
+    address: str = ""  # open: `text` is a browser he named; it shows this address of the brain's
 
 
 def _wifi_name_ok(network: str) -> bool:

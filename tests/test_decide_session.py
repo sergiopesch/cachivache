@@ -1661,3 +1661,57 @@ def test_words_recombined_from_what_he_said_are_never_shopped_for(monkeypatch, w
         monkeypatch, "Show me a black jacket and white sneakers.", fail_on=f"shop for {words}"
     )
     assert asked == ["shop for black jacket", "shop for white sneakers"] and not _lines(seen) and not planned
+
+
+IN_APP = (*CAPS, "open.url_in_app")
+GITHUB = "https://github.com/"
+
+
+def _sent(seen):
+    """(line, address) of every command sent."""
+    return [(c["line"], c.get("address")) for e in seen if e["type"] == "computer.commands" for c in e["data"]["cmds"]]
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        (("open_site", {"site": "github.com", "browser": "Firefox"}),),
+        # Round 58: the browser came as a second call.
+        (("open_site", {"site": "github.com"}), ("open_app", {"name": "Firefox"})),
+        (("open_app", {"name": "firefox"}), ("open_site", {"site": "github.com", "browser": None})),
+    ],
+)
+def test_a_site_in_a_browser_he_named_opens_there_directly(monkeypatch, calls):
+    # Round 58: the planner opened Firefox and typed the address.
+    _decides(monkeypatch, *calls, fast=BOTH)
+    seen, planned, asked = _go(monkeypatch, "Open GitHub in Firefox.", capabilities=IN_APP)
+    assert [(line.lower(), address) for line, address in _sent(seen)] == [('open "firefox"', GITHUB)]
+    assert not planned and not asked
+
+
+def test_a_browser_he_did_not_name_is_never_used(monkeypatch):
+    _decides(monkeypatch, ("open_site", {"site": "github.com", "browser": "Chromium"}), fast=BOTH)
+    seen, planned, asked = _go(monkeypatch, "Open GitHub in Firefox.", capabilities=IN_APP)
+    # No direct line: it goes the older way, as before this change.
+    assert not [line for line, address in _sent(seen) if line.startswith("open") or address]
+
+
+def test_a_client_that_cannot_open_in_a_named_browser_sends_no_open(monkeypatch):
+    _decides(monkeypatch, ("open_site", {"site": "github.com", "browser": "Firefox"}), fast=BOTH)
+    seen, planned, asked = _go(monkeypatch, "Open GitHub in Firefox.")
+    assert not [o for o in _sent(seen) if o[1] or "github" in o[0]]
+
+
+@pytest.mark.parametrize("browser", [None, "null", "", "Brave", "brave browser"])
+def test_no_browser_or_the_default_one_keeps_the_plain_open(monkeypatch, browser):
+    _decides(monkeypatch, ("open_site", {"site": "youtube", "browser": browser}), fast="open_site")
+    said = "Open YouTube in Brave." if browser and "rave" in browser else "Put YouTube on."
+    caps = (*IN_APP, "open.url_brave")
+    seen, planned, asked = _go(monkeypatch, said, capabilities=caps)
+    assert _sent(seen) == [('open "https://www.youtube.com/"', None)]
+
+
+def test_a_question_about_a_site_in_a_browser_opens_nothing(monkeypatch):
+    _decides(monkeypatch, ("open_site", {"site": "github.com", "browser": "Firefox"}), fast=BOTH)
+    seen, planned, asked = _go(monkeypatch, "How do I open GitHub in Firefox?", capabilities=IN_APP)
+    assert not _sent(seen) and not planned

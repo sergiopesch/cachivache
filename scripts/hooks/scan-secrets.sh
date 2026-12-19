@@ -6,7 +6,7 @@
 # (scripts/agents/new-worktree.sh does it for you).
 #
 #   pre-commit  scans what is staged
-#   pre-push    scans the commits about to be pushed
+#   pre-push    scans the commits about to be pushed (git passes the remote's name)
 #
 # Keys belong in the GNOME keyring ("Cachivache keys" app), never in a file.
 # A false positive: add its fingerprint (printed below) to .gitleaksignore in
@@ -14,6 +14,7 @@
 set -uo pipefail
 
 mode=${1:-pre-commit}
+remote=${2:-} # pre-push only: the name of the remote being pushed to
 root=$(git rev-parse --show-toplevel) || exit 1
 cd "$root" || exit 1
 
@@ -50,7 +51,14 @@ case "$mode" in
     while read -r _ local_sha _ remote_sha; do
       [ "$local_sha" = "$zero" ] && continue # a branch delete
       if [ "$remote_sha" = "$zero" ] || ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
-        range="$local_sha --not --remotes" # new branch: what no remote has yet
+        # New branch: scan what the remote being pushed to does not have yet.
+        # Only that remote counts: a commit on some other remote (a private
+        # backup) has never been public. Pushed by URL, nothing is known: scan all.
+        if [ -n "$remote" ] && git config --get "remote.$remote.url" >/dev/null 2>&1; then
+          range="$local_sha --not --remotes=$remote"
+        else
+          range="$local_sha"
+        fi
       else
         range="$remote_sha..$local_sha"
       fi

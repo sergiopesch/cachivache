@@ -1,2 +1,3 @@
 #!/usr/bin/env bash
-exec "$(dirname "$0")/scan-secrets.sh" pre-push
+# git calls this with <remote name> <remote url>.
+exec "$(dirname "$0")/scan-secrets.sh" pre-push "${1:-}"

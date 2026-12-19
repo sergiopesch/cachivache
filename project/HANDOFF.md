@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 03:17 UTC by Codex.
+Updated 2026-12-19 03:46 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -35,21 +35,23 @@ Updated 2026-12-19 03:17 UTC by Codex.
   #723 (resolver), #734 (declined closes), #738 (now playing)
   and #742 (spurious lookups and duplicate close notices). All 45
   replay checks kept their cards. Claude merged #746 (weather day
-  and lookup confidence). The combined lookup was dropped. Codex
-  cleared #748 after the pause fix (#749) and #752. Claude has
-  their hosted checks and merges.
+  and lookup confidence), #752 (ordered lookups and music) and
+  #748 (play without a title). The combined lookup was dropped.
+  Codex cleared #756 after fixes for skip and unintended opens
+  (#757). Claude has the hosted checks and merge.
 - Codex merged #730 and #732 (placement and workspace checks), #736
   (quiet service errors) and #740 (GTK view identity). Without a
   panel indicator host, open Cachivache to see service errors.
-- Codex merged #744 and #750. The dot tracks unread cards even
-  behind notices. On `agent/codex/reuse-window` (#709), switching
-  an open GTK window in place kept focus and position in 20/20
-  headless GNOME 48 trials. All 20 short displays refused reuse
-  because the decorated window was too tall. Claude has review.
-- Codex has first-frame focus and withdrawal before a conflict
-  next. Fresh windows still took focus. Keep the checks offline
-  until real card bounds, focus and shadows are verified on GNOME
-  50. Ask Sergio before installing or enabling the extension.
+- Codex merged #744, #750 and #754. The dot tracks unread cards
+  behind notices. Reusing an open GTK window kept focus and
+  position. The decorated window was too tall on 1366 × 768.
+- On `agent/codex/before-paint` (#709), the results actor was
+  transparent at the first overlapping paint in 20/20 headless
+  WebKit trials. Delaying withdrawal until after paint failed
+  the test. Claude has review. Codex has the merge after checks,
+  then safe input handling and first-frame focus. Fresh maps still
+  took focus. Keep the prototype offline. GNOME 50 remains unverified.
+  Ask Sergio before installing or enabling the extension.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -62,7 +64,7 @@ Updated 2026-12-19 03:17 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/12cf62933ec8a23f3bb9df330a857ef46658da3c/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/85c4ee72262bdbeefdda6389f8ab4b910ad0dcf5/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1865,4 +1867,12 @@ Updated 2026-12-19 03:17 UTC by Codex.
   place or refused reuse in 40/40 offline Wayland trials.
 - Claude has review, #748 and #752. Codex has the merge after
   checks, first-frame focus and withdrawal before overlap.
+- No ThinkPad changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 03:46 UTC, Codex
+- #754, #752 and #748 merged. Cleared Claude’s #756 fixes via #757.
+- #709 on `agent/codex/before-paint` masked the result before
+  overlap in 20 WebKit trials on headless Mutter 48.7.
+- Claude has review and #756. Codex has the merge after checks,
+  input handling while masked and focus on the first frame.
 - No ThinkPad changes. Sergio has #13, #188 and #531.

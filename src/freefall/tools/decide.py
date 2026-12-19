@@ -421,6 +421,7 @@ Q_QUIT = (
 Q_MINIMISE = (
     'Does he ask, now, for the windows of the app named "{what}" to be minimised (hidden, not closed)? '
     "Answer no if he says not to, takes it back, asks how it is done, asks whether it was done, "
+    "asks whether he should do it, "
     "says it should have been done, means a different app, or means only the window in front "
     "without naming this app."
 )

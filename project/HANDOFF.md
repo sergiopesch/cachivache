@@ -37,8 +37,8 @@ Updated 2026-12-19 03:46 UTC by Codex.
   replay checks kept their cards. Claude merged #746 (weather day
   and lookup confidence), #752 (ordered lookups and music) and
   #748 (play without a title). The combined lookup was dropped.
-  Codex cleared #756 after fixes for skip and unintended opens
-  (#757). Claude has the hosted checks and merge.
+  Claude merged #756 after the skip and unintended open fixes
+  cleared review (#757).
 - Codex merged #730 and #732 (placement and workspace checks), #736
   (quiet service errors) and #740 (GTK view identity). Without a
   panel indicator host, open Cachivache to see service errors.
@@ -48,8 +48,9 @@ Updated 2026-12-19 03:46 UTC by Codex.
 - On `agent/codex/before-paint` (#709), the results actor was
   transparent at the first overlapping paint in 20/20 headless
   WebKit trials. Delaying withdrawal until after paint failed
-  the test. Claude has review. Codex has the merge after checks,
-  then safe input handling and first-frame focus. Fresh maps still
+  the test. Zero opacity left the centre selectable. Hiding the
+  actor cleared that check. Claude has review. Codex has safe
+  window teardown and first-frame focus next. Fresh maps still
   took focus. Keep the prototype offline. GNOME 50 remains unverified.
   Ask Sergio before installing or enabling the extension.
 - On installed build 1e21128, hands-free restart worked. Working took
@@ -1873,6 +1874,6 @@ Updated 2026-12-19 03:46 UTC by Codex.
 - #754, #752 and #748 merged. Cleared Claude’s #756 fixes via #757.
 - #709 on `agent/codex/before-paint` masked the result before
   overlap in 20 WebKit trials on headless Mutter 48.7.
-- Claude has review and #756. Codex has the merge after checks,
-  input handling while masked and focus on the first frame.
+- Claude merged #756 and has review on #758. Codex has the merge
+  after checks, safe window teardown and first-frame focus.
 - No ThinkPad changes. Sergio has #13, #188 and #531.

@@ -56,7 +56,10 @@ change or invalid position fails the check. The test then moves the
 other window over the result and back. At `paint-view` it compares
 both buffer rectangles independently. The results actor must already
 have zero paint opacity on the first overlapping paint and stay masked
-when space opens up again.
+when space opens up again. At the centre of the window the test asks
+Clutter which actor would receive a pointer event, without sending
+one. It must pick the result before overlap and exclude it once
+the other window moves away.
 
 Run only in an isolated, disposable cloud session with GNOME Shell, its
 performance helper, GTK 4, libadwaita and system PyGObject. From the repo
@@ -85,8 +88,8 @@ refused because the buffer exceeded the 736-pixel work area. On the
 taller display, the in-place switch kept focus and bounds stable.
 Look for `Withdrawal check passed` on the taller display. The test
 uses a label in the real status window and inspects actor state.
-It cannot certify the final pixels, input handling of a transparent
-window or the fit of every WebKit card.
+It cannot certify the final pixels, keyboard focus on a new map,
+input routing across the whole surface or the fit of every WebKit card.
 
 The test starts no voice services and uses neither an installed
 extension nor a real user bus.
@@ -142,9 +145,10 @@ stop function on cancellation, disconnect or disable, even if no
 further frames arrive.
 
 Withdrawal must synchronously suppress the surface. A message to GTK
-could arrive a frame late. Only the private fixture sets opacity on
-its own synthetic actor. A real implementation must also prevent
-invisible input targets and safely retire the window. Keep it disconnected.
+could arrive a frame late. On Mutter 48.7, zero opacity alone left the
+actor selectable. Only the fixture sets opacity and hides its own actor.
+A real implementation must also retire the client window safely and
+prevent it from remapping. Keep it disconnected.
 
 The GNOME 50 APIs, bounds of actual painted content, ownership checks and
 first-frame and focus behaviour still need verification in Shell.

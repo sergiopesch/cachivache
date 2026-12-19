@@ -203,6 +203,26 @@ for (const connect of [() => 0, () => { throw new Error('missing signal'); }]) {
         withdrawn && !plan.revalidate(next), 'missing paint hook left a live plan');
 }
 
+// Cleanup must still suppress the surface if one teardown step throws.
+for (const failure of ['cancel', 'disconnect']) {
+    const events = [];
+    function record(step) {
+        events.push(step);
+        if (step === failure)
+            throw new Error(step);
+    }
+    const stage = {connect: () => 1, disconnect: () => record('disconnect')};
+    const plan = {revalidate: () => true, cancel: () => record('cancel')};
+    const stop = watchReuse(stage, plan, () => next, () => record('withdraw'));
+    try {
+        stop();
+    } catch (error) {
+        check(error.message === failure, 'unexpected error');
+    }
+    stop();
+    check(events.join() === 'cancel,disconnect,withdraw', 'incomplete teardown');
+}
+
 const stopped = plan(current);
 const stale = plan(current);
 stopped.cancel();

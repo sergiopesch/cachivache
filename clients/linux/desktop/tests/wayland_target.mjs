@@ -1,4 +1,5 @@
 // GNOME Shell --automation-script, only in a disposable headless session.
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
@@ -155,7 +156,9 @@ async function checkWithdrawal(view, other, reuse, observe, switchPage) {
     let frames = 0;
     const stop = watchReuse(global.stage, reuse, observe, () => {
         withdrawals++;
+        // Zero opacity alone leaves the actor in the pointer pick tree.
         actor.set_opacity(0);
+        actor.hide();
     });
     check(stop, 'could not watch the valid view');
     let paint;
@@ -176,6 +179,14 @@ async function checkWithdrawal(view, other, reuse, observe, switchPage) {
         await sleep(250);
         check(frames > 0 && !withdrawals && !overlaps && reuse.revalidate(observe()),
             'bounds changed during reuse');
+        // Same point before and after withdrawal. Never inject input.
+        const r = view.get_frame_rect();
+        function picksResult() {
+            const picked = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE,
+                r.x + Math.floor(r.width / 2), r.y + Math.floor(r.height / 2));
+            return Boolean(picked && (actor === picked || actor.contains(picked)));
+        }
+        check(picksResult(), 'expected the visible result at its centre');
         other.move_frame(false, 180, 180);
         await waitFor(() => overlaps > 0, 'no overlapping paint');
         check(!visibleOverlap && withdrawals === 1, 'too late to mask the result');
@@ -184,7 +195,8 @@ async function checkWithdrawal(view, other, reuse, observe, switchPage) {
         check(!visibleOverlap && withdrawals === 1 && !reuse.revalidate(observe()) &&
             actor.get_paint_opacity() === 0,
             'reuse revived after overlap');
-        print('Withdrawal check passed. Masked before the overlapping paint.');
+        check(!picksResult() && !actor.is_mapped(), 'hidden result still intercepts pointer picks');
+        print('Withdrawal check passed. Masked before overlap and removed from pointer picking.');
     } finally {
         if (paint)
             global.stage.disconnect(paint);

@@ -7,12 +7,15 @@ export function watchReuse(stage, plan, observe, withdraw) {
         if (!active)
             return;
         active = false;
-        plan.cancel();
         try {
-            if (signal !== null)
-                stage.disconnect(signal);
+            plan.cancel();
         } finally {
-            withdraw();
+            try {
+                if (signal !== null)
+                    stage.disconnect(signal);
+            } finally {
+                withdraw();
+            }
         }
     }
 

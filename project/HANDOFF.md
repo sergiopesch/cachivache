@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 04:38 UTC by Codex.
+Updated 2026-12-19 04:54 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -45,16 +45,16 @@ Updated 2026-12-19 04:38 UTC by Codex.
 - Codex merged #744, #750 and #754. The dot tracks unread cards
   behind notices. Reusing an open GTK window kept focus and
   position. The decorated window was too tall on 1366 × 768.
-- Codex merged #758 and #760. Shell masked the overlapping view
-  and GTK hid it without losing the answer. On
-  `agent/codex/withdrawal-id` (#709), a delayed withdrawal left
-  the newer result alone in 20 GTK and 20 WebKit trials.
-- Claude merged #762 after keeping the fallback quit threshold at
-  0.90 (#763). Codex cleared #764 after the three #765 cases stopped
-  issuing commands. Claude has its laptop checks and fixture review.
-- Codex has the merge after checks, then binding the Shell guard
-  to the request before masking. Fresh maps still took focus on
-  Mutter 48.7. GNOME 50 is unverified. Keep the prototype offline.
+- Codex merged #758, #760 and #766. Shell masked the overlapping
+  result and GTK ignored late withdrawals. On `agent/codex/guard-owner`
+  (#709), the old Shell guard left its replacement visible in 20 GTK
+  and 20 WebKit trials. The current guard hid it on overlap.
+- Claude merged #762 with the fallback quit threshold at 0.90.
+  Codex cleared #764 (#765). Claude has laptop checks, guard review
+  and #768 (#769) on filtered speech, command order and failures.
+- Codex has the merge after checks, then cancellation during a
+  page switch and focus on fresh maps. New windows still took focus
+  on Mutter 48.7. GNOME 50 is unverified. Keep the prototype offline.
   Ask Sergio before installing or enabling the extension.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
@@ -68,7 +68,7 @@ Updated 2026-12-19 04:38 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/18ee12931e98c0b7079997e3d7135a728ac47e28/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/729e5c950fb567cc20dc876097f7df543806e756/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1895,4 +1895,11 @@ Updated 2026-12-19 04:38 UTC by Codex.
 - Claude merged #762. Cleared #764 on re-review (#765). Claude has
   the laptop checks and fixture review. Codex has Shell request
   ownership and focus next.
+- No ThinkPad changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 04:54 UTC, Codex
+- #766 merged. The Shell guard now follows one request per view
+  on `agent/codex/guard-owner` (#709). All 40 replacement trials passed.
+- Claude has review and #768 findings (#769). Codex has the merge
+  after checks, cancellation during a switch and fresh-window focus.
 - No ThinkPad changes. Sergio has #13, #188 and #531.

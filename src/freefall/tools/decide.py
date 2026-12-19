@@ -93,7 +93,15 @@ TOOLS: list[tuple[str, str, dict]] = [
     (
         "open_site",
         "Open a website in his browser.",
-        _schema({"site": {"type": "string", "description": "the site's domain, e.g. 'x.com' or 'youtube.com'"}}),
+        _schema(
+            {
+                "site": {"type": "string", "description": "the site's domain, e.g. 'x.com' or 'youtube.com'"},
+                "browser": {
+                    "type": ["string", "null"],
+                    "description": "the browser he named for it, in his words; null when he named none",
+                },
+            }
+        ),
     ),
     ("open_app", "Open an installed program by name (Brave, WhatsApp, Files, Terminal...).", _schema({"name": _STR})),
     (
@@ -394,6 +402,12 @@ Q_OPEN_SITE = (
     'Does he want the website "{host}" on his screen now (to open it, go to it, see it or read it)? '
     "Answer no if he says not to, only asks how it is done or asks a question about the site, "
     "names a different site, or took the request back."
+)
+
+Q_OPEN_SITE_IN = (
+    'Does he ask, now, for the website "{host}" to be opened in the browser named "{browser}"? '
+    "Answer no if he says not to, only asks how it is done or asks a question, names a different site, "
+    "wants a different browser for it, or speaks of that browser for another reason."
 )
 
 

@@ -1901,6 +1901,34 @@ class Session:
         n = len(asked)
         return bool(n) and any(heard[i : i + n] == asked for i in range(len(heard) - n + 1))
 
+    _IN_APP = r"(?:in|on|with|using|inside|through|via|en|con|usando|desde)\s+(?:(?:the|my|el|mi)\s+)?"
+    _OR_NOT = re.compile(r"\b(?:not|no|or|but|instead|rather|except|o|ni|sino|pero|salvo|excepto)\b", re.I)
+
+    @classmethod
+    def _asked_in(cls, heard: str, browser: str) -> bool:
+        """His words ask for it in that browser, and nothing in them says
+        otherwise (Codex on #792: a browser he ruled out, or only spoke of,
+        was chosen because its name was among his words). One sentence; the
+        name said once, straight after a linking word, closing the request;
+        no other browser, and no "not", "or", "but" before it. Anything
+        less clear is declined."""
+        words = browser.split()
+        if not words or re.search(r"[.!?;]\s+\S", heard.strip()):
+            return False
+        name = r"\s+".join(re.escape(w) for w in words)
+        if len(re.findall(rf"(?<!\w){name}(?!\w)", heard, re.I)) != 1:
+            return False
+        m = re.search(
+            rf"\b{cls._IN_APP}{name}(?:\s+(?:web\s+)?(?:browser|navegador))?"
+            r"(?:[,\s]+(?:please|for me|por favor))?\W*$",
+            heard,
+            re.I,
+        )
+        if m is None:
+            return False
+        before = heard[: m.start()]
+        return not (cls._OTHER_BROWSER.search(before) or cls._OR_NOT.search(before))
+
     def _play_without_line(self, call, said) -> bool:
         if call.name != "play_music":
             return False
@@ -2005,7 +2033,19 @@ class Session:
         heard = said.replace("\u2019", "'").replace("\u2018", "'")
         if answers.wondered(heard) or self._NO_OPEN.search(heard):
             return None
-        if self._NOT_OPEN.search(heard) or self._OTHER_BROWSER.search(heard):
+        # A browser he named for it (round 58, "open GitHub in Firefox":
+        # the planner opened Firefox and typed the address). The name is the
+        # tool caller's reading and must be a run of his own words; whether
+        # it is an installed web browser is the client's to check. The
+        # default browser named ("in Brave") keeps the plain open below.
+        browser = " ".join(str(call.args.get("browser") or "").split())
+        if browser.casefold() in ("", "null", "none") or re.fullmatch(r"brave(?: (?:web )?browser)?", browser, re.I):
+            browser = ""
+        if browser and not (
+            "open.url_in_app" in self.capabilities and len(browser) <= 40 and self._asked_in(heard, browser)
+        ):
+            return None
+        if self._NOT_OPEN.search(heard) or (not browser and self._OTHER_BROWSER.search(heard)):
             return None
         if re.search(r"\bbrave\b", heard, re.I) and "open.url_brave" not in self.capabilities:
             return None
@@ -2029,7 +2069,18 @@ class Session:
                 return None
         named = {instant.site_address(k) for k in deciding.SITES if k not in ("other", "none")}
         same_site = f is not None and (theirs == url or (f.site == "other" and url not in named))
-        if both or not instant.is_site(url):
+        if browser:
+            # Codex on #792: the gate reads only the browser line, so the
+            # destination needs its own evidence here. A listed site he
+            # named in words must be the one that opens (two named ones are a
+            # conflict), the question names the page, not only the host, and both readers
+            # must have chosen this open and this site, listed or not.
+            spoken_sites = instant.sites_said(heard)
+            if spoken_sites and spoken_sites != {url}:
+                return None
+            if not (deciding.agreed(decision, "open_site") and same_site):
+                return None
+        if both or browser or not instant.is_site(url):
             # Any host at all: the wording guards above cannot be complete,
             # so both readers must have chosen open_site and a separate
             # yes-or-no question about exactly this host must come back yes.
@@ -2050,7 +2101,9 @@ class Session:
             host = url.split("/")[2]
             yes = await deciding.sure(
                 said,
-                deciding.Q_OPEN_SITE.format(host=host),
+                deciding.Q_OPEN_SITE_IN.format(host=url.split("//", 1)[1].rstrip("/"), browser=browser)
+                if browser
+                else deciding.Q_OPEN_SITE.format(host=host),
                 openai_key=self.cfg.api_key("openai"),
                 typesafe_key=self.cfg.api_key("typesafe"),
             )
@@ -2071,6 +2124,10 @@ class Session:
         # Both readers chose this open and this site (or the classifier alone,
         # sure of a listed site): the gate needs no third hosted opinion.
         vouched = decision.source != "luna" or (deciding.agreed(decision, "open_site") and same_site)
+        if browser:
+            # The line names the browser; the address rides beside it and is
+            # only ever this one. Never vouched: the gate reads the line.
+            return instant.Intent("open", text=browser, app_only=True, address=url)
         return instant.Intent("open", text=url, web=True, vouched=vouched)
 
     async def _decided_quit(self, t, call, said, decision):
@@ -2383,6 +2440,22 @@ class Session:
         if not calls:
             await self._not_a_request(t, took)
             return _DECIDED
+        if (
+            len(calls) == 2
+            and {c.name for c in calls} == {"open_site", "open_app"}
+            and not next(c for c in calls if c.name == "open_site").args.get("browser")
+            and self._asked_in(
+                said.replace("\u2019", "'").replace("\u2018", "'"),
+                " ".join(str(next(c for c in calls if c.name == "open_app").args.get("name") or "").split()),
+            )
+        ):
+            # Round 58: for "open GitHub in Firefox" the tool caller named
+            # the site and, as a second call, the browser. One request, but
+            # only when his words put the site in that program (Codex on
+            # #792: "open GitHub and Calculator" is two requests).
+            site = next(c for c in calls if c.name == "open_site")
+            app = next(c for c in calls if c.name == "open_app")
+            calls = [deciding.Call("open_site", {**site.args, "browser": app.args.get("name")})]
         call = calls[0]
         if len(calls) > 1:
             # 19 Dec, round 37: "unmute and next", "turn it down, who's
@@ -3777,6 +3850,7 @@ class Session:
                 b.executor.app_only = intent.app_only
                 b.executor.web_ok = intent.kind == "open" and (instant.is_site(intent.text) or intent.web)
                 b.executor.web_url = intent.text if b.executor.web_ok else None
+                b.executor.address = (intent.address or None) if intent.kind == "open" and not more else None
                 b.gate.brain_line = lines[0] if intent.web and intent.vouched and len(lines) == 1 else None
                 b.executor.quit_ok = intent.kind == "quit"
                 await self.publish_tasks()

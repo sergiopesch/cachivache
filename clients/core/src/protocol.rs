@@ -95,7 +95,7 @@ pub const BRAIN_TO_CLIENT: [&str; 16] = [
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
 /// `answers.disclosed`: the client tells the user where an answer model and
 /// web search send the request (runner prints session.created's `answers`).
-pub const CAPABILITIES: [&str; 18] = [
+pub const CAPABILITIES: [&str; 19] = [
     "ax.query",
     "ax.elements",
     "open.app_only",
@@ -134,6 +134,10 @@ pub const CAPABILITIES: [&str; 18] = [
     // `quit "App"`: ask a running app to quit (every window), full-screen
     // sessions only.
     "quit.app",
+    // An `open "Browser"` command may carry `address`: that web address is
+    // opened in the named browser, not the default one. Full-screen
+    // sessions only.
+    "open.url_in_app",
 ];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -408,6 +412,9 @@ pub struct WireCommand {
     pub line: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_only: Option<bool>,
+    /// With `open "Browser"`: the https address that browser should show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exact: Option<bool>,
     #[serde(default)]

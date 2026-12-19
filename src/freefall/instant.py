@@ -168,6 +168,7 @@ class Intent:
     remember_outcome: bool = False  # preserve planner follow-ups for newly instant requests
     web: bool = False  # open: `text` is an address the brain itself built
     vouched: bool = False  # open: both readers of the decision step chose this open
+    address: str = ""  # open: `text` is a browser he named; it shows this address of the brain's
 
 
 def _wifi_name_ok(network: str) -> bool:
@@ -737,6 +738,25 @@ def site_address(site: str) -> str | None:
         if host == bare or host.endswith("." + bare):
             return page
     return f"https://{s}/"
+
+
+def sites_said(text: str) -> set[str]:
+    """The addresses of the listed sites named, as whole words, in `text`.
+    Where names overlap the longest wins: "Google Maps" is the map, not
+    also the search page (Codex on #792)."""
+    # A domain he spoke is not a bare name: "drive.google.com" is not
+    # "google", "github.io" is not "github". Domains have their own check.
+    low = re.sub(r"(?<![\w@.-])(?:[a-z0-9-]+\.)+[a-z]{2,12}(?![\w-])", " . ", str(text).lower())
+    low = " ".join(re.findall(r"[\w']+|\.", low))
+    found = []
+    for name, page in _SITES.items():
+        for m in re.finditer(rf"(?<![\w']){re.escape(name)}(?![\w'])", low):
+            found.append((m.start(), m.end(), page))
+    kept: list[tuple[int, int, str]] = []
+    for start, end, page in sorted(found, key=lambda f: f[0] - f[1]):
+        if all(end <= s or start >= e for s, e, _ in kept):
+            kept.append((start, end, page))
+    return {page for _, _, page in kept}
 
 
 def is_site(address: str) -> bool:

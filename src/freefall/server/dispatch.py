@@ -331,6 +331,9 @@ class WireSink(Executor):
         # The one address the brain itself built for this run (a bare
         # https host for a site the decision step named), or None.
         self.web_url = None
+        # With the brain's own `open "Browser"` line for a request that
+        # named that browser: the one address of the brain's it shows there.
+        self.address = None
         # True only while the brain runs its own `quit` line for a request
         # that named the app: a model never quits one.
         self.quit_ok = False
@@ -353,6 +356,8 @@ class WireSink(Executor):
             ours = instant.is_site(address) or address == getattr(self, "web_url", None)
             if not (self.web_ok and "open.url" in s.capabilities and ours):
                 return ExecResult(cmd, error="bad_command: open takes an app or folder name, not an address")
+        if cmd.verb == "open" and self.address is not None and "open.url_in_app" not in s.capabilities:
+            return ExecResult(cmd, error="bad_command: this client cannot open an address in a named browser")
         if cmd.verb == "quit" and not (self.quit_ok and "quit.app" in s.capabilities):
             return ExecResult(cmd, error="bad_command: only a spoken request that names the app quits it")
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:
@@ -381,6 +386,8 @@ class WireSink(Executor):
         )
         if cmd.verb == "open" and self.app_only:
             item["app_only"] = True
+        if cmd.verb == "open" and self.address is not None:
+            item["address"] = self.address
         if self.exact and (cmd.verb == "bluetooth" or cmd.verb == "volume" and cmd.args.get("op") == "output"):
             item["exact"] = True
         if point := target(cmd, frame):

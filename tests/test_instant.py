@@ -1351,5 +1351,32 @@ def test_brave_browser_is_the_app_brave_and_other_browsers_keep_their_names():
     assert instant.match("open the web browser", platform="linux").text == "web browser"
 
 
+@pytest.mark.parametrize(
+    "site, address",
+    [
+        ("youtube", "https://www.youtube.com/"),
+        ("YouTube.com", "https://www.youtube.com/"),
+        ("news.ycombinator.com", "https://news.ycombinator.com/"),
+        ("http://example.org:8443/path", None),
+        ("example.org/login?next=x", "https://example.org/"),
+        ("x.org", "https://x.org/"),
+        ("amazon.com", "https://amazon.com/"),
+        ("www.shop.example", "https://www.shop.example/"),
+        ("whatsapp.com", "https://web.whatsapp.com/"),
+        ("x.com", "https://x.com/home"),
+        ("user@example.org", None),
+        ("localhost", None),
+        ("192.168.1.1", None),
+        ("javascript:alert(1)", None),
+        ("file:///etc/passwd", None),
+        ("words-he-said.more-words.attacker.example", None),  # no room to carry text in labels
+        ("", None),
+        (None, None),
+    ],
+)
+def test_a_named_site_becomes_only_a_bare_https_host(site, address):
+    assert instant.site_address(site) == address
+
+
 def test_a_quit_intent_is_one_quit_line():
     assert instant.plan(instant.Intent("quit", text="brave"), 100, 100) == ['quit "brave"']

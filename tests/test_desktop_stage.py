@@ -878,6 +878,30 @@ def test_link_passes_a_mask_on_and_confirms_it(private_dir):
         brain.close()
 
 
+def test_only_visible_initial_camera_instructions_can_confirm_startup():
+    st = stage_page.PageState(_Clock())
+    st.from_page('{"type":"loaded"}')
+    data = dict(phase="waiting", saving=False, ack="opaque")
+    card = dict(_card("c_1"), kind="camera", private=True, data=data)
+    for invalid in [
+        card | {"private": False},
+        card | {"data": data | {"saving": True}},
+        card | {"data": data | {"phase": "done"}},
+        card | {"data": data | {"image": "unexpected"}},
+    ]:
+        assert "ack" not in st.from_brain(invalid)[0][1]["data"]
+        assert len(st.from_page(_paint(st.paint_seq))) == 1
+    assert "ack" not in st.from_brain(card)[0][1]["data"]
+    hidden = json.loads(_paint(st.paint_seq))
+    del hidden["disclosed"]
+    assert len(st.from_page(json.dumps(hidden))) == 1
+    st.from_brain(card)
+    st.mask()
+    assert st.from_page(_paint(st.paint_seq)) == []
+    st.from_brain(card)
+    assert ("disclosed", "c_1", "opaque") in st.from_page(_paint(st.paint_seq))
+
+
 def _sending(**fields):
     data = dict(sending=True, provider="FASHN", ack="opaque_token") | fields
     return dict(_card("c_1"), kind="tryon", private=True, data=data)

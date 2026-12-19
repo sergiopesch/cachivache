@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking that the camera stays closed until its card is visible
+on `agent/codex/camera-visible` (#709, #526).
+
 Codex is checking delayed card actions across Stop and replay on
 `agent/codex/stage-clicks` (#506, #261).
 

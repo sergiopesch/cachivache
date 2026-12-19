@@ -427,6 +427,10 @@ class SafetyGate:
         fast_path: bool = True,
     ):
         self.fast_path = fast_path
+        # The one `open` line the brain built itself for a site both readers
+        # of the decision step chose (session._decided_site), or None. It is
+        # a bare https front page, checked again at dispatch.
+        self.brain_line: str | None = None
         # The client's OS (session.create); None: the brain's own OS.
         self.platform = resolve_platform(platform)
         self.decider = decider
@@ -681,6 +685,16 @@ class SafetyGate:
                 and _asks_to_open(cmd, context)
             ):
                 why = "the user asked to open exactly this"
+            if (
+                why is None
+                and self.fast_path
+                and cmd.verb == "open"
+                and self.brain_line is not None
+                and cmd.raw == self.brain_line
+                and not (self.held_keys(held) or self.mouse_held(held))
+                and self.user_request()
+            ):
+                why = "the decision step's own site, chosen by both readers"
             if why is not None:
                 return Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True)
             score, ms, backend = await self.risk(cmd, frame, context, under, targets)

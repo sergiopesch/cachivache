@@ -48,6 +48,7 @@ from .timing import ms, timed_turn
 HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
+CAMERA_SHOWN_S = 30.0  # bounded wait for visible pose instructions before opening the camera
 STAGE_FRAME_TIMEOUT_S = 5.0  # for a frame grabbed after the stage hid its cards
 # Waits before each `media now` read that fills a Playing card: the first at
 # once (the song before the switch), then while Spotify starts the new item
@@ -1776,11 +1777,77 @@ class Session:
                     ok = isinstance(amount, int) and not isinstance(amount, bool) and 0 <= amount <= 100
                     return f"volume to {amount} percent" if ok else None
                 return cls._DECIDE_VOLUME.get(a.get("action"))
-            case "open_site":
-                return f"go to {a['site']}" if str(a.get("site") or "").strip() else None
             case "open_app":
                 return f"open {a['name']}" if str(a.get("name") or "").strip() else None
         return None
+
+    # His words refuse the open or ask about it. Guards on a decided open,
+    # not routes: nothing here ever causes an action.
+    _NO_OPEN = re.compile(
+        r"\b(?:don'?t|do not|never|not to|no\s+(?:quiero|quisiera|hace falta)"
+        r"|no\s+(?:\w+\s+){0,2}(?:abr|vay|llev|pong|entr)\w+"
+        r"|how (?:to|do|can|would|should)|explain|tell me how|cómo|como se|explica\w*|avoid\w*|evit\w+)\b"
+        r"|^\W*(?:why|what(?:'s| is| are)|where|when|should|shall|is|are|does|do i|como|por qué|qué|dónde|donde|debería)\b",
+        re.I,
+    )
+    _SAID_HOST = re.compile(r"(?<![\w@.-])(?:[a-z0-9-]+\.)+[a-z]{2,12}(?![\w-])", re.I)
+
+    async def _decided_site(self, t, call, said, decision):
+        """The open line for a decided `open_site`, or None. The model names
+        the site (any site, as a name or a domain); the address is the
+        brain's: `https://<host>/` and nothing else of the model's. A valid
+        host is not consent, so this fails closed: never for a question or a
+        refusal, never when his words ask to close, a named other browser is
+        planned, Brave named needs Brave to be the default, a host he spoke
+        must be the host that opens, and a site off the brain's list needs
+        both readers to have chosen open_site."""
+        from ..tools import answer as answers
+        from ..tools import decide as deciding
+
+        url = instant.site_address(call.args.get("site"))
+        if url is None or "open.url" not in self.capabilities:
+            return None
+        heard = said.replace("\u2019", "'").replace("\u2018", "'")
+        if answers.wondered(heard) or self._NO_OPEN.search(heard):
+            return None
+        if self._NOT_OPEN.search(heard) or self._OTHER_BROWSER.search(heard):
+            return None
+        if re.search(r"\bbrave\b", heard, re.I) and "open.url_brave" not in self.capabilities:
+            return None
+        # A host he spoke is the destination: exactly one, and the address
+        # built from it must be the address built from the model's.
+        spoken = {h.lower() for h in self._SAID_HOST.findall(heard)}
+        if len(spoken) > 1 or (spoken and instant.site_address(next(iter(spoken))) != url):
+            return None
+        # The classifier, asked separately which site, may have named one of
+        # its few itself. A different concrete site is a conflict: nothing
+        # opens directly. Only the same site, or "another website" for a
+        # host that is none of its own, counts as its agreement on the site.
+        f = decision.fast if decision.source == "luna" else None
+        theirs = instant.site_address(f.site) if f is not None and f.route == "open_site" else None
+        if f is not None and f.site not in ("other", "none") and theirs is not None and theirs != url:
+            return None
+        named = {instant.site_address(k) for k in deciding.SITES if k not in ("other", "none")}
+        same_site = f is not None and (theirs == url or (f.site == "other" and url not in named))
+        if not instant.is_site(url):
+            # Any host at all: the wording guards above cannot be complete,
+            # so both readers must have chosen open_site and a separate
+            # yes-or-no question about exactly this host must come back yes.
+            if not (deciding.agreed(decision, "open_site") and same_site):
+                return None
+            yes = await deciding.sure(
+                said,
+                deciding.Q_OPEN_SITE.format(host=url.split("/")[2]),
+                openai_key=self.cfg.api_key("openai"),
+                typesafe_key=self.cfg.api_key("typesafe"),
+            )
+            log(f"task {t.id} decide: site confirmed={yes}")
+            if not yes:
+                return None
+        # Both readers chose this open and this site (or the classifier alone,
+        # sure of a listed site): the gate needs no third hosted opinion.
+        vouched = decision.source != "luna" or (deciding.agreed(decision, "open_site") and same_site)
+        return instant.Intent("open", text=url, web=True, vouched=vouched)
 
     async def _decided_quit(self, t, call, said, decision):
         """The quit line for a decided `close`, or None. Only the whole app,
@@ -1873,6 +1940,23 @@ class Session:
                 await self.stage.clear()
             self.tasks.note("Hidden.", t.id)
             await self._answer_finished(t)
+            return _DECIDED
+        if call.name == "open_site":
+            try:
+                # The confirming question shares the task's one limit.
+                async with asyncio.timeout(self._left(began)):
+                    intent = await self._decided_site(t, call, said, decision)
+            except TimeoutError:
+                intent = None
+            if self._spent(began):
+                return await self._out_of_time(t)
+            if intent is None:
+                log(f"task {t.id} decide: open_site has no address this client may open")
+                return None
+            await self._clear_stage(True)
+            if self._spent(began):
+                return await self._out_of_time(t)
+            await self.run_instant(t, intent, budget=self._left(began))
             return _DECIDED
         if call.name == "close":
             try:
@@ -2246,6 +2330,8 @@ class Session:
             # of this request is published.
             nonlocal closed
             closed = True
+            if not seen.done():
+                seen.set_result(False)
             if job is not None:
                 job.cancel()
 
@@ -2287,11 +2373,27 @@ class Session:
             await live.matter()  # before any card: a studio that cannot run shows only its notice
         except live.NotReady as exc:
             return await refuse(str(exc))
-        # The camera opens only once a window has really taken the card.
-        if not await publish(camera_card(Shutter(armed=False).view, cid), first=True):
-            return await refuse("Photos need the Cachivache window: open the desktop app.")
+        # A connected stage may hold the card in a hidden Results page.
+        # Require a visible paint of the initial instructions before capture.
+        first = camera_card(Shutter(armed=False).view, cid)
+        ack = secrets.token_hex(8)
+        first["data"]["ack"] = ack
+        seen = self.stage.expect_shown(cid, ack)
+        try:
+            if not await publish(first, first=True):
+                return await refuse("Photos need the Cachivache window: open the desktop app.")
+            try:
+                async with asyncio.timeout(min(CAMERA_SHOWN_S, self._left(t0))):
+                    visible = await seen
+            except TimeoutError:
+                await self.stage.dismiss(cid)
+                return await refuse("The camera instructions were not visible. The camera stayed off.")
+            if not visible or closed:
+                return await ended_quietly("Capture closed.")
+        finally:
+            seen.cancel()
         await self.label("Camera")
-        if closed:
+        if closed or self.stage.was_closed(cid) or self.stage.masked_now:
             # Closed while the label went out, before any capture existed to
             # cancel: the camera is never opened.
             return await ended_quietly("Capture closed.")
@@ -3054,7 +3156,9 @@ class Session:
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
                 b = self.brain(decider=decider, model=NoModel())
                 b.executor.app_only = intent.app_only
-                b.executor.web_ok = intent.kind == "open" and instant.is_site(intent.text)
+                b.executor.web_ok = intent.kind == "open" and (instant.is_site(intent.text) or intent.web)
+                b.executor.web_url = intent.text if b.executor.web_ok else None
+                b.gate.brain_line = lines[0] if intent.web and intent.vouched and len(lines) == 1 else None
                 b.executor.quit_ok = intent.kind == "quit"
                 await self.publish_tasks()
                 b.stt_ms = stt_ms

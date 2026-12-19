@@ -48,6 +48,7 @@ from .timing import ms, timed_turn
 HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
+CAMERA_SHOWN_S = 30.0  # bounded wait for visible pose instructions before opening the camera
 STAGE_FRAME_TIMEOUT_S = 5.0  # for a frame grabbed after the stage hid its cards
 # Waits before each `media now` read that fills a Playing card: the first at
 # once (the song before the switch), then while Spotify starts the new item
@@ -244,6 +245,7 @@ class Session:
         self._adopt = None
         self._chain_later = False
         self._working: str | None = None  # this request's "working" card, until a result takes its id
+        self._asked: tuple[str, int] | None = None  # (that card, its acceptance mark) of a spoken request
         self._working_up: str | None = None  # the same id, kept until the request ends, for the clean-up
         self._closing = None  # the Stop started by closing a working card
         self._closed_request = None  # the task whose working card the user closed, until that Stop ends
@@ -360,6 +362,7 @@ class Session:
             # The user closed this request's working card and its Stop has
             # not run yet: the request ends here, as the Stop would end it.
             raise asyncio.CancelledError
+        card = self._asked_result(card)
         delivered = await self.stage.publish(
             card,
             owner=self,
@@ -370,6 +373,24 @@ class Session:
             on_dismiss=on_dismiss,
         )
         return delivered > 0
+
+    def _asked_result(self, card):
+        """Sergio, 18 Dec: what he asked for aloud may appear once by
+        itself; nothing else opens or raises a window. The first result that
+        takes the place of a spoken request's working card carries that
+        card's acceptance mark as data.reveal_mono_us (#709, #720). Used
+        once: a working card, an error, an update of the result, a retry
+        and every other card go without it."""
+        asked = getattr(self, "_asked", None)
+        if asked is None or card.get("id") != asked[0]:
+            return card
+        data = card.get("data")
+        if not isinstance(data, dict) or data.get("variant") == "working":
+            return card
+        self._asked = None  # whatever comes first on that id uses it up
+        if card.get("state") == "error":
+            return card
+        return dict(card, data=dict(data, reveal_mono_us=asked[1]))
 
     async def _refuse(self, code: str, message: str, *, heard: bool = False, notice_code: str | None = None) -> None:
         """Tell the user a request was refused or failed: a small card that
@@ -420,12 +441,13 @@ class Session:
         cid, self._working = getattr(self, "_working", None), None
         return cid or card_id()
 
-    async def _show_working(self, label: str, accepted: float) -> None:
+    async def _show_working(self, label: str, accepted: float, spoken: bool = False) -> None:
         """Something on screen the moment a request is accepted (#436): a
         quiet pending card with a label from a closed list, never the user's
         words. Never waits: skipped while a screen capture holds the stage."""
         from .cards import working_card
 
+        self._asked = None
         if self.stage is None or self.live_masks or self.stage.masked_now:
             return
         card = working_card(label, (time.monotonic() - accepted) * 1000, accepted_mono=accepted)
@@ -435,6 +457,9 @@ class Session:
         try:
             if await self.show_card(card, keep_undelivered=False, on_dismiss=self._working_closed):
                 self._working = card["id"]
+                if spoken:
+                    # The same whole microseconds the working card carried.
+                    self._asked = (card["id"], card["data"]["accepted_mono_us"])
             else:
                 self._working_up = None  # no window took it: nothing is kept
         except ValueError as exc:  # a card the hub refused: log no content
@@ -462,7 +487,7 @@ class Session:
         """The request ended or went to the planner: a working card that no
         result replaced (Stop, an answer shown as a notification) comes down."""
         cid = getattr(self, "_working_up", None)
-        self._working = self._working_up = None
+        self._working = self._working_up = self._asked = None
         # Also when a result took the id but its card never reached the
         # stage (shown as a notification instead): "working" must not stay.
         if cid is not None and self.stage is not None and self.stage.is_working(cid):
@@ -1696,7 +1721,7 @@ class Session:
                 if answers.weather_place(request)
                 else "working"
             )
-            await self._show_working(label, accepted)
+            await self._show_working(label, accepted, spoken)
         if request != t.title:
             # The task list, follow-up history and the planner's prompt all
             # read the title: keep only the request there too.
@@ -2445,6 +2470,8 @@ class Session:
             # of this request is published.
             nonlocal closed
             closed = True
+            if not seen.done():
+                seen.set_result(False)
             if job is not None:
                 job.cancel()
 
@@ -2486,11 +2513,27 @@ class Session:
             await live.matter()  # before any card: a studio that cannot run shows only its notice
         except live.NotReady as exc:
             return await refuse(str(exc))
-        # The camera opens only once a window has really taken the card.
-        if not await publish(camera_card(Shutter(armed=False).view, cid), first=True):
-            return await refuse("Photos need the Cachivache window: open the desktop app.")
+        # A connected stage may hold the card in a hidden Results page.
+        # Require a visible paint of the initial instructions before capture.
+        first = camera_card(Shutter(armed=False).view, cid)
+        ack = secrets.token_hex(8)
+        first["data"]["ack"] = ack
+        seen = self.stage.expect_shown(cid, ack)
+        try:
+            if not await publish(first, first=True):
+                return await refuse("Photos need the Cachivache window: open the desktop app.")
+            try:
+                async with asyncio.timeout(min(CAMERA_SHOWN_S, self._left(t0))):
+                    visible = await seen
+            except TimeoutError:
+                await self.stage.dismiss(cid)
+                return await refuse("The camera instructions were not visible. The camera stayed off.")
+            if not visible or closed:
+                return await ended_quietly("Capture closed.")
+        finally:
+            seen.cancel()
         await self.label("Camera")
-        if closed:
+        if closed or self.stage.was_closed(cid) or self.stage.masked_now:
             # Closed while the label went out, before any capture existed to
             # cancel: the camera is never opened.
             return await ended_quietly("Capture closed.")

@@ -408,6 +408,38 @@ This cannot authenticate a separately started app or protect against
 a modified installation. GNOME 50 and configured services still need
 separate verification.
 
+## Cancelling queued sends in the app
+
+[RevealSender](reveal_sender.py) is the app side of the offline
+prototype. Keep one instance on the GTK main loop for the app's
+lifetime. It holds only a counter, a pending number and a callback.
+
+1. After verifying the helper, call `bind(emit)`. The trusted callback
+   sends one uint32 to that specific connection, unique destination
+   and reveal path. Bind again on reconnect, even to the same helper.
+   Call `bind(None)` immediately on disable, disconnect or owner loss.
+2. Call `queue()` when accepting a requested result, before scheduling
+   work. Keep its one-shot callback with that result. A newer request
+   supersedes it. A missing callback means stay quiet. Never call
+   `queue()` again to retry a delayed result.
+3. On Stop or Mask, call `withdraw()` synchronously and send its
+   nonempty return value as the inclusive cancellation limit. This
+   covers requests already in transit. Shell still checks ownership,
+   replay, expiry and placement before display.
+
+Run from the repository root with PyGObject and a local D-Bus daemon.
+The test starts its own bus. No extension or desktop session is needed.
+
+```sh
+/usr/bin/python3 clients/linux/desktop/tests/reveal_dbus.py
+.venv/bin/python -m pytest -q tests/test_reveal_sender.py
+```
+
+Across 40 rebinds the receiver saw only reveals 2 and 5, Stop 3 and
+Mask 4, in that order per trial. Removing the pending reset in
+`bind` let reveal 1 reach the new path. Nothing here enables display
+in the installed app.
+
 ## One reveal per request
 
 In the offline prototype, wait for launch verification before

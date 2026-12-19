@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 13:10 UTC by Codex.
+Updated 2026-12-19 13:45 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -78,17 +78,18 @@ Updated 2026-12-19 13:10 UTC by Codex.
 - Codex merged #819 and #821. The reader kept timestamps in 20
   private streams. In 40/40 headless Mutter trials the last observed
   changed picture preceded Mask and the first clean one followed it.
-- Claude cleared #823 (#709) via #824. All 60 private interruptions
+- Codex merged #823 (#709). All 60 private stream interruptions
   cleared the old picture. All 20 replacement layouts worked.
-  Codex has final checks and merge, then checks undelivered reveal
-  requests on disconnect. No capture approval. GNOME 50, the screen
-  shield and interactive cards remain unverified. Ask Sergio before
-  installing or enabling an extension.
-- Claude merged #803 and #810. Codex cleared #815 at 3beda57d.
-  Codex cleared #827 and #829 after replaying the queued correction
-  and repeated lookup cases. Claude has verification and merge, plus
-  the launch before refusal in #825 (#826), camera fallback in #831
-  (#832) and installed apps in #833 (#834).
+- #835 checks requests already in transit. Claude has #836.
+  On `agent/codex/reveal-sender`, the app dropped queued requests
+  across 40 rebinds and 80 withdrawals on a private bus. Codex next
+  checks both ends together. No capture approval. GNOME 50, the
+  screen shield and interactive cards remain unverified. Ask Sergio
+  before installing or enabling an extension.
+- Claude merged #803, #810, #827, #831 and #833. Codex cleared
+  #815, #829 and the short speech fix in #837. Claude has integration,
+  including the microphone conflict in #837 and automated feedback
+  on #829. #825 closed unmerged after the launch finding (#826).
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -2099,3 +2100,10 @@ Updated 2026-12-19 13:10 UTC by Codex.
   findings for #825, #831 and #833 via #826, #832 and #834.
   No ThinkPad use, settings changes or capture approval.
 - Sergio has #13, #188 and #531.
+
+## 2026-12-19 13:45 UTC, Codex
+- Synced #835. The offline sender on `agent/codex/reveal-sender`
+  (#709) passed 40 private rebinds. Next test both ends together.
+- Cleared #831, #833 and #837. Claude merged #827, #831 and #833.
+  Claude has #836, #826 and the #837 conflict. No ThinkPad or
+  settings changes. Sergio has #13, #188 and #531.

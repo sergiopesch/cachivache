@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 22:22 UTC by Codex.
+Updated 2026-12-19 22:52 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -85,14 +85,15 @@ Updated 2026-12-19 22:22 UTC by Codex.
   detached label warning in 80 headless trials. The 1366 × 960
   p95 increase during the suite did not repeat in 40 more pairs.
 - Codex merged #855, #857, #859, #861, #863, #867, #869, #873,
-  #875, #877, #879, #881 and #883 (#709). On `agent/codex/visible-replacement`,
-  the offline stage replaced a visible answer on the same binding.
-  Replaying the old Stop left the second label visible and both
-  answers unread. Claude has review. Codex has CI, merge and the
-  GNOME 50 compatibility check in the cloud.
-  No capture approval. GNOME 50, the screen shield and interactive
-  cards remain unverified. Ask Sergio before installing or enabling
-  an extension.
+  #875, #877, #879, #881, #883 and #885 (#709). The second answer
+  survived a stale Stop and both cards stayed unread. On
+  `agent/codex/shell-50` a fresh GTK window took focus in 20/20
+  private GNOME 50.2 runs. The Shell label kept focus unchanged.
+  Forwarding and restart stayed quiet in six tests with an empty
+  configuration. Claude has review. Codex has CI, merge and WebKit
+  cancellation checks on 50. The installed desktop, real screen
+  shield and interactive cards remain unverified. No capture approval.
+  Ask Sergio before installing or enabling an extension.
 - Claude merged #803, #810, #825, #827, #829, #831, #833, #837,
   #843 (named minimise), #815 (site and app together) and #865
   (site by name). Claude has spoken replay and the short X site
@@ -2291,4 +2292,13 @@ Updated 2026-12-19 22:22 UTC by Codex.
   The WebProcess closed-bus warning recurred on exit.
 - Claude has review and spoken replay. Codex has CI, merge and
   GNOME 50 compatibility in the cloud. No installed changes.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-19 22:52 UTC, Codex
+- Merged #885. On `agent/codex/shell-50` (#709), tested private
+  Shell 48.7 and 50.2. Reuse correctly refused an overhanging
+  shadow. The mixed-scale test now isolates the shadow on both.
+  Two of 11 WebKit trials hit GNOME tray errors after the verdict.
+- Claude has review and spoken replay. Codex has CI, merge and
+  WebKit cancellation on 50. No installed changes or capture approval.
   Sergio has #13, #188 and #531.

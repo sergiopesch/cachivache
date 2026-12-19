@@ -222,15 +222,18 @@ export async function run() {
         const pending = await exchange('prepare');
         check(pending !== first, 'GTK recycled the request ID');
         const observe = context => ({stable: true, context, verifiedTarget: matches(view) ? view : null});
-        const {width, height} = view.get_buffer_rect();
+        const {x, y, width, height} = view.get_buffer_rect();
         const reuse = planReuse(global, Main, [{width, height}], observe(pending));
         const workspace = global.workspace_manager.get_active_workspace();
         const area = workspace.get_work_area_for_monitor(view.get_monitor());
-        if (height > area.height) {
-            check(!reuse, 'accepted a buffer taller than the work area');
+        // The client shadow can cross an edge even when the buffer
+        // would fit elsewhere. Reuse must leave this window in place.
+        if (x < area.x || y < area.y ||
+            x + width > area.x + area.width || y + height > area.y + area.height) {
+            check(!reuse, 'accepted a buffer outside the work area');
             await exchange(`cancel ${pending}`);
             await exchange(`reuse ${pending}`, 'stale');
-            print('Reuse refusal check passed. The decorated view is too tall.');
+            print('Reuse refusal check passed. The decorated view extends outside the work area.');
             return;
         }
         check(reuse, 'no in-place plan for fixture');

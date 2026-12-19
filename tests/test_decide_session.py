@@ -410,9 +410,9 @@ def test_a_declined_close_says_nothing_right_after_a_quit_that_ran(monkeypatch):
     # all windows." put the notice up beside the quit.
     real = session_mod.Session._close_not_sure
 
-    async def just_quit(self, t):
+    async def just_quit(self, t, *why):
         self._quit_at = session_mod.time.monotonic()
-        return await real(self, t)
+        return await real(self, t, *why)
 
     monkeypatch.setattr(session_mod.Session, "_close_not_sure", just_quit)
     _decides(monkeypatch, ("close", {"what": "current", "scope": "all_windows"}), fast="close")
@@ -1176,3 +1176,39 @@ def test_leaving_out_a_play_never_promotes_an_open_or_the_camera(monkeypatch, ot
     _decides(monkeypatch, ("play_music", {"query": "next"}), other)
     seen, planned, asked = _go(monkeypatch, RAMBLE)
     assert not _lines(seen)
+
+
+@pytest.mark.parametrize(
+    "said, routed",
+    [
+        # Round 50: the router called it a command, nothing direct ran it,
+        # and the planner opened a browser and typed the address.
+        ("How do I get to example.org?", answers.Outcome("do", "go to example.org", ms={"route": 1.0})),
+        ("How do I get to example.org?", None),  # the router failed or timed out
+        ("Please don't take me to example.org.", answers.Outcome("do", "go to example.org", ms={"route": 1.0})),
+    ],
+)
+def test_a_decided_open_his_words_ask_or_refuse_is_never_planned(monkeypatch, said, routed):
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, said, answered=routed)
+    assert not _opens(seen) and not planned
+
+
+def test_a_question_about_opening_may_still_be_answered(monkeypatch):
+    _decides(monkeypatch, ("open_site", {"site": "example.org"}), fast=BOTH)
+    _sure(monkeypatch, True)
+    out = answers.Outcome("answer", "Type the address in your browser.", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, "How do I get to example.org?", answered=out)
+    assert asked == ["How do I get to example.org?"] and not planned and not _opens(seen)
+
+
+def test_a_close_of_every_window_says_why_it_was_left(monkeypatch):
+    # Round 52: both readers agreed, and the log said they had not.
+    _decides(monkeypatch, ("close", {"what": "current", "scope": "all_windows"}), fast="close")
+    _sure(monkeypatch, True)
+    logged = []
+    monkeypatch.setattr(session_mod, "log", logged.append)
+    seen, planned, asked = _go(monkeypatch, "Close all windows.")
+    assert not planned and not any("did not agree" in line for line in logged)
+    assert any("close not planned: no direct tool" in line for line in logged)

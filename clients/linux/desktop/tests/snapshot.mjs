@@ -252,10 +252,12 @@ for (const when of ['pending', 'before paint', 'workspace pending', 'workspace v
     check(!handle.reveal() && !opacity && hides === 1 && reads === count, 'stale surface callback');
 }
 
-// The proxy and credential check belong to the caller. A session must
-// retire on any owner change, even if the original name comes back.
+// A launch must survive the credential lookup and every later paint.
+// Losing the name even briefly invalidates the session.
 for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during reveal',
-    'wrong name', 'wrong sender', 'no owner', 'no signal', 'unreadable']) {
+    'wrong name', 'wrong sender', 'no owner', 'no signal', 'unreadable',
+    'wrong pid', 'no pid', 'string pid', 'lookup error', 'already exited',
+    'disabled during lookup', 'replaced during lookup', 'exit during lookup', 'exit before reveal', 'exit before paint']) {
     const hooks = new Map();
     const signals = {
         connect(name, callback) {
@@ -271,8 +273,10 @@ for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during rev
     let lateReads = 0;
     const sender = ':1.7';
     let owner = when === 'no owner' ? null : sender;
+    const connection = {};
     const proxy = {
         ...signals,
+        get_connection: () => connection,
         get_name: () => when === 'wrong name' ? 'other.app' : APP_ID,
         get_name_owner() {
             if (when === 'unreadable')
@@ -280,15 +284,49 @@ for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during rev
             return owner;
         },
     };
-    const session = createSurfaceSession(env, watchedMain(signals), proxy, when === 'wrong sender' ? ':1.8' : sender);
+    let identifier = when === 'already exited' ? null : '123';
+    const child = {get_identifier: () => identifier};
+    let queries = 0;
+    const lookup = async (bus, name) => {
+        queries++;
+        check(bus === connection && name === sender, 'wrong credential query');
+        if (when === 'lookup error')
+            throw new Error('bus timeout');
+        if (when === 'wrong pid')
+            return 456;
+        if (when === 'string pid')
+            return '123';
+        return when === 'no pid' ? null : 123;
+    };
+    const session = createSurfaceSession(env, watchedMain(signals), proxy,
+        when === 'wrong sender' ? ':1.8' : sender, child, lookup);
     if (['wrong name', 'wrong sender', 'no owner', 'no signal', 'unreadable'].includes(when)) {
-        check(!session && !hooks.size, 'invalid session at ' + when);
+        check(!session && !hooks.size && !queries, 'invalid session at ' + when);
         continue;
     }
     const changed = hooks.get('notify::g-name-owner');
     let opacity = 0, hides = 0, reads = 0;
     const label = () => ({...surface, get_opacity: () => opacity, set_opacity: value => { opacity = value; },
         hide: () => { hides++; }});
+    const early = () => { reads++; return request; };
+    check(!session.prepare(sizes, early, label()) && !reads, 'prepared before verification');
+    if (when === 'disabled during lookup')
+        session.disable();
+    if (when === 'replaced during lookup') {
+        owner = ':1.8';
+        changed();
+        owner = sender;
+    }
+    if (when === 'exit during lookup')
+        identifier = null;
+    const ready = await session.ready;
+    if (['wrong pid', 'no pid', 'string pid', 'lookup error', 'already exited',
+        'disabled during lookup', 'replaced during lookup', 'exit during lookup'].includes(when)) {
+        check(!ready && !hooks.size && !session.prepare(sizes, early, label()) && !reads,
+            'accepted a failed or stale lookup at ' + when);
+        continue;
+    }
+    check(ready && queries === 1, 'missing launch check');
     const first = session.prepare(sizes, () => request, label());
     check(first && !session.prepare(sizes, () => request, label()), 'accepted overlapping requests');
     first.cancel();
@@ -307,12 +345,20 @@ for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during rev
     first.cancel();
     if (when === 'during prepare')
         check(!next && !lateReads, 'read the desktop after disable');
-    else if (when !== 'lost')
+    else if (when === 'exit before reveal') {
+        identifier = null;
+        check(!next.reveal() && reads === 1, 'observed a request after exit');
+    } else if (when !== 'lost')
         check(next.reveal() === (when !== 'during reveal'), 'wrong reveal at ' + when);
     const paint = hooks.get('before-paint');
-    if (when === 'disable')
+    if (when === 'exit before paint') {
+        identifier = null;
+        const before = reads;
+        paint();
+        check(reads === before, 'paint observed a request after exit');
+    } else if (when === 'disable') {
         session.disable();
-    else {
+    } else {
         owner = when === 'replaced' ? ':1.8' : null;
         changed();
         owner = sender;
@@ -324,7 +370,7 @@ for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during rev
     paint?.();
     changed();
     session.disable();
-    check(!next?.reveal() && !session.prepare(sizes, observe, label()) && reads === count,
+    check(queries === 1 && !next?.reveal() && !session.prepare(sizes, observe, label()) && reads === count,
         'retired session revived at ' + when);
 }
 

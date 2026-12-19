@@ -332,22 +332,47 @@ or session bus is needed.
 Run `node clients/linux/desktop/tests/snapshot.mjs` (or use `gjs -m`) to
 exercise the reader with synthetic windows, monitors and actor changes.
 
-## App exit and helper disable
+## Checking the launched process
 
 In the private headless command use `CACHIVACHE_TEST_SURFACE=pending-owner`
 or `CACHIVACHE_TEST_SURFACE=visible-owner` alone. Look for
-`Owner check passed` in each run. The first case keeps a label
-transparent after allocation. The second waits for a visible paint.
-Each case disables the session, then creates a fresh session and
-quits the fixture app. Both labels must be hidden by the first
-paint after disable or notification of owner loss. Neither a late
-reveal nor another owner of the same name can revive a session.
+`Launch check passed` and `Owner check passed` in each run. Keep
+the test on a private bus. The fixture starts a second child
+(`/usr/bin/cat` waiting on an empty pipe) and checks that the actual
+app's unique sender cannot be bound to this other process.
 
-- After verifying the fixture process and sender, Shell builds a local
-  `Gio.DBusProxy` for the app name without activation or property
-  loading. `createSurfaceSession(global, Main, proxy, sender)` watches
-  ownership before comparing the cached owner with that sender.
-  This check alone cannot authenticate the app.
+Call `createSurfaceSession(global, Main, proxy, sender, child, lookupPid)`
+only from a trusted launcher. The offline runner supplies these inputs.
+
+- `Main` comes from Shell. The proxy observes the well-known app name
+  on the private bus without activation or property loading.
+- `child` is the launcher's own `Gio.Subprocess`. Read the unique
+  sender from that child's private pipe. Never take a PID or a
+  process handle from a placement request.
+- `lookupPid(connection, sender)` asks the bus for
+  `GetConnectionUnixProcessID` on the proxy's connection with a
+  one-second timeout. The session watches ownership before starting
+  the query and checks the child and owner again after the reply.
+
+Reject a null session or a false result from `await session.ready`.
+Preparation returns null while the check is pending. Disable and
+ownership changes invalidate even a successful late reply. On reveal
+and before each paint the guard checks the local child identifier
+and cached owner without sending another bus request.
+
+This proves the match for a direct child on the fixture's bus. The
+installed app starts separately. Its trusted launch channel still
+needs to be designed and verified before integration.
+
+## App exit and helper disable
+
+The pending case keeps a label transparent after allocation. The
+visible case waits for a visible paint. Each case disables the
+session, then creates a fresh session and quits the fixture app.
+Both labels must be hidden by the first paint after disable or
+notification of owner loss. Neither a late reveal nor another
+owner of the same name can revive a session.
+
 - Use `session.prepare(sizes, observe, actor)` for one placement at a
   time. Cancel the old handle before preparing another. An ordinary
   withdrawal frees the slot. Call `session.disable()` before tearing

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 02:24 UTC by Codex.
+Updated 2026-12-19 02:48 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -34,18 +34,19 @@ Updated 2026-12-19 02:24 UTC by Codex.
 - Claude merged #726 (ordered commands), #728 (local speech names),
   #723 (resolver), #734 (declined closes), #738 (now playing)
   and #742 (spurious lookups and duplicate close notices). All 45
-  replay checks kept their cards. Claude has the dropped second
-  clause follow-up.
+  replay checks kept their cards. Codex cleared Claude’s drafts
+  #746 (two lookups) and #748 (play anything). Claude has the
+  hosted checks and merges.
 - Codex merged #730 and #732 (placement and workspace checks), #736
   (quiet service errors) and #740 (GTK view identity). Without a
   panel indicator host, open Cachivache to see service errors.
-- For #709, Claude cleared the tray change on #744. Codex has the
-  merge after CI. The results dot caused no extra window maps or focus
-  changes in 20 headless Mutter 48.7 runs. The requested GTK view
-  still took focus by its first frame in all 20. Codex has unread
-  tracking and a safe first frame next. Check the actual panel,
-  shadows and desktop icons on GNOME 50. Ask Sergio before installing
-  or enabling the extension.
+- Codex merged #744. For #709, the dot now tracks unread cards
+  on `agent/codex/unread-results`. In 20 isolated GTK trials a
+  notice kept the answer behind it unread. No extra maps or focus
+  changes from the tray in headless Mutter 48.7. Claude has review.
+- Codex has focus safety next. The requested GTK window still took
+  focus by its first frame. Verify the panel, shadows and icons on
+  GNOME 50. Ask Sergio before installing or enabling the extension.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -58,7 +59,7 @@ Updated 2026-12-19 02:24 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/3d20f88079c4662257af7823f7529b0b25927d93/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/96b7261fd8542d8b7a9dbbe061ae02dff9a66769/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1845,4 +1846,12 @@ Updated 2026-12-19 02:24 UTC by Codex.
   or focus changes for the indicator in 20 isolated Wayland runs.
 - Cleared #738 and #742, both merged by Claude. Claude cleared the
   tray change on #744. Codex has unread tracking and focus safety.
+- No ThinkPad changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 02:48 UTC, Codex
+- Merged #744 previously. On `agent/codex/unread-results` (#709),
+  three of nine results stayed unread until scrolled into view.
+  Read cards survived replay without another dot.
+- Cleared #748. Claude has #746, #748 and the unread review.
+  Codex has the merge after checks and first-frame focus next.
 - No ThinkPad changes. Sergio has #13, #188 and #531.

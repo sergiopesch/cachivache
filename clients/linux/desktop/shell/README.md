@@ -193,11 +193,13 @@ The existing tray still handles the waiting state. This experiment
 does not display any real result or change the installed app.
 
 1. Give `prepareSurface(global, Main, sizes, observe, actor)` a fresh
-   transparent actor. The observation supplies the stable request
+   transparent, detached `St.Label` with plain text and no separate
+   accessible name. The observation supplies the stable request
    context without a window exemption. All Meta windows count as
    potential blockers. Keep the handle from the start of allocation.
 2. Allocate at `handle.rect`, clipped, non-reactive and unable to
-   take focus. Call `handle.reveal()` once after allocation. It arms
+   take focus. Keep the outer size fixed while the label is empty.
+   Call `handle.reveal()` once after allocation. It arms
    the paint guard and checks the measured bounds against a fresh
    snapshot before raising opacity. Call `handle.cancel()` on Stop
    and before destruction, even while waiting for allocation. Test
@@ -486,6 +488,75 @@ before request 1 arrives, Stop for 2 and Mask for 3. Both cases check
 the label inside the receiving callback and on the next paint. Neither
 a foreign sender nor an older signal may hide the current label.
 This measures behaviour from delivery. It excludes bus latency.
+
+## Label accessibility during masking
+
+An invisible label can still expose its name and text through ATK.
+On Mutter 48.7 the synthetic label retained all 15 characters at
+zero opacity and after hiding. Removing the actor alone left the
+original text object readable.
+
+- Prepare the label before parenting it. The helper keeps the text
+  out of the attached label until the reveal guard passes. Leave
+  its text and accessibility properties under the helper's control
+  until cancellation.
+- Cancellation hides the label, clears its text and removes it from
+  its parent. The caller still destroys the actor. A cancelled
+  handle can never repopulate the label.
+- Look for `Accessibility check passed` in both [cancellation
+  tests](#stop-and-capture-mask). The test retains the same label
+  and child accessibility objects across the transition. Both start
+  empty. In the visible case both expose the synthetic result.
+  Stop and Mask must leave them empty and the label detached inside
+  the receiving callback and again at the next paint.
+
+These checks cover the local Shell objects only. They cannot revoke
+a copy held by an external client or verify a captured frame. The
+prototype sends no mask acknowledgement.
+
+## First painted frame after Stop and Mask
+
+Only in the disposable headless command above, add
+`CACHIVACHE_TEST_SURFACE=visible-frame` inside `env -i`. Use one
+unscaled virtual monitor. Run at 1366 × 768 and 1366 × 960. Expect
+`Frame check passed for Stop` and `Frame check passed for Mask`
+alongside the accessibility and cancellation checks.
+
+The opt-in test copies just the 320 × 88 synthetic label rectangle
+from the view framebuffer in Clutter's `after-paint` signal. It
+checks the blue fill and near-white lettering against the transparent
+baseline. Before the GTK fixture sends each interruption, the test
+arms a one-shot read for the first paint following delivery. It
+copies those pixels before returning from the signal, then compares
+all 112,640 RGBA bytes with the baseline in memory. A later redraw
+cannot replace that sample. No image is written to disk.
+
+This checks the compositor's view with a static background. It
+cannot establish what a screen share has already queued or when a
+client can safely resume capture. There is no mask acknowledgement.
+
+## Queued Wayland frames
+
+A clean paint does not empty a screen share's queue. The Linux
+[PipeWire reader](../../src/pw.rs) uses the producer's timestamp
+even when a buffer arrives late. A frame produced before the mask
+cannot prove freshness after it. A missing timestamp gives no proof.
+
+A new timestamp alone is insufficient. Shared memory can be reused.
+The reader skips empty or corrupt chunks, gaps, corrupt buffers,
+codec headers and frames that require a previous frame to decode.
+Skipping leaves the previous picture and its original age together.
+
+On Linux with PipeWire development headers and Clang, exercise the
+reader with synthetic shared memory and no running stream from the
+repository root.
+
+```sh
+cargo test --locked --manifest-path clients/Cargo.toml -p freefall-linux --features pipewire --lib pw::tests
+```
+
+These tests do not verify the timestamps of a live GNOME stream or
+authorize a capture.
 
 ## App exit and helper disable
 

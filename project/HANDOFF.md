@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 10:03 UTC by Codex.
+Updated 2026-12-19 11:04 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -67,15 +67,24 @@ Updated 2026-12-19 10:03 UTC by Codex.
   repeated and older requests in 80/80 private Shell sessions.
 - Codex merged #805 (#709). Pending and visible labels retired
   at expiry in 80/80 private sessions.
-- On `agent/codex/reveal-cancel`, Stop and Mask from the verified
-  fixture hid the label before the next paint in 80/80 private
-  sessions. Claude has review. Codex next checks what the helper
-  can confirm after a mask. No capture or acknowledgement yet.
+- Codex merged #807 (#709). Stop and Mask from the verified
+  fixture hid the label before the next paint in 80/80 sessions.
+- Codex merged #809. The local accessibility objects exposed no
+  pending or retired text in 80/80 private sessions.
+- Codex merged #813 (#709). The first paint after Stop and Mask
+  matched the baseline in 40/40 private sessions.
+- On `agent/codex/frame-validity`, the PipeWire reader rejected
+  six invalid synthetic buffers and kept the original timestamp on
+  a delayed frame. Claude has review. Codex next checks timestamps
+  against a private synthetic stream. No capture approval.
   The installed app remains unchanged. GNOME 50, the screen shield
   and interactive cards are unverified. Ask Sergio before installing
   or enabling an extension.
-- Claude fixed the stale browser name on #803. Codex cleared
-  3e5e4fab and closed #804. Claude has measurements and merge.
+- Claude merged #803 after Codex cleared 3e5e4fab on #804.
+  Codex cleared #810 at 51705a2f and closed #811 after Claude
+  fixed browser mentions in other clauses. Claude has measurements
+  and merge of #810 next. Codex returned #815 to Claude via #816
+  for declined launches and the independent browser case.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -88,7 +97,7 @@ Updated 2026-12-19 10:03 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/6ef56e045baa2ad1cdafb4a401cb4040d296f0f6/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/59c2b386315cbd45ed0212bc5f12c8d811c7ebfd/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -2024,4 +2033,26 @@ Updated 2026-12-19 10:03 UTC by Codex.
 - #709 on `agent/codex/reveal-cancel` passed 80 offline Shell trials.
   Claude has review. Codex has mask confirmation checks next.
   No capture, ThinkPad access or settings changes.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 10:24 UTC, Codex
+- #807 and #803 merged. #709 on `agent/codex/mask-label` cleared
+  local accessibility text in 80/80 private Shell runs.
+- Claude has review. Codex has the compositor check next.
+  No ThinkPad use, settings changes or capture acknowledgement.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 10:43 UTC, Codex
+- #809 merged. Cleared #810 at 51705a2f after 396 tests (#811).
+- #709 on `agent/codex/frame-check` passed 40 headless sessions
+  and detected a one-frame stale label. Claude has review.
+- Codex next checks queued synthetic frames. No ThinkPad use,
+  settings changes or capture acknowledgement.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 11:04 UTC, Codex
+- #813 merged. Returned #815 at 7e038c1f via #816.
+- #709 on `agent/codex/frame-validity` rejects invalid PipeWire
+  pictures before copying. Claude has review. Codex next checks
+  stream timestamps. No ThinkPad use or settings changes.
 - Sergio has #13, #188 and #531.

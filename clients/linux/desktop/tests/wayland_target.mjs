@@ -118,9 +118,9 @@ export async function run() {
             await checkTray(command, 1);
         print('Tray check passed. No extra maps or focus changes.');
         const mode = GLib.getenv('CACHIVACHE_TEST_SURFACE');
-        if (mode === 'pending-cancel' || mode === 'visible-cancel') {
+        if (mode === 'pending-cancel' || mode === 'visible-cancel' || mode === 'visible-frame') {
             const {checkInterrupt} = await import('./wayland_surface.mjs');
-            await checkInterrupt(child, sender, lookupPid, send, mode === 'visible-cancel', check, waitFor);
+            await checkInterrupt(child, sender, lookupPid, send, mode, check, waitFor);
             check(mapped === 1 && !focused.size && global.display.focus_window === other,
                 'interruption opened a window or changed focus');
             print('Cancellation check passed. Stop and mask retired the label before the next paint.');

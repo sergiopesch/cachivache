@@ -2114,15 +2114,21 @@ class Session:
                 return await self._out_of_time(t)
             return None
         calls = [c for c in decision.calls if c.name != "ignore"]
-        if len(calls) > 1:
+        if len(decision.calls) > 1:
             # Round 45: beside two weather questions the tool caller once
             # added a play with nothing named, and music he never asked for
             # started. Music with nothing named is the weakest thing a
-            # reader can claim: beside other calls it runs only when the
-            # classifier heard a request about the music as well.
+            # reader can claim: beside any other call (an "ignore" too) it
+            # runs only when the classifier, sure of itself, heard a
+            # request to play music; a pause or a skip is no such request.
             f = decision.fast
-            heard_music = f is not None and f.route in ("play_music", "music_control")
-            kept = [c for c in calls if heard_music or not self._plays_anything(c)]
+            heard_play = (
+                f is not None
+                and f.route == "play_music"
+                and (f.confidence or 0.0) >= deciding.FAST_CONFIDENCE_FROM
+                and (f.request or 0.0) >= deciding.FAST_REQUEST_FROM
+            )
+            kept = [c for c in calls if heard_play or not self._plays_anything(c)]
             if len(kept) != len(calls):
                 log(f"task {t.id} decide: a play with nothing named was left out")
                 calls = kept

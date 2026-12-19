@@ -296,6 +296,19 @@ def test_a_close_both_readers_heard_and_the_check_confirms_quits_the_app(monkeyp
     assert len(questions) == 1 and '"brave"' in questions[0]
 
 
+def test_the_quit_check_is_asked_at_its_own_measured_line(monkeypatch):
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close")
+    lines = []
+
+    async def sure(text, question, earlier=(), **kw):
+        lines.append(kw.get("yes_from"))
+        return True
+
+    monkeypatch.setattr(deciding, "sure", sure)
+    seen, _, _ = _go(monkeypatch, "Close Brave.")
+    assert _lines(seen) == ['quit "brave"'] and lines == [deciding.QUIT_SURE_FROM]
+
+
 @pytest.mark.parametrize(
     "said",
     [

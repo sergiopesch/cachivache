@@ -135,6 +135,12 @@ export async function run() {
         other.activate(global.get_current_time());
         await waitFor(() => global.display.focus_window === other, 'could not focus fixture');
         await sleep(350);
+        focused.clear();
+        if (GLib.getenv('CACHIVACHE_TEST_POPULATED') === '1') {
+            check(GLib.getenv('CACHIVACHE_TEST_WEBKIT') === '1', 'populated page requires WebKit');
+            await checkTray('populate', 2);
+            print('Population check passed. One unread answer behind status. No extra maps or focus changes.');
+        }
         const pending = await exchange('prepare');
         check(pending !== first, 'GTK recycled the request ID');
         const observe = context => ({stable: true, context, verifiedTarget: matches(view) ? view : null});

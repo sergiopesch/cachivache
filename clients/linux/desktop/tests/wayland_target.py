@@ -27,14 +27,20 @@ cancel_delivery = os.environ.get("CACHIVACHE_TEST_CANCEL_DELIVERY") == "1"
 
 
 def on_results(available, reveal=False, *, unread):
-    global confirming
+    global confirming, populating
     app._stage_results(available, reveal, unread=unread)
     results = app.stage_window.state.results
-    if awaiting_confirmation is not None and "c_first" in results and not unread:
+    if (ready_request or awaiting_confirmation) and unread != len(results):
         raise RuntimeError("view counted before Shell confirmation")
-    if "c_late" in results:
-        expected = {"c_late"} if cancel_switch else {"c_first", "c_late"}
-        if app.window.get_visible() or unread != (2 if cancel_delivery else 1) or results != expected:
+    if populating:
+        if result.get_mapped() or results != prior or unread != 1:
+            raise RuntimeError("previous answer did not stay unread behind status")
+        populating = False
+        print("populate", flush=True)
+    elif "c_late" in results:
+        expected = prior | ({"c_late"} if cancel_switch else {"c_first", "c_late"})
+        expected_unread = len(expected) if cancel_switch or cancel_delivery else 1
+        if app.window.get_visible() or unread != expected_unread or results != expected:
             raise RuntimeError("hidden update reopened the view or lost a result")
         print("background", flush=True)
     elif confirming is not None and "c_first" in results and not unread:
@@ -63,23 +69,34 @@ if os.environ.get("CACHIVACHE_TEST_WEBKIT") == "1":
     from cachivache_desktop.stage_window import StageWindow
 
     class FixtureStage(StageWindow):
-        # GTK can still report mapped after Shell has masked the actor.
-        # Hold one heading observation until Shell confirms the placement.
-        held = None
+        # The old heading can reappear as soon as GTK switches pages,
+        # even when Shell has already hidden the actor. Hold observations
+        # from the switch through confirmation, one per fixture answer.
+        def __init__(self, *args, **kwargs):
+            self.held = {}
+            super().__init__(*args, **kwargs)
 
         def _from_page(self, manager, value):
-            if awaiting_confirmation is not None:
+            if ready_request or awaiting_confirmation:
                 raw = value.to_string() if value is not None else ""
                 message = page_message(raw)
-                if message and message["type"] == "viewed" and message["card"] == "c_first":
-                    if self._mapped():
-                        self.held = raw
+                if message and message["type"] == "viewed":
+                    cid = message["card"]
+                    live = self.state.live.get(cid)
+                    if (
+                        cid in self.state.results
+                        and live
+                        and live.paint_seq == message["paint_seq"]
+                        and live.state == message["state"]
+                        and self._mapped()
+                    ):
+                        self.held[cid] = raw
                     return
             super()._from_page(manager, value)
 
         def confirm(self):
-            raw, self.held = self.held, None
-            if raw is not None:
+            held, self.held = self.held, {}
+            for raw in held.values():
                 self._apply(self.state.from_page(raw, mapped=self._mapped()))
 
     app.stage_window = FixtureStage(app, lambda *_: None, lambda *_: None, on_results=on_results)
@@ -93,6 +110,8 @@ print(json.dumps(dict(sender=app.get_dbus_connection().get_unique_name(), status
 
 # One trusted pipe per launch. The shared window, PID and GTK ID stay
 # the same across requests, so none of them identifies a withdrawal.
+prior = {"c_prior"} if os.environ.get("CACHIVACHE_TEST_POPULATED") == "1" else set()
+populating = False
 active_request = None
 pending_request = None
 ready_request = None
@@ -103,7 +122,7 @@ def forget_request(*_):
     global active_request, pending_request, ready_request, awaiting_confirmation, confirming
     active_request = pending_request = ready_request = awaiting_confirmation = confirming = None
     if app.stage_window:
-        app.stage_window.held = None
+        app.stage_window.held.clear()
 
 
 result.connect("unmap", forget_request)
@@ -111,6 +130,7 @@ result.connect("unmap", forget_request)
 
 def command(_source, _condition):
     global active_request, pending_request, ready_request, awaiting_confirmation, confirming
+    global populating
     line = sys.stdin.readline().removesuffix("\n")
     command_name, _, request_id = line.partition(" ")
     if line == "prepare":
@@ -149,20 +169,26 @@ def command(_source, _condition):
             app.stage_window.confirm()
         else:
             print(line, flush=True)
+    elif line == "populate":
+        populating = True
+        answer("c_prior")
     elif line == "other":
         other.present()
     elif line == "background":
         if app.window.get_visible() or not app.has_results:
             raise RuntimeError("withdrawal lost the result or reopened the view")
         if app.stage_window:
-            if cancel_switch:
-                if "c_first" in app.stage_window.state.live:
-                    raise RuntimeError("cancelled answer reached WebKit")
-            elif cancel_delivery:
-                if "c_first" not in app.stage_window.state.live or app.unread_results != 1:
-                    raise RuntimeError("masked delivery was lost or counted as viewed")
-            elif "c_first" not in app.stage_window.state.results or app.unread_results != 0:
-                raise RuntimeError("original answer missing or not viewed")
+            state = app.stage_window.state
+            expected = prior if cancel_switch else prior | {"c_first"}
+            # The delivery reply can precede WebKit's "shown" message.
+            # Check all live IDs now and the full result set on c_late.
+            if set(state.live) != expected or not prior.issubset(state.results):
+                raise RuntimeError("withdrawal lost an answer")
+            if cancel_switch or cancel_delivery:
+                if state.unread != len(state.results) or app.unread_results != max(1, state.unread):
+                    raise RuntimeError("masked answer counted as viewed")
+            elif state.results != expected or state.unread or app.unread_results:
+                raise RuntimeError("confirmed headings were not counted")
             answer("c_late")  # wait for the renderer to update the tray
         else:
             if bool(result.get_label()) == cancel_switch:
@@ -184,12 +210,12 @@ def command(_source, _condition):
         app.window.results.set_active(False)
         app.window.queue_draw()
     elif command_name == "reuse":
-        # Switch the empty page first. Shell may already have hidden
+        ready_request = request_id
+        # Switch before sending a new answer. Shell may already have hidden
         # the actor, so waiting for a frame here can stall withdrawal.
         app._stage_results(True, reveal=True, unread=1)
         if not result.get_mapped() or active_request != request_id:
             raise RuntimeError("switch lost its request")
-        ready_request = request_id
         print(line, flush=True)
     elif command_name == "retire":
         if request_id != active_request:

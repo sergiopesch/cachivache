@@ -2048,7 +2048,7 @@ class Session:
         lookup or None), or None when they are not safely run together:
         anything that is not music, playback or the sound (an app, a site,
         a close, the camera keep their own checks, one at a time), two
-        lookups or a lookup that is not said last, or two commands of one
+        lookups or a web question that is not said last, or two commands of one
         kind (the sound; play, pause or a search; next or previous): they
         undo or replace each other. A music search can only come first."""
         intents, kinds, lookup = [], [], None
@@ -2067,9 +2067,14 @@ class Session:
                 kinds.append("volume" if intent.kind == "volume" else "skip" if skip else "playback")
                 continue
             request = self._decided_request(call)
-            # Only as the last thing said: a command after a question may
-            # change what the question is about ("who sings this? next").
-            if request is None or call is not calls[-1]:
+            # A question only as the last thing said: a command after it may
+            # change what it is about ("who sings this? next"). A shop
+            # search or the weather is about nothing a command here changes
+            # (19 Dec: "show me white sneakers and then put on some lo-fi"
+            # showed the shoes and played nothing), so it may come first;
+            # the commands still go out at once and the card follows.
+            apart = call.name in ("shop", "weather")
+            if request is None or lookup is not None or not (apart or call is calls[-1]):
                 return None
             lookup = request
         if not intents or len(kinds) != len(set(kinds)):

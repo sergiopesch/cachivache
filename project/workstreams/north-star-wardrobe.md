@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking that GTK retires the masked Wayland surface on
+`agent/codex/retire-view` (#709). Verify quiet updates after withdrawal
+with only the cloud fixture and its own synthetic windows.
+
 Codex is testing withdrawal before a conflicting frame on
 `agent/codex/before-paint` (#709). Only the isolated Shell fixture
 may mask its own synthetic results window. No installation.

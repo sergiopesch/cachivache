@@ -24,6 +24,10 @@ in `project/decisions/` and offline placement examples.
 Codex is checking that the camera stays closed until its card is visible
 on `agent/codex/camera-visible` (#709, #526).
 
+Codex is implementing the Shell extension's placement calculation
+and revalidation on `agent/codex/shell-placement` (#709). Test with
+synthetic window bounds only. No installation or enablement.
+
 Codex is checking delayed card actions across Stop and replay on
 `agent/codex/stage-clicks` (#506, #261).
 

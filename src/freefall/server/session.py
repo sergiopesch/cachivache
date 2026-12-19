@@ -86,6 +86,15 @@ class _Lookup:
     photo: bool = False  # the camera, decided from the user's own utterance
 
 
+@dataclass(frozen=True)
+class _Run:
+    """A decided open that runs, as its own task, after the one before it
+    (a site and a program named in one sentence). Never planned."""
+
+    request: str
+    intent: object
+
+
 UNCLEAR_TITLE = "(unclear speech, nothing sent)"
 # A spoken request waiting behind an earlier one of the same utterance.
 QUEUED_TITLE = "Next request"
@@ -1742,6 +1751,14 @@ class Session:
         # grammar reads in his own words keeps its path (bot review, #699).
         tryon = clause is not None and answers.early_tryon(clause) is not None
         handed = self._handed.pop(t.id, None)
+        if isinstance(handed, _Run):
+            # Decided with the request before it: no model reads it again.
+            self._lookup_only.add(t.id)
+            await self._clear_stage(fresh)
+            if self._spent(began):
+                return await self._out_of_time(t)
+            await self.run_instant(t, handed.intent, budget=self._left(began))
+            return None
         if handed is not None:
             decided, request = handed, handed.request
             self._lookup_only.add(t.id)
@@ -2285,6 +2302,56 @@ class Session:
             return None
         return requests
 
+    async def _site_and_app(self, t, calls, said, decision, began):
+        """ "Open GitHub and Calculator": a site and a program named as two
+        requests in one sentence (handoff 19 Dec: the program was dropped).
+        Each opens with every check it has alone, the site's included, in
+        the order the step named them; the second is queued behind the
+        first and never runs if the first failed or was stopped. _DECIDED,
+        or None to go on as before (one of them has no direct line, the
+        program is not in his words, a question or a refusal, a client
+        that would not wait for the second, or another chain under way)."""
+        from ..tools import answer as answers
+        from ..tools import decide as deciding
+
+        if (
+            "requests.queue" not in self.capabilities
+            or self.chain_rest
+            or (self.chain is not None and not self.chain.done())
+            or answers.wondered(said)
+        ):
+            return None
+        site = next(c for c in calls if c.name == "open_site")
+        app = next(c for c in calls if c.name == "open_app")
+        name = " ".join(str(app.args.get("name") or "").split())
+        heard = said.replace("\u2019", "'").replace("\u2018", "'")
+        # The program in his own words, and not the browser he put the site in.
+        if not self._said_words(deciding.Call("open_app", {"query": name}), heard) or self._asked_in(heard, name):
+            return None
+        command = self._decided_command(app)
+        program = None if command is None else self._routed_intent(command, said)
+        if program is None or program is self._REFUSED_OPEN or not program.app_only:
+            return None
+        try:
+            # The confirming question shares the task's one limit.
+            async with asyncio.timeout(self._left(began)):
+                page = await self._decided_site(t, site, said, decision)
+        except TimeoutError:
+            page = None
+        if self._spent(began):
+            return await self._out_of_time(t)
+        if page is None:
+            return None
+        first, second = (page, program) if calls[0] is site else (program, page)
+        log(f"task {t.id} decide: a site and a program, one after another")
+        title = f"open {name}" if second is program else f"open {site.args.get('site')}"
+        self._follow_with(t, [_Run(title, second)])
+        await self._clear_stage(True)
+        if self._spent(began):
+            return await self._out_of_time(t)
+        await self.run_instant(t, first, budget=self._left(began))
+        return _DECIDED
+
     def _follow_with(self, t, requests):
         """The decided lookups after the first: listed as queued tasks now,
         each started when the one before it has ended, like spoken requests
@@ -2321,9 +2388,10 @@ class Session:
                         break
                     self._adopt = self.chain_rest[0]
                     self._chain_later = True
-                    self._decided_next = _Lookup(request)
+                    self._decided_next = request if isinstance(request, _Run) else _Lookup(request)
                     try:
-                        started = await self.start(request, user=True, stt_ms=0)
+                        text = request.request if isinstance(request, _Run) else request
+                        started = await self.start(text, user=True, stt_ms=0)
                     except (ValueError, DryRunOnly) as exc:  # refused before it began
                         log(f"chain: lookup not started: {redact(type(exc).__name__)}")
                         break
@@ -2488,6 +2556,10 @@ class Session:
             site = next(c for c in calls if c.name == "open_site")
             app = next(c for c in calls if c.name == "open_app")
             calls = [deciding.Call("open_site", {**site.args, "browser": app.args.get("name")})]
+        if len(calls) == 2 and {c.name for c in calls} == {"open_site", "open_app"}:
+            opened = await self._site_and_app(t, calls, said, decision, began)
+            if opened is not None:
+                return opened
         call = calls[0]
         if len(calls) > 1:
             # 19 Dec, round 37: "unmute and next", "turn it down, who's

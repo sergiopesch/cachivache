@@ -1197,10 +1197,11 @@ FRANCE = ("web_answer", {"question": "What is the capital of France?"})
 PERU = ("web_answer", {"question": "What is the capital of Peru?"})
 
 
-def _all(monkeypatch, said, *, capabilities=QUEUE, fail_on=None, stop_after=None):
+def _all(monkeypatch, said, *, capabilities=QUEUE, fail_on=None, stop_after=None, fail_line=None):
     """Say `said` and wait for every task of the turn; returns (events,
     planned, requests the answer tier got, task titles in order, times the
-    decision step was asked)."""
+    decision step was asked). Command lines succeed, except `fail_line`,
+    which the client answers with "no such program"."""
     planned, asked = [], []
 
     async def answer(request, provider, key, **k):
@@ -1229,6 +1230,14 @@ def _all(monkeypatch, said, *, capabilities=QUEUE, fail_on=None, stop_after=None
                             seen.append(json.loads(await ws.recv()))
                     except TimeoutError:
                         continue
+                    if seen[-1]["type"] == "computer.commands":
+                        results = []
+                        for c in seen[-1]["data"]["cmds"]:
+                            result = dict(cmd_id=c["cmd_id"], at=1, ok=True)
+                            if c["line"] == fail_line:
+                                result.update(ok=False, error="unknown_app: no app or folder called that")
+                            results.append(result)
+                        await _send(ws, "computer.command.results", results=results)
                     if stop_after and len(asked) >= stop_after and not s.stopping:
                         await s.stop()
             return seen, [t.title for t in s.tasks.list()], [t.status for t in s.tasks.list()]
@@ -1945,3 +1954,58 @@ def test_a_question_about_a_site_in_a_browser_opens_nothing(monkeypatch):
     _decides(monkeypatch, ("open_site", {"site": "github.com", "browser": "Firefox"}), fast=BOTH)
     seen, planned, asked = _go(monkeypatch, "How do I open GitHub in Firefox?", capabilities=IN_APP)
     assert not _sent(seen) and not planned
+
+
+SITE_AND_APP = (*IN_APP, "requests.queue")
+GITHUB_ON = ("open_site", {"site": "github.com"})
+CALCULATOR = ("open_app", {"name": "Calculator"})
+
+
+@pytest.mark.parametrize(
+    "calls, lines",
+    [
+        ((GITHUB_ON, CALCULATOR), ['open "https://github.com/"', 'open "Calculator"']),
+        ((CALCULATOR, GITHUB_ON), ['open "Calculator"', 'open "https://github.com/"']),
+    ],
+)
+def test_a_site_and_a_program_in_one_sentence_both_open_in_order(monkeypatch, calls, lines):
+    # Handoff 19 Dec: "Open GitHub and Calculator" opened one of them.
+    _decides(monkeypatch, *calls, fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Open GitHub and Calculator.", capabilities=SITE_AND_APP)
+    assert [line for line, address in _sent(seen)] == lines
+    assert _no_address(seen) and not planned and not asked and states == ["done", "done"]
+
+
+@pytest.mark.parametrize(
+    "said, calls, kw",
+    [
+        # A client that would not wait for the second: the first only, as before.
+        ("Open GitHub and Calculator.", (GITHUB_ON, CALCULATOR), {"capabilities": IN_APP}),
+        # A program he never named is not opened beside the site.
+        ("Open GitHub and the sums app.", (GITHUB_ON, CALCULATOR), {}),
+    ],
+)
+def test_a_site_and_a_program_open_together_only_when_safe(monkeypatch, said, calls, kw):
+    _decides(monkeypatch, *calls, fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, said, **{"capabilities": SITE_AND_APP, **kw})
+    assert 'open "Calculator"' not in [line for line, address in _sent(seen)]
+    assert len(titles) == 1
+
+
+@pytest.mark.parametrize("said", ["How do I open GitHub and Calculator?", "Don't open GitHub and Calculator."])
+def test_a_question_or_a_refusal_opens_neither(monkeypatch, said):
+    _decides(monkeypatch, GITHUB_ON, CALCULATOR, fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(monkeypatch, said, capabilities=SITE_AND_APP)
+    assert 'open "Calculator"' not in [line for line, address in _sent(seen)] and len(titles) == 1
+
+
+def test_the_second_open_never_runs_after_the_first_failed(monkeypatch):
+    _decides(monkeypatch, CALCULATOR, GITHUB_ON, fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, planned, asked, titles, states = _all(
+        monkeypatch, "Open Calculator and GitHub.", capabilities=SITE_AND_APP, fail_line='open "Calculator"'
+    )
+    assert [line for line, address in _sent(seen)] == ['open "Calculator"'] and not planned

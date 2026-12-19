@@ -17,6 +17,11 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking fractional scale placement on
+`agent/codex/surface-scale` (#709), following #788. Exercise
+the synthetic Shell label at 125% in an isolated compositor.
+Keep the prototype separate from the installed app.
+
 Codex is testing withdrawal on overview and session lock on
 `agent/codex/surface-privacy` (#709), following #786. Check
 pending and visible labels offline, including a return to the

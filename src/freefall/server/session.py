@@ -245,6 +245,7 @@ class Session:
         self._adopt = None
         self._chain_later = False
         self._working: str | None = None  # this request's "working" card, until a result takes its id
+        self._asked: tuple[str, int] | None = None  # (that card, its acceptance mark) of a spoken request
         self._working_up: str | None = None  # the same id, kept until the request ends, for the clean-up
         self._closing = None  # the Stop started by closing a working card
         self._closed_request = None  # the task whose working card the user closed, until that Stop ends
@@ -361,6 +362,7 @@ class Session:
             # The user closed this request's working card and its Stop has
             # not run yet: the request ends here, as the Stop would end it.
             raise asyncio.CancelledError
+        card = self._asked_result(card)
         delivered = await self.stage.publish(
             card,
             owner=self,
@@ -371,6 +373,24 @@ class Session:
             on_dismiss=on_dismiss,
         )
         return delivered > 0
+
+    def _asked_result(self, card):
+        """Sergio, 18 Dec: what he asked for aloud may appear once by
+        itself; nothing else opens or raises a window. The first result that
+        takes the place of a spoken request's working card carries that
+        card's acceptance mark as data.reveal_mono_us (#709, #720). Used
+        once: a working card, an error, an update of the result, a retry
+        and every other card go without it."""
+        asked = getattr(self, "_asked", None)
+        if asked is None or card.get("id") != asked[0]:
+            return card
+        data = card.get("data")
+        if not isinstance(data, dict) or data.get("variant") == "working":
+            return card
+        self._asked = None  # whatever comes first on that id uses it up
+        if card.get("state") == "error":
+            return card
+        return dict(card, data=dict(data, reveal_mono_us=asked[1]))
 
     async def _refuse(self, code: str, message: str, *, heard: bool = False, notice_code: str | None = None) -> None:
         """Tell the user a request was refused or failed: a small card that
@@ -421,12 +441,13 @@ class Session:
         cid, self._working = getattr(self, "_working", None), None
         return cid or card_id()
 
-    async def _show_working(self, label: str, accepted: float) -> None:
+    async def _show_working(self, label: str, accepted: float, spoken: bool = False) -> None:
         """Something on screen the moment a request is accepted (#436): a
         quiet pending card with a label from a closed list, never the user's
         words. Never waits: skipped while a screen capture holds the stage."""
         from .cards import working_card
 
+        self._asked = None
         if self.stage is None or self.live_masks or self.stage.masked_now:
             return
         card = working_card(label, (time.monotonic() - accepted) * 1000, accepted_mono=accepted)
@@ -436,6 +457,9 @@ class Session:
         try:
             if await self.show_card(card, keep_undelivered=False, on_dismiss=self._working_closed):
                 self._working = card["id"]
+                if spoken:
+                    # The same whole microseconds the working card carried.
+                    self._asked = (card["id"], card["data"]["accepted_mono_us"])
             else:
                 self._working_up = None  # no window took it: nothing is kept
         except ValueError as exc:  # a card the hub refused: log no content
@@ -463,7 +487,7 @@ class Session:
         """The request ended or went to the planner: a working card that no
         result replaced (Stop, an answer shown as a notification) comes down."""
         cid = getattr(self, "_working_up", None)
-        self._working = self._working_up = None
+        self._working = self._working_up = self._asked = None
         # Also when a result took the id but its card never reached the
         # stage (shown as a notification instead): "working" must not stay.
         if cid is not None and self.stage is not None and self.stage.is_working(cid):
@@ -1692,7 +1716,7 @@ class Session:
                 if answers.weather_place(request)
                 else "working"
             )
-            await self._show_working(label, accepted)
+            await self._show_working(label, accepted, spoken)
         if request != t.title:
             # The task list, follow-up history and the planner's prompt all
             # read the title: keep only the request there too.

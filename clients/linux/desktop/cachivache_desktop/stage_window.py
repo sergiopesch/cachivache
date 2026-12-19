@@ -138,18 +138,29 @@ class StageWindow:
             self._apply(self.state.gone())
 
     def _from_page(self, _manager, value) -> None:
-        self._apply(self.state.from_page(value.to_string() if value is not None else ""))
+        raw = value.to_string() if value is not None else ""
+        self._apply(self.state.from_page(raw, mapped=self._mapped()))
+
+    def _mapped(self):
+        root = self.view.get_root()
+        surface = root.get_surface() if root else None
+        return (
+            self.view.get_mapped()
+            and surface is not None
+            and surface.get_mapped()
+            and not surface.get_state() & Gdk.ToplevelState.MINIMIZED
+        )
 
     def _apply(self, effects) -> None:
         for effect in effects:
             what = effect[0]
             if what == "run":
                 self.view.evaluate_javascript(receive_script(effect[1]), -1, None, None, None, None, None)
-            elif what in ("present", "hide"):
+            elif what in ("present", "hide", "results"):
                 if self.on_results is not None:
                     # In the desktop app, only an explicit user action can
                     # reveal the view inside the existing status window.
-                    self.on_results(what == "present", *effect[1:])
+                    self.on_results(what != "hide", *effect[1:], unread=self.state.unread if what != "hide" else 0)
                 elif what == "present":
                     self.window.present()  # standalone renderer fixtures
                 else:
@@ -177,14 +188,7 @@ class StageWindow:
                     f"stage: card {effect[1]} {effect[2]} painted in {elapsed:.0f} ms{timing}{suffix}", file=sys.stderr
                 )
             elif what == "disclosed" and self.on_shown is not None:
-                root = self.view.get_root()
-                surface = root.get_surface() if root else None
-                if (
-                    self.view.get_mapped()
-                    and surface is not None
-                    and surface.get_mapped()
-                    and not surface.get_state() & Gdk.ToplevelState.MINIMIZED
-                ):
+                if self._mapped():
                     self.on_shown(effect[1], effect[2])
             elif what == "working_latency":
                 print(f"stage: working card acceptance to paint {effect[1] * 1000:.1f} ms", file=sys.stderr)

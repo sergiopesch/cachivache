@@ -55,6 +55,7 @@ def main():
     stage.show(result)
     wait_for(lambda: app.has_results)
     assert app.window is None
+    assert app.unread_results == 1
     # A requested answer is also the first window after a cold start.
     mark = time.monotonic_ns() // 1000
     stage.show(working | {"data": dict(working["data"], accepted_mono_us=mark)})
@@ -65,6 +66,8 @@ def main():
     stage.show(result | {"data": {"text": "Synthetic answer"}})
     wait_for(lambda: app.window is not None and stage.view.get_mapped())
     assert app.window.results.get_active()
+    wait_for(lambda: not app.unread_results)
+    assert app.has_results
     stage.show({"type": "dismiss", "id": "work"})
     wait_for(lambda: not app.window.get_mapped())
     assert not app.has_results
@@ -76,6 +79,20 @@ def main():
     wait_for(lambda: status.get_mapped() and status.results.get_mapped())
     assert not stage.view.get_mapped()
     assert stage.view.get_root() == status
+    # This notice hides the earlier answer. Reading it cannot clear both.
+    stage.show(dict(type="card", id="note", kind="status", state="error", title="Notice", data={"variant": "notice"}))
+    wait_for(lambda: app.unread_results == 2)
+    status.results.set_active(True)
+    wait_for(lambda: app.unread_results == 1 and "note" not in stage.state.arrived)
+    assert "note" in stage.state._viewed and "work" not in stage.state._viewed
+    stage.show({"type": "dismiss", "id": "note"})
+    wait_for(lambda: not app.unread_results)
+    assert app.has_results
+    status.results.set_active(False)
+    with patch.object(stage, "on_results", wraps=stage.on_results) as update:
+        stage.show(result)
+        wait_for(lambda: update.called)
+        assert not app.unread_results
     with patch.object(status, "present", wraps=status.present) as present:
         status.close()
         wait_for(lambda: not status.get_mapped())
@@ -100,6 +117,7 @@ def main():
         stage.show(notice)
         wait_for(lambda: bool(reported))
         assert reported.pop() == ("tryon", "synthetic")
+        wait_for(lambda: not app.unread_results)
         confirmed = []
         app.stage = SimpleNamespace(send_masked=confirmed.append)
         app._stage_msg({"type": "mask", "seq": 1})
@@ -110,6 +128,7 @@ def main():
         stage.show(notice)
         wait_for(lambda: app.has_results)
         assert not stage.view.get_mapped() and not status.get_mapped()
+        assert not app.unread_results
         present.assert_not_called()
         deadline = time.monotonic() + 2.5
         wait_for(lambda: time.monotonic() >= deadline)

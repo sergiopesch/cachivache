@@ -189,6 +189,10 @@ def test_talk_that_is_not_a_request_runs_nothing(monkeypatch):
         (("shop", {"query": "black jackets"}), "shop for black jackets"),
         (("weather", {"place": "Madrid"}), "what's the weather in Madrid"),
         (("weather", {"place": None}), "what's the weather"),
+        (("weather", {"place": "Lisbon", "when": "tomorrow"}), "what's the weather in Lisbon tomorrow"),
+        (("weather", {"place": None, "when": "later today"}), "what's the weather later today"),
+        (("weather", {"place": "Madrid", "when": "Now"}), "what's the weather in Madrid"),
+        (("weather", {"place": "Madrid", "when": None}), "what's the weather in Madrid"),
     ],
 )
 def test_a_decided_lookup_goes_to_the_answer_tier_as_that_request(monkeypatch, call, request_text):
@@ -385,7 +389,15 @@ def test_a_made_up_lookup_is_dropped_when_the_classifier_heard_no_request(monkey
     assert len(errors) == 1 and "didn't sound like a request" in errors[0]
 
 
-@pytest.mark.parametrize("fast", [("ignore", "none", 0.6, 0.9), ("weather", "none", 0.5, 0.08), None])
+@pytest.mark.parametrize(
+    "fast",
+    [
+        ("ignore", "none", 0.6, 0.9),
+        ("weather", "none", 0.5, 0.08),
+        ("ignore", "none", 0.43, 0.08),  # round 44: the largest of several small scores
+        None,
+    ],
+)
 def test_a_lookup_is_kept_unless_the_classifier_is_sure_nothing_was_asked(monkeypatch, fast):
     _decides(monkeypatch, ("web_answer", {"question": "Will it rain later?"}), fast=fast)
     out = answers.Outcome("answer", "Done.", ms={"route": 1.0})

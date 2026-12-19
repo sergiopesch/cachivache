@@ -30,8 +30,15 @@ clients/linux/desktop/install.sh --uninstall
 ### Viewing results
 
 A card arriving in the background leaves your current window alone.
-When the menu says **Show Cachivache · Results available**, open
-Cachivache and select **Results** in its header. The cards use that
+A solid dot at the upper right of the top bar icon means you have unread
+results. The menu shows the count, for example **Show Cachivache · 2 unread**.
+An updating answer counts once. A card counts as read when at least half
+its heading appears in the Results view. Cards hidden behind a notice or
+below the visible area stay unread. When the last one is read, the dot
+disappears and the menu says **Show Cachivache · Results available**.
+
+Open Cachivache
+and select **Results** in its header. The cards use that
 same window. Select **Results** again to return to status. Closing
 the window while viewing results dismisses them. A capture mask hides
 the window and clears the cards, including any provider notice. Replayed
@@ -165,10 +172,11 @@ shortcut hint and resolves the logo and six status icons through GTK.
 It checks that the headline, icon and action fit inside the window, and
 verifies the primary action and close behaviour.
 
-The fixture also asks GTK to paint the six symbolic icons in black and
-white at 16, 20 and 24 px. It checks the colour of pixels with at least
-75% opacity. These must cover at least one eighth of each tile and differ
-in position across at least a tenth of the tile for every pair of states.
+The fixture also asks GTK to paint all six symbolic icons with and
+without the results dot in black and white at 16, 20 and 24 px. It
+checks the colour of pixels with at least 75% opacity. These must
+cover at least one eighth of each tile and differ in position across at least a tenth of the tile for every pair of states.
+The dot must add at least 1/32 of the tile in the upper-right corner.
 These thresholds catch faint or duplicated artwork. Only the icon texture
 is read in memory. Check legibility in the installed GNOME panel separately.
 

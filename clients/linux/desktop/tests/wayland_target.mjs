@@ -73,6 +73,27 @@ export async function run() {
         await waitFor(() => global.display.focus_window?.get_pid() === pid, 'no initial focus');
         const other = global.display.focus_window;
         check(other?.get_pid() === pid && !matches(other), 'wrong initial focus');
+        // Observe the exported tray properties even without a panel host.
+        // The synthetic configuration error exercises the attention icon.
+        focused.clear();
+        for (const command of ['waiting', 'waiting', 'clear']) {
+            send(command);
+            const [reply] = await stream.read_line_async(GLib.PRIORITY_DEFAULT, null);
+            check(new TextDecoder().decode(reply) === 'updated', 'missing tray update');
+            const suffix = command === 'clear' ? 'error' : 'error-results';
+            for (const prop of ['IconName', 'AttentionIconName']) {
+                const result = await Gio.DBus.session.call(sender, '/StatusNotifierItem',
+                    'org.freedesktop.DBus.Properties', 'Get',
+                    new GLib.Variant('(ss)', ['org.kde.StatusNotifierItem', prop]),
+                    null, Gio.DBusCallFlags.NONE, 1000, null);
+                const icon = result.deepUnpack()[0].deepUnpack();
+                check(icon === `io.github.sergiopesch.Cachivache-${suffix}-symbolic`, 'wrong tray icon');
+            }
+            await sleep(100);
+            check(mapped === 1 && !focused.size && global.display.focus_window === other,
+                'background tray update mapped a window or changed focus');
+        }
+        print('Tray check passed. No extra maps or focus changes.');
         send('result');
         await waitFor(() => firstFrame, 'no matched first frame');
         await sleep(250);

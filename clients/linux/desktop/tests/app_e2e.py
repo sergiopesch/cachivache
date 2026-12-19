@@ -299,8 +299,9 @@ def drive():
         icons = Path(prop("IconThemePath"))
         assert icons.is_absolute()
         for phase in Phase:
-            svg = icons / f"{icon_name(phase)}.svg"
-            assert svg.is_file(), f"Panel cannot find {svg.name} in {icons}"
+            for available in (False, True):
+                svg = icons / f"{icon_name(phase, has_results=available)}.svg"
+                assert svg.is_file(), f"Panel cannot find {svg.name} in {icons}"
         wait(lambda: prop("IconName").endswith("-idle-symbolic"), "the idle icon")
         wait(lambda: "✓ “open firefox please” 0.8 s" in labels(), "the finished request in the menu")
         wait(lambda: "Ready: Hold Super+T to talk · tap for hands-free" in labels(), "the ready line")
@@ -308,9 +309,21 @@ def drive():
         assert len(list((tmp / "cachivache").glob("launch-*.token"))) == 1, "expected a private launch token"
         log = (tmp / "state" / "cachivache" / "logs" / "client.log").read_text()
         assert "open firefox" not in log and "<4 words, not kept>" in log, log
+        # A background result marks the current phase without activating
+        # the tray. The dot follows a phase change until the last result goes.
+        GLib.idle_add(lambda: Gio.Application.get_default()._stage_results(True, unread=2))
+        wait(lambda: prop("IconName") == icon_name(Phase.IDLE, has_results=True), "ready with results")
+        assert "Show Cachivache · 2 unread" in labels()
+        assert prop("Status") == "Active"
         remember_client()
         click("Pause listening")
+        wait(lambda: prop("IconName") == icon_name(Phase.PAUSED, has_results=True), "muted with results")
+        GLib.idle_add(lambda: Gio.Application.get_default()._stage_results(True, unread=0))
+        wait(lambda: "Show Cachivache · Results available" in labels(), "read cards remain available")
+        assert prop("IconName") == icon_name(Phase.PAUSED)
+        GLib.idle_add(lambda: Gio.Application.get_default()._stage_results(False, unread=0))
         wait(lambda: prop("IconName").endswith("-muted-symbolic"), "the paused icon")
+        wait(lambda: "Show Cachivache" in labels(), "last card retired")
         wait(lambda: not clients[0].exists(), "the client to stop")
         assert port_open(brain_port), "pause must keep the brain warm"
         click("Resume listening")

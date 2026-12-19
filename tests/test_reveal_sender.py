@@ -1,0 +1,96 @@
+"""Offline app side of the GNOME Shell placement prototype."""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "clients/linux/desktop/shell"))
+
+from reveal_sender import RevealSender  # noqa: E402
+
+
+def test_old_callback_cannot_send_on_either_binding_or_consume_the_new_request():
+    old, fresh = [], []
+    sender = RevealSender()
+    assert sender.queue() is None
+    sender.bind(old.append)
+    first = sender.queue()
+    sender.bind(fresh.append)
+    second = sender.queue()
+    first()
+    assert old == fresh == []
+    second()
+    first()
+    second()
+    assert old == [] and fresh == [2]
+
+
+def test_disconnect_and_replacement_spend_their_numbers():
+    sent = []
+    sender = RevealSender()
+    sender.bind(sent.append)
+    lost = sender.queue()
+    sender.bind(None)
+    lost()
+    assert sender.queue() is None
+    sender.bind(sent.append)
+    replaced = sender.queue()
+    latest = sender.queue()
+    replaced()
+    latest()
+    assert sent == [3]
+
+
+def test_stop_or_mask_covers_queued_and_in_flight_results():
+    sent = []
+    sender = RevealSender()
+    sender.bind(sent.append)
+    assert sender.withdraw() is None
+    sender.queue()()
+    delayed = sender.queue()
+    assert sender.withdraw() == 2
+    delayed()
+    assert sent == [1]
+    sender.queue()()
+    assert sender.withdraw() == 3
+    assert sent == [1, 3]
+
+
+def test_failed_send_cannot_retry_or_erase_a_reentrant_request():
+    sender = RevealSender()
+    pending = []
+    sent = []
+
+    def emit(number):
+        sent.append(number)
+        if number == 1:
+            pending.append(sender.queue())
+            raise OSError("send failed")
+
+    sender.bind(emit)
+    first = sender.queue()
+    with pytest.raises(OSError):
+        first()
+    first()
+    pending.pop()()
+    assert sent == [1, 2]
+
+
+def test_uint32_exhaustion_stays_closed_across_reconnect():
+    sent = []
+    sender = RevealSender()
+    sender._issued = 2**32 - 2
+    sender.bind(sent.append)
+    sender.queue()()
+    sender.bind(sent.append)
+    assert sender.queue() is None
+    assert sender.withdraw() == 2**32 - 1
+    assert sent == [2**32 - 1]
+    sender = RevealSender()
+    sender.bind(sent.append)
+    sender._issued = 2**32 - 2
+    final = sender.queue()
+    assert sender.queue() is None
+    final()
+    assert sent == [2**32 - 1]

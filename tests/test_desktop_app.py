@@ -244,6 +244,9 @@ def test_the_menu_offers_what_fits_the_state():
         "Pause listening",
     ]
     assert "API keys…" in labels(items) and labels(items)[-1] == "Quit Cachivache"
+    waiting = menu_mod.build(ready, autostart=False, has_keys=True, has_results=True)
+    show = next(i for i in waiting if i.action == "show")
+    assert show.id == menu_mod.IDS["show"] and show.label == "Show Cachivache · Results available"
     paused = menu_mod.build(Status(phase=Phase.PAUSED), autostart=True, has_keys=False)
     assert "Resume listening" in labels(paused) and "API keys…" not in labels(paused)
     assert next(i for i in paused if i.action == "autostart").toggle is True

@@ -71,6 +71,8 @@ class CachivacheApp(BaseApp):
         self._stage_source: object | None = None
         self.stage_ready = False
         self.stage_window = None
+        self.has_results = False
+        self.results_only = False
         self.stage_port: int | None = None
         self.quitting = False
         self.started = False
@@ -107,7 +109,7 @@ class CachivacheApp(BaseApp):
                     from . import stage_window
 
                     self.stage_window = stage_window.create(
-                        self, self._stage_action, self._stage_page, self._stage_shown
+                        self, self._stage_action, self._stage_page, self._stage_shown, on_results=self._stage_results
                     )
                 except (ValueError, ImportError) as e:
                     print(f"stage off: {e}", file=sys.stderr)
@@ -127,8 +129,9 @@ class CachivacheApp(BaseApp):
         first = not self.started
         if first:
             self.started = True
-            self.do("start")
-        if not first or "--background" not in args:
+            if self.supervisor is not None:
+                self.do("start")
+        if "--background" not in args:
             self.do("show")
         return 0
 
@@ -145,6 +148,10 @@ class CachivacheApp(BaseApp):
             seq, link = msg.get("seq"), self.stage
             if not isinstance(seq, int) or link is None:
                 return False
+            # Removing the embedded view would otherwise expose recent
+            # requests on the status page just before a hosted capture.
+            if self.window is not None:
+                self.window.set_visible(False)
             if self.stage_window is None:
                 link.send_masked(seq)  # nothing on screen to hide
             else:
@@ -189,6 +196,18 @@ class CachivacheApp(BaseApp):
     def _stage_shown(self, card: str, ack: str) -> None:
         if self.stage is not None and not self.quitting:
             self.stage.send_shown(card, ack)
+
+    def _stage_results(self, available: bool, reveal: bool = False) -> None:
+        if not self.quitting and self.has_results != available:
+            # On Stop, never uncover the status history in a window that
+            # appeared solely to show a spoken result.
+            if not available and self.results_only and self.window.results.get_active():
+                self.window.set_visible(False)
+            self.has_results = available
+            self.refresh()
+
+        if available and reveal and not self.quitting and StatusWindow is not None:
+            self.show_window(results=True)
 
     def _stage_ready(self, ready: bool) -> bool:
         # Ready only after the brain accepted this launch's token; an adopted
@@ -246,7 +265,10 @@ class CachivacheApp(BaseApp):
         self.status.phase, self.status.detail = self.compute_phase()
         if self.tray:
             items = menu_mod.build(
-                self.status, autostart_path().exists(), bool(self.config and self.config.keys_command)
+                self.status,
+                autostart_path().exists(),
+                bool(self.config and self.config.keys_command),
+                has_results=self.has_results,
             )
             hint = self.status.hint
             self.tray.update(
@@ -258,6 +280,7 @@ class CachivacheApp(BaseApp):
             )
         if self.window is not None:
             self.window.render(self.status)
+            self.window.set_results_available(self.has_results)
 
     def notify_error(self, title: str, body: str) -> None:
         n = Gio.Notification.new(title)
@@ -270,6 +293,9 @@ class CachivacheApp(BaseApp):
         sup = self.supervisor
         if action == "show":
             self.show_window()
+        elif action == "dismiss_results":
+            if self.stage_window is not None:
+                self.stage_window.dismiss_all()
         elif action == "quit":
             self.quit_all()
         elif action == "logs":
@@ -309,7 +335,7 @@ class CachivacheApp(BaseApp):
 
         threading.Thread(target=run, daemon=True).start()
 
-    def show_window(self) -> None:
+    def show_window(self, *, results: bool = False) -> None:
         if StatusWindow is None:
             n = Gio.Notification.new(f"Cachivache: {self.status.headline}")
             n.set_body(self.status.hint or self.status.detail or "Running in the top bar.")
@@ -317,8 +343,21 @@ class CachivacheApp(BaseApp):
             return
         if self.window is None:
             self.window = StatusWindow(self, self.do)
+            if self.stage_window is not None:
+                self.stage_window.window.set_child(None)
+                self.window.attach_results(self.stage_window.view)
+        self.window.set_results_available(self.has_results)
         self.window.render(self.status)
-        self.window.present()
+        if results:
+            # Select the result before mapping, so Recent requests never
+            # flashes up. Do not ask the compositor for keyboard activation.
+            if not self.window.get_visible():
+                self.results_only = True
+            self.window.results.set_active(True)
+            self.window.set_visible(True)
+        else:
+            self.results_only = False
+            self.window.present()
 
     def open_keys(self) -> None:
         cmd = self.config.keys_command if self.config else None
@@ -357,6 +396,8 @@ class CachivacheApp(BaseApp):
 
     def _finish_quit(self) -> bool:
         if self.stage_window is not None:
+            if self.window is not None:
+                self.window.detach_results(self.stage_window.view)
             self.stage_window.close()
             self.stage_window = None
         if self.tray:

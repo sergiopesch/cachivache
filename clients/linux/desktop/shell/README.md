@@ -535,6 +535,29 @@ This checks the compositor's view with a static background. It
 cannot establish what a screen share has already queued or when a
 client can safely resume capture. There is no mask acknowledgement.
 
+## Queued Wayland frames
+
+A clean paint does not empty a screen share's queue. The Linux
+[PipeWire reader](../../src/pw.rs) uses the producer's timestamp
+even when a buffer arrives late. A frame produced before the mask
+cannot prove freshness after it. A missing timestamp gives no proof.
+
+A new timestamp alone is insufficient. Shared memory can be reused.
+The reader skips empty or corrupt chunks, gaps, corrupt buffers,
+codec headers and frames that require a previous frame to decode.
+Skipping leaves the previous picture and its original age together.
+
+On Linux with PipeWire development headers and Clang, exercise the
+reader with synthetic shared memory and no running stream from the
+repository root.
+
+```sh
+cargo test --locked --manifest-path clients/Cargo.toml -p freefall-linux --features pipewire --lib pw::tests
+```
+
+These tests do not verify the timestamps of a live GNOME stream or
+authorize a capture.
+
 ## App exit and helper disable
 
 The pending case keeps a label transparent after allocation. The

@@ -73,8 +73,7 @@ struct View<'a> {
     offset: usize,
     size: usize,
     stride: i32,
-    /// `spa_meta_header.pts`, unless the header is missing or the buffer is
-    /// marked corrupted.
+    /// `spa_meta_header.pts`, if the buffer has a header.
     pts: Option<i64>,
 }
 
@@ -96,7 +95,12 @@ unsafe fn view<'a>(raw: *mut pw::sys::pw_buffer) -> Option<View<'a>> {
         return None;
     }
     let chunk = unsafe { &*d.chunk };
-    let bytes = unsafe { std::slice::from_raw_parts(d.data as *const u8, d.maxsize as usize) };
+    // The chunk and header carry independent flags. An empty or bad
+    // chunk can still point at recycled storage with a recent header.
+    // Never publish those bytes under that timestamp.
+    if chunk.flags as u32 & (sys::SPA_CHUNK_FLAG_EMPTY | sys::SPA_CHUNK_FLAG_CORRUPTED) != 0 {
+        return None;
+    }
     let mut pts = None;
     if !b.metas.is_null() {
         let metas = unsafe { std::slice::from_raw_parts(b.metas, b.n_metas as usize) };
@@ -106,12 +110,19 @@ unsafe fn view<'a>(raw: *mut pw::sys::pw_buffer) -> Option<View<'a>> {
                 && m.size as usize >= std::mem::size_of::<sys::spa_meta_header>()
             {
                 let header = unsafe { &*(m.data as *const sys::spa_meta_header) };
-                if header.flags & sys::SPA_META_HEADER_FLAG_CORRUPTED == 0 {
-                    pts = Some(header.pts);
+                // A gap, codec header or dependent frame is not a full RGB picture.
+                let invalid = sys::SPA_META_HEADER_FLAG_CORRUPTED
+                    | sys::SPA_META_HEADER_FLAG_GAP
+                    | sys::SPA_META_HEADER_FLAG_HEADER
+                    | sys::SPA_META_HEADER_FLAG_DELTA_UNIT;
+                if header.flags & invalid != 0 {
+                    return None;
                 }
+                pts = Some(header.pts);
             }
         }
     }
+    let bytes = unsafe { std::slice::from_raw_parts(d.data as *const u8, d.maxsize as usize) };
     Some(View {
         bytes,
         offset: chunk.offset as usize,
@@ -340,5 +351,86 @@ impl PipeWireFrames {
             .map_err(|e| format!("pipewire thread: {e}"))?;
         ready_rx.recv().map_err(|_| "pipewire thread ended".to_string())??;
         Ok(PipeWireFrames { latest, stop })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spa::sys;
+    use std::time::{Duration, Instant};
+
+    // One recycled pixel. A nonzero size and a recent timestamp alone
+    // don't establish that the producer wrote a new picture.
+    fn queued(chunk_flags: u32, header_flags: u32, pts: i64) -> Option<i64> {
+        let mut pixel = [24_u8, 51, 69, 255];
+        let mut chunk = sys::spa_chunk {
+            offset: 0,
+            size: 4,
+            stride: 4,
+            flags: chunk_flags as i32,
+        };
+        let mut data = sys::spa_data {
+            type_: sys::SPA_DATA_MemPtr,
+            flags: sys::SPA_DATA_FLAG_READABLE,
+            fd: -1,
+            mapoffset: 0,
+            maxsize: 4,
+            data: pixel.as_mut_ptr().cast(),
+            chunk: &mut chunk,
+        };
+        let mut header = sys::spa_meta_header {
+            flags: header_flags,
+            offset: 0,
+            pts,
+            dts_offset: 0,
+            seq: 1,
+        };
+        let mut meta = sys::spa_meta {
+            type_: sys::SPA_META_Header,
+            size: std::mem::size_of_val(&header) as u32,
+            data: (&raw mut header).cast(),
+        };
+        let mut buffer = sys::spa_buffer {
+            n_metas: 1,
+            n_datas: 1,
+            metas: &mut meta,
+            datas: &mut data,
+        };
+        // SAFETY: pw_buffer contains only integers and raw pointers. Its
+        // trailing fields vary by PipeWire version and are unused here.
+        let mut raw: pw::sys::pw_buffer = unsafe { std::mem::zeroed() };
+        raw.buffer = &mut buffer;
+        // SAFETY: all pointed-to values above live through this read.
+        unsafe { view(&mut raw) }.map(|v| v.pts.expect("fixture header present"))
+    }
+
+    #[test]
+    fn a_queued_picture_keeps_its_pre_mask_time() {
+        let now = Instant::now();
+        let mask = now - Duration::from_millis(20);
+        let produced = |pts| queued(0, 0, pts).and_then(|t| portal::produced_at(t, 100_000_000, now));
+        assert!(produced(70_000_000).unwrap() < mask);
+        assert!(produced(90_000_000).unwrap() > mask);
+        assert_eq!(produced(0), None);
+    }
+
+    #[test]
+    fn a_new_timestamp_cannot_make_recycled_pixels_fresh() {
+        for flags in [sys::SPA_CHUNK_FLAG_EMPTY, sys::SPA_CHUNK_FLAG_CORRUPTED] {
+            assert_eq!(queued(flags, 0, 90_000_000), None, "chunk flags {flags}");
+        }
+        for flags in [
+            sys::SPA_META_HEADER_FLAG_GAP,
+            sys::SPA_META_HEADER_FLAG_CORRUPTED,
+            sys::SPA_META_HEADER_FLAG_HEADER,
+            sys::SPA_META_HEADER_FLAG_DELTA_UNIT,
+        ] {
+            assert_eq!(queued(0, flags, 90_000_000), None, "header flags {flags}");
+        }
+        assert_eq!(
+            queued(0, sys::SPA_META_HEADER_FLAG_DISCONT, 90_000_000),
+            Some(90_000_000)
+        );
     }
 }

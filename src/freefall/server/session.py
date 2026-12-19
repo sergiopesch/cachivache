@@ -1893,10 +1893,13 @@ class Session:
 
     @staticmethod
     def _said_words(call, said) -> bool:
-        """Every word of the call's query is a word he said."""
+        """The call's query is a run of whole words he said, in his order
+        (Codex on #782: words recombined from the sentence were an item
+        he never asked for)."""
         words = lambda text: re.findall(r"\w+", str(text).casefold())  # noqa: E731
-        asked, heard = words(call.args.get("query") or ""), set(words(said))
-        return bool(asked) and all(w in heard for w in asked)
+        asked, heard = words(call.args.get("query") or ""), words(said)
+        n = len(asked)
+        return bool(n) and any(heard[i : i + n] == asked for i in range(len(heard) - n + 1))
 
     def _play_without_line(self, call, said) -> bool:
         if call.name != "play_music":

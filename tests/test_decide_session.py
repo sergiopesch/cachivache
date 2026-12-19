@@ -1645,3 +1645,19 @@ def test_a_jacket_named_as_music_beside_a_skip_is_shopped_for(monkeypatch):
     _decides(monkeypatch, *calls, fast=("shop", "none", 0.6, 0.95), play=0.0)
     seen, planned, asked = _go(monkeypatch, "Find me a black jacket and skip this song.", answered=DONE)
     assert asked == ["shop for black jacket"] and _lines(seen) == ["media next"] and not planned
+
+
+@pytest.mark.parametrize("words", ["white jacket", "jacket black", "black black jacket"])
+def test_words_recombined_from_what_he_said_are_never_shopped_for(monkeypatch, words):
+    # Codex on #782: the invented item went first, failed, and neither
+    # real search ran.
+    calls = (
+        ("play_music", {"query": words}),
+        ("shop", {"query": "black jacket"}),
+        ("shop", {"query": "white sneakers"}),
+    )
+    _decides(monkeypatch, *calls, fast=("shop", "none", 0.60, 0.95), play=0.0)
+    seen, planned, asked, titles, states = _all(
+        monkeypatch, "Show me a black jacket and white sneakers.", fail_on=f"shop for {words}"
+    )
+    assert asked == ["shop for black jacket", "shop for white sneakers"] and not _lines(seen) and not planned

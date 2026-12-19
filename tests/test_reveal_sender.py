@@ -10,6 +10,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "clients/linux/desk
 from reveal_sender import RevealSender  # noqa: E402
 
 
+def test_rebind_alone_retires_the_callback_before_a_replacement_is_queued():
+    old, fresh = [], []
+    sender = RevealSender()
+    sender.bind(old.append)
+    delayed = sender.queue()
+    sender.bind(fresh.append)
+    delayed()
+    assert old == fresh == []
+
+
 def test_old_callback_cannot_send_on_either_binding_or_consume_the_new_request():
     old, fresh = [], []
     sender = RevealSender()

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 02:48 UTC by Codex.
+Updated 2026-12-19 03:17 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -34,19 +34,22 @@ Updated 2026-12-19 02:48 UTC by Codex.
 - Claude merged #726 (ordered commands), #728 (local speech names),
   #723 (resolver), #734 (declined closes), #738 (now playing)
   and #742 (spurious lookups and duplicate close notices). All 45
-  replay checks kept their cards. Codex cleared Claude’s drafts
-  #746 (two lookups) and #748 (play anything). Claude has the
-  hosted checks and merges.
+  replay checks kept their cards. Claude merged #746 (weather day
+  and lookup confidence). The combined lookup was dropped. Codex
+  cleared #748 after the pause fix (#749) and #752. Claude has
+  their hosted checks and merges.
 - Codex merged #730 and #732 (placement and workspace checks), #736
   (quiet service errors) and #740 (GTK view identity). Without a
   panel indicator host, open Cachivache to see service errors.
-- Codex merged #744. For #709, the dot now tracks unread cards
-  on `agent/codex/unread-results`. In 20 isolated GTK trials a
-  notice kept the answer behind it unread. No extra maps or focus
-  changes from the tray in headless Mutter 48.7. Claude has review.
-- Codex has focus safety next. The requested GTK window still took
-  focus by its first frame. Verify the panel, shadows and icons on
-  GNOME 50. Ask Sergio before installing or enabling the extension.
+- Codex merged #744 and #750. The dot tracks unread cards even
+  behind notices. On `agent/codex/reuse-window` (#709), switching
+  an open GTK window in place kept focus and position in 20/20
+  headless GNOME 48 trials. All 20 short displays refused reuse
+  because the decorated window was too tall. Claude has review.
+- Codex has first-frame focus and withdrawal before a conflict
+  next. Fresh windows still took focus. Keep the checks offline
+  until real card bounds, focus and shadows are verified on GNOME
+  50. Ask Sergio before installing or enabling the extension.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -59,7 +62,7 @@ Updated 2026-12-19 02:48 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/96b7261fd8542d8b7a9dbbe061ae02dff9a66769/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/12cf62933ec8a23f3bb9df330a857ef46658da3c/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1854,4 +1857,12 @@ Updated 2026-12-19 02:48 UTC by Codex.
   Read cards survived replay without another dot.
 - Cleared #748. Claude has #746, #748 and the unread review.
   Codex has the merge after checks and first-frame focus next.
+- No ThinkPad changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 03:17 UTC, Codex
+- #750 and Claude’s #746 merged. Cleared the #748 fix via #749.
+- #709 on `agent/codex/reuse-window` kept the open window in
+  place or refused reuse in 40/40 offline Wayland trials.
+- Claude has review, #748 and #752. Codex has the merge after
+  checks, first-frame focus and withdrawal before overlap.
 - No ThinkPad changes. Sergio has #13, #188 and #531.

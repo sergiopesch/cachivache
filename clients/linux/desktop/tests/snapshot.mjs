@@ -1,5 +1,5 @@
 // Synthetic Meta.Window and Clutter.Actor objects only.
-import {planForShell} from '../shell/snapshot.mjs';
+import {planForShell, planReuse} from '../shell/snapshot.mjs';
 
 function check(ok, reason) {
     if (!ok)
@@ -40,7 +40,7 @@ function actor(rect, monitor = 0) {
         get_title() { throw new Error('must never inspect titles'); },
     };
     return {
-        w, get_meta_window: () => w, is_mapped: () => true,
+        w, get_meta_window: () => w, is_mapped: () => true, get_paint_opacity: () => 255,
         get_transformed_position: () => [rect.x, rect.y],
         get_transformed_size: () => [rect.width, rect.height],
     };
@@ -127,6 +127,29 @@ invalidate(areas, 0, box(0, 30, 100, 54));
 invalidate(areas, 0, {get x() { throw new Error('monitor gone'); }});
 invalidate(view, 'get_transformed_position', () => [61, 24]);
 invalidate(shell.workspace_manager, 'get_active_workspace', () => ({...workspace}));
+
+// Reuse never substitutes another free position. A later unmap,
+// opacity change or overlap must permanently retire the request.
+const reuse = () => planReuse(shell, main, sizes, next);
+check(!planReuse(shell, main, sizes, request), 'reuse without a verified window');
+check(!planReuse(shell, main, [{width: 20, height: 20}], next), 'reuse would resize');
+for (const [method, value] of [
+    ['is_mapped', false], ['get_paint_opacity', 254], ['get_paint_opacity', undefined],
+]) {
+    const held = reuse();
+    check(held?.revalidate(next), 'could not reuse the open view');
+    const original = view[method];
+    view[method] = () => value;
+    check(!reuse() && !held.revalidate(next), 'accepted a hidden or fading view');
+    view[method] = original;
+    check(!held.revalidate(next), 'reuse revived after remap');
+}
+const held = reuse();
+actors.push(actor(box(90, 24, 10, 10)));
+check(plan(current)?.rect.x === 42, 'expected a free alternative');
+check(!reuse() && !held.revalidate(next), 'reuse would move the view');
+actors.pop();
+check(!held.revalidate(next), 'reuse revived after overlap');
 
 const stopped = plan(current);
 const stale = plan(current);

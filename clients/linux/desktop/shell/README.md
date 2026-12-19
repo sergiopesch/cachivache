@@ -47,6 +47,13 @@ at map time cannot guarantee a quiet reveal. Keep the integration
 disconnected. The existing tray can signal available results without
 mapping a window. Verify the first frame separately on GNOME 50.
 
+The second part switches from status to a synthetic result in the
+already mapped GTK window. Only the test arranges its own two windows.
+It gives focus to the other one, waits for the GTK paint and rechecks
+the bounds after each Shell paint during the switch. A new map, focus
+change or invalid position fails the check. Moving the other window
+over the result must then invalidate reuse.
+
 Run only in an isolated, disposable cloud session with GNOME Shell, its
 performance helper, GTK 4, libadwaita and system PyGObject. From the repo
 root on a machine with those packages and Bubblewrap, use
@@ -67,7 +74,16 @@ timeout -k 2 15 dbus-run-session -- sh -ec '
 SH
 ```
 
-Check for the `Target check passed` line. The test starts no voice
+Run again with `--virtual-monitor=1366x960`. Check both the target and
+reuse verdicts. With Mutter 48.7 here the 480 × 680 GTK view had a
+602 × 802 buffer including shadows. On the shorter display, reuse was
+refused because the buffer exceeded the 736-pixel work area. On the
+taller display, the in-place switch kept focus and bounds stable.
+The test uses a label in the real status window. It does not prove
+that every WebKit card will fit, or that an extension can withdraw
+a view before a conflicting frame becomes visible.
+
+The test starts no voice
 services and uses neither an installed extension nor a real user bus.
 For the portable checks, run `node clients/linux/desktop/tests/target.mjs`
 or use `gjs -m` in place of Node.
@@ -99,6 +115,15 @@ Recheck with fresh observations and the verified view before showing it
 and on every change. A hidden actor can be measured before it is mapped.
 A successful check says only that its measured bounds fit. A failed check
 or cancellation ends the request permanently.
+
+For an already open shared window, call
+`planReuse(global, Main, sizes, request)` with the same inputs and a
+freshly verified target. Supply only sizes known to fit the content.
+It accepts only a mapped actor at full paint opacity whose current
+outer bounds already fit. It never searches for another position.
+An unmap or fade on recheck cancels the plan permanently. Keep results
+pending on refusal. A reuse plan grants no permission to map, raise,
+resize, move or activate a window.
 
 The GNOME 50 APIs, bounds of actual painted content, ownership checks and
 first-frame and focus behaviour still need verification in Shell.

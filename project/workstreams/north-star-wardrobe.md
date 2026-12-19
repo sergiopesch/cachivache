@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking WebKit reuse and cancellation on GNOME 50 for #709
+on `agent/codex/webkit-cancel-50`. Private display and synthetic cards only.
+
 Codex checked [headless GNOME 50.2](../../clients/linux/desktop/shell/README.md#headless-wayland-check)
 on `agent/codex/shell-50` (#709). A newly mapped GTK result took focus
 by the first frame in 20/20 runs. The Shell label kept focus on the

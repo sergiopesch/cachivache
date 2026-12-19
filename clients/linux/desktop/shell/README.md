@@ -1,10 +1,72 @@
 # Results placement inside GNOME Shell
 
 [ADR 0005](../../../../project/decisions/0005-quiet-results.md) describes
-the proposed extension. This directory contains the placement calculation
-and a read-only workspace adapter tested with synthetic Shell objects.
+the proposed extension. This directory contains the placement calculation,
+a read-only workspace adapter and a check for the shared GTK window.
 The desktop installer leaves it out. It has no Shell hooks, bus service or
 window operations. GTK still lets GNOME decide placement and focus.
+
+## Identifying the shared window
+
+Use `matchesResultsWindow(Meta, window, peer)` only inside Shell, once
+the running app and its request have been authenticated. Compare a native
+Wayland toplevel with these independent observations.
+
+- `sender` is the unique bus name of the caller. Resolve the current
+  `owner` of `io.github.sergiopesch.Cachivache` and the sender's Unix
+  `pid` through the bus. Never accept those values from the payload.
+- `statusId` is the GTK application window ID of the shared status
+  view, bound to that launch by the trusted app. Never take a window
+  selector from a model or use a title to choose between windows.
+  The hidden renderer can have the same process and application ID.
+- A failed match cannot be used as a new-window request. Keep the view
+  hidden. Use the same verified object for rechecks, recheck ownership
+  and cancel on disconnect, ownership change or window destruction.
+
+The comparison alone cannot authenticate the app or authorize display.
+A bus name can be claimed by another program. The trusted launch binding,
+owner monitoring and control of the first frame are still required.
+
+## Headless Wayland check
+
+`clients/linux/desktop/tests/wayland_target.mjs` uses Shell's automation
+runner. It creates two synthetic GTK windows on the same connection and
+checks the bus credentials against the launched process. It reports when
+the shared view can be identified and whether showing it changes focus.
+**A passing identity check can still report a focus transfer.**
+
+In 20 headless runs with Mutter 48.7, the shared view failed the
+comparison at `window-created` and matched at `map`. Its actor was already
+mapped, and the view took focus from the other window by its first frame
+even without a call to `present()`. Matching and then moving the view
+at map time cannot guarantee a quiet reveal. Keep the integration
+disconnected. Test a non-focusable Shell indicator for waiting results
+and verify the first frame separately on GNOME 50.
+
+Run only in an isolated, disposable cloud session with GNOME Shell, its
+performance helper, GTK 4, libadwaita and system PyGObject. From the repo
+root on a machine with those packages and Bubblewrap, use
+
+```sh
+bwrap --ro-bind / / --tmpfs /tmp --tmpfs /run --dev /dev --proc /proc \
+  --unshare-net --unshare-pid --die-with-parent \
+  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/run \
+  GSETTINGS_BACKEND=memory GDK_BACKEND=wayland GSK_RENDERER=cairo \
+  LIBGL_ALWAYS_SOFTWARE=1 GTK_A11Y=none XDG_SESSION_TYPE=wayland sh -es <<'SH'
+mkdir -m700 "$HOME" "$XDG_RUNTIME_DIR"
+timeout -k 2 15 dbus-run-session -- sh -ec '
+  export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"
+  exec gnome-shell --headless --no-x11 --virtual-monitor=1366x768 \
+    --wayland-display=cv-target-test --sm-disable \
+    --automation-script="$PWD/clients/linux/desktop/tests/wayland_target.mjs"
+'
+SH
+```
+
+Check for the `Target check passed` line. The test starts no voice
+services and uses neither an installed extension nor a real user bus.
+For the portable checks, run `node clients/linux/desktop/tests/target.mjs`
+or use `gjs -m` in place of Node.
 
 ## Reading a workspace
 

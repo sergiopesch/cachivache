@@ -279,7 +279,7 @@ for (const when of ['pending', 'before paint', 'workspace pending', 'workspace v
 
 // A launch must survive the credential lookup and every later paint.
 // Losing the name even briefly invalidates the session.
-for (const when of ['lost', 'replaced', 'disable', 'expiry', 'interrupt', 'during prepare', 'during reveal',
+for (const when of ['lost', 'replaced', 'disable', 'detach error', 'expiry', 'interrupt', 'during prepare', 'during reveal',
     'wrong name', 'wrong sender', 'no owner', 'no signal', 'unreadable', 'closed bus',
     'wrong pid', 'no pid', 'string pid', 'lookup error', 'already exited', 'bad path',
     'disabled during lookup', 'replaced during lookup', 'exit during lookup', 'exit before reveal', 'exit before paint']) {
@@ -335,11 +335,17 @@ for (const when of ['lost', 'replaced', 'disable', 'expiry', 'interrupt', 'durin
     };
     let generation = 0;
     const newPath = () => when === 'bad path' ? 'not a path' : '/test/r' + ++generation;
+    let detached = 0;
+    function detach() {
+        detached++;
+        if (when === 'detach error')
+            throw new Error('receiver gone');
+    }
     const sessionMain = watchedMain(signals);
     const session = createSurfaceSession(env, sessionMain, proxy,
-        when === 'wrong sender' ? ':1.8' : sender, child, lookup, clock, newPath);
+        when === 'wrong sender' ? ':1.8' : sender, child, lookup, clock, newPath, detach);
     if (['wrong name', 'wrong sender', 'no owner', 'no signal', 'unreadable'].includes(when)) {
-        check(!session && !hooks.size && !queries, 'invalid session at ' + when);
+        check(!session && detached === 1 && !hooks.size && !queries, 'invalid session at ' + when);
         continue;
     }
     check(session.revealPath === null, 'published a path before verification');
@@ -366,16 +372,16 @@ for (const when of ['lost', 'replaced', 'disable', 'expiry', 'interrupt', 'durin
     const ready = await session.ready;
     if (['wrong pid', 'no pid', 'string pid', 'lookup error', 'already exited', 'bad path',
         'disabled during lookup', 'replaced during lookup', 'exit during lookup'].includes(when)) {
-        check(!ready && !hooks.size && !prepare(early, label()) && !reads,
+        check(!ready && detached === 1 && !hooks.size && !prepare(early, label()) && !reads,
             'accepted a failed or stale lookup at ' + when);
         continue;
     }
-    check(ready && queries === 1, 'missing launch check');
+    check(ready && !detached && queries === 1, 'missing launch check');
     const path = session.revealPath;
     if (when === 'closed bus') {
         // The proxy still caches the old owner until its notification.
         closed = true;
-        check(!prepare(early, label()) && !reads && !hooks.size && session.revealPath === null,
+        check(!prepare(early, label()) && !reads && detached === 1 && !hooks.size && session.revealPath === null,
             'dispatched queued reveal on a closed bus');
         continue;
     }
@@ -578,6 +584,14 @@ for (const when of ['lost', 'replaced', 'disable', 'expiry', 'interrupt', 'durin
         check(reads === before, 'paint observed a request after exit');
     } else if (when === 'disable') {
         session.disable();
+    } else if (when === 'detach error') {
+        let failure;
+        try {
+            changed();
+        } catch (error) {
+            failure = error.message;
+        }
+        check(failure === 'receiver gone', 'missing disconnect failure');
     } else {
         owner = when === 'replaced' ? ':1.8' : null;
         changed();
@@ -590,6 +604,7 @@ for (const when of ['lost', 'replaced', 'disable', 'expiry', 'interrupt', 'durin
     paint?.();
     changed();
     session.disable();
+    check(detached === 1, 'listener not removed exactly once at ' + when);
     check(session.revealPath === null, 'retired path still published');
     check(queries === 1 && !next?.reveal() && !prepare(observe, label()) && reads === count,
         'retired session revived at ' + when);

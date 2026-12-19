@@ -11,7 +11,7 @@ if os.environ.get("WAYLAND_DISPLAY") != "cv-target-test" or os.environ.get("GSET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cachivache_desktop.app import CachivacheApp, GLib, StatusWindow  # noqa: E402
-from gi.repository import Gtk  # noqa: E402
+from gi.repository import Gio, Gtk  # noqa: E402
 from shell.reveal_sender import RevealSender  # noqa: E402
 
 app = CachivacheApp(None, "Synthetic configuration")
@@ -168,6 +168,24 @@ def command(_source, _condition):
     if command_name == "sender-bind":
         destination, path = request_id.split()
         GLib.idle_add(start_delivery, destination, path)
+        return GLib.SOURCE_CONTINUE
+    if line == "release-name":
+        # Keep the child and its unique connection alive to probe the retired listener.
+        reply = app.get_dbus_connection().call_sync(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "ReleaseName",
+            GLib.Variant("(s)", (app.get_application_id(),)),
+            GLib.VariantType.new("(u)"),
+            Gio.DBusCallFlags.NONE,
+            1000,
+            None,
+        )
+        print(line if reply.unpack() == (1,) else "release failed", flush=True)
+        return GLib.SOURCE_CONTINUE
+    if line == "sender-flush":
+        held()
         return GLib.SOURCE_CONTINUE
     if line == "sender-hold":
         sender.queue()()  # Hold this signal in Shell across disable.

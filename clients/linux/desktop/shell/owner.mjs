@@ -7,7 +7,7 @@ import {APP_ID} from './target.mjs';
 // one high-water mark for the lifetime of the launcher's child handle.
 const spent = new WeakMap();
 
-export function createSurfaceSession(shell, main, proxy, sender, child, lookupPid, clock, newRevealPath) {
+export function createSurfaceSession(shell, main, proxy, sender, child, lookupPid, clock, newRevealPath, onDisable) {
     let revealPath = null;
     let disabled = false, preparing = false, current = null, signal;
     let cancelledThrough = 0;
@@ -18,10 +18,17 @@ export function createSurfaceSession(shell, main, proxy, sender, child, lookupPi
         disabled = true;
         revealPath = null;
         try {
-            current?.cancel();
+            // The unique sender can outlive its well-known name.
+            // Detach the receiver on every invalidation, even if the
+            // extension itself remains enabled.
+            onDisable?.();
         } finally {
-            if (signal)
-                proxy.disconnect(signal);
+            try {
+                current?.cancel();
+            } finally {
+                if (signal)
+                    proxy.disconnect(signal);
+            }
         }
     }
 

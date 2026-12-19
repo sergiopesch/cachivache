@@ -5,7 +5,12 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 export default class LifecycleFixture extends Extension {
     enable() {
-        this.session = this.bindSession();
+        this.session = this.bindSession(() => {
+            const id = this.subscription;
+            this.subscription = null;
+            if (id)
+                Gio.DBus.session.signal_unsubscribe(id);
+        });
     }
 
     listen(sender, receive) {
@@ -18,12 +23,6 @@ export default class LifecycleFixture extends Extension {
     disable() {
         const session = this.session;
         this.session = null;
-        try {
-            if (this.subscription)
-                Gio.DBus.session.signal_unsubscribe(this.subscription);
-        } finally {
-            this.subscription = null;
-            session?.disable();
-        }
+        session?.disable();
     }
 }

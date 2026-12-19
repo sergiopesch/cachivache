@@ -586,8 +586,8 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
     check(!manager.lookup(uuid), 'fixture already registered');
     const fixture = manager.createExtensionObject(uuid, dir, ExtensionType.PER_USER);
     async function enable(lookup) {
-        fixture.stateObj.bindSession = () =>
-            createSurfaceSession(global, Main, proxy, sender, child, lookup, clock, newRevealPath);
+        fixture.stateObj.bindSession = onDisable =>
+            createSurfaceSession(global, Main, proxy, sender, child, lookup, clock, newRevealPath, onDisable);
         await manager._callExtensionEnable(uuid);
         check(fixture.state === ExtensionState.ACTIVE && fixture.stateObj.session, 'enable failed');
         return fixture.stateObj.session;
@@ -618,7 +618,7 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
         // Each binding reserves five numbers in GTK. Stop, Mask, the
         // fresh reveal, a held bus message and a held GTK callback.
         let previous;
-        for (const [sequence, visible] of [[3, false], [8, true], [13, true]]) {
+        for (const [sequence, visible, loseName] of [[3, false], [8, true], [13, true], [18, true, true]]) {
             const session = await enable(lookupPid);
             check(await session.ready, 'could not verify after re-enable');
             if (!previous) {
@@ -665,20 +665,46 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
                 if (delivery.error)
                     throw delivery.error;
                 previous = {delayed: delivery.delayed, sequence};
-                retired = true;
-                await disable(session, cleared);
+                if (loseName) {
+                    // Observe the same notification after the session's own
+                    // handler. Waiting a frame could hide a late unsubscribe.
+                    let clean = false;
+                    const observer = proxy.connect_after('notify::g-name-owner', () => {
+                        retired = true;
+                        clean = !session.revealPath && !fixture.stateObj.subscription && cleared();
+                    });
+                    try {
+                        await exchange('release-name');
+                        await waitFor(() => retired, 'missing name loss notification');
+                        check(clean && !proxy.get_name_owner() && fixture.state === ExtensionState.ACTIVE,
+                            'owner loss left the listener or label active');
+                    } finally {
+                        proxy.disconnect(observer);
+                    }
+                } else {
+                    retired = true;
+                    await disable(session, cleared);
+                    await exchange('sender-disable');
+                }
                 expectRefusal(delivery.delayed);
-                await exchange('sender-disable');
                 // A separate one-shot listener proves the old address was
                 // exercised even when the extension correctly hears nothing.
-                const probe = await revealMessage(send, path, sequence + 1);
-                check(probe.sender === sender && probe.path === path && probe.sequence === sequence + 1,
-                    'wrong post-disable probe');
+                // For name loss, use the fifth callback still queued in GTK.
+                const number = loseName ? sequence + 2 : sequence + 1;
+                const probe = await revealMessage(loseName ? () => send('sender-flush') : send, path, number);
+                check(probe.sender === sender && probe.path === path && probe.sequence === number,
+                    'wrong teardown probe');
+                expectRefusal(probe);
                 check(!handle.reveal(), 'disabled request could still reveal');
                 global.stage.queue_redraw();
                 await waitFor(() => checked, 'missing paint after disable');
                 check(delivery.count === 6 && !delivery.error, 'listener survived disable or extra GTK signal');
                 check(!exposed && shown === visible, 'unexpected lifecycle paint');
+                if (loseName) {
+                    await exchange('sender-disable');
+                    await disable(session, cleared);
+                    print('Name loss check passed. The former owner could not reach the listener.');
+                }
             } finally {
                 if (paint)
                     global.stage.disconnect(paint);

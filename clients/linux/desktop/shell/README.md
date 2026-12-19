@@ -391,7 +391,7 @@ the test on a private bus. The fixture starts a second child
 (`/usr/bin/cat` waiting on an empty pipe) and checks that the actual
 app's unique sender cannot be bound to this other process.
 
-Call `createSurfaceSession(global, Main, proxy, sender, child, lookupPid, clock, newRevealPath)`
+Call `createSurfaceSession(global, Main, proxy, sender, child, lookupPid, clock, newRevealPath, onDisable)`
 only from a trusted launcher. The offline runner supplies these inputs.
 
 - `Main` comes from Shell. The proxy observes the well-known app name
@@ -409,6 +409,11 @@ only from a trusted launcher. The offline runner supplies these inputs.
 - `newRevealPath()` creates a fresh D-Bus object path for each verified
   binding. The fixture uses a new GLib UUID with hyphens removed under
   `/test/reveal/`. Never recycle a path or accept one from the app.
+- The optional `onDisable()` callback removes the listener for this
+  binding. It runs once when the session ends, including on failed
+  verification, so allow for a listener that was never attached.
+  The path is already invalid. Even if the callback throws, the
+  session still cancels the label and disconnects the owner watch.
 
 Reject a null session or a false result from `await session.ready`.
 Preparation returns null while the check is pending. Disable and
@@ -421,7 +426,8 @@ even while the proxy still remembers its owner.
 
 Use the [headless command](#headless-wayland-check) on GNOME Shell 48
 with `CACHIVACHE_TEST_SURFACE=lifecycle` inside `env -i`. Run at both
-1366 × 768 and 1366 × 960. Look for `Lifecycle check passed`.
+1366 × 768 and 1366 × 960. Look for `Name loss check passed` and
+`Lifecycle check passed`.
 
 The test loads [a fixture](../tests/cachivache-lifecycle@example.org/extension.js)
 directly from the checkout. It calls the Shell 48 extension manager's
@@ -442,7 +448,7 @@ its own GTK child. No process starts from the enable hook.
   GTK runs the withdrawn callback (which must send nothing) and
   deliberately sends a retry with the same number. Neither retry
   may reach the result reader. The third number can place a label.
-  Leave the first label transparent and reveal the next two.
+  Leave the first label transparent and reveal the next three.
 - Hold the fourth request in Shell and the fifth callback in GTK.
   Disable must unsubscribe immediately. Retry the held request on
   the disabled session, then send a probe to its old path. An
@@ -451,6 +457,13 @@ its own GTK child. No process starts from the enable hook.
 - After rebind, try the old request and the previous placement
   number before any newer cancellation. Run the old GTK callback
   before reserving a new number. It must send nothing on either path.
+- On the fourth binding, keep the extension enabled and the GTK
+  process alive. Have GTK release its well-known name on the private
+  bus. By the end of the owner notification, the listener, reveal
+  path, label and accessible text must all be gone. Run the fifth
+  callback on the same unique connection. Only the independent
+  listener may receive it. Check the next paint before disabling
+  the extension.
 - After the last disable, GTK must refuse to queue new work.
   Check for extra app window maps, window or Shell key focus
   changes and changes to either extension list.

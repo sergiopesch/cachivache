@@ -1861,6 +1861,14 @@ class Session:
         command = self._decided_command(call)
         return command is None or self._routed_intent(command, said) is None
 
+    def _runs_alone(self, call, said) -> bool:
+        """A lookup, or a music or sound command that has a line."""
+        command = self._decided_command(call)
+        if command is None:
+            return self._decided_request(call) is not None
+        intent = self._routed_intent(command, said)
+        return intent is not None and intent is not self._REFUSED_OPEN and intent.kind in ("music", "media", "volume")
+
     def _decide_services(self) -> list[str]:
         """The services a whole utterance goes to for the decision step, or
         [] when it is off or cannot run here."""
@@ -2184,10 +2192,15 @@ class Session:
                 # which opened a browser. A play that cannot run is left
                 # out when the step named something else as well.
                 kept = [c for c in calls if not self._play_without_line(c, said)]
-                if kept and len(kept) != len(calls):
+                # Only what could have run without it: one lookup, one
+                # music or sound command, or a chain of those. An app, a
+                # site, a close or the camera is never promoted this way
+                # (Codex on #756).
+                rest = self._decided_chain(kept, said) if len(kept) > 1 else None
+                alone = len(kept) == 1 and self._runs_alone(kept[0], said)
+                if len(kept) != len(calls) and (alone or rest is not None):
                     log(f"task {t.id} decide: a play with no line was left out")
-                    calls, call = kept, kept[0]
-                    chain = self._decided_chain(calls, said) if len(calls) > 1 else None
+                    calls, call, chain = kept, kept[0], rest
             if len(calls) == 1:
                 pass
             elif chain is None:

@@ -1,0 +1,12 @@
+# gitleaks rules for cachivache: every default rule, plus the providers we use
+# that the defaults do not name. Used by CI (make ci-secrets) and by the local
+# hooks (scripts/hooks/scan-secrets.sh).
+[extend]
+useDefault = true
+
+[[rules]]
+id = "brave-search-api-key"
+description = "Brave Search API key"
+regex = '''\bBSA[A-Za-z0-9_-]{24,40}\b'''
+keywords = ["BSA"]
+entropy = 3.5

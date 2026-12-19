@@ -164,7 +164,13 @@ PYTEST_ARGS := -p no:cacheprovider --basetemp .scratch/pytest-tmp
 # The public tree's leak scan; the dev repo runs the export check instead (end of file).
 LEAK_SCAN = $(TPY)/python scripts/ci/gate.py leaks
 
-.PHONY: ci tools fmt ci-lint ci-types ci-schema ci-python ci-rust ci-swift ci-security ci-secrets ci-deps ci-workflows ci-leaks ci-conflicts
+# Turn on the local secret scan for this clone and its worktrees: commits and
+# pushes are checked before anything reaches GitHub. Adds two hooks beside any
+# the clone already has; changes no git setting (scripts/hooks/install.sh).
+hooks: tools
+	@scripts/hooks/install.sh
+
+.PHONY: ci tools hooks fmt ci-lint ci-types ci-schema ci-python ci-rust ci-swift ci-security ci-secrets ci-deps ci-workflows ci-leaks ci-conflicts
 
 ci: ci-lint ci-schema ci-python ci-rust ci-swift ci-security
 	@echo "make ci: PASS"
@@ -215,7 +221,8 @@ ci-swift:
 
 ci-security: ci-secrets ci-deps ci-workflows ci-leaks ci-conflicts
 
-# Secrets anywhere in the git history (.gitleaksignore lists the one reviewed false positive).
+# Secrets anywhere in the git history, every branch. Rules: .gitleaks.toml.
+# A reviewed false positive goes in .gitleaksignore by its fingerprint.
 ci-secrets: tools
 	$(TOOLS_BIN)/gitleaks detect --source . --no-banner --redact --exit-code 1
 

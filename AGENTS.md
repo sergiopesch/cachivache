@@ -110,6 +110,11 @@ A rule written here is still up to the model that reads it. These are also check
   (`reset --hard`, `checkout --`, `restore`, `clean`, `stash drop`), edits under `app/`,
   `clients/windows/` and `docs/` (upstream's; an upstream sync changes them through git), and
   edits to the hook, the settings file and `scripts/check.sh` (they decide what passes).
+- **A secret scan before every commit and push** (`scripts/hooks/`, gitleaks with
+  `.gitleaks.toml`): the repository is public, so a key that reaches GitHub is leaked even if
+  CI then fails. `scripts/agents/new-worktree.sh` turns the hooks on; in any other clone run
+  `make hooks` once. It adds to the hooks a clone has and replaces none. Never commit with
+  `--no-verify`. Keys live in the GNOME keyring only.
 - **A stop hook** (`.claude/hooks/on-stop.sh`): in a Claude Code cloud session it runs
   `scripts/check.sh` when the session wants to stop and sends it back while the checks fail,
   up to three times.
@@ -228,6 +233,8 @@ target, and agents may test on it before Sergio does. It is his daily machine, s
 - Branches: `agent/<agent>/<topic>` for agents, `feat/<topic>` or `fix/<topic>` for humans.
 - Commits: Conventional Commits (`feat(linux): ...`, `fix(brain): ...`, `docs(project): ...`).
 - One logical change per commit. Never commit secrets, `.env` files, model weights or recordings.
+- Never paste a key, token or sign-in value into an issue, PR, comment or log either: the
+  repository is public and those cannot be scanned before they are posted.
 
 ## Safety rules (non-negotiable, inherited from Freefall)
 

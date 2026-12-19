@@ -292,8 +292,10 @@ function watchLabel(label) {
 }
 
 // Receive both interruptions synchronously on the verified app's bus.
-// The fixture never captures the desktop or acknowledges a capture.
-export async function checkInterrupt(child, sender, lookupPid, send, visible, check, waitFor) {
+// Only the opt-in headless test reads synthetic pixels. No capture acknowledgement.
+export async function checkInterrupt(child, sender, lookupPid, send, mode, check, waitFor) {
+    const visible = mode !== 'pending-cancel';
+    const probe = mode === 'visible-frame' ? await import('./wayland_frame.mjs') : null;
     const proxy = await appProxy();
     const session = createSurfaceSession(global, Main, proxy, sender, child, lookupPid, clock);
     check(session && await session.ready, 'could not bind for cancellation');
@@ -333,7 +335,7 @@ export async function checkInterrupt(child, sender, lookupPid, send, visible, ch
         await interrupt('Stop', 1);
         for (const [member, sequence] of [['Stop', 2], ['Mask', 3]]) {
             const label = makeLabel();
-            let handle, shown = false, checked = false;
+            let handle, pixels, shown = false, checked = false;
             cancelled = {label, sequence, delivered: false};
             const paint = global.stage.connect('paint-view', () => {
                 if (cancelled.delivered) {
@@ -355,21 +357,31 @@ export async function checkInterrupt(child, sender, lookupPid, send, visible, ch
                 await waitFor(() => label.has_allocation(), 'no allocation before interruption');
                 cancelled.watch = watchLabel(label);
                 check(cancelled.watch.pending(), 'pending label exposed text');
+                if (probe) {
+                    pixels = probe.watchFrame(handle.rect, check, waitFor);
+                    await pixels.baseline();
+                }
                 if (visible) {
                     check(handle.reveal(), 'initial reveal failed');
                     await waitFor(() => shown, 'no paint before interruption');
                     check(cancelled.watch.shown(), 'visible text missing from accessibility tree');
                 }
+                if (pixels)
+                    await pixels.visible();
                 await interrupt(member, 99, true);
                 await interrupt(member, sequence - 1);
                 check(label.visible && label.get_opacity() === (visible ? 255 : 0),
                     'foreign or stale interruption retired the label');
+                pixels?.arm(() => cancelled.delivered);
                 await interrupt(member, sequence);
                 check(cancelled.delivered && !failed && !handle.reveal(), 'late withdrawal on ' + member);
                 global.stage.queue_redraw();
                 await waitFor(() => checked, 'no paint after interruption');
                 check(!failed && shown === visible, 'exposure after ' + member);
+                if (pixels)
+                    await pixels.retired(member);
             } finally {
+                pixels?.close();
                 global.stage.disconnect(paint);
                 handle?.cancel();
                 label.destroy();

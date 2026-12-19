@@ -514,6 +514,27 @@ These checks cover the local Shell objects only. They cannot revoke
 a copy held by an external client or verify a captured frame. The
 prototype sends no mask acknowledgement.
 
+## First painted frame after Stop and Mask
+
+Only in the disposable headless command above, add
+`CACHIVACHE_TEST_SURFACE=visible-frame` inside `env -i`. Use one
+unscaled virtual monitor. Run at 1366 × 768 and 1366 × 960. Expect
+`Frame check passed for Stop` and `Frame check passed for Mask`
+alongside the accessibility and cancellation checks.
+
+The opt-in test copies just the 320 × 88 synthetic label rectangle
+from the view framebuffer in Clutter's `after-paint` signal. It
+checks the blue fill and near-white lettering against the transparent
+baseline. Before the GTK fixture sends each interruption, the test
+arms a one-shot read for the first paint following delivery. It
+copies those pixels before returning from the signal, then compares
+all 112,640 RGBA bytes with the baseline in memory. A later redraw
+cannot replace that sample. No image is written to disk.
+
+This checks the compositor's view with a static background. It
+cannot establish what a screen share has already queued or when a
+client can safely resume capture. There is no mask acknowledgement.
+
 ## App exit and helper disable
 
 The pending case keeps a label transparent after allocation. The

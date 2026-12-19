@@ -1139,3 +1139,26 @@ def test_a_play_with_nothing_named_needs_the_classifier_to_have_heard_one(monkey
     _decides(monkeypatch, *calls, fast=fast)
     seen, planned, asked = _go(monkeypatch, RAMBLE)
     assert _lines(seen) == lines and not planned and not asked
+
+
+@pytest.mark.parametrize("words", ["next song", "skip this song", "Skip  this song"])
+def test_a_play_whose_music_is_a_playback_command_runs_that_command(monkeypatch, words):
+    # Round 46: "skip this song" came back as music to play.
+    _decides(monkeypatch, ("play_music", {"query": words}))
+    seen, planned, asked = _go(monkeypatch, RAMBLE)
+    assert _lines(seen) == ["media next"] and not planned and not asked
+
+
+def test_a_skip_named_as_music_still_runs_beside_a_shop_search(monkeypatch):
+    _decides(monkeypatch, ("play_music", {"query": "skip this song"}), ("shop", {"query": "black jacket"}))
+    out = answers.Outcome("answer", "Done.", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=out)
+    assert _lines(seen) == ["media next"] and asked == ["shop for black jacket"] and not planned
+
+
+def test_a_play_with_no_line_is_left_out_and_the_other_call_runs(monkeypatch):
+    # Round 46: the search was dropped with it and the planner opened a browser.
+    _decides(monkeypatch, ("play_music", {"query": "next"}), ("shop", {"query": "black jacket"}))
+    out = answers.Outcome("answer", "Done.", ms={"route": 1.0})
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=out)
+    assert not _lines(seen) and asked == ["shop for black jacket"] and not planned

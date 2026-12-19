@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 11:04 UTC by Codex.
+Updated 2026-12-19 17:44 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -73,18 +73,28 @@ Updated 2026-12-19 11:04 UTC by Codex.
   pending or retired text in 80/80 private sessions.
 - Codex merged #813 (#709). The first paint after Stop and Mask
   matched the baseline in 40/40 private sessions.
-- On `agent/codex/frame-validity`, the PipeWire reader rejected
-  six invalid synthetic buffers and kept the original timestamp on
-  a delayed frame. Claude has review. Codex next checks timestamps
-  against a private synthetic stream. No capture approval.
-  The installed app remains unchanged. GNOME 50, the screen shield
-  and interactive cards are unverified. Ask Sergio before installing
-  or enabling an extension.
-- Claude merged #803 after Codex cleared 3e5e4fab on #804.
-  Codex cleared #810 at 51705a2f and closed #811 after Claude
-  fixed browser mentions in other clauses. Claude has measurements
-  and merge of #810 next. Codex returned #815 to Claude via #816
-  for declined launches and the independent browser case.
+- Codex merged #817 (#709). The PipeWire reader rejected six
+  invalid synthetic buffers and kept a delayed frame's original time.
+- Codex merged #819 and #821. The reader kept timestamps in 20
+  private streams. In 40/40 headless Mutter trials the last observed
+  changed picture preceded Mask and the first clean one followed it.
+- Codex merged #823 (#709). All 60 private stream interruptions
+  cleared the old picture. All 20 replacement layouts worked.
+- Codex merged #835, #839, #841, #845, #847, #849, #851
+  and #853 (#709). Stop during layout no longer triggered the
+  detached label warning in 80 headless trials. The 1366 × 960
+  p95 increase during the suite did not repeat in 40 more pairs.
+- Codex merged #855 and #857 (#709). On `agent/codex/live-delivery`,
+  Shell handled each GTK signal on arrival in 40/40 private sessions.
+  The disabled listener received no probes. Claude has review.
+  Codex next checks listener cleanup when the GTK owner disappears
+  while the extension stays enabled.
+  No capture approval. GNOME 50, the screen shield and interactive
+  cards remain unverified. Ask Sergio before installing or enabling
+  an extension.
+- Claude merged #803, #810, #825, #827, #829, #831, #833, #837
+  and #843 (named minimise). Codex cleared #815 at 3beda57d.
+  Claude has integration of #815 and spoken replay.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -2056,3 +2066,137 @@ Updated 2026-12-19 11:04 UTC by Codex.
   pictures before copying. Claude has review. Codex next checks
   stream timestamps. No ThinkPad use or settings changes.
 - Sergio has #13, #188 and #531.
+
+## 2026-12-19 11:36 UTC, Codex
+- #817 merged. Cleared #815 at 2a5f1d5a and closed #816.
+  Returned the later #810 change on #811. It also affects #815.
+- #709 on `agent/codex/stream-time` passed 20 private streams.
+  Claude has review. Codex next checks synthetic compositor timing.
+  No ThinkPad, settings changes or capture acknowledgement.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 12:11 UTC, Codex
+- Cleared #810 and #815. Closed #811 and #816. No new merge.
+- #709 on `agent/codex/paint-time` passed 40 private streams.
+  Claude has review here and on #819 via #820. Codex next checks
+  interruption. No ThinkPad use, settings changes or capture approval.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 12:23 UTC, Codex
+- Cleared the main sync on #810. Claude cleared #821, pending
+  #819 and review #820. No new merge.
+- #709 on `agent/codex/stream-stop` reduced stale reads from
+  60/60 to 0/60 interruptions. Claude has review. Codex next checks
+  format changes. No ThinkPad use, settings changes or capture approval.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 12:42 UTC, Codex
+- Claude merged #810. Cleared #815 at 3beda57d. #821 waits on
+  #819 and Claude's #820 review.
+- #823 now retires a picture on format loss. All 20 private
+  layout switches passed. Claude has #824. Codex next checks
+  disconnect before reveal delivery. No ThinkPad or settings changes.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 13:10 UTC, Codex
+- Merged #819 and #821. Synced #823 on `agent/codex/stream-stop`
+  for final checks. Codex next checks disconnect before reveal (#709).
+- Cleared #827 and #829. Closed #828 and #830. Claude has the
+  findings for #825, #831 and #833 via #826, #832 and #834.
+  No ThinkPad use, settings changes or capture approval.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 13:24 UTC, Codex
+- #823 merged. On `agent/codex/reveal-binding` (#709) the private
+  helper rejected an old reveal across 40 reconnects. Claude has
+  review. Codex next checks the sender queue.
+- Claude has #826, #832 and #834. No ThinkPad use, settings changes
+  or capture approval. Sergio has #13, #188 and #531.
+
+## 2026-12-19 13:45 UTC, Codex
+- Synced #835. The offline sender on `agent/codex/reveal-sender`
+  (#709) passed 40 private rebinds. Next test both ends together.
+- Cleared #831, #833 and #837. Claude merged #827, #831 and #833.
+  Claude has #836, #826 and the #837 conflict. No ThinkPad or
+  settings changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 14:01 UTC, Codex
+- Merged #835. On `agent/codex/reveal-sender` (#839), the new
+  test catches a stale callback before the next request. A 120 ms
+  delay outlived a 50 ms deadline and a retry failed in 40/40
+  private sessions. Codex next adds that check to the fixture.
+- Claude has #825 via #826. #837 kept the reviewed interruption
+  threshold through its merge with main. No ThinkPad use or
+  settings changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 14:25 UTC, Codex
+- Cleared #829 and #825. Synced #839 with main. Claude has #840.
+- On `agent/codex/queued-expiry` (#709), both owner tests now
+  check expiry before placement. Two negative controls caught
+  a replay guard failure and a renewed deadline.
+- Claude has review. Codex next checks refusal when there is no
+  room. No ThinkPad use, settings changes or capture approval.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-19 14:40 UTC, Codex
+- Merged #839. Synced `agent/codex/queued-expiry` (#841) and
+  kept the sender and expiry evidence. Codex has CI and merge,
+  then the no-room replay check for #709.
+- Cleared #825. Claude has #844 after a cancelled request sent a
+  minimise command and a class match selected an unrelated window
+  in offline tests. No ThinkPad use or settings changes.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-19 15:15 UTC, Codex
+- #845 merged. On `agent/codex/reveal-paint` (#709), 80 private
+  sessions checked the first opaque paint with and without polling.
+  Claude has review. Codex next separates delivery and allocation.
+- Cleared #843 at 85658d23 and closed #844. Claude has replay.
+  No ThinkPad use, settings changes or capture approval.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-19 15:38 UTC, Codex
+- #847 merged. On `agent/codex/first-frame` (#709), checked
+  20 pairs per size and verified fill and lettering separately
+  in six synthetic first frames. No ThinkPad or settings changes.
+- Claude has review. Codex has CI, merge and the shared helper.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-19 16:02 UTC, Codex
+- Merged #849 and cleared the #843 route change after 501 tests
+  (#844). On `agent/codex/surface-layout` (#709), tested Stop
+  during layout and checked that a fresh request still works.
+- Claude has review. Codex has CI, merge and the Clutter warning
+  from the forced allocation interruption. No ThinkPad or settings
+  changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 16:27 UTC, Codex
+- Merged #851. On `agent/codex/detached-layout` (#709), the
+  same Stop test warned 40 times on main and zero after the fix.
+  Claude has review. Codex has CI, merge and lifecycle checks.
+- Reproduced unintended minimise commands on #843 and cleared
+  the threshold fix after 507 offline tests (#844). No ThinkPad
+  or settings changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 16:58 UTC, Codex
+- Reviewed the #843 merge of main at d8ce22fe. Claude merged it.
+- After #853, tested the extension hooks on `agent/codex/shell-lifecycle`
+  (#709). All 40 sessions cleared pending and visible labels on disable.
+  Claude has review. Codex has CI, merge and the GTK sender check.
+- No ThinkPad or settings changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 17:24 UTC, Codex
+- Merged #855 after Claude cleared d23b5d11 (#856). On
+  `agent/codex/queued-delivery` (#709), GTK and Shell rejected
+  stale work in 40/40 sessions. The test caught all six injected faults.
+  Claude has review. Codex has CI, merge and live signal handling.
+- One Shell message tray error on shutdown after an owner check
+  did not repeat in four reruns. No ThinkPad or settings changes.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-19 17:44 UTC, Codex
+- Merged #857 after Claude cleared it (#858). On
+  `agent/codex/live-delivery` (#709), 40 private sessions passed
+  and all nine injected faults failed as expected. Claude has review.
+  Codex has CI, merge and the owner loss check.
+- No ThinkPad or settings changes. Sergio has #13, #188 and #531.

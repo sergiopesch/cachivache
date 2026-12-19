@@ -17,6 +17,42 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex tested live GTK delivery and listener teardown in the
+[private Shell fixture](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
+on `agent/codex/live-delivery` (#709), following #855 and #857.
+Next check cleanup if the GTK owner disappears while the extension
+stays enabled. Keep the prototype disconnected from the installed app.
+
+Codex is checking delayed reveal requests after a Shell helper
+reconnect on `agent/codex/reveal-binding` (#709). Private bus and
+synthetic labels only. No installed app integration.
+
+Codex is checking expiry between dispatch and placement on
+`agent/codex/queued-expiry` (#709). Exercise a delayed private
+GTK signal, replay and a fresh result on the same binding.
+
+Codex measured request to first opaque paint in #847. On
+`agent/codex/first-frame` (#709), allocating the transparent
+label immediately left the next layout pass for text. The first
+paint passed in 40/40 headless trials. See the [measurements](../NORTH-STAR.md).
+Both p95 times still exceed 16 ms. Installed checks remain open.
+
+Codex is testing a full workspace on `agent/codex/space-replay`
+(#709). Restore the synthetic window and check that only a new
+request can use the space.
+
+Codex is checking whether the Linux reader still offers a cached
+picture after stream interruption on `agent/codex/stream-stop`
+(#709). Use an isolated PipeWire daemon and synthetic pixels only.
+
+Codex is comparing synthetic headless compositor paints with stream
+timestamps on `agent/codex/paint-time` (#709). Isolated software
+renderer and private bus only. No live desktop or mask acknowledgement.
+
+Codex is checking timestamps through a private PipeWire stream on
+`agent/codex/stream-time` (#709), following #817. Synthetic pixels
+only. No portal, desktop capture or mask acknowledgement.
+
 Codex is checking queued PipeWire frame validity across the mask
 boundary on `agent/codex/frame-validity` (#709), following #813.
 Use synthetic buffers only. No capture acknowledgement.

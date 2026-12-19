@@ -138,6 +138,40 @@ pub struct Latch {
     /// Hands-free only: the talk keys were pressed again (the off tap). The
     /// request finishes; listening ends after it.
     pub off: AtomicBool,
+    /// Hands-free only: he spoke again while this request was still running
+    /// after [`SUPERSEDE_AFTER`]. The request was stopped so the new words run
+    /// now; listening goes on.
+    pub superseded: AtomicBool,
+}
+
+/// How long a request runs before new speech stops it. Instant requests
+/// (music, volume, opens) end well within it, so a second request said
+/// right after one waits its turn as before.
+pub const SUPERSEDE_AFTER: Duration = Duration::from_secs(2);
+
+/// Sergio's test, 19 Dec 12:28Z: seven requests said while a slow one ran
+/// (10 to 35 s) waited past [`STALE`] and were dropped. Now new speech stops
+/// a request that has run [`SUPERSEDE_AFTER`] or longer: the newest words win.
+/// `said` counts the utterances heard; `at_start` is its value when the
+/// request started (anything already queued then was counted before it).
+pub struct Supersede {
+    pub said: crate::mic::Said,
+    pub at_start: u64,
+}
+
+impl Supersede {
+    pub fn new(said: crate::mic::Said) -> Self {
+        let at_start = said.load(Ordering::SeqCst);
+        Supersede { said, at_start }
+    }
+
+    /// True once, when he has spoken since the start and the request has
+    /// run long enough: the caller sends a Stop for this request only.
+    pub fn due(&self, latch: &Latch, running: Duration) -> bool {
+        running >= SUPERSEDE_AFTER
+            && self.said.load(Ordering::SeqCst) > self.at_start
+            && !latch.superseded.swap(true, Ordering::SeqCst)
+    }
 }
 
 impl Latch {
@@ -348,7 +382,7 @@ fn run(a: Args) -> Result<(), String> {
             eprintln!("(too short, hold the key while you speak)");
             continue;
         }
-        request(&a, pcm, None, &rx, &mut shown, false)?;
+        request(&a, pcm, None, &rx, &mut shown, false, None)?;
         eprintln!("Ready. Hold {talk_keys} to talk again.");
     }
 }
@@ -366,6 +400,7 @@ fn request(
     rx: &std::sync::Arc<std::sync::Mutex<Receiver<Signal>>>,
     shown: &mut Option<u32>,
     hands_free: bool,
+    talked_over: Option<Supersede>,
 ) -> Result<std::sync::Arc<Latch>, String> {
     use std::sync::Arc;
 
@@ -395,7 +430,16 @@ fn request(
             let Ok(rx) = monitor_rx.lock() else {
                 return monitor::stop_events(t0.elapsed().as_secs_f64()).to_vec();
             };
-            task_events(&rx, &in_task, hands_free, t0.elapsed().as_secs_f64())
+            let mut events = task_events(&rx, &in_task, hands_free, t0.elapsed().as_secs_f64());
+            if events.is_empty() && talked_over.as_ref().is_some_and(|s| s.due(&in_task, t0.elapsed())) {
+                // No content, only the time: his newer words run next.
+                eprintln!(
+                    "superseded: new speech after {:.1} s, stopping this request",
+                    t0.elapsed().as_secs_f64()
+                );
+                events = monitor::stop_events(t0.elapsed().as_secs_f64()).to_vec();
+            }
+            events
         }),
     };
     let ordered = std::env::var("CACHIVACHE_ORDERED_OUTPUT").is_ok_and(|v| v == "1");
@@ -421,7 +465,7 @@ fn request(
     match &result {
         Ok(()) => eprintln!("✓ done ({:.1} s)", t0.elapsed().as_secs_f64()),
         Err(e) => {
-            let unclear = e.starts_with("I heard more than one thing");
+            let unclear = NOT_A_REQUEST.iter().any(|m| e.starts_with(m));
             if unclear && hands_free {
                 // Hands-free hears everything said in the room: speech that
                 // was not a request is ignored quietly, never an error.
@@ -471,6 +515,13 @@ fn request_error(e: &str, ordered: bool) -> String {
 #[cfg(target_os = "linux")]
 const IGNORED: &str = "(ignored: not a request)";
 
+/// The brain's `unclear` messages for speech that held no request
+/// (session.py `_unclear` and `_not_a_request`). Hands-free, both are
+/// ignored quietly. Sergio's test, 19 Dec 12:28Z: the second one was not
+/// listed here and showed 24 error lines, four of them from a video.
+#[cfg(any(target_os = "linux", test))]
+const NOT_A_REQUEST: [&str; 2] = ["I heard more than one thing", "That didn't sound like a request"];
+
 /// Hands-free: after a tap of the talk keys the microphone stays open and
 /// every utterance is sent as a request, until the talk keys are pressed
 /// again, Stop, or the microphone goes away. The audio stays in memory.
@@ -518,11 +569,12 @@ fn hands_free(
             }
         });
     };
+    let said = listener.said();
     let end = listen(rx, &heard, gate, listening, peek, |pcm, peeked| {
         if let Some(id) = shown.take() {
             crate::notify::close(id);
         }
-        request(a, pcm, peeked, rx, shown, true)
+        request(a, pcm, peeked, rx, shown, true, Some(Supersede::new(said.clone())))
     })?;
     drop(heard);
     drop(listener);
@@ -585,6 +637,9 @@ pub fn listen(
     use std::sync::mpsc::TryRecvError;
     const STOPPED: &str = "Stopped listening.";
     let mut peeks = Peeks::new();
+    // What was already read from `heard` and waits its turn (after a
+    // superseded request), ahead of anything newer on the channel.
+    let mut backlog: std::collections::VecDeque<(Heard, Instant)> = std::collections::VecDeque::new();
     listening();
     loop {
         // Short: an utterance waits at most this long before its request
@@ -602,10 +657,11 @@ pub fn listen(
             Ok(Signal::Lost) | Err(RecvTimeoutError::Disconnected) => return Err(LOST.into()),
             Ok(Signal::User(_)) | Err(RecvTimeoutError::Timeout) => {}
         }
-        let mut next = heard.try_recv();
+        let mut pull = || backlog.pop_front().map(Ok).unwrap_or_else(|| heard.try_recv());
+        let mut next = pull();
         // A peek queued while a request ran is stale once more came after it.
         while matches!(next, Ok((Heard::Peek(..), _))) {
-            match heard.try_recv() {
+            match pull() {
                 Ok(newer) => next = Ok(newer),
                 Err(_) => break,
             }
@@ -636,6 +692,22 @@ pub fn listen(
                 if latch.ends_listening() {
                     return Ok(STOPPED);
                 }
+                if latch.superseded.load(Ordering::SeqCst) {
+                    // Stopped for newer words: of what he said meanwhile only
+                    // the newest whole utterance runs (Codex on #827: B then
+                    // C, and C is the correction). Peeks after it stay, in
+                    // order, with the utterance still being heard.
+                    backlog.extend(heard.try_iter());
+                    if let Some(last) = backlog.iter().rposition(|(h, _)| matches!(h, Heard::Utterance(..))) {
+                        let older = backlog
+                            .drain(..last)
+                            .filter(|(h, _)| matches!(h, Heard::Utterance(..)))
+                            .count();
+                        if older > 0 {
+                            eprintln!("skipped: {older} older utterance(s), a newer one was said");
+                        }
+                    }
+                }
                 listening();
             }
             Err(TryRecvError::Empty) => {}
@@ -647,6 +719,30 @@ pub fn listen(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_not_a_request_messages_match_the_brain() {
+        let brain = include_str!("../../../src/freefall/server/session.py");
+        for m in NOT_A_REQUEST {
+            assert!(brain.contains(&format!("message = \"{m}")), "{m}");
+        }
+    }
+
+    #[test]
+    fn new_speech_stops_only_a_slow_request_and_only_once() {
+        let said = crate::mic::Said::default();
+        said.store(3, Ordering::SeqCst); // this request's own utterance and earlier ones
+        let s = Supersede::new(said.clone());
+        let latch = Latch::default();
+        let slow = SUPERSEDE_AFTER + Duration::from_millis(1);
+        assert!(!s.due(&latch, slow), "nothing said since it started");
+        said.fetch_add(1, Ordering::SeqCst);
+        assert!(!s.due(&latch, SUPERSEDE_AFTER / 2), "an instant request finishes first");
+        assert!(s.due(&latch, slow));
+        assert!(!s.due(&latch, slow), "one Stop per request");
+        assert!(latch.superseded.load(Ordering::SeqCst));
+        assert!(!latch.ends_listening(), "listening goes on for the new words");
+    }
 
     #[test]
     fn desktop_output_keeps_multiline_speech_inside_one_private_record() {
@@ -886,6 +982,57 @@ mod tests {
         }
         assert_eq!(g.step(&Signal::TalkUp, ms(5800)), Idle::Ignore);
         assert_eq!(g.step(&Signal::TalkDown, ms(9000)), Idle::Talk);
+    }
+
+    /// Codex on #827: A runs, B stops it, C (the correction) closes before A
+    /// returns. Only C runs next; later utterances keep their order.
+    #[test]
+    fn after_a_superseded_request_only_the_newest_utterance_runs() {
+        use crate::vad::Heard;
+        use std::sync::{Arc, Mutex};
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (htx, heard) = std::sync::mpsc::channel();
+        htx.send((Heard::Utterance(vec![b'A'], None), Instant::now())).unwrap();
+        let rx = Mutex::new(rx);
+        let mut gate = Gate::new(Instant::now());
+        let mut ran = Vec::new();
+        let mut peeked = Vec::new();
+        let end = listen(
+            &rx,
+            &heard,
+            &mut gate,
+            || {},
+            |pcm, _id, _cancel| peeked.push(pcm[0]),
+            |pcm, _peeked| {
+                ran.push(pcm[0]);
+                let latch = Latch::default();
+                match pcm[0] {
+                    b'A' => {
+                        for (h, _) in [
+                            (Heard::Utterance(vec![b'B'], None), 0),
+                            (Heard::Utterance(vec![b'C'], None), 0),
+                            (Heard::Peek(vec![b'p'], 9), 0),
+                        ] {
+                            htx.send((h, Instant::now())).unwrap();
+                        }
+                        latch.superseded.store(true, Ordering::SeqCst);
+                    }
+                    _ => {
+                        // Later utterances keep their order (FIFO) as before.
+                        htx.send((Heard::Utterance(vec![b'D'], None), Instant::now())).unwrap();
+                        htx.send((Heard::Utterance(vec![b'E'], None), Instant::now())).unwrap();
+                        if pcm[0] == b'E' {
+                            tx.send(Signal::Stop).unwrap();
+                        }
+                    }
+                }
+                Ok(Arc::new(latch))
+            },
+        );
+        assert_eq!(end, Ok("Stopped listening."));
+        assert_eq!(&ran[..4], b"ACDE");
+        // The peek behind C was overtaken by D: stale, never sent.
+        assert!(peeked.is_empty());
     }
 
     /// The hands-free loop with fake shortcuts and a fake microphone: two

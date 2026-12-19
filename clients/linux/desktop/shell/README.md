@@ -125,7 +125,16 @@ timeout -k 2 15 dbus-run-session -- sh -ec '
   exec gnome-shell --headless --no-x11 --virtual-monitor=1366x768 \
     --wayland-display=cv-target-test --sm-disable \
     --automation-script="$PWD/clients/linux/desktop/tests/wayland_target.mjs"
-'
+' > /tmp/shell.log 2>&1 || { cat /tmp/shell.log; exit 1; }
+cat /tmp/shell.log
+if [ "${CACHIVACHE_TEST_SURFACE:-}" = 1 ]; then
+  grep -q '^Layout Stop check passed' /tmp/shell.log
+  grep -q '^Surface check passed' /tmp/shell.log
+  if grep -q 'Spurious clutter_actor_allocate' /tmp/shell.log; then exit 1; fi
+elif [ "${CACHIVACHE_TEST_SURFACE:-}" = lifecycle ]; then
+  grep -q '^Lifecycle check passed' /tmp/shell.log
+  if grep -Eq 'Script failed|Spurious clutter_actor_allocate|CRITICAL' /tmp/shell.log; then exit 1; fi
+fi
 SH
 ```
 
@@ -183,9 +192,35 @@ or use `gjs -m` in place of Node.
 Run the headless command above with `CACHIVACHE_TEST_SURFACE=1`
 inside `env -i`, at both 1366 × 768 and 1366 × 960. Use this flag
 on its own. After the tray checks, this path skips the GTK results
-window entirely. Look for `Stop check passed`, `Refusal check passed`
-and `Surface check passed`. A failure in Shell's automation script may
-appear only in the log.
+window entirely. Look for `Layout Stop check passed`, `Stop check passed`,
+`Refusal check passed`, `Restore check passed` and `Surface check passed`.
+The command checks the log inside the disposable session because Shell
+can exit successfully even if Clutter warned about a detached label.
+
+The fixture maximizes its own GTK window and sends a reveal signal
+over the private bus. Shell must read the result and refuse placement.
+After restoring the window, the fixture checks that the same label
+fits and the original deadline has yet to pass. Repeating the signal
+must fail before a second read. Only a fresh request may paint the
+label, with no new window or focus change.
+
+For the fresh request, `handle.allocate()` sets the position and
+size, adds the empty label to `Main.uiGroup` and reads its allocation
+box. On Mutter 48.7, [reading a pending allocation](https://github.com/GNOME/mutter/blob/48.7/clutter/clutter/clutter-actor.c#L8587-L8594)
+can run the [stage's queued layout](https://github.com/GNOME/mutter/blob/48.7/clutter/clutter/clutter-stage.c#L973-L998).
+This may run callbacks for other actors. Recheck the request and
+the empty label after the call. Reject a missing, shifted or resized
+box. Reveal still checks the transformed bounds before showing text.
+
+The line `Fresh reveal to paint (us)` gives one monotonic sample.
+Start just before asking GTK to send the signal. Stop in the first
+`paint-view` callback after reveal. If the label is unmapped or
+below full opacity then, fail even if a later frame would pass.
+A missing signal or paint fails after 2.5 seconds. Count a sample
+only if the Restore and Surface checks pass. Report median and p95
+separately for each display size. This includes the private bus
+round trip, placement and allocation in a synthetic Shell session.
+It excludes speech, result generation and physical display time.
 
 The fixture draws a fixed synthetic weather label in Shell. There is
 no connection for the app to send text, images, scripts or actor IDs.
@@ -197,9 +232,10 @@ does not display any real result or change the installed app.
    accessible name. The observation supplies the stable request
    context without a window exemption. All Meta windows count as
    potential blockers. Keep the handle from the start of allocation.
-2. Allocate at `handle.rect`, clipped, non-reactive and unable to
-   take focus. Keep the outer size fixed while the label is empty.
-   Call `handle.reveal()` once after allocation. It arms
+2. Keep the label clipped, non-reactive and unable to take focus.
+   Call `handle.allocate()` once. It keeps the label transparent at
+   `handle.rect`. If it returns false, abandon that request.
+   Call `handle.reveal()` once after success. It arms
    the paint guard and checks the measured bounds against a fresh
    snapshot before raising opacity. Call `handle.cancel()` on Stop
    and before destruction, even while waiting for allocation. Test
@@ -333,6 +369,18 @@ or session bus is needed.
 
 Run `node clients/linux/desktop/tests/snapshot.mjs` (or use `gjs -m`) to
 exercise the reader with synthetic windows, monitors and actor changes.
+The session checks interrupt positioning, sizing, attachment and
+allocation. After cancellation the label must be empty and detached,
+the deadline timer removed and the same request refused. A callback
+inside layout cannot reveal the label or start a second allocation.
+
+The [headless surface check](#trying-a-fresh-surface-without-a-window)
+cancels from `notify::allocation`. Check that the label is empty,
+unmapped and detached immediately and after the next paint, and
+that a late reveal fails. Calling `allocate_preferred_size()` by
+hand left Clutter trying to allocate the detached label again on
+GNOME 48.7. Treat `Spurious clutter_actor_allocate` as a failure.
+Keep cancellation synchronous.
 
 ## Checking the launched process
 
@@ -343,7 +391,7 @@ the test on a private bus. The fixture starts a second child
 (`/usr/bin/cat` waiting on an empty pipe) and checks that the actual
 app's unique sender cannot be bound to this other process.
 
-Call `createSurfaceSession(global, Main, proxy, sender, child, lookupPid, clock)`
+Call `createSurfaceSession(global, Main, proxy, sender, child, lookupPid, clock, newRevealPath)`
 only from a trusted launcher. The offline runner supplies these inputs.
 
 - `Main` comes from Shell. The proxy observes the well-known app name
@@ -358,12 +406,58 @@ only from a trusted launcher. The offline runner supplies these inputs.
   the query and checks the child and owner again after the reply.
 - Import `clock` from [clock.mjs](clock.mjs) inside Shell. Both the
   deadline source and the local paint checks use GLib monotonic time.
+- `newRevealPath()` creates a fresh D-Bus object path for each verified
+  binding. The fixture uses a new GLib UUID with hyphens removed under
+  `/test/reveal/`. Never recycle a path or accept one from the app.
 
 Reject a null session or a false result from `await session.ready`.
 Preparation returns null while the check is pending. Disable and
 ownership changes invalidate even a successful late reply. On reveal
-and before each paint the guard checks the local child identifier
-and cached owner without sending another bus request.
+and before each paint the guard checks the child identifier, cached
+owner and connection state locally. It rejects a closed connection
+even while the proxy still remembers its owner.
+
+## Disable and re-enable in a private Shell
+
+Use the [headless command](#headless-wayland-check) on GNOME Shell 48
+with `CACHIVACHE_TEST_SURFACE=lifecycle` inside `env -i`. Run at both
+1366 × 768 and 1366 × 960. Look for `Lifecycle check passed`.
+
+The test loads [a fixture](../tests/cachivache-lifecycle@example.org/extension.js)
+directly from the checkout. It calls the Shell 48 extension manager's
+internal lifecycle methods to run the hooks without installing files
+or changing extension settings. The runner provides the binding for
+its own GTK child. No process starts from the enable hook.
+
+- Hold the first PID reply until a replacement session is ready.
+  The old verifier must fail and leave no reveal path.
+- Disable with a transparent label and again after a visible paint.
+  Both the label and its accessible text must be gone before the
+  disable call returns and stay gone through the next paint.
+- Keep one [RevealSender](reveal_sender.py) in the GTK child.
+  After verification, the fixture listens for private signals from
+  that child. It handles each signal as it arrives. GTK waits for
+  Shell to allocate or paint before sending the last reveal.
+- Reserve five numbers per binding. For each of Stop and Mask,
+  GTK runs the withdrawn callback (which must send nothing) and
+  deliberately sends a retry with the same number. Neither retry
+  may reach the result reader. The third number can place a label.
+  Leave the first label transparent and reveal the next two.
+- Hold the fourth request in Shell and the fifth callback in GTK.
+  Disable must unsubscribe immediately. Retry the held request on
+  the disabled session, then send a probe to its old path. An
+  independent listener must receive the probe while the fixture's
+  count stays at six signals (two withdrawals and four reveals).
+- After rebind, try the old request and the previous placement
+  number before any newer cancellation. Run the old GTK callback
+  before reserving a new number. It must send nothing on either path.
+- After the last disable, GTK must refuse to queue new work.
+  Check for extra app window maps, window or Shell key focus
+  changes and changes to either extension list.
+
+The manager unloads the fixture before the test exits. This checks
+the hooks in a disposable session. GNOME 50, installed use and the
+screen shield still need separate verification.
 
 ## The desktop launcher and an existing app
 
@@ -408,32 +502,88 @@ This cannot authenticate a separately started app or protect against
 a modified installation. GNOME 50 and configured services still need
 separate verification.
 
+## Cancelling queued sends in the app
+
+[RevealSender](reveal_sender.py) is the app side of the offline
+prototype. Keep one instance on the GTK main loop for the app's
+lifetime. It holds only a counter, a pending number and a callback.
+
+1. After verifying the helper, call `bind(emit)`. The trusted callback
+   sends one uint32 to that specific connection, unique destination
+   and reveal path. Bind again on reconnect, even to the same helper.
+   Call `bind(None)` immediately on disable, disconnect or owner loss.
+2. Call `queue()` when accepting a requested result, before scheduling
+   work. Keep its one-shot callback with that result. A newer request
+   supersedes it. A missing callback means stay quiet. Never call
+   `queue()` again to retry a delayed result.
+3. On Stop or Mask, call `withdraw()` synchronously and send its
+   nonempty return value as the inclusive cancellation limit. This
+   covers requests already in transit. Shell still checks ownership,
+   replay, expiry and placement before display.
+
+Run from the repository root with PyGObject and a local D-Bus daemon.
+The test starts its own bus. No extension or desktop session is needed.
+
+```sh
+/usr/bin/python3 clients/linux/desktop/tests/reveal_dbus.py
+.venv/bin/python -m pytest -q tests/test_reveal_sender.py
+```
+
+Across 40 rebinds the receiver saw only reveals 2 and 5, Stop 3 and
+Mask 4, in that order per trial. Removing the pending reset in
+`bind` let reveal 1 reach the new path. Nothing here enables display
+in the installed app.
+
 ## One reveal per request
 
 In the offline prototype, wait for launch verification before
 listening for requests. Call `session.prepare(message, sizes, observe, actor)`
 once for a new result. Build `message` inside Shell.
 
-- Take `connection` and `sender` directly from the receiving D-Bus
-  callback. They must match the connection used to check the launch
-  and the verified unique name. Never read them from the payload.
+- Take `connection`, `sender` and `path` directly from the receiving
+  D-Bus callback. Check the launch connection, verified unique name
+  and original object path. Never substitute the current path when
+  dispatching queued work.
 - The app supplies only `sequence`, an increasing positive uint32
   for that launch. Never wrap or reset it when the helper reconnects.
   At exhaustion refuse further requests for that launch.
-- An authenticated sequence is spent before checking for a busy slot
+- A reveal on the wrong path cannot spend a number. A valid request
+  spends its sequence before checking for a busy slot
   or reading the desktop. A cancellation or a failed placement cannot
   be retried when a gap opens. A foreign sender cannot advance the
   counter. Shell keeps only the largest number for each live child
   handle, including across a rebind to the same handle.
 
+## Delayed reveals after reconnect
+
+The largest sequence seen by Shell cannot cover a signal still in
+transit. After `await session.ready` succeeds, give the verified child
+`session.revealPath` for new requests only. The private fixture uses
+its existing pipe. Disable or owner loss retires the path. Drop queued
+work at the sender too. Never resend an old result on a fresh path.
+The path distinguishes bindings of the same child. The child and
+sender checks still establish identity.
+
 The [owner tests](#checking-the-launched-process) use unicast signals
 on a private bus. After the first label expires, Shell sends itself
-99, which must be refused. The GTK fixture sends 2 and gets a placement. After disable and rebind, 2 and 1
-must be rejected without observing the desktop. Only 3 can place a new
-label. The separate desktop launcher check simulates message metadata
-and verifies that a replacement process can start at 1 with a new sender.
+99, which must be refused. The GTK fixture sends 2 and gets a placement.
+Hold the callback metadata for 3 before disabling the helper. After
+rebinding to the same child, reject 2 and 1 on the new path and 3 on
+the retired path before reading the desktop. On the new path, let 4
+expire in the queue and place 5. Look for `Queue expiry check passed`
+and `Rebind check passed` in both modes.
+The separate desktop launcher check simulates message metadata and
+verifies that a replacement process can start at 1 with a new sender.
 
 ## Result expiry
+
+The private owner test creates result 4 with a 50 ms lifetime before
+asking GTK to send it. Shell holds the signal until the original
+monotonic deadline. The first placement attempt must consult the
+result exactly once and refuse it. Replaying the same signal must
+fail before reading a replacement with a later deadline. The same
+label and verified binding must still work for result 5. This checks
+the time before allocation separately from the idle expiry timer.
 
 The trusted `observe()` callback returns the current live result or
 `null`. Keep its state local to the verified launch. Match the incoming
@@ -460,7 +610,7 @@ paint. Both must hide and unmap without a second request.
 
 The fixture supplies the live state locally. The installed app has no
 request interface. Wiring Stop, mask and result changes from the real
-app and discarding undelivered work on disconnect remain open.
+app and clearing the app's own outgoing queue on disconnect remain open.
 
 ## Stop and capture mask
 
@@ -545,7 +695,21 @@ cannot prove freshness after it. A missing timestamp gives no proof.
 A new timestamp alone is insufficient. Shared memory can be reused.
 The reader skips empty or corrupt chunks, gaps, corrupt buffers,
 codec headers and frames that require a previous frame to decode.
-Skipping leaves the previous picture and its original age together.
+Skipping leaves the previous picture and its original age together
+while the source is streaming.
+
+When PipeWire reports a pause, disconnect or error, the reader
+drops the cached picture. A late callback while paused returns
+its buffer without publishing it. A resumed stream has to supply
+another picture. This cannot retract an earlier copy or detect
+a stalled source that still reports itself as streaming.
+
+A withdrawn or unreadable video format invalidates both the
+picture and its layout. A change in pixel order or dimensions
+also retires the cached picture. The reader waits for another
+buffer in the negotiated format. In 20 private trials a replacement
+source switched from 16 × 8 BGRx to 32 × 12 RGBx. All 20 produced
+the expected dimensions, stride and pixel order.
 
 On Linux with PipeWire development headers and Clang, exercise the
 reader with synthetic shared memory and no running stream from the
@@ -555,8 +719,67 @@ repository root.
 cargo test --locked --manifest-path clients/Cargo.toml -p freefall-linux --features pipewire --lib pw::tests
 ```
 
-These tests do not verify the timestamps of a live GNOME stream or
+To check timestamps through a running stream, run this opt-in test
+from the repository root. It needs the cached Cargo dependencies,
+a C compiler, pkg-config, Python 3, PipeWire with `pw-link`, and
+Bubblewrap with permission to create namespaces.
+
+```sh
+clients/linux/tests/stream_time/run.sh
+```
+
+The [fixture](../../tests/stream_time/) starts a private daemon and
+links a 16 × 8 synthetic video source to the Linux reader. Each pixel
+identifies the timestamp case. The reader sets a boundary before
+connecting. All four pictures arrive later. Only a current timestamp
+may put the picture after that boundary. A timestamp five seconds
+in the past puts it before the boundary throughout the four-second
+trial. Future and invalid timestamps must leave its age unknown.
+
+All four cases passed in 20 independent runs with PipeWire 1.4.2.
+Substituting the arrival time for a valid production time failed on
+the delayed picture. This tests transport with synthetic timestamps.
+It does not verify the timestamps GNOME assigns to a real paint or
 authorize a capture.
+
+## Mask timing in a headless stream
+
+Run only on a disposable Linux cloud machine with the packages for
+the [headless test](#headless-wayland-check), the cached Linux client
+dependencies, PipeWire development headers, Clang, PipeWire and
+`pw-link`. From the repository root run
+
+```sh
+clients/linux/desktop/tests/wayland_stream.sh
+```
+
+The runner builds a test reader and runs the visible frame check
+at both heights inside Bubblewrap. It starts a private session bus,
+software compositor and PipeWire daemon with a dummy driver. There
+is no session manager or desktop portal. Before starting the stream,
+the fixture checks that the compositor is headless and owns the
+screen cast service. It requests only the synthetic 320 × 88 label
+area from that compositor.
+
+The [reader](../tests/wayland_stream.rs) samples the Linux client's
+latest picture. It saves the background in memory before reveal,
+checks the visible blue fill and waits for the RGB bytes to match
+the background again. Only state names and monotonic times go back
+to the fixture. The latest observed changed picture must predate
+Mask delivery. The first observed return to baseline must follow it.
+A missing time, incomplete sequence or failed link fails the check.
+Look for `Stream check passed` and `Cancellation check passed` twice.
+
+On Mutter 48.7 with software rendering, all 40 isolated runs
+passed. From Mask delivery to the first observed clean picture,
+the median and p95 were 8.11 and 11.13 ms at 1366 × 768 and
+10.05 and 19.11 ms at 1366 × 960 (20 each). Giving the last
+changed sample the clean sample's time made the check fail even
+though the paint test passed.
+
+Polling can miss intervening pictures. This cannot certify every
+queued frame, authorize capture or establish what the installed
+GNOME 50 session will do.
 
 ## App exit and helper disable
 
@@ -601,9 +824,11 @@ login screen or an unknown greeter state.
 ## Fractional scale and the gap beside a window
 
 Use the [private headless command](#headless-wayland-check) with
-`--virtual-monitor=1920x1200` and `CACHIVACHE_TEST_SURFACE=scale` inside
-`env -i`. Insert this block just after `mkdir -m700` inside the disposable
-shell. Its home lives on the private tmpfs. Never use a desktop profile.
+`--virtual-monitor=1920x1200`. Add `XDG_CURRENT_DESKTOP=GNOME` and
+`CACHIVACHE_TEST_SURFACE=scale` inside `env -i`. Without the GNOME
+desktop identifier, Mutter 48.7 can ignore the requested scale.
+Insert this block just after `mkdir -m700` inside the disposable shell.
+Its home lives on the private tmpfs. Never use a desktop profile.
 
 ```sh
 test "$HOME" = /tmp/home || exit 1

@@ -16,6 +16,7 @@ from collections import deque
 from contextlib import AsyncExitStack, suppress
 from dataclasses import asdict, dataclass, replace
 from io import BytesIO
+from urllib.parse import urlsplit
 
 from PIL import Image
 
@@ -26,7 +27,7 @@ from ..audio.speculative import SPECULATIVE
 from ..audio.stt import AudioTooLong, MissingSTTKey, make_stt, voice_stays_local
 from ..audio.utterance import clean_transcript, heard_speech, is_stop
 from ..brain import BrainConfig
-from ..brain.prompt import BACKGROUND_HINT, LINUX_BACKGROUND_HINT, MEDIA_HINT
+from ..brain.prompt import BACKGROUND_HINT, BLIND_LINUX_HINT, LINUX_BACKGROUND_HINT, MEDIA_HINT
 from ..commands import PIXELS
 from ..config import split_spec
 from ..instant_linux import app_choice_es
@@ -251,6 +252,10 @@ class Session:
         # tasks still queued, and the queued task the next start() takes over.
         self.chain = None
         self.chain_rest: list[int] = []
+        # The tasks of the latest spoken chain and the lookups they decided:
+        # the same lookup said again in one go is answered once.
+        self._chain_ids: set = set()
+        self._chain_lookups: set = set()
         self._adopt = None
         self._chain_later = False
         self._working: str | None = None  # this request's "working" card, until a result takes its id
@@ -261,6 +266,7 @@ class Session:
         self._handed: dict = {}  # task id -> the decided lookup it was started with
         self._lookup_only: set = set()  # tasks whose title is a decided lookup: a model's wording
         self._asked_about_opening: set = set()  # tasks whose decided open his own words ask or refuse
+        self._photo_declined: set = set()  # tasks whose take_photo only one reader heard
         self._working_up: str | None = None  # the same id, kept until the request ends, for the clean-up
         self._closing = None  # the Stop started by closing a working card
         self._closed_request = None  # the task whose working card the user closed, until that Stop ends
@@ -1360,6 +1366,8 @@ class Session:
                 b.hints.append(BACKGROUND_HINT)
             elif platform == "linux":
                 b.hints.append("Mode: background. " + LINUX_BACKGROUND_HINT)
+                if self.screen_unreachable():
+                    b.hints.append(BLIND_LINUX_HINT)
         if planning and not self.local and self.mode != "guide" and "media.mpris" in self.capabilities:
             b.hints.append(MEDIA_HINT)
         if planning and self.draw_notes:
@@ -1607,11 +1615,13 @@ class Session:
 
     QUIT_JUST_NOW_S = 10.0
 
-    async def _close_not_sure(self, t, why="the readers did not agree"):
+    CANT_CLOSE_ONE = "I can't close a single window or tab yet. Say close and the app's name to quit it."
+
+    async def _close_not_sure(self, t, why="the readers did not agree", message=None):
         """A close that only one of the two readers heard: nothing is
         closed, by a direct tool or by the planner, and he is told so. The
         words fit a sentence said right after a quit that did run (round 40)."""
-        message = "I wasn't sure about that one, so I left it alone. Say it again if you meant it."
+        message = message or "I wasn't sure about that one, so I left it alone. Say it again if you meant it."
         log(f"task {t.id} close not planned: {why}")
         self.stopped.add(t.id)
         self.tasks.note(message, t.id)
@@ -1658,6 +1668,8 @@ class Session:
         # request other than the one it is handling (#173).
         self.chain_rest = [self.tasks.add(QUEUED_TITLE).id for _ in requests[1:]]
         self.user_tasks.update(self.chain_rest)
+        self._chain_ids = {first["task_id"], *self.chain_rest}
+        self._chain_lookups = set()
         log(f"chain: {len(requests)} spoken requests")
 
         async def run():
@@ -1770,6 +1782,10 @@ class Session:
             decided = await self._decide(t, began)
             if decided is _DECIDED:
                 return None
+            # With the step on, only its own agreed take_photo opens the
+            # camera: never the fixed-words fallback, whatever path (a
+            # mixed decision, an error) left `decided` empty (Codex on #831).
+            self._photo_declined.add(t.id)
             request = decided.request if decided is not None else None
             if decided is not None:
                 # From here the title is the step's wording, for good.
@@ -1803,7 +1819,11 @@ class Session:
         which = answers.early_tryon(request) if decided is None else None
         if which is not None:
             return await self._tryon(t, which)
-        if decided.photo if decided is not None else answers.early_photo(request):
+        if (
+            decided.photo
+            if decided is not None
+            else (answers.early_photo(request) and t.id not in self._photo_declined)
+        ):
             # Local only: the camera, the pose check and the cut-out run on
             # this machine, so no model is looked up or asked.
             return await self._photo(t)
@@ -2223,6 +2243,38 @@ class Session:
             # only ever this one. Never vouched: the gate reads the line.
             return instant.Intent("open", text=browser, app_only=True, address=url)
         return instant.Intent("open", text=url, web=True, vouched=vouched)
+
+    async def _decided_minimise(self, t, call, said, decision):
+        """The minimise line for a decided `minimise`, or None. Sergio's test,
+        19 Dec 12:28Z: "minimise Spotify" had no tool, the two readers
+        disagreed and nothing happened. The app must be named in his own
+        words, and a separate yes-or-no question about exactly this app must
+        come back a clear yes: a model's app name is never taken on trust
+        (Codex on #843: "Minimise Firefox instead of Spotify", "Minimise
+        Spotify, actually cancel that", "Minimise this window" with the tool
+        caller naming Spotify). Never for a question or a refusal."""
+        from ..tools import answer as answers
+        from ..tools import decide as deciding
+
+        what = " ".join(str(call.args.get("name") or "").split())
+        heard = said.replace("\u2019", "'")
+        if "minimise.app" not in self.capabilities or answers.wondered(heard) or self._heard_no_request(decision):
+            return None
+        if self._NO_OPEN.search(heard):  # "don't minimise it", "how do I minimise..."
+            return None
+        if not what or len(what) > instant.MAX_OPEN_CHARS or not instant._OPEN_NAME.match(what):
+            return None
+        if not re.search(rf"\b{re.escape(what.lower())}\b", heard.lower()):
+            return None
+        yes = await deciding.sure(
+            said,
+            deciding.Q_MINIMISE.format(what=what),
+            openai_key=self.cfg.api_key("openai"),
+            typesafe_key=self.cfg.api_key("typesafe"),
+            yes_from=deciding.MINIMISE_SURE_FROM,
+        )
+        log(f"task {t.id} decide: minimise confirmed={yes}")
+        return instant.Intent("minimise", text=what) if yes else None
 
     async def _decided_quit(self, t, call, said, decision):
         """The quit line for a decided `close`, or None. Only the whole app,
@@ -2770,6 +2822,9 @@ class Session:
         if call.name == "hide_card":
             if self.stage is not None:
                 await self.stage.clear()
+            # The cards that answered this chain are gone: asked again, a
+            # lookup is answered again (bot review on #829).
+            self._chain_lookups.clear()
             self.tasks.note("Hidden.", t.id)
             await self._answer_finished(t)
             return _DECIDED
@@ -2824,6 +2879,29 @@ class Session:
                     return await self._close_not_sure(
                         t, *(["no direct tool for that, and only one window or tab is ever planned"] if both else [])
                     )
+                if self.screen_unreachable():
+                    # One window or tab, and the planner could only press
+                    # keys the client refuses here: say so at once.
+                    return await self._close_not_sure(
+                        t, "one window or tab, and this session cannot press keys", message=self.CANT_CLOSE_ONE
+                    )
+                return None
+            await self._clear_stage(True)
+            if self._spent(began):
+                return await self._out_of_time(t)
+            await self.run_instant(t, intent, budget=self._left(began))
+            return _DECIDED
+        if call.name == "minimise":
+            try:
+                # The confirming question shares the task's one limit.
+                async with asyncio.timeout(self._left(began)):
+                    intent = await self._decided_minimise(t, call, said, decision)
+            except TimeoutError:
+                intent = None
+            if self._spent(began):
+                return await self._out_of_time(t)
+            if intent is None:
+                log(f"task {t.id} decide: minimise has no direct tool for that")
                 return None
             await self._clear_stage(True)
             if self._spent(began):
@@ -2845,10 +2923,12 @@ class Session:
             return _DECIDED
         if call.name == "take_photo":
             # The camera only when both readers, asked separately, heard a
-            # request for a picture; otherwise the older check of his own
-            # words decides (answers.early_photo, below in the caller).
+            # request for a picture. Sergio's test, 19 Dec 12:28Z: one reader
+            # heard it, the older check of his own words (answers.early_photo)
+            # then opened the camera anyway, for 35 s. Not any more.
             if answers.wondered(said) or not deciding.agreed(decision, "take_photo"):
                 log(f"task {t.id} decide: take_photo not agreed by both readers")
+                self._photo_declined.add(t.id)
                 return None
             return _Lookup("take my picture", photo=True)
         request = self._decided_request(call)
@@ -2867,6 +2947,18 @@ class Session:
             log(f"task {t.id} decide: lookup dropped, the classifier heard no request")
             await self._not_a_request(t, took)
             return _DECIDED
+        if t.id in self._chain_ids:
+            # Sergio's test, 19 Dec 12:28Z: the weather asked three times in
+            # one breath gave three cards, the last 14 s late. The same
+            # lookup again in one go is answered once, by the first card.
+            if request.casefold() in self._chain_lookups:
+                log(f"task {t.id} decide: the same lookup again in one go, answered once")
+                # Like any decided lookup: never re-run as a plan (Codex on #829).
+                self._lookup_only.add(t.id)
+                self.tasks.note("Already shown.", t.id)
+                await self._answer_finished(t)
+                return _DECIDED
+            self._chain_lookups.add(request.casefold())
         return _Lookup(request)
 
     _OTHER_BROWSER = re.compile(r"\b(?:firefox|chrome|chromium|safari|edge|opera|tor|vivaldi)\b", re.I)
@@ -3719,9 +3811,31 @@ class Session:
                 raise ValueError("waiting for a fresh frame")
             self.fresh_after = None
 
+    def screen_unreachable(self) -> bool:
+        """Clicks and keys cannot run here: a Linux Background session with
+        no target app (the desktop app's full-screen session), whose client
+        refuses each of them as `no_target_app` (clients/core/src/safety.rs
+        `check_mode`). Only system lines (open, volume, media...) run.
+
+        Sergio's test, 19 Dec 12:28Z: closes went to the planner there; each
+        ran 10 to 16 s, re-opened Spotify or Brave on the way (opens were the
+        only lines that ran), and what he said meanwhile was dropped."""
+        return self.platform == "linux" and self.mode == "background" and not self.target_app and not self.local
+
     async def plan(self, b, t, budget=None, request=None):
         """budget: seconds left of the task limit (the answer tier may have
         used some of it already); default the whole limit."""
+        # Codex on #825: the hint alone still let a first-turn open of the
+        # app he asked to close or minimise go out. Enforced in dispatch.
+        executor = getattr(b, "executor", None)
+        if executor is not None:
+            # Codex on #825, rounds 1 to 5: no reading of his words can say
+            # safely which app a planner open there serves ("Open Firefox,
+            # not Brave", "cancel that", a search term). A direct open of
+            # what he named runs before the planner (instant or decided
+            # path, 0.1 to 0.6 s in his test); in this session the planner
+            # could do nothing after an open anyway, so it opens nothing.
+            executor.no_opens = self.screen_unreachable()
         try:
             await self._drop_working()  # the planner hides the stage; nothing waits under the mask
             await self.publish_tasks()
@@ -3785,6 +3899,22 @@ class Session:
 
     # ------------------------------------------------------- instant commands
     _NO_SUCH_APP = ("unknown_app", "open_not_found")
+    SITE_TAB = "That's a website ({name}) in your browser, not an app, and I can't close single tabs yet."
+
+    @staticmethod
+    def _no_app_called(why: str) -> bool:
+        """The client found no installed app by that name at all (not an
+        installed app that is only not running: Codex on #833). Its text
+        is clients/linux/src/apps.rs `resolve`."""
+        return why.startswith("unknown_app: no app or folder called")
+
+    @staticmethod
+    def _site_tab(name: str) -> str | None:
+        """The site's host, for a quit of a name that is no app but a site
+        on the brain's list (whatsapp -> web.whatsapp.com, a browser tab)."""
+        address = instant.site_address(name) if instant.listed_site(name) else None
+        return urlsplit(address).hostname if address else None
+
     INSTANT_ERRORS = {
         "open_not_found": "no app or folder by that name",
         "off_target_app": "this session only acts in its target app",
@@ -4068,6 +4198,10 @@ class Session:
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called
         (`reread`: except when the client knows no program of that name)."""
+        # An action can change what a lookup answers ("who's singing", then
+        # "next song", then "who's singing"): a repeat after it is asked
+        # again (bot review on #829).
+        self._chain_lookups.clear()
         found = None
         found_failed = False
         if began is not None:
@@ -4106,6 +4240,7 @@ class Session:
                 b.executor.address = (intent.address or None) if intent.kind == "open" and not more else None
                 b.gate.brain_line = lines[0] if intent.web and intent.vouched and len(lines) == 1 else None
                 b.executor.quit_ok = intent.kind == "quit"
+                b.executor.minimise_ok = intent.kind == "minimise"
                 await self.publish_tasks()
                 b.stt_ms = stt_ms
                 with timed_turn(b, 1, instant=True):
@@ -4154,6 +4289,13 @@ class Session:
                     await self.emit(
                         "say", text=app_choice_es(intent.text, why, exact="open.desktop_id" in self.capabilities)
                     )
+                elif intent.kind == "quit" and self._no_app_called(why) and self._site_tab(intent.text):
+                    # Sergio's test, 19 Dec 12:28Z: "close WhatsApp" quit an
+                    # app named whatsapp, and there is none: WhatsApp is a
+                    # tab (WhatsApp Web) in his browser.
+                    message = self.SITE_TAB.format(name=self._site_tab(intent.text))
+                    self.tasks.note(message, t.id)
+                    await self._refuse("instant", message)
                 else:
                     why = self.INSTANT_ERRORS.get(why.split(":")[0], why)
                     await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])

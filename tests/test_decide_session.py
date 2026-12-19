@@ -72,9 +72,12 @@ async def _events(ws, until=("done", "stopped"), unknown=()):
                 for c in ev["data"]["cmds"]:
                     result = dict(cmd_id=c["cmd_id"], at=1, ok=True)
                     if c["line"] in unknown:
-                        result = dict(
-                            cmd_id=c["cmd_id"], at=1, ok=False, error="unknown_app: no app or folder called that"
+                        error = (
+                            unknown[c["line"]]
+                            if isinstance(unknown, dict)
+                            else "unknown_app: no app or folder called that"
                         )
+                        result = dict(cmd_id=c["cmd_id"], at=1, ok=False, error=error)
                     await _send(ws, "computer.command.results", results=[result])
             seen.append(ev)
             if ev["type"] == "task.updated" and ev["data"]["state"] in until:
@@ -357,6 +360,18 @@ def test_one_window_both_readers_heard_still_goes_to_the_planner(monkeypatch):
     assert planned
 
 
+@pytest.mark.parametrize("scope", ["tab", "window"])
+def test_one_window_in_the_full_screen_session_is_declined_at_once(monkeypatch, scope):
+    # Sergio's test, 19 Dec 12:28Z: there the client refuses every key, and
+    # the planner ran 10 to 16 s and re-opened the app instead.
+    _decides(monkeypatch, ("close", {"what": "current", "scope": scope}), fast="close")
+    monkeypatch.setattr(session_mod.Session, "screen_unreachable", lambda self: True)
+    seen, planned, asked = _go(monkeypatch, "Close this tab.")
+    assert not planned and not asked and not _lines(seen)
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert errors == [session_mod.Session.CANT_CLOSE_ONE]
+
+
 def test_nothing_quits_for_a_client_that_cannot(monkeypatch):
     _decides(monkeypatch, CLOSE_BRAVE, fast="close")
     _sure(monkeypatch, True)
@@ -494,6 +509,32 @@ def test_one_mistaken_reader_never_opens_the_camera(monkeypatch, said, fast):
     _decides(monkeypatch, ("take_photo", {}), fast=fast)
     _go(monkeypatch, said, answered=answers.Outcome("answer", "Done.", ms={"route": 1.0}))
     assert not reached
+
+
+@pytest.mark.parametrize("fast", [None, "ignore", ("take_photo", "none", 0.4)])
+def test_his_fixed_photo_words_do_not_overrule_a_reader_who_heard_no_photo(monkeypatch, fast):
+    # Sergio's test, 19 Dec 12:28Z: take_photo was not agreed by both
+    # readers, early_photo matched his words, and the camera ran 35 s.
+    reached = _camera(monkeypatch)
+    _decides(monkeypatch, ("take_photo", {}), fast=fast)
+    _go(monkeypatch, "Take my picture.", answered=answers.Outcome("answer", "Done.", ms={"route": 1.0}))
+    assert not reached
+
+
+def test_a_mixed_or_failed_decision_never_falls_back_to_the_camera(monkeypatch):
+    # Codex on #831: an unasked play beside take_photo, and a decision error.
+    reached = _camera(monkeypatch)
+    _decides(monkeypatch, ("play_music", {"query": "test"}), ("take_photo", {}), fast="ignore", play=0.001)
+    _go(monkeypatch, "Take my picture.", answered=answers.Outcome("answer", "Done.", ms={"route": 1.0}))
+    _decides(monkeypatch, ("take_photo", {}), fail=deciding.DecideError("http 500"))
+    _go(monkeypatch, "Take my picture.", answered=answers.Outcome("answer", "Done.", ms={"route": 1.0}))
+    assert not reached
+
+
+def test_his_fixed_photo_words_still_work_without_the_decision_step(monkeypatch):
+    reached = _camera(monkeypatch)
+    _go(monkeypatch, "Take my picture.", on=False)
+    assert len(reached) == 1
 
 
 def test_the_real_decision_shape_reaches_the_tool(monkeypatch):
@@ -2268,3 +2309,275 @@ def test_an_off_list_site_by_its_own_name_still_joins(monkeypatch):
     _sure(monkeypatch, True)
     seen, planned, asked, titles, states = _all(monkeypatch, "Open BBC in Firefox.", capabilities=SITE_AND_APP)
     assert _sent(seen) == [('open "Firefox"', "https://bbc.co.uk/")] and not planned
+
+
+def test_the_same_lookup_said_again_in_one_go_is_answered_once(monkeypatch):
+    # Sergio's test, 19 Dec 12:28Z: the weather asked three times in one
+    # breath gave three cards, the last 14 s late.
+    _decides(monkeypatch, ("weather", {"place": None}), fast="weather")
+    asked, planned = [], []
+
+    async def answer(request, provider, key, **k):
+        asked.append(request)
+        return answers.Outcome("answer", "Sunny.", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def go():
+        async with _session(monkeypatch, capabilities=QUEUE) as (ws, s):
+            said = ["What's the weather?", "How's the weather today?", "What's the weather like?"]
+            await s.start_chain(said, stt_ms=5)
+            async with asyncio.timeout(5):
+                while s.chain is None or not s.chain.done():
+                    await asyncio.sleep(0.01)
+            first = [t.status for t in s.tasks.list()]
+            # The skipped repeats are lookups too: never re-run as a plan.
+            original = s.plan
+
+            async def plan(*a, **k):
+                planned.append(1)
+                return await original(*a, **k)
+
+            s.plan = plan
+            for task in s.tasks.list():
+                with contextlib.suppress(Exception):
+                    await s.receive(json.dumps({"type": "task.activate", "data": {"task_id": task.id}}))
+                await asyncio.sleep(0.05)
+            # A new utterance is a new chain: asked again, answered again.
+            await s.start_chain(["What's the weather?", "Capital of France?"], stt_ms=5)
+            async with asyncio.timeout(5):
+                while not s.chain.done():
+                    await asyncio.sleep(0.01)
+            return first
+
+    states = asyncio.run(go())
+    assert not planned
+    assert asked == ["what's the weather", "what's the weather"]
+    assert states == ["done", "done", "done"]
+
+
+def test_closing_a_listed_site_that_is_no_app_says_it_is_a_tab(monkeypatch):
+    # Sergio's test, 19 Dec 12:28Z: "close WhatsApp" quit an app called
+    # whatsapp and the client knew none: WhatsApp is WhatsApp Web in Brave.
+    _decides(monkeypatch, ("close", {"what": "whatsapp", "scope": "all_windows"}), fast="close")
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Close WhatsApp.", unknown=('quit "whatsapp"',))
+    assert _lines(seen) == ['quit "whatsapp"'] and not planned
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert errors == [session_mod.Session.SITE_TAB.format(name="web.whatsapp.com")]
+
+
+def test_an_installed_site_app_that_is_only_not_running_keeps_the_plain_error(monkeypatch):
+    # Codex on #833: an installed WhatsApp app that is not running is no tab.
+    _decides(monkeypatch, ("close", {"what": "whatsapp", "scope": "all_windows"}), fast="close")
+    _sure(monkeypatch, True)
+    not_running = {'quit "whatsapp"': "unknown_app: WhatsApp is not running"}
+    seen, planned, asked = _go(monkeypatch, "Close WhatsApp.", unknown=not_running)
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert len(errors) == 1 and "did not run" in errors[0]
+
+
+def test_only_the_clients_no_such_app_text_counts_as_no_app():
+    assert session_mod.Session._no_app_called('unknown_app: no app or folder called "whatsapp"')
+    assert not session_mod.Session._no_app_called("unknown_app: WhatsApp is not running")
+    assert not session_mod.Session._no_app_called('unknown_app: "whatsapp" is not an app')
+
+
+def test_an_unknown_app_that_is_no_listed_site_keeps_the_plain_error(monkeypatch):
+    _decides(monkeypatch, ("close", {"what": "zorbo", "scope": "all_windows"}), fast="close")
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Close Zorbo.", unknown=('quit "zorbo"',))
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert len(errors) == 1 and "did not run" in errors[0]
+
+
+def test_a_lookup_asked_again_after_its_card_was_hidden_is_answered_again(monkeypatch):
+    # Bot review on #829: weather, hide it, weather again in one go.
+    calls = iter([("weather", {"place": None}), ("hide_card", {}), ("weather", {"place": None})])
+
+    async def decide(text, earlier=(), **kw):
+        name, args = next(calls)
+        return deciding.Decision([deciding.Call(name, args)], "luna", {"classify": 1.0}, None)
+
+    monkeypatch.setattr(deciding, "decide", decide)
+    asked = []
+
+    async def answer(request, provider, key, **k):
+        asked.append(request)
+        return answers.Outcome("answer", "Sunny.", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def go():
+        async with _session(monkeypatch, capabilities=QUEUE) as (ws, s):
+            await s.start_chain(["What's the weather?", "Hide that.", "What's the weather?"], stt_ms=5)
+            async with asyncio.timeout(5):
+                while s.chain is None or not s.chain.done():
+                    await asyncio.sleep(0.01)
+
+    asyncio.run(go())
+    assert asked == ["what's the weather", "what's the weather"]
+
+
+def test_a_lookup_asked_again_after_an_action_is_answered_again(monkeypatch):
+    # Bot review on #829: "who's singing", "next song", "who's singing".
+    async def decide(text, earlier=(), **kw):
+        # "Next song." may also run by its own instant words, without this step.
+        name, args = (
+            ("music_control", {"action": "next"})
+            if "next" in text.lower()
+            else ("web_answer", {"question": "Who is singing?"})
+        )
+        return deciding.Decision([deciding.Call(name, args)], "luna", {"classify": 1.0}, None)
+
+    monkeypatch.setattr(deciding, "decide", decide)
+    asked = []
+
+    async def answer(request, provider, key, **k):
+        asked.append(request)
+        return answers.Outcome("answer", "Someone.", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def go():
+        async with _session(monkeypatch, capabilities=QUEUE) as (ws, s):
+
+            async def acks():
+                while True:
+                    ev = json.loads(await ws.recv())
+                    if ev["type"] == "computer.commands":
+                        results = [dict(cmd_id=c["cmd_id"], at=1, ok=True) for c in ev["data"]["cmds"]]
+                        await _send(ws, "computer.command.results", results=results)
+
+            reader = asyncio.create_task(acks())
+            await s.start_chain(["Who's singing?", "Next song.", "Who's singing?"], stt_ms=5)
+            async with asyncio.timeout(5):
+                while s.chain is None or not s.chain.done():
+                    await asyncio.sleep(0.01)
+            reader.cancel()
+
+    asyncio.run(go())
+    assert asked == ["Who is singing?", "Who is singing?"]
+
+
+MIN_CAPS = (*CAPS, "minimise.app")
+MIN_SPOTIFY = ("minimise", {"name": "Spotify"})
+
+
+@pytest.mark.parametrize("said", ["Minimise Spotify.", "Minimize the Spotify window, please."])
+@pytest.mark.parametrize("fast", ["minimise", ("ignore", "none", 0.4, 0.3), None])
+def test_minimise_with_the_app_in_his_words_and_a_clear_yes_minimises_it(monkeypatch, said, fast):
+    # Sergio's test, 19 Dec 12:28Z: "minimise Spotify" had no tool and nothing happened.
+    _decides(monkeypatch, MIN_SPOTIFY, fast=fast)
+    questions = []
+    _sure(monkeypatch, True, questions)
+    seen, planned, asked = _go(monkeypatch, said, capabilities=MIN_CAPS)
+    assert _lines(seen) == ['minimise "Spotify"'] and not planned and not asked
+    assert len(questions) == 1 and '"Spotify"' in questions[0]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # Codex on #843, with the tool caller naming Spotify each time.
+        "Minimise Spotify, actually cancel that.",
+        "Minimise Firefox instead of Spotify.",
+        "No minimices Spotify.",
+        "Minimise this window.",
+        # And the rest of the refusals.
+        "Don't minimise Spotify.",
+        "How do I minimise Spotify?",
+        "Minimise the music player.",
+    ],
+)
+def test_a_minimise_the_confirming_question_turns_down_sends_no_line(monkeypatch, said):
+    _decides(monkeypatch, MIN_SPOTIFY, fast="minimise")
+    _sure(monkeypatch, False)
+    seen, _, _ = _go(monkeypatch, said, capabilities=MIN_CAPS)
+    assert not any(line.startswith("minimise") for line in _lines(seen))
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Minimise this window.",  # the tool caller's app is not in his words
+        "Minimise the music player.",
+        "Don't minimise Spotify.",
+        "How do I minimise Spotify?",
+    ],
+)
+def test_without_the_app_in_his_affirmative_words_no_question_is_even_asked(monkeypatch, said):
+    _decides(monkeypatch, MIN_SPOTIFY, fast="minimise")
+    questions = []
+    _sure(monkeypatch, True, questions)
+    seen, _, _ = _go(monkeypatch, said, capabilities=MIN_CAPS)
+    assert not any(line.startswith("minimise") for line in _lines(seen)) and not questions
+
+
+@pytest.mark.parametrize("name", ["", "current", "Spotify; rm"])
+def test_a_minimise_with_no_usable_app_name_sends_no_line(monkeypatch, name):
+    _decides(monkeypatch, ("minimise", {"name": name}), fast="minimise")
+    _sure(monkeypatch, True)
+    seen, _, _ = _go(monkeypatch, "Minimise Spotify.", capabilities=MIN_CAPS)
+    assert not any(line.startswith("minimise") for line in _lines(seen))
+
+
+def test_nothing_is_minimised_for_a_client_that_cannot(monkeypatch):
+    _decides(monkeypatch, MIN_SPOTIFY, fast="minimise")
+    _sure(monkeypatch, True)
+    seen, _, _ = _go(monkeypatch, "Minimise Spotify.")
+    assert not any(line.startswith("minimise") for line in _lines(seen))
+
+
+def test_a_classifier_sure_he_asked_nothing_minimises_nothing(monkeypatch):
+    _decides(monkeypatch, MIN_SPOTIFY, fast=("ignore", "none", 0.9, 0.2))
+    _sure(monkeypatch, True)
+    seen, _, _ = _go(monkeypatch, "Spotify is so annoying.", capabilities=MIN_CAPS)
+    assert not any(line.startswith("minimise") for line in _lines(seen))
+
+
+def test_the_minimise_question_is_asked_at_its_own_measured_line(monkeypatch):
+    _decides(monkeypatch, MIN_SPOTIFY, fast="close")
+    bars = []
+
+    async def sure(text, question, earlier=(), **kw):
+        bars.append(kw.get("yes_from"))
+        return True
+
+    monkeypatch.setattr(deciding, "sure", sure)
+    seen, _, _ = _go(monkeypatch, "Minimise Spotify.", capabilities=MIN_CAPS)
+    assert _lines(seen) == ['minimise "Spotify"'] and bars == [deciding.MINIMISE_SURE_FROM]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # Codex on #843: refusal words miss these; a borderline yes must not pass.
+        "Hey, should I minimise Spotify?",
+        "It is late. Should I minimise Spotify?",
+        "Minimise Spotify, actually cancel that.",
+        "No minimices Spotify.",
+    ],
+)
+def test_a_borderline_yes_from_the_real_check_minimises_nothing(monkeypatch, said):
+    import functools
+
+    async def borderline(message, question, key):
+        return 0.84
+
+    monkeypatch.setattr(deciding, "sure", functools.partial(deciding.sure, ask=borderline))
+    _decides(monkeypatch, MIN_SPOTIFY, fast="close")
+    seen, _, _ = _go(monkeypatch, said, capabilities=MIN_CAPS)
+    assert not any(line.startswith("minimise") for line in _lines(seen))
+
+
+def test_a_clear_yes_from_the_real_check_minimises(monkeypatch):
+    import functools
+
+    async def clear(message, question, key):
+        return 0.96
+
+    monkeypatch.setattr(deciding, "sure", functools.partial(deciding.sure, ask=clear))
+    _decides(monkeypatch, MIN_SPOTIFY, fast="close")
+    seen, _, _ = _go(monkeypatch, "Minimise Spotify.", capabilities=MIN_CAPS)
+    assert _lines(seen) == ['minimise "Spotify"']

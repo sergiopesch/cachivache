@@ -23,6 +23,10 @@ the helper. Cancellation during position, size, attachment or
 allocation retires the label. Keep the prototype disconnected
 while testing the extension lifecycle.
 
+Codex is tracing the detached label warning from #851 on
+`agent/codex/detached-layout` (#709). Keep cancellation synchronous
+and verify the result only in the disposable Shell.
+
 Codex is checking the app side of queued reveals on
 `agent/codex/reveal-sender` (#709). Keep the sender offline and
 reject late callbacks after a rebind, Stop, Mask or replacement.

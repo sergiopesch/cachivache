@@ -719,10 +719,13 @@ For a spoken request the first replacement can carry an integer
 `data.reveal_mono_us` equal to the latest live Working mark
 (`data.accepted_mono_us`) for that card ID. The host removes both marks
 before sending data to WebKit. Only the current reply within 30 seconds
-of acceptance can show Results. A mask, reconnect or dismissal cancels
-the request. Provider and camera acknowledgements still require a visible
-paint. Run `check_quiet.py` on an isolated display and private session bus
-to exercise passive and spoken results, Stop, replay and disclosure.
+of acceptance can show Results. If WebKit has yet to reply, consecutive
+updates to the same answer or shopping list share the initial deadline.
+They cannot reopen Results after the first reply. A mask, reconnect or
+dismissal cancels the request. Provider and camera acknowledgements still
+require a visible paint. Run `check_quiet.py` on an isolated display and
+private session bus to exercise passive and spoken results, Stop, replay
+and disclosure.
 
 The [light](window-light.png) and [dark](window-dark.png) captures show
 the GTK window with fictional music, volume and weather data. Cards that

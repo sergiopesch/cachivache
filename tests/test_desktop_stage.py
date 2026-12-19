@@ -976,6 +976,50 @@ def test_only_the_latest_live_spoken_task_can_reveal():
     assert st.from_page(_shown("c_2", 6)) == [("present", False)]
 
 
+@pytest.mark.parametrize("kind", ["answer", "products"])
+def test_a_spoken_stream_can_overtake_the_first_shown_reply(kind):
+    st = stage_page.PageState(_Clock(), embedded=True)
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(dict(_working(accepted_mono_us=0), id="c_1"))
+    result = dict(_card("c_1"), kind=kind)
+    st.from_brain(dict(result, state="pending", data={"reveal_mono_us": 0}))
+    st.from_brain(dict(result, state="pending"))
+    st.from_brain(result)
+    for seq in (2, 3):
+        assert st.from_page(_shown("c_1", seq, "pending")) == []
+    assert st.from_page(_shown("c_1", 4)) == [("present", True)]
+    st.from_brain(result)
+    assert st.from_page(_shown("c_1", 5)) == [("present", False)]
+
+
+@pytest.mark.parametrize("interrupt", ["error", "kind", "other", "retry", "dismiss", "mask", "expired", "disconnect"])
+def test_an_interrupted_stream_cannot_reveal_later(interrupt):
+    clock = _Clock()
+    st = stage_page.PageState(clock, embedded=True)
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(dict(_working(accepted_mono_us=0), id="c_1"))
+    answer = dict(_card("c_1"), kind="answer")
+    st.from_brain(dict(answer, data={"reveal_mono_us": 0}))
+    if interrupt == "mask":
+        st.mask()
+    elif interrupt == "disconnect":
+        st.disconnected()
+    elif interrupt == "expired":
+        clock.t = 31
+    else:
+        st.from_brain(
+            {
+                "error": dict(answer, state="error"),
+                "kind": dict(answer, kind="products"),
+                "other": dict(answer, id="c_2"),
+                "retry": dict(answer, state="pending"),
+                "dismiss": {"type": "dismiss", "id": "c_1"},
+            }[interrupt]
+        )
+    st.from_brain(answer)
+    assert st.from_page(_shown("c_1", st.paint_seq)) == [("present", False)]
+
+
 def test_reveal_expires_even_if_the_webkit_reply_is_late():
     clock = _Clock()
     st = stage_page.PageState(clock, embedded=True)

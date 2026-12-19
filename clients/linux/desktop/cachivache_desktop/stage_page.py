@@ -123,6 +123,7 @@ class _Arrival(NamedTuple):
     ack: str | None
     stream: str | None
     reveal_until: float | None
+    reveal_stream: str | None
 
 
 def _result_stream(msg: dict) -> str | None:
@@ -292,6 +293,22 @@ class PageState:
                 )
             ):
                 reveal_until = reveal / 1_000_000 + 30
+            # WebKit may not have replied to the first chunk yet. Carry the
+            # original deadline only across contiguous updates of that same
+            # answer or list. A shown reply consumes it, even when expired.
+            pending = self.arrived.get(cid)
+            if (
+                pending is not None
+                and pending.reveal_until is not None
+                and pending.paint_seq == self.paint_seq - 1
+                and kind in ("answer", "products")
+                and pending.reveal_stream == kind
+                and isinstance(data, dict)
+                and "reveal_mono_us" not in data
+                and msg["state"] != "error"
+                and not (pending.state == "ready" and msg["state"] == "pending")
+            ):
+                reveal_until = pending.reveal_until
             self.arrived[cid] = _Arrival(
                 self.paint_seq,
                 msg["state"],
@@ -300,6 +317,7 @@ class PageState:
                 ack=ack,
                 stream=_result_stream(msg),
                 reveal_until=reveal_until,
+                reveal_stream=kind if kind in ("answer", "products") else None,
                 picture_limit={"products": 12, "profile": 3, "tryon": 1}.get(kind, 0) if isinstance(kind, str) else 0,
             )
         elif msg.get("type") == "dismiss":

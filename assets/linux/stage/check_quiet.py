@@ -61,6 +61,8 @@ def main():
     wait_for(lambda: not app.has_results)
     assert app.window is None
     stage.show(result | {"data": dict(result["data"], reveal_mono_us=mark)})
+    # The final text can arrive before WebKit replies to the first chunk.
+    stage.show(result | {"data": {"text": "Synthetic answer"}})
     wait_for(lambda: app.window is not None and stage.view.get_mapped())
     assert app.window.results.get_active()
     stage.show({"type": "dismiss", "id": "work"})

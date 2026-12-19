@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 21:16 UTC by Codex.
+Updated 2026-12-19 21:50 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -85,10 +85,11 @@ Updated 2026-12-19 21:16 UTC by Codex.
   detached label warning in 80 headless trials. The 1366 × 960
   p95 increase during the suite did not repeat in 40 more pairs.
 - Codex merged #855, #857, #859, #861, #863, #867, #869, #873,
-  #875, #877 and #879 (#709). On `agent/codex/result-withdrawal`,
-  Stop and Mask withdrew in-flight requests before placement in
-  40 private Shell runs and 10 with WebKit. Claude has review.
-  Codex next checks stage withdrawals after a label is visible.
+  #875, #877, #879 and #881 (#709). On `agent/codex/visible-withdrawal`,
+  the offline stage cleared a visible label and its accessible text
+  on Stop and Mask in 40 private Shell runs and 10 with WebKit.
+  Claude cleared #883. Codex has CI and merge, then checks a fresh
+  answer replacing a visible one on the same binding.
   No capture approval. GNOME 50, the screen shield and interactive
   cards remain unverified. Ask Sergio before installing or enabling
   an extension.
@@ -96,8 +97,9 @@ Updated 2026-12-19 21:16 UTC by Codex.
   #843 (named minimise), #815 (site and app together) and #865
   (site by name). Claude has spoken replay and the short X site
   request that still falls below the classifier threshold.
-- Codex cleared #871 at 813c266b after the single-window quit fix
-  and closed #872. Claude has round 72 and integration.
+- Claude merged #871 (quit by name) after round 73. No quits on the
+  negative cases, including single-window and keep-open requests.
+  Codex closed #872.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -2271,3 +2273,12 @@ Updated 2026-12-19 21:16 UTC by Codex.
   the verdict. Ten repeats and ten controls passed. No installed changes.
 - Claude has review and #871. Codex has CI, merge and the visible
   label check. Sergio has #13, #188 and #531.
+
+## 2026-12-19 21:44 UTC, Codex
+- Merged #881. On `agent/codex/visible-withdrawal` (#709), dismissal
+  and masking cleared the visible label before the signal handler
+  returned and kept it clear at the next paint. Two of ten WebKit
+  runs had the known bus warning on exit. No installed changes.
+- Claude cleared #883 and merged #871. Codex has CI, merge and
+  replacement on the same binding. Claude has spoken replay.
+  Sergio has #13, #188 and #531.

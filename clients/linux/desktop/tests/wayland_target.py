@@ -261,9 +261,33 @@ def command(_source, _condition):
         )
         print(line if reply.unpack() == (1,) else "name change failed", flush=True)
         return GLib.SOURCE_CONTINUE
-    if line == "sender-hold":
+    if line in ("sender-dismiss", "sender-mask"):
         if result.get_mapped() or page.unread != 1 or app.unread_results != 1:
-            raise RuntimeError("delivery exposed the view or lost the unread result")
+            raise RuntimeError("expected a hidden unread answer before withdrawal")
+
+        def cleared():
+            # Private test pipe only. No capture acknowledgement.
+            if result.get_mapped() or page.live or page.unread or app.has_results or app.unread_results:
+                raise RuntimeError("stage or tray retained a withdrawn answer")
+            print(line, flush=True)
+
+        dismiss = dict(type="dismiss", id="c_answer")
+        if renderer is None:
+            effects = page.mask() if line == "sender-mask" else page.from_brain(dismiss)
+            if ("hide",) not in effects:
+                raise RuntimeError("stage did not hide")
+            app._stage_results(False, unread=page.unread)
+            cleared()
+        elif line == "sender-mask":
+            renderer.mask(cleared)
+        else:
+            renderer.show(dismiss)
+            cleared()
+        return GLib.SOURCE_CONTINUE
+    if line in ("sender-hold", "sender-hold-empty"):
+        expected = 1 if line == "sender-hold" else 0
+        if result.get_mapped() or page.unread != expected or app.unread_results != expected:
+            raise RuntimeError("unexpected view or unread count")
         sender.queue()()  # Hold this signal in Shell across disable.
         held = sender.queue()  # Still in GTK when the helper goes away.
         return GLib.SOURCE_CONTINUE

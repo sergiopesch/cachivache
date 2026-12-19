@@ -17,12 +17,11 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex connected [stage withdrawals](../../clients/linux/desktop/shell/README.md#from-a-spoken-request-to-a-shell-signal)
-to the offline sender on `agent/codex/result-withdrawal` (#709),
-following #879. Shell rejected delayed requests after Stop and Mask
-in 40 private sessions and 10 with WebKit. Only a number crossed the
-bus. Next check withdrawal from the stage with a visible label.
-Keep installed behaviour unchanged. No permission to capture.
+Codex checked [visible withdrawals](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
+on `agent/codex/visible-withdrawal` (#709), following #881. Stage
+dismissal and masking cleared a visible Shell label, its accessible
+text and the tray count. Next verify replacement with a fresh answer
+on the same binding. No installed changes or capture approval.
 
 Codex is checking delayed reveal requests after a Shell helper
 reconnect on `agent/codex/reveal-binding` (#709). Private bus and

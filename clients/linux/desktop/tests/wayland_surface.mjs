@@ -542,15 +542,17 @@ async function checkQueuedExpiry(session, send, label, check, waitFor) {
 
 // GTK waits for a second command after the fresh request. Stop and
 // Mask must each take effect before the very next signal is handled.
-function liveDelivery(extension, sender, session, label, sequence, check, expectRefusal) {
+function liveDelivery(extension, sender, session, label, sequence, check, expectRefusal, withdrawal) {
     const path = session.revealPath;
     const expected = [
         ['Reveal', sequence - 2], ['Stop', sequence - 2],
         ['Reveal', sequence - 1], ['Mask', sequence - 1],
-        ['Reveal', sequence], ['Reveal', sequence + 1],
+        ['Reveal', sequence],
+        ...(withdrawal ? [[withdrawal, sequence]] : []),
+        ['Reveal', sequence + 1],
     ];
     let inFlight = null;
-    const delivery = {count: 0, error: null, handle: null, delayed: null};
+    const delivery = {count: 0, error: null, handle: null, delayed: null, onWithdrawal: null};
     extension.listen(sender, (connection, source, address, _iface, member, args) => {
         const next = expected[delivery.count++];
         if (delivery.error)
@@ -560,7 +562,10 @@ function liveDelivery(extension, sender, session, label, sequence, check, expect
             check(next && member === next[0] && number === next[1] &&
                 address === (member === 'Reveal' ? path : '/test'), 'unexpected GTK delivery');
             const message = {connection, sender: source, path: address, sequence: number};
-            if (member !== 'Reveal') {
+            if (member !== 'Reveal' && number === sequence) {
+                check(delivery.onWithdrawal, 'withdrawal before visible paint');
+                delivery.onWithdrawal(message);
+            } else if (member !== 'Reveal') {
                 session.cancelThrough(message);
                 expectRefusal(inFlight);
                 inFlight = null;
@@ -635,8 +640,9 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
         // Each binding reserves five numbers in GTK. Stop, Mask, the
         // fresh reveal, a held bus message and a held GTK callback.
         let previous;
-        for (const [sequence, visible, loseName] of [
+        for (const [sequence, visible, loseName, withdrawal] of [
             [3, false], [8, true], [13, true], [18, true, true], [23, true],
+            [28, true, false, 'Stop'], [33, true, false, 'Mask'],
         ]) {
             let verified = false;
             const session = await enable(async (connection, name) => {
@@ -665,7 +671,7 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
                     expectRefusal(await revealMessage(send, path, previous.sequence));
                 }
                 const delivery = liveDelivery(fixture.stateObj, sender, session, label, sequence,
-                    check, expectRefusal);
+                    check, expectRefusal, withdrawal);
                 send(`sender-bind ${Gio.DBus.session.get_unique_name()} ${path}`);
                 await waitFor(() => delivery.error || delivery.handle, 'missing live allocation');
                 if (delivery.error)
@@ -686,7 +692,27 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
                     if (previous?.lostName)
                         print('Recovery check passed. Only a fresh binding painted after name recovery.');
                 }
-                send('sender-hold');
+                if (withdrawal) {
+                    delivery.onWithdrawal = message => {
+                        check(label.is_mapped() && label.get_paint_opacity() === 255 && watch.shown(),
+                            'visible answer disappeared before stage withdrawal');
+                        session.cancelThrough(message);
+                        // Check inside the signal handler, before another
+                        // paint or extension disable could hide a late clear.
+                        check(cleared() && !handle.reveal(), 'late stage withdrawal on ' + withdrawal);
+                        retired = true;
+                    };
+                    await exchange(withdrawal === 'Stop' ? 'sender-dismiss' : 'sender-mask');
+                    await waitFor(() => delivery.error || retired, 'missing stage withdrawal');
+                    if (delivery.error)
+                        throw delivery.error;
+                    global.stage.queue_redraw();
+                    await waitFor(() => checked, 'missing paint after stage withdrawal');
+                    check(!exposed && cleared() && session.revealPath === path &&
+                        fixture.stateObj.subscription, 'withdrawal leaked text or disabled the helper');
+                    print('Visible ' + withdrawal + ' check passed. Stage and label cleared.');
+                }
+                send(withdrawal ? 'sender-hold-empty' : 'sender-hold');
                 await waitFor(() => delivery.error || delivery.delayed, 'missing held signal');
                 if (delivery.error)
                     throw delivery.error;
@@ -723,9 +749,11 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
                     'wrong teardown probe');
                 expectRefusal(probe);
                 check(!handle.reveal(), 'disabled request could still reveal');
+                checked = false;
                 global.stage.queue_redraw();
                 await waitFor(() => checked, 'missing paint after disable');
-                check(delivery.count === 6 && !delivery.error, 'listener survived disable or extra GTK signal');
+                check(delivery.count === (withdrawal ? 7 : 6) && !delivery.error,
+                    'listener survived disable or extra GTK signal');
                 check(!exposed && shown === visible, 'unexpected lifecycle paint');
                 if (loseName) {
                     print('Name loss check passed. The former owner could not reach the listener.');

@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is testing overlap before Shell confirmation on
+`agent/codex/webkit-overlap` (#709). Private GNOME and synthetic cards only.
+
 Codex tested [WebKit cancellation](../../clients/linux/desktop/shell/README.md#headless-wayland-check)
 on `agent/codex/webkit-cancel-50` (#709). After WebKit observed the
 headings but before Shell confirmed placement, Stop kept every answer

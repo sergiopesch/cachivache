@@ -17,6 +17,11 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is testing withdrawal on overview and session lock on
+`agent/codex/surface-privacy` (#709), following #786. Check
+pending and visible labels offline, including a return to the
+desktop before paint. Keep the prototype disconnected.
+
 Codex is checking loss of the app connection and helper disable
 on `agent/codex/surface-owner` (#709), following #784. Retire
 both pending and visible labels in a private Shell session. Keep

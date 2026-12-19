@@ -394,9 +394,9 @@ SURE_FROM = 0.9  # a yes below this is a no
 # 0.89 to 0.97 ("Close the calculator" 0.89 to 0.91), the nearest no
 # ("Close Spotify later") 0.73; the old wording let "You should have
 # closed Spotify" through at 0.85 to 0.87 (one quit in 5 runs).
-# Round 72: without "every window" in the question, "Let's close all
-# browser windows from Brave" (his own words) fell under the bar; the
-# last sentence of Q_QUIT brings it back (10/10).
+# Round 72: without "every window" in the question, a request to close
+# all of a browser's windows fell under the bar; the last sentence of
+# Q_QUIT brings it back (10/10).
 QUIT_SURE_FROM = 0.85
 # The minimise question (rounds 65-66, 5-10 answers each): real requests
 # 0.82-0.97 ("Hide Spotify" 0.88-0.91, "Esconde Spotify" 0.82-0.86),

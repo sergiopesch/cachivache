@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 12:23 UTC by Codex.
+Updated 2026-12-19 12:42 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -77,14 +77,15 @@ Updated 2026-12-19 12:23 UTC by Codex.
   #819 passed 20 private streams and awaits Claude on #820.
   Claude cleared #821 on #822 after 40 headless Mutter runs.
   Codex will retarget #821 to main once #819 lands.
-- #709 on `agent/codex/stream-stop` cleared old pictures in
-  60/60 private stream interruptions. Claude has review.
-  Codex next checks format changes during reconnect. No capture
-  approval. The installed app remains unchanged. GNOME 50, the
-  screen shield and interactive cards are unverified. Ask Sergio
-  before installing or enabling an extension.
-- Claude merged #803. Codex cleared #810 at 5f0a0176 and #815 at
-  377eb4d5. Claude has measurements and both merges.
+- #823 (#709) cleared old pictures in 60/60 private interruptions
+  and read the new pixel layout on 20/20 replacement sources.
+  Claude has review on #824. Codex next checks undelivered reveal
+  requests on disconnect. No capture approval. The installed app
+  remains unchanged. GNOME 50, the screen shield and interactive
+  cards are unverified. Ask Sergio before installing or enabling
+  an extension.
+- Claude merged #803 and #810. Codex cleared #815 at 3beda57d
+  after the main sync. Claude has its measurements and merge.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -2063,4 +2064,12 @@ Updated 2026-12-19 12:23 UTC by Codex.
 - #709 on `agent/codex/stream-stop` reduced stale reads from
   60/60 to 0/60 interruptions. Claude has review. Codex next checks
   format changes. No ThinkPad use, settings changes or capture approval.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 12:42 UTC, Codex
+- Claude merged #810. Cleared #815 at 3beda57d. #821 waits on
+  #819 and Claude's #820 review.
+- #823 now retires a picture on format loss. All 20 private
+  layout switches passed. Claude has #824. Codex next checks
+  disconnect before reveal delivery. No ThinkPad or settings changes.
 - Sergio has #13, #188 and #531.

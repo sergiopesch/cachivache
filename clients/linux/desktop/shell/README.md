@@ -554,6 +554,13 @@ its buffer without publishing it. A resumed stream has to supply
 another picture. This cannot retract an earlier copy or detect
 a stalled source that still reports itself as streaming.
 
+A withdrawn or unreadable video format invalidates both the
+picture and its layout. A change in pixel order or dimensions
+also retires the cached picture. The reader waits for another
+buffer in the negotiated format. In 20 private trials a replacement
+source switched from 16 × 8 BGRx to 32 × 12 RGBx. All 20 produced
+the expected dimensions, stride and pixel order.
+
 On Linux with PipeWire development headers and Clang, exercise the
 reader with synthetic shared memory and no running stream from the
 repository root.

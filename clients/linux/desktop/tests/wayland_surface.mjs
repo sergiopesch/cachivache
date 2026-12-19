@@ -19,9 +19,9 @@ function makeLabel() {
     });
 }
 
-function allocate(label, check, session = null, main = Main) {
+function allocate(label, check, {session, main = Main, monitor} = {}) {
     const context = {};
-    const observe = () => ({stable: true, context});
+    const observe = () => ({stable: true, context, monitor});
     const handle = session ? session.prepare([size], observe, label)
         : prepareSurface(global, main, [size], observe, label);
     check(handle, 'no room for the test surface');
@@ -43,7 +43,7 @@ export async function checkCancellation(check, waitFor, when, pending = when ===
     const label = makeLabel();
     let handle, paint, visible = false, cancelled = false, checked = false, exposed = false;
     try {
-        handle = allocate(label, check, null, main);
+        handle = allocate(label, check, {main});
         paint = global.stage.connect('paint-view', () => {
             if (cancelled) {
                 checked = true;
@@ -103,14 +103,18 @@ export async function checkCancellation(check, waitFor, when, pending = when ===
     }
 }
 
-export async function checkScale(other, check, waitFor) {
-    const scale = global.display.get_monitor_scale(other.get_monitor());
-    check(scale === 1.25 && global.stage.width === 1536 && global.stage.height === 960,
-        'expected a 1920 × 1200 monitor at 125%');
+export async function checkScale(other, check, waitFor, mixed) {
+    const monitor = Main.layoutManager.primaryIndex;
+    const target = global.display.get_monitor_geometry(monitor);
+    const scale = global.display.get_monitor_scale(monitor);
+    check(scale === 1.25 && target.x === 0 && target.y === 0 &&
+        target.width === 1536 && target.height === 960 &&
+        global.display.get_n_monitors() === (mixed ? 2 : 1),
+        'expected a 1920 × 1200 primary monitor at 125% and the requested monitor count');
 
-    // Put the left edge of the client shadow at 1501.25 physical pixels.
-    // Wait for the actor too. Its position can lag the Meta.Window move.
-    const left = 1201;
+    // In either layout the shadow starts a quarter of a physical pixel past a boundary.
+    // In the mixed case only the shadow should reach the primary monitor.
+    const left = mixed ? 1501 : 1201;
     const actor = other.get_compositor_private();
     const frameX = left + other.get_frame_rect().x - other.get_buffer_rect().x;
     other.move_frame(false, frameX, 52);
@@ -120,9 +124,27 @@ export async function checkScale(other, check, waitFor) {
     const label = makeLabel();
     let handle, paint, visible = false, near = false, returned = false, exposed = false;
     try {
-        handle = allocate(label, check);
+        if (mixed) {
+            const neighbour = other.get_monitor();
+            const area = global.display.get_monitor_geometry(neighbour);
+            check(neighbour !== monitor && global.display.get_monitor_scale(neighbour) === 1 &&
+                area.x === target.width && other.get_frame_rect().x > area.x,
+                'expected the frame on the 100% neighbour');
+
+            // An unspecified monitor follows focus. Compare that plan
+            // with the explicit request below without revealing twice.
+            const plan = planShellSurface(global, Main, [size], {stable: true, context: {}}, label);
+            check(plan, 'no placement on the focused monitor');
+            plan.cancel();
+            check(plan.rect.x >= area.x && plan.rect.x + size.width <= area.x + area.width &&
+                plan.rect.y >= area.y && plan.rect.y + size.height <= area.y + area.height,
+                'placement did not follow focus');
+        }
+        handle = allocate(label, check, {monitor: mixed ? monitor : undefined});
         await waitFor(() => label.has_allocation(), 'missing scaled allocation');
         paint = global.stage.connect('paint-view', (stage, view) => {
+            if (view.get_scale() !== scale)
+                return;
             const b = other.get_buffer_rect();
             const [actorX] = actor.get_transformed_position();
             // Check the first encroachment, even if only one has moved.
@@ -139,7 +161,7 @@ export async function checkScale(other, check, waitFor) {
                 const [width, height] = label.get_transformed_size();
                 const right = x + width;
                 const gap = Math.floor(b.x * scale) - Math.ceil(right * scale);
-                visible = view.get_scale() === scale && y < b.y + b.height && b.y < y + height &&
+                visible = y < b.y + b.height && b.y < y + height &&
                     b.x === left && b.x - right === 8 && gap === 9;
             }
         });
@@ -235,7 +257,7 @@ export async function checkOwner(sender, quit, visible, check, waitFor) {
         const label = makeLabel();
         let paint, shown = false, checked = false, exposed = false, disabled = false;
         try {
-            const handle = allocate(label, check, session);
+            const handle = allocate(label, check, {session});
             paint = global.stage.connect('paint-view', () => {
                 if (disabled || proxy.get_name_owner() !== sender) {
                     checked = true;

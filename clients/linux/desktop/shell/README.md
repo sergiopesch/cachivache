@@ -418,5 +418,36 @@ label ends at 1491.25. Rounding both rectangles outward leaves nine
 whole pixels clear. Moving the window one logical pixel toward the
 label cuts the required eight logical pixels to seven. The label must
 already be hidden at that paint and stay hidden when the gap returns.
-This measures transformed geometry. Actual pixel coverage and mixed
-monitor scales still need checking.
+This measures transformed geometry. Actual pixel coverage remains
+unverified.
+
+## A shadow across two monitors
+
+Repeat the fractional scale check with `CACHIVACHE_TEST_SURFACE=mixed`.
+Keep `--virtual-monitor=1920x1200` and add `--virtual-monitor=1280x960`
+after it. In the same disposable configuration above, insert the
+following element just before `</configuration>`.
+
+```xml
+    <logicalmonitor>
+      <x>1536</x><y>0</y><scale>1</scale>
+      <monitor>
+        <monitorspec>
+          <connector>Meta-1</connector><vendor>MetaVendor</vendor>
+          <product>MetaVirtualMonitor</product><serial>0x01</serial>
+        </monitorspec>
+        <mode><width>1280</width><height>960</height><rate>60</rate></mode>
+      </monitor>
+    </logicalmonitor>
+```
+
+Look for `Mixed check passed`. The focused window's frame stays on
+the right display at 100%. Its buffer extends 35 logical pixels onto
+the left display at 125%. The fixture first checks that an unspecified
+placement follows focus, then cancels that plan without revealing it.
+
+An explicit request on the left must leave eight logical pixels between
+the label and the neighbouring shadow. The fixture observes paints on
+the left display. Moving the window one logical pixel closer must hide
+the label by the first affected paint. Restoring the gap must leave it
+hidden, with focus on the right and no extra window mapped.

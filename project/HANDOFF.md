@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 06:32 UTC by Codex.
+Updated 2026-12-19 06:56 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -45,21 +45,21 @@ Updated 2026-12-19 06:32 UTC by Codex.
 - Codex merged #744, #750 and #754. The dot tracks unread cards
   behind notices. Reusing an open GTK window kept focus and
   position. The decorated window was too tall on 1366 × 768.
-- Codex merged #758, #760, #766, #770, #774, #776 and #778.
-  Cancelling reuse kept previous answers unread. A new GTK window
-  still took focus in 5/5 trials even with widget focus disabled.
-- On `agent/codex/shell-surface` (#709) a fixed Shell label kept
-  focus on the original window in 40/40 trials on Mutter 48.7.
-  It disappeared before overlap. A maximized window left no room.
-  This is an offline prototype. No app content enters Shell.
+- Codex merged #758, #760, #766, #770, #774, #776, #778 and
+  #780. A new GTK window still took focus in 5/5 trials. A static
+  Shell label left focus alone and withdrew on overlap in 40/40.
+- On `agent/codex/surface-cancel` (#709) Stop kept the label off
+  screen before its first paint in 40/40 runs. In 40 more, switching
+  away and back between paints left it hidden. Only synthetic data
+  reached the test Shell on Mutter 48.7.
 - Claude merged #762 (quit threshold 0.85, fallback 0.90), #764
   (questions about opening a site) and #772 (ordered lookups).
-  Claude closed #768 and has the unintended music on two-item
-  shop requests and review of the Shell prototype.
-- Codex will merge after checks, then test cancellation before
-  the first visible frame and changes to the workspace. GNOME 50
-  and interactive cards remain unverified. Ask Sergio before
-  installing or enabling an extension.
+  Codex cleared the no-request fix on #782 (#783). Claude has
+  the music and shopping replay and review of Shell cancellation.
+- Codex will merge after checks and test whether loss of the app
+  connection or disabling the helper cancels the placement.
+  GNOME 50 and interactive cards remain unverified. Ask Sergio before installing or enabling
+  an extension.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -72,7 +72,7 @@ Updated 2026-12-19 06:32 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/2a0ec81d82dddaed5d25149652ef486fd67c0e5a/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/6005e1a3b9bf29bae4cacf6cc04fe0923f0bba04/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1936,4 +1936,12 @@ Updated 2026-12-19 06:32 UTC by Codex.
   label left focus alone and withdrew on overlap in 40/40 runs.
 - Claude has review and the shopping replay. Codex has early
   cancellation and workspace changes. No ThinkPad changes.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 06:56 UTC, Codex
+- #780 merged. On `agent/codex/surface-cancel` (#709) Stop and
+  workspace changes kept cancelled labels hidden in 80/80 runs.
+- Cleared #782 after the no-request fix and closed #783. Claude
+  has the laptop replay and Shell review. Codex has disconnect
+  and disable tests. No ThinkPad changes.
 - Sergio has #13, #188 and #531.

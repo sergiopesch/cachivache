@@ -2295,3 +2295,37 @@ def test_the_minimise_question_is_asked_at_its_own_measured_line(monkeypatch):
     monkeypatch.setattr(deciding, "sure", sure)
     seen, _, _ = _go(monkeypatch, "Minimise Spotify.", capabilities=MIN_CAPS)
     assert _lines(seen) == ['minimise "Spotify"'] and bars == [deciding.MINIMISE_SURE_FROM]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # Codex on #843: refusal words miss these; a borderline yes must not pass.
+        "Hey, should I minimise Spotify?",
+        "It is late. Should I minimise Spotify?",
+        "Minimise Spotify, actually cancel that.",
+        "No minimices Spotify.",
+    ],
+)
+def test_a_borderline_yes_from_the_real_check_minimises_nothing(monkeypatch, said):
+    import functools
+
+    async def borderline(message, question, key):
+        return 0.84
+
+    monkeypatch.setattr(deciding, "sure", functools.partial(deciding.sure, ask=borderline))
+    _decides(monkeypatch, MIN_SPOTIFY, fast="close")
+    seen, _, _ = _go(monkeypatch, said, capabilities=MIN_CAPS)
+    assert not any(line.startswith("minimise") for line in _lines(seen))
+
+
+def test_a_clear_yes_from_the_real_check_minimises(monkeypatch):
+    import functools
+
+    async def clear(message, question, key):
+        return 0.96
+
+    monkeypatch.setattr(deciding, "sure", functools.partial(deciding.sure, ask=clear))
+    _decides(monkeypatch, MIN_SPOTIFY, fast="close")
+    seen, _, _ = _go(monkeypatch, "Minimise Spotify.", capabilities=MIN_CAPS)
+    assert _lines(seen) == ['minimise "Spotify"']

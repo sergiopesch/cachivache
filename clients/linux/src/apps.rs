@@ -342,6 +342,33 @@ impl AppIndex {
     }
 }
 
+/// The one installed web browser whose display name holds `query` as whole
+/// words ("chrome" -> "Google Chrome"), or None: no such browser, or more
+/// than one. Only for an open that carries a web address, after the exact
+/// name found nothing; `read` gives an entry's text.
+pub fn browser_by_word(query: &str, apps: &[App], read: impl Fn(&App) -> String) -> Option<App> {
+    let words = |s: &str| -> Vec<String> {
+        s.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let q = words(&norm(query));
+    if q.is_empty() {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut hits = apps.iter().filter(|a| {
+        let name = words(&a.name);
+        name.windows(q.len()).any(|w| w == q.as_slice()) && seen.insert(a.id.clone()) && takes_web_address(&read(a))
+    });
+    match (hits.next(), hits.next()) {
+        (Some(one), None) => Some(one.clone()),
+        _ => None,
+    }
+}
+
 /// True when the first line of `gio mime x-scheme-handler/https` names a
 /// Brave desktop entry as the default ("…: brave_brave.desktop").
 pub fn default_is_brave(gio_mime: &str) -> bool {
@@ -530,9 +557,18 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         let data_dirs = std::env::var("XDG_DATA_DIRS").ok();
         let dirs = app_dirs(&home, data_home.as_deref(), data_dirs.as_deref());
         // An installed app by name only: never a folder, never a guess.
-        let app = match self.index.borrow_mut().resolve(&dirs, name, &[], OpenScope::AppOnly)? {
-            Target::App(app) => app,
-            Target::Folder(_) => return Err(format!("unknown_app: \"{name}\" is not an app")),
+        let found = self.index.borrow_mut().resolve(&dirs, name, &[], OpenScope::AppOnly);
+        let app = match found {
+            Ok(Target::App(app)) => app,
+            Ok(Target::Folder(_)) => return Err(format!("unknown_app: \"{name}\" is not an app")),
+            // Round 59: he says "Chrome", the entry is called "Google
+            // Chrome". The one web browser whose name holds his word.
+            Err(e) if e.starts_with("unknown_app") => {
+                let mut index = self.index.borrow_mut();
+                let read = |a: &App| std::fs::read_to_string(&a.path).unwrap_or_default();
+                browser_by_word(name, index.apps(&dirs), read).ok_or(e)?
+            }
+            Err(e) => return Err(e),
         };
         let entry = std::fs::read_to_string(&app.path).unwrap_or_default();
         if !takes_web_address(&entry) {
@@ -1196,6 +1232,51 @@ mod tests {
         // The same id from two data dirs is one app.
         let same = vec![editor("org.gnome.TextEditor"), editor("org.gnome.TextEditor")];
         assert!(resolve("text editor", &same, &f).is_ok());
+    }
+
+    #[test]
+    fn a_short_browser_name_finds_the_one_browser_that_holds_it() {
+        let app = |id: &str, name: &str| App {
+            id: id.into(),
+            path: PathBuf::from(format!("/x/{id}.desktop")),
+            names: vec![name.to_lowercase()],
+            name: name.into(),
+        };
+        let browser = "[Desktop Entry]\nType=Application\nName=X\nMimeType=x-scheme-handler/https;\nCategories=Network;WebBrowser;\nExec=/usr/bin/x %U\n";
+        let other = "[Desktop Entry]\nType=Application\nName=X\nCategories=Utility;\nExec=/usr/bin/x\n";
+        let apps = vec![
+            app("google-chrome", "Google Chrome"),
+            app("chrome-remote", "Chrome Remote Desktop"),
+            app("firefox_firefox", "Firefox Web Browser"),
+            app("org.gnome.Calculator", "Calculator"),
+        ];
+        let read = |a: &App| {
+            if a.id == "chrome-remote" || a.id.contains("Calculator") {
+                other.to_string()
+            } else {
+                browser.to_string()
+            }
+        };
+        assert_eq!(
+            browser_by_word("Chrome", &apps, read).map(|a| a.id),
+            Some("google-chrome".into())
+        );
+        assert_eq!(
+            browser_by_word("\"chrome\"", &apps, read).map(|a| a.id),
+            Some("google-chrome".into())
+        );
+        // Whole words only, and only web browsers.
+        assert!(browser_by_word("Chrom", &apps, read).is_none());
+        assert!(browser_by_word("Calculator", &apps, read).is_none());
+        assert!(browser_by_word("", &apps, read).is_none());
+        // Two browsers holding the word: no guess.
+        let mut two = apps.clone();
+        two.push(app("chrome-beta", "Google Chrome Beta"));
+        assert!(browser_by_word("Chrome", &two, read).is_none());
+        assert_eq!(
+            browser_by_word("Chrome Beta", &two, read).map(|a| a.id),
+            Some("chrome-beta".into())
+        );
     }
 
     #[test]

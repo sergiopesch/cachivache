@@ -2072,10 +2072,11 @@ class Session:
         if browser:
             # Codex on #792: the gate reads only the browser line, so the
             # destination needs its own evidence here. A listed site he
-            # named in words must be the one that opens, and both readers
+            # named in words must be the one that opens (two named ones are a
+            # conflict), the question names the page, not only the host, and both readers
             # must have chosen this open and this site, listed or not.
             spoken_sites = instant.sites_said(heard)
-            if spoken_sites and url not in spoken_sites:
+            if spoken_sites and spoken_sites != {url}:
                 return None
             if not (deciding.agreed(decision, "open_site") and same_site):
                 return None
@@ -2100,7 +2101,7 @@ class Session:
             host = url.split("/")[2]
             yes = await deciding.sure(
                 said,
-                deciding.Q_OPEN_SITE_IN.format(host=host, browser=browser)
+                deciding.Q_OPEN_SITE_IN.format(host=url.split("//", 1)[1].rstrip("/"), browser=browser)
                 if browser
                 else deciding.Q_OPEN_SITE.format(host=host),
                 openai_key=self.cfg.api_key("openai"),

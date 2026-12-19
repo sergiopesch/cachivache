@@ -1754,6 +1754,39 @@ def test_a_site_without_evidence_never_rides_on_a_browser_line(monkeypatch, site
 
 
 @pytest.mark.parametrize(
+    "said, site, address",
+    [
+        # Codex on #792: "Google Maps" also matched "Google", and the
+        # question named the host only, the same for both pages.
+        ("Open Google Maps in Firefox.", "google", None),
+        ("Open Google Drive in Firefox.", "google", None),
+        ("Open Google Calendar in Firefox.", "google.com", None),
+        ("Open Google Maps in Firefox.", "google maps", "https://www.google.com/maps"),
+        ("Open Google in Firefox.", "google", "https://www.google.com/"),
+        ("Open Google in Firefox.", "google maps", None),
+        ("Open YouTube from GitHub in Firefox.", "github", None),  # two named: a conflict
+    ],
+)
+def test_the_listed_site_he_named_is_the_only_one_that_opens_there(monkeypatch, said, site, address):
+    _decides(monkeypatch, ("open_site", {"site": site, "browser": "Firefox"}), fast=BOTH)
+    questions = []
+    _sure(monkeypatch, True, questions)
+    seen, planned, asked = _go(monkeypatch, said, capabilities=IN_APP)
+    assert [a for line, a in _sent(seen) if a] == ([address] if address else [])
+    if address:
+        assert address.split("//")[1].rstrip("/") in questions[0]
+
+
+def test_sites_said_keeps_the_longest_name():
+    assert session_mod.instant.sites_said("Open Google Maps") == {"https://www.google.com/maps"}
+    assert session_mod.instant.sites_said("Google and Google Drive") == {
+        "https://www.google.com/",
+        "https://drive.google.com/",
+    }
+    assert session_mod.instant.sites_said("open the box") == set()
+
+
+@pytest.mark.parametrize(
     "calls",
     [
         (("open_site", {"site": "github.com"}), ("open_app", {"name": "Calculator"})),

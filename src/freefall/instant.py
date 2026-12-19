@@ -741,9 +741,19 @@ def site_address(site: str) -> str | None:
 
 
 def sites_said(text: str) -> set[str]:
-    """The addresses of the listed sites named, as whole words, in `text`."""
+    """The addresses of the listed sites named, as whole words, in `text`.
+    Where names overlap the longest wins: "Google Maps" is the map, not
+    also the search page (Codex on #792)."""
     low = " ".join(re.findall(r"[\w']+", str(text).lower()))
-    return {page for name, page in _SITES.items() if re.search(rf"(?<![\w']){re.escape(name)}(?![\w'])", low)}
+    found = []
+    for name, page in _SITES.items():
+        for m in re.finditer(rf"(?<![\w']){re.escape(name)}(?![\w'])", low):
+            found.append((m.start(), m.end(), page))
+    kept: list[tuple[int, int, str]] = []
+    for start, end, page in sorted(found, key=lambda f: f[0] - f[1]):
+        if all(end <= s or start >= e for s, e, _ in kept):
+            kept.append((start, end, page))
+    return {page for _, _, page in kept}
 
 
 def is_site(address: str) -> bool:

@@ -19,6 +19,23 @@ from freefall.tools import decide as deciding
 CAPS = ("answers.disclosed", "decides.disclosed", "media.mpris", "open.url", "open.app_only", "quit.app")
 
 
+_REAL_SITE_EXISTS = session_mod.Session._site_exists
+
+
+@pytest.fixture(autouse=True)
+def looked_up(monkeypatch):
+    """No test asks a real resolver: every name exists unless a test says
+    otherwise. Returns the hosts that were looked up."""
+    hosts = []
+
+    async def exists(host):
+        hosts.append(host)
+        return True
+
+    monkeypatch.setattr(session_mod.Session, "_site_exists", staticmethod(exists))
+    return hosts
+
+
 @asynccontextmanager
 async def _session(monkeypatch, capabilities=CAPS, on=True, keys=("OPENAI_API_KEY", "TYPESAFE_API_KEY")):
     for name in ("OPENAI_API_KEY", "TYPESAFE_API_KEY"):
@@ -44,14 +61,20 @@ async def _session(monkeypatch, capabilities=CAPS, on=True, keys=("OPENAI_API_KE
             yield ws, next(iter(hub.sessions))
 
 
-async def _events(ws, until=("done", "stopped")):
+async def _events(ws, until=("done", "stopped"), unknown=()):
+    """`unknown`: open lines the client answers with "no such program"."""
     seen = []
     async with asyncio.timeout(5):
         while True:
             ev = json.loads(await ws.recv())
             if ev["type"] == "computer.commands":
                 for c in ev["data"]["cmds"]:
-                    await _send(ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)])
+                    result = dict(cmd_id=c["cmd_id"], at=1, ok=True)
+                    if c["line"] in unknown:
+                        result = dict(
+                            cmd_id=c["cmd_id"], at=1, ok=False, error="unknown_app: no app or folder called that"
+                        )
+                    await _send(ws, "computer.command.results", results=[result])
             seen.append(ev)
             if ev["type"] == "task.updated" and ev["data"]["state"] in until:
                 return seen
@@ -60,7 +83,7 @@ async def _events(ws, until=("done", "stopped")):
 def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
     """The decision step's answer. `fast`: the route the classifier chose on
     its own, or (route, site) with its answer to "which site" (None: it gave
-    no answer)."""
+    no answer), or (route, site, how sure it was of the route)."""
 
     async def decide(text, earlier=(), **kw):
         if heard is not None:
@@ -68,8 +91,9 @@ def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
         await asyncio.sleep(wait)
         if fail is not None:
             raise fail
-        route, site = (fast, "none") if isinstance(fast, str) else fast or (None, None)
-        second = deciding.Fast(route, site, 0.9, 0.95, 0.1, "jev") if route else None
+        route, site = (fast, "none") if isinstance(fast, str) else (fast or (None, None))[:2]
+        sure = fast[2] if isinstance(fast, tuple) and len(fast) == 3 else 0.95
+        second = deciding.Fast(route, site, 0.9, sure, 0.1, "jev") if route else None
         # The real shape: one time per call made (tools/decide.py).
         return deciding.Decision(
             [deciding.Call(n, a) for n, a in calls], "luna", {"classify": 140.0, "tools": 510.0}, second
@@ -78,7 +102,7 @@ def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
     monkeypatch.setattr(deciding, "decide", decide)
 
 
-def _go(monkeypatch, said, *, spoken=True, answered=None, limit=None, slow_clear=0.0, ran=None, **kw):
+def _go(monkeypatch, said, *, spoken=True, answered=None, limit=None, slow_clear=0.0, ran=None, unknown=(), **kw):
     """Say `said`; returns (events, planned, requests the answer tier got)."""
     planned, asked = [], []
 
@@ -114,7 +138,7 @@ def _go(monkeypatch, said, *, spoken=True, answered=None, limit=None, slow_clear
 
                 s.run_instant = run_instant
             await s.start(said, user=True, stt_ms=5 if spoken else None)
-            return await _events(ws)
+            return await _events(ws, unknown=unknown)
 
     return asyncio.run(go()), planned, asked
 
@@ -651,6 +675,211 @@ def test_without_the_decision_step_the_phrase_rule_stands(monkeypatch):
     _decides(monkeypatch, ("ignore", {"reason": "x"}), heard=heard)
     seen, planned, asked = _go(monkeypatch, "Open the calculator website.", on=False)
     assert not heard and _opens(seen)
+
+
+NO_APP = 'open "El País"'
+
+
+def _errors(seen):
+    return [e["data"]["message"] for e in seen if e["type"] == "error"]
+
+
+def test_a_spoken_name_that_is_no_program_is_read_again_and_opens_as_a_site(monkeypatch):
+    # 18 Dec: a newspaper asked for by its plain name ran as a program of
+    # that name and ended with "no app or folder by that name".
+    heard = []
+    _decides(monkeypatch, ("open_site", {"site": "elpais.com"}), fast=BOTH, heard=heard)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Open El País.", unknown=[NO_APP])
+    assert _opens(seen) == [NO_APP, 'open "https://elpais.com/"']
+    assert len(heard) == 1 and not planned and not _errors(seen)
+
+
+def test_a_name_only_the_tool_caller_made_a_site_of_must_exist(monkeypatch, looked_up):
+    # Round 39, candidate build: a made-up word opened <word>.com 2 of 3
+    # times; the classifier said a program, the yes/no said yes.
+    async def missing(host):
+        looked_up.append(host)
+        return False
+
+    monkeypatch.setattr(session_mod.Session, "_site_exists", staticmethod(missing))
+    _decides(monkeypatch, ("open_site", {"site": "blorptastic.com"}), fast="open_app")
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Open Blorptastic.", unknown=['open "Blorptastic"'])
+    assert _opens(seen) == ['open "Blorptastic"'] and not planned and not asked
+    assert len(_errors(seen)) == 1 and looked_up == ["blorptastic.com"]
+
+
+def test_a_name_the_check_said_no_to_is_never_looked_up(monkeypatch, looked_up):
+    # Codex on ab552b24: the resolver saw a model's host before the no.
+    _decides(monkeypatch, ("open_site", {"site": "unasked.example"}), fast="open_app")
+    _sure(monkeypatch, False)
+    seen, planned, asked = _go(monkeypatch, "Open Blorptastic.", unknown=['open "Blorptastic"'])
+    assert _opens(seen) == ['open "Blorptastic"'] and not looked_up
+    assert len(_errors(seen)) == 1 and "did not run" in _errors(seen)[0]
+
+
+def test_a_site_both_readers_chose_is_not_looked_up(monkeypatch, looked_up):
+    _decides(monkeypatch, ("open_site", {"site": "elpais.com"}), fast=BOTH)
+    _sure(monkeypatch, True)
+    seen, _, _ = _go(monkeypatch, "Open El País.", unknown=[NO_APP])
+    assert _opens(seen) == [NO_APP, 'open "https://elpais.com/"'] and not looked_up
+
+
+def test_a_name_lookup_that_fails_or_is_slow_is_a_no(monkeypatch):
+    class Loop:
+        def __init__(self, how):
+            self.how = how
+
+        async def getaddrinfo(self, host, port):
+            if self.how == "slow":
+                await asyncio.sleep(5)
+            if self.how == "fail":
+                raise OSError("no such name")
+            return [("x",)]
+
+    async def ask(how):
+        monkeypatch.setattr(session_mod.asyncio, "get_running_loop", lambda: Loop(how))
+        try:
+            return await _REAL_SITE_EXISTS("example.org")
+        finally:
+            monkeypatch.undo()
+
+    for how, want in (("ok", True), ("fail", False), ("slow", False)):
+        monkeypatch.setattr(session_mod.Session, "SITE_EXISTS_S", 0.05)
+        assert asyncio.run(ask(how)) is want
+
+
+def test_the_second_reading_is_told_there_is_no_such_program_and_nothing_of_his_words(monkeypatch):
+    notes = []
+
+    async def decide(text, earlier=(), **kw):
+        notes.append(kw.get("note"))
+        raise deciding.DecideError("x")
+
+    monkeypatch.setattr(deciding, "decide", decide)
+    seen, planned, asked = _go(monkeypatch, "Open El País.", unknown=[NO_APP])
+    assert notes == [deciding.NO_APP] and "País" not in deciding.NO_APP
+    assert deciding.said("Open it.", ["a"], deciding.NO_APP) == f"Earlier: a\nNow: Open it.\nNote: {deciding.NO_APP}"
+    assert deciding.said("Open it.") == "Now: Open it."
+
+
+@pytest.mark.parametrize(
+    "calls, fast, yes",
+    [
+        ((("open_app", {"name": "El País"}),), None, True),  # the same program again
+        ((("ignore", {"reason": "x"}),), None, True),  # he did ask: the old message, not silence
+        ((("web_answer", {"question": "El País"}),), None, True),  # a lookup nobody asked for
+        ((("open_site", {"site": "elpais.com"}),), "open_app", False),  # the check says no
+        ((("open_site", {"site": "elpais.com"}),), BOTH, False),  # the check says no
+        # Codex on #723: one reader may not put a listed site in its place.
+        ((("open_site", {"site": "youtube"}),), "open_app", False),
+        ((("open_site", {"site": "youtube"}),), None, False),
+        ((("open_site", {"site": "youtube"}),), BOTH, True),  # the classifier meant another site
+        ((("open_site", {"site": "elpais.com"}),), ("open_site", "youtube"), True),
+        # Codex on 140076f: the classifier's site answer counts whatever route it chose.
+        ((("open_site", {"site": "youtube"}),), ("open_app", "gmail"), True),
+        ((("open_site", {"site": "youtube"}),), ("ignore", "gmail"), True),
+        ((("open_site", {"site": "elpais.com"}),), ("open_app", "gmail"), True),
+        ((("open_site", {"site": "youtube"}),), ("open_site", "youtube"), False),
+        # Unsure of open_site, and its own site is not this one: not asked.
+        ((("open_site", {"site": "youtube"}),), ("open_site", "other", 0.7), True),
+        ((("open_site", {"site": "elpais.com"}),), ("open_site", "other", 0.7), False),
+    ],
+)
+def test_a_second_reading_that_names_no_agreed_site_says_no_such_program(monkeypatch, calls, fast, yes):
+    _decides(monkeypatch, *calls, fast=fast)
+    _sure(monkeypatch, yes)
+    seen, planned, asked = _go(monkeypatch, "Open El País.", unknown=[NO_APP])
+    assert _opens(seen) == [NO_APP] and not planned and not asked
+    assert len(_errors(seen)) == 1 and "did not run" in _errors(seen)[0]
+
+
+def test_a_failed_second_reading_says_no_such_program(monkeypatch):
+    _decides(monkeypatch, fail=deciding.DecideError("tool call failed: timeout"))
+    seen, planned, asked = _go(monkeypatch, "Open El País.", unknown=[NO_APP])
+    assert _opens(seen) == [NO_APP] and len(_errors(seen)) == 1 and not planned
+
+
+@pytest.mark.parametrize("kw", [dict(on=False), dict(spoken=False)])
+def test_no_second_reading_without_the_step_or_for_typed_text(monkeypatch, kw):
+    heard = []
+    _decides(monkeypatch, ("open_site", {"site": "elpais.com"}), fast=BOTH, heard=heard)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Open El País.", unknown=[NO_APP], **kw)
+    assert not heard and _opens(seen) == [NO_APP] and len(_errors(seen)) == 1
+
+
+def test_a_program_that_exists_is_never_read_again(monkeypatch):
+    heard = []
+    _decides(monkeypatch, ("open_site", {"site": "elpais.com"}), fast=BOTH, heard=heard)
+    seen, planned, asked = _go(monkeypatch, "Open El País.")
+    assert not heard and _opens(seen) == [NO_APP]
+
+
+def test_a_listed_site_both_readers_name_and_the_check_confirms_opens_after_no_such_program(monkeypatch):
+    asked = []
+    _decides(monkeypatch, ("open_site", {"site": "youtube"}), fast=("open_site", "youtube"))
+    _sure(monkeypatch, True, asked)
+    seen, planned, asked_tier = _go(monkeypatch, "Open YouTub.", unknown=['open "YouTub"'])
+    assert _opens(seen) == ['open "YouTub"', 'open "https://www.youtube.com/"'] and len(asked) == 1
+
+
+def test_the_stage_clear_counts_against_the_one_limit_of_an_open_that_may_be_read_again(monkeypatch):
+    # Codex on #723: a slow first clear used the whole limit and both lines still went out.
+    _decides(monkeypatch, ("open_site", {"site": "elpais.com"}), fast=BOTH, wait=0.05)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Open El País.", unknown=[NO_APP], limit=0.15, slow_clear=0.2)
+    assert not _opens(seen) and [e for e in seen if e["type"] == "error" and e["data"]["code"] == "timeout"]
+
+
+def test_a_second_reading_that_outlasts_the_limit_opens_nothing_more(monkeypatch):
+    _decides(monkeypatch, ("open_site", {"site": "elpais.com"}), fast=BOTH, wait=0.5)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Open El País.", unknown=[NO_APP], limit=0.3)
+    assert _opens(seen) == [NO_APP]
+
+
+@pytest.mark.parametrize(
+    "site, fast, line",
+    [
+        # Round 39: the classifier hears "open <name>" as a program, or is
+        # under its threshold; the tool caller names the site.
+        ("elpais.com", "open_app", 'open "https://elpais.com/"'),
+        ("elpais.com", None, 'open "https://elpais.com/"'),
+        ("youtube", "open_app", 'open "https://www.youtube.com/"'),
+        # Round 39, repeat: it chose open_site for the same site at 0.67 to
+        # 0.79; the check was never asked and 6 of 10 runs stayed shut.
+        ("elpais.com", ("open_site", "other", 0.7), 'open "https://elpais.com/"'),
+    ],
+)
+def test_the_tool_callers_site_opens_on_a_yes_about_that_host_and_is_not_vouched_for(monkeypatch, site, fast, line):
+    asked, lines = [], []
+    _decides(monkeypatch, ("open_site", {"site": site}), fast=fast)
+    _sure(monkeypatch, True, asked)
+
+    async def go():
+        async with _session(monkeypatch) as (ws, s):
+            brain = s.brain
+
+            def made(*a, **k):
+                b = brain(*a, **k)
+                raw = b.raw
+
+                async def seen_raw(ls, **kw):
+                    lines.append((list(ls), b.gate.brain_line))
+                    return await raw(ls, **kw)
+
+                b.raw = seen_raw
+                return b
+
+            s.brain = made
+            await s.start("Open El País.", user=True, stt_ms=5)
+            return await _events(ws, unknown=[NO_APP])
+
+    seen = asyncio.run(go())
+    assert _opens(seen) == [NO_APP, line] and len(asked) == 1
+    assert lines[-1] == ([line], None)  # the gate gives its own opinion on this one
 
 
 RAMBLE = "Um, I meant, you know, that thing and the other thing."

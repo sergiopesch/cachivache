@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is tracking which live results have been viewed on
+`agent/codex/unread-results` (#709). Keep background updates quiet
+and check with synthetic cards on an isolated display.
+
 Codex is marking available results in the existing top bar icon on
 `agent/codex/quiet-indicator` (#709). Check focus and window maps on
 an isolated display and keep the installed and standalone themes in sync.

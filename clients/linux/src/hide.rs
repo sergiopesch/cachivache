@@ -123,6 +123,7 @@ pub struct X11Windows {
     client_list: u32,
     wm_state: u32,
     change_state: u32,
+    wm_pid: u32,
 }
 
 #[cfg(target_os = "linux")]
@@ -144,13 +145,132 @@ impl X11Windows {
         let client_list = atom(b"_NET_CLIENT_LIST")?;
         let wm_state = atom(b"WM_STATE")?;
         let change_state = atom(b"WM_CHANGE_STATE")?;
+        let wm_pid = atom(b"_NET_WM_PID")?;
         Ok(X11Windows {
             conn,
             root,
             client_list,
             wm_state,
             change_state,
+            wm_pid,
         })
+    }
+
+    /// Every top-level client window with its pid, class and state.
+    pub fn all(&mut self) -> Result<Vec<Win>, String> {
+        use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+        let e = |x: &dyn std::fmt::Display| x.to_string();
+        let list = self
+            .conn
+            .get_property(false, self.root, self.client_list, AtomEnum::WINDOW, 0, 4096)
+            .map_err(|x| e(&x))?
+            .reply()
+            .map_err(|x| e(&x))?;
+        let mut out = Vec::new();
+        for id in list.value32().into_iter().flatten() {
+            // A window can vanish between the list and these reads: skip it.
+            let Ok(Ok(cls)) = self
+                .conn
+                .get_property(false, id, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256)
+                .map(|c| c.reply())
+            else {
+                continue;
+            };
+            let pid = match self
+                .conn
+                .get_property(false, id, self.wm_pid, AtomEnum::CARDINAL, 0, 1)
+                .map(|c| c.reply())
+            {
+                Ok(Ok(p)) => p.value32().and_then(|mut v| v.next()),
+                _ => None,
+            };
+            out.push(Win {
+                id,
+                pid,
+                class: cls.value,
+                shown: self.shown(id),
+            });
+        }
+        Ok(out)
+    }
+
+    fn shown(&self, id: u32) -> bool {
+        use x11rb::protocol::xproto::ConnectionExt;
+        match self
+            .conn
+            .get_property(false, id, self.wm_state, self.wm_state, 0, 2)
+            .map(|c| c.reply())
+        {
+            // ICCCM: 1 = NormalState, 3 = IconicState.
+            Ok(Ok(s)) => s.value32().and_then(|mut v| v.next()) == Some(1),
+            _ => false,
+        }
+    }
+}
+
+/// One top-level client window, as `minimise "App"` reads it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Win {
+    pub id: u32,
+    /// `_NET_WM_PID`, when the window sets it.
+    pub pid: Option<u32>,
+    /// Raw WM_CLASS (instance and class, NUL-terminated).
+    pub class: Vec<u8>,
+    /// ICCCM WM_STATE Normal (not already minimised).
+    pub shown: bool,
+}
+
+/// The class part of WM_CLASS (the second string), matched ignoring case.
+pub fn class_is(raw: &[u8], class: &str) -> bool {
+    !class.is_empty()
+        && raw
+            .split(|b| *b == 0)
+            .nth(1)
+            .is_some_and(|s| String::from_utf8_lossy(s).eq_ignore_ascii_case(class))
+}
+
+/// What a `minimise "App"` found: the shown windows to minimise, and
+/// whether the app had any window here at all (shown or not). A window
+/// is the app's when its `_NET_WM_PID` is one of the app's processes.
+/// Only a window that gives no pid may be matched by class instead, and
+/// then only on the class part: a window of another process is never
+/// taken for this app because its class looks alike (Codex on #843).
+pub fn app_windows(wins: &[Win], class: Option<&str>, pids: &HashSet<u32>) -> (Vec<u32>, bool) {
+    let ours: Vec<&Win> = wins
+        .iter()
+        .filter(|w| match w.pid {
+            Some(p) => pids.contains(&p),
+            None => class.is_some_and(|c| class_is(&w.class, c)),
+        })
+        .collect();
+    (
+        ours.iter().filter(|w| w.shown).map(|w| w.id).collect(),
+        !ours.is_empty(),
+    )
+}
+
+/// Minimise every shown window of one app: its processes (`pids`, from
+/// its systemd scope), or for a window that gives no pid its window class. Only X11 windows
+/// (XWayland apps such as Spotify) can be asked; a native Wayland window is
+/// not listed here, so such an app reads as having no window this client
+/// can minimise. Nothing is closed.
+#[cfg(target_os = "linux")]
+pub fn minimise_app(class: Option<&str>, pids: &HashSet<u32>, name: &str) -> Result<&'static str, String> {
+    let mut x =
+        X11Windows::connect().map_err(|e| format!("bad_command: cannot reach the windows to minimise {name} ({e})"))?;
+    let wins = x.all()?;
+    match app_windows(&wins, class, pids) {
+        (ids, _) if !ids.is_empty() => {
+            for id in ids {
+                x.minimise(id)?;
+            }
+            Ok("x11-iconify")
+        }
+        (_, true) => Ok("already-minimised"),
+        (_, false) if pids.is_empty() => Err(format!("unknown_app: {name} is not running")),
+        (_, false) => Err(format!(
+            "bad_command: {name} has no window this client can minimise yet"
+        )),
     }
 }
 
@@ -243,6 +363,48 @@ mod tests {
             // The next frame reports it minimised unless the test says otherwise.
             Ok(())
         }
+    }
+
+    fn win(id: u32, pid: Option<u32>, class: &[u8], shown: bool) -> Win {
+        Win {
+            id,
+            pid,
+            class: class.to_vec(),
+            shown,
+        }
+    }
+
+    #[test]
+    fn an_apps_shown_windows_are_found_by_its_processes() {
+        let wins = [
+            win(1, Some(10), b"spotify\0Spotify\0", true),
+            win(2, Some(10), b"spotify\0Spotify\0", false),
+            win(3, None, b"spotify\0Spotify\0", true),
+            win(4, Some(20), b"brave-browser\0Brave-browser\0", true),
+            win(5, Some(30), b"spotify\0Spotify\0", true),
+        ];
+        let pids: HashSet<u32> = [10].into();
+        // 1 by pid, 3 (no pid) by class; 2 is already minimised; 4 and 5
+        // belong to other processes, 5 even with the same class.
+        assert_eq!(app_windows(&wins, Some("spotify"), &pids), (vec![1, 3], true));
+        assert_eq!(app_windows(&wins, None, &pids), (vec![1], true));
+        // Every window already minimised: found, nothing to send.
+        let hidden = [win(2, Some(10), b"spotify\0Spotify\0", false)];
+        assert_eq!(app_windows(&hidden, None, &pids), (vec![], true));
+        // No window of the app here at all (a Wayland app, or not running).
+        assert_eq!(app_windows(&wins, Some("files"), &[99].into()), (vec![], false));
+        assert_eq!(app_windows(&wins, Some(""), &HashSet::new()), (vec![], false));
+    }
+
+    #[test]
+    fn another_process_with_a_lookalike_class_is_never_taken() {
+        // Codex on #843: org.example.Code, StartupWMClass ExampleEditor, pid 42.
+        let wins = [
+            win(1, Some(42), b"editor\0ExampleEditor\0", true),
+            win(2, Some(66), b"code\0Code\0", true),
+            win(3, None, b"exampleeditor\0Other\0", true), // instance only
+        ];
+        assert_eq!(app_windows(&wins, Some("ExampleEditor"), &[42].into()), (vec![1], true));
     }
 
     #[test]

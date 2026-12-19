@@ -95,7 +95,7 @@ pub const BRAIN_TO_CLIENT: [&str; 16] = [
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
 /// `answers.disclosed`: the client tells the user where an answer model and
 /// web search send the request (runner prints session.created's `answers`).
-pub const CAPABILITIES: [&str; 19] = [
+pub const CAPABILITIES: [&str; 20] = [
     "ax.query",
     "ax.elements",
     "open.app_only",
@@ -138,6 +138,10 @@ pub const CAPABILITIES: [&str; 19] = [
     // opened in the named browser, not the default one. Full-screen
     // sessions only.
     "open.url_in_app",
+    // `minimise "App"`: minimise the shown windows of a running app (the
+    // window manager hides them; nothing is closed), full-screen sessions
+    // only.
+    "minimise.app",
 ];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]

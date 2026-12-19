@@ -1159,6 +1159,8 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
         return ["open " + quote(intent.text)]
     if k == "quit":
         return ["quit " + quote(intent.text)]
+    if k == "minimise":
+        return ["minimise " + quote(intent.text)]
     if k == "volume":
         return ["volume " + intent.text]
     if k == "wifi":

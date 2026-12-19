@@ -2221,6 +2221,38 @@ class Session:
             return instant.Intent("open", text=browser, app_only=True, address=url)
         return instant.Intent("open", text=url, web=True, vouched=vouched)
 
+    async def _decided_minimise(self, t, call, said, decision):
+        """The minimise line for a decided `minimise`, or None. Sergio's test,
+        19 Dec 12:28Z: "minimise Spotify" had no tool, the two readers
+        disagreed and nothing happened. The app must be named in his own
+        words, and a separate yes-or-no question about exactly this app must
+        come back a clear yes: a model's app name is never taken on trust
+        (Codex on #843: "Minimise Firefox instead of Spotify", "Minimise
+        Spotify, actually cancel that", "Minimise this window" with the tool
+        caller naming Spotify). Never for a question or a refusal."""
+        from ..tools import answer as answers
+        from ..tools import decide as deciding
+
+        what = " ".join(str(call.args.get("name") or "").split())
+        heard = said.replace("\u2019", "'")
+        if "minimise.app" not in self.capabilities or answers.wondered(heard) or self._heard_no_request(decision):
+            return None
+        if self._NO_OPEN.search(heard):  # "don't minimise it", "how do I minimise..."
+            return None
+        if not what or len(what) > instant.MAX_OPEN_CHARS or not instant._OPEN_NAME.match(what):
+            return None
+        if not re.search(rf"\b{re.escape(what.lower())}\b", heard.lower()):
+            return None
+        yes = await deciding.sure(
+            said,
+            deciding.Q_MINIMISE.format(what=what),
+            openai_key=self.cfg.api_key("openai"),
+            typesafe_key=self.cfg.api_key("typesafe"),
+            yes_from=deciding.MINIMISE_SURE_FROM,
+        )
+        log(f"task {t.id} decide: minimise confirmed={yes}")
+        return instant.Intent("minimise", text=what) if yes else None
+
     async def _decided_quit(self, t, call, said, decision):
         """The quit line for a decided `close`, or None. Only the whole app,
         every window (Sergio, 18 Dec 21:50 UTC), on a client that can.
@@ -2671,6 +2703,23 @@ class Session:
                     return await self._close_not_sure(
                         t, "one window or tab, and this session cannot press keys", message=self.CANT_CLOSE_ONE
                     )
+                return None
+            await self._clear_stage(True)
+            if self._spent(began):
+                return await self._out_of_time(t)
+            await self.run_instant(t, intent, budget=self._left(began))
+            return _DECIDED
+        if call.name == "minimise":
+            try:
+                # The confirming question shares the task's one limit.
+                async with asyncio.timeout(self._left(began)):
+                    intent = await self._decided_minimise(t, call, said, decision)
+            except TimeoutError:
+                intent = None
+            if self._spent(began):
+                return await self._out_of_time(t)
+            if intent is None:
+                log(f"task {t.id} decide: minimise has no direct tool for that")
                 return None
             await self._clear_stage(True)
             if self._spent(began):
@@ -4009,6 +4058,7 @@ class Session:
                 b.executor.address = (intent.address or None) if intent.kind == "open" and not more else None
                 b.gate.brain_line = lines[0] if intent.web and intent.vouched and len(lines) == 1 else None
                 b.executor.quit_ok = intent.kind == "quit"
+                b.executor.minimise_ok = intent.kind == "minimise"
                 await self.publish_tasks()
                 b.stt_ms = stt_ms
                 with timed_turn(b, 1, instant=True):

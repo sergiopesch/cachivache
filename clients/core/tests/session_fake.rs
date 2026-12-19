@@ -401,6 +401,16 @@ fn linux_advertises_app_only_and_keeps_plain_open_unchanged() {
     let results = command(&mut brain, &mut c, json!([cmd("c3", r#"quit "Brave""#)]));
     assert_eq!(results[0]["ok"], json!(true), "{results:?}");
     assert_eq!(h.opened.borrow().last().unwrap().0, "quit:Brave");
+    // And to minimise one: its windows are hidden, nothing is closed.
+    assert!(
+        create["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("minimise.app"))
+    );
+    let results = command(&mut brain, &mut c, json!([cmd("c3m", r#"minimise "Spotify""#)]));
+    assert_eq!(results[0]["ok"], json!(true), "{results:?}");
+    assert_eq!(h.opened.borrow().last().unwrap().0, "minimise:Spotify");
     // A full-screen session may show an address in a named browser.
     assert!(
         create["capabilities"]

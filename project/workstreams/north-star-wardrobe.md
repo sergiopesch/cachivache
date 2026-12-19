@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking GTK sender cleanup when the helper disconnects
+on `agent/codex/helper-disconnect` (#709). Private bus only.
+
 Codex tested listener cleanup after GTK lost its app name in the
 [private Shell fixture](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
 on `agent/codex/owner-listener` (#709), following #859.

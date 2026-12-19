@@ -238,6 +238,24 @@ LOCAL_PROMPT = (
 )
 
 
+_NAME = re.compile(r"[^\W_](?:[\w '&+.-]{0,38}[^\W_])?")
+NAMES_MAX = 16
+
+
+def local_prompt(names: str = "") -> str:
+    """The word list the loopback Whisper server is primed with: the user's
+    own names first (config `stt_names`: at most 16, each a plain name of up
+    to three words, anything else dropped), then the fixed words. The command words
+    stay last: they keep "Pause" from being heard as a name (17 Dec)."""
+    kept: list[str] = []
+    for raw in names.split(","):
+        name = " ".join(raw.split())
+        plain = _NAME.fullmatch(name) and len(name.split()) <= 3 and ". " not in name
+        if plain and name.lower() not in {k.lower() for k in kept}:
+            kept.append(name)
+    return (", ".join(kept[:NAMES_MAX]) + ", " if kept else "") + LOCAL_PROMPT
+
+
 class LocalWhisper(OpenAITranscription):
     """OpenAI-compatible transcription on a Whisper server bound to loopback.
 
@@ -245,14 +263,15 @@ class LocalWhisper(OpenAITranscription):
     refused (never followed), proxy settings from the environment are ignored
     (a proxy would carry the audio off the Mac), and no key is sent."""
 
-    def __init__(self, model: str, base_url: str, language: str = "", timeout_s: float = 60.0):
+    def __init__(self, model: str, base_url: str, language: str = "", timeout_s: float = 60.0, names: str = ""):
+        self.names = names
         super().__init__(model or LOCAL_DEFAULT_MODEL, None, loopback_url(base_url), LOCAL_VENDOR, language)
         self.timeout_s = timeout_s
 
     def form(self) -> dict[str, str]:
         # Shop names and garment words Whisper misspells otherwise ("Unico",
         # "Crinchcoat"); a word list, not a sentence in either language.
-        return {**super().form(), "prompt": LOCAL_PROMPT}
+        return {**super().form(), "prompt": local_prompt(self.names)}
 
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(
@@ -381,7 +400,9 @@ def make_stt(spec: str, config: Config) -> STT:
     if vendor == "fake":
         return FakeSTT(model)
     if vendor == LOCAL_VENDOR:
-        return LocalWhisper(model, config.base_url_unchecked(LOCAL_VENDOR), language)
+        return LocalWhisper(
+            model, config.base_url_unchecked(LOCAL_VENDOR), language, names=getattr(config, "stt_names", "")
+        )
     if vendor in {"openai", "groq", "openai-compatible"}:
         return OpenAITranscription(model, config.api_key(vendor), config.base_url(vendor), vendor, language)
     if vendor == "deepseek":

@@ -90,6 +90,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "risk_fast_path",
         "answers_early_search",
         "decide_tools",
+        "stt_names",
         "confirmations",
         "pointer",
         "dexter_url",
@@ -248,6 +249,12 @@ class Config:
     # Spoken language as an ISO 639-1 code ("es", "fr", "pt-BR" -> "pt"); ""
     # = detect. Sent to the transcription call and named in the planner prompt.
     stt_language: str = ""
+    # Names the user says often that the local speech model otherwise writes
+    # as ordinary words (18 Dec: a site heard as "ex", another as "what's
+    # up"): a comma-separated list, his own, put in front of the word list
+    # the loopback Whisper server is primed with. They never leave this
+    # machine. "" = none.
+    stt_names: str = ""
     partial_every_s: float = 1.0
 
     # live mode (README: Live mode)

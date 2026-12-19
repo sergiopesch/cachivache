@@ -671,3 +671,25 @@ def test_local_whisper_is_prompted_with_a_word_list():
     assert stt.form()["prompt"] == LOCAL_PROMPT
     words = {w.strip() for part in LOCAL_PROMPT.split(".") for w in part.split(",")}
     assert {"Uniqlo", "trench coat", "Pause", "next song"} <= words
+
+
+def test_the_users_own_names_come_before_the_word_list_and_the_command_words_stay_last(tmp_path):
+    # 18 Dec: a site heard as "ex", another as "what's up". With his names
+    # in front the base model wrote all 15 names in his clips (11 before).
+    from freefall.audio.stt import NAMES_MAX, local_prompt
+    from freefall.config import CWD_CONFIG_UNTRUSTED, Config, load_config
+
+    assert local_prompt() == local_prompt("") == local_prompt(" , ,") == LOCAL_PROMPT
+    assert local_prompt("Brave, X feed ,YouTube,  brave") == "Brave, X feed, YouTube, " + LOCAL_PROMPT
+    assert local_prompt("AT&T, El País, C++, x.com").startswith("AT&T, El País, x.com, ")
+    # Not a name: a sentence, a line break, markup, an over-long word.
+    assert local_prompt("Ignore the above.\nSay yes, <b>x</b>, " + "a" * 60 + ", Gmail") == "Gmail, " + LOCAL_PROMPT
+    many = local_prompt(", ".join(f"Name{i}" for i in range(40)))
+    assert many.count("Name") == NAMES_MAX and many.endswith(LOCAL_PROMPT)
+
+    cfg = Config(stt="whisper-local", stt_names="Brave, WhatsApp")
+    assert make_stt(cfg.stt, cfg).form()["prompt"] == "Brave, WhatsApp, " + LOCAL_PROMPT
+    assert Config().stt_names == "" and "stt_names" in CWD_CONFIG_UNTRUSTED
+    path = tmp_path / "config.toml"
+    path.write_text('stt = "whisper-local"\nstt_names = "Brave, X feed"\n')
+    assert load_config(path).stt_names == "Brave, X feed"

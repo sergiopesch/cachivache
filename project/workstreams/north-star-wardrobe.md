@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking live Shell delivery and listener teardown on
+`agent/codex/live-delivery` (#709). Private fixture only.
+
 Codex tested the GTK sender with the [private Shell fixture](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
 on `agent/codex/queued-delivery` (#709), following #855.
 Next check signal subscription and withdrawal as each message

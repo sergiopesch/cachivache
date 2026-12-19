@@ -179,6 +179,9 @@ def test_the_request_bodies_match_the_benchmark(monkeypatch):
     (jev_url, jev_body, jev_head), (dec_url, dec_body, _), (luna_url, luna_body, _) = sent
     assert jev_url == "https://api.typesafe.ai/v1/systemone" and jev_head == {"Authorization": "Bearer tk"}
     assert jev_body["model"] == "jev-1.13.0" and set(jev_body["questions"]) == {"route", "site", "req", "multi"}
+    # The classifier keeps its 12 routes; minimise is the tool caller's alone.
+    assert "minimise" not in jev_body["questions"]["route"]["criteria"]
+    assert len(jev_body["questions"]["route"]["criteria"]) == 12
     assert dec_url == "https://api.openai.com/v1/decisions" and [q["name"] for q in dec_body["questions"]] == [
         "route",
         "site",

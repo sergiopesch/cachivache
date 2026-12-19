@@ -146,7 +146,13 @@ TOOLS: list[tuple[str, str, dict]] = [
     ),
 ]
 NAMES = frozenset(name for name, _, _ in TOOLS)
-ROUTES = {name: text for name, text, _ in TOOLS}
+# Tools only the tool caller is offered. Round 65: with minimise among the
+# classifier's routes its confidence in close fell (0.87-0.93 -> 0.76-0.87,
+# "Close Spotify" did nothing 4 of 20) and "Hide it." lost the fast route
+# (134 -> 462 ms). A minimise needs his words to name the app and its own
+# yes/no question anyway, so the classifier is not asked about it.
+CALLER_ONLY = frozenset({"minimise"})
+ROUTES = {name: text for name, text, _ in TOOLS if name not in CALLER_ONLY}
 # The classifier's own short list is only a head start for the commonest
 # sites (it answers in about 0.15 s); any other site comes from the tool
 # caller as a domain. It is never the limit of what opens.

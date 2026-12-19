@@ -84,3 +84,33 @@ def test_with_the_fast_path_on_the_decider_is_not_called():
     decider = Recording()
     v = verdict('open "calculator"', "open the calculator", decider=decider)
     assert v.fast and decider.calls == 0
+
+
+def _brain_line(line, mine, *, user=True):
+    d = Recording()
+    gate = SafetyGate(d, mode="mutating", platform="linux")
+    gate.user_request = lambda: user
+    gate.brain_line = mine
+    v = asyncio.run(gate.assess(parse_line(line), None, "Task: take me to that page I like\nRecent: "))
+    return v, d.calls
+
+
+def test_the_decision_steps_own_site_needs_no_third_opinion():
+    # Round 35: every decided open waited 170 to 620 ms on a hosted risk call
+    # after both readers had already chosen it.
+    v, calls = _brain_line('open "https://example.org/"', 'open "https://example.org/"')
+    assert v.action == "allow" and v.fast and calls == 0
+
+
+@pytest.mark.parametrize(
+    "line, mine, user",
+    [
+        ('open "https://example.org/"', None, True),  # nothing vouched for
+        ('open "https://other.example/"', 'open "https://example.org/"', True),  # another address
+        ('open "https://example.org/login"', 'open "https://example.org/"', True),
+        ('open "https://example.org/"', 'open "https://example.org/"', False),  # not his own request
+    ],
+)
+def test_any_other_address_is_still_risk_checked(line, mine, user):
+    v, calls = _brain_line(line, mine, user=user)
+    assert calls == 1

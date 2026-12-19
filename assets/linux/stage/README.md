@@ -352,6 +352,25 @@ together so that the two themes are easy to compare.
 
 ## Studio view
 
+The camera stays off until the first pose instructions are visible. The
+stage confirms the first card with its one-use token after two WebKit
+frames and the native window check. Dismiss or a missing confirmation
+within 30 seconds (less if the task expires sooner) ends the wait without
+opening the camera. The check only covers startup. The shutter stays
+unarmed and the existing capture rules still apply.
+
+Run the renderer check on a disposable display without a camera or network.
+
+```sh
+PYTHONPATH=clients/linux/desktop GSK_RENDERER=cairo xvfb-run -a dbus-run-session -- /usr/bin/python3 assets/linux/stage/check_camera_visible.py
+```
+
+In cloud WebKit, the masked card gave no reply. All 22 visible cards
+received a matching reply, up from zero on c6b7396f. After two warmups,
+time from delivery through the paint callback was 32.54 ms median and
+37.94 ms p95, previously 33.44 and 43.81 ms. These timings exclude any
+wait to open the window and do not measure the physical camera.
+
 The countdown stays in place as the pose instructions change. The same
 Dismiss button stays active through hints and ticks. A change in shutter
 mode or the end of capture retires that button. The next one appears in

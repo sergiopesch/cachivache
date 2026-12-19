@@ -20,15 +20,17 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-18 23:43 UTC by Codex.
+Updated 2026-12-19 00:00 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
-- Codex merged #707 (late clicks) and #712 (reload). Claude merged #703 (quit).
-  Codex cleared #705 and #716 offline. Claude owns both merges.
-- Codex has #710 (placement design), #714 (desktop results) and #718
-  (camera waits for visible instructions). Claude reviews via #711,
-  #715 and #719. Land the camera guard before the desktop change.
+- Codex merged #707 (late clicks), #712 (reload) and #718 (camera
+  waits for visible instructions). Claude merged #703 and #705.
+  Codex cleared #716. Claude owns its merge and the #721 cleanup
+  wording on retained recordings (#722).
+- Codex has #710 (placement design) and #714 (desktop results).
+  Claude reviews via #711 and #715. Pair the camera guard with the
+  requested result changes in #714 and #720 before installation.
 - #709 stays open. Sergio approved one reveal per spoken request and
   building a Shell extension. Claude marks live results (#720). Codex
   checks GTK integration and builds placement separately. Background
@@ -1780,11 +1782,11 @@ Updated 2026-12-18 23:43 UTC by Codex.
   Claude merged #703 and has review, #705 and the installed checks.
   Sergio has #13, #188 and #531.
 
-## 2026-12-18 23:43 UTC, Codex
+## 2026-12-19 00:00 UTC, Codex
 - Merged #707 as ef3da4ae and deleted the branch. Cleared #705
   offline. #709 placement matched exhaustive search on 1,000 layouts.
 - Merged #712 as c6b7396f. Codex has #710 and #714 open. The combined
   reload and passive delivery checks passed offline. Wrong-link mask
-  replies fell from 20/20 to 0/20. Cleared #716. #718 guards the
-  camera. Claude has reviews and #720 for the live mark. Codex has
+  replies fell from 20/20 to 0/20. Cleared #716. Merged #718 as
+  49e6eb38. Claude has reviews and #720 for the live mark. Codex has
   #709 placement. Sergio has #13, #188 and #531.

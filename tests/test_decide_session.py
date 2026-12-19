@@ -1966,6 +1966,9 @@ def _classifier_alone(monkeypatch, site, sure=0.95):
         ("Open my X feed in Firefox.", "x", "https://x.com/home"),
         ("Abre YouTube en Firefox.", "youtube", "https://www.youtube.com/"),
         ("Open the YouTube website in Firefox.", "youtube", "https://www.youtube.com/"),
+        ("I want to open YouTube in Firefox.", "youtube", "https://www.youtube.com/"),
+        ("Put YouTube on in Firefox.", "youtube", "https://www.youtube.com/"),
+        ("Can you open Gmail in Chromium please?", "gmail", "https://mail.google.com/"),
     ],
 )
 def test_round_61_a_listed_site_the_classifier_decided_alone_opens_in_his_browser(monkeypatch, said, site, address):
@@ -1975,7 +1978,8 @@ def test_round_61_a_listed_site_the_classifier_decided_alone_opens_in_his_browse
     asked = []
     _sure(monkeypatch, True, asked)
     seen, planned, _ = _go(monkeypatch, said, capabilities=IN_APP)
-    assert _sent(seen) == [('open "Firefox"', address)] and not planned
+    browser = "Chromium" if "Chromium" in said else "Firefox"
+    assert _sent(seen) == [(f'open "{browser}"', address)] and not planned
     assert len(asked) == 1  # the yes/no about that page in that browser was still asked
 
 
@@ -1987,6 +1991,10 @@ def test_round_61_a_listed_site_the_classifier_decided_alone_opens_in_his_browse
         "Open YouTube and keep this tab in Firefox.",
         "Open YouTube in Chrome, not Firefox.",
         "Is YouTube open in Firefox?",
+        # Codex on #810: the site and the browser named, the open of something else.
+        "Open Calculator without opening YouTube in Firefox.",
+        "Abre Calculadora sin abrir YouTube en Firefox.",
+        "Open Calculator while watching YouTube in Firefox.",
     ],
 )
 def test_round_61_a_classifier_alone_still_needs_his_words_to_ask_for_the_browser(monkeypatch, said):

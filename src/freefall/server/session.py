@@ -1943,6 +1943,28 @@ class Session:
         tail = re.findall(r"[\w']+", before.casefold())[-3:]
         return not (set(tail) & cls._NEW_CLAUSE)
 
+    _OPEN_SITE_LEAD = re.compile(
+        r"^\W*(?:(?:ok(?:ay)?|so|now|hey|please|por favor)[,\s]+)*"
+        r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|i\s+want\s+to\s+|i'?d\s+like\s+to\s+"
+        r"|let'?s\s+|quiero\s+|puedes\s+|podrías\s+)?"
+        r"(?:open(?:\s+up)?|put(?:\s+on)?|pull\s+up|bring\s+up|show\s+me|go\s+(?:in)?to|take\s+me\s+to|launch"
+        r"|abre|abrir|ábreme|pon|ponme|muéstrame|ve\s+a)\s+(?P<site>.+)$",
+        re.I,
+    )
+
+    @classmethod
+    def _opens_site_in(cls, heard: str, browser: str, url: str) -> bool:
+        """His whole sentence is a request to open that site in that browser:
+        an open verb, then nothing but the site's name, then "in <browser>"
+        (Codex on #810: "Open Calculator without opening YouTube in Firefox"
+        names the site and the browser, but the open is of something else)."""
+        if not cls._asked_in(heard, browser, url):
+            return False
+        name = r"\s+".join(re.escape(w) for w in browser.split())
+        m = re.search(rf"\b{cls._IN_APP}{name}", heard, re.I)
+        lead = cls._OPEN_SITE_LEAD.match(heard[: m.start()].strip()) if m else None
+        return lead is not None and instant.names_site(lead["site"], url)
+
     _NEW_CLAUSE = frozenset(
         "i i'm im i've we we're it it's that was were am is are been already currently still and "
         "yo estoy estaba estamos está ya sigo y".split()
@@ -2114,6 +2136,8 @@ class Session:
             and instant.is_site(url)
             and instant.site_address(c.site) == url
             and [x.name for x in decision.calls] == ["open_site"]
+            # His words must be the request itself, not only name the site.
+            and (not browser or self._opens_site_in(heard, browser, url))
         )
         both_chose = (deciding.agreed(decision, "open_site") and same_site) or alone
         if browser:

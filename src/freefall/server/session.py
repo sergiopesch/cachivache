@@ -2053,6 +2053,7 @@ class Session:
             deciding.Q_QUIT.format(what=what),
             openai_key=self.cfg.api_key("openai"),
             typesafe_key=self.cfg.api_key("typesafe"),
+            yes_from=deciding.QUIT_SURE_FROM,
         )
         log(f"task {t.id} decide: quit confirmed={yes}")
         return instant.Intent("quit", text=what) if yes else None

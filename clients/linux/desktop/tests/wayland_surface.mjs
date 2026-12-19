@@ -193,12 +193,45 @@ export async function checkScale(other, check, waitFor, mixed) {
     }
 }
 
+// Stop can run inside layout. Keep the actor detached through the
+// following frame, when Clutter processes any remaining layout work.
+async function checkLayoutStop(check, waitFor) {
+    const label = makeLabel();
+    const context = {};
+    const handle = prepareSurface(global, Main, [size], () => ({stable: true, context}), label);
+    let paint, stopped = false, painted = false;
+    const signal = label.connect('notify::allocation', () => {
+        if (!stopped) {
+            stopped = true;
+            handle.cancel();
+        }
+    });
+    try {
+        check(handle && !handle.allocate() && stopped, 'missed Stop during allocation');
+        const retired = () => !label.get_parent() && !label.is_mapped() &&
+            label.get_opacity() === 0 && label.text === '';
+        check(retired(), 'layout Stop left a label attached');
+        paint = global.stage.connect('paint-view', () => { painted = true; });
+        global.stage.queue_redraw();
+        await waitFor(() => painted, 'missing paint after layout Stop');
+        check(retired() && !handle.reveal(), 'layout Stop allowed a later reveal');
+        print('Layout Stop check passed. The label stayed detached.');
+    } finally {
+        if (paint)
+            global.stage.disconnect(paint);
+        label.disconnect(signal);
+        handle?.cancel();
+        label.destroy();
+    }
+}
+
 export async function checkSurface(other, check, waitFor, fixture) {
     const label = makeLabel();
     let handle, paint, focusChanged = false;
     const focus = global.stage.connect('notify::key-focus', () => { focusChanged = true; });
     let withdrawals = 0, visible = false, overlap = false, exposed = false, clear = false;
     try {
+        await checkLayoutStop(check, waitFor);
         await checkCancellation(check, waitFor, 'pending');
         await checkCancellation(check, waitFor, 'before paint');
         print('Stop check passed. No reveal while pending or on the first paint.');

@@ -123,8 +123,12 @@ export function prepareSurface(shell, main, sizes, observe, actor, {retired, liv
             main.uiGroup.add_child(actor);
             if (closed)
                 return false;
-            actor.allocate_preferred_size(x, y);
-            if (!pending() || actor.get_parent() !== main.uiGroup || !actor.has_allocation())
+            // Let Clutter process the queued layout. Allocating by hand
+            // can leave another pass queued for an already detached label
+            // if notify::allocation cancels this request.
+            const box = actor.get_allocation_box();
+            if (!pending() || actor.get_parent() !== main.uiGroup || !actor.has_allocation() ||
+                box.x1 !== x || box.y1 !== y || box.x2 !== x + width || box.y2 !== y + height)
                 return false;
             layout = 'allocated';
             return true;

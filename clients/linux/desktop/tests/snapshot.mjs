@@ -395,7 +395,7 @@ for (const when of ['lost', 'replaced', 'disable', 'expiry', 'interrupt', 'durin
         // GObject notifications can retire the request inside any setter.
         // Record effects outside the callbacks: allocation catches errors.
         for (const at of ['position', 'size', 'attach', 'allocate', 'error', 'missing',
-            'expiry', 'reactive', 'text', 'reentrant']) {
+            'expiry', 'reactive', 'text', 'shifted', 'resized', 'reentrant']) {
             const steps = [];
             let parent = null, nested = false;
             function step(name) {
@@ -417,14 +417,15 @@ for (const when of ['lost', 'replaced', 'disable', 'expiry', 'interrupt', 'durin
                 get_parent: () => parent,
                 set_position(x, y) { step(x === 12 && y === 24 ? 'position' : 'wrong position'); },
                 set_size(w, h) { step(w === 40 && h === 40 ? 'size' : 'wrong size'); },
-                allocate_preferred_size(x, y) {
-                    step(parent && x === 12 && y === 24 ? 'allocate' : 'wrong allocation');
+                get_allocation_box() {
+                    step(parent ? 'allocate' : 'wrong allocation');
                     if (at === 'error')
                         throw new Error('layout failed');
                     if (at === 'expiry')
                         now = 10;
                     if (at === 'text')
                         this.text = 'Unexpected';
+                    return {x1: at === 'shifted' ? 13 : 12, y1: 24, x2: 52, y2: at === 'resized' ? 65 : 64};
                 },
                 has_allocation: () => at !== 'missing',
                 reactive: at === 'reactive',

@@ -307,6 +307,7 @@ export async function checkInterrupt(child, sender, lookupPid, send, mode, check
         Gio.DBusSignalFlags.NO_MATCH_RULE, (connection, source, _path, _iface, member, args) => {
             if (member !== 'Stop' && member !== 'Mask')
                 return;
+            const delivered = GLib.get_monotonic_time();
             const [sequence] = args.deepUnpack();
             session.cancelThrough({connection, sender: source, sequence});
             received = {source, member, sequence};
@@ -314,7 +315,7 @@ export async function checkInterrupt(child, sender, lookupPid, send, mode, check
                 const label = cancelled.label;
                 if (label.visible || label.is_mapped() || label.get_opacity() !== 0 || !cancelled.watch.retired())
                     failed = true;
-                cancelled.delivered = true;
+                cancelled.delivered = delivered;
             }
         });
 
@@ -335,8 +336,8 @@ export async function checkInterrupt(child, sender, lookupPid, send, mode, check
         await interrupt('Stop', 1);
         for (const [member, sequence] of [['Stop', 2], ['Mask', 3]]) {
             const label = makeLabel();
-            let handle, pixels, shown = false, checked = false;
-            cancelled = {label, sequence, delivered: false};
+            let handle, pixels, stream, shown = false, checked = false;
+            cancelled = {label, sequence, delivered: 0};
             const paint = global.stage.connect('paint-view', () => {
                 if (cancelled.delivered) {
                     if (label.is_mapped() || label.get_opacity() !== 0 || !cancelled.watch.retired())
@@ -360,6 +361,10 @@ export async function checkInterrupt(child, sender, lookupPid, send, mode, check
                 if (probe) {
                     pixels = probe.watchFrame(handle.rect, check, waitFor);
                     await pixels.baseline();
+                    if (member === 'Mask' && GLib.getenv('CACHIVACHE_TEST_STREAM') === '1') {
+                        const {watchStream} = await import('./wayland_stream.mjs');
+                        stream = await watchStream(handle.rect, check);
+                    }
                 }
                 if (visible) {
                     check(handle.reveal(), 'initial reveal failed');
@@ -368,6 +373,7 @@ export async function checkInterrupt(child, sender, lookupPid, send, mode, check
                 }
                 if (pixels)
                     await pixels.visible();
+                await stream?.visible();
                 await interrupt(member, 99, true);
                 await interrupt(member, sequence - 1);
                 check(label.visible && label.get_opacity() === (visible ? 255 : 0),
@@ -380,11 +386,13 @@ export async function checkInterrupt(child, sender, lookupPid, send, mode, check
                 check(!failed && shown === visible, 'exposure after ' + member);
                 if (pixels)
                     await pixels.retired(member);
+                await stream?.retired(cancelled.delivered);
             } finally {
                 pixels?.close();
                 global.stage.disconnect(paint);
                 handle?.cancel();
                 label.destroy();
+                await stream?.close();
             }
         }
         print('Accessibility check passed. Stop and mask cleared and detached the label.');

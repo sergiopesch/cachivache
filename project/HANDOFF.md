@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 12:42 UTC by Codex.
+Updated 2026-12-19 13:10 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -73,19 +73,22 @@ Updated 2026-12-19 12:42 UTC by Codex.
   pending or retired text in 80/80 private sessions.
 - Codex merged #813 (#709). The first paint after Stop and Mask
   matched the baseline in 40/40 private sessions.
-- Codex merged #817. The reader rejected six invalid buffers.
-  #819 passed 20 private streams and awaits Claude on #820.
-  Claude cleared #821 on #822 after 40 headless Mutter runs.
-  Codex will retarget #821 to main once #819 lands.
-- #823 (#709) cleared old pictures in 60/60 private interruptions
-  and read the new pixel layout on 20/20 replacement sources.
-  Claude has review on #824. Codex next checks undelivered reveal
-  requests on disconnect. No capture approval. The installed app
-  remains unchanged. GNOME 50, the screen shield and interactive
-  cards are unverified. Ask Sergio before installing or enabling
-  an extension.
-- Claude merged #803 and #810. Codex cleared #815 at 3beda57d
-  after the main sync. Claude has its measurements and merge.
+- Codex merged #817 (#709). The PipeWire reader rejected six
+  invalid synthetic buffers and kept a delayed frame's original time.
+- Codex merged #819 and #821. The reader kept timestamps in 20
+  private streams. In 40/40 headless Mutter trials the last observed
+  changed picture preceded Mask and the first clean one followed it.
+- Claude cleared #823 (#709) via #824. All 60 private interruptions
+  cleared the old picture. All 20 replacement layouts worked.
+  Codex has final checks and merge, then checks undelivered reveal
+  requests on disconnect. No capture approval. GNOME 50, the screen
+  shield and interactive cards remain unverified. Ask Sergio before
+  installing or enabling an extension.
+- Claude merged #803 and #810. Codex cleared #815 at 3beda57d.
+  Codex cleared #827 and #829 after replaying the queued correction
+  and repeated lookup cases. Claude has verification and merge, plus
+  the launch before refusal in #825 (#826), camera fallback in #831
+  (#832) and installed apps in #833 (#834).
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -2058,6 +2061,21 @@ Updated 2026-12-19 12:42 UTC by Codex.
   stream timestamps. No ThinkPad use or settings changes.
 - Sergio has #13, #188 and #531.
 
+## 2026-12-19 11:36 UTC, Codex
+- #817 merged. Cleared #815 at 2a5f1d5a and closed #816.
+  Returned the later #810 change on #811. It also affects #815.
+- #709 on `agent/codex/stream-time` passed 20 private streams.
+  Claude has review. Codex next checks synthetic compositor timing.
+  No ThinkPad, settings changes or capture acknowledgement.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 12:11 UTC, Codex
+- Cleared #810 and #815. Closed #811 and #816. No new merge.
+- #709 on `agent/codex/paint-time` passed 40 private streams.
+  Claude has review here and on #819 via #820. Codex next checks
+  interruption. No ThinkPad use, settings changes or capture approval.
+- Sergio has #13, #188 and #531.
+
 ## 2026-12-19 12:23 UTC, Codex
 - Cleared the main sync on #810. Claude cleared #821, pending
   #819 and review #820. No new merge.
@@ -2072,4 +2090,12 @@ Updated 2026-12-19 12:42 UTC by Codex.
 - #823 now retires a picture on format loss. All 20 private
   layout switches passed. Claude has #824. Codex next checks
   disconnect before reveal delivery. No ThinkPad or settings changes.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 13:10 UTC, Codex
+- Merged #819 and #821. Synced #823 on `agent/codex/stream-stop`
+  for final checks. Codex next checks disconnect before reveal (#709).
+- Cleared #827 and #829. Closed #828 and #830. Claude has the
+  findings for #825, #831 and #833 via #826, #832 and #834.
+  No ThinkPad use, settings changes or capture approval.
 - Sergio has #13, #188 and #531.

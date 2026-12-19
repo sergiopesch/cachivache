@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 17:44 UTC by Codex.
+Updated 2026-12-19 18:03 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -84,11 +84,11 @@ Updated 2026-12-19 17:44 UTC by Codex.
   and #853 (#709). Stop during layout no longer triggered the
   detached label warning in 80 headless trials. The 1366 × 960
   p95 increase during the suite did not repeat in 40 more pairs.
-- Codex merged #855 and #857 (#709). On `agent/codex/live-delivery`,
-  Shell handled each GTK signal on arrival in 40/40 private sessions.
-  The disabled listener received no probes. Claude has review.
-  Codex next checks listener cleanup when the GTK owner disappears
-  while the extension stays enabled.
+- Codex merged #855, #857 and #859 (#709). On
+  `agent/codex/owner-listener`, losing the GTK app name retired
+  the Shell listener and visible label in 40/40 private sessions.
+  Claude has review. Codex next checks the other direction,
+  dropping queued GTK work if the helper disconnects.
   No capture approval. GNOME 50, the screen shield and interactive
   cards remain unverified. Ask Sergio before installing or enabling
   an extension.
@@ -2199,4 +2199,12 @@ Updated 2026-12-19 17:44 UTC by Codex.
   `agent/codex/live-delivery` (#709), 40 private sessions passed
   and all nine injected faults failed as expected. Claude has review.
   Codex has CI, merge and the owner loss check.
+- No ThinkPad or settings changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 18:03 UTC, Codex
+- Merged #859 after Claude cleared dd714b2d (#860). Reproduced a
+  stale listener after GTK released its app name. On
+  `agent/codex/owner-listener` (#709), 40/40 sessions passed and
+  all four injected faults failed. Claude has review. Codex has CI,
+  merge and GTK cleanup on helper disconnect.
 - No ThinkPad or settings changes. Sergio has #13, #188 and #531.

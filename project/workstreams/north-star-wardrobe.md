@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking disable and re-enable on
+`agent/codex/shell-lifecycle` (#709). Only a disposable Shell and
+synthetic results. No installed extension or desktop settings changes.
+
 Codex moved label layout into `handle.allocate()` in #851. Verified
 sessions share the helper. Cancellation during position, size,
 attachment or allocation retires the label. On

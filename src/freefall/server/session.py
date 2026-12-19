@@ -3559,10 +3559,6 @@ class Session:
                 raise ValueError("waiting for a fresh frame")
             self.fresh_after = None
 
-    # Positive evidence that he asked to launch something (English and
-    # Spanish). In the full-screen Linux session an open is all the planner
-    # can run, and it re-opened the very app he asked to close (Sergio's
-    # test, 19 Dec 12:28Z), so there it may open only for such a request.
     def screen_unreachable(self) -> bool:
         """Clicks and keys cannot run here: a Linux Background session with
         no target app (the desktop app's full-screen session), whose client

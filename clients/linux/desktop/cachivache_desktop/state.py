@@ -39,8 +39,10 @@ ICON_STATE = {
 }
 
 
-def icon_name(phase: Phase) -> str:
-    return f"{APP_ID}-{ICON_STATE[phase]}-symbolic"
+def icon_name(phase: Phase, *, has_results: bool = False) -> str:
+    # Some panel hosts ignore overlays. Keep the phase and dot in one glyph.
+    suffix = "-results" if has_results else ""
+    return f"{APP_ID}-{ICON_STATE[phase]}{suffix}-symbolic"
 
 
 @dataclass

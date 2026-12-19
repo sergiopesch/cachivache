@@ -22,7 +22,6 @@ other = Gtk.ApplicationWindow(application=app, title="Cachivache")
 other.set_default_size(240, 180)
 app.window = StatusWindow(app, app.do)
 app.window.attach_results(Gtk.Label(label="Synthetic result"))
-app.has_results = True
 print(json.dumps(dict(sender=app.get_dbus_connection().get_unique_name(), statusId=app.window.get_id())), flush=True)
 
 
@@ -30,8 +29,11 @@ def command(_source, _condition):
     line = sys.stdin.readline().strip()
     if line == "other":
         other.present()
+    elif line in ("waiting", "clear"):
+        app._stage_results(line == "waiting")
+        print("updated", flush=True)
     elif line == "result":
-        app.show_window(results=True)
+        app._stage_results(True, reveal=True)
     else:
         app.quit_all()
         return GLib.SOURCE_REMOVE

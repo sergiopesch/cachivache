@@ -274,7 +274,7 @@ class CachivacheApp(BaseApp):
             )
             hint = self.status.hint
             self.tray.update(
-                icon_name(self.status.phase),
+                icon_name(self.status.phase, has_results=self.has_results),
                 self.status.phase == Phase.ERROR,
                 f"Cachivache: {self.status.headline}",
                 hint,

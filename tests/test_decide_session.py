@@ -699,6 +699,11 @@ def test_the_second_reading_is_told_there_is_no_such_program_and_nothing_of_his_
         ((("web_answer", {"question": "El País"}),), None, True),  # a lookup nobody asked for
         ((("open_site", {"site": "elpais.com"}),), "open_app", True),  # one reader only
         ((("open_site", {"site": "elpais.com"}),), BOTH, False),  # the check says no
+        # Codex on #723: one reader may not put a listed site in its place.
+        ((("open_site", {"site": "youtube"}),), "open_app", False),
+        ((("open_site", {"site": "youtube"}),), None, True),
+        ((("open_site", {"site": "youtube"}),), BOTH, True),
+        ((("open_site", {"site": "youtube"}),), ("open_site", "youtube"), False),
     ],
 )
 def test_a_second_reading_that_names_no_agreed_site_says_no_such_program(monkeypatch, calls, fast, yes):
@@ -729,3 +734,26 @@ def test_a_program_that_exists_is_never_read_again(monkeypatch):
     _decides(monkeypatch, ("open_site", {"site": "elpais.com"}), fast=BOTH, heard=heard)
     seen, planned, asked = _go(monkeypatch, "Open El País.")
     assert not heard and _opens(seen) == [NO_APP]
+
+
+def test_a_listed_site_both_readers_name_and_the_check_confirms_opens_after_no_such_program(monkeypatch):
+    asked = []
+    _decides(monkeypatch, ("open_site", {"site": "youtube"}), fast=("open_site", "youtube"))
+    _sure(monkeypatch, True, asked)
+    seen, planned, asked_tier = _go(monkeypatch, "Open YouTub.", unknown=['open "YouTub"'])
+    assert _opens(seen) == ['open "YouTub"', 'open "https://www.youtube.com/"'] and len(asked) == 1
+
+
+def test_the_stage_clear_counts_against_the_one_limit_of_an_open_that_may_be_read_again(monkeypatch):
+    # Codex on #723: a slow first clear used the whole limit and both lines still went out.
+    _decides(monkeypatch, ("open_site", {"site": "elpais.com"}), fast=BOTH, wait=0.05)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Open El País.", unknown=[NO_APP], limit=0.15, slow_clear=0.2)
+    assert not _opens(seen) and [e for e in seen if e["type"] == "error" and e["data"]["code"] == "timeout"]
+
+
+def test_a_second_reading_that_outlasts_the_limit_opens_nothing_more(monkeypatch):
+    _decides(monkeypatch, ("open_site", {"site": "elpais.com"}), fast=BOTH, wait=0.5)
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Open El País.", unknown=[NO_APP], limit=0.3)
+    assert _opens(seen) == [NO_APP]

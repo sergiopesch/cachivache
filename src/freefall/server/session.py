@@ -1844,7 +1844,7 @@ class Session:
     )
     _SAID_HOST = re.compile(r"(?<![\w@.-])(?:[a-z0-9-]+\.)+[a-z]{2,12}(?![\w-])", re.I)
 
-    async def _decided_site(self, t, call, said, decision):
+    async def _decided_site(self, t, call, said, decision, both=False):
         """The open line for a decided `open_site`, or None. The model names
         the site (any site, as a name or a domain); the address is the
         brain's: `https://<host>/` and nothing else of the model's. A valid
@@ -1852,7 +1852,9 @@ class Session:
         refusal, never when his words ask to close, a named other browser is
         planned, Brave named needs Brave to be the default, a host he spoke
         must be the host that opens, and a site off the brain's list needs
-        both readers to have chosen open_site."""
+        both readers to have chosen open_site. `both`: a listed site needs
+        all of that too (he named something else, a program that is not
+        here; one reader alone may not put another site in its place)."""
         from ..tools import answer as answers
         from ..tools import decide as deciding
 
@@ -1881,7 +1883,7 @@ class Session:
             return None
         named = {instant.site_address(k) for k in deciding.SITES if k not in ("other", "none")}
         same_site = f is not None and (theirs == url or (f.site == "other" and url not in named))
-        if not instant.is_site(url):
+        if both or not instant.is_site(url):
             # Any host at all: the wording guards above cannot be complete,
             # so both readers must have chosen open_site and a separate
             # yes-or-no question about exactly this host must come back yes.
@@ -2003,7 +2005,7 @@ class Session:
             try:
                 # The confirming question shares the task's one limit.
                 async with asyncio.timeout(self._left(began)):
-                    intent = await self._decided_site(t, call, said, decision)
+                    intent = await self._decided_site(t, call, said, decision, both=no_app)
             except TimeoutError:
                 intent = None
             if self._spent(began):
@@ -3179,8 +3181,13 @@ class Session:
             and not instant.is_site(intent.text)
             and bool(self._decide_services())
         )
+        # One limit for the open, the second reading and what it runs,
+        # from before the stage is cleared (Codex on #723).
+        began = time.monotonic() if reread else None
         self.job = asyncio.create_task(
-            self._fresh_stage(user, lambda: self.run_instant(t, intent, decider, stt_ms=stt_ms, reread=reread))
+            self._fresh_stage(
+                user, lambda: self.run_instant(t, intent, decider, stt_ms=stt_ms, reread=reread, began=began)
+            )
         )
         return self.describe(t)
 
@@ -3200,17 +3207,20 @@ class Session:
         p = self.request_pointer
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
 
-    async def run_instant(self, t, intent, decider=None, *, stt_ms=None, budget=None, reread=False):
+    async def run_instant(self, t, intent, decider=None, *, stt_ms=None, budget=None, reread=False, began=None):
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called
         (`reread`: except when the client knows no program of that name)."""
         found = None
         found_failed = False
-        began = time.monotonic()
+        if began is not None:
+            budget = self._left(began)  # the stage clear before this used part of it
         try:
             # `budget`: what is left of the task's one limit when a router
             # call already used part of it.
             async with asyncio.timeout(self.cfg.max_seconds if budget is None else max(budget, 0.0)):
+                if began is not None and self._spent(began):
+                    raise TimeoutError  # the limit went on the stage clear: nothing is sent
                 # "Play house music": Spotify's search runs while the frame comes.
                 search = asyncio.create_task(self._spotify_find(intent.text)) if intent.kind == "music" else None
                 try:
@@ -3269,7 +3279,12 @@ class Session:
                         else "stopped"
                     )
                 )
-                if reread and why.split(":")[0] in self._NO_SUCH_APP and await self._no_such_app(t, began):
+                if (
+                    reread
+                    and began is not None
+                    and why.split(":")[0] in self._NO_SUCH_APP
+                    and await self._no_such_app(t, began)
+                ):
                     return
                 self.stopped.add(t.id)
                 if intent.app_only and not self.private_capture and why.startswith("ambiguous_app:"):

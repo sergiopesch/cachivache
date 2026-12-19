@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking GNOME 50 compatibility on `agent/codex/shell-50`
+for #709 in a private cloud session. No installed changes.
+
 Codex checked [visible replacement](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
 on `agent/codex/visible-replacement` (#709), following #883. A fresh
 request cleared the old label and its accessible text. Its answer

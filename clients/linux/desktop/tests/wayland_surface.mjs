@@ -540,6 +540,104 @@ async function checkQueuedExpiry(session, send, label, check, waitFor) {
     print('Queue expiry check passed. An expired signal could not borrow a new deadline.');
 }
 
+// GNOME 48's internal lifecycle calls run the real extension hooks
+// without writing the enabled or disabled extension lists.
+export async function checkLifecycle(child, sender, lookupPid, send, check, waitFor) {
+    const {ExtensionState, ExtensionType} = await import('resource:///org/gnome/shell/misc/extensionUtils.js');
+    const manager = Main.extensionManager;
+    const uuid = 'lifecycle@cachivache.test';
+    const dir = Gio.File.new_for_uri(import.meta.url).get_parent().get_child(uuid);
+    const proxy = await appProxy();
+    check(!manager.lookup(uuid), 'fixture already registered');
+    const fixture = manager.createExtensionObject(uuid, dir, ExtensionType.PER_USER);
+    async function enable(lookup) {
+        fixture.stateObj.bindSession = () =>
+            createSurfaceSession(global, Main, proxy, sender, child, lookup, clock, newRevealPath);
+        await manager._callExtensionEnable(uuid);
+        check(fixture.state === ExtensionState.ACTIVE && fixture.stateObj.session, 'enable failed');
+        return fixture.stateObj.session;
+    }
+    async function disable(session, cleared) {
+        const done = manager._callExtensionDisable(uuid);
+        check(!fixture.stateObj.session && !session.revealPath, 'disable left a binding active');
+        if (cleared)
+            check(cleared(), 'disable did not clear the label synchronously');
+        await done;
+        check(fixture.state === ExtensionState.INACTIVE, 'disable failed');
+    }
+
+    let release;
+    try {
+        await manager.loadExtension(fixture);
+        check(fixture.state === ExtensionState.INITIALIZED && await manager._callExtensionInit(uuid),
+            'could not initialize lifecycle fixture');
+        // Let a real PID reply reach the old verifier after the replacement is ready.
+        const old = await enable(async (...args) => {
+            const pid = await lookupPid(...args);
+            return new Promise(resolve => { release = () => resolve(pid); });
+        });
+        await waitFor(() => release, 'missing PID reply');
+        await disable(old);
+
+        // Odd numbers are fresh. Hold the intervening callback across
+        // disable, then try it and the last spent number on the next binding.
+        let delayed;
+        for (const [sequence, visible] of [[1, false], [3, true], [5, true]]) {
+            const session = await enable(lookupPid);
+            check(await session.ready, 'could not verify after re-enable');
+            if (!delayed) {
+                release();
+                check(!await old.ready && !old.revealPath, 'late verification revived a binding');
+            }
+            const label = makeLabel();
+            const watch = watchLabel(label);
+            let paint, shown = false, retired = false, checked = false, exposed = false;
+            try {
+                if (delayed) {
+                    check(delayed.sender === sender && delayed.path !== session.revealPath &&
+                        delayed.sequence === sequence - 1, 'expected a delayed signal on the old path');
+                    let reads = 0;
+                    const replay = await revealMessage(send, session.revealPath, sequence - 2);
+                    for (const stale of [delayed, replay])
+                        check(!session.prepare(stale, [size], () => { reads++; }, label) && !reads,
+                            'stale reveal reached placement after re-enable');
+                }
+                const message = await revealMessage(send, session.revealPath, sequence);
+                const handle = allocate(label, check, {session, message, result: liveResult(sequence)});
+                const cleared = () => !label.is_mapped() && label.get_opacity() === 0 && watch.retired();
+                paint = global.stage.connect('paint-view', () => {
+                    if (retired) {
+                        exposed ||= !cleared();
+                        checked = true;
+                    } else if (label.is_mapped() && label.get_paint_opacity() === 255) {
+                        shown = true;
+                    }
+                });
+                if (visible) {
+                    check(handle.reveal(), 'fresh reveal failed');
+                    await waitFor(() => shown, 'missing fresh paint');
+                }
+                delayed = await revealMessage(send, session.revealPath, sequence + 1);
+                retired = true;
+                await disable(session, cleared);
+                check(!handle.reveal(), 'disabled request could still reveal');
+                global.stage.queue_redraw();
+                await waitFor(() => checked, 'missing paint after disable');
+                check(!exposed && shown === visible, 'unexpected lifecycle paint');
+            } finally {
+                if (paint)
+                    global.stage.disconnect(paint);
+                session.disable();
+                label.destroy();
+            }
+        }
+    } finally {
+        release?.();
+        await manager.unloadExtension(fixture);
+    }
+    check(!manager.lookup(uuid), 'fixture still registered');
+}
+
 // Observe only the private fixture's name. Do not start the app or
 // fetch properties. The test process and sender were checked by the caller.
 export async function checkOwner(child, sender, lookupPid, send, visible, check, waitFor) {

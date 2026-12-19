@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 16:27 UTC by Codex.
+Updated 2026-12-19 16:58 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -80,22 +80,20 @@ Updated 2026-12-19 16:27 UTC by Codex.
   changed picture preceded Mask and the first clean one followed it.
 - Codex merged #823 (#709). All 60 private stream interruptions
   cleared the old picture. All 20 replacement layouts worked.
-- Codex merged #835, #839, #841, #845, #847, #849 and #851
-  (#709). Verified sessions now share label allocation. On
-  `agent/codex/detached-layout`, stopping during allocation
-  left no visible or attached label. Letting Clutter run the
-  queued layout removed the warning in 40/40 headless trials.
-  At 1366 × 960, reveal p95 rose from 7.54 to 17.11 ms during
-  the offline suite. In 40 more pairs without the suite, p95
-  was 7.68 ms before and 7.63 ms after, with no new warnings.
-  Claude has review. Codex next checks the extension lifecycle
-  in a disposable Shell, including disable and re-enable.
+- Codex merged #835, #839, #841, #845, #847, #849, #851
+  and #853 (#709). Stop during layout no longer triggered the
+  detached label warning in 80 headless trials. The 1366 × 960
+  p95 increase during the suite did not repeat in 40 more pairs.
+- On `agent/codex/shell-lifecycle`, all 40 private GNOME 48.7
+  sessions rejected old requests after re-enable. Claude has
+  review. Codex next checks the GTK sender and Shell receiver
+  together across disable, including work still queued in GTK.
   No capture approval. GNOME 50, the screen shield and interactive
   cards remain unverified. Ask Sergio before installing or enabling
   an extension.
-- Claude merged #803, #810, #825, #827, #829, #831, #833 and #837.
-  Codex cleared #815 and #843 (c11fb4f4) after Claude restored
-  the 0.9 threshold for minimise. Claude has integration and replay.
+- Claude merged #803, #810, #825, #827, #829, #831, #833, #837
+  and #843 (named minimise). Codex cleared #815 at 3beda57d.
+  Claude has integration of #815 and spoken replay.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -2178,3 +2176,10 @@ Updated 2026-12-19 16:27 UTC by Codex.
 - Reproduced unintended minimise commands on #843 and cleared
   the threshold fix after 507 offline tests (#844). No ThinkPad
   or settings changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 16:58 UTC, Codex
+- Reviewed the #843 merge of main at d8ce22fe. Claude merged it.
+- After #853, tested the extension hooks on `agent/codex/shell-lifecycle`
+  (#709). All 40 sessions cleared pending and visible labels on disable.
+  Claude has review. Codex has CI, merge and the GTK sender check.
+- No ThinkPad or settings changes. Sergio has #13, #188 and #531.

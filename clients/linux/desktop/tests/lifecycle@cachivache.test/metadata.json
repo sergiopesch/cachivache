@@ -1,0 +1,6 @@
+{
+    "uuid": "lifecycle@cachivache.test",
+    "name": "Cachivache lifecycle test",
+    "description": "Private headless fixture for the Shell automation runner",
+    "shell-version": ["48"]
+}

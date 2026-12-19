@@ -1883,6 +1883,14 @@ class Session:
 
         return deciding.plays_anything(call)
 
+    @classmethod
+    def _names_music(cls, call) -> bool:
+        """A play of music the tool caller named: not a play of anything,
+        and not a skip or a pause written as music."""
+        if call.name != "play_music" or cls._plays_anything(call):
+            return False
+        return (cls._decided_command(call) or "").startswith("play ")
+
     def _play_without_line(self, call, said) -> bool:
         if call.name != "play_music":
             return False
@@ -2280,6 +2288,30 @@ class Session:
             kept = [c for c in calls if heard_play or not self._plays_anything(c)]
             if len(kept) != len(calls):
                 log(f"task {t.id} decide: a play with nothing named was left out")
+                calls = kept
+            # Round 56: two things to shop for ("white sneakers and black
+            # jeans") came back as a shop search and a play of one of them,
+            # and a track played. Music named beside another call runs only
+            # when the classifier, reading the same sentence, gave playing
+            # music a share of it. A skip or a pause the tool caller wrote
+            # as music (round 46) is no music and keeps its own path.
+            music = [c for c in calls if self._names_music(c)]
+            if music and not deciding.play_asked(f):
+                kept = [c for c in calls if not self._names_music(c)]
+                share = "none" if f is None or f.play is None else format(f.play, ".2f")
+                # As for a play with no line (Codex on #756): only what
+                # could have run without it; an app, a site, a close or
+                # the camera is never promoted by leaving the play out.
+                safe = not kept or (
+                    self._runs_alone(kept[0], said)
+                    if len(kept) == 1
+                    else not answers.wondered(said)
+                    and (self._decided_chain(kept, said) is not None or self._decided_lookups(kept) is not None)
+                )
+                if not safe:
+                    log(f"task {t.id} decide: music nobody asked for beside other calls (play share {share})")
+                    return None
+                log(f"task {t.id} decide: a play beside other calls was left out (play share {share})")
                 calls = kept
         took = max(decision.ms.values(), default=0.0)  # the two calls overlap
         log(

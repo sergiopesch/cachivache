@@ -81,11 +81,11 @@ async def _events(ws, until=("done", "stopped"), unknown=()):
                 return seen
 
 
-def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
+def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0, play=None, backend="jev"):
     """The decision step's answer. `fast`: the route the classifier chose on
     its own, or (route, site) with its answer to "which site" (None: it gave
     no answer), or (route, site, how sure it was of the route[, how sure
-    that he asked for something])."""
+    that he asked for something]). `play`: its share for "play music"."""
 
     async def decide(text, earlier=(), **kw):
         if heard is not None:
@@ -96,7 +96,7 @@ def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0):
         route, site = (fast, "none") if isinstance(fast, str) else (fast or (None, None))[:2]
         sure = fast[2] if isinstance(fast, tuple) and len(fast) >= 3 else 0.95
         asked = fast[3] if isinstance(fast, tuple) and len(fast) == 4 else 0.9
-        second = deciding.Fast(route, site, asked, sure, 0.1, "jev") if route else None
+        second = deciding.Fast(route, site, asked, sure, 0.1, backend, play) if route else None
         # The real shape: one time per call made (tools/decide.py).
         return deciding.Decision(
             [deciding.Call(n, a) for n, a in calls], "luna", {"classify": 140.0, "tools": 510.0}, second
@@ -1474,3 +1474,91 @@ def test_several_lookups_the_classifier_heard_no_request_for_are_dropped(monkeyp
     _decides(monkeypatch, FRANCE, PERU, fast=("ignore", "none", 0.43, 0.08))
     seen, planned, asked, titles, states = _all(monkeypatch, "Capital of France and capital of Peru?")
     assert len(asked) == 2
+
+
+SHOP_HEARD = ("shop", "none", 0.93, 0.97)
+SNEAKERS = ("play_music", {"query": "white sneakers"})
+JEANS = ("shop", {"query": "black jeans"})
+LOFI = ("play_music", {"query": "lo-fi"})
+DONE = answers.Outcome("answer", "Done.", ms={"route": 1.0})
+
+
+@pytest.mark.parametrize("play", [0.0, 0.04, None])
+def test_music_named_beside_a_shop_search_does_not_play_when_the_classifier_heard_none(monkeypatch, play):
+    # Round 56: "Show me white sneakers and black jeans." played an artist
+    # found for "white sneakers" in 10 of 20 runs.
+    _decides(monkeypatch, SNEAKERS, JEANS, fast=SHOP_HEARD, play=play)
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=DONE)
+    assert not _lines(seen) and asked == ["shop for black jeans"] and not planned
+
+
+def test_music_named_beside_a_shop_search_does_not_play_with_no_classifier_answer(monkeypatch):
+    _decides(monkeypatch, SNEAKERS, JEANS)
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=DONE)
+    assert not _lines(seen) and asked == ["shop for black jeans"] and not planned
+
+
+def _chained(monkeypatch):
+    """The tool names of every set of calls the session tried to run as a
+    chain (this harness has no music search, so a named play sends no line)."""
+    tried = []
+    original = session_mod.Session._decided_chain
+
+    def chain(self, calls, said):
+        tried.append([c.name for c in calls])
+        return original(self, calls, said)
+
+    monkeypatch.setattr(session_mod.Session, "_decided_chain", chain)
+    return tried
+
+
+@pytest.mark.parametrize("fast, play", [(("open_site", "none", 0.5, 0.95), 0.11), (("shop", "none", 0.6, 0.95), 0.23)])
+def test_music_he_asked_for_beside_a_shop_search_is_kept(monkeypatch, fast, play):
+    # Round 56: "…and then play some lo-fi" scored 0.11 to 0.23 every time.
+    tried = _chained(monkeypatch)
+    _decides(monkeypatch, ("shop", {"query": "white sneakers"}), LOFI, fast=fast, play=play)
+    _go(monkeypatch, RAMBLE, answered=DONE)
+    assert tried[0] == ["shop", "play_music"]
+
+
+def test_the_classifier_naming_music_on_top_keeps_the_play(monkeypatch):
+    tried = _chained(monkeypatch)
+    _decides(monkeypatch, LOFI, DOWN, fast=("play_music", "none", 0.9, 0.9), backend="decisions", play=0.3)
+    _go(monkeypatch, RAMBLE)
+    assert tried[0] == ["play_music", "volume"]
+
+
+def test_unasked_music_is_gone_before_any_chain_is_tried(monkeypatch):
+    tried = _chained(monkeypatch)
+    _decides(monkeypatch, SNEAKERS, JEANS, DOWN, fast=SHOP_HEARD, play=0.0)
+    _go(monkeypatch, RAMBLE, answered=DONE)
+    assert tried and all("play_music" not in names for names in tried)
+
+
+def test_the_second_reader_s_share_alone_does_not_keep_a_play(monkeypatch):
+    # It spreads its shares: 0.04 for music on a plain shopping line.
+    _decides(monkeypatch, SNEAKERS, JEANS, fast=SHOP_HEARD, play=0.3, backend="decisions")
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=DONE)
+    assert not _lines(seen) and asked == ["shop for black jeans"]
+
+
+@pytest.mark.parametrize(
+    "other",
+    [("open_app", {"name": "Calculator"}), ("open_site", {"site": "youtube"}), ("take_photo", {})],
+)
+def test_leaving_out_unasked_music_never_promotes_an_open_or_the_camera(monkeypatch, other):
+    _decides(monkeypatch, SNEAKERS, other, fast=SHOP_HEARD, play=0.0)
+    seen, planned, asked = _go(monkeypatch, RAMBLE)
+    assert not _lines(seen)
+
+
+def test_unasked_music_between_two_lookups_leaves_both_lookups(monkeypatch):
+    _decides(monkeypatch, FRANCE, SNEAKERS, PERU, fast=("web_answer", "none", 0.9, 0.9), play=0.0)
+    seen, planned, asked, titles, states = _all(monkeypatch, "Capital of France and capital of Peru?")
+    assert asked == ["What is the capital of France?", "What is the capital of Peru?"] and not _lines(seen)
+
+
+def test_a_skip_written_as_music_is_not_held_to_the_music_share(monkeypatch):
+    _decides(monkeypatch, ("play_music", {"query": "skip this song"}), JEANS, fast=SHOP_HEARD, play=0.0)
+    seen, planned, asked = _go(monkeypatch, RAMBLE, answered=DONE)
+    assert _lines(seen) == ["media next"] and asked == ["shop for black jeans"]

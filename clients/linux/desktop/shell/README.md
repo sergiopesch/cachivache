@@ -447,12 +447,21 @@ on a private bus. After the first label expires, Shell sends itself
 99, which must be refused. The GTK fixture sends 2 and gets a placement.
 Hold the callback metadata for 3 before disabling the helper. After
 rebinding to the same child, reject 2 and 1 on the new path and 3 on
-the retired path before reading the desktop. Only 4 on the new path
-can place a label. Look for `Rebind check passed` in both modes.
+the retired path before reading the desktop. On the new path, let 4
+expire in the queue and place 5. Look for `Queue expiry check passed`
+and `Rebind check passed` in both modes.
 The separate desktop launcher check simulates message metadata and
 verifies that a replacement process can start at 1 with a new sender.
 
 ## Result expiry
+
+The private owner test creates result 4 with a 50 ms lifetime before
+asking GTK to send it. Shell holds the signal until the original
+monotonic deadline. The first placement attempt must consult the
+result exactly once and refuse it. Replaying the same signal must
+fail before reading a replacement with a later deadline. The same
+label and verified binding must still work for result 5. This checks
+the time before allocation separately from the idle expiry timer.
 
 The trusted `observe()` callback returns the current live result or
 `null`. Keep its state local to the verified launch. Match the incoming

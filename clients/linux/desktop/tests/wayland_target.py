@@ -4,6 +4,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 if os.environ.get("WAYLAND_DISPLAY") != "cv-target-test" or os.environ.get("GSETTINGS_BACKEND") != "memory":
     raise SystemExit("Only run inside the headless Shell fixture")
@@ -58,8 +59,28 @@ app.window.attach_results(result)
 print(json.dumps(dict(sender=app.get_dbus_connection().get_unique_name(), statusId=app.window.get_id())), flush=True)
 
 
+# One trusted pipe per launch. The shared window, PID and GTK ID stay
+# the same across requests, so none of them identifies a withdrawal.
+active_request = None
+
+
+def forget_request(*_):
+    global active_request
+    active_request = None
+
+
+result.connect("unmap", forget_request)
+
+
 def command(_source, _condition):
-    line = sys.stdin.readline().strip()
+    global active_request
+    line = sys.stdin.readline().removesuffix("\n")
+    command_name, _, request_id = line.partition(" ")
+    if line in ("result", "reuse"):
+        active_request = uuid4().hex
+        reply = f"{line} {active_request}"
+    else:
+        reply = line
     if line == "other":
         other.present()
     elif line == "background":
@@ -80,7 +101,7 @@ def command(_source, _condition):
         def painted(clock):
             if result.get_mapped() == (line == "reuse"):
                 clock.disconnect(handler)
-                print(line, flush=True)
+                print(reply, flush=True)
 
         clock = app.window.get_frame_clock()
         handler = clock.connect("after-paint", painted)
@@ -91,7 +112,11 @@ def command(_source, _condition):
                 answer("c_first")
             app._stage_results(True, reveal=True, unread=1)
         app.window.queue_draw()
-    elif line == "retire":
+    elif command_name == "retire":
+        if request_id != active_request:
+            print("stale", flush=True)
+            return GLib.SOURCE_CONTINUE
+        forget_request()  # consume before calling GTK, even if a signal re-enters
         # Only this fixture's shared view. Closing it would dismiss the
         # cards, so hide it instead and leave the result available.
         if not (app.window.get_mapped() and result.get_mapped() and app.has_results):
@@ -102,6 +127,7 @@ def command(_source, _condition):
         print(line, flush=True)
     elif line == "result":
         app._stage_results(True, reveal=True, unread=1)
+        print(reply, flush=True)
     else:
         app.quit_all()
         return GLib.SOURCE_REMOVE

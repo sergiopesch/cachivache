@@ -80,10 +80,17 @@ export async function run() {
         // Observe the exported tray properties even without a panel host.
         // The synthetic configuration error exercises the attention icon.
         focused.clear();
-        async function exchange(command) {
+        async function exchange(command, expected = command) {
             send(command);
             const [reply] = await stream.read_line_async(GLib.PRIORITY_DEFAULT, null);
-            check(reply && new TextDecoder().decode(reply) === command, `missing GTK reply for ${command}`);
+            const response = reply && new TextDecoder().decode(reply);
+            if (command === 'result' || command === 'reuse') {
+                const [verb, id, extra] = (response || '').split(' ');
+                check(verb === command && /^[0-9a-f]{32}$/.test(id) && extra === undefined,
+                    'missing GTK request ID');
+                return id;
+            }
+            check(response === expected, 'unexpected GTK reply');
         }
         async function checkTray(command, expectedMaps) {
             await exchange(command);
@@ -103,7 +110,7 @@ export async function run() {
         for (const command of ['waiting', 'waiting', 'clear'])
             await checkTray(command, 1);
         print('Tray check passed. No extra maps or focus changes.');
-        send('result');
+        const first = await exchange('result');
         await waitFor(() => firstFrame, 'no matched first frame');
         await sleep(250);
         const windows = global.get_window_actors().map(a => a.get_meta_window()).filter(w => w.get_pid() === pid);
@@ -119,6 +126,10 @@ export async function run() {
         // Prepare two synthetic, non-overlapping windows. Only the private
         // fixture moves its own windows, before measuring the page switch.
         await exchange('status');
+        // Switching away revokes the first request even before the next
+        // reuse. Its delayed withdrawal must not close the status page.
+        await exchange(`retire ${first}`, 'stale');
+        check(matches(view) && view.get_compositor_private().is_mapped(), 'lost status window');
         view.move_frame(false, 128, 120);
         other.move_frame(false, 800, 100);
         other.activate(global.get_current_time());
@@ -137,8 +148,10 @@ export async function run() {
         }
         check(reuse, 'no in-place plan for fixture');
         focused.clear();
-        await checkWithdrawal(view, other, reuse, observe, exchange);
-        await retire(view, exchange);
+        const current = await checkWithdrawal(view, other, reuse, observe, exchange, first);
+        await retire(view, exchange, current);
+        await exchange(`retire ${current}`, 'stale');
+        print('Request check passed. Status and reuse survived stale withdrawal. Duplicate ignored.');
         await checkTray('background', 2);
         print('Retirement check passed. GTK unmapped, Shell removed the view and the tray update stayed quiet.');
         print('Reuse check passed. Stable bounds, no extra maps or focus changes. Overlap cancelled reuse.');
@@ -152,7 +165,7 @@ export async function run() {
 
 // The private test owns both synthetic windows. Check paint order
 // independently of the snapshot guard using the two buffer rectangles.
-async function checkWithdrawal(view, other, reuse, observe, switchPage) {
+async function checkWithdrawal(view, other, reuse, observe, exchange, first) {
     const actor = view.get_compositor_private();
     let withdrawals = 0, visibleOverlap = false, overlaps = 0, clearAgain = false;
     let frames = 0;
@@ -177,7 +190,11 @@ async function checkWithdrawal(view, other, reuse, observe, switchPage) {
                 clearAgain = true;
             }
         });
-        await switchPage('reuse');
+        const current = await exchange('reuse');
+        check(current !== first, 'GTK recycled the request ID');
+        await exchange('retire', 'stale');
+        await exchange(`retire ${current} extra`, 'stale');
+        await exchange(`retire ${first}`, 'stale');
         await sleep(250);
         check(frames > 0 && !withdrawals && !overlaps && reuse.revalidate(observe()),
             'bounds changed during reuse');
@@ -199,6 +216,7 @@ async function checkWithdrawal(view, other, reuse, observe, switchPage) {
             'reuse revived after overlap');
         check(!picksResult() && !actor.is_mapped(), 'hidden result still intercepts pointer picks');
         print('Withdrawal check passed. Masked before overlap and removed from pointer picking.');
+        return current;
     } finally {
         if (paint)
             global.stage.disconnect(paint);
@@ -208,7 +226,7 @@ async function checkWithdrawal(view, other, reuse, observe, switchPage) {
 
 // Follow the masked actor until Mutter releases it. An acknowledgement
 // from GTK alone cannot rule out a closing animation or a surviving actor.
-async function retire(view, exchange) {
+async function retire(view, exchange, request) {
     const actor = view.get_compositor_private();
     let remapped = false, unmanaged = false, destroyed = false;
     const mapping = actor.connect('notify::mapped', () => {
@@ -218,7 +236,7 @@ async function retire(view, exchange) {
     const destroy = actor.connect('destroy', () => { destroyed = true; });
     const unmanage = view.connect('unmanaged', () => { unmanaged = true; });
     try {
-        await exchange('retire');
+        await exchange(`retire ${request}`);
         await waitFor(() => unmanaged && destroyed, 'Shell retained the withdrawn window');
         check(!remapped && !global.get_window_actors().includes(actor),
             'withdrawn actor reappeared during teardown');

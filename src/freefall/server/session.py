@@ -2107,15 +2107,16 @@ class Session:
                 return await self._out_of_time(t)
             if intent is None:
                 log(f"task {t.id} decide: close has no direct tool for that")
-                whole = call.args.get("scope") == "all_windows" and "quit.app" in self.capabilities
-                if whole or not deciding.agreed(decision, "close"):
+                one = call.args.get("scope") in ("window", "tab")
+                if not one or not deciding.agreed(decision, "close"):
                     # 19 Dec, replay of his clips: a close only the tool
                     # caller heard (the classifier at 0.56 and 0.59, once a
                     # complaint) went on to the planner, which pressed
                     # alt+f4 and ctrl+shift+q. Closing loses work: without
                     # both readers nothing on the screen is driven for it,
-                    # and a whole app the quit checks turned down is not
-                    # quit by key presses instead.
+                    # and a whole app (or no clear scope) that the quit
+                    # checks turned down, or that this client cannot quit,
+                    # is not quit by key presses instead.
                     return await self._close_not_sure(t)
                 return None
             await self._clear_stage(True)

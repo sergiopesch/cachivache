@@ -292,6 +292,8 @@ def test_a_mistaken_close_quits_nothing_unless_every_check_agrees(monkeypatch, s
         (CLOSE_BRAVE, ("close", "none", 0.59), True),
         (CLOSE_BRAVE, "close", False),  # both heard it, the check said no
         (("close", {"what": "firefox", "scope": "all_windows"}), "close", True),  # he did not name that app
+        (("close", {"what": "brave"}), "close", True),  # no scope
+        (("close", {"what": "brave", "scope": "everything"}), "close", True),  # a scope nobody defined
     ],
 )
 def test_a_close_the_checks_turned_down_never_reaches_the_planner(monkeypatch, call, fast, yes):
@@ -313,7 +315,8 @@ def test_nothing_quits_for_a_client_that_cannot(monkeypatch):
     _sure(monkeypatch, True)
     caps = tuple(c for c in CAPS if c != "quit.app")
     seen, planned, asked = _go(monkeypatch, "Close all the Brave windows", capabilities=caps)
-    assert not _lines(seen) or planned
+    # Codex on #734: not by the planner's key presses either.
+    assert not _lines(seen) and not planned and not asked
 
 
 def test_a_question_about_closing_quits_nothing(monkeypatch):

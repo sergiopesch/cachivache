@@ -545,7 +545,7 @@ async function checkQueuedExpiry(session, send, label, check, waitFor) {
 export async function checkLifecycle(child, sender, lookupPid, send, check, waitFor) {
     const {ExtensionState, ExtensionType} = await import('resource:///org/gnome/shell/misc/extensionUtils.js');
     const manager = Main.extensionManager;
-    const uuid = 'lifecycle@cachivache.test';
+    const uuid = 'cachivache-lifecycle@example.org';
     const dir = Gio.File.new_for_uri(import.meta.url).get_parent().get_child(uuid);
     const proxy = await appProxy();
     check(!manager.lookup(uuid), 'fixture already registered');

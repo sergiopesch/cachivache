@@ -423,7 +423,7 @@ Use the [headless command](#headless-wayland-check) on GNOME Shell 48
 with `CACHIVACHE_TEST_SURFACE=lifecycle` inside `env -i`. Run at both
 1366 × 768 and 1366 × 960. Look for `Lifecycle check passed`.
 
-The test loads [a fixture](../tests/lifecycle@cachivache.test/extension.js)
+The test loads [a fixture](../tests/cachivache-lifecycle@example.org/extension.js)
 directly from the checkout. It calls the Shell 48 extension manager's
 internal lifecycle methods to run the hooks without installing files
 or changing extension settings. The runner provides the binding for

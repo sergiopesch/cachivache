@@ -1,0 +1,138 @@
+// Synthetic Meta.Window and Clutter.Actor objects only.
+import {planForShell} from '../shell/snapshot.mjs';
+
+function check(ok, reason) {
+    if (!ok)
+        throw new Error(reason);
+}
+
+const sizes = [{width: 40, height: 40}];
+const box = (x, y, width, height) => ({x, y, width, height});
+const areas = [box(0, 24, 100, 60), box(-100, 0, 100, 100)];
+const monitors = [{}, {}];
+const main = {
+    layoutManager: {primaryIndex: 0, monitors},
+    overview: {visible: false, visibleTarget: false},
+    sessionMode: {isLocked: false},
+};
+const display = {
+    focus_window: null, scale: 1.25, fullscreen: false,
+    get_monitor_scale() { return this.scale; },
+    get_monitor_in_fullscreen() { return this.fullscreen; },
+};
+const actors = [];
+const workspace = {
+    get_work_area_for_monitor: i => areas[i],
+    list_windows: () => actors.map(a => a.w),
+};
+const shell = {
+    display, get_window_actors: () => actors,
+    workspace_manager: {get_active_workspace: () => workspace},
+};
+const request = {stable: true, context: {}};
+const plan = (options = {}) => planForShell(shell, main, sizes, {...request, ...options});
+
+function actor(rect, monitor = 0) {
+    const w = {
+        minimized: false, get_monitor: () => monitor,
+        located_on_workspace: ws => ws === workspace, showing_on_its_workspace: () => true,
+        get_frame_rect: () => rect, get_buffer_rect: () => rect,
+        get_title() { throw new Error('must never inspect titles'); },
+    };
+    return {
+        w, get_meta_window: () => w, is_mapped: () => true,
+        get_transformed_position: () => [rect.x, rect.y],
+        get_transformed_size: () => [rect.width, rect.height],
+    };
+}
+
+check(plan().rect.x === 60 && plan().rect.y === 24, 'panel reserved');
+display.focus_window = actor(areas[1], 1).w;
+check(plan().rect.x === -40 && plan({monitor: 0}).rect.x === 60, 'monitor preference');
+display.focus_window = {get_monitor: () => undefined};
+check(!plan(), 'unknown focused monitor fell back to primary');
+display.focus_window = null;
+check(!plan({monitor: null}), 'invalid explicit monitor fell back to primary');
+check(!plan({monitor: 2}) && !plan({stable: false}) && !plan({context: null}), 'invalid request');
+
+const dialog = actor(box(20, 24, 32, 60), 1);
+actors.push(dialog);
+check(plan().rect.x === 60, 'edge after padding');
+dialog.w.get_buffer_rect = () => box(20, 24, 32.1, 60);
+check(!plan(), 'shadow crossed the gap');
+dialog.w.get_buffer_rect = dialog.w.get_frame_rect;
+dialog.get_transformed_position = () => [20.1, 24];
+check(!plan(), 'transformed actor bounds');
+dialog.is_mapped = () => false;
+check(!plan(), 'missing visible actor');
+dialog.w.minimized = true;
+check(plan(), 'minimized');
+dialog.w.minimized = false;
+dialog.w.located_on_workspace = () => false;
+check(plan(), 'other workspace');
+dialog.is_mapped = () => true;
+check(!plan(), 'visible across workspaces');
+actors.pop();
+
+const first = plan();
+const view = actor(first.rect);
+actors.push(view);
+const current = {verifiedTarget: view.w};
+const next = {...request, ...current};
+view.is_mapped = () => false;
+check(first.revalidate(next), 'hidden verified view before first frame');
+view.is_mapped = () => true;
+check(first.revalidate(next), 'new verified view');
+check(plan(current).rect.x === 60 && plan().rect.x === 12, 'exclude verified target only');
+check(!plan({verifiedTarget: actor(first.rect).w}), 'missing target');
+const replacement = actor(first.rect);
+actors[0] = replacement;
+check(!first.revalidate({...request, verifiedTarget: replacement.w}), 'target swapped');
+actors[0] = view;
+check(!first.revalidate(next), 'revived after swap');
+
+function invalidate(obj, key, value) {
+    const old = obj[key];
+    const pending = plan(current);
+    check(pending.revalidate(next), 'initial fit');
+    obj[key] = value;
+    check(!pending.revalidate(next), 'did not withdraw on ' + key);
+    obj[key] = old;
+    check(!pending.revalidate(next), 'revived after ' + key);
+}
+invalidate(main.sessionMode, 'isLocked', true);
+invalidate(main.overview, 'visibleTarget', true);
+invalidate(main.overview, 'visible', true);
+invalidate(display, 'fullscreen', true);
+invalidate(display, 'scale', 1);
+invalidate(display, 'focus_window', dialog.w);
+invalidate(next, 'monitor', 1);
+invalidate(view.w, 'get_monitor', () => 1);
+invalidate(view, 'is_mapped', () => undefined);
+invalidate(shell, 'get_window_actors', () => [view, view]);
+const hidden = actor(areas[0]);
+hidden.is_mapped = () => false;
+hidden.w.minimized = true;
+invalidate(shell, 'get_window_actors', () => [view, ...Array(129).fill(hidden)]);
+invalidate(workspace, 'list_windows', () => Array(130).fill(view.w));
+invalidate(monitors, 0, {});
+invalidate(next, 'context', {});
+invalidate(next, 'stable', false);
+invalidate(view.w, 'minimized', true);
+invalidate(view.w, 'get_buffer_rect', () => null);
+invalidate(view.w, 'get_frame_rect', () => { throw new Error('gone'); });
+invalidate(workspace, 'list_windows', () => [view.w, dialog.w, actor(areas[0]).w]);
+invalidate(shell, 'get_window_actors', () => [view, dialog]);
+invalidate(areas, 0, box(0, 30, 100, 54));
+invalidate(areas, 0, {get x() { throw new Error('monitor gone'); }});
+invalidate(view, 'get_transformed_position', () => [61, 24]);
+invalidate(shell.workspace_manager, 'get_active_workspace', () => ({...workspace}));
+
+const stopped = plan(current);
+const stale = plan(current);
+stopped.cancel();
+let reads = 0;
+shell.get_window_actors = () => { reads++; return actors; };
+check(!stale.revalidate({...next, context: {}}) && !reads, 'read after connection change');
+check(!stopped.revalidate(next) && !reads, 'read after cancellation');
+console.log('Shell snapshot, monitor, shadow, identity and withdrawal checks passed.');

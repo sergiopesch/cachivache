@@ -1,6 +1,6 @@
 // ADR 0005. Shell-local geometry only. No window operations or IPC.
 const GAP = 8;
-const MAX_WINDOWS = 128; // Bound work on the compositor thread. Never truncate.
+export const MAX_WINDOWS = 128; // Bound work on the compositor thread. Never truncate.
 const coord = n => Number.isFinite(n) && Math.abs(n) <= 2 ** 30;
 const dimension = n => Number.isInteger(n) && n > 0 && coord(n);
 const size = r => dimension(r?.width) && dimension(r.height);

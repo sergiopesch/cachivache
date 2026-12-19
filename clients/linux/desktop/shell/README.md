@@ -1,11 +1,43 @@
 # Results placement inside GNOME Shell
 
 [ADR 0005](../../../../project/decisions/0005-quiet-results.md) describes
-the proposed extension. This directory contains its geometry calculation.
+the proposed extension. This directory contains the placement calculation
+and a read-only workspace adapter tested with synthetic Shell objects.
 The desktop installer leaves it out. It has no Shell hooks, bus service or
 window operations. GTK still lets GNOME decide placement and focus.
 
-## Contract for the Shell caller
+## Reading a workspace
+
+Call `planForShell(global, Main, sizes, request)` from inside Shell. Construct
+`request` locally. Never copy these fields from a client message.
+
+- Supply a fresh opaque `context` for each authorized request. Keep the
+  same object for its checks and discard it on disconnection.
+- Provide `monitor` to select a monitor by index. Omit it to use the
+  focused window's monitor or, without focus, the primary monitor.
+- Set `stable` to true only when the scene is complete and stationary.
+  The reader covers the frame, buffer and transformed actor together.
+  Decline transitions, other visible surfaces and effects such as shadows
+  that cannot be accounted for by these bounds or the work area.
+- For an existing view, supply its independently verified Meta.Window as
+  `verifiedTarget`. For a new view, omit it until the first recheck.
+
+The reader checks the active workspace against the compositor's window
+actors. A missing expected actor, unknown geometry or unavailable Shell API
+means no placement. It includes mapped actors even when the workspace list
+omits them. Each list is capped at 128 entries plus the verified target,
+including hidden entries. No list leaves Shell.
+
+A plan exposes only `rect`, `cancel()` and `revalidate(nextRequest)`.
+Recheck with fresh observations and the verified view before showing it
+and on every change. A hidden actor can be measured before it is mapped.
+A successful check says only that its measured bounds fit. A failed check
+or cancellation ends the request permanently.
+
+The GNOME 50 APIs, bounds of actual painted content, ownership checks and
+first-frame and focus behaviour still need verification in Shell.
+
+## Geometry calculation
 
 Call `planPlacement(scene, sizes, current)` once per verified request. Build
 the snapshot inside Shell. Never send it to the app or log window data.
@@ -44,3 +76,6 @@ or `gjs -m clients/linux/desktop/tests/placement.mjs`. The test uses synthetic
 bounds and compares the result with every possible integer position on
 1,000 small layouts. It also checks cancellation and withdrawal. No display
 or session bus is needed.
+
+Run `node clients/linux/desktop/tests/snapshot.mjs` (or use `gjs -m`) to
+exercise the reader with synthetic windows, monitors and actor changes.

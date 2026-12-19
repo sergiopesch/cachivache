@@ -7,8 +7,9 @@ from pathlib import Path
 import pytest
 
 
-def test_shell_placement():
-    script = Path(__file__).resolve().parents[1] / "clients/linux/desktop/tests/placement.mjs"
+@pytest.mark.parametrize("module", ["placement.mjs", "snapshot.mjs"])
+def test_shell_placement(module):
+    script = Path(__file__).resolve().parents[1] / "clients/linux/desktop/tests" / module
     if node := shutil.which("node"):
         command = [node]
     elif gjs := shutil.which("gjs"):

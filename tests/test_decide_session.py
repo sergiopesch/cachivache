@@ -1995,6 +1995,13 @@ YT = 'open "https://www.youtube.com/"'
         # Codex on #815: Firefox in the sentence declined the site.
         ("Open YouTube and Firefox.", (YOUTUBE_ON, FIREFOX), SAME, [YT, 'open "Firefox"']),
         ("Abre YouTube y Firefox.", (FIREFOX, YOUTUBE_ON), SAME, [YT, 'open "Firefox"']),
+        # Round 61: the tool caller also put the browser on the site call.
+        (
+            "Open YouTube and Firefox.",
+            (("open_site", {"site": "youtube.com", "browser": "Firefox"}), FIREFOX),
+            SAME,
+            [YT, 'open "Firefox"'],
+        ),
     ],
 )
 def test_a_site_and_a_program_in_one_sentence_both_open_in_his_order(monkeypatch, said, calls, fast, lines):

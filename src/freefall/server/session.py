@@ -2404,6 +2404,7 @@ class Session:
         question or a refusal, a client that would not wait for the second,
         or another chain under way)."""
         from ..tools import answer as answers
+        from ..tools import decide as deciding
 
         if (
             "requests.queue" not in self.capabilities
@@ -2433,7 +2434,11 @@ class Session:
         try:
             # The confirming question shares the task's one limit.
             async with asyncio.timeout(self._left(began)):
-                page = await self._decided_site(t, site, clause, decision)
+                # Round 61: for "Open YouTube and Firefox" the tool caller
+                # also put Firefox on the site call. His part for the site
+                # names no browser, so it opens as said alone.
+                alone = deciding.Call("open_site", {"site": site.args.get("site")})
+                page = await self._decided_site(t, alone, clause, decision)
         except TimeoutError:
             page = None
         if self._spent(began):

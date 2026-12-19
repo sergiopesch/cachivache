@@ -3563,41 +3563,6 @@ class Session:
     # Spanish). In the full-screen Linux session an open is all the planner
     # can run, and it re-opened the very app he asked to close (Sergio's
     # test, 19 Dec 12:28Z), so there it may open only for such a request.
-    # Only a request form counts: the launch verb first, after fillers and
-    # polite forms, never a word that merely starts like one ("OpenAI",
-    # "abrigo") or a question ("does the movie start?") (Codex on #825).
-    _LAUNCH = re.compile(
-        r"^\W*(?:(?:ok(?:ay)?|so|now|and|hey|please|vale|bueno|venga|oye|por favor)[,\s]+)*"
-        r"(?:(?:can|could|would|will) you (?:please )?|please |let'?s |i (?:want|need) (?:you )?to |i'?d like (?:you )?to "
-        r"|(?:puedes|podr[ií]as|me puedes|quiero que) |por favor )?"
-        r"(?:open|launch|start|run|go to|switch to|take me to|pull up|bring up"
-        r"|abre|[aá]breme|abrir|inicia|lanza|arranca|ejecuta|ve a|cambia a|ll[eé]vame a)\b",
-        re.I,
-    )
-    _MINIMISE = re.compile(r"\bminim\w*", re.I)
-    # Taken back in the same breath (Codex on #825): nothing is opened.
-    _WITHDRAWN = re.compile(
-        r"\b(?:cancel(?: that| it)?|never ?mind|actually,? no|no,? (?:leave|wait|stop)|leave it|forget (?:it|that)"
-        r"|olv[ií]dalo|d[eé]jalo|cancela\w*|mejor no|no,? espera)\b",
-        re.I,
-    )
-
-    def planner_may_open(self, said: str) -> bool:
-        """Outside the full-screen Linux session, always. There, only for
-        words that ask to launch something and refuse nothing: no close,
-        hide or minimise, no "don't open", no question (Codex on #825)."""
-        if not self.screen_unreachable():
-            return True
-        text = said.replace("\u2019", "'")
-        if (
-            self._NOT_OPEN.search(text)
-            or self._MINIMISE.search(text)
-            or self._NO_OPEN.search(text)
-            or self._WITHDRAWN.search(text)
-        ):
-            return False
-        return bool(self._LAUNCH.search(text))
-
     def screen_unreachable(self) -> bool:
         """Clicks and keys cannot run here: a Linux Background session with
         no target app (the desktop app's full-screen session), whose client
@@ -3616,11 +3581,13 @@ class Session:
         # app he asked to close or minimise go out. Enforced in dispatch.
         executor = getattr(b, "executor", None)
         if executor is not None:
-            said = request or t.title
-            # The one thing the planner may open there: an app his words name.
-            executor.opens_only_in = (
-                (said if self.planner_may_open(said) else "") if self.screen_unreachable() else None
-            )
+            # Codex on #825, rounds 1 to 5: no reading of his words can say
+            # safely which app a planner open there serves ("Open Firefox,
+            # not Brave", "cancel that", a search term). A direct open of
+            # what he named runs before the planner (instant or decided
+            # path, 0.1 to 0.6 s in his test); in this session the planner
+            # could do nothing after an open anyway, so it opens nothing.
+            executor.no_opens = self.screen_unreachable()
         try:
             await self._drop_working()  # the planner hides the stage; nothing waits under the mask
             await self.publish_tasks()

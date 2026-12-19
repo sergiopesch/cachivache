@@ -499,6 +499,11 @@ def test_a_session_with_a_target_or_on_macos_is_not_blind(monkeypatch):
         "Open Brave? No, leave it alone.",
         "Start a timer for five minutes.",
         "Please open the downloads page in Firefox.",
+        # Fifth round: the excluded or a searched-for app.
+        "Open Firefox, not Brave.",
+        "Abre Firefox, no Brave.",
+        "Open Firefox and search for Brave reviews.",
+        "Open Brave, no, Firefox instead.",
     ],
 )
 def test_a_blind_close_or_hide_never_sends_an_open_even_on_the_first_turn(monkeypatch, said):
@@ -520,24 +525,36 @@ def test_a_blind_close_or_hide_never_sends_an_open_even_on_the_first_turn(monkey
     asyncio.run(run())
 
 
-@pytest.mark.parametrize(
-    "said",
-    [
-        "Open Brave and then the downloads page.",
-        "Abre Brave.",
-        "Switch to Brave.",
-        "Can you open Brave?",
-        "¿Puedes abrir Brave?",
-    ],
-)
-def test_an_explicit_open_in_a_blind_session_still_opens(monkeypatch, said):
+def test_an_explicit_open_is_the_direct_paths_job_not_the_planners(monkeypatch):
+    # Codex on #825: no reading of his words can bind a planner open to the
+    # right app ("Open Firefox, not Brave", a search term). "Open Brave."
+    # runs on the direct open path before the planner; here the planner
+    # opens nothing, even when the words do ask for it.
     seen = []
-    planner(monkeypatch, [['open "Brave"', 'done "opened"']], seen)
+    planner(monkeypatch, [['open "Brave"', "press ctrl+w"], ['done "x"']], seen)
 
     async def run():
         async with client("background", platform="linux") as (ws, s):
             s.cfg.provider = "openrouter:test/planner"
-            await send(ws, "input.text.append", text=said)
+            await send(ws, "input.text.append", text="Open Brave and then the downloads page.")
+            async with asyncio.timeout(8):
+                while True:
+                    event = json.loads(await ws.recv())
+                    assert event["type"] != "computer.commands", event
+                    if event["type"] == "task.updated" and event["data"].get("state") == "stopped":
+                        break
+
+    asyncio.run(run())
+
+
+def test_a_planner_open_still_runs_where_the_screen_can_be_driven(monkeypatch):
+    seen = []
+    planner(monkeypatch, [['open "Brave"', 'done "opened"']], seen)
+
+    async def run():
+        async with client("background", platform="linux", target_app="Brave") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "input.text.append", text="Open Brave and then the downloads page.")
             c = (await until(ws, "computer.commands"))["cmds"][0]
             assert c["line"] == 'open "Brave"'
             await ack(ws, c)

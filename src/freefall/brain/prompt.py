@@ -153,8 +153,8 @@ if "wifi" in VERBS and "wifi" in MUTATING:
 # up front so the planner does not spend turns finding out, or re-open the
 # app it was asked to close (Sergio's test, 19 Dec 12:28Z).
 BLIND_LINUX_HINT = (
-    "In this session clicks, typing, key presses and scrolling are refused; only system lines run "
-    "(open, volume, media, bluetooth, wifi). Never open an app the user asked to close, hide or minimise. "
+    "In this session clicks, typing, key presses, scrolling and open are refused; only system lines run "
+    "(volume, media, bluetooth, wifi). "
     'If the request needs anything else, write only done "<why it cannot be done here yet>".'
 )
 

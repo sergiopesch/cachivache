@@ -22,14 +22,20 @@ if not app.register() or app.get_is_remote():
 other = Gtk.ApplicationWindow(application=app, title="Cachivache")
 other.set_default_size(240, 180)
 app.window = StatusWindow(app, app.do)
+cancel_switch = os.environ.get("CACHIVACHE_TEST_CANCEL_SWITCH") == "1"
 
 
 def on_results(available, reveal=False, *, unread):
     app._stage_results(available, reveal, unread=unread)
-    if "c_late" in app.stage_window.state.results:
-        if app.window.get_visible() or unread != 1 or "c_first" not in app.stage_window.state.results:
+    results = app.stage_window.state.results
+    if "c_late" in results:
+        expected = {"c_late"} if cancel_switch else {"c_first", "c_late"}
+        if app.window.get_visible() or unread != 1 or results != expected:
             raise RuntimeError("hidden update reopened the view or lost a result")
         print("background", flush=True)
+    elif "c_first" in results and not unread:
+        # Only acknowledge delivery when the renderer reports the card viewed.
+        print(f"deliver {active_request}", flush=True)
 
 
 def answer(cid):
@@ -54,7 +60,7 @@ if os.environ.get("CACHIVACHE_TEST_WEBKIT") == "1":
     app.stage_window.window.set_child(None)
     result = app.stage_window.view
 else:
-    result = Gtk.Label(label="Synthetic result")
+    result = Gtk.Label()
 app.window.attach_results(result)
 print(json.dumps(dict(sender=app.get_dbus_connection().get_unique_name(), statusId=app.window.get_id())), flush=True)
 
@@ -63,18 +69,19 @@ print(json.dumps(dict(sender=app.get_dbus_connection().get_unique_name(), status
 # the same across requests, so none of them identifies a withdrawal.
 active_request = None
 pending_request = None
+ready_request = None
 
 
 def forget_request(*_):
-    global active_request, pending_request
-    active_request = pending_request = None
+    global active_request, pending_request, ready_request
+    active_request = pending_request = ready_request = None
 
 
 result.connect("unmap", forget_request)
 
 
 def command(_source, _condition):
-    global active_request, pending_request
+    global active_request, pending_request, ready_request
     line = sys.stdin.readline().removesuffix("\n")
     command_name, _, request_id = line.partition(" ")
     if line == "prepare":
@@ -92,37 +99,55 @@ def command(_source, _condition):
             print(line, flush=True)
             return GLib.SOURCE_CONTINUE
         active_request = request_id
-    if line == "other":
+    if command_name == "deliver":
+        if request_id != ready_request or request_id != active_request or not result.get_mapped():
+            print("stale", flush=True)
+            return GLib.SOURCE_CONTINUE
+        ready_request = None
+        if app.stage_window:
+            answer("c_first")
+        else:
+            result.set_label("Synthetic result")
+            print(line, flush=True)
+    elif line == "other":
         other.present()
     elif line == "background":
         if app.window.get_visible() or not app.has_results:
             raise RuntimeError("withdrawal lost the result or reopened the view")
         if app.stage_window:
-            if "c_first" not in app.stage_window.state.results or app.unread_results != 0:
+            if cancel_switch:
+                if "c_first" in app.stage_window.state.live:
+                    raise RuntimeError("cancelled answer reached WebKit")
+            elif "c_first" not in app.stage_window.state.results or app.unread_results != 0:
                 raise RuntimeError("original answer missing or not viewed")
             answer("c_late")  # wait for the renderer to update the tray
         else:
-            app._stage_results(True, unread=2)
+            if bool(result.get_label()) == cancel_switch:
+                raise RuntimeError("unexpected label after withdrawal")
+            app._stage_results(True, unread=1 if cancel_switch else 2)
             print("background", flush=True)
     elif line in ("waiting", "clear"):
         app._stage_results(line == "waiting", unread=int(line == "waiting"))
         print(line, flush=True)
-    elif line == "status" or command_name == "reuse":
+    elif line == "status":
 
         def painted(clock):
-            if result.get_mapped() == (command_name == "reuse"):
+            if not result.get_mapped():
                 clock.disconnect(handler)
                 print(line, flush=True)
 
         clock = app.window.get_frame_clock()
         handler = clock.connect("after-paint", painted)
-        if line == "status":
-            app.window.results.set_active(False)
-        else:
-            if app.stage_window:
-                answer("c_first")
-            app._stage_results(True, reveal=True, unread=1)
+        app.window.results.set_active(False)
         app.window.queue_draw()
+    elif command_name == "reuse":
+        # Switch the empty page first. Shell may already have hidden
+        # the actor, so waiting for a frame here can stall withdrawal.
+        app._stage_results(True, reveal=True, unread=1)
+        if not result.get_mapped() or active_request != request_id:
+            raise RuntimeError("switch lost its request")
+        ready_request = request_id
+        print(line, flush=True)
     elif command_name == "retire":
         if request_id != active_request:
             print("stale", flush=True)

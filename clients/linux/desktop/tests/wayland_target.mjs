@@ -151,13 +151,18 @@ export async function run() {
         }
         check(reuse, 'no in-place plan for fixture');
         focused.clear();
-        const current = await checkWithdrawal(view, other, exchange, observe, {first, pending, initial: reuse});
+        const cancelSwitch = GLib.getenv('CACHIVACHE_TEST_CANCEL_SWITCH') === '1';
+        const current = await checkWithdrawal(view, other, exchange, observe,
+            {first, pending, initial: reuse, cancelSwitch});
         await retire(view, exchange, current);
         await exchange(`retire ${current}`, 'stale');
-        print('Request check passed. Status and reuse survived stale withdrawal. Duplicate ignored.');
+        await exchange(`deliver ${current}`, 'stale');
         await checkTray('background', 2);
         print('Retirement check passed. GTK unmapped, Shell removed the view and the tray update stayed quiet.');
-        print('Reuse check passed. Stable bounds, no extra maps or focus changes. Overlap cancelled reuse.');
+        if (cancelSwitch)
+            print('Cancellation check passed. Masked during the switch. Late delivery rejected.');
+        else
+            print('Reuse check passed. Stable bounds, no extra maps or focus changes. Overlap cancelled reuse.');
     } finally {
         for (const [obj, id] of signals)
             obj.disconnect(id);
@@ -168,10 +173,10 @@ export async function run() {
 
 // The private test owns both synthetic windows. Check paint order
 // independently of the snapshot guard using the two buffer rectangles.
-async function checkWithdrawal(view, other, exchange, observe, {first, pending, initial}) {
+async function checkWithdrawal(view, other, exchange, observe, {first, pending, initial, cancelSwitch}) {
     const actor = view.get_compositor_private();
     let withdrawals = 0, visibleOverlap = false, overlaps = 0, clearAgain = false;
-    let frames = 0, withdrawn = null;
+    let frames = 0, withdrawn = null, exposed = false;
     const arm = createReuseGuard(global.stage, request => {
         withdrawn = request;
         withdrawals++;
@@ -185,6 +190,8 @@ async function checkWithdrawal(view, other, exchange, observe, {first, pending, 
     try {
         paint = global.stage.connect('paint-view', () => {
             frames++;
+            if (cancelSwitch && withdrawals && (actor.is_mapped() || actor.get_paint_opacity() !== 0))
+                exposed = true;
             const a = view.get_buffer_rect(), b = other.get_buffer_rect();
             if (a.x < b.x + b.width && b.x < a.x + a.width &&
                 a.y < b.y + b.height && b.y < a.y + a.height) {
@@ -204,24 +211,49 @@ async function checkWithdrawal(view, other, exchange, observe, {first, pending, 
         stop = arm(current, reuse, () => observe(current));
         check(stop && !withdrawals && !initial.revalidate(observe(pending)), 'guard transfer failed');
         await exchange(`reuse ${pending}`, 'stale');
-        check(!withdrawals, 'withdrawn before the switch');
-        await exchange(`reuse ${current}`);
-        previous();  // a delayed Stop for the old guard cannot mask the new result
-        await exchange(`reuse ${current}`, 'stale');
-        await exchange('retire', 'stale');
-        await exchange(`retire ${current} extra`, 'stale');
-        await exchange(`retire ${pending}`, 'stale');
-        await exchange(`retire ${first}`, 'stale');
-        await sleep(250);
-        check(frames > 0 && !withdrawals && !overlaps && reuse.revalidate(observe(current)),
-            'bounds changed during reuse');
-        // Same point before and after withdrawal. Never inject input.
         const r = view.get_frame_rect();
         function picksResult() {
             const picked = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE,
                 r.x + Math.floor(r.width / 2), r.y + Math.floor(r.height / 2));
             return Boolean(picked && (actor === picked || actor.contains(picked)));
         }
+        await exchange(`deliver ${current}`, 'stale');
+        check(!withdrawals && picksResult(), 'status page was not selectable before reuse');
+        // exchange writes synchronously. Cancel before consuming GTK's
+        // reply, even if GTK is already switching to the empty page.
+        const switching = exchange(`reuse ${current}`);
+        if (cancelSwitch) {
+            stop();
+            check(withdrawn === current && !actor.is_mapped() && !picksResult(),
+                'switch was not masked synchronously');
+        }
+        await switching;
+        const deliver = !withdrawals && reuse.revalidate(observe(current));
+        if (deliver)
+            await exchange(`deliver ${current}`);
+        if (cancelSwitch) {
+            const before = frames;
+            global.stage.queue_redraw();
+            await waitFor(() => frames > before, 'no paint after the cancelled switch');
+            check(!deliver && withdrawals === 1 && !reuse.revalidate(observe(current)),
+                'cancelled request still valid');
+            check(!exposed && !picksResult() && !actor.is_mapped(), 'cancelled switch exposed the view');
+            return withdrawn;
+        }
+        check(deliver, 'unexpected refusal after switch');
+        await exchange(`deliver ${current}`, 'stale');
+        previous();  // a delayed Stop for the old guard cannot mask the new result
+        await exchange(`reuse ${current}`, 'stale');
+        await exchange('retire', 'stale');
+        await exchange(`retire ${current} extra`, 'stale');
+        await exchange(`retire ${pending}`, 'stale');
+        await exchange(`retire ${first}`, 'stale');
+        const deliveredAt = frames;
+        global.stage.queue_redraw();
+        await waitFor(() => frames > deliveredAt, 'no paint after delivery');
+        check(!withdrawals && !overlaps && reuse.revalidate(observe(current)),
+            'bounds changed during reuse');
+        // Same point before and after withdrawal. Never inject input.
         check(picksResult(), 'expected the visible result at its centre');
         other.move_frame(false, 180, 180);
         await waitFor(() => overlaps > 0, 'no overlapping paint');
@@ -234,6 +266,7 @@ async function checkWithdrawal(view, other, exchange, observe, {first, pending, 
         check(!picksResult() && !actor.is_mapped(), 'hidden result still intercepts pointer picks');
         print('Withdrawal check passed. Masked before overlap and removed from pointer picking.');
         check(withdrawn === current, 'masked the wrong request');
+        print('Request check passed. Status and reuse survived stale withdrawal. Duplicate ignored.');
         print('Guard check passed. Only the replacement withdrew on overlap.');
         return withdrawn;
     } finally {

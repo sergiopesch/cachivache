@@ -107,8 +107,9 @@ def test_uint32_exhaustion_stays_closed_across_reconnect():
     assert sent == [2**32 - 1]
 
 
-def test_late_name_notifications_cannot_replace_or_retire_a_new_helper(monkeypatch):
-    watches, removed, ready, sent = [], [], [], []
+@pytest.fixture
+def helper_bus(monkeypatch):
+    watches, removed, queries = [], [], []
     callbacks, unsubscribed = [], []
 
     def subscribe(source, interface, member, path, arg, flags, callback):
@@ -123,7 +124,24 @@ def test_late_name_notifications_cannot_replace_or_retire_a_new_helper(monkeypat
         callbacks.append(callback)
         return len(callbacks)
 
-    bus = SimpleNamespace(is_closed=lambda: False, signal_subscribe=subscribe, signal_unsubscribe=unsubscribed.append)
+    def query(destination, path, interface, method, params, reply, flags, timeout, cancel, callback):
+        assert destination == interface == "org.freedesktop.DBus" and path == "/org/freedesktop/DBus"
+        assert method == "GetConnectionUnixProcessID" and params == ("(s)", (watches[-1][2],))
+        assert reply == "(u)" and flags == 0 and 0 < timeout <= 1000
+        queries.append(callback)
+
+    def finish(result):
+        if isinstance(result, OSError):
+            raise result
+        return SimpleNamespace(unpack=lambda: (result,))
+
+    bus = SimpleNamespace(
+        is_closed=lambda: False,
+        signal_subscribe=subscribe,
+        signal_unsubscribe=unsubscribed.append,
+        call=query,
+        call_finish=finish,
+    )
 
     def watch(connection, name, flags, appeared, vanished):
         assert connection is bus and flags == 0
@@ -136,16 +154,30 @@ def test_late_name_notifications_cannot_replace_or_retire_a_new_helper(monkeypat
         dbus_is_unique_name=lambda name: name.startswith(":"),
         BusNameWatcherFlags=SimpleNamespace(NONE=0),
         DBusSignalFlags=SimpleNamespace(NO_MATCH_RULE=1),
+        DBusCallFlags=SimpleNamespace(NONE=0),
     )
-    glib = SimpleNamespace(Variant=SimpleNamespace(is_object_path=lambda path: path.startswith("/")))
+
+    def variant(signature, value):
+        return signature, value
+
+    variant.is_object_path = lambda path: path.startswith("/")
+    glib = SimpleNamespace(Variant=variant, VariantType=SimpleNamespace(new=str), Error=OSError)
     monkeypatch.setitem(sys.modules, "gi.repository", SimpleNamespace(Gio=gio, GLib=glib))
+    return bus, watches, queries, callbacks, removed, unsubscribed
+
+
+def test_late_name_notifications_cannot_replace_or_retire_a_new_helper(helper_bus):
+    bus, watches, queries, callbacks, removed, unsubscribed = helper_bus
+    ready, sent = [], []
     sender = RevealSender()
-    sender.watch(bus, ":1.1", "/test", sent.append, lambda: ready.append("old"))
+    sender.watch(bus, ":1.1", "/test", 123, sent.append, lambda: ready.append("old"))
     old_up, old_down, _ = watches[0]
-    sender.watch(bus, ":1.2", "/test", sent.append, lambda: ready.append("new"))
+    sender.watch(bus, ":1.2", "/test", 123, sent.append, lambda: ready.append("new"))
     old_up(bus, ":1.1", ":1.1")
     assert sender.queue() is None
     watches[1][0](bus, ":1.2", ":1.2")
+    assert not ready and sender.queue() is None
+    queries.pop()(bus, 123)
     pending = sender.queue()
     old_down(bus, ":1.1")
     empty = SimpleNamespace(get_type_string=lambda: "()")
@@ -153,14 +185,54 @@ def test_late_name_notifications_cannot_replace_or_retire_a_new_helper(monkeypat
     pending()
     assert ready == ["new"] and sent == [1]
 
-    sender.watch(bus, "org.example.Shared", "/test", sent.append, lambda: ready.append("invalid"))
+    sender.watch(bus, "org.example.Shared", "/test", 123, sent.append, lambda: ready.append("invalid"))
     assert sender.queue() is None
     sender.bind(None)
     assert len(watches) == 2 and removed == unsubscribed == [1, 2]
 
     # Disable can arrive before the initial name query finishes.
-    sender.watch(bus, ":1.3", "/test", sent.append, lambda: ready.append("late"))
+    sender.watch(bus, ":1.3", "/test", 123, sent.append, lambda: ready.append("late"))
     callbacks[2](bus, ":1.3", "/test", "org.example.CachivacheTest", "Disable", empty)
     watches[2][0](bus, ":1.3", ":1.3")
     assert sender.queue() is None and ready == ["new"]
     assert removed == unsubscribed == [1, 2, 3]
+
+
+@pytest.mark.parametrize("reply", [124, OSError("timeout"), 123])
+def test_late_pid_reply_cannot_touch_a_replacement(helper_bus, reply):
+    bus, watches, queries, callbacks, removed, unsubscribed = helper_bus
+    sender = RevealSender()
+    ready, sent = [], []
+    sender.watch(bus, ":1.1", "/test", 123, sent.append, lambda: ready.append("old"))
+    watches[0][0](bus, ":1.1", ":1.1")
+    callbacks[0](
+        bus, ":1.1", "/test", "org.example.CachivacheTest", "Disable", SimpleNamespace(get_type_string=lambda: "()")
+    )
+    assert removed == unsubscribed == [1] and sender.queue() is None
+    sender.watch(bus, ":1.2", "/test", 123, sent.append, lambda: ready.append("new"))
+    watches[1][0](bus, ":1.2", ":1.2")
+    queries[1](bus, 123)
+    held = sender.queue()
+    queries[0](bus, reply)
+    held()
+    assert ready == ["new"] and sent == [1] and removed == unsubscribed == [1]
+
+
+@pytest.mark.parametrize("reply", [124, OSError("timeout")])
+def test_wrong_launcher_or_pid_lookup_error_retires_both_watches(helper_bus, reply):
+    bus, watches, queries, _, removed, unsubscribed = helper_bus
+    sender = RevealSender()
+    ready = []
+    sender.watch(bus, ":1.1", "/test", 123, lambda _: None, lambda: ready.append(True))
+    watches[0][0](bus, ":1.1", ":1.1")
+    queries[0](bus, reply)
+    assert not ready and sender.queue() is None and removed == unsubscribed == [1]
+
+
+@pytest.mark.parametrize("pid", [0, 1, True, "123"])
+def test_missing_or_invalid_launcher_leaves_no_binding(helper_bus, pid):
+    bus, watches, queries, callbacks, _, _ = helper_bus
+    sender = RevealSender()
+    sender.bind(lambda _: None)
+    sender.watch(bus, ":1.1", "/test", pid, lambda _: None, lambda: None)
+    assert not watches and not queries and not callbacks and sender.queue() is None

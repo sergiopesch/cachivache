@@ -14,6 +14,9 @@ from cachivache_desktop.app import CachivacheApp, GLib, StatusWindow  # noqa: E4
 from gi.repository import Gio, Gtk  # noqa: E402
 from shell.reveal_sender import RevealSender  # noqa: E402
 
+# The private Shell launches this child directly. Never learn the parent
+# from a later command or adopt a different launcher after reparenting.
+launcher_pid = os.getppid()
 app = CachivacheApp(None, "Synthetic configuration")
 if not app.register() or app.get_is_remote():
     raise SystemExit("Expected an unused private bus")
@@ -146,13 +149,15 @@ def start_delivery(destination, path):
 
     def disabled():
         # Run the old callback before a new bind could hide a missed reset.
-        held()
+        if held is not None:
+            held()
         print(f"disabled {path}" if sender.queue() is None else "still bound", flush=True)
 
     sender.watch(
         app.get_dbus_connection(),
         destination,
         path,
+        launcher_pid,
         lambda number: emit("Reveal", number),
         lambda: deliver(emit),
         disabled,

@@ -1,5 +1,6 @@
 """Exercise synthetic reveals on a disposable bus with /usr/bin/python3."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -67,12 +68,33 @@ def wait_for(done):
         timeout.destroy()
 
 
+def check_launcher(app, helper):
+    # Both test connections belong to this process. The name exists, but
+    # it cannot belong to the other PID. Check refusal before trying again.
+    sender = RevealSender()
+    peer = helper.get_unique_name()
+    wrong_pid = os.getpid() + 1
+    sent, ready = [], []
+    for i in range(40):
+        sender.watch(app, peer, "/test", wrong_pid, sent.append, lambda: ready.append(False))
+        wait_for(lambda: sender._unwatch is None)
+        assert not ready and sender.queue() is None
+        sender.watch(app, peer, "/test", os.getpid(), sent.append, lambda: ready.append(True))
+        wait_for(lambda: ready)
+        assert ready.pop()
+        sender.queue()()
+        assert sent == [i + 1]
+        sent.clear()
+    sender.bind(None)
+    print("40 launcher checks passed. A live peer with the wrong PID never became ready.")
+
+
 def check_disconnect(connect, app):
     sender = RevealSender()
     sent, ready = [], []
 
     def watch(bus, name):
-        sender.watch(bus, name, "/test", sent.append, lambda: ready.append(name))
+        sender.watch(bus, name, "/test", os.getpid(), sent.append, lambda: ready.append(name))
         assert sender.queue() is None  # No work while appearance is pending.
 
     for i in range(40):
@@ -133,7 +155,9 @@ def check_disable(app, helper, other):
         previous = "/old"
         for i in range(40):
             path = f"/binding/{i}"
-            sender.watch(app, peer, path, sent.append, lambda: ready.append(True), lambda: disabled.append(True))
+            sender.watch(
+                app, peer, path, os.getpid(), sent.append, lambda: ready.append(True), lambda: disabled.append(True)
+            )
             wait_for(lambda: ready)
             ready.pop()
             current = sender.queue()
@@ -168,6 +192,7 @@ if __name__ == "__main__":
         app, helper = connect(), connect()
         try:
             check(app, helper)
+            check_launcher(app, helper)
             check_disconnect(connect, app)
             other = connect()
             try:

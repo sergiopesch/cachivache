@@ -1,5 +1,5 @@
 // Disconnected prototype. The caller creates one transparent, clipped
-// actor per request and cancels the handle before destroying the actor.
+// St.Label per request and cancels the handle before destroying the actor.
 import {planShellSurface} from './snapshot.mjs';
 import {createReuseGuard} from './withdrawal.mjs';
 
@@ -20,8 +20,23 @@ function disconnectAll(hooks) {
         throw failure;
 }
 
+function hideLabel(actor) {
+    try {
+        actor.set_opacity(0);
+        actor.hide();
+    } finally {
+        // Detaching alone leaves the original ATK text object readable.
+        try {
+            actor.text = '';
+        } finally {
+            actor.get_parent()?.remove_child(actor);
+        }
+    }
+}
+
 export function prepareSurface(shell, main, sizes, observe, actor, {retired, live} = {}) {
-    if (!actor || used.has(actor) || actor.get_opacity() !== 0)
+    if (!actor || used.has(actor) || actor.get_opacity() !== 0 ||
+        actor.get_parent() !== null || typeof actor.text !== 'string' || actor.accessible_name)
         return null;
     const request = observe();
     const plan = planShellSurface(shell, main, sizes, request, actor);
@@ -29,12 +44,18 @@ export function prepareSurface(shell, main, sizes, observe, actor, {retired, liv
         return null;
     used.add(actor);
 
+    // Opacity does not hide text from ATK. Allocate an empty label at
+    // the fixed outer size and populate it only after the guard passes.
+    let text = actor.text;
+    actor.text = '';
+
     const hooks = [];
     let closed = false, attempted = false, stop;
     function cancel() {
         if (closed)
             return;
         closed = true;
+        text = '';
         try {
             mask();
         } finally {
@@ -44,8 +65,7 @@ export function prepareSurface(shell, main, sizes, observe, actor, {retired, liv
 
     function mask() {
         try {
-            actor.set_opacity(0);
-            actor.hide();
+            hideLabel(actor);
         } finally {
             try {
                 disconnectAll(hooks);
@@ -88,8 +108,17 @@ export function prepareSurface(shell, main, sizes, observe, actor, {retired, liv
             stop?.();
             return false;
         }
-        actor.set_opacity(255);
-        return !closed;
+        try {
+            actor.text = text;
+            // A text notification can synchronously retire this label.
+            if (closed)
+                return false;
+            actor.set_opacity(255);
+            return !closed;
+        } catch {
+            cancel();
+            return false;
+        }
     }
     return Object.freeze({rect: plan.rect, cancel, reveal});
 }

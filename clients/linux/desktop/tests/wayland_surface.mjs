@@ -12,10 +12,11 @@ import {APP_ID} from '../shell/target.mjs';
 import {prepareSurface} from '../shell/surface.mjs';
 
 const size = {width: 320, height: 88};
+const weather = 'Weather   14 °C';
 
 function makeLabel() {
     return new St.Label({
-        text: 'Weather   14 °C', reactive: false, can_focus: false,
+        text: weather, reactive: false, can_focus: false,
         opacity: 0, clip_to_allocation: true,
         style: 'background-color: #183345; color: white; border-radius: 18px; padding: 20px; font-size: 22px;',
     });
@@ -273,6 +274,23 @@ async function revealMessage(send, sequence, waitFor) {
     }
 }
 
+// Keep the original ATK references. A hidden actor can still have a
+// readable name, and its ClutterText child can still expose the text.
+function watchLabel(label) {
+    const accessible = label.get_accessible();
+    const child = label.clutter_text.get_accessible();
+    function empty() {
+        return label.text === '' && !accessible.accessible_name &&
+            !child.accessible_name && child.get_character_count() === 0 && !child.get_text(0, -1);
+    }
+    return {
+        pending: () => empty() && accessible.get_index_in_parent() >= 0,
+        shown: () => accessible.accessible_name === weather && child.get_text(0, -1) === weather,
+        retired: () => empty() && !label.get_parent() && !accessible.get_parent() &&
+            accessible.get_index_in_parent() === -1,
+    };
+}
+
 // Receive both interruptions synchronously on the verified app's bus.
 // The fixture never captures the desktop or acknowledges a capture.
 export async function checkInterrupt(child, sender, lookupPid, send, visible, check, waitFor) {
@@ -292,9 +310,9 @@ export async function checkInterrupt(child, sender, lookupPid, send, visible, ch
             received = {source, member, sequence};
             if (source === sender && sequence === cancelled?.sequence) {
                 const label = cancelled.label;
-                cancelled.delivered = true;
-                if (label.visible || label.is_mapped() || label.get_opacity() !== 0)
+                if (label.visible || label.is_mapped() || label.get_opacity() !== 0 || !cancelled.watch.retired())
                     failed = true;
+                cancelled.delivered = true;
             }
         });
 
@@ -319,9 +337,9 @@ export async function checkInterrupt(child, sender, lookupPid, send, visible, ch
             cancelled = {label, sequence, delivered: false};
             const paint = global.stage.connect('paint-view', () => {
                 if (cancelled.delivered) {
-                    checked = true;
-                    if (label.is_mapped() || label.get_opacity() !== 0)
+                    if (label.is_mapped() || label.get_opacity() !== 0 || !cancelled.watch.retired())
                         failed = true;
+                    checked = true;
                 } else if (label.is_mapped() && label.get_paint_opacity() === 255) {
                     shown = true;
                 }
@@ -335,9 +353,12 @@ export async function checkInterrupt(child, sender, lookupPid, send, visible, ch
                 const message = await revealMessage(send, sequence, waitFor);
                 handle = allocate(label, check, {session, message, result});
                 await waitFor(() => label.has_allocation(), 'no allocation before interruption');
+                cancelled.watch = watchLabel(label);
+                check(cancelled.watch.pending(), 'pending label exposed text');
                 if (visible) {
                     check(handle.reveal(), 'initial reveal failed');
                     await waitFor(() => shown, 'no paint before interruption');
+                    check(cancelled.watch.shown(), 'visible text missing from accessibility tree');
                 }
                 await interrupt(member, 99, true);
                 await interrupt(member, sequence - 1);
@@ -354,6 +375,7 @@ export async function checkInterrupt(child, sender, lookupPid, send, visible, ch
                 label.destroy();
             }
         }
+        print('Accessibility check passed. Stop and mask cleared and detached the label.');
     } finally {
         bus.signal_unsubscribe(id);
         session.disable();

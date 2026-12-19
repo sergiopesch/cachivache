@@ -697,12 +697,13 @@ def test_the_second_reading_is_told_there_is_no_such_program_and_nothing_of_his_
         ((("open_app", {"name": "El País"}),), None, True),  # the same program again
         ((("ignore", {"reason": "x"}),), None, True),  # he did ask: the old message, not silence
         ((("web_answer", {"question": "El País"}),), None, True),  # a lookup nobody asked for
-        ((("open_site", {"site": "elpais.com"}),), "open_app", True),  # one reader only
+        ((("open_site", {"site": "elpais.com"}),), "open_app", False),  # the check says no
         ((("open_site", {"site": "elpais.com"}),), BOTH, False),  # the check says no
         # Codex on #723: one reader may not put a listed site in its place.
         ((("open_site", {"site": "youtube"}),), "open_app", False),
-        ((("open_site", {"site": "youtube"}),), None, True),
-        ((("open_site", {"site": "youtube"}),), BOTH, True),
+        ((("open_site", {"site": "youtube"}),), None, False),
+        ((("open_site", {"site": "youtube"}),), BOTH, True),  # the classifier meant another site
+        ((("open_site", {"site": "elpais.com"}),), ("open_site", "youtube"), True),
         ((("open_site", {"site": "youtube"}),), ("open_site", "youtube"), False),
     ],
 )
@@ -757,3 +758,42 @@ def test_a_second_reading_that_outlasts_the_limit_opens_nothing_more(monkeypatch
     _sure(monkeypatch, True)
     seen, planned, asked = _go(monkeypatch, "Open El País.", unknown=[NO_APP], limit=0.3)
     assert _opens(seen) == [NO_APP]
+
+
+@pytest.mark.parametrize(
+    "site, fast, line",
+    [
+        # Round 39: the classifier hears "open <name>" as a program, or is
+        # under its threshold; the tool caller names the site.
+        ("elpais.com", "open_app", 'open "https://elpais.com/"'),
+        ("elpais.com", None, 'open "https://elpais.com/"'),
+        ("youtube", "open_app", 'open "https://www.youtube.com/"'),
+    ],
+)
+def test_the_tool_callers_site_opens_on_a_yes_about_that_host_and_is_not_vouched_for(monkeypatch, site, fast, line):
+    asked, lines = [], []
+    _decides(monkeypatch, ("open_site", {"site": site}), fast=fast)
+    _sure(monkeypatch, True, asked)
+
+    async def go():
+        async with _session(monkeypatch) as (ws, s):
+            brain = s.brain
+
+            def made(*a, **k):
+                b = brain(*a, **k)
+                raw = b.raw
+
+                async def seen_raw(ls, **kw):
+                    lines.append((list(ls), b.gate.brain_line))
+                    return await raw(ls, **kw)
+
+                b.raw = seen_raw
+                return b
+
+            s.brain = made
+            await s.start("Open El País.", user=True, stt_ms=5)
+            return await _events(ws, unknown=[NO_APP])
+
+    seen = asyncio.run(go())
+    assert _opens(seen) == [NO_APP, line] and len(asked) == 1
+    assert lines[-1] == ([line], None)  # the gate gives its own opinion on this one

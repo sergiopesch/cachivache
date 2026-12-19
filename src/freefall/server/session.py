@@ -1877,9 +1877,11 @@ class Session:
         refusal, never when his words ask to close, a named other browser is
         planned, Brave named needs Brave to be the default, a host he spoke
         must be the host that opens, and a site off the brain's list needs
-        both readers to have chosen open_site. `both`: a listed site needs
-        all of that too (he named something else, a program that is not
-        here; one reader alone may not put another site in its place)."""
+        both readers to have chosen open_site. `both`: after "no such program" a
+        listed site is asked about like any other, and the tool caller's
+        site may be asked about without the classifier's open_site; it opens
+        only on a yes about exactly that host, and is vouched for at the
+        gate only when both readers chose it."""
         from ..tools import answer as answers
         from ..tools import decide as deciding
 
@@ -1912,7 +1914,16 @@ class Session:
             # Any host at all: the wording guards above cannot be complete,
             # so both readers must have chosen open_site and a separate
             # yes-or-no question about exactly this host must come back yes.
-            if not (deciding.agreed(decision, "open_site") and same_site):
+            agreed = deciding.agreed(decision, "open_site") and same_site
+            # After "no such program" (round 39: the classifier, hearing
+            # "open <name>", mostly says a program, or a site below its
+            # threshold; 18 of 25 real sites stayed shut): the tool caller's
+            # site is enough to ASK about, as long as the classifier did not
+            # itself choose a site that is not this one. The answer to the
+            # question below, and then the safety gate (never vouched for
+            # here), are the second and third opinions.
+            asked_only = both and decision.source == "luna" and not (f is not None and f.route == "open_site")
+            if not (agreed or asked_only):
                 return None
             yes = await deciding.sure(
                 said,

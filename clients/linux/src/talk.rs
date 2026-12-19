@@ -138,6 +138,40 @@ pub struct Latch {
     /// Hands-free only: the talk keys were pressed again (the off tap). The
     /// request finishes; listening ends after it.
     pub off: AtomicBool,
+    /// Hands-free only: he spoke again while this request was still running
+    /// after [`SUPERSEDE_AFTER`]. The request was stopped so the new words run
+    /// now; listening goes on.
+    pub superseded: AtomicBool,
+}
+
+/// How long a request runs before new speech stops it. Instant requests
+/// (music, volume, opens) end well within it, so a second request said
+/// right after one waits its turn as before.
+pub const SUPERSEDE_AFTER: Duration = Duration::from_secs(2);
+
+/// Sergio's test, 19 Dec 12:28Z: seven requests said while a slow one ran
+/// (10 to 35 s) waited past [`STALE`] and were dropped. Now new speech stops
+/// a request that has run [`SUPERSEDE_AFTER`] or longer: the newest words win.
+/// `said` counts the utterances heard; `at_start` is its value when the
+/// request started (anything already queued then was counted before it).
+pub struct Supersede {
+    pub said: crate::mic::Said,
+    pub at_start: u64,
+}
+
+impl Supersede {
+    pub fn new(said: crate::mic::Said) -> Self {
+        let at_start = said.load(Ordering::SeqCst);
+        Supersede { said, at_start }
+    }
+
+    /// True once, when he has spoken since the start and the request has
+    /// run long enough: the caller sends a Stop for this request only.
+    pub fn due(&self, latch: &Latch, running: Duration) -> bool {
+        running >= SUPERSEDE_AFTER
+            && self.said.load(Ordering::SeqCst) > self.at_start
+            && !latch.superseded.swap(true, Ordering::SeqCst)
+    }
 }
 
 impl Latch {
@@ -348,7 +382,7 @@ fn run(a: Args) -> Result<(), String> {
             eprintln!("(too short, hold the key while you speak)");
             continue;
         }
-        request(&a, pcm, None, &rx, &mut shown, false)?;
+        request(&a, pcm, None, &rx, &mut shown, false, None)?;
         eprintln!("Ready. Hold {talk_keys} to talk again.");
     }
 }
@@ -366,6 +400,7 @@ fn request(
     rx: &std::sync::Arc<std::sync::Mutex<Receiver<Signal>>>,
     shown: &mut Option<u32>,
     hands_free: bool,
+    talked_over: Option<Supersede>,
 ) -> Result<std::sync::Arc<Latch>, String> {
     use std::sync::Arc;
 
@@ -395,7 +430,16 @@ fn request(
             let Ok(rx) = monitor_rx.lock() else {
                 return monitor::stop_events(t0.elapsed().as_secs_f64()).to_vec();
             };
-            task_events(&rx, &in_task, hands_free, t0.elapsed().as_secs_f64())
+            let mut events = task_events(&rx, &in_task, hands_free, t0.elapsed().as_secs_f64());
+            if events.is_empty() && talked_over.as_ref().is_some_and(|s| s.due(&in_task, t0.elapsed())) {
+                // No content, only the time: his newer words run next.
+                eprintln!(
+                    "superseded: new speech after {:.1} s, stopping this request",
+                    t0.elapsed().as_secs_f64()
+                );
+                events = monitor::stop_events(t0.elapsed().as_secs_f64()).to_vec();
+            }
+            events
         }),
     };
     let ordered = std::env::var("CACHIVACHE_ORDERED_OUTPUT").is_ok_and(|v| v == "1");
@@ -518,11 +562,12 @@ fn hands_free(
             }
         });
     };
+    let said = listener.said();
     let end = listen(rx, &heard, gate, listening, peek, |pcm, peeked| {
         if let Some(id) = shown.take() {
             crate::notify::close(id);
         }
-        request(a, pcm, peeked, rx, shown, true)
+        request(a, pcm, peeked, rx, shown, true, Some(Supersede::new(said.clone())))
     })?;
     drop(heard);
     drop(listener);
@@ -647,6 +692,22 @@ pub fn listen(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_speech_stops_only_a_slow_request_and_only_once() {
+        let said = crate::mic::Said::default();
+        said.store(3, Ordering::SeqCst); // this request's own utterance and earlier ones
+        let s = Supersede::new(said.clone());
+        let latch = Latch::default();
+        let slow = SUPERSEDE_AFTER + Duration::from_millis(1);
+        assert!(!s.due(&latch, slow), "nothing said since it started");
+        said.fetch_add(1, Ordering::SeqCst);
+        assert!(!s.due(&latch, SUPERSEDE_AFTER / 2), "an instant request finishes first");
+        assert!(s.due(&latch, slow));
+        assert!(!s.due(&latch, slow), "one Stop per request");
+        assert!(latch.superseded.load(Ordering::SeqCst));
+        assert!(!latch.ends_listening(), "listening goes on for the new words");
+    }
 
     #[test]
     fn desktop_output_keeps_multiline_speech_inside_one_private_record() {

@@ -540,35 +540,39 @@ async function checkQueuedExpiry(session, send, label, check, waitFor) {
     print('Queue expiry check passed. An expired signal could not borrow a new deadline.');
 }
 
-// End travels on the same connection as every earlier signal. Check the
-// complete batch, including unexpected emissions from a retired callback.
-async function queuedDelivery(send, sender, path, sequence, check) {
-    const bus = Gio.DBus.session;
-    const messages = [];
-    let id;
-    try {
-        await waitForEvent(resolve => {
-            id = bus.signal_subscribe(sender, 'org.example.CachivacheTest', null, null, null,
-                Gio.DBusSignalFlags.NO_MATCH_RULE, (connection, source, path, _iface, member, args) => {
-                    if (member === 'End')
-                        resolve();
-                    else
-                        messages.push({connection, sender: source, path, member, sequence: args.deepUnpack()[0]});
-                });
-            send(`sender-bind ${bus.get_unique_name()} ${path}`);
-        }, 'missing end of GTK delivery');
-    } finally {
-        if (id)
-            bus.signal_unsubscribe(id);
-    }
-    const [stop, mask, fresh, delayed] = messages;
-    check(messages.length === 4 &&
-        stop.member === 'Stop' && stop.path === '/test' && stop.sequence === sequence - 2 &&
-        mask.member === 'Mask' && mask.path === '/test' && mask.sequence === sequence - 1 &&
-        fresh.member === 'Reveal' && fresh.path === path && fresh.sequence === sequence &&
-        delayed.member === 'Reveal' && delayed.path === path && delayed.sequence === sequence + 1,
-        'unexpected GTK delivery after rebind');
-    return {stop, mask, fresh, delayed};
+// GTK waits for a second command after the fresh request. Stop and
+// Mask must each take effect before the very next signal is handled.
+function liveDelivery(extension, sender, session, label, sequence, check, expectRefusal) {
+    const path = session.revealPath;
+    const expected = [
+        ['Stop', sequence - 2], ['Reveal', sequence - 2],
+        ['Mask', sequence - 1], ['Reveal', sequence - 1],
+        ['Reveal', sequence], ['Reveal', sequence + 1],
+    ];
+    const delivery = {count: 0, error: null, handle: null, delayed: null};
+    extension.listen(sender, (connection, source, address, _iface, member, args) => {
+        const next = expected[delivery.count++];
+        if (delivery.error)
+            return;
+        try {
+            const number = args.deepUnpack()[0];
+            check(next && member === next[0] && number === next[1] &&
+                address === (member === 'Reveal' ? path : '/test'), 'unexpected GTK delivery');
+            const message = {connection, sender: source, path: address, sequence: number};
+            if (member !== 'Reveal')
+                session.cancelThrough(message);
+            else if (number < sequence)
+                expectRefusal(message);
+            else if (number === sequence)
+                delivery.handle = allocate(label, check, {session, message, result: liveResult(sequence)});
+            else
+                delivery.delayed = message;
+        } catch (error) {
+            // A thrown signal handler alone would only log a GJS warning.
+            delivery.error ??= error;
+        }
+    });
+    return delivery;
 }
 
 // GNOME 48's internal lifecycle calls run the real extension hooks
@@ -590,7 +594,8 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
     }
     async function disable(session, cleared) {
         const done = manager._callExtensionDisable(uuid);
-        check(!fixture.stateObj.session && !session.revealPath, 'disable left a binding active');
+        check(!fixture.stateObj.session && !fixture.stateObj.subscription &&
+            !session.revealPath, 'disable left a binding active');
         if (cleared)
             check(cleared(), 'disable did not clear the label synchronously');
         await done;
@@ -633,15 +638,15 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
                 if (previous) {
                     check(previous.delayed.path !== path, 'reused a reveal path');
                     expectRefusal(previous.delayed);
-                    expectRefusal(await revealMessage(send, path, previous.fresh.sequence));
+                    expectRefusal(await revealMessage(send, path, previous.sequence));
                 }
-                const batch = await queuedDelivery(send, sender, path, sequence, check);
-                previous = batch;
-                for (const cancellation of [batch.stop, batch.mask]) {
-                    session.cancelThrough(cancellation);
-                    expectRefusal(await revealMessage(send, path, cancellation.sequence));
-                }
-                const handle = allocate(label, check, {session, message: batch.fresh, result: liveResult(sequence)});
+                const delivery = liveDelivery(fixture.stateObj, sender, session, label, sequence,
+                    check, expectRefusal);
+                send(`sender-bind ${Gio.DBus.session.get_unique_name()} ${path}`);
+                await waitFor(() => delivery.error || delivery.handle, 'missing live allocation');
+                if (delivery.error)
+                    throw delivery.error;
+                const {handle} = delivery;
                 const cleared = () => !label.is_mapped() && label.get_opacity() === 0 && watch.retired();
                 paint = global.stage.connect('paint-view', () => {
                     if (retired) {
@@ -655,12 +660,24 @@ export async function checkLifecycle(child, sender, lookupPid, send, exchange, c
                     check(handle.reveal(), 'fresh reveal failed');
                     await waitFor(() => shown, 'missing fresh paint');
                 }
+                send('sender-hold');
+                await waitFor(() => delivery.error || delivery.delayed, 'missing held signal');
+                if (delivery.error)
+                    throw delivery.error;
+                previous = {delayed: delivery.delayed, sequence};
                 retired = true;
                 await disable(session, cleared);
+                expectRefusal(delivery.delayed);
                 await exchange('sender-disable');
+                // A separate one-shot listener proves the old address was
+                // exercised even when the extension correctly hears nothing.
+                const probe = await revealMessage(send, path, sequence + 1);
+                check(probe.sender === sender && probe.path === path && probe.sequence === sequence + 1,
+                    'wrong post-disable probe');
                 check(!handle.reveal(), 'disabled request could still reveal');
                 global.stage.queue_redraw();
                 await waitFor(() => checked, 'missing paint after disable');
+                check(delivery.count === 6 && !delivery.error, 'listener survived disable or extra GTK signal');
                 check(!exposed && shown === visible, 'unexpected lifecycle paint');
             } finally {
                 if (paint)

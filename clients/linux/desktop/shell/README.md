@@ -435,19 +435,22 @@ its own GTK child. No process starts from the enable hook.
   Both the label and its accessible text must be gone before the
   disable call returns and stay gone through the next paint.
 - Keep one [RevealSender](reveal_sender.py) in the GTK child.
-  Each time Shell verifies a binding, GTK runs an idle callback
-  and sends Stop, Mask and two reveals to the private destination.
-  An end marker on that same connection lets the runner count
-  every signal without guessing how long to wait for silence.
-- Reserve five numbers per binding. The first two belong to Stop
-  and Mask. Retry each withdrawn number and check that neither
-  reaches the result reader. The third can place a label. Leave
-  the first label transparent and reveal the next two.
-- Hold the fourth signal in Shell and the fifth callback in GTK.
-  After disable and rebind, try the old signal and the previous
-  placement number before applying any newer cancellation. Run
-  the old GTK callback before reserving a new number. It must
-  send nothing on either path.
+  After verification, the fixture listens for private signals from
+  that child. It handles each signal as it arrives. GTK waits for
+  Shell to allocate or paint before sending the last reveal.
+- Reserve five numbers per binding. For each of Stop and Mask,
+  GTK runs the withdrawn callback (which must send nothing) and
+  deliberately sends a retry with the same number. Neither retry
+  may reach the result reader. The third number can place a label.
+  Leave the first label transparent and reveal the next two.
+- Hold the fourth request in Shell and the fifth callback in GTK.
+  Disable must unsubscribe immediately. Retry the held request on
+  the disabled session, then send a probe to its old path. An
+  independent listener must receive the probe while the fixture's
+  count stays at six signals (two withdrawals and four reveals).
+- After rebind, try the old request and the previous placement
+  number before any newer cancellation. Run the old GTK callback
+  before reserving a new number. It must send nothing on either path.
 - After the last disable, GTK must refuse to queue new work.
   Check for extra app window maps, window or Shell key focus
   changes and changes to either extension list.

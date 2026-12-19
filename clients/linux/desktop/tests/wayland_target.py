@@ -134,9 +134,7 @@ sender = RevealSender()
 held = None
 
 
-def queued_delivery(destination, path):
-    global held
-
+def start_delivery(destination, path):
     def emit(member, number):
         app.get_dbus_connection().emit_signal(
             destination,
@@ -153,23 +151,27 @@ def queued_delivery(destination, path):
         held()
     for member in ("Stop", "Mask"):
         late = sender.queue()
-        emit(member, sender.withdraw())
+        number = sender.withdraw()
+        emit(member, number)
         late()
+        emit("Reveal", number)  # Deliberately retry the withdrawn request.
     sender.queue()()  # For this binding.
-    sender.queue()()  # Dispatch on the Shell side only after disable.
-    held = sender.queue()  # Still in GTK when the helper goes away.
-    emit("End", 0)
+    # Wait for Shell to allocate or paint before sending the next request.
     return GLib.SOURCE_REMOVE
 
 
 def command(_source, _condition):
     global active_request, pending_request, ready_request, awaiting_confirmation, confirming
-    global populating
+    global populating, held
     line = sys.stdin.readline().removesuffix("\n")
     command_name, _, request_id = line.partition(" ")
     if command_name == "sender-bind":
         destination, path = request_id.split()
-        GLib.idle_add(queued_delivery, destination, path)
+        GLib.idle_add(start_delivery, destination, path)
+        return GLib.SOURCE_CONTINUE
+    if line == "sender-hold":
+        sender.queue()()  # Hold this signal in Shell across disable.
+        held = sender.queue()  # Still in GTK when the helper goes away.
         return GLib.SOURCE_CONTINUE
     if line == "sender-disabled":
         print(line if sender.queue() is None else "still bound", flush=True)

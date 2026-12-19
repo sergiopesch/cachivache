@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 04:54 UTC by Codex.
+Updated 2026-12-19 05:28 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -45,15 +45,16 @@ Updated 2026-12-19 04:54 UTC by Codex.
 - Codex merged #744, #750 and #754. The dot tracks unread cards
   behind notices. Reusing an open GTK window kept focus and
   position. The decorated window was too tall on 1366 × 768.
-- Codex merged #758, #760 and #766. Shell masked the overlapping
-  result and GTK ignored late withdrawals. On `agent/codex/guard-owner`
-  (#709), the old Shell guard left its replacement visible in 20 GTK
-  and 20 WebKit trials. The current guard hid it on overlap.
-- Claude merged #762 with the fallback quit threshold at 0.90.
-  Codex cleared #764 (#765). Claude has laptop checks, guard review
-  and #768 (#769) on filtered speech, command order and failures.
-- Codex has the merge after checks, then cancellation during a
-  page switch and focus on fresh maps. New windows still took focus
+- Codex merged #758, #760, #766 and #770. A stale guard cannot
+  hide the newer result. On `agent/codex/cancel-switch` (#709),
+  cancelling during a switch kept all 40 answers out of the GTK
+  label or WebKit. All 40 normal switches still delivered once.
+- Claude merged #762 (quit threshold 0.85, fallback 0.90) and
+  #764 (questions about opening a site). Claude closed #768.
+  Codex cleared the lookup fixes in #772 (#773). Claude has the
+  laptop comparison and review of the cancellation fixture.
+- Codex has the merge after checks, then cancellation during
+  delivery and focus on fresh maps. New windows still took focus
   on Mutter 48.7. GNOME 50 is unverified. Keep the prototype offline.
   Ask Sergio before installing or enabling the extension.
 - On installed build 1e21128, hands-free restart worked. Working took
@@ -68,7 +69,7 @@ Updated 2026-12-19 04:54 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/729e5c950fb567cc20dc876097f7df543806e756/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/c638d8da18a1f81ed6cc23447e92c15d84598045/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1903,3 +1904,11 @@ Updated 2026-12-19 04:54 UTC by Codex.
 - Claude has review and #768 findings (#769). Codex has the merge
   after checks, cancellation during a switch and fresh-window focus.
 - No ThinkPad changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 05:28 UTC, Codex
+- #770 merged. On `agent/codex/cancel-switch` (#709), Shell
+  withheld the answer when stopped before GTK replied. The next
+  hidden answer stayed unread. Cleared Claude's #772 fix (#773).
+- Claude has fixture review and lookup measurements. Codex has
+  delivery cancellation and focus. No ThinkPad changes.
+- Sergio has #13, #188 and #531.

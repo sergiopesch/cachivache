@@ -156,8 +156,41 @@ fn header_meta_param() -> Option<Vec<u8>> {
 }
 
 struct Negotiated {
-    format: Option<PixelFormat>,
-    size: [u32; 2],
+    streaming: bool,
+    latest: Latest,
+    layout: Option<(PixelFormat, [u32; 2])>,
+}
+
+impl Negotiated {
+    fn clear_picture(&self) {
+        if let Ok(mut latest) = self.latest.lock() {
+            *latest = None;
+        }
+    }
+
+    fn format_changed(&mut self, param: Option<&Pod>) {
+        // A format can be withdrawn independently of a state change.
+        // Never interpret the next buffer with a previous source's layout.
+        let next = param.and_then(|pod| {
+            let mut info = spa::param::video::VideoInfoRaw::default();
+            info.parse(pod).ok()?;
+            let size = info.size();
+            Some((layout(info.format())?, [size.width, size.height]))
+        });
+        if self.layout != next {
+            self.clear_picture();
+            self.layout = next;
+        }
+    }
+
+    fn state_changed(&mut self, state: pw::stream::StreamState) {
+        self.streaming = state == pw::stream::StreamState::Streaming;
+        if !self.streaming {
+            // A disconnected or paused source can stop sending buffers
+            // indefinitely. Do not serve its last picture during a gap.
+            self.clear_picture();
+        }
+    }
 }
 
 impl PipeWireFrames {
@@ -200,18 +233,18 @@ impl PipeWireFrames {
                 };
                 let listener = stream
                     .add_local_listener_with_user_data(Negotiated {
-                        format: None,
-                        size: [0, 0],
+                        streaming: false,
+                        latest: shared,
+                        layout: None,
                     })
+                    .state_changed(|_, n, _, state| n.state_changed(state))
                     .param_changed(|stream, n, id, param| {
-                        let Some(param) = param else { return };
                         if id != spa::param::ParamType::Format.as_raw() {
                             return;
                         }
-                        let mut info = spa::param::video::VideoInfoRaw::default();
-                        if info.parse(param).is_ok() {
-                            n.format = layout(info.format());
-                            n.size = [info.size().width, info.size().height];
+                        n.format_changed(param);
+                        if n.layout.is_none() {
+                            return;
                         }
                         // Ask for each buffer's header: its pts says when the
                         // compositor produced the pixels (freshness proof).
@@ -221,8 +254,7 @@ impl PipeWireFrames {
                             }
                         }
                     })
-                    .process(move |stream, n| {
-                        let Some(format) = n.format else { return };
+                    .process(|stream, n| {
                         // The buffer's pts is mapped onto `Instant` through
                         // this pair. `Instant` first: a delay between the two
                         // reads makes the buffer look older, never newer.
@@ -232,11 +264,15 @@ impl PipeWireFrames {
                         // back by the guard when this callback returns.
                         let raw = unsafe { stream.dequeue_raw_buffer() };
                         let Some(held) = Held::new(stream, raw) else { return };
+                        // Return a late buffer even if the source has just
+                        // paused. It must not refill the cleared cache.
+                        let (true, Some((format, [w, h]))) = (n.streaming, n.layout) else {
+                            return;
+                        };
                         // SAFETY: `held` keeps the buffer dequeued (ours) for this scope.
                         let Some(view) = (unsafe { view(held.raw) }) else {
                             return;
                         };
-                        let [w, h] = n.size;
                         let (offset, size, stride) = (view.offset, view.size, view.stride);
                         let stride = if stride > 0 { stride as usize } else { w as usize * 4 };
                         let bytes = view.bytes;
@@ -262,7 +298,7 @@ impl PipeWireFrames {
                             produced,
                         };
                         drop(held);
-                        if let Ok(mut l) = shared.lock() {
+                        if let Ok(mut l) = n.latest.lock() {
                             *l = Some(frame);
                         }
                     })
@@ -359,6 +395,59 @@ mod tests {
     use super::*;
     use spa::sys;
     use std::time::{Duration, Instant};
+
+    fn picture() -> RawFrame {
+        RawFrame {
+            width: 1,
+            height: 1,
+            stride: 4,
+            format: PixelFormat::BGRX,
+            data: vec![0; 4],
+            produced: Some(Instant::now()),
+        }
+    }
+
+    #[test]
+    fn losing_the_format_invalidates_the_picture_and_layout() {
+        let metadata = header_meta_param().unwrap();
+        for param in [None, Some(Pod::from_bytes(&metadata).unwrap())] {
+            let latest = Arc::new(Mutex::new(Some(picture())));
+            let mut source = Negotiated {
+                streaming: true,
+                latest: latest.clone(),
+                layout: Some((PixelFormat::BGRX, [1, 1])),
+            };
+            source.format_changed(param);
+            assert!(latest.lock().unwrap().is_none());
+            assert_eq!(source.layout, None);
+        }
+    }
+
+    #[test]
+    fn resuming_requires_a_new_picture() {
+        use pw::stream::StreamState;
+        let latest = Arc::new(Mutex::new(None));
+        let mut source = Negotiated {
+            streaming: false,
+            latest: latest.clone(),
+            layout: Some((PixelFormat::BGRX, [1, 1])),
+        };
+        for state in [
+            StreamState::Paused,
+            StreamState::Unconnected,
+            StreamState::Connecting,
+            StreamState::Error("source lost".into()),
+        ] {
+            source.state_changed(StreamState::Streaming);
+            assert!(source.streaming);
+            *latest.lock().unwrap() = Some(picture());
+            source.state_changed(state);
+            assert!(!source.streaming);
+            assert!(latest.lock().unwrap().is_none());
+            source.state_changed(StreamState::Streaming);
+            assert!(latest.lock().unwrap().is_none());
+        }
+    }
 
     // One recycled pixel. A nonzero size and a recent timestamp alone
     // don't establish that the producer wrote a new picture.

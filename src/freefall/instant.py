@@ -717,6 +717,11 @@ _SITE = re.compile(
 _HOST = re.compile(r"^(?=.{4,40}$)(?:[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?\.){1,2}[a-z]{2,12}$")
 
 
+def listed_site(name: str) -> bool:
+    """A name on the brain's own list of sites (never a domain)."""
+    return " ".join(str(name or "").lower().split()) in _SITES
+
+
 def site_address(site: str) -> str | None:
     """The address for a site a model named, as a name from the brain's
     list or as a domain. A known bare name gives the list's page; so does

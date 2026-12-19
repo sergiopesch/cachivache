@@ -72,9 +72,12 @@ async def _events(ws, until=("done", "stopped"), unknown=()):
                 for c in ev["data"]["cmds"]:
                     result = dict(cmd_id=c["cmd_id"], at=1, ok=True)
                     if c["line"] in unknown:
-                        result = dict(
-                            cmd_id=c["cmd_id"], at=1, ok=False, error="unknown_app: no app or folder called that"
+                        error = (
+                            unknown[c["line"]]
+                            if isinstance(unknown, dict)
+                            else "unknown_app: no app or folder called that"
                         )
+                        result = dict(cmd_id=c["cmd_id"], at=1, ok=False, error=error)
                     await _send(ws, "computer.command.results", results=[result])
             seen.append(ev)
             if ev["type"] == "task.updated" and ev["data"]["state"] in until:
@@ -506,6 +509,32 @@ def test_one_mistaken_reader_never_opens_the_camera(monkeypatch, said, fast):
     _decides(monkeypatch, ("take_photo", {}), fast=fast)
     _go(monkeypatch, said, answered=answers.Outcome("answer", "Done.", ms={"route": 1.0}))
     assert not reached
+
+
+@pytest.mark.parametrize("fast", [None, "ignore", ("take_photo", "none", 0.4)])
+def test_his_fixed_photo_words_do_not_overrule_a_reader_who_heard_no_photo(monkeypatch, fast):
+    # Sergio's test, 19 Dec 12:28Z: take_photo was not agreed by both
+    # readers, early_photo matched his words, and the camera ran 35 s.
+    reached = _camera(monkeypatch)
+    _decides(monkeypatch, ("take_photo", {}), fast=fast)
+    _go(monkeypatch, "Take my picture.", answered=answers.Outcome("answer", "Done.", ms={"route": 1.0}))
+    assert not reached
+
+
+def test_a_mixed_or_failed_decision_never_falls_back_to_the_camera(monkeypatch):
+    # Codex on #831: an unasked play beside take_photo, and a decision error.
+    reached = _camera(monkeypatch)
+    _decides(monkeypatch, ("play_music", {"query": "test"}), ("take_photo", {}), fast="ignore", play=0.001)
+    _go(monkeypatch, "Take my picture.", answered=answers.Outcome("answer", "Done.", ms={"route": 1.0}))
+    _decides(monkeypatch, ("take_photo", {}), fail=deciding.DecideError("http 500"))
+    _go(monkeypatch, "Take my picture.", answered=answers.Outcome("answer", "Done.", ms={"route": 1.0}))
+    assert not reached
+
+
+def test_his_fixed_photo_words_still_work_without_the_decision_step(monkeypatch):
+    reached = _camera(monkeypatch)
+    _go(monkeypatch, "Take my picture.", on=False)
+    assert len(reached) == 1
 
 
 def test_the_real_decision_shape_reaches_the_tool(monkeypatch):
@@ -2028,3 +2057,38 @@ def test_round_61_the_classifier_alone_must_have_named_this_site(monkeypatch):
     _sure(monkeypatch, True)
     seen, planned, _ = _go(monkeypatch, "Open YouTube in Firefox.", capabilities=IN_APP)
     assert _no_address(seen)
+
+
+def test_closing_a_listed_site_that_is_no_app_says_it_is_a_tab(monkeypatch):
+    # Sergio's test, 19 Dec 12:28Z: "close WhatsApp" quit an app called
+    # whatsapp and the client knew none: WhatsApp is WhatsApp Web in Brave.
+    _decides(monkeypatch, ("close", {"what": "whatsapp", "scope": "all_windows"}), fast="close")
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Close WhatsApp.", unknown=('quit "whatsapp"',))
+    assert _lines(seen) == ['quit "whatsapp"'] and not planned
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert errors == [session_mod.Session.SITE_TAB.format(name="web.whatsapp.com")]
+
+
+def test_an_installed_site_app_that_is_only_not_running_keeps_the_plain_error(monkeypatch):
+    # Codex on #833: an installed WhatsApp app that is not running is no tab.
+    _decides(monkeypatch, ("close", {"what": "whatsapp", "scope": "all_windows"}), fast="close")
+    _sure(monkeypatch, True)
+    not_running = {'quit "whatsapp"': "unknown_app: WhatsApp is not running"}
+    seen, planned, asked = _go(monkeypatch, "Close WhatsApp.", unknown=not_running)
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert len(errors) == 1 and "did not run" in errors[0]
+
+
+def test_only_the_clients_no_such_app_text_counts_as_no_app():
+    assert session_mod.Session._no_app_called('unknown_app: no app or folder called "whatsapp"')
+    assert not session_mod.Session._no_app_called("unknown_app: WhatsApp is not running")
+    assert not session_mod.Session._no_app_called('unknown_app: "whatsapp" is not an app')
+
+
+def test_an_unknown_app_that_is_no_listed_site_keeps_the_plain_error(monkeypatch):
+    _decides(monkeypatch, ("close", {"what": "zorbo", "scope": "all_windows"}), fast="close")
+    _sure(monkeypatch, True)
+    seen, planned, asked = _go(monkeypatch, "Close Zorbo.", unknown=('quit "zorbo"',))
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert len(errors) == 1 and "did not run" in errors[0]

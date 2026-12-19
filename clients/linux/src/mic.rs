@@ -137,8 +137,10 @@ pub struct Listener {
     said: Said,
 }
 
-/// How many utterances the detector has closed so far. A request that is
-/// still running when this grows was talked over (see `talk::Supersede`).
+/// How many utterances with enough voice to interrupt
+/// (`vad::Params::interrupt_voiced_ms`) the detector has closed so far. A
+/// request that is still running when this grows was talked over (see
+/// `talk::Supersede`).
 pub type Said = std::sync::Arc<std::sync::atomic::AtomicU64>;
 
 /// The peek (its serial number and byte length) whose words the brain read
@@ -185,7 +187,12 @@ impl Listener {
                                 // timestamp marks when the VAD closed it, so the
                                 // time from here to the transcript can be measured.
                                 eprintln!("heard: {:.2} s of audio", u.len() as f64 / 2.0 / f64::from(voice::RATE));
-                                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                // Only speech long enough to stop a running
+                                // request is counted: a short word is still
+                                // sent, a short burst of noise stops nothing.
+                                if vad.interrupts() {
+                                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                }
                             }
                             // With the moment it was heard: speech that waits
                             // behind a long request must not act long after.

@@ -43,6 +43,11 @@ pub struct Params {
     pub min_voiced_ms: u32,
     /// Longest utterance; a longer one is cut here and sent.
     pub max_ms: u32,
+    /// Voiced audio an utterance needs before it may stop a request that is
+    /// still running (talk::Supersede). Higher than `min_voiced_ms`: a short
+    /// word is transcribed, but a short burst of noise must not cancel
+    /// anything (Codex on #837).
+    pub interrupt_voiced_ms: u32,
 }
 
 impl Default for Params {
@@ -57,6 +62,7 @@ impl Default for Params {
             close_ms: 300,
             min_voiced_ms: 150,
             max_ms: 20_000,
+            interrupt_voiced_ms: 300,
         }
     }
 }
@@ -99,6 +105,8 @@ pub struct Vad {
     run_voiced: u32,
     run_quiet: u32,
     voiced_total: u32,
+    /// Voiced frames of the last utterance closed.
+    last_voiced: u32,
     pre: std::collections::VecDeque<Vec<i16>>,
     buf: Vec<i16>,
     partial: Vec<i16>,
@@ -132,6 +140,7 @@ impl Vad {
             run_voiced: 0,
             run_quiet: 0,
             voiced_total: 0,
+            last_voiced: 0,
             pre: Default::default(),
             buf: Vec::new(),
             partial: Vec::new(),
@@ -256,6 +265,12 @@ impl Vad {
         self.whole
     }
 
+    /// Whether the last utterance closed had enough voice to stop a
+    /// running request (`Params::interrupt_voiced_ms`).
+    pub fn interrupts(&self) -> bool {
+        self.last_voiced >= frames(self.p.interrupt_voiced_ms)
+    }
+
     fn close(&mut self) -> Option<Heard> {
         if !self.active {
             return None;
@@ -264,6 +279,7 @@ impl Vad {
         self.run_voiced = 0;
         let buf = std::mem::take(&mut self.buf);
         let voiced = std::mem::take(&mut self.voiced_total);
+        self.last_voiced = voiced;
         let peeked = self.peeked.take();
         self.whole = false;
         if voiced < frames(self.p.min_voiced_ms) {
@@ -320,6 +336,18 @@ mod tests {
         assert!(v.feed(&hiss(1000)).is_empty());
         assert!(v.feed(&tone(120, 8000.0)).is_empty());
         assert!(v.feed(&hiss(1000)).is_empty());
+    }
+
+    #[test]
+    fn a_short_word_is_heard_but_cannot_interrupt_and_a_long_one_can() {
+        let mut v = Vad::new(Params::default());
+        assert!(v.feed(&hiss(1000)).is_empty());
+        assert!(v.feed(&tone(200, 8000.0)).is_empty());
+        assert_eq!(v.feed(&hiss(1000)).len(), 1);
+        assert!(!v.interrupts());
+        assert!(v.feed(&tone(600, 8000.0)).is_empty());
+        assert_eq!(v.feed(&hiss(1000)).len(), 1);
+        assert!(v.interrupts());
     }
 
     #[test]

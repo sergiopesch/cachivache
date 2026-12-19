@@ -341,7 +341,7 @@ the test on a private bus. The fixture starts a second child
 (`/usr/bin/cat` waiting on an empty pipe) and checks that the actual
 app's unique sender cannot be bound to this other process.
 
-Call `createSurfaceSession(global, Main, proxy, sender, child, lookupPid)`
+Call `createSurfaceSession(global, Main, proxy, sender, child, lookupPid, clock)`
 only from a trusted launcher. The offline runner supplies these inputs.
 
 - `Main` comes from Shell. The proxy observes the well-known app name
@@ -354,6 +354,8 @@ only from a trusted launcher. The offline runner supplies these inputs.
   `GetConnectionUnixProcessID` on the proxy's connection with a
   one-second timeout. The session watches ownership before starting
   the query and checks the child and owner again after the reply.
+- Import `clock` from [clock.mjs](clock.mjs) inside Shell. Both the
+  deadline source and the local paint checks use GLib monotonic time.
 
 Reject a null session or a false result from `await session.ready`.
 Preparation returns null while the check is pending. Disable and
@@ -423,17 +425,40 @@ once for a new result. Build `message` inside Shell.
   handle, including across a rebind to the same handle.
 
 The [owner tests](#checking-the-launched-process) use unicast signals
-on a private bus. Shell sends itself 99, which must be refused. The GTK
-fixture sends 2 and gets a placement. After disable and rebind, 2 and 1
+on a private bus. After the first label expires, Shell sends itself
+99, which must be refused. The GTK fixture sends 2 and gets a placement. After disable and rebind, 2 and 1
 must be rejected without observing the desktop. Only 3 can place a new
 label. The separate desktop launcher check simulates message metadata
 and verifies that a replacement process can start at 1 with a new sender.
 
-A sequence prevents duplicate placement. It cannot tell whether the
-person still wants to see the result. Before integration, bind the
-request to a live result and its deadline, cancel it on Stop or mask,
-and drop undelivered work on disconnect. The installed app has no
-request interface.
+## Result expiry
+
+The trusted `observe()` callback returns the current live result or
+`null`. Keep its state local to the verified launch. Match the incoming
+sequence to the one already assigned to that result. Never stamp a
+delayed request's number onto whatever is current when it arrives.
+
+- Give each result a fresh `context` object, even when its text or
+  card ID matches an earlier one. Use `stable: true` only while it
+  can be shown. Cancel the handle synchronously on Stop, mask,
+  replacement or reload, even between paints.
+- Set `expiresAtUs` once at the source of the result, in absolute
+  monotonic microseconds. This is the result's lifetime, including
+  time spent waiting for delivery. A refresh cannot extend it.
+- The helper refuses stale observations before placement. It checks
+  the deadline again after layout, on reveal and before every paint.
+  A GLib source retires even an idle label on the main loop.
+  Cancellation removes the source and frees the slot. The original
+  sequence stays spent.
+
+Look for `Expiry check passed` in both owner tests. The GTK fixture
+sends 1 for a synthetic result with a 500 ms lifetime. One test leaves
+the label transparent after allocation. The other waits for a visible
+paint. Both must hide and unmap without a second request.
+
+The fixture supplies the live state locally. The installed app has no
+request interface. Wiring Stop, mask and result changes from the real
+app and discarding undelivered work on disconnect remain open.
 
 ## App exit and helper disable
 

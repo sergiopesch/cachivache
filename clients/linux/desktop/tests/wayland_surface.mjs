@@ -7,6 +7,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {planShellSurface} from '../shell/snapshot.mjs';
 import {createSurfaceSession} from '../shell/owner.mjs';
+import {clock} from '../shell/clock.mjs';
 import {APP_ID} from '../shell/target.mjs';
 import {prepareSurface} from '../shell/surface.mjs';
 
@@ -20,9 +21,13 @@ function makeLabel() {
     });
 }
 
-function allocate(label, check, {session, message, main = Main, monitor} = {}) {
+function liveResult(sequence, lifetimeUs = 10000000) {
+    return {stable: true, context: {}, sequence, expiresAtUs: clock.nowUs() + lifetimeUs};
+}
+
+function allocate(label, check, {session, message, result, main = Main, monitor} = {}) {
     const context = {};
-    const observe = () => ({stable: true, context, monitor});
+    const observe = () => result ?? {stable: true, context, monitor};
     const handle = session ? session.prepare(message, [size], observe, label)
         : prepareSurface(global, main, [size], observe, label);
     check(handle, 'no room for the test surface');
@@ -272,7 +277,7 @@ async function revealMessage(send, sequence, waitFor) {
 // fetch properties. The test process and sender were checked by the caller.
 export async function checkOwner(child, sender, lookupPid, send, visible, check, waitFor) {
     const proxy = await appProxy();
-    const bind = process => createSurfaceSession(global, Main, proxy, sender, process, lookupPid);
+    const bind = process => createSurfaceSession(global, Main, proxy, sender, process, lookupPid, clock);
     // Keep a second child alive while checking the real app's bus name.
     const other = Gio.Subprocess.new(['/usr/bin/cat'], Gio.SubprocessFlags.STDIN_PIPE);
     try {
@@ -283,6 +288,33 @@ export async function checkOwner(child, sender, lookupPid, send, visible, check,
         await other.wait_check_async(null);
     }
     print('Launch check passed. The app name alone could not authorize another child.');
+    const expiring = bind(child);
+    check(expiring && await expiring.ready, 'could not bind for expiry');
+    const pending = makeLabel();
+    let painted = false;
+    const watch = global.stage.connect('paint-view', () => {
+        if (pending.is_mapped() && pending.get_paint_opacity() === 255)
+            painted = true;
+    });
+    try {
+        const result = liveResult(1, 500000);
+        const message = await revealMessage(send, 1, waitFor);
+        const handle = allocate(pending, check, {session: expiring, message, result});
+        await waitFor(() => pending.has_allocation(), 'no allocation before expiry');
+        if (visible) {
+            check(handle.reveal(), 'cannot reveal before expiry');
+            await waitFor(() => painted, 'no visible paint before expiry');
+        }
+        check(pending.visible && clock.nowUs() < result.expiresAtUs, 'label retired early');
+        await waitFor(() => !pending.visible, 'deadline did not retire the label');
+        check(painted === visible && clock.nowUs() >= result.expiresAtUs && !pending.is_mapped() &&
+            pending.get_opacity() === 0 && !handle.reveal(), 'expired label revived');
+        print('Expiry check passed. The deadline retired the label.');
+    } finally {
+        global.stage.disconnect(watch);
+        expiring.disable();
+        pending.destroy();
+    }
     for (const exit of [false, true]) {
         const session = bind(child);
         check(session && await session.ready, 'could not bind the fixture owner');
@@ -299,8 +331,9 @@ export async function checkOwner(child, sender, lookupPid, send, visible, check,
                 const refused = session.prepare(invalid, [size], () => { observed = true; }, label);
                 check(!refused && !observed, 'unauthorized or replayed request reached placement');
             }
-            const message = await revealMessage(send, exit ? 3 : 2, waitFor);
-            const handle = allocate(label, check, {session, message});
+            const result = liveResult(exit ? 3 : 2);
+            const message = await revealMessage(send, result.sequence, waitFor);
+            const handle = allocate(label, check, {session, message, result});
             paint = global.stage.connect('paint-view', () => {
                 if (disabled || proxy.get_name_owner() !== sender) {
                     checked = true;
@@ -358,7 +391,7 @@ export async function checkAppLaunch(lookupPid, check, waitFor) {
         children.push(child);
         return child;
     }
-    const bind = child => createSurfaceSession(global, Main, proxy, proxy.get_name_owner(), child, lookupPid);
+    const bind = child => createSurfaceSession(global, Main, proxy, proxy.get_name_owner(), child, lookupPid, clock);
     // Owning the name can precede do_startup and its SIGTERM handler.
     // Wait for an app main-loop reply on this verified unique connection.
     async function ready(sender) {
@@ -390,7 +423,7 @@ export async function checkAppLaunch(lookupPid, check, waitFor) {
         // The desktop entry point has no request interface. Simulate
         // the bus callback here, using the verified launch.
         const message = {connection: proxy.get_connection(), sender: first, sequence: 1};
-        handle = allocate(label, check, {session, message});
+        handle = allocate(label, check, {session, message, result: liveResult(1)});
         await waitFor(() => label.has_allocation(), 'no app label allocation');
         check(handle.reveal(), 'primary could not reveal');
         await waitFor(() => painted, 'no visible paint');
@@ -409,7 +442,7 @@ export async function checkAppLaunch(lookupPid, check, waitFor) {
         check(!handle.reveal() && !label.visible, 'old label returned on restart');
         const fresh = makeLabel();
         try {
-            const request = {stable: true, context: {}};
+            const request = liveResult(1);
             const nextMessage = {...message, sender: secondOwner};
             check(!session.prepare({...message, sequence: 2}, [size], () => request, fresh),
                 'old session accepted a new request');

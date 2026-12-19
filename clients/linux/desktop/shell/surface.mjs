@@ -20,7 +20,7 @@ function disconnectAll(hooks) {
         throw failure;
 }
 
-export function prepareSurface(shell, main, sizes, observe, actor, retired = null) {
+export function prepareSurface(shell, main, sizes, observe, actor, {retired, live} = {}) {
     if (!actor || used.has(actor) || actor.get_opacity() !== 0)
         return null;
     const request = observe();
@@ -81,7 +81,7 @@ export function prepareSurface(shell, main, sizes, observe, actor, retired = nul
         if (closed || attempted)
             return false;
         attempted = true;
-        const arm = createReuseGuard(shell.stage, cancel);
+        const arm = createReuseGuard(shell.stage, cancel, live);
         stop = arm(request.context, plan, observe);
         // Observing the current request can itself cause cancellation.
         if (closed || !stop) {

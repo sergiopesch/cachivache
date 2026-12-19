@@ -254,7 +254,7 @@ for (const when of ['pending', 'before paint', 'workspace pending', 'workspace v
 
 // A launch must survive the credential lookup and every later paint.
 // Losing the name even briefly invalidates the session.
-for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during reveal',
+for (const when of ['lost', 'replaced', 'disable', 'expiry', 'during prepare', 'during reveal',
     'wrong name', 'wrong sender', 'no owner', 'no signal', 'unreadable',
     'wrong pid', 'no pid', 'string pid', 'lookup error', 'already exited',
     'disabled during lookup', 'replaced during lookup', 'exit during lookup', 'exit before reveal', 'exit before paint']) {
@@ -298,8 +298,17 @@ for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during rev
             return '123';
         return when === 'no pid' ? null : 123;
     };
+    let now = 9, timeout;
+    const clock = {
+        nowUs: () => now,
+        at(deadline, callback) {
+            check(deadline === 10 && !timeout, 'wrong or duplicate timer');
+            timeout = callback;
+            return () => { timeout = null; };
+        },
+    };
     const session = createSurfaceSession(env, watchedMain(signals), proxy,
-        when === 'wrong sender' ? ':1.8' : sender, child, lookup);
+        when === 'wrong sender' ? ':1.8' : sender, child, lookup, clock);
     if (['wrong name', 'wrong sender', 'no owner', 'no signal', 'unreadable'].includes(when)) {
         check(!session && !hooks.size && !queries, 'invalid session at ' + when);
         continue;
@@ -310,7 +319,8 @@ for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during rev
         hide: () => { hides++; }});
     let sequence = 0;
     const prepare = (observe, actor, serial = ++sequence) =>
-        session.prepare({connection, sender, sequence: serial}, sizes, observe, actor);
+        session.prepare({connection, sender, sequence: serial}, sizes,
+            () => ({sequence: serial, expiresAtUs: 10, ...observe()}), actor);
     const early = () => { reads++; return request; };
     check(!prepare(early, label()) && !reads, 'prepared before verification');
     if (when === 'disabled during lookup')
@@ -337,9 +347,56 @@ for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during rev
         check(!prepare(early, label(), bad) && !reads, 'bad reveal sequence');
     const refused = ++sequence;
     const large = [{width: 1000, height: 1000}];
-    check(!session.prepare({connection, sender, sequence: refused}, large, () => request, label()),
+    check(!session.prepare({connection, sender, sequence: refused}, large,
+        () => ({...request, sequence: refused, expiresAtUs: 10}), label()),
         'placed an oversized label');
     check(!prepare(early, label(), refused) && !reads, 'retried a refused request');
+    if (when === 'expiry') {
+        check(!prepare(() => { throw new Error('lost result'); }, label()), 'unreadable result');
+        for (const invalid of [{sequence: 0}, {context: 'card'}, {expiresAtUs: undefined},
+            {expiresAtUs: Infinity}, {expiresAtUs: 9}, {expiresAtUs: 10.5}]) {
+            check(!prepare(() => ({...request, ...invalid}), label()) && !timeout, 'stale result');
+            check(!prepare(early, label(), sequence) && !reads, 'retried a stale result');
+        }
+        for (const event of ['timer', 'stop', 'mask', 'replaced', 'extended', 'expired', 'layout']) {
+            const result = {...request};
+            const pending = prepare(() => result, label());
+            check(pending && timeout, 'no expiry timer');
+            const fire = timeout;
+            if (event === 'timer') {
+                now = 10;
+                fire();
+            } else if (event === 'stop') {
+                pending.cancel();
+            } else if (event === 'mask') {
+                result.stable = false;
+            } else if (event === 'replaced') {
+                result.context = {};
+            } else if (event === 'extended') {
+                result.expiresAtUs = 11;
+            } else if (event === 'layout') {
+                env.get_window_actors = () => { now = 10; return actors; };
+            } else {
+                now = 10;
+            }
+            check(!pending.reveal() && !opacity && !timeout && hooks.size === 1,
+                'stale reveal at ' + event);
+            now = 9;
+            env.get_window_actors = shell.get_window_actors;
+            const visible = prepare(() => request, label());
+            fire();
+            check(visible.reveal() && opacity === 255, 'old timer hit a fresh label');
+            now = 10;
+            hooks.get('before-paint')();
+            check(!opacity && !timeout && hooks.size === 1, 'painted at the deadline');
+            now = 9;
+        }
+        clock.at = () => { throw new Error('no timer'); };
+        check(!prepare(() => request, label()) && hooks.size === 1, 'kept a label without a timer');
+        session.disable();
+        check(!hooks.size && queries === 1, 'expiry left an observer or queried the bus');
+        continue;
+    }
     const first = prepare(() => request, label());
     check(first && !prepare(() => request, label()), 'accepted overlapping requests');
     first.cancel();
@@ -380,7 +437,7 @@ for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during rev
     }
     // No allocation or hide for a request refused during preparation.
     const expectedHides = when === 'during prepare' ? 1 : 2;
-    check(!opacity && hides === expectedHides && !hooks.size, 'incomplete teardown at ' + when);
+    check(!opacity && hides === expectedHides && !timeout && !hooks.size, 'incomplete teardown at ' + when);
     const count = reads;
     paint?.();
     changed();
@@ -388,12 +445,13 @@ for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during rev
     check(queries === 1 && !next?.reveal() && !prepare(observe, label()) && reads === count,
         'retired session revived at ' + when);
     if (when === 'disable') {
-        const rebound = createSurfaceSession(env, watchedMain(signals), proxy, sender, child, lookup);
+        const rebound = createSurfaceSession(env, watchedMain(signals), proxy, sender, child, lookup, clock);
         check(await rebound.ready, 'could not rebind the same launch');
         const last = {connection, sender, sequence: sequence - 1};
         check(!rebound.prepare(last, sizes, early, label()) && reads === count, 'rebind reset the sequence');
         const final = {...last, sequence: 0xffffffff};
-        const end = rebound.prepare(final, sizes, early, label());
+        const end = rebound.prepare(final, sizes,
+            () => ({...request, sequence: final.sequence, expiresAtUs: 10}), label());
         check(end, 'refused the last uint32');
         end.cancel();
         check(!rebound.prepare({...last, sequence: 1}, sizes, early, label()), 'wrapped to the first request');

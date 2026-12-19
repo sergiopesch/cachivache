@@ -2,8 +2,8 @@
 // it synchronously on withdrawal. No window operation belongs here.
 // Create once per verified view. Only a fresh, authorized request may
 // replace its guard. A delayed stop belongs to that particular binding.
-export function createReuseGuard(stage, withdraw) {
-    const owner = {stage, withdraw, stop: null};
+export function createReuseGuard(stage, withdraw, live = () => true) {
+    const owner = {stage, withdraw, live, stop: null};
     return (request, plan, observe) => watchReuse(owner, request, plan, observe);
 }
 
@@ -37,7 +37,7 @@ function watchReuse(owner, request, plan, observe) {
         let valid = false;
         try {
             const state = observe();
-            valid = state?.context === request && plan.revalidate(state);
+            valid = state?.context === request && plan.revalidate(state) && owner.live();
         } catch {
             // A lost peer or an unreadable actor invalidates the request.
         }

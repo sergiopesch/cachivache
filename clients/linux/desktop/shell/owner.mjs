@@ -7,7 +7,7 @@ import {APP_ID} from './target.mjs';
 // one high-water mark for the lifetime of the launcher's child handle.
 const lastReveal = new WeakMap();
 
-export function createSurfaceSession(shell, main, proxy, sender, child, lookupPid) {
+export function createSurfaceSession(shell, main, proxy, sender, child, lookupPid, clock) {
     let disabled = false, preparing = false, current = null, signal;
     let verified = false, identifier, connection;
     function disable() {
@@ -80,20 +80,57 @@ export function createSurfaceSession(shell, main, proxy, sender, child, lookupPi
         lastReveal.set(child, sequence);
         if (preparing || current)
             return null;
-        // An observation may synchronously cause disable or another request.
-        function read() {
+        // Only the trusted local result can supply the deadline. Pin
+        // it on first observation. The surface pins the context object.
+        let deadline, disarm;
+        function live() {
             if (!currentLaunch())
+                return false;
+            if (deadline === undefined)
+                return true;
+            try {
+                const now = clock.nowUs();
+                return Number.isSafeInteger(now) && now >= 0 && now < deadline;
+            } catch {
+                return false;
+            }
+        }
+        function read() {
+            if (!live())
                 return null;
-            const request = observe();
-            return currentLaunch() ? request : null;
+            let result;
+            try {
+                result = observe();
+            } catch {
+                return null;
+            }
+            if (result?.sequence !== sequence || !result.context ||
+                typeof result.context !== 'object' || !Number.isSafeInteger(result.expiresAtUs))
+                return null;
+            deadline ??= result.expiresAtUs;
+            return result.expiresAtUs === deadline && live() ? result : null;
         }
         preparing = true;
         try {
-            const handle = prepareSurface(shell, main, sizes, read, actor, () => {
-                current = null;
+            const handle = prepareSurface(shell, main, sizes, read, actor, {
+                live,
+                retired() {
+                    current = null;
+                    disarm?.();
+                },
             });
-            if (disabled) {
-                handle?.cancel();
+            if (!handle)
+                return null;
+            // A static desktop may have no next paint. Cancel even a
+            // transparent allocation, freeing the slot for a fresh result.
+            try {
+                disarm = clock.at(deadline, handle.cancel);
+            } catch {
+                handle.cancel();
+                return null;
+            }
+            if (!disarm || !live()) {
+                handle.cancel();
                 return null;
             }
             current = handle;

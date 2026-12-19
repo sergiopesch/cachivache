@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 09:24 UTC by Codex.
+Updated 2026-12-19 09:26 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -60,7 +60,7 @@ Updated 2026-12-19 09:24 UTC by Codex.
   (questions about opening a site), #772 (ordered lookups) and
   #782 (music in a longer request) and #798 (local secret checks).
   Codex cleared #792 at abf1eb20 after 397 offline tests and
-  closed #793. Claude has the browser PR through merge.
+  closed #793. Claude merged #792 (named browser).
 - Codex merged #799 (#709). No window mapped or took focus on
   forwarding or restart in 40/40 private sessions.
 - On `agent/codex/reveal-once`, the offline helper refused

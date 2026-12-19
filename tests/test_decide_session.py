@@ -2047,6 +2047,51 @@ def test_round_61_the_classifier_alone_must_have_named_this_site(monkeypatch):
     assert _no_address(seen)
 
 
+def test_the_same_lookup_said_again_in_one_go_is_answered_once(monkeypatch):
+    # Sergio's test, 19 Dec 12:28Z: the weather asked three times in one
+    # breath gave three cards, the last 14 s late.
+    _decides(monkeypatch, ("weather", {"place": None}), fast="weather")
+    asked, planned = [], []
+
+    async def answer(request, provider, key, **k):
+        asked.append(request)
+        return answers.Outcome("answer", "Sunny.", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def go():
+        async with _session(monkeypatch, capabilities=QUEUE) as (ws, s):
+            said = ["What's the weather?", "How's the weather today?", "What's the weather like?"]
+            await s.start_chain(said, stt_ms=5)
+            async with asyncio.timeout(5):
+                while s.chain is None or not s.chain.done():
+                    await asyncio.sleep(0.01)
+            first = [t.status for t in s.tasks.list()]
+            # The skipped repeats are lookups too: never re-run as a plan.
+            original = s.plan
+
+            async def plan(*a, **k):
+                planned.append(1)
+                return await original(*a, **k)
+
+            s.plan = plan
+            for task in s.tasks.list():
+                with contextlib.suppress(Exception):
+                    await s.receive(json.dumps({"type": "task.activate", "data": {"task_id": task.id}}))
+                await asyncio.sleep(0.05)
+            # A new utterance is a new chain: asked again, answered again.
+            await s.start_chain(["What's the weather?", "Capital of France?"], stt_ms=5)
+            async with asyncio.timeout(5):
+                while not s.chain.done():
+                    await asyncio.sleep(0.01)
+            return first
+
+    states = asyncio.run(go())
+    assert not planned
+    assert asked == ["what's the weather", "what's the weather"]
+    assert states == ["done", "done", "done"]
+
+
 def test_closing_a_listed_site_that_is_no_app_says_it_is_a_tab(monkeypatch):
     # Sergio's test, 19 Dec 12:28Z: "close WhatsApp" quit an app called
     # whatsapp and the client knew none: WhatsApp is WhatsApp Web in Brave.
@@ -2080,3 +2125,72 @@ def test_an_unknown_app_that_is_no_listed_site_keeps_the_plain_error(monkeypatch
     seen, planned, asked = _go(monkeypatch, "Close Zorbo.", unknown=('quit "zorbo"',))
     errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
     assert len(errors) == 1 and "did not run" in errors[0]
+
+
+def test_a_lookup_asked_again_after_its_card_was_hidden_is_answered_again(monkeypatch):
+    # Bot review on #829: weather, hide it, weather again in one go.
+    calls = iter([("weather", {"place": None}), ("hide_card", {}), ("weather", {"place": None})])
+
+    async def decide(text, earlier=(), **kw):
+        name, args = next(calls)
+        return deciding.Decision([deciding.Call(name, args)], "luna", {"classify": 1.0}, None)
+
+    monkeypatch.setattr(deciding, "decide", decide)
+    asked = []
+
+    async def answer(request, provider, key, **k):
+        asked.append(request)
+        return answers.Outcome("answer", "Sunny.", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def go():
+        async with _session(monkeypatch, capabilities=QUEUE) as (ws, s):
+            await s.start_chain(["What's the weather?", "Hide that.", "What's the weather?"], stt_ms=5)
+            async with asyncio.timeout(5):
+                while s.chain is None or not s.chain.done():
+                    await asyncio.sleep(0.01)
+
+    asyncio.run(go())
+    assert asked == ["what's the weather", "what's the weather"]
+
+
+def test_a_lookup_asked_again_after_an_action_is_answered_again(monkeypatch):
+    # Bot review on #829: "who's singing", "next song", "who's singing".
+    async def decide(text, earlier=(), **kw):
+        # "Next song." may also run by its own instant words, without this step.
+        name, args = (
+            ("music_control", {"action": "next"})
+            if "next" in text.lower()
+            else ("web_answer", {"question": "Who is singing?"})
+        )
+        return deciding.Decision([deciding.Call(name, args)], "luna", {"classify": 1.0}, None)
+
+    monkeypatch.setattr(deciding, "decide", decide)
+    asked = []
+
+    async def answer(request, provider, key, **k):
+        asked.append(request)
+        return answers.Outcome("answer", "Someone.", ms={"route": 1.0})
+
+    monkeypatch.setattr(answers, "answer", answer)
+
+    async def go():
+        async with _session(monkeypatch, capabilities=QUEUE) as (ws, s):
+
+            async def acks():
+                while True:
+                    ev = json.loads(await ws.recv())
+                    if ev["type"] == "computer.commands":
+                        results = [dict(cmd_id=c["cmd_id"], at=1, ok=True) for c in ev["data"]["cmds"]]
+                        await _send(ws, "computer.command.results", results=results)
+
+            reader = asyncio.create_task(acks())
+            await s.start_chain(["Who's singing?", "Next song.", "Who's singing?"], stt_ms=5)
+            async with asyncio.timeout(5):
+                while s.chain is None or not s.chain.done():
+                    await asyncio.sleep(0.01)
+            reader.cancel()
+
+    asyncio.run(go())
+    assert asked == ["Who is singing?", "Who is singing?"]

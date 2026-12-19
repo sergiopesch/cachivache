@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 03:46 UTC by Codex.
+Updated 2026-12-19 04:14 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -45,14 +45,16 @@ Updated 2026-12-19 03:46 UTC by Codex.
 - Codex merged #744, #750 and #754. The dot tracks unread cards
   behind notices. Reusing an open GTK window kept focus and
   position. The decorated window was too tall on 1366 × 768.
-- On `agent/codex/before-paint` (#709), the results actor was
-  transparent at the first overlapping paint in 20/20 headless
-  WebKit trials. Delaying withdrawal until after paint failed
-  the test. Zero opacity left the centre selectable. Hiding the
-  actor cleared that check. Claude has review. Codex has safe
-  window teardown and first-frame focus next. Fresh maps still
-  took focus. Keep the prototype offline. GNOME 50 remains unverified.
-  Ask Sergio before installing or enabling the extension.
+- Codex merged #758. Masking before overlap worked in the fixture.
+  Opacity alone left the result selectable, so the test also hides
+  its actor. On `agent/codex/retire-view` (#709), GTK then hid
+  the window and Mutter released it. In 20/20 WebKit trials a new
+  answer stayed unread without a new window or focus change.
+- Claude has review. Codex has the merge after checks, then binding
+  withdrawal to the original request and checking focus on a fresh
+  map. New windows still took focus. This remains a private test on
+  Mutter 48.7. GNOME 50 is unverified. Ask Sergio before installing
+  or enabling the extension.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -65,7 +67,7 @@ Updated 2026-12-19 03:46 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/85c4ee72262bdbeefdda6389f8ab4b910ad0dcf5/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/b4078b4d4a27b9128aaab0ed577e779c9cdb773c/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1876,4 +1878,12 @@ Updated 2026-12-19 03:46 UTC by Codex.
   overlap in 20 WebKit trials on headless Mutter 48.7.
 - Claude merged #756 and has review on #758. Codex has the merge
   after checks, safe window teardown and first-frame focus.
+- No ThinkPad changes. Sergio has #13, #188 and #531.
+
+## 2026-12-19 04:14 UTC, Codex
+- #758 merged. On `agent/codex/retire-view` (#709), GTK and Shell
+  released the window. All 20 WebKit trials kept the first answer
+  read and the new one unread without reopening the window.
+- Claude has review. Codex has the merge after checks, request
+  identity for late withdrawals and first-frame focus.
 - No ThinkPad changes. Sergio has #13, #188 and #531.

@@ -20,10 +20,10 @@ function makeLabel() {
     });
 }
 
-function allocate(label, check, {session, main = Main, monitor} = {}) {
+function allocate(label, check, {session, message, main = Main, monitor} = {}) {
     const context = {};
     const observe = () => ({stable: true, context, monitor});
-    const handle = session ? session.prepare([size], observe, label)
+    const handle = session ? session.prepare(message, [size], observe, label)
         : prepareSurface(global, main, [size], observe, label);
     check(handle, 'no room for the test surface');
     const {x, y, width, height} = handle.rect;
@@ -245,9 +245,32 @@ export async function checkSurface(other, check, waitFor) {
     check(!focusChanged, 'Shell key focus changed');
 }
 
+// No exported method. The test bus delivers unicast signals from two
+// different connections. Only the app is allowed to issue requests.
+async function revealMessage(send, sequence, waitFor) {
+    const bus = Gio.DBus.session;
+    const destination = bus.get_unique_name();
+    const iface = 'org.example.CachivacheTest';
+    let message;
+    const id = bus.signal_subscribe(null, iface, 'Reveal', '/test', null,
+        Gio.DBusSignalFlags.NO_MATCH_RULE, (connection, sender, _path, _iface, _name, args) => {
+            message = {connection, sender, sequence: args.deepUnpack()[0]};
+        });
+    try {
+        if (send)
+            send(`reveal ${destination} ${sequence}`);
+        else
+            bus.emit_signal(destination, '/test', iface, 'Reveal', new GLib.Variant('(u)', [sequence]));
+        await waitFor(() => message, 'missing reveal signal');
+        return message;
+    } finally {
+        bus.signal_unsubscribe(id);
+    }
+}
+
 // Observe only the private fixture's name. Do not start the app or
 // fetch properties. The test process and sender were checked by the caller.
-export async function checkOwner(child, sender, lookupPid, quit, visible, check, waitFor) {
+export async function checkOwner(child, sender, lookupPid, send, visible, check, waitFor) {
     const proxy = await appProxy();
     const bind = process => createSurfaceSession(global, Main, proxy, sender, process, lookupPid);
     // Keep a second child alive while checking the real app's bus name.
@@ -266,7 +289,18 @@ export async function checkOwner(child, sender, lookupPid, quit, visible, check,
         const label = makeLabel();
         let paint, shown = false, checked = false, exposed = false, disabled = false;
         try {
-            const handle = allocate(label, check, {session});
+            // Repeat the first request after disable and rebind. A fresh
+            // actor and free space must not let an old request through.
+            for (const sequence of exit ? [2, 1] : [99]) {
+                const invalid = await revealMessage(exit ? send : null, sequence, waitFor);
+                check(invalid.sender === (exit ? sender : proxy.get_connection().get_unique_name()) &&
+                    invalid.sequence === sequence, 'wrong test signal');
+                let observed = false;
+                const refused = session.prepare(invalid, [size], () => { observed = true; }, label);
+                check(!refused && !observed, 'unauthorized or replayed request reached placement');
+            }
+            const message = await revealMessage(send, exit ? 3 : 2, waitFor);
+            const handle = allocate(label, check, {session, message});
             paint = global.stage.connect('paint-view', () => {
                 if (disabled || proxy.get_name_owner() !== sender) {
                     checked = true;
@@ -282,7 +316,7 @@ export async function checkOwner(child, sender, lookupPid, quit, visible, check,
                 await waitFor(() => shown, 'no paint before teardown');
             }
             if (exit) {
-                quit();
+                send('quit');
                 await waitFor(() => !proxy.get_name_owner(), 'app name still owned');
             } else {
                 session.disable();
@@ -353,7 +387,10 @@ export async function checkAppLaunch(lookupPid, check, waitFor) {
         check(forwarded && !await forwarded.ready, 'forwarded launch inherited the primary');
         await second.wait_check_async(null);
         check(proxy.get_name_owner() === first, 'forwarding changed owner');
-        handle = allocate(label, check, {session});
+        // The desktop entry point has no request interface. Simulate
+        // the bus callback here, using the verified launch.
+        const message = {connection: proxy.get_connection(), sender: first, sequence: 1};
+        handle = allocate(label, check, {session, message});
         await waitFor(() => label.has_allocation(), 'no app label allocation');
         check(handle.reveal(), 'primary could not reveal');
         await waitFor(() => painted, 'no visible paint');
@@ -373,8 +410,11 @@ export async function checkAppLaunch(lookupPid, check, waitFor) {
         const fresh = makeLabel();
         try {
             const request = {stable: true, context: {}};
-            check(!session.prepare([size], () => request, fresh), 'old session accepted a new request');
-            const pending = replacement.prepare([size], () => request, fresh);
+            const nextMessage = {...message, sender: secondOwner};
+            check(!session.prepare({...message, sequence: 2}, [size], () => request, fresh),
+                'old session accepted a new request');
+            check(!replacement.prepare(message, [size], () => request, fresh), 'accepted a stale sender');
+            const pending = replacement.prepare(nextMessage, [size], () => request, fresh);
             check(pending, 'new session refused the same request');
             pending.cancel();
         } finally {

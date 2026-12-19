@@ -308,8 +308,11 @@ for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during rev
     let opacity = 0, hides = 0, reads = 0;
     const label = () => ({...surface, get_opacity: () => opacity, set_opacity: value => { opacity = value; },
         hide: () => { hides++; }});
+    let sequence = 0;
+    const prepare = (observe, actor, serial = ++sequence) =>
+        session.prepare({connection, sender, sequence: serial}, sizes, observe, actor);
     const early = () => { reads++; return request; };
-    check(!session.prepare(sizes, early, label()) && !reads, 'prepared before verification');
+    check(!prepare(early, label()) && !reads, 'prepared before verification');
     if (when === 'disabled during lookup')
         session.disable();
     if (when === 'replaced during lookup') {
@@ -322,18 +325,30 @@ for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during rev
     const ready = await session.ready;
     if (['wrong pid', 'no pid', 'string pid', 'lookup error', 'already exited',
         'disabled during lookup', 'replaced during lookup', 'exit during lookup'].includes(when)) {
-        check(!ready && !hooks.size && !session.prepare(sizes, early, label()) && !reads,
+        check(!ready && !hooks.size && !prepare(early, label()) && !reads,
             'accepted a failed or stale lookup at ' + when);
         continue;
     }
     check(ready && queries === 1, 'missing launch check');
-    const first = session.prepare(sizes, () => request, label());
-    check(first && !session.prepare(sizes, () => request, label()), 'accepted overlapping requests');
+    for (const invalid of [null, {}, {connection: {}, sender, sequence: 99},
+        {connection, sender: ':1.8', sequence: 99}])
+        check(!session.prepare(invalid, sizes, early, label()) && !reads, 'wrong reveal source');
+    for (const bad of [0, -1, 1.1, '3', NaN, Infinity, 2 ** 32])
+        check(!prepare(early, label(), bad) && !reads, 'bad reveal sequence');
+    const refused = ++sequence;
+    const large = [{width: 1000, height: 1000}];
+    check(!session.prepare({connection, sender, sequence: refused}, large, () => request, label()),
+        'placed an oversized label');
+    check(!prepare(early, label(), refused) && !reads, 'retried a refused request');
+    const first = prepare(() => request, label());
+    check(first && !prepare(() => request, label()), 'accepted overlapping requests');
     first.cancel();
+    for (const replay of [sequence, sequence - 1, refused])
+        check(!prepare(early, label(), replay) && !reads, 'retried a busy or cancelled request');
     function observe() {
         reads++;
         if (when === 'during prepare' && reads === 1) {
-            check(!session.prepare(sizes, () => request, label()), 'nested prepare');
+            check(!prepare(() => request, label()), 'nested prepare');
             session.disable();
             env.get_window_actors = () => { lateReads++; return actors; };
         }
@@ -341,7 +356,7 @@ for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during rev
             changed();
         return request;
     }
-    const next = session.prepare(sizes, observe, label());
+    const next = prepare(observe, label());
     first.cancel();
     if (when === 'during prepare')
         check(!next && !lateReads, 'read the desktop after disable');
@@ -370,8 +385,21 @@ for (const when of ['lost', 'replaced', 'disable', 'during prepare', 'during rev
     paint?.();
     changed();
     session.disable();
-    check(queries === 1 && !next?.reveal() && !session.prepare(sizes, observe, label()) && reads === count,
+    check(queries === 1 && !next?.reveal() && !prepare(observe, label()) && reads === count,
         'retired session revived at ' + when);
+    if (when === 'disable') {
+        const rebound = createSurfaceSession(env, watchedMain(signals), proxy, sender, child, lookup);
+        check(await rebound.ready, 'could not rebind the same launch');
+        const last = {connection, sender, sequence: sequence - 1};
+        check(!rebound.prepare(last, sizes, early, label()) && reads === count, 'rebind reset the sequence');
+        const final = {...last, sequence: 0xffffffff};
+        const end = rebound.prepare(final, sizes, early, label());
+        check(end, 'refused the last uint32');
+        end.cancel();
+        check(!rebound.prepare({...last, sequence: 1}, sizes, early, label()), 'wrapped to the first request');
+        rebound.disable();
+        check(!hooks.size, 'rebind left an observer');
+    }
 }
 
 // Reuse never substitutes another free position. A later unmap,

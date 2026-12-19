@@ -404,6 +404,37 @@ This cannot authenticate a separately started app or protect against
 a modified installation. GNOME 50 and configured services still need
 separate verification.
 
+## One reveal per request
+
+In the offline prototype, wait for launch verification before
+listening for requests. Call `session.prepare(message, sizes, observe, actor)`
+once for a new result. Build `message` inside Shell.
+
+- Take `connection` and `sender` directly from the receiving D-Bus
+  callback. They must match the connection used to check the launch
+  and the verified unique name. Never read them from the payload.
+- The app supplies only `sequence`, an increasing positive uint32
+  for that launch. Never wrap or reset it when the helper reconnects.
+  At exhaustion refuse further requests for that launch.
+- An authenticated sequence is spent before checking for a busy slot
+  or reading the desktop. A cancellation or a failed placement cannot
+  be retried when a gap opens. A foreign sender cannot advance the
+  counter. Shell keeps only the largest number for each live child
+  handle, including across a rebind to the same handle.
+
+The [owner tests](#checking-the-launched-process) use unicast signals
+on a private bus. Shell sends itself 99, which must be refused. The GTK
+fixture sends 2 and gets a placement. After disable and rebind, 2 and 1
+must be rejected without observing the desktop. Only 3 can place a new
+label. The separate desktop launcher check simulates message metadata
+and verifies that a replacement process can start at 1 with a new sender.
+
+A sequence prevents duplicate placement. It cannot tell whether the
+person still wants to see the result. Before integration, bind the
+request to a live result and its deadline, cancel it on Stop or mask,
+and drop undelivered work on disconnect. The installed app has no
+request interface.
+
 ## App exit and helper disable
 
 The pending case keeps a label transparent after allocation. The
@@ -413,8 +444,7 @@ Both labels must be hidden by the first paint after disable or
 notification of owner loss. Neither a late reveal nor another
 owner of the same name can revive a session.
 
-- Use `session.prepare(sizes, observe, actor)` for one placement at a
-  time. Cancel the old handle before preparing another. An ordinary
+- Keep one placement at a time. Cancel the old handle before preparing another. An ordinary
   withdrawal frees the slot. Call `session.disable()` before tearing
   down the helper. Disable and any owner change end the session and
   cancel even a placement waiting for allocation.

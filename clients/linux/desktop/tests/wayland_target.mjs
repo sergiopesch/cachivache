@@ -120,10 +120,10 @@ export async function run() {
         const mode = GLib.getenv('CACHIVACHE_TEST_SURFACE');
         if (mode === 'pending-owner' || mode === 'visible-owner') {
             const {checkOwner} = await import('./wayland_surface.mjs');
-            await checkOwner(child, sender, lookupPid, () => send('quit'),
+            await checkOwner(child, sender, lookupPid, send,
                 mode === 'visible-owner', check, waitFor);
             check(mapped === 1, 'owner test opened a window');
-            print('Owner check passed. Disable and app exit retired the label.');
+            print('Owner check passed. Rejected foreign and replayed requests. Disable and app exit retired the label.');
             return;
         }
         if (mode === 'overview' || mode === 'lock') {

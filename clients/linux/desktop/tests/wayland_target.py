@@ -133,6 +133,13 @@ def command(_source, _condition):
     global populating
     line = sys.stdin.readline().removesuffix("\n")
     command_name, _, request_id = line.partition(" ")
+    if command_name == "reveal":
+        # Send only a synthetic sequence number to the private Shell runner.
+        destination, sequence = request_id.split()
+        app.get_dbus_connection().emit_signal(
+            destination, "/test", "org.example.CachivacheTest", "Reveal", GLib.Variant("(u)", (int(sequence),))
+        )
+        return GLib.SOURCE_CONTINUE
     if line == "prepare":
         if result.get_mapped() or not app.window.get_mapped():
             raise RuntimeError("expected the status page before reuse")

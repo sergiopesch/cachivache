@@ -61,8 +61,16 @@ Clutter which actor would receive a pointer event, without sending
 one. It must pick the result before overlap and exclude it once
 the other window moves away.
 
-The fixture then asks GTK to hide the shared window over the private
-test pipe. Closing it would dismiss the results. GTK checks that the
+The fixture uses the same GTK window for two requests. GTK returns a
+fresh ID for each one on the private pipe. Leaving the results page
+revokes the first ID when its widget unmaps. Shell sends that old
+withdrawal on the status page and again after the new result paints.
+Both must be ignored, as must a missing ID and a valid ID with extra
+data. Only the current ID can retire the result. GTK consumes it
+before hiding the window, so a duplicate must also be ignored.
+
+After masking, Shell sends the withdrawal for the current request.
+Closing the window would dismiss the results. GTK checks that the
 view unmapped and the Results toggle reset. Shell independently waits
 for the window's `unmanaged` signal and the actor's `destroy` signal.
 The actor must stay unmapped until destruction. A background update
@@ -93,9 +101,10 @@ reuse verdicts. With Mutter 48.7 here the 480 × 680 GTK view had a
 602 × 802 buffer including shadows. On the shorter display, reuse was
 refused because the buffer exceeded the 736-pixel work area. On the
 taller display, the in-place switch kept focus and bounds stable.
-Look for `Withdrawal check passed` and `Retirement check passed`
-on the taller display. The default test uses a label in the real status
-window. With WebKitGTK 6.0 installed, repeat the taller run with
+Look for `Withdrawal check passed`, `Request check passed` and
+`Retirement check passed` on the taller display. The default test
+uses a label in the real status window. With WebKitGTK 6.0 installed,
+repeat the taller run with
 `CACHIVACHE_TEST_WEBKIT=1` beside `GDK_BACKEND=wayland` inside
 `env -i`. That run embeds the real stage, sends a synthetic weather
 answer and waits for the renderer to report a second, unread answer
@@ -162,9 +171,11 @@ further frames arrive.
 Withdrawal must synchronously suppress the surface. A message to GTK
 could arrive a frame late. On Mutter 48.7, zero opacity alone left the
 actor selectable. Only the fixture sets opacity and hides its own actor.
-The pipe simulates a trusted withdrawal after masking. Real integration
-still needs authenticated, request-specific cancellation so a late
-withdrawal cannot hide a newer request. Keep it disconnected.
+The private pipe tests delayed delivery to GTK. The ID correlates a
+reply with a request and does not authenticate a peer. Real integration
+must authenticate the connection, bind the Shell guard to the same
+request before it can mask an actor and invalidate both ends on
+disconnect. Keep it disconnected.
 
 The GNOME 50 APIs, bounds of actual painted content, ownership checks and
 first-frame and focus behaviour still need verification in Shell.

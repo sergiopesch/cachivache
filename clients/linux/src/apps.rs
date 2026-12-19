@@ -517,6 +517,33 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         true
     }
 
+    fn supports_url_in_app(&self) -> bool {
+        true
+    }
+
+    fn open_address_in(&self, name: &str, address: &str) -> Result<&'static str, String> {
+        if !web_url(address) {
+            return Err("bad_command: open takes a browser name and a plain https address".into());
+        }
+        let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("no HOME")?;
+        let data_home = std::env::var("XDG_DATA_HOME").ok();
+        let data_dirs = std::env::var("XDG_DATA_DIRS").ok();
+        let dirs = app_dirs(&home, data_home.as_deref(), data_dirs.as_deref());
+        // An installed app by name only: never a folder, never a guess.
+        let app = match self.index.borrow_mut().resolve(&dirs, name, &[], OpenScope::AppOnly)? {
+            Target::App(app) => app,
+            Target::Folder(_) => return Err(format!("unknown_app: \"{name}\" is not an app")),
+        };
+        let entry = std::fs::read_to_string(&app.path).unwrap_or_default();
+        if !takes_web_address(&entry) {
+            return Err(format!("bad_command: \"{}\" is not a web browser", app.name));
+        }
+        // `gio launch FILE ARG` hands the address to the entry's `%u`.
+        let args: Vec<std::ffi::OsString> = vec!["launch".into(), app.path.into_os_string(), address.into()];
+        run_helper("gio", &args, GIO_WAIT).map_err(|e| format!("{e} (opening a web address in \"{name}\")"))?;
+        Ok("gio-launch-url")
+    }
+
     fn quit(&self, name: &str) -> Result<&'static str, String> {
         let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("no HOME")?;
         let data_home = std::env::var("XDG_DATA_HOME").ok();
@@ -683,6 +710,33 @@ impl freefall_client_core::backend::Launcher for GioLauncher {
         run_helper("gio", &args, GIO_WAIT).map_err(|e| format!("{e} (opening \"{name}\")"))?;
         Ok(via)
     }
+}
+
+/// The desktop entry `text` is a web browser that takes an address: it says
+/// it handles https, it is in the WebBrowser category, and its main `Exec`
+/// has a place for one (`%u` or `%U`). An app that only registers for https
+/// links (a chat app, a helper whose Exec is `false`) is not one.
+pub fn takes_web_address(text: &str) -> bool {
+    let mut in_main = false;
+    let (mut https, mut browser, mut place) = (false, false, false);
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') {
+            in_main = line == "[Desktop Entry]";
+            continue;
+        }
+        if !in_main {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        match k.trim() {
+            "MimeType" => https = v.split(';').any(|m| m.trim() == "x-scheme-handler/https"),
+            "Categories" => browser = v.split(';').any(|c| c.trim() == "WebBrowser"),
+            "Exec" => place = v.split_whitespace().any(|a| a == "%u" || a == "%U"),
+            _ => {}
+        }
+    }
+    https && browser && place
 }
 
 /// How a running app's processes are told apart: by the systemd scope or
@@ -1142,6 +1196,41 @@ mod tests {
         // The same id from two data dirs is one app.
         let same = vec![editor("org.gnome.TextEditor"), editor("org.gnome.TextEditor")];
         assert!(resolve("text editor", &same, &f).is_ok());
+    }
+
+    #[test]
+    fn only_a_web_browser_entry_takes_an_address() {
+        let entry = |mime: &str, cats: &str, exec: &str| {
+            format!(
+                "[Desktop Entry]\nType=Application\nName=X\nMimeType={mime}\nCategories={cats}\nExec={exec}\n\n[Desktop Action new-window]\nExec=/snap/bin/x --new-window %u\n"
+            )
+        };
+        let https = "text/html;x-scheme-handler/http;x-scheme-handler/https;";
+        assert!(takes_web_address(&entry(
+            https,
+            "Network;WebBrowser;",
+            "/snap/bin/firefox %u"
+        )));
+        assert!(takes_web_address(&entry(
+            https,
+            "Network;WebBrowser;",
+            "/usr/bin/env A=1 /snap/bin/brave --flag %U"
+        )));
+        // Registered for https links, but not a browser.
+        assert!(!takes_web_address(&entry(https, "Utility;", "chatgpt %U")));
+        // A browser entry with no place for an address (only its action has one).
+        assert!(!takes_web_address(&entry(
+            https,
+            "Network;WebBrowser;",
+            "/usr/bin/false"
+        )));
+        // Not an https handler.
+        assert!(!takes_web_address(&entry(
+            "text/html;",
+            "Network;WebBrowser;",
+            "/usr/bin/x %u"
+        )));
+        assert!(!takes_web_address(""));
     }
 
     #[test]

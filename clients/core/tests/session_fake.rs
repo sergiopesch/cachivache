@@ -401,6 +401,31 @@ fn linux_advertises_app_only_and_keeps_plain_open_unchanged() {
     let results = command(&mut brain, &mut c, json!([cmd("c3", r#"quit "Brave""#)]));
     assert_eq!(results[0]["ok"], json!(true), "{results:?}");
     assert_eq!(h.opened.borrow().last().unwrap().0, "quit:Brave");
+    // A full-screen session may show an address in a named browser.
+    assert!(
+        create["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("open.url_in_app"))
+    );
+    let mut site = cmd("c4", r#"open "Firefox""#);
+    site["address"] = json!("https://github.com/");
+    let results = command(&mut brain, &mut c, json!([site]));
+    assert_eq!(results[0]["ok"], json!(true), "{results:?}");
+    assert_eq!(h.opened.borrow().last().unwrap().0, "https://github.com/ in Firefox");
+    // Anything but a plain https address is refused before the launcher.
+    for bad in [
+        "http://github.com/",
+        "https://github.com/ --new-window",
+        "file:///etc/passwd",
+        "github.com",
+    ] {
+        let mut site = cmd("c5", r#"open "Firefox""#);
+        site["address"] = json!(bad);
+        let results = command(&mut brain, &mut c, json!([site]));
+        assert_eq!(results[0]["ok"], json!(false), "{bad}: {results:?}");
+        assert_eq!(h.opened.borrow().last().unwrap().0, "https://github.com/ in Firefox");
+    }
 }
 
 fn drive_session() -> (Client<MemTransport>, Brain, FakeHandles) {

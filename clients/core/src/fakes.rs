@@ -238,6 +238,18 @@ impl Launcher for FakeLauncher {
         true
     }
 
+    fn supports_url_in_app(&self) -> bool {
+        true
+    }
+
+    fn open_address_in(&self, name: &str, address: &str) -> Result<&'static str, String> {
+        // Recorded beside the opens, marked, so tests can tell them apart.
+        self.opened
+            .borrow_mut()
+            .push((format!("{address} in {name}"), OpenScope::AppOnly));
+        Ok("fake-url-in-app")
+    }
+
     fn quit(&self, name: &str) -> Result<&'static str, String> {
         // Recorded beside the opens, marked, so tests can tell them apart.
         self.opened

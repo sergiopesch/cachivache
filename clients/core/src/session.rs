@@ -225,6 +225,11 @@ impl<T: Transport> Client<T> {
         if self.cfg.platform.as_deref() == Some("linux") && target_app.is_none() && self.launcher.supports_quit() {
             capabilities.push(CAPABILITIES[17].to_string());
         }
+        // A web address in a named browser acts on the whole desktop too.
+        if self.cfg.platform.as_deref() == Some("linux") && target_app.is_none() && self.launcher.supports_url_in_app()
+        {
+            capabilities.push(CAPABILITIES[18].to_string());
+        }
         if self.cfg.hands_free {
             capabilities.push(CAPABILITIES[10].to_string());
         }
@@ -618,6 +623,9 @@ impl<T: Transport> Client<T> {
             return Ok(json!({ "via": "hid-events", "released": released }));
         }
         if let Line::Open { target } = &line {
+            if let Some(address) = &c.address {
+                return self.open_address_in(target, address);
+            }
             return self.open(target, c.app_only == Some(true));
         }
         if let Line::Quit { target } = &line {
@@ -829,6 +837,25 @@ impl<T: Transport> Client<T> {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+    }
+
+    /// `open "Browser"` with an `address`: full-screen sessions only, a
+    /// plain https address, never the address as the app name.
+    fn open_address_in(&self, name: &str, address: &str) -> Result<Value, String> {
+        if !matches!(self.cfg.scope, CaptureScope::FullScreen { .. }) {
+            return Err("bad_command: an address in a named browser needs a full-screen session".into());
+        }
+        let plain = address.starts_with("https://")
+            && address.len() <= 200
+            && !address.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"');
+        if !plain || name.contains("://") {
+            return Err("bad_command: open takes a browser name and a plain https address".into());
+        }
+        if self.cfg.mode == Mode::DryRun {
+            return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
+        }
+        let via = self.launcher.open_address_in(name, address)?;
+        Ok(json!({ "via": via }))
     }
 
     fn open(&self, name: &str, app_only: bool) -> Result<Value, String> {

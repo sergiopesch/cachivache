@@ -154,6 +154,19 @@ pub trait Launcher {
         false
     }
 
+    /// Opt in only when `open_address_in` is implemented.
+    fn supports_url_in_app(&self) -> bool {
+        false
+    }
+
+    /// Show the https `address` in the installed web browser `name` (a
+    /// tab or a window of that browser, as it chooses). Never the default
+    /// browser, never an app that is not a web browser. Returns how it was
+    /// done (for `via`). Called only outside dry-run, full-screen sessions.
+    fn open_address_in(&self, _name: &str, _address: &str) -> Result<&'static str, String> {
+        Err("bad_command: this client cannot open an address in a named browser".into())
+    }
+
     /// Opt in only when `quit` is implemented.
     fn supports_quit(&self) -> bool {
         false

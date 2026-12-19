@@ -494,6 +494,11 @@ def test_a_session_with_a_target_or_on_macos_is_not_blind(monkeypatch):
         "Tell me about OpenAI.",
         "El abrigo es azul.",
         "What time does the movie start?",
+        # Codex on #825, fourth round: taken back, or not the app asked for.
+        "Open Brave, actually no, cancel that.",
+        "Open Brave? No, leave it alone.",
+        "Start a timer for five minutes.",
+        "Please open the downloads page in Firefox.",
     ],
 )
 def test_a_blind_close_or_hide_never_sends_an_open_even_on_the_first_turn(monkeypatch, said):

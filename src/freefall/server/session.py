@@ -3575,6 +3575,12 @@ class Session:
         re.I,
     )
     _MINIMISE = re.compile(r"\bminim\w*", re.I)
+    # Taken back in the same breath (Codex on #825): nothing is opened.
+    _WITHDRAWN = re.compile(
+        r"\b(?:cancel(?: that| it)?|never ?mind|actually,? no|no,? (?:leave|wait|stop)|leave it|forget (?:it|that)"
+        r"|olv[ií]dalo|d[eé]jalo|cancela\w*|mejor no|no,? espera)\b",
+        re.I,
+    )
 
     def planner_may_open(self, said: str) -> bool:
         """Outside the full-screen Linux session, always. There, only for
@@ -3583,7 +3589,12 @@ class Session:
         if not self.screen_unreachable():
             return True
         text = said.replace("\u2019", "'")
-        if self._NOT_OPEN.search(text) or self._MINIMISE.search(text) or self._NO_OPEN.search(text):
+        if (
+            self._NOT_OPEN.search(text)
+            or self._MINIMISE.search(text)
+            or self._NO_OPEN.search(text)
+            or self._WITHDRAWN.search(text)
+        ):
             return False
         return bool(self._LAUNCH.search(text))
 
@@ -3605,7 +3616,11 @@ class Session:
         # app he asked to close or minimise go out. Enforced in dispatch.
         executor = getattr(b, "executor", None)
         if executor is not None:
-            executor.no_opens = not self.planner_may_open(request or t.title)
+            said = request or t.title
+            # The one thing the planner may open there: an app his words name.
+            executor.opens_only_in = (
+                (said if self.planner_may_open(said) else "") if self.screen_unreachable() else None
+            )
         try:
             await self._drop_working()  # the planner hides the stage; nothing waits under the mask
             await self.publish_tasks()

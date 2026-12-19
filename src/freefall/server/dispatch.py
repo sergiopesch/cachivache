@@ -1,6 +1,7 @@
 """Per-run bridge from the streaming planner to an acknowledging client."""
 
 import base64
+import re
 import time
 import uuid
 from io import BytesIO
@@ -337,7 +338,9 @@ class WireSink(Executor):
         # True only while the brain runs its own `quit` line for a request
         # that named the app: a model never quits one.
         self.quit_ok = False
-        self.no_opens = False  # set per plan: no launch asked for, in the full-screen Linux session
+        # Set per plan in the full-screen Linux session: his words, when they
+        # ask to launch something (else ""); None elsewhere (no limit).
+        self.opens_only_in = None
         self.clipboard_said = False
 
     async def execute(self, cmd, frame):
@@ -359,8 +362,10 @@ class WireSink(Executor):
                 return ExecResult(cmd, error="bad_command: open takes an app or folder name, not an address")
         if cmd.verb == "open" and self.address is not None and "open.url_in_app" not in s.capabilities:
             return ExecResult(cmd, error="bad_command: this client cannot open an address in a named browser")
-        if cmd.verb == "open" and self.no_opens:
-            return ExecResult(cmd, error="bad_command: nothing he said asks to open an app here")
+        if cmd.verb == "open" and self.opens_only_in is not None:
+            name = " ".join(str(cmd.args.get("text", "")).split())
+            if not name or not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", self.opens_only_in, re.I):
+                return ExecResult(cmd, error="bad_command: he did not ask to open that here")
         if cmd.verb == "quit" and not (self.quit_ok and "quit.app" in s.capabilities):
             return ExecResult(cmd, error="bad_command: only a spoken request that names the app quits it")
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:

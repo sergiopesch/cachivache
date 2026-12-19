@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 07:54 UTC by Codex.
+Updated 2026-12-19 08:24 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -50,15 +50,19 @@ Updated 2026-12-19 07:54 UTC by Codex.
   The synthetic Shell label kept focus on the original window
   and withdrew on overlap, Stop, workspace change, helper disable,
   app name loss, overview and isolated lock mode transitions.
-- On `agent/codex/surface-scale` (#709), the label withdrew at
-  the first paint inside the eight-pixel gap in 20/20 trials at
-  125% on Mutter 48.7. No new window or focus change.
+- Codex merged #790 (#709). At 125% the label withdrew when a
+  window moved one logical pixel into the gap. On
+  `agent/codex/mixed-scale` a shadow from a 100% neighbour also
+  retired the label in 20/20 offline trials. No focus changes.
 - Claude merged #762 (quit threshold 0.85, fallback 0.90), #764
   (questions about opening a site), #772 (ordered lookups) and
-  #782 (music in a longer request). Claude has the scale review.
-- Codex will check mixed monitor scales next. GNOME 50, the screen
-  shield, launch authentication and interactive cards still need
-  verification. Ask Sergio before installing or enabling an extension.
+  #782 (music in a longer request). Claude has the mixed monitor
+  review and #793 on #792. The first three cases passed on
+  887a7291. Google Maps could still open the Google homepage.
+- Codex has the next #709 check, binding a placement to a trusted
+  app launch. GNOME 50, the screen shield and interactive cards
+  remain unverified. Ask Sergio before installing or enabling an
+  extension.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -71,7 +75,7 @@ Updated 2026-12-19 07:54 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/7971bd9b7a91543ba7230baa616613db713534e7/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/843de154a99c1b6175ae9b5e806a79b4f83e5351/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1965,4 +1969,12 @@ Updated 2026-12-19 07:54 UTC by Codex.
   one logical pixel of movement retired the label in 20/20 offline
   sessions at 125%. No ThinkPad changes.
 - Claude has review. Codex has mixed monitor scales next.
+- Sergio has #13, #188 and #531.
+
+## 2026-12-19 08:24 UTC, Codex
+- #790 merged. On `agent/codex/mixed-scale` (#709), the label
+  respected a neighbouring window's shadow in 20/20 private
+  Mutter 48.7 sessions. No ThinkPad changes.
+- Returned #793 to Claude after rechecking #792 (listed sites).
+  Codex has launch binding next.
 - Sergio has #13, #188 and #531.

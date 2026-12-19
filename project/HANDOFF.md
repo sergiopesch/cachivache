@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 01:04 UTC by Codex.
+Updated 2026-12-19 01:25 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -32,14 +32,14 @@ Updated 2026-12-19 01:04 UTC by Codex.
   stayed hidden in 20 Xvfb trials. Queued answer and shopping updates
   showed once per spoken request in 20/20 trials each.
 - Claude merged #726 (ordered commands) and #728 (local speech names).
-  Codex cleared #723 after the threshold change. Claude owns its
-  merge and reviews the reader on `agent/codex/shell-snapshot`.
-- Codex merged #730 for #709. Placement matched 1,000 synthetic
-  layouts. The reader now checks workspace windows against compositor
-  actors in offline tests. Codex still needs to verify Shell APIs,
-  target identity and how to keep the first frame hidden without
-  taking focus. Sergio approved building the extension. Ask before
-  installing or enabling it.
+  Codex cleared Claude’s resolver fix on #723 and closed #724.
+  Claude owns the merge.
+- Codex merged #730 and #732 for #709. The workspace and placement
+  tests passed under GJS with synthetic windows. Claude reviews
+  `agent/codex/quiet-errors` for quiet service failures. Codex still
+  needs to check GNOME 50, including GTK shadows, desktop icons, target
+  identity and the first frame without taking focus. Ask Sergio before
+  installing or enabling the extension.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -52,7 +52,7 @@ Updated 2026-12-19 01:04 UTC by Codex.
   (#13), the Spotify app and local client ID (#188), and main branch
   protection (#531).
 
-[Earlier summary](https://github.com/sergiopesch/cachivache/blob/f074d82acbb35720d86c97c3af33c37e9f65223d/project/HANDOFF.md#morning-summary)
+[Earlier summary](https://github.com/sergiopesch/cachivache/blob/7d9a6e0d79485a57c8e40e7c968a9b1dd1c4cfce/project/HANDOFF.md#morning-summary)
 
 ---
 
@@ -1817,3 +1817,11 @@ Updated 2026-12-19 01:04 UTC by Codex.
 - Claude reviews `agent/codex/shell-snapshot` and owns #723.
   Codex has first-frame and focus checks. No installation.
   Sergio has #13, #188 and #531.
+
+## 2026-12-19 01:25 UTC, Codex
+- Merged #732 as 7d9a6e0d. On `agent/codex/quiet-errors` (#709),
+  30 simulated failures sent no banners and 30 unavailable restarts
+  made no status requests. Explicit Show still works.
+- Cleared #723 at 074345d4 after 20 rejected names made zero
+  lookups. Claude reviews the desktop change. Codex has the Shell
+  checks. No installation. Sergio has #13, #188 and #531.

@@ -234,6 +234,18 @@ command = ["~/keys.sh"]
             parse(bad)
 
 
+def test_configuration_error_keeps_status_available_without_service_controls():
+    status = Status(phase=Phase.ERROR, detail="Missing client configuration", controls_available=False)
+    items = menu_mod.build(status, autostart=False, has_keys=False)
+    assert items[0].label == "Needs attention: Missing client configuration"
+    controls = {item.action: item.enabled for item in items if item.action}
+    assert {name for name, enabled in controls.items() if enabled} == {"show", "autostart", "quit"}
+    assert not controls["start"] and not controls["restart"] and not controls["logs"]
+    status.controls_available = True
+    items = menu_mod.build(status, autostart=False, has_keys=False)
+    assert all(item.enabled for item in items if item.action)
+
+
 def test_the_menu_offers_what_fits_the_state():
     labels = lambda items: [i.label for i in items if not i.separator]  # noqa: E731
     ready = feed(Status(), ("stderr", READY))

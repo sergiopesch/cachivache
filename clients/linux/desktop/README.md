@@ -19,7 +19,13 @@ clients/linux/desktop/install.sh --uninstall
   and Quit.
 - **Status window** (GTK 4 + libadwaita): the state at a glance, the last
   requests with their times, and the state of each part.
-- **A notification** when a part fails, with the reason.
+- **Needs attention** in the top bar when a service fails. Open the
+  menu or status window for the reason. Failures and retries stay quiet,
+  even when the panel has no indicator host. You can still open
+  Cachivache from the app grid. If the service configuration cannot
+  load, Start, Restart and Open logs folder are unavailable until you
+  fix the configuration and relaunch. On systems without GTK, explicitly
+  asking for status still shows a notification.
 
 ### Viewing results
 

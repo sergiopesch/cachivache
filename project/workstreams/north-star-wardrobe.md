@@ -32,6 +32,10 @@ Codex is building the Shell workspace snapshot for #709 on
 `agent/codex/shell-snapshot`. Check the placement path with synthetic
 actors and work areas. Keep window data in Shell. No installation.
 
+Codex is keeping service failures and unavailable controls quiet
+on `agent/codex/quiet-errors` (#709). Retain explicit status access
+and check the desktop fallbacks on a private bus.
+
 Codex is checking delayed card actions across Stop and replay on
 `agent/codex/stage-clicks` (#506, #261).
 

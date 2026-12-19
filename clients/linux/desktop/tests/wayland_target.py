@@ -30,6 +30,8 @@ other.set_default_size(240, 180)
 app.window = StatusWindow(app, app.do)
 cancel_switch = os.environ.get("CACHIVACHE_TEST_CANCEL_SWITCH") == "1"
 cancel_delivery = os.environ.get("CACHIVACHE_TEST_CANCEL_DELIVERY") == "1"
+cancel_observed = os.environ.get("CACHIVACHE_TEST_CANCEL_OBSERVED") == "1"
+cancelled = cancel_switch or cancel_delivery or cancel_observed
 
 
 def on_results(available, reveal=False, *, unread):
@@ -44,8 +46,8 @@ def on_results(available, reveal=False, *, unread):
         populating = False
         print("populate", flush=True)
     elif "c_late" in results:
-        expected = prior | ({"c_late"} if cancel_switch else {"c_first", "c_late"})
-        expected_unread = len(expected) if cancel_switch or cancel_delivery else 1
+        expected = (prior if cancel_switch else delivered_ids) | {"c_late"}
+        expected_unread = len(expected) if cancelled else 1
         if app.window.get_visible() or unread != expected_unread or results != expected:
             raise RuntimeError("hidden update reopened the view or lost a result")
         print("background", flush=True)
@@ -96,7 +98,12 @@ if os.environ.get("CACHIVACHE_TEST_WEBKIT") == "1":
                         and live.state == message["state"]
                         and self._mapped()
                     ):
+                        new_heading = cid not in self.held
                         self.held[cid] = raw
+                        # Let Shell stop after the last matching heading arrives,
+                        # while confirmation is still outstanding. Never send text.
+                        if cancel_observed and new_heading and self.held.keys() == delivered_ids:
+                            print(f"observed {awaiting_confirmation}", flush=True)
                     return
             super()._from_page(manager, value)
 
@@ -117,6 +124,7 @@ print(json.dumps(dict(sender=app.get_dbus_connection().get_unique_name(), status
 # One trusted pipe per launch. The shared window, PID and GTK ID stay
 # the same across requests, so none of them identifies a withdrawal.
 prior = {"c_prior"} if os.environ.get("CACHIVACHE_TEST_POPULATED") == "1" else set()
+delivered_ids = prior | {"c_first"}
 populating = False
 active_request = None
 pending_request = None
@@ -392,12 +400,14 @@ def command(_source, _condition):
             raise RuntimeError("withdrawal lost the result or reopened the view")
         if app.stage_window:
             state = app.stage_window.state
-            expected = prior if cancel_switch else prior | {"c_first"}
+            if app.stage_window.held:
+                raise RuntimeError("retired view retained heading observations")
+            expected = prior if cancel_switch else delivered_ids
             # The delivery reply can precede WebKit's "shown" message.
             # Check all live IDs now and the full result set on c_late.
             if set(state.live) != expected or not prior.issubset(state.results):
                 raise RuntimeError("withdrawal lost an answer")
-            if cancel_switch or cancel_delivery:
+            if cancelled:
                 if state.unread != len(state.results) or app.unread_results != max(1, state.unread):
                     raise RuntimeError("masked answer counted as viewed")
             elif state.results != expected or state.unread or app.unread_results:
@@ -434,6 +444,12 @@ def command(_source, _condition):
         if request_id != active_request:
             print("stale", flush=True)
             return GLib.SOURCE_CONTINUE
+        if cancel_observed:
+            stage = app.stage_window
+            if awaiting_confirmation != request_id or stage.held.keys() != delivered_ids:
+                raise RuntimeError("retired before WebKit observed every heading")
+            if stage.state.unread != len(stage.held) or app.unread_results != len(stage.held):
+                raise RuntimeError("observed heading counted without confirmation")
         forget_request()  # consume before calling GTK, even if a signal re-enters
         # Only this fixture's shared view. Closing it would dismiss the
         # cards, so hide it instead and leave the result available.

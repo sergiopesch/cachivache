@@ -86,10 +86,11 @@ The fixture separates three events on the same one-use request.
    result. It counts a result as read only after both confirmation
    and a matching heading observation. Unmapping drops the observations.
 
-With the default empty page, each cancellation test calls the guard's stop function just after
-writing a command and before reading the reply. The actor must
-leave the pick tree immediately and stay masked through a Shell paint
-after the reply.
+In all three cancellation tests, stopping the guard must remove the
+actor from pointer picking immediately and keep it masked through the
+next Shell paint. The first two stop just after writing the command,
+before reading the reply, and check another paint after the reply.
+With the default empty page, expect the following outcomes.
 
 - During the switch, the answer never reaches the label or WebKit.
   Only the next background answer is unread.
@@ -97,6 +98,11 @@ after the reply.
   confirmation. The first answer and the next background answer both
   remain unread in WebKit. This withdraws the placement of a live
   result. Stopping a task or dismissing its card is a separate action.
+- After WebKit reports every matching heading, GTK sends the request ID
+  to Shell. Shell stops the guard before confirming placement. GTK
+  checks that the observations are still held at withdrawal and drops
+  them on retirement. Both answers stay unread. A late confirmation
+  must fail.
 
 In the normal run, calling the old guard's stop function must leave
 the result visible. GTK rejects withdrawals for the original view
@@ -173,8 +179,8 @@ answer and waits for the renderer to report a second, unread answer
 after withdrawal. The first answer must remain available and read.
 Only the new answer should count toward the unread badge.
 
-For both the label and WebKit, rerun at 1366 × 960 with one of the
-following flags at a time inside `env -i`. Check for
+Rerun at 1366 × 960 with one flag at a time inside `env -i`. The first
+two work with either the label or WebKit. Check for
 `Retirement check passed` on every run. On the software renderer here,
 use `WEBKIT_DISABLE_DMABUF_RENDERER=1` for WebKit in that environment.
 
@@ -182,6 +188,7 @@ use `WEBKIT_DISABLE_DMABUF_RENDERER=1` for WebKit in that environment.
 | --- | --- |
 | `CACHIVACHE_TEST_CANCEL_SWITCH=1` | `Cancellation check passed` |
 | `CACHIVACHE_TEST_CANCEL_DELIVERY=1` | `Delivery check passed` |
+| `CACHIVACHE_TEST_CANCEL_OBSERVED=1` (WebKit only) | `Observation check passed` |
 
 To test an existing answer, add `CACHIVACHE_TEST_POPULATED=1` to
 the taller WebKit run. Repeat without cancellation and with each
@@ -196,6 +203,7 @@ background answer.
 | Confirmed before overlap | 1 | Only the final answer. Both earlier headings were observed. |
 | Cancelled during the switch | 2 | The previous and final answers. Delivery was skipped. |
 | Cancelled during delivery | 3 | All three answers. Shell never confirmed the placement. |
+| Cancelled after heading observations | 3 | Both observed answers and the final answer. |
 
 The fixture inspects actor state. It cannot certify the final pixels,
 keyboard focus on a new map, input routing across the whole surface

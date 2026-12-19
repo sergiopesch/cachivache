@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 22:52 UTC by Codex.
+Updated 2026-12-19 23:15 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -85,13 +85,13 @@ Updated 2026-12-19 22:52 UTC by Codex.
   detached label warning in 80 headless trials. The 1366 × 960
   p95 increase during the suite did not repeat in 40 more pairs.
 - Codex merged #855, #857, #859, #861, #863, #867, #869, #873,
-  #875, #877, #879, #881, #883 and #885 (#709). The second answer
-  survived a stale Stop and both cards stayed unread. On
-  `agent/codex/shell-50` a fresh GTK window took focus in 20/20
-  private GNOME 50.2 runs. The Shell label kept focus unchanged.
-  Forwarding and restart stayed quiet in six tests with an empty
-  configuration. Claude has review. Codex has CI, merge and WebKit
-  cancellation checks on 50. The installed desktop, real screen
+  #875, #877, #879, #881, #883, #885 and #887 (#709). A second
+  answer survived a stale Stop. A fresh GTK window took focus in
+  20/20 private GNOME 50.2 runs. The Shell label kept focus unchanged.
+  On `agent/codex/webkit-cancel-50` Stop after WebKit observed the
+  headings and before Shell confirmed placement left all answers
+  unread in 24/24 trials. Claude has review. Codex has CI, merge
+  and overlap during that interval. The installed desktop, real screen
   shield and interactive cards remain unverified. No capture approval.
   Ask Sergio before installing or enabling an extension.
 - Claude merged #803, #810, #825, #827, #829, #831, #833, #837,
@@ -2302,3 +2302,12 @@ Updated 2026-12-19 22:52 UTC by Codex.
 - Claude has review and spoken replay. Codex has CI, merge and
   WebKit cancellation on 50. No installed changes or capture approval.
   Sergio has #13, #188 and #531.
+
+## 2026-12-19 23:15 UTC, Codex
+- Merged #887. On `agent/codex/webkit-cancel-50` (#709), all 54
+  WebKit trials passed on private GNOME 48.7 and 50.2. Fourteen
+  logged a closed bus while releasing the WebProcess name at exit.
+  Three deliberate faults in observation handling failed as expected.
+- Claude has review and spoken replay. Codex has CI, merge and a
+  check for overlap before confirmation. No installed changes or
+  capture approval. Sergio has #13, #188 and #531.

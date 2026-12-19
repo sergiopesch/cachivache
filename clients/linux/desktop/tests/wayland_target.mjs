@@ -188,6 +188,13 @@ export async function run() {
             print('Surface check passed. No new window or focus change. Overlap withdrew the surface.');
             return;
         }
+        const cancelSwitch = GLib.getenv('CACHIVACHE_TEST_CANCEL_SWITCH') === '1';
+        const cancelDelivery = GLib.getenv('CACHIVACHE_TEST_CANCEL_DELIVERY') === '1';
+        const cancelObserved = GLib.getenv('CACHIVACHE_TEST_CANCEL_OBSERVED') === '1';
+        check([cancelSwitch, cancelDelivery, cancelObserved].filter(Boolean).length <= 1,
+            'choose one cancellation point');
+        check(!cancelObserved || GLib.getenv('CACHIVACHE_TEST_WEBKIT') === '1',
+            'heading observations require WebKit');
         const first = await exchange('result');
         await waitFor(() => firstFrame, 'no matched first frame');
         await sleep(250);
@@ -238,11 +245,8 @@ export async function run() {
         }
         check(reuse, 'no in-place plan for fixture');
         focused.clear();
-        const cancelSwitch = GLib.getenv('CACHIVACHE_TEST_CANCEL_SWITCH') === '1';
-        const cancelDelivery = GLib.getenv('CACHIVACHE_TEST_CANCEL_DELIVERY') === '1';
-        check(!(cancelSwitch && cancelDelivery), 'choose one cancellation point');
         const current = await checkWithdrawal(view, other, exchange, observe,
-            {first, pending, initial: reuse, cancelSwitch, cancelDelivery});
+            {first, pending, initial: reuse, cancelSwitch, cancelDelivery, cancelObserved});
         await retire(view, exchange, current);
         await exchange(`retire ${current}`, 'stale');
         await exchange(`deliver ${current}`, 'stale');
@@ -253,6 +257,8 @@ export async function run() {
             print('Cancellation check passed. Masked during the switch. Late delivery rejected.');
         else if (cancelDelivery)
             print('Delivery check passed. Masked before the reply. Late confirmation rejected.');
+        else if (cancelObserved)
+            print('Observation check passed. Held headings stayed unread after cancellation.');
         else
             print('Reuse check passed. Stable bounds, no extra maps or focus changes. Overlap cancelled reuse.');
     } finally {
@@ -265,7 +271,8 @@ export async function run() {
 
 // The private test owns both synthetic windows. Check paint order
 // independently of the snapshot guard using the two buffer rectangles.
-async function checkWithdrawal(view, other, exchange, observe, {first, pending, initial, cancelSwitch, cancelDelivery}) {
+async function checkWithdrawal(view, other, exchange, observe, options) {
+    const {first, pending, initial, cancelSwitch, cancelDelivery, cancelObserved} = options;
     const actor = view.get_compositor_private();
     let withdrawals = 0, visibleOverlap = false, overlaps = 0, clearAgain = false;
     let frames = 0, withdrawn = null, exposed = false;
@@ -311,23 +318,22 @@ async function checkWithdrawal(view, other, exchange, observe, {first, pending, 
         }
         await exchange(`deliver ${current}`, 'stale');
         check(!withdrawals && picksResult(), 'status page was not selectable before reuse');
-        // exchange writes synchronously. Cancel between sending the
-        // command and consuming its reply, whichever side runs first.
-        async function sendAndCheck(verb, cancel) {
-            const reply = exchange(`${verb} ${current}`);
-            if (cancel) {
-                stop();
-                check(withdrawn === current && !actor.is_mapped() && !picksResult(),
-                    `${verb} was not masked synchronously`);
-            }
-            await reply;
-            if (!cancel)
-                return;
+        async function cancelAndCheck(verb, reply) {
+            stop();
+            check(withdrawn === current && !actor.is_mapped() && !picksResult(),
+                `${verb} was not masked synchronously`);
+            if (reply)
+                await reply;
             const before = frames;
             global.stage.queue_redraw();
             await waitFor(() => frames > before, 'no paint after cancellation');
             check(withdrawals === 1 && !reuse.revalidate(observe(current)), 'cancelled request still valid');
             check(!exposed && !picksResult() && !actor.is_mapped(), 'cancelled placement exposed the view');
+        }
+        // exchange writes synchronously. Cancel before consuming the reply.
+        function sendAndCheck(verb, cancel) {
+            const reply = exchange(`${verb} ${current}`);
+            return cancel ? cancelAndCheck(verb, reply) : reply;
         }
         await sendAndCheck('reuse', cancelSwitch);
         if (cancelSwitch)
@@ -337,6 +343,13 @@ async function checkWithdrawal(view, other, exchange, observe, {first, pending, 
         await sendAndCheck('deliver', cancelDelivery);
         if (cancelDelivery)
             return withdrawn;
+        if (cancelObserved) {
+            await exchange(null, `observed ${current}`);
+            check(!withdrawals && picksResult() && reuse.revalidate(observe(current)),
+                'placement lost before heading observations');
+            await cancelAndCheck('observation');
+            return withdrawn;
+        }
         await exchange(`deliver ${current}`, 'stale');
         await exchange(`confirm ${pending}`, 'stale');
         previous();  // a delayed Stop for the old guard cannot mask the new result

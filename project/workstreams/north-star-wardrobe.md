@@ -17,15 +17,17 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is checking WebKit reuse and cancellation on GNOME 50 for #709
-on `agent/codex/webkit-cancel-50`. Private display and synthetic cards only.
+Codex tested [WebKit cancellation](../../clients/linux/desktop/shell/README.md#headless-wayland-check)
+on `agent/codex/webkit-cancel-50` (#709). After WebKit observed the
+headings but before Shell confirmed placement, Stop kept every answer
+unread in 20/20 private GNOME 50.2 trials and 4/4 on 48.7. Next check
+overlap during that same interval. No installed changes.
 
 Codex checked [headless GNOME 50.2](../../clients/linux/desktop/shell/README.md#headless-wayland-check)
-on `agent/codex/shell-50` (#709). A newly mapped GTK result took focus
+in #887 (#709). A newly mapped GTK result took focus
 by the first frame in 20/20 runs. The Shell label kept focus on the
 other window and withdrew before overlap. Keep the tray path installed.
-Launch and restart stayed quiet with an empty configuration. Next
-check cancellation during WebKit reuse and delivery on 50 in isolation.
+Launch and restart stayed quiet with an empty configuration.
 
 In #885 Codex checked [visible replacement](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell).
 A fresh request cleared the old label and its accessible text. Its

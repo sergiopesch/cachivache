@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 13:24 UTC by Codex.
+Updated 2026-12-19 14:25 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -80,18 +80,18 @@ Updated 2026-12-19 13:24 UTC by Codex.
   changed picture preceded Mask and the first clean one followed it.
 - Codex merged #823 (#709). All 60 private stream interruptions
   cleared the old picture. All 20 replacement layouts worked.
-- On `agent/codex/reveal-binding` (#709) the Shell helper refused
-  delayed requests after reconnect and accepted a fresh one in
-  40/40 private sessions. Claude has review. Codex next checks
-  how the sender drops queued results when the helper disconnects.
+- Codex merged #835 (#709). Shell refuses signals sent before
+  reconnect. Claude has the new sender test in #839 via #840.
+  Codex will finish #839 after review and CI.
+- On `agent/codex/queued-expiry` (#709), Shell refused an expired
+  result and its replay, then accepted the next result in 40/40
+  private sessions. Claude has review. Codex next checks whether a
+  request refused for lack of space stays retired when space opens.
   No capture approval. GNOME 50, the screen shield and interactive
   cards remain unverified. Ask Sergio before installing or enabling
   an extension.
-- Claude merged #803 and #810. Codex cleared #815 at 3beda57d.
-  Codex cleared #827 and #829 after replaying the queued correction
-  and repeated lookup cases. Claude has verification and merge, plus
-  the launch before refusal in #825 (#826), camera fallback in #831
-  (#832) and installed apps in #833 (#834).
+- Claude merged #803, #810, #827, #829, #831, #833 and #837.
+  Codex cleared #815 and #825. Claude has integration and merge.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -2109,3 +2109,12 @@ Updated 2026-12-19 13:24 UTC by Codex.
   review. Codex next checks the sender queue.
 - Claude has #826, #832 and #834. No ThinkPad use, settings changes
   or capture approval. Sergio has #13, #188 and #531.
+
+## 2026-12-19 14:25 UTC, Codex
+- Cleared #829 and #825. Synced #839 with main. Claude has #840.
+- On `agent/codex/queued-expiry` (#709), both owner tests now
+  check expiry before placement. Two negative controls caught
+  a replay guard failure and a renewed deadline.
+- Claude has review. Codex next checks refusal when there is no
+  room. No ThinkPad use, settings changes or capture approval.
+  Sergio has #13, #188 and #531.

@@ -30,8 +30,10 @@ other.set_default_size(240, 180)
 app.window = StatusWindow(app, app.do)
 cancel_switch = os.environ.get("CACHIVACHE_TEST_CANCEL_SWITCH") == "1"
 cancel_delivery = os.environ.get("CACHIVACHE_TEST_CANCEL_DELIVERY") == "1"
-cancel_observed = os.environ.get("CACHIVACHE_TEST_CANCEL_OBSERVED") == "1"
-cancelled = cancel_switch or cancel_delivery or cancel_observed
+wait_for_headings = (
+    os.environ.get("CACHIVACHE_TEST_CANCEL_OBSERVED") == "1" or os.environ.get("CACHIVACHE_TEST_CANCEL_OVERLAP") == "1"
+)
+cancelled = cancel_switch or cancel_delivery or wait_for_headings
 
 
 def on_results(available, reveal=False, *, unread):
@@ -100,9 +102,9 @@ if os.environ.get("CACHIVACHE_TEST_WEBKIT") == "1":
                     ):
                         new_heading = cid not in self.held
                         self.held[cid] = raw
-                        # Let Shell stop after the last matching heading arrives,
+                        # Notify Shell after the last matching heading arrives,
                         # while confirmation is still outstanding. Never send text.
-                        if cancel_observed and new_heading and self.held.keys() == delivered_ids:
+                        if wait_for_headings and new_heading and self.held.keys() == delivered_ids:
                             print(f"observed {awaiting_confirmation}", flush=True)
                     return
             super()._from_page(manager, value)
@@ -444,7 +446,7 @@ def command(_source, _condition):
         if request_id != active_request:
             print("stale", flush=True)
             return GLib.SOURCE_CONTINUE
-        if cancel_observed:
+        if wait_for_headings:
             stage = app.stage_window
             if awaiting_confirmation != request_id or stage.held.keys() != delivered_ids:
                 raise RuntimeError("retired before WebKit observed every heading")

@@ -191,9 +191,10 @@ export async function run() {
         const cancelSwitch = GLib.getenv('CACHIVACHE_TEST_CANCEL_SWITCH') === '1';
         const cancelDelivery = GLib.getenv('CACHIVACHE_TEST_CANCEL_DELIVERY') === '1';
         const cancelObserved = GLib.getenv('CACHIVACHE_TEST_CANCEL_OBSERVED') === '1';
-        check([cancelSwitch, cancelDelivery, cancelObserved].filter(Boolean).length <= 1,
+        const cancelOverlap = GLib.getenv('CACHIVACHE_TEST_CANCEL_OVERLAP') === '1';
+        check([cancelSwitch, cancelDelivery, cancelObserved, cancelOverlap].filter(Boolean).length <= 1,
             'choose one cancellation point');
-        check(!cancelObserved || GLib.getenv('CACHIVACHE_TEST_WEBKIT') === '1',
+        check(!(cancelObserved || cancelOverlap) || GLib.getenv('CACHIVACHE_TEST_WEBKIT') === '1',
             'heading observations require WebKit');
         const first = await exchange('result');
         await waitFor(() => firstFrame, 'no matched first frame');
@@ -246,7 +247,7 @@ export async function run() {
         check(reuse, 'no in-place plan for fixture');
         focused.clear();
         const current = await checkWithdrawal(view, other, exchange, observe,
-            {first, pending, initial: reuse, cancelSwitch, cancelDelivery, cancelObserved});
+            {first, pending, initial: reuse, cancelSwitch, cancelDelivery, cancelObserved, cancelOverlap});
         await retire(view, exchange, current);
         await exchange(`retire ${current}`, 'stale');
         await exchange(`deliver ${current}`, 'stale');
@@ -259,6 +260,8 @@ export async function run() {
             print('Delivery check passed. Masked before the reply. Late confirmation rejected.');
         else if (cancelObserved)
             print('Observation check passed. Held headings stayed unread after cancellation.');
+        else if (cancelOverlap)
+            print('Overlap check passed. The guard withdrew before confirmation. All answers stayed unread.');
         else
             print('Reuse check passed. Stable bounds, no extra maps or focus changes. Overlap cancelled reuse.');
     } finally {
@@ -272,9 +275,10 @@ export async function run() {
 // The private test owns both synthetic windows. Check paint order
 // independently of the snapshot guard using the two buffer rectangles.
 async function checkWithdrawal(view, other, exchange, observe, options) {
-    const {first, pending, initial, cancelSwitch, cancelDelivery, cancelObserved} = options;
+    const {first, pending, initial, cancelSwitch, cancelDelivery, cancelObserved, cancelOverlap} = options;
     const actor = view.get_compositor_private();
-    let withdrawals = 0, visibleOverlap = false, overlaps = 0, clearAgain = false;
+    let withdrawals = 0, visibleOverlap = false, clearAgain = false;
+    let firstOverlapWidth = null;
     let frames = 0, withdrawn = null, exposed = false;
     const arm = createReuseGuard(global.stage, request => {
         withdrawn = request;
@@ -294,10 +298,10 @@ async function checkWithdrawal(view, other, exchange, observe, options) {
             const a = view.get_buffer_rect(), b = other.get_buffer_rect();
             if (a.x < b.x + b.width && b.x < a.x + a.width &&
                 a.y < b.y + b.height && b.y < a.y + a.height) {
-                overlaps++;
+                firstOverlapWidth ??= Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
                 if (withdrawals !== 1 || actor.get_paint_opacity() !== 0)
                     visibleOverlap = true;
-            } else if (overlaps) {
+            } else if (firstOverlapWidth !== null) {
                 clearAgain = true;
             }
         });
@@ -343,12 +347,14 @@ async function checkWithdrawal(view, other, exchange, observe, options) {
         await sendAndCheck('deliver', cancelDelivery);
         if (cancelDelivery)
             return withdrawn;
-        if (cancelObserved) {
+        if (cancelObserved || cancelOverlap) {
             await exchange(null, `observed ${current}`);
             check(!withdrawals && picksResult() && reuse.revalidate(observe(current)),
                 'placement lost before heading observations');
-            await cancelAndCheck('observation');
-            return withdrawn;
+            if (cancelObserved) {
+                await cancelAndCheck('observation');
+                return withdrawn;
+            }
         }
         await exchange(`deliver ${current}`, 'stale');
         await exchange(`confirm ${pending}`, 'stale');
@@ -361,18 +367,33 @@ async function checkWithdrawal(view, other, exchange, observe, options) {
         const deliveredAt = frames;
         global.stage.queue_redraw();
         await waitFor(() => frames > deliveredAt, 'no paint after delivery');
-        check(!withdrawals && !overlaps && reuse.revalidate(observe(current)),
+        check(!withdrawals && firstOverlapWidth === null && reuse.revalidate(observe(current)),
             'bounds changed during reuse');
-        await exchange(`confirm ${current}`);
-        await exchange(`confirm ${current}`, 'stale');
+        // In the overlap case only the geometry change may withdraw
+        // the guard. Keep GTK's heading observations unconfirmed.
+        if (!cancelOverlap) {
+            await exchange(`confirm ${current}`);
+            await exchange(`confirm ${current}`, 'stale');
+        }
         // Same point before and after withdrawal. Never inject input.
         check(picksResult(), 'expected the visible result at its centre');
-        other.move_frame(false, 180, 180);
-        await waitFor(() => overlaps > 0, 'no overlapping paint');
-        check(!visibleOverlap && withdrawals === 1, 'too late to mask the result');
+        if (cancelOverlap) {
+            // Cross the buffer edge by one logical pixel. Keep the
+            // centre clear so the blocker cannot intercept our pick.
+            const a = view.get_buffer_rect();
+            const inset = other.get_frame_rect().x - other.get_buffer_rect().x;
+            other.move_frame(false, a.x + a.width - 1 + inset, 180);
+        } else {
+            other.move_frame(false, 180, 180);
+        }
+        await waitFor(() => firstOverlapWidth !== null, 'no overlapping paint');
+        check(!visibleOverlap && !exposed && withdrawals === 1, 'too late to mask the result');
+        if (cancelOverlap)
+            check(firstOverlapWidth === 1 && !picksResult(),
+                'expected a one-pixel overlap with the result excluded from picking');
         other.move_frame(false, 800, 100);
         await waitFor(() => clearAgain, 'no clear paint after overlap');
-        check(!visibleOverlap && withdrawals === 1 && !reuse.revalidate(observe(current)) &&
+        check(!visibleOverlap && !exposed && withdrawals === 1 && !reuse.revalidate(observe(current)) &&
             actor.get_paint_opacity() === 0,
             'reuse revived after overlap');
         check(!picksResult() && !actor.is_mapped(), 'hidden result still intercepts pointer picks');

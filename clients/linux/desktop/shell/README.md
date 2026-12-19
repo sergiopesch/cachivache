@@ -379,3 +379,44 @@ alone can miss a lock and unlock between frames. The caller needs a
 fresh request after returning, even if the desktop looks identical.
 An unavailable signal prevents preparation. Snapshots also refuse the
 login screen or an unknown greeter state.
+
+## Fractional scale and the gap beside a window
+
+Use the [private headless command](#headless-wayland-check) with
+`--virtual-monitor=1920x1200` and `CACHIVACHE_TEST_SURFACE=scale` inside
+`env -i`. Insert this block just after `mkdir -m700` inside the disposable
+shell. Its home lives on the private tmpfs. Never use a desktop profile.
+
+```sh
+test "$HOME" = /tmp/home || exit 1
+mkdir -p "$HOME/.config"
+cat >"$HOME/.config/monitors.xml" <<'XML'
+<monitors version="2">
+  <configuration>
+    <logicalmonitor>
+      <x>0</x><y>0</y><scale>1.25</scale><primary>yes</primary>
+      <monitor>
+        <monitorspec>
+          <connector>Meta-0</connector><vendor>MetaVendor</vendor>
+          <product>MetaVirtualMonitor</product><serial>0x00</serial>
+        </monitorspec>
+        <mode><width>1920</width><height>1200</height><rate>60</rate></mode>
+      </monitor>
+    </logicalmonitor>
+  </configuration>
+</monitors>
+XML
+```
+
+These virtual monitor identifiers are for Mutter 48.7. Look for
+`Scale check passed`. The fixture requires a 1536 × 960 logical stage
+and checks that the monitor and paint view both report 125%.
+
+The fixture moves its own GTK window so the left edge of its buffer,
+including the shadow, lands at 1501.25 physical pixels. The visible
+label ends at 1491.25. Rounding both rectangles outward leaves nine
+whole pixels clear. Moving the window one logical pixel toward the
+label cuts the required eight logical pixels to seven. The label must
+already be hidden at that paint and stay hidden when the gap returns.
+This measures transformed geometry. Actual pixel coverage and mixed
+monitor scales still need checking.

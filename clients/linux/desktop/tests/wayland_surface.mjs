@@ -103,6 +103,62 @@ export async function checkCancellation(check, waitFor, when, pending = when ===
     }
 }
 
+export async function checkScale(other, check, waitFor) {
+    const scale = global.display.get_monitor_scale(other.get_monitor());
+    check(scale === 1.25 && global.stage.width === 1536 && global.stage.height === 960,
+        'expected a 1920 × 1200 monitor at 125%');
+
+    // Put the left edge of the client shadow at 1501.25 physical pixels.
+    // Wait for the actor too. Its position can lag the Meta.Window move.
+    const left = 1201;
+    const actor = other.get_compositor_private();
+    const frameX = left + other.get_frame_rect().x - other.get_buffer_rect().x;
+    other.move_frame(false, frameX, 52);
+    await waitFor(() => other.get_buffer_rect().x === left &&
+        actor.get_transformed_position()[0] === left, 'shadow did not reach the test edge');
+
+    const label = makeLabel();
+    let handle, paint, visible = false, near = false, returned = false, exposed = false;
+    try {
+        handle = allocate(label, check);
+        await waitFor(() => label.has_allocation(), 'missing scaled allocation');
+        paint = global.stage.connect('paint-view', (stage, view) => {
+            const b = other.get_buffer_rect();
+            const [actorX] = actor.get_transformed_position();
+            // Check the first encroachment, even if only one has moved.
+            // Restore the gap only after both reach the closer position.
+            if (near || b.x < left || actorX < left) {
+                if (label.is_mapped() || label.get_opacity() !== 0)
+                    exposed = true;
+                if (b.x === left - 1 && actorX === left - 1)
+                    near = true;
+                if (near && b.x === left && actorX === left)
+                    returned = true;
+            } else if (label.is_mapped() && label.get_paint_opacity() === 255) {
+                const [x, y] = label.get_transformed_position();
+                const [width, height] = label.get_transformed_size();
+                const right = x + width;
+                const gap = Math.floor(b.x * scale) - Math.ceil(right * scale);
+                visible = view.get_scale() === scale && y < b.y + b.height && b.y < y + height &&
+                    b.x === left && b.x - right === 8 && gap === 9;
+            }
+        });
+        check(handle.reveal(), 'scaled reveal failed');
+        await waitFor(() => visible, 'expected eight logical pixels and nine whole physical pixels');
+        other.move_frame(false, frameX - 1, 52);
+        await waitFor(() => near, 'no paint with a seven-pixel gap');
+        check(!exposed, 'label survived a one-pixel move into the gap');
+        other.move_frame(false, frameX, 52);
+        await waitFor(() => returned, 'no paint after restoring the gap');
+        check(!exposed && !handle.reveal(), 'label returned with the gap');
+    } finally {
+        if (paint)
+            global.stage.disconnect(paint);
+        handle?.cancel();
+        label.destroy();
+    }
+}
+
 export async function checkSurface(other, check, waitFor) {
     const label = makeLabel();
     let handle, paint, focusChanged = false;

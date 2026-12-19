@@ -1,4 +1,5 @@
 // Synthetic Meta.Window and Clutter.Actor objects only.
+import {prepareSurface} from '../shell/surface.mjs';
 import {createReuseGuard} from '../shell/withdrawal.mjs';
 import {planForShell, planReuse, planShellSurface} from '../shell/snapshot.mjs';
 
@@ -161,6 +162,64 @@ actors.push(actor(areas[0]));
 check(!place() && !shown.revalidate(request), 'surface covered a window');
 actors.pop();
 check(!shown.revalidate(request), 'surface revived after overlap');
+
+// Stop and workspace changes invalidate even an unallocated surface.
+// The next observation sees the original workspace in every case.
+for (const when of ['pending', 'before paint', 'workspace pending', 'workspace visible',
+    'during observation', 'changed request', 'missing workspace hook', 'missing paint hook']) {
+    const hooks = new Map();
+    function connect(name, callback) {
+        if ((when === 'missing workspace hook' && name === 'active-workspace-changed') ||
+            (when === 'missing paint hook' && name === 'before-paint'))
+            return 0;
+        check(!hooks.has(name), 'duplicate subscription');
+        hooks.set(name, callback);
+        return name;
+    }
+    const signals = {connect, disconnect: id => check(hooks.delete(id), 'wrong subscription')};
+    const env = {...shell, stage: signals, workspace_manager: {...shell.workspace_manager, ...signals}};
+    let opacity = 0, hides = 0, reads = 0, handle;
+    const label = {...surface, get_opacity: () => opacity, set_opacity: value => { opacity = value; },
+        hide: () => { hides++; }};
+    function observe() {
+        reads++;
+        if (handle && when === 'during observation')
+            handle.cancel();
+        if (handle && when === 'changed request')
+            return {...request, context: {}};
+        return request;
+    }
+    handle = prepareSurface(env, main, sizes, observe, label);
+    if (when === 'missing workspace hook') {
+        check(!handle && hides === 1 && !hooks.size, 'missing workspace hook');
+        continue;
+    }
+    const changed = hooks.get('active-workspace-changed');
+    check(handle && changed && !opacity && hooks.size === 1, 'surface not pending');
+    check(!prepareSurface(env, main, sizes, observe, label), 'two handles for one actor');
+    if (when === 'pending')
+        handle.cancel();
+    if (when === 'workspace pending')
+        changed();
+    const visible = when === 'before paint' || when === 'workspace visible';
+    check(handle.reveal() === visible && opacity === (visible ? 255 : 0), 'wrong reveal at ' + when);
+    const paint = hooks.get('before-paint');
+    if (visible) {
+        check(paint && !handle.reveal(), 'repeated reveal');
+        if (when === 'workspace visible') {
+            paint();
+            changed();
+        } else {
+            handle.cancel();
+        }
+    }
+    check(!opacity && hides === 1 && !hooks.size, 'incomplete cancellation at ' + when);
+    const count = reads;
+    changed();
+    paint?.();
+    handle.cancel();
+    check(!handle.reveal() && !opacity && hides === 1 && reads === count, 'stale surface callback');
+}
 
 // Reuse never substitutes another free position. A later unmap,
 // opacity change or overlap must permanently retire the request.

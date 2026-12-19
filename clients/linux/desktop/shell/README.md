@@ -183,8 +183,8 @@ or use `gjs -m` in place of Node.
 Run the headless command above with `CACHIVACHE_TEST_SURFACE=1`
 inside `env -i`, at both 1366 × 768 and 1366 × 960. Use this flag
 on its own. After the tray checks, this path skips the GTK results
-window entirely. Look for both `Refusal check passed` and
-`Surface check passed`. A failure in Shell's automation script may
+window entirely. Look for `Stop check passed`, `Refusal check passed`
+and `Surface check passed`. A failure in Shell's automation script may
 appear only in the log.
 
 The fixture draws a fixed synthetic weather label in Shell. There is
@@ -192,19 +192,30 @@ no connection for the app to send text, images, scripts or actor IDs.
 The existing tray still handles the waiting state. This experiment
 does not display any real result or change the installed app.
 
-1. Pass the locally created actor to
-   `planShellSurface(global, Main, sizes, request, actor)`. Omit
-   `verifiedTarget`. All Meta windows count as potential blockers.
-2. Allocate the label at the planned rectangle with zero opacity.
-   Keep it clipped, non-reactive and unable to take focus. Arm the
-   paint guard before revealing it. It checks the measured position
-   and size of that same actor against a new workspace snapshot.
-   A mismatch ends the placement permanently.
+1. Give `prepareSurface(global, Main, sizes, observe, actor)` a fresh
+   transparent actor. The observation supplies the stable request
+   context without a window exemption. All Meta windows count as
+   potential blockers. Keep the handle from the start of allocation.
+2. Allocate at `handle.rect`, clipped, non-reactive and unable to
+   take focus. Call `handle.reveal()` once after allocation. It arms
+   the paint guard and checks the measured bounds against a fresh
+   snapshot before raising opacity. Call `handle.cancel()` on Stop
+   and before destruction, even while waiting for allocation. Test
+   Stop both while pending and immediately after reveal, before
+   the first visible paint. A delayed reveal must fail.
 3. Observe Shell key focus, window focus and GTK maps. Check that a
    reactive pick at the label's centre misses it. Move only the
    private GTK blocker into the label and back. The label must be
    hidden by the first overlapping paint and stay hidden. Maximize
    the blocker and verify that a new request finds no free space.
+
+In a separate disposable session run the same command with
+`CACHIVACHE_TEST_SURFACE=workspace`. After a visible paint the
+fixture switches to a second workspace and back before the next
+paint. The workspace signal must hide the actor synchronously.
+The next snapshot alone would see the original workspace again.
+Look for `Workspace check passed`. This run deliberately switches
+workspaces, so measure focus in the first run only.
 
 This checks a single clipped label on one monitor. It does not prove
 pixel bounds for effects, focus behaviour for interactive controls,

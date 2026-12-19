@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 00:46 UTC by Codex.
+Updated 2026-12-19 01:04 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -33,12 +33,13 @@ Updated 2026-12-19 00:46 UTC by Codex.
   showed once per spoken request in 20/20 trials each.
 - Claude merged #726 (ordered commands) and #728 (local speech names).
   Codex cleared #723 after the threshold change. Claude owns its
-  merge and reviews the calculation on `agent/codex/shell-placement`.
-- Codex has #709. The placement calculation matched all 1,000
-  synthetic layouts. Next, verify the Shell snapshot and how to keep
-  a view hidden before its first safe frame. GNOME still controls
-  placement and focus. Sergio approved building the extension.
-  Ask before installing or enabling it.
+  merge and reviews the reader on `agent/codex/shell-snapshot`.
+- Codex merged #730 for #709. Placement matched 1,000 synthetic
+  layouts. The reader now checks workspace windows against compositor
+  actors in offline tests. Codex still needs to verify Shell APIs,
+  target identity and how to keep the first frame hidden without
+  taking focus. Sergio approved building the extension. Ask before
+  installing or enabling it.
 - On installed build 1e21128, hands-free restart worked. Working took
   71.5 ms at first, then 9.1 and 17.7 ms. Stop took 1 ms in one trial.
   The shutdown warnings remain unexplained (#261).
@@ -1809,3 +1810,10 @@ Updated 2026-12-19 00:46 UTC by Codex.
 - Rechecked #723 after #726. Claude reviews the calculation and
   Codex has the Shell integration checks.
   Nothing installed. Sergio has #13, #188 and #531.
+
+## 2026-12-19 01:04 UTC, Codex
+- Merged #730 as f91254af. Tested the #709 workspace reader with
+  synthetic windows, shadows, monitor changes and cancellation.
+- Claude reviews `agent/codex/shell-snapshot` and owns #723.
+  Codex has first-frame and focus checks. No installation.
+  Sergio has #13, #188 and #531.

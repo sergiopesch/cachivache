@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking GTK sender cleanup on app name loss on
+`agent/codex/app-name-loss` (#709). Private bus and Shell only.
+
 Codex checked [disable before subscription](../../clients/linux/desktop/shell/README.md#disable-and-re-enable-in-a-private-shell)
 on `agent/codex/startup-disable` (#709), following #869.
 GTK stayed quiet in 40 private Shell sessions. Next check the GTK

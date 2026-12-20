@@ -17,12 +17,17 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex tested [a final Shell check](../../clients/linux/desktop/README.md#rechecking-a-queued-notice-with-shell)
+on `agent/codex/notice-withdraw` (#926, #709). Even without a
+withdrawal signal to GTK, the fixture rejected 40 hidden callbacks
+and 40 stale or missing replies. All 20 fresh notices passed.
+Next check cancellation and overlap while a positive reply is in
+flight. The installed app still lacks this protection.
+
 Codex tested [a pinned window over active Results](../../clients/linux/desktop/README.md#an-always-on-top-window-over-active-results)
-on `agent/codex/notice-above` (#709). GTK confirmed 20 delayed
+in #924 (#709). GTK confirmed 20 delayed
 replies and 20 new notices under cover. The separate Shell guard
-withdrew all 20 plans by the first fully covered paint. Next test
-whether a withdrawal reaches the private fixture before a queued
-GTK confirmation can run.
+withdrew all 20 plans by the first fully covered paint.
 
 Codex tested the [app menu over Results](../../clients/linux/desktop/README.md#opening-the-app-menu-over-results)
 in #922 (#709). GTK kept focus while the menu

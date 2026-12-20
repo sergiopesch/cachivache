@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import select
 import sys
 import time
 from pathlib import Path
@@ -31,6 +32,7 @@ def main():
         "--minimise", action="store_true", help="test minimisation and occlusion with the private Shell script"
     )
     mode.add_argument("--above", action="store_true", help="measure GTK replies under a pinned Shell helper")
+    mode.add_argument("--guard", action="store_true", help="recheck queued notices in the private Shell")
     mode.add_argument("--menu", action="store_true", help="test the shared window menu over Results")
     mode.add_argument("--focus", action="store_true", help="use the private Shell focus helper")
     mode.add_argument("--switch", choices=("tray", "button"), help="open quiet notices from the Status page")
@@ -40,7 +42,7 @@ def main():
     mode.add_argument("--first-open", choices=("camera", "tryon"), help="time the first pair in a fresh app")
     parser.add_argument("--prepare", action="store_true", help="build the hidden GTK window while WebKit loads")
     args = parser.parse_args()
-    overlay = args.minimise or args.menu or args.above
+    overlay = args.minimise or args.menu or args.above or args.guard
     switch = "button" if overlay else args.redraw or args.first_switch or args.switch
     if args.prepare and not args.first_open:
         parser.error("--prepare requires --first-open")
@@ -493,6 +495,72 @@ def main():
             under_menu(kind, data, False)
             under_menu(kind, data, True)
         print("Menu checks passed", flush=True)
+
+    if args.guard:
+        # Only the synthetic callback crosses these fixture pipes, as a
+        # sequence number. Keep all waits outside GTK callbacks.
+        serial = 0
+
+        def guarded_notice(kind, data, case):
+            nonlocal delay_reply, serial
+            serial += 1
+            token = str(serial)
+            print("watch", token, flush=True)
+            assert input() == ("blocked" if case == "covered" else "armed")
+            delay_reply = case == "queued"
+            stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack=token)))
+            if delay_reply:
+                wait_for(lambda: delayed)
+                delay_reply = False
+                stage._from_page(*delayed.pop())
+                assert stage._confirmation is not None and not events
+                # Pause dispatch with GTK's frame check already queued.
+                print("above", flush=True)
+                assert input() == "ok"
+            wait_for(lambda: events)
+            [event] = events
+            events.clear()
+            assert event[:3] == (kind, token, True)
+            action = case if case in ("stale", "drop") else "check"
+            print(action, token, flush=True)
+            reply = input() if select.select([sys.stdin], [], [], 0.5)[0] else None
+            accepted = reply == f"clear {token}"
+            print("guard", kind, case, int(accepted), flush=True)
+            assert accepted == (case == "fresh")
+            if case == "drop":
+                assert reply is None
+            elif case == "stale":
+                assert reply == f"clear {serial - 1}"
+            elif not accepted:
+                assert reply == "denied"
+            return token
+
+        for kind, data in trials:
+            window.set_default_size(480, 680)
+            wait_for(lambda: window.get_height() > 500)
+            stage.show(dict(notice, id=kind, kind="answer", title="Answer", data=dict(text="Test")))
+            wait_for(lambda kind=kind: kind in stage.state.results)
+            select_results(True)
+            wait_for(lambda kind=kind: kind not in stage.state.arrived and stage.view.get_height() > 500)
+            print("pin", flush=True)
+            assert input() == "ok"
+            wait_for(stage._notice_active)
+            ok, bounds = stage.view.compute_bounds(window)
+            assert ok and bounds.get_y() >= 30
+            queued_id = guarded_notice(kind, data, "queued")
+            guarded_notice(kind, data, "covered")
+            print("restore", flush=True)
+            assert input() == "ok"
+            print("check", queued_id, flush=True)
+            assert input() == "denied"
+            fresh_id = guarded_notice(kind, data, "fresh")
+            print("check", fresh_id, flush=True)
+            assert input() == "denied"
+            guarded_notice(kind, data, "stale")
+            guarded_notice(kind, data, "drop")
+            assert not events and not delayed
+            select_results(False)
+            dismiss(kind)
 
     if args.above:
         for kind, data in trials:

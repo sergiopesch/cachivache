@@ -694,6 +694,42 @@ refused new plans under cover. Only a fresh plan worked after uncovering.
 The prototype sends no withdrawal to GTK. It does not protect live
 requests.
 
+#### Rechecking a queued notice with Shell
+
+Repeat the [pinned window test](#an-always-on-top-window-over-active-results)
+with `NOTICE_GUARD=1` in place of `NOTICE_ABOVE=1`. This test adds a
+decision **after** the desktop's synthetic callback. It does not
+change the installed app.
+
+Before sending a notice to WebKit, the fixture asks Shell to watch
+the Results window. It releases the WebKit reply while Results is
+clear, then pauses GTK with the frame check queued. Shell moves the
+helper over Results and cancels the plan by the first covered paint.
+GTK receives no cancellation signal. When it resumes and reports the
+notice shown, the fixture asks Shell to recheck the original plan
+once. Only a matching positive reply counts. The sequence numbers
+belong to this child process and carry no card content.
+
+Each `guard` line ends in the decision for one synthetic callback.
+We ran five sessions per software renderer on private GNOME 48.7
+at 1366 × 960, twice at scale 1 and three times at scale 2.
+Each session tested both camera and try-on.
+
+| Case | Accepted after the Shell check |
+| --- | --- |
+| `queued` before overlap | 0/20 |
+| `covered` from the start | 0/20 |
+| `fresh` after uncovering | 20/20 |
+| `stale` positive reply from the previous request | 0/20 |
+| `drop` with no reply for 500 ms | 0/20 |
+
+Retries of both the withdrawn and successful requests must fail.
+The waits and fault injection are confined to the private pipes.
+A live implementation still needs to authenticate the peer, keep
+the original deadline and handle Stop or another obstruction while
+a positive reply is in flight. A placement reply alone cannot
+authorize a camera or upload.
+
 #### Timing the notice redraw
 
 Add `--redraw button` or `--redraw tray` to the Python invocation in

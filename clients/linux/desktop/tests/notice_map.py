@@ -754,11 +754,18 @@ def main():
                 commit(not hidden)
                 # Even a raw GTK paint reply sent despite a denial must
                 # never start work, including after the cover has gone.
+                direct = session and os.getenv("NOTICE_DIRECT") == "1"
+                if direct:
+                    interrupt()
+                    if case in ("lost", "vanish", "retire"):
+                        print("interrupt", flush=True)
+                        step("interrupted")
                 assert link.send_shown(cid, ack)
                 print("sent", flush=True)
-                step("seen")
-                interrupt()
-                print("resume", flush=True)
+                if not direct:
+                    step("seen")
+                    interrupt()
+                    print("resume", flush=True)
                 expected = (
                     session or case not in ("late", "cancel", "replace"),
                     case not in ("peer", "vanish", "owner"),

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import select
 import sys
 from contextlib import asynccontextmanager
@@ -36,6 +37,7 @@ async def session_trials(hub, kind, launcher):
     # Dry-run refuses even synthetic try-on. Guide permits the fake
     # provider while still prohibiting desktop input.
     mode = "guide" if kind == "tryon" else "dry-run"
+    direct = os.getenv("NOTICE_DIRECT") == "1"
     starts = []
     provider = wardrobe.Wears()
     wear = tryon.wear
@@ -70,10 +72,10 @@ async def session_trials(hub, kind, launcher):
             async def trial(request, number, deadline_us, fault):
                 starts.clear()
                 provider.got = None
-                painted = buffered_loss = False
+                painted = False
 
                 async def hold_job(value):
-                    nonlocal painted, buffered_loss
+                    nonlocal painted
                     await label(value)
                     if value == ("Camera" if kind == "camera" else "Trying on"):
                         assert not painted and not starts
@@ -83,16 +85,9 @@ async def session_trials(hub, kind, launcher):
                         if fault == "retire":
                             assert launcher.matched
                             await launcher.retire(number)
-                        pipe = select.poll()
-                        pipe.register(request.reader, select.POLLIN)
-                        events = pipe.poll(0)
-                        if fault in ("delayed", "covered", "queued"):
-                            assert events == [(request.reader.fileno(), select.POLLHUP)]
-                        if fault == "retire":
-                            assert events == [(request.reader.fileno(), select.POLLIN)]
-                        buffered_loss = events == [(request.reader.fileno(), select.POLLIN | select.POLLHUP)]
 
-                session.label = hold_job
+                if not direct:
+                    session.label = hold_job
                 launcher.request = request
                 try:
                     text = "take my picture" if kind == "camera" else "try it on"
@@ -103,12 +98,32 @@ async def session_trials(hub, kind, launcher):
                     # Test metadata follows the writer. Shell arms on the
                     # descriptor socket before consulting this channel.
                     await launcher.observed()
+                    if direct:
+                        # Keep the live binding and pipe checks local at job start.
+                        launcher.matched = await asyncio.to_thread(launcher.matches)
+                        assert launcher.matched
                     print(json.dumps([number, deadline_us, fault]), flush=True)
+                    if direct and fault in ("vanish", "retire"):
+                        await launcher.retire(number)
+                        if fault == "vanish":
+                            launcher.matched = await asyncio.to_thread(launcher.matches)
+                            assert not launcher.matched
+                        print("retired", number, flush=True)
                     await wait_for_completion(ws, previous)
                 finally:
                     launcher.request = None
-                    session.label = label
-                assert painted
+                    if not direct:
+                        session.label = label
+                assert direct or painted
+                assert launcher.checked
+                fd = request.reader.fileno()
+                if fault in ("delayed", "covered", "queued"):
+                    assert launcher.events == [(fd, select.POLLHUP)]
+                elif fault == "missing":
+                    assert not launcher.events
+                elif fault not in ("lost", "overlap"):
+                    assert launcher.events == [(fd, select.POLLIN)]
+                buffered_loss = launcher.events == [(fd, select.POLLIN | select.POLLHUP)]
                 assert starts == ([kind] if fault == "fresh" else [])
                 assert (provider.got is not None) == (kind == "tryon" and bool(starts))
                 print(

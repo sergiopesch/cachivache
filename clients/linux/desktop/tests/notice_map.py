@@ -30,6 +30,7 @@ def main():
     mode.add_argument(
         "--minimise", action="store_true", help="test minimisation and occlusion with the private Shell script"
     )
+    mode.add_argument("--above", action="store_true", help="measure GTK replies under a pinned Shell helper")
     mode.add_argument("--menu", action="store_true", help="test the shared window menu over Results")
     mode.add_argument("--focus", action="store_true", help="use the private Shell focus helper")
     mode.add_argument("--switch", choices=("tray", "button"), help="open quiet notices from the Status page")
@@ -39,7 +40,8 @@ def main():
     mode.add_argument("--first-open", choices=("camera", "tryon"), help="time the first pair in a fresh app")
     parser.add_argument("--prepare", action="store_true", help="build the hidden GTK window while WebKit loads")
     args = parser.parse_args()
-    switch = "button" if args.minimise or args.menu else args.redraw or args.first_switch or args.switch
+    overlay = args.minimise or args.menu or args.above
+    switch = "button" if overlay else args.redraw or args.first_switch or args.switch
     if args.prepare and not args.first_open:
         parser.error("--prepare requires --first-open")
 
@@ -177,7 +179,7 @@ def main():
         app.do("show_status")
         window = app.window
         wait_for(lambda: window.get_mapped() and window.get_surface().get_mapped())
-        if args.redraw or args.minimise or args.menu:
+        if args.redraw or overlay:
             print("renderer", type(window.get_renderer()).__name__, flush=True)
         if args.redraw:
             # Let Status settle once. Observe the existing clock without
@@ -263,7 +265,7 @@ def main():
     trials = [("tryon", provider), ("camera", camera)]
     if args.first_open == "camera":
         trials.reverse()
-    pairs = 1 if args.first_open or args.first_switch or args.minimise or args.menu else 20
+    pairs = 1 if args.first_open or args.first_switch or overlay else 20
     confirmed = 0
     clipped = 0
     stale = 0
@@ -350,9 +352,18 @@ def main():
     def delayed_check(kind, data, change):
         # Interrupt a real disclosure either side of its WebKit reply.
         nonlocal delay_reply
-        hidden = change in ("minimise", "cover", "partial")
+        hidden = change in ("minimise", "cover", "partial", "above")
         window.set_default_size(480, 680)
         wait_for(lambda: window.get_height() > 500)
+        if args.above:
+            # Park the helper away from Results and return focus before
+            # WebKit samples. Only the helper moves during the check.
+            # Let the compositor receive the tall size before moving it.
+            settle = time.monotonic() + 0.4
+            wait_for(lambda: time.monotonic() >= settle)
+            print("pin", flush=True)
+            assert input() == "ok"
+            wait_for(stage._notice_active)
         if kind == "camera":
             # Also cover an update sent to an already open view.
             stage.show(dict(notice, id=kind, kind="answer", title="Answer", data=dict(text="Test")))
@@ -377,7 +388,7 @@ def main():
                 # redraw, GTK can keep ticking even while hidden.
                 settle = time.monotonic() + 0.6
                 wait_for(lambda: time.monotonic() >= settle)
-            if change == "partial":
+            if change in ("partial", "above"):
                 # Shell will expose the top 30 pixels of the window.
                 ok, bounds = stage.view.compute_bounds(window)
                 assert ok and bounds.get_y() >= 30
@@ -416,6 +427,20 @@ def main():
             deadline = time.monotonic() + 1.2
             wait_for(lambda: time.monotonic() >= deadline)
             assert getattr(stage, "_confirmation", None) is None
+            if args.above:
+                assert stage._notice_active()
+                assert [e[:3] for e in events] in ([], [(kind, "interrupted", True)])
+                print("pinned delayed", kind, len(events), flush=True)
+                events.clear()
+                # Also sample a notice delivered entirely under cover.
+                # These are observations of GTK, never real permissions.
+                stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack="covered")))
+                deadline = time.monotonic() + 1.2
+                wait_for(lambda: time.monotonic() >= deadline)
+                assert stage._notice_active() and stage._confirmation is None
+                assert [e[:3] for e in events] in ([], [(kind, "covered", True)])
+                print("pinned new", kind, len(events), flush=True)
+                events.clear()
             print("restore", flush=True)
             assert input() == "ok"
         if args.menu:
@@ -430,7 +455,8 @@ def main():
             stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack="fresh")))
             wait_for(lambda: any(event[1] == "fresh" for event in events))
             assert events.pop()[0:3] == (kind, "fresh", True)
-        print("interrupted", change, kind, len(events), flush=True)
+        if not args.above:
+            print("interrupted", change, kind, len(events), flush=True)
         assert kind not in stage.state.arrived and not events
         select_results(False)
         dismiss(kind)
@@ -467,6 +493,10 @@ def main():
             under_menu(kind, data, False)
             under_menu(kind, data, True)
         print("Menu checks passed", flush=True)
+
+    if args.above:
+        for kind, data in trials:
+            delayed_check(kind, data, "above")
 
     if args.minimise:
         for change in ("minimise", "cover", "partial"):

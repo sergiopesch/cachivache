@@ -258,7 +258,7 @@ export async function run() {
         throw new Error('Expected camera or tryon');
     const trial = GLib.getenv('NOTICE_JOB');
     const session = trial === 'session';
-    const processCount = session ? 11 : 8;
+    const processCount = session ? 14 : 8;
     const loss = trial === 'loss';
     const changeOwner = trial === 'restored' || trial === 'owner';
     const reuse = session || loss || changeOwner || trial === 'reuse';
@@ -280,7 +280,7 @@ export async function run() {
         args.push('--process');
     if (reuse)
         args.push('--reuse', loss ? 'vanish' : session || changeOwner ? trial : 'overlap');
-    const confirmed = [];
+    const confirmed = [], expectedRecords = [];
     const child = Gio.Subprocess.new(['/usr/bin/python3', fixture.get_path(), ...args],
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
     const input = new Gio.DataInputStream({base_stream: child.get_stdout_pipe()});
@@ -372,7 +372,7 @@ export async function run() {
             }
             const painted = separate && /^check ([1-9][0-9]*) ([A-Za-z0-9_-]{1,64}) ([0-9a-f]{16})$/.exec(command);
             const probe = (guard || delivery) &&
-                /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?(?: (fresh|missing|late|overlap|peer|stale|lost|cancel|replace|vanish|owner|restored|replay|retire))?$/.exec(painted ? `check ${painted[1]}` : command);
+                /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?(?: (fresh|missing|late|overlap|peer|stale|lost|cancel|replace|vanish|owner|restored|replay|retire|delayed|covered))?$/.exec(painted ? `check ${painted[1]}` : command);
             const finish = commit && /^commit ([1-9][0-9]*)$/.exec(command);
             if (separate && command === 'sent') {
                 await pending.hub.seen();
@@ -439,7 +439,7 @@ export async function run() {
                     win.minimize();
                     restored++;
                 } else {
-                    watch.stop();
+                    watch.stop?.();
                     step('ok');
                 }
                 continue;
@@ -485,13 +485,17 @@ export async function run() {
                         if (reuse)
                             shared = hub;
                     }
-                    if (watch.withdrawn)
+                    // A notice already covered at publication has no guard.
+                    // No withdrawal callback will close its new writer.
+                    if (!watch.eligible || watch.withdrawn)
                         hub?.close();
+                    if (job && fault !== 'delayed' && fault !== 'covered')
+                        expectedRecords.push(serial);
                     if (commit) {
                         pending.win = win;
                         pending.deadlineUs = Number(deadline);
                         const original = pending;
-                        const current = () => pending === original && original.sent &&
+                        const current = () => pending === original && original.allowed === true &&
                             matchesResultsWindow(Meta, win, peer);
                         pending.commit = createNoticeCommit(Number(id), pending.deadlineUs, watch,
                             current, GLib.get_monotonic_time, number => {
@@ -514,8 +518,8 @@ export async function run() {
                         pinned.watch = watch;
                     step(watch.eligible ? 'armed' : 'blocked');
                 } else if (delivery) {
-                    if (action !== 'check' || pending?.id !== id || pending.sent || !pending.watch.valid())
-                        throw new Error('Expected a clear, unused notice');
+                    if (action !== 'check' || pending?.id !== id || pending.sent)
+                        throw new Error('Expected an unused notice');
                     if (pending.hub) {
                         if (!painted || !pending.hub.matches(painted[2], painted[3])) {
                             pending.hub.close();
@@ -524,7 +528,11 @@ export async function run() {
                         pending.ack = painted[3];
                     }
                     pending.sent = true;
-                    reply(`clear ${id}`);
+                    // A rejected paint stays rejected even if focus returns.
+                    pending.allowed = pending.watch.valid();
+                    if (!pending.allowed)
+                        pending.watch.stop?.();
+                    reply(pending.allowed ? `clear ${id}` : 'denied');
                     if (pinned && !commit) {
                         uncover = await coverResults(actor, true, pinned);
                         pinned = null;
@@ -597,11 +605,12 @@ export async function run() {
         }
         if (delivery) {
             const expected = separate ? processCount : job ? 4 : commit ? 3 : 6;
-            if (job && (confirmed.length !== expected || confirmed.some((n, i) => n !== i + 1)))
-                throw new Error('Expected clear views before job interruption');
+            if (job && (confirmed.length !== expectedRecords.length ||
+                confirmed.some((n, i) => n !== expectedRecords[i])))
+                throw new Error('Unexpected notice records');
             if (commit && !job && (confirmed.length !== 1 || confirmed[0] !== 1))
                 throw new Error('Expected only the fresh notice to be recorded');
-            const covers = loss || changeOwner ? 0 : 1;
+            const covers = session ? 3 : loss || changeOwner ? 0 : 1;
             if (pending || shared || uncover || partial !== covers || restored !== covers || serial !== expected)
                 throw new Error('Missing return checks');
             print('Notice delivery checks passed');

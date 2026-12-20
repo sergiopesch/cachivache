@@ -86,6 +86,8 @@ async def session_trials(hub, kind, launcher):
                         pipe = select.poll()
                         pipe.register(request.reader, select.POLLIN)
                         events = pipe.poll(0)
+                        if fault in ("delayed", "covered"):
+                            assert events == [(request.reader.fileno(), select.POLLHUP)]
                         if fault == "retire":
                             assert events == [(request.reader.fileno(), select.POLLIN)]
                         buffered_loss = events == [(request.reader.fileno(), select.POLLIN | select.POLLHUP)]

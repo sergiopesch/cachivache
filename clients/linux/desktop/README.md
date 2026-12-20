@@ -1143,7 +1143,7 @@ uv pip install --python "$artifacts/py/bin/python" -e '.[dev]'
 ```
 
 Run offline. The supervisor starts the [session fixture](tests/notice_session.py)
-in the brain process. One WebSocket session sends eleven text requests
+in the brain process. One WebSocket session sends fourteen text requests
 through the real dispatcher, keeping the same stage socket. GTK
 renders each disclosure and reports the generated card ID and
 acknowledgement to Shell. The fixture skips intermediate working
@@ -1156,7 +1156,7 @@ front photo and garment are synthetic. The fetch, parser and provider
 are fakes. The real compositor runs in memory. The test rejects
 desktop commands, error events and spoken replies.
 
-Expect eleven `session` lines and `Notice delivery checks passed`.
+Expect fourteen `session` lines and `Notice delivery checks passed`.
 The third result flag detects buffered data with a closed writer.
 The last reports entry into the camera or try-on job. The late case
 expires the fixture's one-second receipt while the brain's original
@@ -1177,7 +1177,7 @@ job keeps the watch it started with. Its reader closes before the
 hub accepts another binding.
 Neither the GTK connection nor the WebSocket session restarts.
 
-The final four requests test two losses on the same session.
+Requests 8 through 11 test two losses on the same session.
 
 ```text
 session camera vanish result 1 0 0 0
@@ -1193,16 +1193,47 @@ session camera fresh result 1 1 0 1
   the filter saw the loss before the local job check.
 - `fresh` uses another new connection and the current paint reply.
 
+Without the local launcher check, both `retire` jobs started and
+the test failed (#959). In earlier controls (#957), omitting the
+final pipe poll let both covered jobs start.
+
+##### Notices painted under a pinned window
+
+The last three requests keep Results active. An opaque always-on-top
+window hides the WebView and leaves the title bar exposed. Shell
+checks stacking, bounds and focus through the covered frames.
+
+- `delayed` holds the WebKit reply until the helper covers Results.
+  The first covered paint withdraws the guard and closes the writer.
+- `covered` moves the helper over Results before the request.
+  Shell cannot arm a guard, so it closes the writer on arrival.
+- `fresh` publishes a new notice in the clear.
+
+Expect GTK to report a paint even under cover. Shell must reject
+both hidden replies. The fixture uncovers Results before trying to
+commit twice, then deliberately sends the raw `shown` message to
+the hub despite the refusal. The job pipe must have no data and no
+writer. The original deadline must still be in the future.
+
+```text
+delivery camera covered 0
+final camera covered 0
+session camera covered result 1 1 0 0
+session camera fresh result 1 1 0 1
+```
+
 On private GNOME 48.7, run twice at scale 1 and three times at
-scale 2 per renderer (Cairo and GL) and kind. Across 20 sessions,
-60/60 fresh requests started, including 20 after uncovering and
-20 after the second connection loss. All 160 invalid requests
-were blocked. Without the local launcher check, both `retire` jobs
-started and the test failed. In earlier controls (#957), omitting
-the final pipe poll let both covered jobs start.
+scale 2 per renderer (Cairo and GL) and kind. In 20 sessions Shell
+refused 20/20 delayed and 20/20 initially covered replies. None
+started a job after uncovering. All 20 following fresh requests ran.
+Across the full sequence, 80/80 fresh and 0/200 invalid requests
+started. In isolated controls that accepted the raw GTK reply
+without checking the pipe, both hidden cases started both kinds
+of job and the tests failed as expected.
 
 **Offline only.** The fixture keeps Results selected and supplies
-the launcher channel. The installed brain still uses GTK alone.
+the launcher channel and test timing. The installed brain still uses
+GTK alone.
 This does not cover a Shell restart or a loss signal that arrives
 after the local check (#926). No extension was installed or enabled.
 

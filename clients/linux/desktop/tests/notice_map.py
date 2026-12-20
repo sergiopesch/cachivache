@@ -767,7 +767,7 @@ def main():
                     interrupt()
                     print("resume", flush=True)
                 expected = (
-                    session or case not in ("late", "cancel", "replace"),
+                    (case != "stop") if session else case not in ("late", "cancel", "replace"),
                     case not in ("peer", "vanish", "owner"),
                     case in ("overlap", "lost"),
                     case == "fresh",
@@ -872,6 +872,8 @@ def main():
                 "queued",
                 "fresh",
             )
+            if os.getenv("NOTICE_DIRECT") != "1":
+                cases += ("stop", "fresh")
         elif args.reuse:
             # Losing the bus name ends a launch. Overlap retires just one job.
             ending = ("fresh", args.reuse) if args.reuse != "overlap" else ("overlap", "fresh")

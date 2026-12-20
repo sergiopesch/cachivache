@@ -18,15 +18,19 @@ from freefall.studio import live, shoot  # noqa: E402
 from freefall.tryon import run as tryon  # noqa: E402
 
 
-async def wait_for_completion(ws, previous):
+async def wait_for_completion(ws, previous, *, stopped):
+    paused = False
     # Each update repeats previous tasks, including completed ones.
     while True:
         event = json.loads(await ws.recv())
         assert event["type"] not in ("computer.commands", "error", "say")
+        if event["type"] == "computer.label.updated" and event["data"]["label"] == "Paused":
+            paused = True
         if event["type"] == "task.updated" and event["data"]["task_id"] not in previous:
             state = event["data"]["state"]
             if state in ("done", "stopped"):
-                assert state == "done"
+                assert state == ("stopped" if stopped else "done")
+                assert paused == stopped
                 return
 
 
@@ -82,6 +86,14 @@ async def session_trials(hub, kind, launcher):
                         painted = True
                         await launcher.resume(number)
                         launcher.matched = await asyncio.to_thread(launcher.matches)
+                        if fault == "stop":
+                            # Hold the publisher after shown with a live, queued
+                            # record. Only the real Escape handler can release it.
+                            pipe = select.poll()
+                            pipe.register(launcher.reader, select.POLLIN)
+                            launcher.events = pipe.poll(0)
+                            await brain._send(ws, "computer.input.nack", scope="escape", cmd_ids=[], released=[])
+                            await asyncio.Future()
                         if fault == "retire":
                             assert launcher.matched
                             await launcher.retire(number)
@@ -108,12 +120,12 @@ async def session_trials(hub, kind, launcher):
                             launcher.matched = await asyncio.to_thread(launcher.matches)
                             assert not launcher.matched
                         print("retired", number, flush=True)
-                    await wait_for_completion(ws, previous)
+                    await wait_for_completion(ws, previous, stopped=fault == "stop")
                 finally:
                     if not direct:
                         session.label = label
                 assert direct or painted
-                assert launcher.checked
+                assert launcher.checked == (fault != "stop")
                 assert launcher.reader.closed
                 fd = launcher.fd
                 if fault in ("delayed", "covered", "queued"):

@@ -1169,7 +1169,7 @@ uv pip install --python "$artifacts/py/bin/python" -e '.[dev]'
 ```
 
 Run offline. The supervisor starts the [session fixture](tests/notice_session.py)
-in the brain process. One WebSocket session sends sixteen text requests
+in the brain process. One WebSocket session sends eighteen text requests
 through the real dispatcher, keeping the same stage socket. GTK
 renders each disclosure and reports the generated card ID and
 acknowledgement to Shell. The fixture skips intermediate working
@@ -1182,7 +1182,7 @@ front photo and garment are synthetic. The fetch, parser and provider
 are fakes. The real compositor runs in memory. The test rejects
 desktop commands, error events and spoken replies.
 
-Expect sixteen `session` lines and `Notice delivery checks passed`.
+Expect eighteen `session` lines and `Notice delivery checks passed`.
 The third result flag detects buffered data with a closed writer.
 The last reports entry into the camera or try-on job. The late case
 expires the fixture's one-second receipt while the brain's original
@@ -1193,10 +1193,43 @@ session camera overlap result 1 1 1 0
 session camera fresh result 1 1 0 1
 ```
 
+##### Stop after paint
+
+The default sequence ends with a Stop and a fresh request on the
+same session. On request 17 the launcher still matches and its
+positive reply is readable. After the brain receives `shown`, hold
+the session at the job label and send the client's Escape message
+(`computer.input.nack` with scope `escape`). Check for `Paused`,
+a stopped task, a closed reader and a dismissal for this card
+before the next request. The final check must never run. Request
+18 must start once.
+
+```text
+session camera stop result 0 1 0 0
+session camera fresh result 1 1 0 1
+```
+
+The brain also dismisses an interrupted disclosure while waiting
+for paint or for the child job to check it. The dismissal uses the
+original paint waiter, so it cannot remove a replacement under the
+same ID. Once the job has consumed the notice, its own cancellation
+handling applies. Test both kinds without GNOME from the repo root.
+
+```sh
+.venv/bin/python -m pytest tests/test_notice_receipt.py -k escape_retires
+```
+
+Across 20 paused GNOME 48.7 sessions with Cairo and GL at scales
+1 and 2, all 20 Stops dismissed the notice before its deadline.
+All 20 retries started once. With the session code from #971 the
+camera and try-on controls both stopped the task but timed out
+waiting for the dismissal.
+
 ##### Job start without a pause after shown
 
 Repeat the same private GNOME runs with `NOTICE_JOB=session` and
-`NOTICE_DIRECT=1` inside the clean environment. Expect the same
+`NOTICE_DIRECT=1` inside the clean environment. This skips the
+last two requests because the Stop test requires a pause. Expect
 sixteen results and `Session ran without a pause after shown`.
 
 The brain leaves the real session label callback in place. It
@@ -1301,7 +1334,7 @@ or a longer deadline. The hub always sends the writer before the card.
 
 - Request 1 handles the writer first. Requests 2 through 14 race
   the two reads.
-- On requests 15 and 16 Shell reads the GTK paint first. The
+- From request 15 onwards Shell reads the GTK paint first. The
   descriptor socket must already be readable. Shell retains that
   one line while consuming the writer and then checks its sequence,
   card and acknowledgement against the original publication. The

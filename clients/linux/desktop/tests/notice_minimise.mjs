@@ -299,7 +299,7 @@ export async function run() {
     const trial = GLib.getenv('NOTICE_JOB');
     const session = trial === 'session';
     const direct = session && GLib.getenv('NOTICE_DIRECT') === '1';
-    const processCount = session ? 16 : 8;
+    const processCount = session ? (direct ? 16 : 18) : 8;
     const loss = trial === 'loss';
     const changeOwner = trial === 'restored' || trial === 'owner';
     const reuse = session || loss || changeOwner || trial === 'reuse';
@@ -392,7 +392,7 @@ export async function run() {
                 publication = hub.publication();
             }
             // Exercise both orders without making GTK wait. Take the writer
-            // first on request 1 and the GTK line first on 15 and 16.
+            // first on request 1 and the GTK line first from 15 onwards.
             let event;
             if (!publication || serial >= 14)
                 event = await reading;

@@ -407,3 +407,79 @@ def test_job_reservation_retires_the_reader_without_driver_cleanup(case):
         control.setblocking(False)
         launcher.setblocking(False)
         asyncio.run(run())
+
+
+@pytest.mark.parametrize("kind", ["camera", "tryon"])
+@pytest.mark.parametrize("when", ["waiting", "painted", "scheduled", "replaced"])
+def test_escape_retires_only_the_interrupted_disclosure(monkeypatch, kind, when):
+    import test_answers as brain
+    import test_studio_session as studio
+    import test_tryon_session as wardrobe
+    from freefall.config import Config
+    from freefall.server.stage import StageHub
+    from freefall.studio import live
+    from freefall.tryon import run as tryon
+    from test_stage import TOKEN, _next, _stage, card
+
+    async def unexpected(*args, **kwargs):
+        pytest.fail("a stopped request started work")
+
+    monkeypatch.setattr(live, "matter", studio._ready)
+    monkeypatch.setattr(live, "photos", unexpected)
+    monkeypatch.setattr(tryon, "provider", lambda cfg: wardrobe.Wears())
+    monkeypatch.setattr(tryon, "parser", lambda: wardrobe.tt.tops)
+    monkeypatch.setattr(tryon, "wear", unexpected)
+
+    async def run():
+        hub = StageHub(TOKEN)
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        with brain.socket_dir() as tmp:
+            path = Path(tmp) / "stage.sock"
+            async with await hub.serve(path), brain._session(cfg, "guide") as (ws, session):
+                session.stage = hub
+                hub.photos, hub.products = [wardrobe.front()], [wardrobe.JACKET]
+                held = asyncio.Event()
+                label = session.label
+
+                async def hold(value):
+                    await label(value)
+                    if when != "scheduled" and value == ("Camera" if kind == "camera" else "Trying on"):
+                        held.set()
+                        await asyncio.Future()
+
+                async def hold_child(*args):
+                    held.set()
+                    await asyncio.Future()
+
+                session.label = hold
+                if when == "scheduled":
+                    monkeypatch.setattr(hub, "take_shown", hold_child)
+                reader, writer = await _stage(path)
+                try:
+                    assert (await _next(reader))["type"] == "ready"
+                    text = "take my picture" if kind == "camera" else "try it on"
+                    await brain._send(ws, "input.text.append", text=text)
+                    while (msg := await _next(reader)).get("kind") != kind:
+                        assert brain._is_working(msg)
+                    cid = msg["id"]
+                    if when != "waiting":
+                        reply = dict(type="shown", card=cid, ack=msg["data"]["ack"])
+                        writer.write(json.dumps(reply).encode() + b"\n")
+                        await writer.drain()
+                        await asyncio.wait_for(held.wait(), 2)
+                    if when == "replaced":
+                        await hub.publish(card(cid), owner=session)
+                        assert (await _next(reader))["kind"] == "info"
+                    await brain._send(ws, "computer.input.nack", scope="escape", cmd_ids=[], released=[])
+                    events = await brain._events(ws)
+                    assert events[-1]["data"]["state"] == "stopped"
+                    if when == "replaced":
+                        assert hub.cards[cid].msg["kind"] == "info"
+                    else:
+                        assert cid not in hub.cards
+                        assert await _next(reader) == {"type": "dismiss", "id": cid}
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
+
+    asyncio.run(run())

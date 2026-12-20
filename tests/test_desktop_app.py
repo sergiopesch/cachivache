@@ -244,26 +244,24 @@ def test_configuration_error_keeps_status_available_without_service_controls():
     items = menu_mod.build(status, autostart=False, has_keys=False)
     assert items[0].label == "Needs attention: Missing client configuration"
     controls = {item.action: item.enabled for item in items if item.action}
-    assert {name for name, enabled in controls.items() if enabled} == {"show", "autostart", "quit"}
+    assert {name for name, enabled in controls.items() if enabled} == {"show_status", "autostart", "quit"}
     assert not controls["start"] and not controls["restart"] and not controls["logs"]
     status.controls_available = True
     items = menu_mod.build(status, autostart=False, has_keys=False)
-    assert all(item.enabled for item in items if item.action)
+    assert all(item.enabled for item in items if item.action and item.action != "show_results")
 
 
 def test_the_menu_offers_what_fits_the_state():
     labels = lambda items: [i.label for i in items if not i.separator]  # noqa: E731
     ready = feed(Status(), ("stderr", READY))
     items = menu_mod.build(ready, autostart=False, has_keys=True)
-    assert labels(items)[:3] == [
+    assert labels(items)[:4] == [
         "Ready: Hold Super+T to talk · tap for hands-free",
-        "Show Cachivache",
+        "Show results",
+        "Show status",
         "Pause listening",
     ]
     assert "API keys…" in labels(items) and labels(items)[-1] == "Quit Cachivache"
-    waiting = menu_mod.build(ready, autostart=False, has_keys=True, has_results=True)
-    show = next(i for i in waiting if i.action == "show")
-    assert show.id == menu_mod.IDS["show"] and show.label == "Show Cachivache · Results available"
     paused = menu_mod.build(Status(phase=Phase.PAUSED), autostart=True, has_keys=False)
     assert "Resume listening" in labels(paused) and "API keys…" not in labels(paused)
     assert next(i for i in paused if i.action == "autostart").toggle is True
@@ -271,6 +269,18 @@ def test_the_menu_offers_what_fits_the_state():
     assert "Start" in labels(off)
     ids = [i.id for i in items]
     assert len(ids) == len(set(ids))
+
+
+def test_results_and_status_keep_separate_menu_ids_as_cards_arrive_and_retire():
+    for available, unread, label in [
+        (False, 0, "Show results"),
+        (True, 2, "Show results (2)"),
+        (True, 0, "Show results"),
+    ]:
+        items = menu_mod.build(Status(), False, False, has_results=available, unread=unread)
+        actions = {item.action: item for item in items}
+        assert actions["show_status"] == menu_mod.Item(10, "Show status", "show_status")
+        assert actions["show_results"] == menu_mod.Item(15, label, "show_results", enabled=available)
 
 
 def _free_port():

@@ -23,7 +23,8 @@ SEPARATOR = "-"
 IDS = {
     "status": 1,
     "last": 2,
-    "show": 10,
+    "show_status": 10,
+    "show_results": 15,
     "pause": 11,
     "resume": 12,
     "start": 13,
@@ -45,10 +46,9 @@ def build(status: Status, autostart: bool, has_keys: bool, *, has_results: bool 
     if last is not None:
         items.append(Item(IDS["last"], describe_turn(last), enabled=False))
     items.append(Item(100, separator=True))
-    label = "Show Cachivache · Results available" if has_results else "Show Cachivache"
-    if unread:
-        label = f"Show Cachivache · {unread} unread"
-    items.append(Item(IDS["show"], label, "show"))
+    label = f"Show results ({unread})" if unread else "Show results"
+    items.append(Item(IDS["show_results"], label, "show_results", enabled=has_results))
+    items.append(Item(IDS["show_status"], "Show status", "show_status"))
     if status.phase == Phase.OFF or status.phase == Phase.ERROR and not status.services_running:
         items.append(Item(IDS["start"], "Start", "start", enabled=status.controls_available))
     elif status.phase == Phase.PAUSED:

@@ -81,6 +81,7 @@ class StageWindow:
         self.view.connect("web-process-terminated", self._terminated)
         self.view.connect("load-changed", self._load_changed)
         self._mapping = None
+        self._waiting_window = None
         self._confirmation = None
         self._sampling_notice = None
         self.view.connect("map", self._watch_mapping)
@@ -187,7 +188,7 @@ class StageWindow:
         self._forget_mapping()
         # Unmap, Stop or a replacement can retire the notice while we wait.
         seq = self.state.pending_notice
-        if seq is not None and self._mapped():
+        if seq is not None and self._mapped() and not self._wait_for_activation():
             self._sampling_notice = self._notice_geometry()
             script = f"window.cachivacheStage?.startNoticePaint({seq})"
             self.view.evaluate_javascript(script, -1, None, None, None, None, None)
@@ -201,6 +202,32 @@ class StageWindow:
             self._confirmation = None
             self.view.remove_tick_callback(tick)
             GLib.source_remove(timeout)
+
+    def _notice_active(self):
+        # Wayland can deliver frames for just the exposed title bar.
+        # Require compositor activation without asking for it. X11
+        # may have no window manager to report that state.
+        surface = self.view.get_root().get_surface()
+        return surface.get_display().__gtype__.name == "GdkX11Display" or bool(
+            surface.get_state() & Gdk.ToplevelState.FOCUSED
+        )
+
+    def _wait_for_activation(self):
+        # A spoken request can reveal Results behind another app. Defer
+        # the first samples until activation, within the original request
+        # budget. Never restart a check that has already sampled the page.
+        if self._notice_active():
+            return False
+        self._waiting_window = self.view.get_root()
+        surface = self._waiting_window.get_surface()
+        self._mapping = (surface, surface.connect("notify::state", self._activation_changed))
+        self._waiting_window.set_notice_waiting(True)
+        return True
+
+    def _activation_changed(self, _surface, _prop):
+        if self._mapped() and self._notice_active():
+            self._forget_mapping()
+            self._wait_for_layout(self.view.get_frame_clock())
 
     def _confirm_after_frame(self, cid, ack):
         # Mutter can leave a minimised WebView mapped without reporting
@@ -218,6 +245,7 @@ class StageWindow:
             valid = (
                 time.monotonic() < deadline
                 and self._mapped()
+                and self._notice_active()
                 and not view.get_root().is_suspended()
                 and cid in self.state.live
                 and sample == self._notice_geometry()
@@ -255,6 +283,9 @@ class StageWindow:
             source, handler = self._mapping
             self._mapping = None
             source.disconnect(handler)
+        if self._waiting_window is not None:
+            self._waiting_window.set_notice_waiting(False)
+            self._waiting_window = None
 
     def _surface_mapped(self, surface, _prop):
         if surface.get_mapped():
@@ -277,6 +308,8 @@ class StageWindow:
         )
 
     def _apply(self, effects) -> None:
+        if self._waiting_window is not None and self.state.pending_notice is None:
+            self._forget_mapping()
         for effect in effects:
             what = effect[0]
             if what == "run":
@@ -286,7 +319,7 @@ class StageWindow:
                     and self.state.pending_notice is not None
                     and msg.get("paint_seq") == self.state.paint_seq
                 )
-                wait = notice and (self._mapping is not None or not self._mapped())
+                wait = notice and (self._mapping is not None or not self._mapped() or self._wait_for_activation())
                 if notice and not wait:
                     self._sampling_notice = self._notice_geometry()
                 script = receive_script(msg, wait_for_map=wait)

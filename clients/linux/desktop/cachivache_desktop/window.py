@@ -142,7 +142,8 @@ class StatusWindow(Adw.ApplicationWindow):
         header = Adw.HeaderBar()
         brand = Gtk.Box(spacing=8)
         brand.append(Gtk.Image(icon_name=APP_ID, pixel_size=24))
-        brand.append(Gtk.Label(label="Cachivache", css_classes=["heading"]))
+        self.brand_label = Gtk.Label(label="Cachivache", css_classes=["heading"])
+        brand.append(self.brand_label)
         header.set_title_widget(brand)
         menu_btn = Gtk.MenuButton(icon_name="open-menu-symbolic", tooltip_text="Menu")
         menu = Gtk.PopoverMenu.new_from_model(self._menu_model())
@@ -207,6 +208,9 @@ class StatusWindow(Adw.ApplicationWindow):
             self.on_action("dismiss_results")
         self.set_visible(False)
         return True
+
+    def set_notice_waiting(self, waiting):
+        self.brand_label.set_label("Click to continue" if waiting else "Cachivache")
 
     def attach_results(self, webview):
         self.pages.add_named(webview, "results")

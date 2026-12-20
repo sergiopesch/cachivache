@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is testing queued confirmations against Shell withdrawals on
+`agent/codex/notice-withdraw` (#926, #709).
+
 Codex tested [a pinned window over active Results](../../clients/linux/desktop/README.md#an-always-on-top-window-over-active-results)
 on `agent/codex/notice-above` (#709). GTK confirmed 20 delayed
 replies and 20 new notices under cover. The separate Shell guard

@@ -162,9 +162,10 @@ export async function run() {
     const delivery = GLib.getenv('NOTICE_RETURN');
     if (delivery && !['camera', 'tryon'].includes(delivery))
         throw new Error('Expected camera or tryon');
-    const commit = GLib.getenv('NOTICE_COMMIT') === '1';
+    const job = GLib.getenv('NOTICE_JOB') === '1';
+    const commit = job || GLib.getenv('NOTICE_COMMIT') === '1';
     if (commit && !delivery)
-        throw new Error('NOTICE_COMMIT requires NOTICE_RETURN');
+        throw new Error('NOTICE_JOB and NOTICE_COMMIT require NOTICE_RETURN');
     const overlay = above || guard || delivery;
     if ([focus, above, guard, delivery].filter(Boolean).length > 1)
         throw new Error('Choose only one notice fixture');
@@ -172,6 +173,8 @@ export async function run() {
     const args = delivery ? ['--delivery', delivery] : [mode];
     if (commit)
         args.push('--commit');
+    if (job)
+        args.push('--job');
     const confirmed = [];
     const child = Gio.Subprocess.new(['/usr/bin/python3', fixture.get_path(), ...args],
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
@@ -281,7 +284,13 @@ export async function run() {
                         const current = () => pending === original && original.sent &&
                             matchesResultsWindow(Meta, win, peer);
                         pending.commit = createNoticeCommit(Number(id), pending.deadlineUs, watch,
-                            current, GLib.get_monotonic_time, number => confirmed.push(number));
+                            current, GLib.get_monotonic_time, number => {
+                                confirmed.push(number);
+                                // Drop the second trial's evidence despite a successful
+                                // record. The result signal alone must never start work.
+                                if (job && number !== 2)
+                                    reply(`job ${number}`);
+                            });
                     }
                     if (pinned)
                         pinned.watch = watch;
@@ -362,9 +371,11 @@ export async function run() {
             return;
         }
         if (delivery) {
-            if (commit && (confirmed.length !== 1 || confirmed[0] !== 1))
+            if (job && confirmed.join(',') !== '1,2,3,4')
+                throw new Error('Expected four clear views before job interruption');
+            if (commit && !job && (confirmed.length !== 1 || confirmed[0] !== 1))
                 throw new Error('Expected only the fresh notice to be recorded');
-            if (pending || uncover || partial !== 1 || restored !== 1 || serial !== (commit ? 3 : 6))
+            if (pending || uncover || partial !== 1 || restored !== 1 || serial !== (job ? 4 : commit ? 3 : 6))
                 throw new Error('Missing return checks');
             print('Notice delivery checks passed');
             return;

@@ -65,3 +65,13 @@ def test_invalid_delivery_cannot_be_retried(channel, case):
         os.set_blocking(source.fileno(), True)
     assert not receipt.take()
     assert not receipt.take()
+
+
+@pytest.mark.parametrize("reply", [b"clear 1\n", b"job 2\n", b"", b"job 1\n", b"job 1\njob 1\n"])
+def test_job_requires_its_own_record_once(channel, reply):
+    source, sink = channel
+    receipt = NoticeReceipt(source, 1, time.monotonic() + 5, lambda: True, lambda: True, job=True)
+    sink.write(reply)
+    assert receipt.take() is (reply == b"job 1\n")
+    sink.write(b"job 1\n")
+    assert not receipt.take()

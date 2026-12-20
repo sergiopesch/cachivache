@@ -228,7 +228,14 @@ class RevealSender:
             return
         self._unwatch = unwatch
 
-    def notice(self, number: int, deadline: float, current: Callable[[], bool]) -> NoticeCheck | None:
+    def notice(
+        self,
+        number: int,
+        deadline: float,
+        current: Callable[[], bool],
+        *,
+        on_job: Callable[[NoticeReceipt], None] | None = None,
+    ) -> NoticeCheck | None:
         """Reserve before sampling. A new request spends the previous number."""
         reader, connected, probe = self._notice_reader, self._connected, self._probe
         if reader is None or reader.closed or connected is None or probe is None or not connected():
@@ -250,9 +257,18 @@ class RevealSender:
                 done(False)
                 return
             started = True
+
             # The pipe can be readable before GTK dispatches name loss.
             # Recheck the unique launcher on the bus before consuming bytes.
-            probe(lambda matched: done(matched and receipt.take()))
+            def checked(matched):
+                accepted = matched and receipt.take()
+                if accepted and on_job is not None:
+                    # Only a successful paint can reserve the second read.
+                    # Keep the original launch, view, number and deadline.
+                    on_job(NoticeReceipt(reader, number, deadline, current, valid, job=True))
+                done(accepted)
+
+            probe(checked)
 
         return check
 

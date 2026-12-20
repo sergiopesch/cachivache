@@ -73,7 +73,7 @@ async def session_trials(token, kind, launcher):
                 hub.photos = [wardrobe.front()]
                 hub.products = [wardrobe.JACKET]
 
-            async def trial(number, deadline_us, fault):
+            async def trial(number, fault):
                 nonlocal ws, session
                 original = session
                 label = original.label
@@ -124,7 +124,7 @@ async def session_trials(token, kind, launcher):
                         # Keep the live binding and pipe checks local at job start.
                         launcher.matched = await asyncio.to_thread(launcher.matches)
                         assert launcher.matched
-                    print(json.dumps([number, deadline_us, fault]), flush=True)
+                    print(json.dumps([number, fault]), flush=True)
                     if direct and fault in ("vanish", "retire"):
                         await launcher.retire(number)
                         if fault == "vanish":

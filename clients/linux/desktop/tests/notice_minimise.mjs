@@ -1,5 +1,5 @@
 // GNOME Shell --automation-script, only in a disposable headless session.
-import {createNoticeCommit, queueNotice} from '../shell/notice_commit.mjs';
+import {createNoticeCommit, parseNoticePublication, queueNotice} from '../shell/notice_commit.mjs';
 import {planReuse} from '../shell/snapshot.mjs';
 import {createReuseGuard} from '../shell/withdrawal.mjs';
 import {APP_ID, matchesResultsWindow} from '../shell/target.mjs';
@@ -176,7 +176,7 @@ function startHub(script, name, number, deadline, kind, supervisor) {
         return new TextDecoder().decode(line);
     }
     const token = (GLib.uuid_string_random() + GLib.uuid_string_random()).replaceAll('-', '');
-    let control, writer, identity, finished = false, current = number;
+    let control, writer, publication, finished = false, current = number;
     let source = 0;
     async function receive(serial, published = false) {
         // Wait asynchronously for send_fds to finish. Never block Shell on a missing fd.
@@ -185,7 +185,8 @@ function startHub(script, name, number, deadline, kind, supervisor) {
         writer = GioUnix.OutputStream.new(control.receive_fd(null), true);
         const stream = new Gio.DataInputStream({base_stream: control.get_input_stream(), close_base_stream: false});
         const [line] = await stream.read_line_async(GLib.PRIORITY_DEFAULT, null);
-        identity = line && new TextDecoder().decode(line);
+        publication = parseNoticePublication(line && new TextDecoder().decode(line), kind, GLib.get_monotonic_time());
+        return publication.deadlineUs;
     }
     function close() {
         writer?.close(null);
@@ -225,20 +226,21 @@ function startHub(script, name, number, deadline, kind, supervisor) {
             });
         },
         async published(serial) {
-            await receive(serial, true);
+            const deadline = await receive(serial, true);
             header('observed');
-            const [number, deadline, fault] = JSON.parse(await read());
-            if (number !== serial || !Number.isSafeInteger(deadline) || deadline <= GLib.get_monotonic_time())
+            const [number, fault] = JSON.parse(await read());
+            if (number !== serial || typeof fault !== 'string' || deadline <= GLib.get_monotonic_time())
                 throw new Error('Unexpected publication sequence or deadline');
             current = serial;
             return {deadline, fault};
         },
         renew: replacement => header(JSON.stringify(replacement)),
-        matches: (cid, ack) => identity === JSON.stringify([cid, kind, ack]),
+        matches: (cid, ack) => publication.matches(cid, ack),
         async next(serial, until, fault) {
             header(JSON.stringify([serial, until, fault]));
-            await receive(serial);
+            const cutoff = await receive(serial);
             current = serial;
+            return cutoff;
         },
         write: word => writer.write_all(new TextEncoder().encode(word + '\n'), null),
         close,
@@ -600,10 +602,10 @@ export async function run() {
                         ({deadline, fault} = await hub.published(serial));
                         pending.fault = fault;
                     } else if (shared) {
-                        await shared.next(serial, Number(deadline), fault);
+                        deadline = await shared.next(serial, Number(deadline), fault);
                     } else if (hub) {
                         reply(await hub.launch());
-                        await hub.receive(serial);
+                        deadline = await hub.receive(serial);
                         if (reuse)
                             shared = hub;
                     }

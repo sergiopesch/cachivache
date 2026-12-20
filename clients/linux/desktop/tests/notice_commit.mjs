@@ -1,5 +1,5 @@
 // No Shell or display needed.
-import {createNoticeCommit, queueNotice} from '../shell/notice_commit.mjs';
+import {createNoticeCommit, parseNoticePublication, queueNotice} from '../shell/notice_commit.mjs';
 
 function check(ok, reason) {
     if (!ok)
@@ -8,6 +8,32 @@ function check(ok, reason) {
 
 function missing() {
     throw new Error('view lost');
+}
+
+for (const kind of ['camera', 'tryon']) {
+    const ack = '0123456789abcdef';
+    const identity = ['c_1', kind, ack];
+    const line = JSON.stringify([...identity, 100]);
+    const notice = parseNoticePublication(line, kind, 99);
+    check(notice.deadlineUs === 100 && notice.matches('c_1', ack), 'lost publication');
+    check(!notice.matches('c_2', ack) && !notice.matches('c_1', 'fedcba9876543210'), 'wrong publication');
+    const records = [];
+    const commit = createNoticeCommit(1, notice.deadlineUs, {valid: () => true, withdrawn: false},
+        () => true, () => 100, id => records.push(id));
+    commit(1);
+    check(!records.length, 'accepted a reply at the writer cutoff');
+
+    for (const bad of [null, '{', JSON.stringify(identity), JSON.stringify([...identity, 100, 101]),
+        JSON.stringify(['c_1', 'other', ack, 100]), JSON.stringify(['c_1', kind, '', 100]),
+        ...[null, 98, 99, 99.5, '100', 2 ** 53].map(value => JSON.stringify([...identity, value]))]) {
+        let refused = false;
+        try {
+            parseNoticePublication(bad, kind, 99);
+        } catch {
+            refused = true;
+        }
+        check(refused, 'malformed or expired publication accepted');
+    }
 }
 
 for (const change of [

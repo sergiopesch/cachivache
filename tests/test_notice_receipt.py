@@ -7,6 +7,7 @@ import socket
 import sys
 import time
 from contextlib import ExitStack, closing, contextmanager
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
@@ -324,6 +325,7 @@ def test_supervised_deadline_cannot_be_extended_by_paint_or_check(monkeypatch, d
 def test_session_transfers_the_actual_notice_identity_and_writer(monkeypatch, kind, case):
     control, launcher = socket.socketpair()
     received = []
+    expected = []
 
     def respond():
         if case == "disconnect":
@@ -346,6 +348,7 @@ def test_session_transfers_the_actual_notice_identity_and_writer(monkeypatch, ki
 
         def reserve(cid, name, ack, deadline):
             nonlocal request
+            expected.append([cid, name, ack, int(Fraction(deadline) * 1_000_000)])
             request = stack.enter_context(
                 closing(NoticeRequest(control, os.getpid(), deadline, lambda: True, lambda: True))
             )
@@ -356,15 +359,39 @@ def test_session_transfers_the_actual_notice_identity_and_writer(monkeypatch, ki
     if case == "disconnect":
         assert request.reader is None
     else:
-        assert received == [[card["id"], kind, card["data"]["ack"]]]
+        assert received == expected
+        assert received[0][:3] == [card["id"], kind, card["data"]["ack"]]
         assert request.reader.closed
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux launcher credentials")
-@pytest.mark.parametrize("fault", ["blocking", "unbound", "late", "partial"])
+def test_writer_deadline_never_rounds_up(monkeypatch):
+    from types import SimpleNamespace
+
+    from shell import notice_receipt
+
+    monkeypatch.setattr(notice_receipt, "time", SimpleNamespace(monotonic=lambda: 999.0))
+    # This float lies just below the next microsecond, even though
+    # multiplying it by 1_000_000 gives exactly 1_000_000_001.0.
+    control, peer = socket.socketpair()
+    with (
+        control,
+        peer,
+        closing(NoticeRequest(control, os.getpid(), 1000.000001, lambda: True, lambda: True)) as request,
+    ):
+        control.setblocking(False)
+        peer.setblocking(False)
+        assert request.reserve("c_1", "camera", "0123456789abcdef")
+        with receive_writer(peer):
+            assert json.loads(peer.recv(256)) == ["c_1", "camera", "0123456789abcdef", 1_000_000_000]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux launcher credentials")
+@pytest.mark.parametrize("fault", ["blocking", "unbound", "late", "partial", "nan", "inf", "unsafe"])
 def test_notice_request_refuses_unsafe_transfer(monkeypatch, fault):
     control, launcher = socket.socketpair()
     deadline = time.monotonic() + (-1 if fault == "late" else 5)
+    deadline = {"nan": float("nan"), "inf": float("inf"), "unsafe": 2**34}.get(fault, deadline)
     request = NoticeRequest(control, os.getpid(), deadline, lambda: True, lambda: fault != "unbound")
     with control, launcher, closing(request):
         control.setblocking(fault == "blocking")
@@ -392,14 +419,14 @@ def test_cancelled_request_closes_reader_before_next_publication():
         with closing(NoticeRequest(control, os.getpid(), deadline, lambda: True, lambda: True)) as request:
             check = request.reserve("c_1", "camera", "first")
         with receive_writer(launcher) as writer:
-            assert json.loads(launcher.recv(256)) == ["c_1", "camera", "first"]
+            assert json.loads(launcher.recv(256)) == ["c_1", "camera", "first", int(Fraction(deadline) * 1_000_000)]
             with pytest.raises(BrokenPipeError):
                 writer.write(b"job first\n")
             assert not check()
         with closing(NoticeRequest(control, os.getpid(), deadline, lambda: True, lambda: True)) as fresh:
             take = fresh.reserve("c_1", "camera", "next")
             with receive_writer(launcher) as writer:
-                assert json.loads(launcher.recv(256)) == ["c_1", "camera", "next"]
+                assert json.loads(launcher.recv(256)) == ["c_1", "camera", "next", int(Fraction(deadline) * 1_000_000)]
                 writer.write(b"job next\n")
                 assert not check() and take() and not take()
 
@@ -426,7 +453,7 @@ def test_job_reservation_retires_the_reader_without_driver_cleanup(case):
         request = NoticeRequest(control, os.getpid(), deadline, current, lambda: True)
         check = request.reserve_for_job("c_1", "camera", "first")
         writer = stack.enter_context(receive_writer(launcher))
-        assert json.loads(launcher.recv(256)) == ["c_1", "camera", "first"]
+        assert json.loads(launcher.recv(256)) == ["c_1", "camera", "first", int(Fraction(deadline) * 1_000_000)]
         writer.write(b"job first\n")
         if case in ("fresh", "error"):
             await asyncio.create_task(job())  # like the real session
@@ -477,7 +504,8 @@ def test_launcher_requires_control_connection_even_with_live_writer(monkeypatch,
 
     def respond():
         writer = stack.enter_context(receive_writer(peer))
-        _, received_kind, ack = json.loads(peer.recv(256))
+        _, received_kind, ack, cutoff = json.loads(peer.recv(256))
+        assert cutoff > time.monotonic() * 1_000_000
         assert received_kind == kind
         writer.write(f"job {ack}\n".encode())
         # Keep the writer alive. A pipe hangup must not be the reason for refusal.
@@ -507,7 +535,7 @@ def test_factory_pins_each_deadline_and_binding_across_replacement():
         first = NoticeLauncher(control, os.getpid(), lambda: True, lambda: live)
         pending = first("same", "camera", "first", deadline)
         with receive_writer(peer) as old:
-            assert json.loads(peer.recv(256)) == ["same", "camera", "first"]
+            assert json.loads(peer.recv(256)) == ["same", "camera", "first", int(Fraction(deadline) * 1_000_000)]
             old.write(b"job first\n")
             deadline = time.monotonic() - 1
             assert first("same", "camera", "late", deadline) is None
@@ -516,14 +544,14 @@ def test_factory_pins_each_deadline_and_binding_across_replacement():
         deadline = time.monotonic() + 5
         pending = first("same", "tryon", "second", deadline)
         with receive_writer(peer) as old:
-            assert json.loads(peer.recv(256)) == ["same", "tryon", "second"]
+            assert json.loads(peer.recv(256)) == ["same", "tryon", "second", int(Fraction(deadline) * 1_000_000)]
             old.write(b"job second\n")
             live = False
             assert first("same", "tryon", "retired", deadline) is None
             replacement = NoticeLauncher(control, os.getpid(), lambda: True, lambda: True)
             fresh = replacement("same", "tryon", "third", deadline)
             with receive_writer(peer) as new:
-                assert json.loads(peer.recv(256)) == ["same", "tryon", "third"]
+                assert json.loads(peer.recv(256)) == ["same", "tryon", "third", int(Fraction(deadline) * 1_000_000)]
                 new.write(b"job third\n")
                 assert fresh() and not pending()
                 assert fresh.reader.closed and pending.reader.closed

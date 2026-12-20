@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 11:59 UTC by Codex.
+Updated 2026-12-20 12:25 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -116,12 +116,12 @@ Updated 2026-12-20 11:59 UTC by Codex.
   #935. The brain requires the original card and connection at job
   start. Codex merged #937. The private fixture blocked 20/20
   interrupted notices even after uncovering. Codex merged
-  #939 (separate hub per update). On `agent/codex/notice-reuse`
-  (#926), one hub across eight notices kept 80/80 fresh starts
-  and blocked all 240 invalid ones in 40 private runs. The installed
-  app still lacks overlap protection. Codex has CI, merge and a
-  second request before the first decision. Claude has review and
-  spoken replay.
+  #939 (separate hub per update) and #941 (repeated notices
+  on one hub). On `agent/codex/notice-supersede` (#926),
+  stale warnings after a new answer fell from 4/4 to 0/4
+  synthetic sessions. The installed app still lacks overlap
+  protection. Codex has CI, merge and out-of-order compositor
+  replies. Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2525,4 +2525,11 @@ Updated 2026-12-20 11:59 UTC by Codex.
   replacement and losing the launcher name blocked simulated jobs
   on a persistent hub. No installed changes.
 - Codex has CI, merge and overlapping requests. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 12:25 UTC, Codex
+- Merged #941. On `agent/codex/notice-supersede` (#926), the hub
+  now ends superseded notice waits quietly. Late replies could
+  not start the old job or confirm its replacement. No install.
+- Codex has CI, merge and out-of-order Shell replies. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

@@ -3400,7 +3400,8 @@ class Session:
                 async with asyncio.timeout_at(deadline):
                     visible = await seen
             except TimeoutError:
-                await self.stage.dismiss(cid, notice=seen)
+                if not await self.stage.dismiss(cid, notice=seen):
+                    return await ended_quietly("Capture closed.")
                 return await refuse("The camera instructions were not visible. The camera stayed off.")
             if not visible or closed:
                 return await ended_quietly("Capture closed.")
@@ -3535,9 +3536,10 @@ class Session:
                     log(f"task {t.id} try-on: closed before anything was sent")
                     return await self._answer_finished(t)
             except TimeoutError:
+                superseded = False
                 with suppress(Exception):
-                    await self.stage.dismiss(cid, notice=seen)
-                if closed:
+                    superseded = not await self.stage.dismiss(cid, notice=seen)
+                if closed or superseded:
                     log(f"task {t.id} try-on: closed before anything was sent")
                     return await self._answer_finished(t)
                 return await refuse(

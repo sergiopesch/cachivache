@@ -291,7 +291,7 @@ class StageHub:
                 raise ValueError("card id owned by another publisher")
             if replace_only and old is None:
                 return 0
-            self.cards.pop(msg["id"], None)
+            self._remove_locked(msg["id"])
             key = _single_key(msg)
             if key is not None:
                 for cid in [c for c, live in self.cards.items() if _single_key(live.msg) == key]:
@@ -315,15 +315,16 @@ class StageHub:
                     self.cards[msg["id"]].notice = _Notice(ack, seen)
             delivered = await self._broadcast(msg)
             if not delivered and not keep_undelivered:
-                del self.cards[msg["id"]]
+                self._remove_locked(msg["id"])
             return delivered
 
     def expect_shown(self, card_id: str, ack: str) -> asyncio.Future:
         """A future set when a stage window says it painted the card that
         carries ``data.ack == ack`` (the "shown" message). Ask before
-        publishing the card. A drained socket only says the line was written;
-        this says a window drew it. Stages that predate "shown" never answer,
-        so the caller must give up after a timeout and treat that as unseen."""
+        publishing the card. True means a window reported a paint. Removing
+        or replacing the card before that reply resolves the wait with False.
+        Stages that predate "shown" never answer, so the caller must still
+        give up after a timeout and treat that as unseen."""
         if not _is_id(card_id) or not _is_id(ack):
             raise ValueError("card id or ack")
         fut = asyncio.get_running_loop().create_future()
@@ -375,14 +376,15 @@ class StageHub:
         live = self.cards.get(card_id)
         return live is not None and live.msg.get("data", {}).get("variant") == "working"
 
-    async def dismiss(self, card_id: str, *, notice: asyncio.Future | None = None) -> None:
+    async def dismiss(self, card_id: str, *, notice: asyncio.Future | None = None) -> bool:
+        """Return whether this call took down the requested card."""
         async with self._order:
             if notice is not None:
                 # An expired wait must not take down a newer card with the same id.
                 live = self.cards.get(card_id)
                 if not live or not live.notice or live.notice.seen is not notice:
-                    return
-            await self._dismiss_locked(card_id)
+                    return False
+            return await self._dismiss_locked(card_id)
 
     async def clear(self) -> None:
         """Take every card down: a new request starts on an empty stage
@@ -514,12 +516,24 @@ class StageHub:
             for cid in [c for c, live in self.cards.items() if test(live.msg)]:
                 await self._dismiss_locked(cid)
 
-    async def _dismiss_locked(self, card_id: str) -> None:
-        if self.cards.pop(card_id, None) is not None:
-            # Taken down on purpose (Dismiss, a newer answer, the brain): not
-            # a card that was dropped because no window took it.
-            self.closed.append(card_id)
-            await self._broadcast({"type": "dismiss", "id": card_id})
+    def _remove_locked(self, card_id: str) -> bool:
+        live = self.cards.pop(card_id, None)
+        if live is None:
+            return False
+        # No stage can confirm this update now. Wake only its own waiter,
+        # without signalling a user click or cancelling the session task.
+        if live.notice is not None and not live.notice.seen.done():
+            live.notice.seen.set_result(False)
+        return True
+
+    async def _dismiss_locked(self, card_id: str) -> bool:
+        if not self._remove_locked(card_id):
+            return False
+        # Taken down on purpose (Dismiss, a newer answer, the brain): not
+        # a card that was dropped because no window took it.
+        self.closed.append(card_id)
+        await self._broadcast({"type": "dismiss", "id": card_id})
+        return True
 
     def was_closed(self, card_id: str) -> bool:
         """The card was dismissed or replaced, as opposed to never delivered."""

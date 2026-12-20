@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex claims notice redraw timing on a settled desktop on
+`agent/codex/notice-redraw` (#709). Keep both visibility checks.
+
 Codex checked [minimised Results](../../clients/linux/desktop/README.md#minimising-results)
 on `agent/codex/notice-minimise` (#709). GTK kept reporting a mapped
 window. Requiring frame progress blocked all 10 delayed confirmations.

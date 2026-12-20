@@ -50,15 +50,18 @@ async function pinHelper(win) {
 }
 
 // Private fixture only. The original plan must survive from before
-// sampling to the final check. Never send a cancellation to GTK here:
-// the final check must work even if that signal is lost.
-function watchNotice(results) {
+// sampling to the final check. In the return test, keep the writer
+// open through delivery and close it synchronously on withdrawal.
+function watchNotice(results, revoke) {
     const request = {};
     const observe = () => ({stable: true, context: request, verifiedTarget: results});
     const plan = () => planReuse(global, Main, [results.get_buffer_rect()], observe());
     const reuse = plan();
     let withdrawn = false;
-    const arm = createReuseGuard(global.stage, () => { withdrawn = true; });
+    const arm = createReuseGuard(global.stage, () => {
+        withdrawn = true;
+        revoke?.();
+    });
     const stop = reuse && arm(request, reuse, observe);
     return {
         eligible: Boolean(stop),
@@ -146,11 +149,15 @@ export async function run() {
     const focus = GLib.getenv('NOTICE_FOCUS') === '1';
     const guard = GLib.getenv('NOTICE_GUARD') === '1';
     const above = GLib.getenv('NOTICE_ABOVE') === '1';
-    const overlay = above || guard;
-    if ((focus && overlay) || (above && guard))
+    const delivery = GLib.getenv('NOTICE_RETURN');
+    if (delivery && !['camera', 'tryon'].includes(delivery))
+        throw new Error('Expected camera or tryon');
+    const overlay = above || guard || delivery;
+    if ([focus, above, guard, delivery].filter(Boolean).length > 1)
         throw new Error('Choose only one notice fixture');
     const mode = focus ? '--focus' : guard ? '--guard' : above ? '--above' : '--minimise';
-    const child = Gio.Subprocess.new(['/usr/bin/python3', fixture.get_path(), mode],
+    const args = delivery ? ['--delivery', delivery] : [mode];
+    const child = Gio.Subprocess.new(['/usr/bin/python3', fixture.get_path(), ...args],
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
     const input = new Gio.DataInputStream({base_stream: child.get_stdout_pipe()});
     let uncover, pinned, pending, lastClear;
@@ -170,8 +177,9 @@ export async function run() {
                 reply('ok');
                 continue;
             }
-            const probe = guard && /^(watch|check|drop|stale) ([1-9][0-9]*)$/.exec(command);
-            if (!probe && !['minimise', 'cover', 'partial', 'pin', 'above', 'restore', 'return'].includes(command)) {
+            const probe = (guard || delivery) && /^(watch|check|drop|stale) ([1-9][0-9]*)$/.exec(command);
+            const received = delivery && command === 'received';
+            if (!probe && !received && !['minimise', 'cover', 'partial', 'pin', 'above', 'restore', 'return'].includes(command)) {
                 print(command);
                 continue;
             }
@@ -181,16 +189,47 @@ export async function run() {
                 throw new Error('Expected just the shared window');
             const [actor] = actors;
             const win = actor.get_meta_window();
+            if (received) {
+                if (!pending?.sent)
+                    throw new Error('No reply in flight');
+                const {watch} = pending;
+                pending = null;
+                if (uncover) {
+                    if (!watch.withdrawn || !child.get_stdin_pipe().is_closed())
+                        throw new Error('Overlap did not close the pipe');
+                    await uncover();
+                    uncover = null;
+                    // The writer is gone. Signal teardown by minimising
+                    // just the private child after the coverage checks.
+                    win.minimize();
+                    restored++;
+                } else {
+                    watch.stop();
+                    reply('ok');
+                }
+                continue;
+            }
             if (probe) {
                 const [, action, id] = probe;
                 if (action === 'watch') {
                     if (pending || id !== String(++serial))
                         throw new Error('Unexpected notice sequence');
-                    const watch = watchNotice(win);
+                    const revoke = delivery && pinned ? () => child.get_stdin_pipe().close(null) : null;
+                    const watch = watchNotice(win, revoke);
                     pending = {id, watch};
                     if (pinned)
                         pinned.watch = watch;
                     reply(watch.eligible ? 'armed' : 'blocked');
+                } else if (delivery) {
+                    if (action !== 'check' || pending?.id !== id || pending.sent || !pending.watch.valid())
+                        throw new Error('Expected a clear, unused notice');
+                    pending.sent = true;
+                    reply(`clear ${id}`);
+                    if (pinned) {
+                        uncover = await coverResults(actor, true, pinned);
+                        pinned = null;
+                        partial++;
+                    }
                 } else if (pending?.id !== id) {
                     reply('denied');
                 } else {
@@ -254,6 +293,12 @@ export async function run() {
             if (restored !== 6)
                 throw new Error('Missing focus transitions');
             print('Revealed notice checks passed');
+            return;
+        }
+        if (delivery) {
+            if (pending || uncover || partial !== 1 || restored !== 1 || serial !== 6)
+                throw new Error('Missing return checks');
+            print('Notice delivery checks passed');
             return;
         }
         if (overlay) {

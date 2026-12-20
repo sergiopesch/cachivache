@@ -130,7 +130,8 @@ async def update(hub, owner, launcher, headers, card, number, deadline, fault):
         replacement = dict(card, kind="answer", data={"text": "New"})
         assert await hub.publish(replacement, owner=owner) == 1
     if reader.closed:
-        assert fault == "late"
+        # A one-shot hub receives the deadline but no fault label.
+        assert asyncio.get_running_loop().time() >= deadline
         events = None
     else:
         pipe = select.poll()

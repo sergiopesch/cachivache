@@ -191,6 +191,11 @@ function startHub(script, name, number, deadline, kind, supervisor) {
         writer?.close(null);
         writer = null;
     }
+    async function afterLookup(action) {
+        if (await read() !== `checked ${current}`)
+            throw new Error('Expected a successful owner check');
+        header(await action());
+    }
     return {
         async launch() {
             if (supervisor)
@@ -243,12 +248,15 @@ function startHub(script, name, number, deadline, kind, supervisor) {
         },
         async result(afterCheck) {
             header('resume');
-            if (afterCheck) {
-                if (await read() !== `checked ${current}`)
-                    throw new Error('Expected a successful owner check');
-                header(await afterCheck());
-            }
+            if (afterCheck)
+                await afterLookup(afterCheck);
             return read();
+        },
+        directResult: read,
+        async disconnect(action) {
+            await afterLookup(action);
+            if (await read() !== `retired ${current}`)
+                throw new Error('Missing launcher loss before shown');
         },
         async finish() {
             // Python waits for StageLink to disconnect when closing the server.
@@ -290,6 +298,7 @@ export async function run() {
         throw new Error('Expected camera or tryon');
     const trial = GLib.getenv('NOTICE_JOB');
     const session = trial === 'session';
+    const direct = session && GLib.getenv('NOTICE_DIRECT') === '1';
     const processCount = session ? 16 : 8;
     const loss = trial === 'loss';
     const changeOwner = trial === 'restored' || trial === 'owner';
@@ -464,6 +473,24 @@ export async function run() {
             const probe = published ? [null, 'watch', String(serial + 1)] : (guard || delivery) &&
                 /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?(?: (fresh|missing|late|overlap|peer|stale|lost|cancel|replace|vanish|owner|restored|replay|retire|delayed|covered))?$/.exec(painted ? `check ${painted[1]}` : command);
             const finish = commit && /^commit ([1-9][0-9]*)$/.exec(command);
+            if (direct && command === 'interrupt') {
+                if (pending.fault === 'lost') {
+                    pending.hub.close();
+                } else if (pending.fault === 'vanish' || pending.fault === 'retire') {
+                    if (pending.fault === 'vanish')
+                        previousAck = pending.ack;
+                    await pending.hub.disconnect(retireLauncher);
+                } else {
+                    throw new Error('Unexpected interruption');
+                }
+                step('interrupted');
+                continue;
+            }
+            if (direct && command === 'sent') {
+                // Only read the outcome. No header releases the job.
+                step(await pending.hub.directResult());
+                continue;
+            }
             if (separate && command === 'sent') {
                 await pending.hub.seen();
                 step('seen');
@@ -729,6 +756,8 @@ export async function run() {
             if (session) {
                 if (earlyPaints.includes(1) || !earlyPaints.includes(15) || !earlyPaints.includes(16))
                     throw new Error('Missing independent GTK paint orders');
+                if (direct)
+                    print('Session ran without a pause after shown');
                 print('Paint before writer dispatch', ...earlyPaints);
             }
             const covers = session ? 4 : loss || changeOwner ? 0 : 1;

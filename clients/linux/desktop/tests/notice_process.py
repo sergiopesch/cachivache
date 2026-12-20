@@ -59,8 +59,14 @@ class Launcher:
         if take is None:
             return None
 
+        # Observe the pipe at the actual decision, even when the session
+        # runs straight from shown to job start without a test callback.
+        pipe = select.poll()
+        pipe.register(self.request.reader, select.POLLIN)
+
         def check():
             self.checked = True
+            self.events = pipe.poll(0)
             return take()
 
         return check

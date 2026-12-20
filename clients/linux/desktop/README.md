@@ -1143,7 +1143,7 @@ uv pip install --python "$artifacts/py/bin/python" -e '.[dev]'
 ```
 
 Run offline. The supervisor starts the [session fixture](tests/notice_session.py)
-in the brain process. One WebSocket session sends eight text requests
+in the brain process. One WebSocket session sends eleven text requests
 through the real dispatcher, keeping the same stage socket. GTK
 renders each disclosure and reports the generated card ID and
 acknowledgement to Shell. The fixture skips intermediate working
@@ -1156,7 +1156,7 @@ front photo and garment are synthetic. The fetch, parser and provider
 are fakes. The real compositor runs in memory. The test rejects
 desktop commands, error events and spoken replies.
 
-Expect eight `session` lines and `Notice delivery checks passed`.
+Expect eleven `session` lines and `Notice delivery checks passed`.
 The third result flag detects buffered data with a closed writer.
 The last reports entry into the camera or try-on job. The late case
 expires the fixture's one-second receipt while the brain's original
@@ -1167,18 +1167,44 @@ session camera overlap result 1 1 1 0
 session camera fresh result 1 1 0 1
 ```
 
+##### Recovering from launcher disconnection
+
+Shell keeps its original bus owner and both Unix sockets. Only its
+auxiliary D-Bus connection changes. The [hub](tests/notice_process.py)
+watches that connection's unique name as well as `org.gnome.Shell`.
+A replacement must belong to the same verified Shell process. Each
+job keeps the watch it started with. Its reader closes before the
+hub accepts another binding.
+Neither the GTK connection nor the WebSocket session restarts.
+
+The final four requests test two losses on the same session.
+
+```text
+session camera vanish result 1 0 0 0
+session camera replay result 1 1 0 0
+session camera retire result 1 1 0 0
+session camera fresh result 1 1 0 1
+```
+
+- `vanish` closes the launcher before the hub checks its PID.
+- `replay` sends the previous acknowledgement on the new job's pipe.
+- `retire` closes the replacement **after** its PID check. The writer
+  stays open with a positive reply queued. A bus round trip ensures
+  the filter saw the loss before the local job check.
+- `fresh` uses another new connection and the current paint reply.
+
 On private GNOME 48.7, run twice at scale 1 and three times at
-scale 2 per renderer (Cairo and GL) and kind. All 40 fresh jobs
-started, including 20 after uncovering. None of the 120 interrupted
-jobs started. These included missing, stale and expired replies,
-writer loss, overlap and launcher disconnection. In separate controls
-without the final pipe poll, both covered jobs started and the test
-failed as expected.
+scale 2 per renderer (Cairo and GL) and kind. Across 20 sessions,
+60/60 fresh requests started, including 20 after uncovering and
+20 after the second connection loss. All 160 invalid requests
+were blocked. Without the local launcher check, both `retire` jobs
+started and the test failed. In earlier controls (#957), omitting
+the final pipe poll let both covered jobs start.
 
 **Offline only.** The fixture keeps Results selected and supplies
 the launcher channel. The installed brain still uses GTK alone.
-Renewing a lost binding and installed checks remain open (#926).
-No extension was installed or enabled.
+This does not cover a Shell restart or a loss signal that arrives
+after the local check (#926). No extension was installed or enabled.
 
 #### Out-of-order notice replies
 

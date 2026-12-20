@@ -31,7 +31,7 @@ async def wait_for_completion(ws, previous):
 
 @asynccontextmanager
 async def session_trials(hub, kind, launcher):
-    """Keep a WebSocket session and its real stage across the eight requests."""
+    """Keep a WebSocket session and its real stage across successive requests."""
     cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
     # Dry-run refuses even synthetic try-on. Guide permits the fake
     # provider while still prohibiting desktop input.
@@ -80,9 +80,15 @@ async def session_trials(hub, kind, launcher):
                         painted = True
                         await launcher.resume(number)
                         launcher.matched = await asyncio.to_thread(launcher.matches)
+                        if fault == "retire":
+                            assert launcher.matched
+                            await launcher.retire(number)
                         pipe = select.poll()
                         pipe.register(request.reader, select.POLLIN)
-                        buffered_loss = pipe.poll(0) == [(request.reader.fileno(), select.POLLIN | select.POLLHUP)]
+                        events = pipe.poll(0)
+                        if fault == "retire":
+                            assert events == [(request.reader.fileno(), select.POLLIN)]
+                        buffered_loss = events == [(request.reader.fileno(), select.POLLIN | select.POLLHUP)]
 
                 session.label = hold_job
                 launcher.request = request

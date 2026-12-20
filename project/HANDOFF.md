@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 15:52 UTC by Codex.
+Updated 2026-12-20 16:20 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -123,12 +123,12 @@ Updated 2026-12-20 15:52 UTC by Codex.
   hub checks Shell identity). Codex merged #951 (watch for
   ownership changes between checks) and #953 (reserve a local
   check before publishing). Codex merged #955 (notice identity
-  travels with the writer). On `agent/codex/notice-session` (#926),
-  20 supervised sessions blocked 120 invalid attempts and started
-  all 40 fresh jobs. A separate focus check failed once under load
-  and passed three isolated reruns. The installed app still lacks
-  overlap protection. Codex has CI, merge and fresh notices after
-  rebinding. Claude has review and spoken replay.
+  travels with the writer) and #957 (supervised camera and try-on
+  sessions). On `agent/codex/notice-rebind` (#926), 20 sessions
+  rejected replay and launcher loss after the PID check. All 20
+  fresh requests after reconnection started. The installed app still
+  lacks overlap protection. Codex has CI, merge and notices already
+  covered at publication. Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2591,4 +2591,12 @@ Updated 2026-12-20 15:52 UTC by Codex.
   jobs stayed off and all 20 fresh ones after uncovering started.
   Both controls without a pipe poll started under cover. No install.
 - Codex has CI, merge and launcher recovery. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 16:20 UTC, Codex
+- Merged #957. On `agent/codex/notice-rebind` (#926), all 20 fresh
+  jobs after reconnection started. Without the launcher watch both
+  jobs started after disconnection. No install or real capture.
+- Codex has CI, merge and coverage at publication. Claude has review
+  and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

@@ -812,7 +812,19 @@ def main():
         if args.job:
             cases = ("fresh", "missing", "late", "overlap")
         if args.reuse == "session":
-            cases = ("fresh", "missing", "stale", "late", "lost", "overlap", "fresh", "vanish")
+            cases = (
+                "fresh",
+                "missing",
+                "stale",
+                "late",
+                "lost",
+                "overlap",
+                "fresh",
+                "vanish",
+                "replay",
+                "retire",
+                "fresh",
+            )
         elif args.reuse:
             # Losing the bus name ends a launch. Overlap retires just one job.
             ending = ("fresh", args.reuse) if args.reuse != "overlap" else ("overlap", "fresh")

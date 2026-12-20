@@ -174,12 +174,15 @@ function startHub(script, name, number, deadline, kind, supervisor) {
         return new TextDecoder().decode(line);
     }
     const token = (GLib.uuid_string_random() + GLib.uuid_string_random()).replaceAll('-', '');
-    let control, writer, finished = false, current = number;
+    let control, writer, identity, finished = false, current = number;
     async function receive(serial) {
         // Wait asynchronously for send_fds to finish. Never block Shell on a missing fd.
         if (await read() !== `writer ${serial}`)
             throw new Error('Missing notice writer');
         writer = GioUnix.OutputStream.new(control.receive_fd(null), true);
+        const stream = new Gio.DataInputStream({base_stream: control.get_input_stream(), close_base_stream: false});
+        const [line] = await stream.read_line_async(GLib.PRIORITY_DEFAULT, null);
+        identity = line && new TextDecoder().decode(line);
     }
     function close() {
         writer?.close(null);
@@ -195,9 +198,10 @@ function startHub(script, name, number, deadline, kind, supervisor) {
             const [stage, address] = JSON.parse(await read());
             control = await connect(address);
             control.get_socket().set_blocking(false);
-            await receive(number);
             return JSON.stringify([stage, token]);
         },
+        receive,
+        matches: ack => identity === JSON.stringify([kind, kind, ack]),
         async next(serial, until, fault) {
             header(JSON.stringify([serial, until, fault]));
             await receive(serial);
@@ -354,8 +358,9 @@ export async function run() {
                 step('ok');
                 continue;
             }
+            const painted = separate && /^check ([1-9][0-9]*) ([0-9a-f]{16})$/.exec(command);
             const probe = (guard || delivery) &&
-                /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?(?: (fresh|missing|late|overlap|peer|stale|lost|cancel|replace|vanish|owner|restored))?$/.exec(command);
+                /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?(?: (fresh|missing|late|overlap|peer|stale|lost|cancel|replace|vanish|owner|restored))?$/.exec(painted ? `check ${painted[1]}` : command);
             const finish = commit && /^commit ([1-9][0-9]*)$/.exec(command);
             if (separate && command === 'sent') {
                 await pending.hub.seen();
@@ -459,6 +464,7 @@ export async function run() {
                         await shared.next(serial, Number(deadline), fault);
                     } else if (hub) {
                         reply(await hub.launch());
+                        await hub.receive(serial);
                         if (reuse)
                             shared = hub;
                     }
@@ -477,7 +483,7 @@ export async function run() {
                                 // record. The result signal alone must never start work.
                                 if (hub) {
                                     if (fault !== 'missing')
-                                        hub.write(`job ${fault === 'stale' ? number - 1 : number}`);
+                                        hub.write(`job ${fault === 'stale' ? 'stale' : original.ack}`);
                                 } else if (job && number !== 2) {
                                     reply(`job ${number}`);
                                 }
@@ -489,6 +495,13 @@ export async function run() {
                 } else if (delivery) {
                     if (action !== 'check' || pending?.id !== id || pending.sent || !pending.watch.valid())
                         throw new Error('Expected a clear, unused notice');
+                    if (pending.hub) {
+                        if (!painted || !pending.hub.matches(painted[2])) {
+                            pending.hub.close();
+                            throw new Error('Notice writer belongs to another publication');
+                        }
+                        pending.ack = painted[2];
+                    }
                     pending.sent = true;
                     reply(`clear ${id}`);
                     if (pinned && !commit) {

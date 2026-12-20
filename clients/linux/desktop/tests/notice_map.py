@@ -607,6 +607,16 @@ def main():
                 print("watch", number, deadline_us, *([case] if args.process else []), flush=True)
             else:
                 print("watch", number, flush=True)
+            if args.process and link is None:
+                from queue import Queue
+
+                from cachivache_desktop.stage_link import StageLink
+
+                wait_for(lambda: select.select([reader], [], [], 0)[0])
+                socket_path, token = json.loads(reader.readline())
+                messages = Queue()
+                link = StageLink(Path(socket_path), token, messages.put, lambda _: None)
+                link.start()
             step("armed")
             deadline = deadline_us / 1_000_000 if args.commit else time.monotonic() + 1
             sample = None
@@ -641,10 +651,11 @@ def main():
                 nonlocal sample
                 stage.show(message)
                 wait_for(lambda: events)
-                assert events.pop()[:3] == (kind, str(number), True) and not events
+                ack = message["data"]["ack"]
+                assert events.pop()[:3] == (kind, ack, True) and not events
                 sample = stage._sampling_notice
                 assert current()
-                print("check", number, flush=True)
+                print("check", number, *([ack] if args.process else []), flush=True)
                 assert select.select([sys.stdin], [], [], 0.5)[0]
 
             def accept():
@@ -684,22 +695,15 @@ def main():
                 print("final", kind, case, int(outcome == "recorded"), flush=True)
 
             if args.process:
-                from queue import Queue
-
-                from cachivache_desktop.stage_link import StageLink
-
-                if link is None:
-                    socket_path, token = json.loads(reader.readline())
-                    messages = Queue()
-                    link = StageLink(Path(socket_path), token, messages.put, lambda _: None)
-                    link.start()
                 wait_for(lambda: not messages.empty())
                 message = messages.get_nowait()
+                ack = message["data"]["ack"]
+                card["data"]["ack"] = ack
                 assert message == dict(card, type="card", v=1)
                 paint(message)
                 assert accept() and current()
                 commit(True)
-                assert link.send_shown(kind, str(number))
+                assert link.send_shown(kind, ack)
                 print("sent", flush=True)
                 step("seen")
                 interrupt()

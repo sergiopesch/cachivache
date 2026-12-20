@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking repeated notices on a persistent stage hub
+on `agent/codex/notice-reuse` (#926, #709).
+
 Codex tested a [separate hub process](../../clients/linux/desktop/README.md#checking-a-notice-in-a-separate-hub-process)
 on `agent/codex/notice-process` (#926, #709). One pipe per update
 kept 40/40 fresh starts and blocked 120/120 invalid ones. Next keep

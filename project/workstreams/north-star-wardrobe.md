@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking the Shell owner when the desktop supervisor starts
+the hub on `agent/codex/notice-owner` (#926, #709).
+
 Codex tested [one pipe per notice](../../clients/linux/desktop/README.md#one-pipe-per-notice)
 on `agent/codex/notice-channel` (#926, #709). The private Shell
 withdrew 20/20 covered jobs and allowed all 20 fresh requests on

@@ -17,14 +17,17 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex claims notice redraw timing on a settled desktop on
-`agent/codex/notice-redraw` (#709). Keep both visibility checks.
+Codex timed [notice redraws](../../clients/linux/desktop/README.md#timing-the-notice-redraw)
+on `agent/codex/notice-redraw` (#709). A surface redraw saved CPU
+on Cairo but confirmed 5/5 hidden camera notices on GL. Kept the
+WebView redraw. Next check Results covered by another window in
+the private Shell.
 
 Codex checked [minimised Results](../../clients/linux/desktop/README.md#minimising-results)
-on `agent/codex/notice-minimise` (#709). GTK kept reporting a mapped
+in #914 (#709). GTK kept reporting a mapped
 window. Requiring frame progress blocked all 10 delayed confirmations.
 All 320 visible notices confirmed after waiting out the first GTK
-frame. Next measure the redraw cost on a settled desktop.
+frame.
 
 Codex fixed [late notice confirmations](../../clients/linux/desktop/README.md#interrupted-visibility-checks)
 in #912 (#709). Reopening or resizing Results

@@ -470,7 +470,9 @@ from `gnome-shell` through `wait "$pid"` with the following.
 ```
 
 Look for `Minimised notice checks passed`. Shell minimises only the
-fixture process's window. GTK delivers the held reply once the actor
+fixture process's window. Hold the camera reply for another 600 ms
+before minimising so pending WebKit draws can finish. The try-on case
+still minimises immediately. GTK delivers the held reply once the actor
 is hidden. Shell checks that it stayed hidden for the test and then
 restores it. Only a fresh camera or try-on notice may confirm.
 
@@ -503,6 +505,56 @@ Two more cases in each `--switch` run leave Results (`leave`) or
 replace the notice (`replace`) after WebKit replies but before GTK
 confirms. Only the fresh token should succeed. Omit these cases
 when running the fixture against 89f200eb.
+
+#### Timing the notice redraw
+
+Add `--redraw button` or `--redraw tray` to the Python invocation in
+the [private Wayland command](#notice-visibility-on-wayland). The fixture waits
+one second after mapping Status, then switches to Results for 20 pairs
+of synthetic camera and provider notices without resizing. Expect
+`40/40 confirmed` and no confirmation for the final hidden or clipped
+notice. The tray case calls the action directly.
+
+Each `redraw` line gives microseconds. From the switch, `reply_us`
+ends when the host accepts WebKit's disclosure. `wait_us` covers
+the remaining wait until confirmation and `total_us` covers both.
+The fixture observes GTK's frame clock without requesting frames.
+`first_us` ends at the first before-paint after the reply, measured
+from that reply. `redraw_us` runs between the two before-paint signals.
+`cpu_us` measures main-thread CPU from before-paint through after-paint
+on the first frame. It excludes WebKit's separate process and Shell.
+
+On headless GNOME 48.7 with Cairo, we tried replacing
+`view.queue_draw()` in the first confirmation tick at 5c1e2b14 with
+`view.get_root().get_surface().queue_render()`. Each cell gives
+median / nearest-rank p95 in ms over 80 switches, two sessions in
+opposite build order per control. All 320 switches confirmed.
+
+| Control and redraw | Wait after reply | First frame CPU | Total |
+| --- | --- | --- | --- |
+| Button, WebView | 17.06 / 27.87 | 1.89 / 5.02 | 56.41 / 66.72 |
+| Button, surface only | 13.65 / 21.84 | 0.19 / 2.30 | 49.14 / 72.89 |
+| Tray, WebView | 23.03 / 29.25 | 1.90 / 3.22 | 57.52 / 73.91 |
+| Tray, surface only | 14.25 / 22.67 | 0.21 / 2.43 | 52.03 / 59.01 |
+
+**Keep the WebView redraw.** The surface experiment saved CPU but
+raised button p95 and allowed a hidden camera notice to confirm with
+GTK's default GL renderer. Repeat [Minimising Results](#minimising-results)
+both with Cairo and with `GSK_RENDERER=cairo` removed. Check the
+`renderer` line for the actual backend. Keep software rendering enabled.
+
+Each version ran five times per renderer, twice at normal scale
+and three times at double scale. On Cairo both blocked all ten hidden
+notices. On GL, the WebView redraw also blocked all ten and allowed
+all ten fresh replies after restore. The surface experiment confirmed
+the hidden camera notice in all five runs and failed before try-on.
+
+In separate Cairo traces both versions received a Wayland frame
+callback between GTK ticks on 40/40 visible button switches.
+In the minimised GL case the surface experiment committed without
+requesting a frame callback and GTK ticked again 16 ms later. With
+the WebView redraw, the callback arrived only after restore, when
+the confirmation had expired.
 
 ### Status window check
 

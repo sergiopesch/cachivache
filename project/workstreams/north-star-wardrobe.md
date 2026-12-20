@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking always-on-top windows over active Results on
+`agent/codex/notice-above` (#709).
+
 Codex tested the [app menu over Results](../../clients/linux/desktop/README.md#opening-the-app-menu-over-results)
 on `agent/codex/notice-menu` (#709). GTK kept focus while the menu
 overlapped text. The host now blocks all 60 interrupted checks and

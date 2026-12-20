@@ -637,7 +637,9 @@ def main():
                 messages = Queue()
                 link = StageLink(Path(socket_path), token, messages.put, lambda _: None)
                 link.start()
-            step("blocked" if case in ("covered", "queued") else "armed")
+            # A session renders from StageLink as soon as the card arrives.
+            if not requests:
+                step("armed")
             cid = kind
             deadline = deadline_us / 1_000_000 if args.commit else time.monotonic() + 1
             sample = None

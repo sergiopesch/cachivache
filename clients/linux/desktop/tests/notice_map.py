@@ -44,7 +44,10 @@ def main():
     mode.add_argument("--first-open", choices=("camera", "tryon"), help="time the first pair in a fresh app")
     parser.add_argument("--prepare", action="store_true", help="build the hidden GTK window while WebKit loads")
     parser.add_argument("--commit", action="store_true", help="interrupt delivery after a positive receipt")
+    parser.add_argument("--job", action="store_true", help="interrupt after shown has reached the stage hub")
     args = parser.parse_args()
+    if args.job and not args.commit:
+        parser.error("--job requires --commit")
     if args.commit and not args.delivery:
         parser.error("--commit requires --delivery")
     overlay = args.minimise or args.menu or args.above or args.guard or args.delivery
@@ -575,15 +578,84 @@ def main():
                     and not window.is_suspended()
                 )
 
-            check = sender.notice(number, deadline, current)
+            receipts = []
+            check = sender.notice(number, deadline, current, on_job=receipts.append if args.job else None)
             assert check is not None
-            stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack=str(number))))
-            wait_for(lambda: events)
-            assert events.pop()[:3] == (kind, str(number), True) and not events
-            sample = stage._sampling_notice
-            assert current()
-            print("check", number, flush=True)
-            assert select.select([sys.stdin], [], [], 0.5)[0]
+            card = dict(
+                id=kind,
+                kind=kind,
+                title=kind,
+                data=dict(data, ack=str(number)),
+                state="ready",
+                private=True,
+                actions=[],
+            )
+
+            def paint(message):
+                nonlocal sample
+                stage.show(message)
+                wait_for(lambda: events)
+                assert events.pop()[:3] == (kind, str(number), True) and not events
+                sample = stage._sampling_notice
+                assert current()
+                print("check", number, flush=True)
+                assert select.select([sys.stdin], [], [], 0.5)[0]
+
+            def accept():
+                decisions = []
+                check(decisions.append)
+                wait_for(lambda: decisions)
+                accepted = decisions.pop()
+                print("delivery", kind, case, int(accepted), flush=True)
+                check(decisions.append)
+                assert decisions == [False]
+                return accepted
+
+            def interrupt():
+                if case == "overlap":
+                    print("above", flush=True)
+                    step("ok")
+                    assert current() and time.monotonic() < deadline
+                    if args.job:
+                        # Both the buffered record and the closed writer must
+                        # still be observable when the view is clear again.
+                        pipe = select.poll()
+                        pipe.register(reader, select.POLLIN)
+                        assert pipe.poll(0) == [(reader.fileno(), select.POLLIN | select.POLLHUP)]
+                        print("restore", flush=True)
+                        step("ok")
+                        assert current() and time.monotonic() < deadline
+                elif case == "late":
+                    wait_for(lambda: time.monotonic() >= deadline)
+                    assert current()
+
+            def commit(expected):
+                print("commit", number, flush=True)
+                outcome = step("recorded" if expected else "refused")
+                print("commit", number, flush=True)
+                step("refused")
+                print("final", kind, case, int(outcome == "recorded"), flush=True)
+
+            if args.job:
+                import asyncio
+
+                from notice_job import trial
+
+                def confirm(message):
+                    paint(message)
+                    assert accept() and current()
+                    commit(True)
+                    assert len(receipts) == 1
+                    return receipts.pop()
+
+                socket_ok, started = asyncio.run(trial(card, deadline, confirm, interrupt))
+                print("job", kind, case, int(socket_ok), int(started), flush=True)
+                assert socket_ok == (case != "late") and started == (case == "fresh")
+                if case == "overlap":
+                    assert current() and time.monotonic() < deadline
+                return
+
+            paint(dict(card, type="card"))
             # Leave the positive line unread while the original notice
             # expires, is interrupted locally or gets covered in Shell.
             if case == "leave":
@@ -605,32 +677,17 @@ def main():
                 assert current() and time.monotonic() < deadline
             if case in ("leave", "replace", "disconnect"):
                 assert not current() and time.monotonic() < deadline
-            decisions = []
-            check(decisions.append)
-            wait_for(lambda: decisions)
-            accepted = decisions.pop()
-            print("delivery", kind, case, int(accepted), flush=True)
-            check(decisions.append)
-            assert decisions == [False]
+            accepted = accept()
             if args.commit:
                 assert accepted and current() and time.monotonic() < deadline
-                # Model a delayed send after GTK has finished every check.
-                if case == "overlap":
-                    print("above", flush=True)
-                    step("ok")
-                    assert current() and time.monotonic() < deadline
-                elif case == "late":
-                    wait_for(lambda: time.monotonic() >= deadline)
-                    assert current()
-                print("commit", number, flush=True)
-                outcome = step("recorded" if case == "fresh" else "refused")
-                print("commit", number, flush=True)
-                step("refused")
-                print("final", kind, case, int(outcome == "recorded"), flush=True)
+                interrupt()
+                commit(case == "fresh")
             else:
                 assert accepted == (case == "fresh")
+
+        def finish_delivery(case):
             print("received", flush=True)
-            if case == "overlap":
+            if case == "overlap" and not args.job:
                 wait_for(lambda: not stage._notice_active())
             else:
                 step("ok")
@@ -640,8 +697,11 @@ def main():
             if args.commit
             else ("leave", "replace", "disconnect", "expired", "fresh", "overlap")
         )
+        if args.job:
+            cases = ("fresh", "missing", "late", "overlap")
         for number, case in enumerate(cases, 1):
             delivery(number, case)
+            finish_delivery(case)
             if case == "disconnect":
                 stage.show(dict(notice, id=kind, kind="answer", title="Answer", data=dict(text="Test")))
                 wait_for(lambda: kind in stage.state.results)

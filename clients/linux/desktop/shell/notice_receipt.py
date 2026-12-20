@@ -16,10 +16,18 @@ class NoticeReceipt:
     """
 
     def __init__(
-        self, reader: FileIO, number: int, deadline: float, current: Callable[[], bool], bound: Callable[[], bool]
+        self,
+        reader: FileIO,
+        number: int,
+        deadline: float,
+        current: Callable[[], bool],
+        bound: Callable[[], bool],
+        *,
+        job: bool = False,
     ):
         self._reader = reader
-        self._expected = f"clear {number}\n".encode()
+        tag = "job" if job else "clear"
+        self._expected = f"{tag} {number}\n".encode()
         self._deadline = deadline
         self._current = current
         self._bound = bound

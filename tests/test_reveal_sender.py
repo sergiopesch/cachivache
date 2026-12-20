@@ -494,3 +494,40 @@ def test_only_current_launch_can_consume_notice(helper_bus, case):
         queries.pop()(bus, {"timeout": OSError(), "wrong_pid": 456}.get(case, 123))
         held(decisions.append)
         assert decisions == [False, False] and not queries and reserve(1) is None
+
+
+@pytest.mark.parametrize("case", ["fresh", "wrong_paint", "withdraw", "replace", "disable", "overlap"])
+def test_job_record_is_bound_to_the_successful_paint(helper_bus, case):
+    bus, watches, queries, callbacks, *_ = helper_bus
+    sender = RevealSender()
+    reader, writer = os.pipe()
+    os.set_blocking(reader, False)
+    with os.fdopen(reader, "rb", buffering=0) as source, os.fdopen(writer, "wb", buffering=0) as sink:
+        sender.watch(bus, APP, ":1.1", "/test", 123, lambda _: None, lambda: None, notice_reader=source)
+        bus.app_watches[0][0](bus, APP, ":1.9")
+        watches[0][0](bus, ":1.1", ":1.1")
+        queries.pop()(bus, 123)
+        reply_ready(bus, callbacks[0])
+        jobs, decisions = [], []
+        deadline = time.monotonic() + 5
+        check = sender.notice(1, deadline, lambda: True, on_job=jobs.append)
+        sink.write(b"job 1\n" if case == "wrong_paint" else b"clear 1\n")
+        check(decisions.append)
+        assert not jobs
+        queries.pop()(bus, 123)
+        check(decisions.append)
+        if case == "wrong_paint":
+            assert decisions == [False, False] and not jobs
+            return
+        assert decisions == [True, False] and len(jobs) == 1
+        sink.write(b"job 1\n")
+        if case == "withdraw":
+            sender.withdraw()
+        elif case == "replace":
+            assert sender.notice(2, deadline, lambda: True)
+        elif case == "disable":
+            sender.bind(None)
+        elif case == "overlap":
+            sink.close()
+        assert jobs[0].take() is (case == "fresh")
+        assert not jobs[0].take()

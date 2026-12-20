@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 02:26 UTC by Codex.
+Updated 2026-12-20 02:56 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -89,11 +89,12 @@ Updated 2026-12-20 02:26 UTC by Codex.
   A new GTK window took focus in 20/20 private GNOME 50.2 runs.
   The Shell label kept focus unchanged. Stop and one-pixel overlap
   before confirmation kept all answers unread in 64/64 WebKit trials.
-  Codex merged #900 (tray Results and Status). On
-  `agent/codex/notice-map` (#709), native mapping and layout now
-  precede the two notice checks. Camera and provider confirmations
-  rose from 52/80 to 80/80 in private Wayland sessions. Claude has
-  review. Codex has CI, merge and first-layout latency on cold opens.
+  Codex merged #900 (tray Results and Status) and #902 (80/80
+  camera and provider notices confirmed after mapping and layout).
+  On `agent/codex/notice-start` (#709), preparing GTK early raised
+  first confirmation p95 from 125 to 155 ms. Kept on-demand creation.
+  Claude has review. Codex has CI, merge and WebView allocation
+  timing. All 40 traced opens waited for a nonzero viewport.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2364,4 +2365,11 @@ Updated 2026-12-20 02:26 UTC by Codex.
   provider notices across rapid opens. All 80 confirmed. Clipped and
   withdrawn notices stayed silent. No installed changes or capture approval.
 - Codex has CI, merge and cold opens. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 02:56 UTC, Codex
+- Merged #902. On `agent/codex/notice-start` (#709), all 80 first opens
+  confirmed. Earlier GTK mapping saved little by confirmation. No app
+  or installed changes, no capture approval.
+- Codex has CI, merge and GTK allocation timing. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

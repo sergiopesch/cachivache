@@ -33,6 +33,7 @@ def main():
     )
     mode.add_argument("--above", action="store_true", help="measure GTK replies under a pinned Shell helper")
     mode.add_argument("--guard", action="store_true", help="recheck queued notices in the private Shell")
+    mode.add_argument("--delivery", choices=("camera", "tryon"), help="withdraw a positive reply in transit")
     mode.add_argument("--menu", action="store_true", help="test the shared window menu over Results")
     mode.add_argument("--focus", action="store_true", help="use the private Shell focus helper")
     mode.add_argument("--switch", choices=("tray", "button"), help="open quiet notices from the Status page")
@@ -42,7 +43,7 @@ def main():
     mode.add_argument("--first-open", choices=("camera", "tryon"), help="time the first pair in a fresh app")
     parser.add_argument("--prepare", action="store_true", help="build the hidden GTK window while WebKit loads")
     args = parser.parse_args()
-    overlay = args.minimise or args.menu or args.above or args.guard
+    overlay = args.minimise or args.menu or args.above or args.guard or args.delivery
     switch = "button" if overlay else args.redraw or args.first_switch or args.switch
     if args.prepare and not args.first_open:
         parser.error("--prepare requires --first-open")
@@ -495,6 +496,94 @@ def main():
             under_menu(kind, data, False)
             under_menu(kind, data, True)
         print("Menu checks passed", flush=True)
+
+    if args.delivery:
+        from shell.notice_receipt import NoticeReceipt
+
+        kind, data = args.delivery, dict(trials)[args.delivery]
+        window.set_default_size(480, 680)
+        wait_for(lambda: window.get_height() > 500)
+        stage.show(dict(notice, id=kind, kind="answer", title="Answer", data=dict(text="Test")))
+        wait_for(lambda: kind in stage.state.results)
+        select_results(True)
+        wait_for(lambda: kind not in stage.state.arrived and stage.view.get_height() > 500)
+
+        def delivery(number, case):
+            if case == "overlap":
+                print("pin", flush=True)
+                assert input() == "ok"
+                wait_for(stage._notice_active)
+                ok, bounds = stage.view.compute_bounds(window)
+                assert ok and bounds.get_y() >= 30
+            print("watch", number, flush=True)
+            assert input() == "armed"
+            deadline = time.monotonic() + 1
+            stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack=str(number))))
+            wait_for(lambda: events)
+            assert events.pop()[:3] == (kind, str(number), True) and not events
+            sample = stage._sampling_notice
+
+            def current():
+                return (
+                    stage._mapped()
+                    and stage._notice_active()
+                    and stage._sampling_notice is sample
+                    and sample == stage._notice_sample()
+                    and kind in stage.state.live
+                    and not window.menu.get_mapped()
+                    and not window.is_suspended()
+                )
+
+            assert current()
+            receipt = NoticeReceipt(sys.stdin.fileno(), number, deadline, current)
+            print("check", number, flush=True)
+            assert select.select([sys.stdin], [], [], 0.5)[0]
+            # Leave the positive line unread while the original notice
+            # expires, is interrupted locally or gets covered in Shell.
+            if case == "leave":
+                select_results(False)
+                select_results(True)
+            elif case == "replace":
+                stage.show(dict(notice, id=kind, kind="answer", title="Answer", data=dict(text="New")))
+                wait_for(lambda: kind not in stage.state.arrived)
+            elif case == "disconnect":
+                stage.clear()
+                assert not app.has_results and not stage._mapped()
+            elif case == "expired":
+                wait_for(lambda: time.monotonic() >= deadline)
+                assert current()
+            elif case == "overlap":
+                closed = select.poll()
+                closed.register(sys.stdin, 0)
+                assert closed.poll(1500) == [(sys.stdin.fileno(), select.POLLHUP)]
+                assert current() and time.monotonic() < deadline
+            if case in ("leave", "replace", "disconnect"):
+                assert not current() and time.monotonic() < deadline
+            reply = input()
+            assert reply == f"clear {number}"
+            accepted = receipt.take(reply)
+            print("delivery", kind, case, int(accepted), flush=True)
+            assert accepted == (case == "fresh") and not receipt.take(reply)
+            print("received", flush=True)
+            if case == "overlap":
+                wait_for(lambda: not stage._notice_active())
+            else:
+                assert input() == "ok"
+
+        for number, case in enumerate(("leave", "replace", "disconnect", "expired", "fresh", "overlap"), 1):
+            delivery(number, case)
+            if case == "disconnect":
+                stage.show(dict(notice, id=kind, kind="answer", title="Answer", data=dict(text="Test")))
+                wait_for(lambda: kind in stage.state.results)
+                select_results(True)
+                wait_for(lambda: kind not in stage.state.arrived)
+        assert not events and not unexpected
+        app.window.detach_results(stage.view)
+        stage.close()
+        app.window.destroy()
+        app.tray.close()
+        app.release()
+        return
 
     if args.guard:
         # Only the synthetic callback crosses these fixture pipes, as a

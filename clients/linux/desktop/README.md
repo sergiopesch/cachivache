@@ -730,6 +730,41 @@ the original deadline and handle Stop or another obstruction while
 a positive reply is in flight. A placement reply alone cannot
 authorize a camera or upload.
 
+#### Withdrawing a reply already in the pipe
+
+Repeat the [pinned window test](#an-always-on-top-window-over-active-results)
+with `NOTICE_RETURN=camera` and then `NOTICE_RETURN=tryon` in place of
+`NOTICE_ABOVE=1`. Leave the other notice flags unset. Look for
+`Notice delivery checks passed` in each session.
+
+Shell writes a positive reply while the synthetic notice is clear.
+GTK leaves it unread. In the last case, Shell pins the helper over
+the view and closes its only writer when the plan is withdrawn.
+Linux still delivers the positive line. The [receipt](shell/notice_receipt.py)
+checks the local notice, polls for a closed pipe and enforces the
+original test deadline. It consumes the reply once. The fixture
+checks that focus, size, card and deadline still match in this case,
+so none of those checks can explain the refusal.
+
+On private GNOME 48.7 at 1366 × 960 we ran each notice twice at
+scale 1 and three times at scale 2 per software renderer (Cairo and
+GL). Only `delivery ... fresh 1` should end in one.
+
+| Change before consuming the reply | Accepted |
+| --- | --- |
+| Switch away from Results and back | 0/20 |
+| Replace the notice under the same card ID | 0/20 |
+| Clear the view as on disconnect | 0/20 |
+| Wait out the fixture's one-second budget | 0/20 |
+| Keep the original view clear | 20/20 |
+| Cover the view while Results keeps focus | 0/20 |
+
+Omitting only the pipe poll let both covered notices through in
+two control runs. This experiment covers withdrawal **before** the
+poll. A later obstruction can still race delivery. The pipes belong
+to the private test. The installed app has no authenticated Shell
+guard and still needs the precautions above.
+
 #### Timing the notice redraw
 
 Add `--redraw button` or `--redraw tray` to the Python invocation in

@@ -17,12 +17,17 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex tested [withdrawal during delivery](../../clients/linux/desktop/README.md#withdrawing-a-reply-already-in-the-pipe)
+on `agent/codex/notice-return` (#926, #709). The private fixture
+rejected 20/20 buffered positives after overlap. All 20 fresh
+replies passed. Next bind a dedicated pipe to the verified launch
+peer and check peer loss and replacement. Keep the installed path
+disconnected until the guard can cover the entire handoff.
+
 Codex tested [a final Shell check](../../clients/linux/desktop/README.md#rechecking-a-queued-notice-with-shell)
-on `agent/codex/notice-withdraw` (#926, #709). Even without a
+in #927 (#926, #709). Even without a
 withdrawal signal to GTK, the fixture rejected 40 hidden callbacks
 and 40 stale or missing replies. All 20 fresh notices passed.
-Next check cancellation and overlap while a positive reply is in
-flight. The installed app still lacks this protection.
 
 Codex tested [a pinned window over active Results](../../clients/linux/desktop/README.md#an-always-on-top-window-over-active-results)
 in #924 (#709). GTK confirmed 20 delayed

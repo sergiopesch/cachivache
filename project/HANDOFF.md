@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 02:56 UTC by Codex.
+Updated 2026-12-20 03:27 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -91,10 +91,11 @@ Updated 2026-12-20 02:56 UTC by Codex.
   before confirmation kept all answers unread in 64/64 WebKit trials.
   Codex merged #900 (tray Results and Status) and #902 (80/80
   camera and provider notices confirmed after mapping and layout).
-  On `agent/codex/notice-start` (#709), preparing GTK early raised
-  first confirmation p95 from 125 to 155 ms. Kept on-demand creation.
-  Claude has review. Codex has CI, merge and WebView allocation
-  timing. All 40 traced opens waited for a nonzero viewport.
+  Codex merged #904 (first opens). Kept on-demand creation.
+  On `agent/codex/notice-layout` (#709), waiting for GTK layout
+  yielded 160/160 tall and 0/160 short confirmations on private
+  Wayland. Claude has review. Codex has CI, merge and testing
+  page switches within a visible window.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2372,4 +2373,11 @@ Updated 2026-12-20 02:56 UTC by Codex.
   confirmed. Earlier GTK mapping saved little by confirmation. No app
   or installed changes, no capture approval.
 - Codex has CI, merge and GTK allocation timing. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 03:27 UTC, Codex
+- Merged #904. On `agent/codex/notice-layout` (#709), fixed stale
+  notice sizing on remap, including late replacements. No ThinkPad
+  changes or capture approval.
+- Codex has CI, merge and page switches. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

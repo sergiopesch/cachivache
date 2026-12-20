@@ -158,18 +158,28 @@ class StageWindow:
             self._start_notice_paint()
 
     def _start_notice_paint(self):
-        # Never reuse a hidden paint. Only start WebKit's two visibility
-        # samples once the view and surface are both mapped.
+        # On remap both GTK and WebKit can still have the previous size.
+        # Track layout on every embedded map. A notice can arrive while
+        # GTK is still allocating the window for a different card.
+        if self.on_results is None:
+            return
+        clock = self.view.get_frame_clock()
+        self._mapping = (clock, clock.connect_after("layout", self._laid_out))
+        clock.request_phase(Gdk.FrameClockPhase.LAYOUT)
+
+    def _laid_out(self, _clock):
+        self._forget_mapping()
+        # Unmap, Stop or a replacement can retire the notice while we wait.
         seq = self.state.pending_notice
-        if seq is not None:
+        if seq is not None and self._mapped():
             script = f"window.cachivacheStage?.startNoticePaint({seq})"
             self.view.evaluate_javascript(script, -1, None, None, None, None, None)
 
     def _forget_mapping(self, *_):
         if self._mapping is not None:
-            surface, handler = self._mapping
+            source, handler = self._mapping
             self._mapping = None
-            surface.disconnect(handler)
+            source.disconnect(handler)
 
     def _surface_mapped(self, surface, _prop):
         if surface.get_mapped():
@@ -200,7 +210,7 @@ class StageWindow:
                     msg.get("kind") in ("camera", "tryon")
                     and self.state.pending_notice is not None
                     and msg.get("paint_seq") == self.state.paint_seq
-                    and not self._mapped()
+                    and (self._mapping is not None or not self._mapped())
                 )
                 script = receive_script(msg, wait_for_map=wait)
                 self.view.evaluate_javascript(script, -1, None, None, None, None, None)

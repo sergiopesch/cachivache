@@ -1056,9 +1056,10 @@ poll and reconnecting after ownership loss remain open (#926).
 
 For the separate process trials above, the local launcher gives
 `StageHub` a `notice_check_factory`. When a publication matches a
-pending paint waiter, the hub calls the factory with the card ID,
-kind and acknowledgement ID before the first socket write. The
-factory creates a [private job pipe](#transferring-the-publication-identity)
+pending paint waiter, the hub calls the factory before the first
+socket write. It passes the card ID, kind, acknowledgement ID and
+[local deadline](#deadline-for-each-notice). The factory creates
+a [private job pipe](#transferring-the-publication-identity)
 on demand. It receives no card contents. No stage message can
 supply or override the check.
 
@@ -1453,10 +1454,9 @@ trial before the last job for both camera and try-on.
 
 The [launcher factory](shell/notice_receipt.py) reserves one job pipe
 per publication. Give it a nonblocking Unix socket, the verified Shell
-PID, a function returning an absolute monotonic deadline and local
-checks for the current request and the original binding. Create a new
-factory when that binding changes. Each pending job keeps its original
-watch and deadline.
+PID and local checks for the current request and the original
+binding. Create a new factory when that binding changes. Each
+pending job keeps its original watch and deadline.
 
 Passing a writer to Shell gives it a descriptor that can outlive
 the control socket. Even with a positive reply buffered and the
@@ -1476,6 +1476,32 @@ Both intact connections started one fake job each. In a separate
 offline replay with a live writer, accepted replies after disconnect
 fell from 100/100 to 0/100. This checks the private launcher only.
 The installed app still relies on GTK (#926).
+
+##### Deadline for each notice
+
+Before publishing a camera or try-on disclosure, the brain takes
+the earlier of the task expiry and the paint timeout, both on the
+local monotonic clock. Time spent publishing counts against that
+budget. The launcher uses this cutoff to close the reader and to
+reject late replies. The hub checks the cutoff again after the
+last callback, even when the callback returns true.
+
+A missing, nonfinite or expired deadline prevents reservation on
+a supervised hub. The deadline stays out of the card, the paint
+reply and the writer transfer. The private desktop test can still
+impose a shorter one-second limit for its late-reply case.
+The ordinary GTK path keeps its existing timeout.
+
+```sh
+.venv/bin/python -m pytest tests/test_notice_receipt.py -k 'supervised or factory_pins'
+```
+
+An offline pipe replay used a one-second budget, a simulated
+two-second delay and a live writer. With a separate 30-second
+launcher limit, the pipe accepted 100/100 late replies. With the
+brain's deadline it accepted 0/100. Both accepted 100/100 fresh
+replies. This isolates the pipe decision. The session already
+checked its own deadline. No installed visibility check ran here.
 
 ##### Recovering from launcher disconnection
 

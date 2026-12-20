@@ -43,7 +43,10 @@ def main():
     mode.add_argument("--resize", choices=("direct", "late"), help="resize with a notice at or just after map")
     mode.add_argument("--first-open", choices=("camera", "tryon"), help="time the first pair in a fresh app")
     parser.add_argument("--prepare", action="store_true", help="build the hidden GTK window while WebKit loads")
+    parser.add_argument("--commit", action="store_true", help="interrupt delivery after a positive receipt")
     args = parser.parse_args()
+    if args.commit and not args.delivery:
+        parser.error("--commit requires --delivery")
     overlay = args.minimise or args.menu or args.above or args.guard or args.delivery
     switch = "button" if overlay else args.redraw or args.first_switch or args.switch
     if args.prepare and not args.first_open:
@@ -541,7 +544,9 @@ def main():
 
         def step(expected):
             wait_for(lambda: steps)
-            assert steps.pop(0) == expected
+            result = steps.pop(0)
+            assert result == expected
+            return result
 
         def delivery(number, case):
             if case == "overlap":
@@ -550,9 +555,13 @@ def main():
                 wait_for(stage._notice_active)
                 ok, bounds = stage.view.compute_bounds(window)
                 assert ok and bounds.get_y() >= 30
-            print("watch", number, flush=True)
+            if args.commit:
+                deadline_us = GLib.get_monotonic_time() + 1_000_000
+                print("watch", number, deadline_us, flush=True)
+            else:
+                print("watch", number, flush=True)
             step("armed")
-            deadline = time.monotonic() + 1
+            deadline = deadline_us / 1_000_000 if args.commit else time.monotonic() + 1
             sample = None
 
             def current():
@@ -589,7 +598,7 @@ def main():
             elif case == "expired":
                 wait_for(lambda: time.monotonic() >= deadline)
                 assert current()
-            elif case == "overlap":
+            elif case == "overlap" and not args.commit:
                 closed = select.poll()
                 closed.register(sys.stdin, 0)
                 assert closed.poll(1500) == [(sys.stdin.fileno(), select.POLLHUP)]
@@ -602,14 +611,36 @@ def main():
             accepted = decisions.pop()
             print("delivery", kind, case, int(accepted), flush=True)
             check(decisions.append)
-            assert accepted == (case == "fresh") and decisions == [False]
+            assert decisions == [False]
+            if args.commit:
+                assert accepted and current() and time.monotonic() < deadline
+                # Model a delayed send after GTK has finished every check.
+                if case == "overlap":
+                    print("above", flush=True)
+                    step("ok")
+                    assert current() and time.monotonic() < deadline
+                elif case == "late":
+                    wait_for(lambda: time.monotonic() >= deadline)
+                    assert current()
+                print("commit", number, flush=True)
+                outcome = step("recorded" if case == "fresh" else "refused")
+                print("commit", number, flush=True)
+                step("refused")
+                print("final", kind, case, int(outcome == "recorded"), flush=True)
+            else:
+                assert accepted == (case == "fresh")
             print("received", flush=True)
             if case == "overlap":
                 wait_for(lambda: not stage._notice_active())
             else:
                 step("ok")
 
-        for number, case in enumerate(("leave", "replace", "disconnect", "expired", "fresh", "overlap"), 1):
+        cases = (
+            ("fresh", "late", "overlap")
+            if args.commit
+            else ("leave", "replace", "disconnect", "expired", "fresh", "overlap")
+        )
+        for number, case in enumerate(cases, 1):
             delivery(number, case)
             if case == "disconnect":
                 stage.show(dict(notice, id=kind, kind="answer", title="Answer", data=dict(text="Test")))

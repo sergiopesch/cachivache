@@ -45,27 +45,37 @@ async def update(hub, owner, reader, name, parent, resume, card, number, deadlin
     print("seen", int(signal.SIGUSR1), flush=True)
     await resume.wait()  # scheduling barrier only, never visibility evidence
     resume.clear()
+    socket_ok = False
+    matched = await asyncio.to_thread(launcher_matches, name, parent)
+    receipt = NoticeReceipt(reader, number, deadline, lambda: matched, lambda: os.getppid() == parent, job=True)
+
+    def check():
+        nonlocal socket_ok
+        socket_ok = True
+        return receipt.take()
+
+    assert hub.bind_notice_check(kind, seen, check)
     if fault == "cancel":
         await hub.clear()
     elif fault == "replace":
         replacement = dict(card, kind="answer", data={"text": "New"})
         assert await hub.publish(replacement, owner=owner) == 1
-    matched = await asyncio.to_thread(launcher_matches, name, parent)
-    receipt = NoticeReceipt(reader, number, deadline, lambda: matched, lambda: os.getppid() == parent, job=True)
     pipe = select.poll()
     pipe.register(reader, select.POLLIN)
     events = pipe.poll(0)
     buffered_loss = events == [(reader.fileno(), select.POLLIN | select.POLLHUP)]
     if fault == "vanish":
         assert events == [(reader.fileno(), select.POLLIN)] and not matched
-    socket_ok = await hub.take_shown(kind, seen, deadline)
-    # Drain even a cancelled update before allowing the next header.
-    visible = receipt.take()
-    started = socket_ok and visible
+    started = await hub.take_shown(kind, seen, deadline)
+    if not socket_ok:
+        # A retired publication cannot run its check. Drain the shared
+        # fixture pipe before allowing the next header.
+        visible = receipt.take()
+        assert visible == (fault in ("cancel", "replace"))
     assert not await hub.take_shown(kind, seen, deadline)
     assert not receipt.take()
     if fault in ("cancel", "replace"):
-        assert visible and not socket_ok
+        assert not socket_ok
         if fault == "replace":
             assert hub.cards[kind].msg["data"] == {"text": "New"}
     print("result", int(socket_ok), int(matched), int(buffered_loss), int(started), flush=True)
@@ -78,7 +88,7 @@ async def run():
     reader = sys.stdin.buffer.raw
     name, number, deadline_us, kind, token, reuse = json.loads(reader.readline())
     os.set_blocking(reader.fileno(), False)
-    hub = StageHub(token)
+    hub = StageHub(token, require_notice_check=True)
     owner = object()
     data = (
         dict(phase="waiting", pose="front", step=1, of=3, hint="Stand back " * 6, saving=False)

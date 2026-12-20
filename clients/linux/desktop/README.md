@@ -1000,6 +1000,38 @@ identity check allowed that job to start in a separate control.
 concurrent requests, rebinding after loss or coverage after the last
 poll. The installed app still lacks this check (#926).
 
+#### Out-of-order notice replies
+
+The private Shell fixtures above run the final pipe check inside
+`StageHub.take_shown`. With `require_notice_check=True`, a paint
+reply alone cannot start a camera or try-on job. The local launcher
+binds one nonblocking check to the card ID and its exact paint waiter.
+The stage socket cannot provide this check. The hub consumes it once,
+after checking the original connection and before releasing the card
+lock. Missing evidence, exceptions and expiry during the read all
+stop the job.
+
+Run the socket and session cases from the repository root.
+
+```sh
+.venv/bin/python -m pytest tests/test_notice_receipt.py tests/test_stage.py \
+  -k 'out_of_order_jobs or required_notice_check or launcher_requires'
+```
+
+The socket test publishes camera and try-on notices together, gives
+each a separate pipe and answers the second first. It starts the jobs
+in both orders. Closing either writer after its reply blocked only
+that job. Both real session paths also refused to start on a paint
+reply alone with the check required. The camera and provider were
+fakes.
+
+On private GNOME 48.7, running each of `1`, `process`, `reuse` and
+`loss` once per kind, renderer and scale allowed 56/56 fresh starts
+and blocked 168/168 invalid ones. These Shell runs are sequential.
+The installed launcher still lacks the trusted channel needed to
+require this check. Visibility under pinned windows remains open
+(#926).
+
 #### Timing the notice redraw
 
 Add `--redraw button` or `--redraw tray` to the Python invocation in

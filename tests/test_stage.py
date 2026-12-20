@@ -99,11 +99,11 @@ async def _next(reader, timeout=2):
     return json.loads(line) if line else None
 
 
-def _with_stage(test):
+def _with_stage(test, *, require_notice_check=False):
     """Run test(hub, path) against a live stage socket in a private temp dir."""
 
     async def run():
-        hub = StageHub(TOKEN)
+        hub = StageHub(TOKEN, require_notice_check=require_notice_check)
         with socket_dir() as tmp:
             os.chmod(tmp, 0o700)
             path = Path(tmp) / "stage.sock"
@@ -1077,4 +1077,73 @@ def test_superseded_request_never_posts_a_late_refusal(monkeypatch, kind, when):
         assert using.got is None
     assert [c["kind"] for c in cards] == [kind, "answer"]
     assert not any(e["type"] == "error" for e in events)
+    assert events[-1]["data"]["state"] == "done"
+
+
+@pytest.mark.parametrize("case", ["missing", "error", "truthy", "expired", "during", "replaced"])
+def test_required_notice_check_fails_closed(monkeypatch, case):
+    async def run(hub, path):
+        reader, writer = await _stage(path)
+        try:
+            await _next(reader)
+            await _notice_fence(reader, writer)
+            owner = Owner()
+            seen = hub.expect_shown("c_1", "first")
+            await hub.publish(card(kind="camera", data={"ack": "first"}), owner=owner)
+            await _next(reader)
+            await _notice_fence(reader, writer, "first")
+            assert seen.result()
+            calls = []
+
+            def check():
+                calls.append(1)
+                if case == "error":
+                    raise OSError
+                if case == "during":
+                    # Expire exactly while the final read is in progress.
+                    loop = asyncio.get_running_loop()
+                    now = loop.time
+                    monkeypatch.setattr(loop, "time", lambda: now() + 3)
+                return 1 if case == "truthy" else True
+
+            if case != "missing":
+                assert hub.bind_notice_check("c_1", seen, check)
+            if case == "replaced":
+                await hub.publish(card(), owner=owner)
+                assert not hub.bind_notice_check("c_1", seen, check)
+            deadline = asyncio.get_running_loop().time() + (0 if case == "expired" else 2)
+            assert not await hub.take_shown("c_1", seen, deadline)
+            assert not await hub.take_shown("c_1", seen, deadline + 2)
+            assert calls == ([1] if case in ("error", "truthy", "during") else [])
+            assert ("c_1" in hub.cards) is (case == "replaced")
+        finally:
+            writer.close()
+
+    _with_stage(run, require_notice_check=True)
+
+
+@pytest.mark.parametrize("kind", ["camera", "tryon"])
+def test_paint_alone_cannot_start_a_job_when_the_launcher_requires_evidence(monkeypatch, kind):
+    from functools import partial
+
+    import test_studio_session
+    import test_tryon_session
+    from freefall.server import stage
+    from freefall.studio.camera import CameraError
+
+    opened = []
+
+    async def photos(*args, **kwargs):
+        opened.append(True)
+        raise CameraError("unexpected capture")
+
+    monkeypatch.setattr(stage, "StageHub", partial(StageHub, require_notice_check=True))
+    if kind == "camera":
+        events, lines = test_studio_session._run(monkeypatch, photos)
+        assert not opened
+        cards = [line for line in lines if line["type"] == "card"]
+    else:
+        events, cards, using = test_tryon_session._run(monkeypatch, "try it on")
+        assert using.got is None
+    assert [c["kind"] for c in cards] == [kind]
     assert events[-1]["data"]["state"] == "done"

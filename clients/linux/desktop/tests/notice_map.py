@@ -681,7 +681,7 @@ def main():
                 print("process", kind, case, result, flush=True)
                 if case != "late":
                     assert current() and time.monotonic() < deadline
-                if args.reuse and not expected[0]:
+                if args.reuse and case != "fresh":
                     # Leave GTK on the old view until the hub has decided.
                     wait_for(lambda: not messages.empty())
                     change = messages.get_nowait()

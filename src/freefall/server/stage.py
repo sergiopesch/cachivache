@@ -188,6 +188,7 @@ class _Notice:
     seen: asyncio.Future
     recipients: set[_Stage] = field(default_factory=set)
     confirmed_by: _Stage | None = None
+    check: Callable[[], bool] | None = None
 
 
 @dataclass
@@ -213,8 +214,9 @@ class _Stage:
 
 
 class StageHub:
-    def __init__(self, token: str | None):
+    def __init__(self, token: str | None, *, require_notice_check: bool = False):
         self.token = token
+        self._require_notice_check = require_notice_check
         self.cards: dict[str, _Live] = {}
         self.closed: deque[str] = deque(maxlen=64)  # recently dismissed or replaced card ids
         self.stages: set[_Stage] = set()
@@ -343,6 +345,35 @@ class StageHub:
         notice.confirmed_by = stage
         notice.seen.set_result(True)
 
+    def bind_notice_check(self, card_id: str, seen: asyncio.Future, check: Callable[[], bool]) -> bool:
+        """Attach one trusted, synchronous check to this exact publication.
+
+        Called locally on the hub loop, never by a stage socket message.
+        The launcher owns the evidence and its cleanup. Only the final
+        nonblocking read belongs here, after any asynchronous peer checks.
+        """
+        live = self.cards.get(card_id)
+        notice = live.notice if live else None
+        if (
+            notice is None
+            or notice.seen is not seen
+            or notice.check is not None
+            or seen.cancelled()
+            or not callable(check)
+        ):
+            return False
+        notice.check = check
+        return True
+
+    def _notice_visible(self, notice: _Notice, deadline: float) -> bool:
+        if notice.check is None:
+            return not self._require_notice_check
+        try:
+            # A positive read cannot extend the original paint deadline.
+            return notice.check() is True and asyncio.get_running_loop().time() < deadline
+        except Exception:
+            return False
+
     async def take_shown(self, card_id: str, seen: asyncio.Future, deadline: float) -> bool:
         """Spend the confirmation at job start, after the session label went out."""
         async with self._order:
@@ -359,6 +390,7 @@ class StageHub:
                 and not stage.writer.is_closing()
                 and not self._masks
                 and asyncio.get_running_loop().time() < deadline
+                and self._notice_visible(notice, deadline)
             ):
                 return True
             # Only retire this exact abandoned update, never its replacement.

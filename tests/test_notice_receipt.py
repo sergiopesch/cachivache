@@ -1,8 +1,11 @@
 """The compositor can withdraw a notice after writing its positive reply."""
 
+import asyncio
+import json
 import os
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -14,6 +17,12 @@ from shell.notice_receipt import NoticeReceipt  # noqa: E402
 
 @pytest.fixture
 def channel():
+    with job_pipe() as pair:
+        yield pair
+
+
+@contextmanager
+def job_pipe():
     reader, writer = os.pipe()
     os.set_blocking(reader, False)
     with os.fdopen(reader, "rb", buffering=0) as source, os.fdopen(writer, "wb", buffering=0) as sink:
@@ -75,3 +84,52 @@ def test_job_requires_its_own_record_once(channel, reply):
     assert receipt.take() is (reply == b"job 1\n")
     sink.write(b"job 1\n")
     assert not receipt.take()
+
+
+@pytest.mark.parametrize("withdraw", ["camera", "tryon", None])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_out_of_order_jobs_consume_only_their_own_pipe(withdraw, reverse):
+    from test_stage import _next, _notice_fence, _stage, _with_stage, card
+
+    async def run(hub, path):
+        reader, writer = await _stage(path)
+        try:
+            await _next(reader)
+            await _notice_fence(reader, writer)
+            deadline = asyncio.get_running_loop().time() + 3
+            with job_pipe() as camera, job_pipe() as tryon:
+                jobs = {}
+                for number, (kind, (source, sink)) in enumerate((("camera", camera), ("tryon", tryon)), 1):
+                    ack = str(number)
+                    seen = hub.expect_shown(kind, ack)
+                    notice = card(kind, kind=kind, private=True, data={"ack": ack})
+                    assert await hub.publish(notice, owner=object()) == 1
+                    assert (await _next(reader))["id"] == kind
+                    receipt = NoticeReceipt(source, number, deadline, lambda: True, lambda: True, job=True)
+                    jobs[kind] = seen, sink, receipt, ack
+
+                # Both are outstanding. Deliver the second reply first.
+                for kind in reversed(jobs):
+                    seen, sink, receipt, ack = jobs[kind]
+                    other = "camera" if kind == "tryon" else "tryon"
+                    assert not hub.bind_notice_check(other, seen, receipt.take)
+                    assert hub.bind_notice_check(kind, seen, receipt.take)
+                    assert not hub.bind_notice_check(kind, seen, lambda: True)
+                    sink.write(f"job {ack}\n".encode())
+                    writer.write(json.dumps(dict(type="shown", card=kind, ack=ack)).encode() + b"\n")
+                await writer.drain()
+                await _notice_fence(reader, writer)
+                if withdraw:
+                    jobs[withdraw][1].close()
+                for kind in reversed(jobs) if reverse else jobs:
+                    seen, _, receipt, _ = jobs[kind]
+                    assert seen.result() is True
+                    assert await hub.take_shown(kind, seen, deadline) is (kind != withdraw)
+                    assert not receipt.take()
+                    assert not await hub.take_shown(kind, seen, deadline)
+                    assert not hub.bind_notice_check(kind, seen, lambda: True)
+                assert set(hub.cards) == set(jobs) - {withdraw}
+        finally:
+            writer.close()
+
+    _with_stage(run, require_notice_check=True)

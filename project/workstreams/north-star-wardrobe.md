@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is connecting the Shell check to brain notice publication
+on `agent/codex/notice-publish` (#926, #709).
+
 Codex tested [ownership changes between checks](../../clients/linux/desktop/README.md#ownership-changes-between-checks)
 on `agent/codex/notice-watch` (#926, #709). A change delivered
 after the hub verified the launcher still blocked the queued job

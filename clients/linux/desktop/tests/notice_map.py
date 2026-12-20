@@ -27,6 +27,7 @@ def wait_for(condition):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--switch", choices=("tray", "button"), help="open quiet notices from the Status page")
     mode.add_argument("--resize", choices=("direct", "late"), help="resize with a notice at or just after map")
     mode.add_argument("--first-open", choices=("camera", "tryon"), help="time the first pair in a fresh app")
     parser.add_argument("--prepare", action="store_true", help="build the hidden GTK window while WebKit loads")
@@ -87,6 +88,22 @@ def main():
     provider = dict(name="Jacket", provider="FASHN", sending=True)
     camera = dict(phase="waiting", pose="front", step=1, of=3, hint="Stand back", saving=False)
 
+    if args.switch:
+        app.do("show_status")
+        window = app.window
+        wait_for(lambda: window.get_mapped() and window.get_surface().get_mapped())
+        unexpected = []
+        window.connect("unmap", lambda *_: unexpected.append("Status closed"))
+        stage.window.connect("map", lambda *_: unexpected.append("Separate stage opened"))
+
+    def select_results(active):
+        if args.switch == "tray":
+            app.do("show_results" if active else "show_status")
+        else:
+            window.results.set_active(active)
+        assert stage._mapped() == active and window.results.get_active() == active
+        assert app.window is window and stage.view.get_root() == window and window.get_mapped() and not unexpected
+
     def open_notice(kind, data, token):
         assert not app.has_results and not stage._mapped()
         mapped.clear()
@@ -94,7 +111,13 @@ def main():
         stage.show(dict(working, id=kind, data=dict(variant="working", accepted_mono_us=mark)))
         start = time.monotonic_ns()
         card = dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack=token))
-        if args.resize == "late":
+        if args.switch:
+            stage.show(card)
+            wait_for(lambda: kind in stage.state.results)
+            assert not stage.view.get_mapped() and not events and not mapped
+            start = time.monotonic_ns()
+            select_results(True)
+        elif args.resize == "late":
             queued.append(card)
             stage.show(
                 dict(notice, id=kind, kind="answer", title="Answer", data=dict(text="Test", reveal_mono_us=mark))
@@ -107,11 +130,27 @@ def main():
 
     def dismiss(kind):
         stage.show(dict(type="dismiss", id=kind))
-        wait_for(lambda: not app.window.get_mapped() and not app.has_results)
+        if args.switch:
+            wait_for(lambda: not app.has_results)
+            assert window.get_mapped() and not stage.view.get_mapped() and not unexpected
+        else:
+            wait_for(lambda: not app.window.get_mapped() and not app.has_results)
 
-    if args.resize:
+    def interrupt(kind, data):
+        # Go back to Status in the same turn, before GTK lays out Results.
+        # The next trial reuses the ID with a different confirmation token.
+        stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack="withdrawn")))
+        wait_for(lambda: kind in stage.state.results)
+        assert not stage.view.get_mapped() and not events
+        select_results(True)
+        select_results(False)
+        dismiss(kind)
+        assert not events
+
+    resizing = bool(args.resize or args.switch)
+    if resizing:
         # Both disclosures fit in the tall window but extend below the
-        # short viewport. Change the default size only while hidden.
+        # short viewport. Resize only while the WebView is hidden.
         provider["name"] = "Jacket " * 25
         camera["hint"] = "Stand back " * 6
     trials = [("tryon", provider), ("camera", camera)]
@@ -123,12 +162,17 @@ def main():
     stale = 0
     for n in range(pairs):
         for index, (kind, data) in enumerate(trials):
-            short = args.resize and index == 1
-            if args.resize and app.window:
+            short = resizing and index == 1
+            if args.switch and not short:
+                interrupt(kind, data)
+            if resizing and app.window:
                 app.window.set_default_size(480, 235 if short else 680)
+                if args.switch:
+                    # Wait for Status to resize, never for the hidden WebView.
+                    wait_for(lambda short=short: 0 < window.get_height() < 350 if short else window.get_height() > 500)
             token = f"test_{kind}_{n}"
             start = open_notice(kind, data, token)
-            if args.resize:
+            if resizing:
                 # An early reply can arrive before GTK leaves the old height.
                 height = stage.view.get_height()
                 if (short and not 0 < height < 300) or (not short and height <= 500):
@@ -155,6 +199,8 @@ def main():
                     confirmed += 1
             print(kind, n, elapsed, flush=True)
             events.clear()
+            if args.switch:
+                select_results(False)
             dismiss(kind)
         trials.reverse()
 
@@ -171,9 +217,9 @@ def main():
     app.window.destroy()
     app.tray.close()
     app.release()
-    expected = pairs if args.resize else 2 * pairs
+    expected = pairs if resizing else 2 * pairs
     print(f"{confirmed}/{expected} confirmed")
-    if args.resize:
+    if resizing:
         print(f"{clipped}/{pairs} clipped notices confirmed")
         print(f"{stale} replies at the wrong height")
         assert not clipped and not stale

@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is isolating WebKit startup work before the first hidden card
+on `agent/codex/stage-startup` (#709). Offline, synthetic inputs only.
+
 Codex compared [first delivery by page age](../../clients/linux/desktop/shell/README.md#first-answer-by-page-age)
 on `agent/codex/first-answer` (#709). Both tray signals reached private
 GNOME 50.2 in 17.15/30.63 ms just after load and 7.69/13.26 ms on an

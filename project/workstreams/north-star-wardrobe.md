@@ -17,12 +17,17 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex tested [one pipe per notice](../../clients/linux/desktop/README.md#one-pipe-per-notice)
+on `agent/codex/notice-channel` (#926, #709). The private Shell
+withdrew 20/20 covered jobs and allowed all 20 fresh requests on
+the same connections. Next test the desktop supervisor launching
+the brain. Bind the writer to the Shell bus owner independently of
+the parent PID and refuse work on owner change. The installed app
+still uses GTK alone.
+
 Codex bound [out-of-order notice checks](../../clients/linux/desktop/README.md#out-of-order-notice-replies)
-to each publication on `agent/codex/notice-order` (#926, #709).
-In six socket trials, either job could lose its evidence without
-blocking the other. Next test a trusted handoff from Shell to the
-brain with one reader per update and cleanup on launcher loss.
-The installed app still uses GTK alone.
+to each publication in #945 (#926, #709). In six socket trials,
+either job could lose its evidence without blocking the other.
 
 Codex fixed [superseded notices](../../clients/linux/desktop/README.md#a-new-request-before-a-notice-is-confirmed)
 in #943 (#926, #709). Clearing a pending request now ends its wait

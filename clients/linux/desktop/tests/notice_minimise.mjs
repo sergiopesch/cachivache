@@ -5,9 +5,12 @@ import {createReuseGuard} from '../shell/withdrawal.mjs';
 import {APP_ID, matchesResultsWindow} from '../shell/target.mjs';
 import Meta from 'gi://Meta';
 import Gio from 'gi://Gio';
+import GioUnix from 'gi://GioUnix';
 import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {createTestWindow, destroyTestWindows, sleep, waitTestWindows} from 'resource:///org/gnome/shell/ui/scripting.js';
+
+Gio._promisify(Gio.SocketClient.prototype, 'connect_async', 'connect_finish');
 
 async function waitFor(condition) {
     for (let i = 0; i < 100; i++) {
@@ -149,13 +152,13 @@ async function busQuery(method, name) {
     return result.deepUnpack()[0];
 }
 
-// One hub and a separate, revocable writer per launch.
+// One hub and a separate, revocable writer per update.
 function startHub(script, name, number, deadline, kind, reuse) {
     const hub = Gio.Subprocess.new(['/usr/bin/python3', script],
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
     const output = new Gio.DataInputStream({base_stream: hub.get_stdout_pipe()});
-    const writer = hub.get_stdin_pipe();
-    const write = word => writer.write_all(new TextEncoder().encode(word + '\n'), null);
+    const headers = hub.get_stdin_pipe();
+    const header = word => headers.write_all(new TextEncoder().encode(word + '\n'), null);
     async function read() {
         const [line] = await output.read_line_async(GLib.PRIORITY_DEFAULT, null);
         if (line === null)
@@ -163,14 +166,35 @@ function startHub(script, name, number, deadline, kind, reuse) {
         return new TextDecoder().decode(line);
     }
     const token = (GLib.uuid_string_random() + GLib.uuid_string_random()).replaceAll('-', '');
-    let resume, finished = false;
+    let resume, control, writer, finished = false;
+    async function receive(serial) {
+        // Wait asynchronously for send_fds to finish. Never block Shell on a missing fd.
+        if (await read() !== `writer ${serial}`)
+            throw new Error('Missing notice writer');
+        writer = GioUnix.OutputStream.new(control.receive_fd(null), true);
+    }
+    function close() {
+        writer?.close(null);
+        writer = null;
+    }
     return {
         async launch() {
-            write(JSON.stringify([name, number, deadline, kind, token, reuse]));
-            return JSON.stringify([await read(), token]);
+            header(JSON.stringify([name, number, deadline, kind, token, reuse]));
+            const [stage, address] = JSON.parse(await read());
+            control = await Gio.SocketClient.new().connect_async(Gio.UnixSocketAddress.new(address), null);
+            const socket = control.get_socket();
+            if (socket.get_credentials().get_unix_pid() !== Number(hub.get_identifier()))
+                throw new Error('Unexpected notice hub');
+            socket.set_blocking(false);
+            await receive(number);
+            return JSON.stringify([stage, token]);
         },
-        write,
-        close: () => writer.close(null),
+        async next(serial, until, fault) {
+            header(JSON.stringify([serial, until, fault]));
+            await receive(serial);
+        },
+        write: word => writer.write_all(new TextEncoder().encode(word + '\n'), null),
+        close,
         async seen() {
             const match = /^seen ([1-9][0-9]*)$/.exec(await read());
             if (!match)
@@ -184,11 +208,14 @@ function startHub(script, name, number, deadline, kind, reuse) {
         },
         async finish() {
             // Python waits for StageLink to disconnect when closing the server.
+            headers.close(null);
             await hub.wait_check_async(null);
             finished = true;
         },
         stop() {
-            writer.close(null);
+            close();
+            headers.close(null);
+            control?.close(null);
             if (!finished)
                 hub.force_exit();
         },
@@ -328,7 +355,8 @@ export async function run() {
                 if (!pending?.sent)
                     throw new Error('No reply in flight');
                 const {watch} = pending;
-                if (!reuse || ['overlap', 'vanish'].includes(pending.fault)) {
+                pending.hub?.close();
+                if (!reuse) {
                     await pending.hub?.finish();
                     pending.hub?.stop();
                     shared = null;
@@ -365,7 +393,7 @@ export async function run() {
                         hub = startHub(script, name, serial, Number(deadline), delivery, reuse);
                     }
                     // Normal teardown also withdraws the watch. Only a still
-                    // outstanding update can revoke the shared writer.
+                    // outstanding update can revoke its own writer.
                     const closeChild = delivery && pinned && !hub;
                     const revoke = () => {
                         if (hub && pending?.id === id)
@@ -376,12 +404,14 @@ export async function run() {
                     const watch = watchNotice(win, revoke);
                     pending = {id, watch, hub, fault};
                     if (shared) {
-                        shared.write(JSON.stringify([serial, Number(deadline), fault]));
+                        await shared.next(serial, Number(deadline), fault);
                     } else if (hub) {
                         reply(await hub.launch());
                         if (reuse)
                             shared = hub;
                     }
+                    if (watch.withdrawn)
+                        hub?.close();
                     if (commit) {
                         pending.win = win;
                         pending.deadlineUs = Number(deadline);
@@ -473,6 +503,11 @@ export async function run() {
             step('ok');
         }
         await child.wait_check_async(null);
+        if (shared) {
+            await shared.finish();
+            shared.stop();
+            shared = null;
+        }
         if (focus) {
             if (restored !== 6)
                 throw new Error('Missing focus transitions');

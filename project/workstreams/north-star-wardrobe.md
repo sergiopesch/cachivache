@@ -17,16 +17,18 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is checking Shell ownership between queries on
-`agent/codex/notice-watch` (#926, #709).
+Codex tested [ownership changes between checks](../../clients/linux/desktop/README.md#ownership-changes-between-checks)
+on `agent/codex/notice-watch` (#926, #709). A change delivered
+after the hub verified the launcher still blocked the queued job
+when the original owner returned. Next connect this watch to the
+brain's notice publications with fake camera and provider jobs.
+Require a new binding and a new notice after loss. The installed
+app still uses GTK alone.
 
 Codex tested [Shell identity under the desktop supervisor](../../clients/linux/desktop/README.md#shell-identity-under-the-desktop-supervisor)
-on `agent/codex/notice-owner` (#926, #709). The hub checked the
-Shell bus owner independently of GTK. Replacing a private alias on
-the same PID blocked queued jobs while the old connection stayed
-alive. Next watch ownership continuously from before lookup through
-job start. Test loss and restoration between checks and require a
-new binding after loss. The installed app still uses GTK alone.
+in #949 (#926, #709). The hub checked the Shell bus owner
+independently of GTK. Replacing a private alias on the same PID
+blocked queued jobs while the old connection stayed alive.
 
 Codex tested [one pipe per notice](../../clients/linux/desktop/README.md#one-pipe-per-notice)
 in #947 (#926, #709). The private Shell withdrew 20/20 covered

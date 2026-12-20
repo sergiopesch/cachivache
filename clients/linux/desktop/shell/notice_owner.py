@@ -1,6 +1,11 @@
 """Pin a supervised hub to the original compositor on one session bus."""
 
 from collections.abc import Callable
+from contextlib import ExitStack, contextmanager
+from threading import Event
+
+_BUS = "org.freedesktop.DBus"
+_PATH = "/org/freedesktop/DBus"
 
 
 class ShellOwner:
@@ -10,7 +15,8 @@ class ShellOwner:
     The private replacement test can require an additional name as well.
     """
 
-    def __init__(self, lookup: Callable, *additional_names: str):
+    def __init__(self, lookup: Callable, *additional_names: str, active: Callable[[], bool] = lambda: True):
+        self._active = active
         self._lookup = lookup
         self._owners = {}
         for name in ("org.gnome.Shell", *additional_names):
@@ -25,13 +31,56 @@ class ShellOwner:
         if not self.current():
             raise PermissionError("Shell owner changed during lookup")
 
+    def live(self) -> bool:
+        """Local check only, safe inside the job-start decision."""
+        return bool(self._owners) and self._active()
+
     def current(self) -> bool:
         # Losing a well-known name need not disconnect its former owner.
         # Retire this binding permanently on the first mismatch or failure.
         try:
-            if self._owners and all(self._lookup("GetNameOwner", n) == v for n, v in self._owners.items()):
-                return True
+            if self.live() and all(self._lookup("GetNameOwner", n) == v for n, v in self._owners.items()):
+                return self.live()
         except OSError:
             pass
         self._owners.clear()
         return False
+
+
+@contextmanager
+def watch_shell(bus, lookup: Callable, *additional_names: str):
+    """Watch before resolving names. Use the same bus for matches and queries."""
+    names = ("org.gnome.Shell", *additional_names)
+    changed = Event()
+
+    def observe(_bus, message, incoming, _data):
+        # GDBus runs filters on its message thread, before delivering replies.
+        # No GLib main loop needs to run while the hub waits for GTK.
+        if (
+            incoming
+            and message.get_sender() == _BUS
+            and message.get_path() == _PATH
+            and message.get_interface() == _BUS
+            and message.get_member() == "NameOwnerChanged"
+            and message.get_body().unpack()[0] in names
+        ):
+            changed.set()
+        return message
+
+    def active():
+        return not changed.is_set() and not bus.is_closed()
+
+    with ExitStack() as stack:
+        handle = bus.add_filter(observe, None)
+        if not handle:
+            raise OSError("Missing Shell owner watch")
+        stack.callback(bus.remove_filter, handle)
+        for name in names:
+            rule = (
+                f"type='signal',sender='{_BUS}',path='{_PATH}',interface='{_BUS}',"
+                f"member='NameOwnerChanged',arg0='{name}'"
+            )
+            lookup("AddMatch", rule)
+            stack.callback(lookup, "RemoveMatch", rule)
+        stack.callback(changed.set)
+        yield ShellOwner(lookup, *additional_names, active=active)

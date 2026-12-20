@@ -78,7 +78,9 @@ def main():
     parser.add_argument("--job", action="store_true", help="interrupt after shown has reached the stage hub")
     parser.add_argument("--process", action="store_true", help="use a separate hub and evidence pipe")
     parser.add_argument(
-        "--reuse", choices=("overlap", "vanish", "owner"), help="keep one hub and stage connection across notices"
+        "--reuse",
+        choices=("overlap", "vanish", "owner", "restored"),
+        help="keep one hub and stage connection across notices",
     )
     args = parser.parse_args()
     if args.reuse and not args.process:

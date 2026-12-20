@@ -209,8 +209,14 @@ function startHub(script, name, number, deadline, kind, supervisor) {
             if (await read() !== `seen ${current}`)
                 throw new Error('Missing shown at hub');
         },
-        async result() {
+        async result(restore) {
             header('resume');
+            if (restore) {
+                if (await read() !== `checked ${current}`)
+                    throw new Error('Expected a successful owner check');
+                await restore();
+                header('restored');
+            }
             return read();
         },
         async finish() {
@@ -247,11 +253,12 @@ export async function run() {
     const delivery = GLib.getenv('NOTICE_RETURN');
     if (delivery && !['camera', 'tryon'].includes(delivery))
         throw new Error('Expected camera or tryon');
-    const loss = GLib.getenv('NOTICE_JOB') === 'loss';
-    const changeOwner = GLib.getenv('NOTICE_JOB') === 'owner';
-    const reuse = loss || changeOwner || GLib.getenv('NOTICE_JOB') === 'reuse';
-    const separate = reuse || GLib.getenv('NOTICE_JOB') === 'process';
-    const job = separate || GLib.getenv('NOTICE_JOB') === '1';
+    const trial = GLib.getenv('NOTICE_JOB');
+    const loss = trial === 'loss';
+    const changeOwner = trial === 'restored' || trial === 'owner';
+    const reuse = loss || changeOwner || trial === 'reuse';
+    const separate = reuse || trial === 'process';
+    const job = separate || trial === '1';
     const commit = job || GLib.getenv('NOTICE_COMMIT') === '1';
     if (commit && !delivery)
         throw new Error('NOTICE_JOB and NOTICE_COMMIT require NOTICE_RETURN');
@@ -267,7 +274,7 @@ export async function run() {
     if (separate)
         args.push('--process');
     if (reuse)
-        args.push('--reuse', loss ? 'vanish' : changeOwner ? 'owner' : 'overlap');
+        args.push('--reuse', loss ? 'vanish' : changeOwner ? trial : 'overlap');
     const confirmed = [];
     const child = Gio.Subprocess.new(['/usr/bin/python3', fixture.get_path(), ...args],
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
@@ -280,6 +287,18 @@ export async function run() {
             null, Gio.DBusCallFlags.NONE, 1000, null);
         if (result.deepUnpack()[0] !== 1)
             throw new Error('Could not acquire private test name');
+    }
+    async function replaceOwner() {
+        await claim(Gio.DBus.session, Gio.BusNameOwnerFlags.REPLACE | Gio.BusNameOwnerFlags.ALLOW_REPLACEMENT);
+        if (await busQuery('GetNameOwner', alias) !== Gio.DBus.session.get_unique_name() ||
+            !await busQuery('NameHasOwner', launcher.get_unique_name()))
+            throw new Error('Expected a new owner with the old connection still alive');
+    }
+    async function restoreOwner() {
+        await replaceOwner();
+        await claim(launcher, Gio.BusNameOwnerFlags.REPLACE);
+        if (await busQuery('GetNameOwner', alias) !== launcher.get_unique_name())
+            throw new Error('Expected the original owner back');
     }
     let serial = 0;
     const reply = line => child.get_stdin_pipe().write_all(new TextEncoder().encode(line + '\n'), null);
@@ -336,7 +355,7 @@ export async function run() {
                 continue;
             }
             const probe = (guard || delivery) &&
-                /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?(?: (fresh|missing|late|overlap|peer|stale|lost|cancel|replace|vanish|owner))?$/.exec(command);
+                /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?(?: (fresh|missing|late|overlap|peer|stale|lost|cancel|replace|vanish|owner|restored))?$/.exec(command);
             const finish = commit && /^commit ([1-9][0-9]*)$/.exec(command);
             if (separate && command === 'sent') {
                 await pending.hub.seen();
@@ -346,19 +365,15 @@ export async function run() {
             if (separate && command === 'resume') {
                 if (pending.fault === 'lost')
                     pending.hub.close(); // no overlap, only the writer disappeared
-                if (pending.fault === 'owner') {
-                    await claim(Gio.DBus.session, Gio.BusNameOwnerFlags.REPLACE);
-                    if (await busQuery('GetNameOwner', alias) !== Gio.DBus.session.get_unique_name() ||
-                        !await busQuery('NameHasOwner', launcher.get_unique_name()))
-                        throw new Error('Expected a new owner with the old connection still alive');
-                }
+                if (pending.fault === 'owner')
+                    await replaceOwner();
                 if (pending.fault === 'vanish') {
                     const name = launcher.get_unique_name();
                     launcher.close_sync(null);
                     if (await busQuery('NameHasOwner', name))
                         throw new Error('Expected the hub launcher to disappear');
                 }
-                step(await pending.hub.result());
+                step(await pending.hub.result(pending.fault === 'restored' ? restoreOwner : null));
                 continue;
             }
             const received = delivery && command === 'received';

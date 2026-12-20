@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "clients/linux/desktop"))
 
-from shell.notice_owner import ShellOwner, watch_shell  # noqa: E402
+from shell.notice_owner import ShellOwner, watch_launcher, watch_shell  # noqa: E402
 
 
 @pytest.mark.parametrize("failure", ["replaced", "unavailable"])
@@ -125,3 +125,28 @@ def test_local_decision_rejects_a_closed_bus_without_another_query(bus):
         bus.is_closed.return_value = True
         assert not owner.live()
     assert lookup.call_count == 5
+
+
+def test_rebinding_never_revives_a_retired_launcher(bus):
+    def lookup(method, name):
+        if method == "GetConnectionUnixProcessID":
+            return 43 if name == ":1.9" else 42
+        if method == "GetNameOwner":
+            return name if name.startswith(":") else ":1.1"
+
+    shell = ShellOwner(lookup)
+    with watch_launcher(bus, lookup, shell, ":1.2") as original:
+        assert original.live()
+        owner_change(bus, ":1.2")
+        assert not original.live() and shell.live()
+    with watch_launcher(bus, lookup, shell, ":1.3") as replacement:
+        assert replacement.current() and not original.live()
+    assert not replacement.live()
+    with pytest.raises(PermissionError), watch_launcher(bus, lookup, shell, ":1.9"):
+        pytest.fail("Accepted a different process")
+    with pytest.raises(PermissionError), watch_launcher(bus, lookup, shell, "org.example.Other"):
+        pytest.fail("Accepted a movable name")
+    with watch_shell(bus, lookup) as retired:
+        pass
+    with pytest.raises(PermissionError), watch_launcher(bus, lookup, retired, ":1.3"):
+        pytest.fail("Accepted a launcher after Shell loss")

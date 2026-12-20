@@ -1,5 +1,6 @@
 """Pin a supervised hub to the original compositor on one session bus."""
 
+import re
 from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
 from threading import Event
@@ -84,3 +85,15 @@ def watch_shell(bus, lookup: Callable, *additional_names: str):
             stack.callback(lookup, "RemoveMatch", rule)
         stack.callback(changed.set)
         yield ShellOwner(lookup, *additional_names, active=active)
+
+
+@contextmanager
+def watch_launcher(bus, lookup: Callable, shell: ShellOwner, name: str):
+    """Pin one auxiliary connection while the original Shell stays alive."""
+    # Only accept a unique name, never a movable alias or a match-rule fragment.
+    if not re.fullmatch(r":[a-zA-Z0-9_-]+(?:[.][a-zA-Z0-9_-]+)+", name):
+        raise PermissionError("Expected a unique launcher name")
+    with watch_shell(bus, lookup, name) as binding:
+        if binding.pid != shell.pid or not shell.current():
+            raise PermissionError("Launcher no longer belongs to the original Shell")
+        yield binding

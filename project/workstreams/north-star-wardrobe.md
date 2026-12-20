@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex on `agent/codex/notice-start` (#926, #709) is checking job
+start without pausing the session after the paint reply.
+
 Codex tested [independent GTK rendering](../../clients/linux/desktop/README.md#gtk-paint-before-writer-dispatch)
 on `agent/codex/notice-order` (#926, #709). Both dispatch orders
 passed in 20 sessions. All 20 early paints after overlap stayed

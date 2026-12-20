@@ -14,9 +14,9 @@ clients/linux/desktop/install.sh --uninstall
 
 - **Top bar icon** (Ubuntu's AppIndicator extension, on by default): the icon
   changes with the state (starting, ready, listening, working, paused, needs
-  attention). Its menu shows the state and the last request, and has Show,
-  Pause/Resume listening, Restart, API keys…, Open logs folder, Start at login
-  and Quit.
+  attention). Its menu shows the state and the last request, and has Show results,
+  Show status, Pause/Resume listening, Restart, API keys…, Open logs folder,
+  Start at login and Quit.
 - **Status window** (GTK 4 + libadwaita): the state at a glance, the last
   requests with their times, and the state of each part.
 - **Needs attention** in the top bar when a service fails. Open the
@@ -31,15 +31,17 @@ clients/linux/desktop/install.sh --uninstall
 
 A card arriving in the background leaves your current window alone.
 A solid dot at the upper right of the top bar icon means you have unread
-results. The menu shows the count, for example **Show Cachivache · 2 unread**.
+results. The menu shows the count, for example **Show results (2)**.
 An updating answer counts once. A card counts as read when at least half
 its heading appears in the Results view. Cards hidden behind a notice or
 below the visible area stay unread. When the last one is read, the dot
-disappears and the menu says **Show Cachivache · Results available**.
+disappears and the menu says **Show results**. This row stays enabled
+until the last card goes away.
 
-Open Cachivache
-and select **Results** in its header. The cards use that
-same window. Select **Results** again to return to status. Closing
+Choose **Show results** to go straight to the cards or **Show status**
+to see recent requests and service details. Switching keeps the cards.
+Without a top bar menu, open Cachivache and select **Results** in its
+header. Select **Results** again to return to status. Closing
 the window while viewing results dismisses them. A capture mask hides
 the window and clears the cards, including any provider notice. Replayed
 cards never bring the window forward.
@@ -140,9 +142,10 @@ These captures use sample requests and the Cachivache icons from [#271](https://
   ```
 
   With WebKitGTK 6.0 installed, run the following check from the repository
-  root. It waits for the renderer to load, clicks Quit in the tray and
-  checks that the app releases the window, WebView, ephemeral session
-  and web context before returning.
+  root. It opens three answers from the tray, dismissing the first two.
+  The window must map directly on Results each time. Switching to Status
+  and back must reuse the visible window. Quit must release the window,
+  WebView, ephemeral session and web context before returning.
 
   ```sh
   xvfb-run -a dbus-run-session -- /usr/bin/python3 clients/linux/desktop/tests/app_e2e.py --check-stage

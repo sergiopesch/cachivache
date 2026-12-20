@@ -80,6 +80,9 @@ class StageWindow:
         # the app stops counting as a stage until "loaded" comes back.
         self.view.connect("web-process-terminated", self._terminated)
         self.view.connect("load-changed", self._load_changed)
+        self._mapping = None
+        self.view.connect("map", self._watch_mapping)
+        self.view.connect("unmap", self._forget_mapping)
 
         self.window = Gtk.ApplicationWindow(application=app, title="Cachivache")
         self.window.set_default_size(960, 600)
@@ -105,6 +108,9 @@ class StageWindow:
         manager.disconnect_by_func(self._from_page)
         self.view.disconnect_by_func(self._terminated)
         self.view.disconnect_by_func(self._load_changed)
+        self.view.disconnect_by_func(self._watch_mapping)
+        self.view.disconnect_by_func(self._forget_mapping)
+        self._forget_mapping()
         self.window.disconnect_by_func(self._close_request)
         self.window.destroy()
 
@@ -140,6 +146,27 @@ class StageWindow:
     def _from_page(self, _manager, value) -> None:
         raw = value.to_string() if value is not None else ""
         self._apply(self.state.from_page(raw, mapped=self._mapped()))
+
+    def _watch_mapping(self, view):
+        # On Wayland the WebView can report a heading before its native
+        # surface maps. That observation is discarded. Ask for a fresh one
+        # when the surface catches up, never replay a paint or disclosure.
+        surface = view.get_root().get_surface()
+        if self.on_results is not None and surface is not None and not surface.get_mapped():
+            self._mapping = (surface, surface.connect("notify::mapped", self._surface_mapped))
+
+    def _forget_mapping(self, *_):
+        if self._mapping is not None:
+            surface, handler = self._mapping
+            self._mapping = None
+            surface.disconnect(handler)
+
+    def _surface_mapped(self, surface, _prop):
+        if surface.get_mapped():
+            self._forget_mapping()
+            if self.state.unread and self._mapped():
+                script = "window.cachivacheStage?.observeHeadings()"
+                self.view.evaluate_javascript(script, -1, None, None, None, None, None)
 
     def _mapped(self):
         root = self.view.get_root()

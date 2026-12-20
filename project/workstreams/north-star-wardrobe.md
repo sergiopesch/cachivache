@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex on `agent/codex/notice-cutoff` (#926, #709) is carrying
+the launcher's cutoff to Shell with each private writer.
+
 Codex tested the [deadline for each notice](../../clients/linux/desktop/README.md#deadline-for-each-notice)
 on `agent/codex/notice-budget` (#926, #709). In supervised sessions
 with real pipes and a simulated clock shift, all ten fresh jobs ran

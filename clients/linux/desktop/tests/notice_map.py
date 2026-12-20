@@ -45,8 +45,13 @@ def main():
     parser.add_argument("--prepare", action="store_true", help="build the hidden GTK window while WebKit loads")
     parser.add_argument("--commit", action="store_true", help="interrupt delivery after a positive receipt")
     parser.add_argument("--job", action="store_true", help="interrupt after shown has reached the stage hub")
-    parser.add_argument("--process", action="store_true", help="use a separate hub and evidence pipe per update")
+    parser.add_argument("--process", action="store_true", help="use a separate hub and evidence pipe")
+    parser.add_argument(
+        "--reuse", choices=("overlap", "vanish"), help="keep one hub and stage connection until withdrawal"
+    )
     args = parser.parse_args()
+    if args.reuse and not args.process:
+        parser.error("--reuse requires --process")
     if args.process and not args.job:
         parser.error("--process requires --job")
     if args.job and not args.commit:
@@ -554,7 +559,10 @@ def main():
             assert result == expected, (result, expected)
             return result
 
+        link = messages = None
+
         def delivery(number, case):
+            nonlocal link, messages
             if case == "overlap":
                 print("pin", flush=True)
                 step("ok")
@@ -647,29 +655,44 @@ def main():
 
                 from cachivache_desktop.stage_link import StageLink
 
-                socket_path, token = json.loads(reader.readline())
-                messages = Queue()
-                link = StageLink(Path(socket_path), token, messages.put, lambda _: None)
-                link.start()
-                try:
+                if link is None:
+                    socket_path, token = json.loads(reader.readline())
+                    messages = Queue()
+                    link = StageLink(Path(socket_path), token, messages.put, lambda _: None)
+                    link.start()
+                wait_for(lambda: not messages.empty())
+                message = messages.get_nowait()
+                assert message == dict(card, type="card", v=1)
+                paint(message)
+                assert accept() and current()
+                commit(True)
+                assert link.send_shown(kind, str(number))
+                print("sent", flush=True)
+                step("seen")
+                interrupt()
+                print("resume", flush=True)
+                expected = (
+                    case not in ("late", "cancel", "replace"),
+                    case not in ("peer", "vanish"),
+                    case in ("overlap", "lost"),
+                    case == "fresh",
+                )
+                result = step("result " + " ".join(str(int(flag)) for flag in expected))
+                print("process", kind, case, result, flush=True)
+                if case != "late":
+                    assert current() and time.monotonic() < deadline
+                if args.reuse and not expected[0]:
+                    # Leave GTK on the old view until the hub has decided.
                     wait_for(lambda: not messages.empty())
-                    message = messages.get_nowait()
-                    assert message == dict(card, type="card", v=1)
-                    paint(message)
-                    assert accept() and current()
-                    commit(True)
-                    assert link.send_shown(kind, str(number))
-                    print("sent", flush=True)
-                    step("seen")
-                    interrupt()
-                    print("resume", flush=True)
-                    expected = (case != "late", case != "peer", case in ("overlap", "lost"), case == "fresh")
-                    result = step("result " + " ".join(str(int(flag)) for flag in expected))
-                    print("process", kind, case, result, flush=True)
-                    if case != "late":
-                        assert current() and time.monotonic() < deadline
-                finally:
+                    change = messages.get_nowait()
+                    assert change["id"] == kind
+                    if case == "replace":
+                        assert change["type"] == "card" and change["data"] == {"text": "New"}
+                    else:
+                        assert change["type"] == "dismiss"
+                if not args.reuse or case == args.reuse:
                     link.stop()
+                    link = None
                 return
 
             if args.job:
@@ -735,16 +758,22 @@ def main():
         )
         if args.job:
             cases = ("fresh", "missing", "late", "overlap")
-        if args.process:
+        if args.reuse:
+            cases = ("fresh", "cancel", "missing", "replace", "late", "stale", "fresh", args.reuse)
+        elif args.process:
             cases += ("peer", "stale", "lost", "fresh")
-        for number, case in enumerate(cases, 1):
-            delivery(number, case)
-            finish_delivery(case)
-            if case == "disconnect":
-                stage.show(dict(notice, id=kind, kind="answer", title="Answer", data=dict(text="Test")))
-                wait_for(lambda: kind in stage.state.results)
-                select_results(True)
-                wait_for(lambda: kind not in stage.state.arrived)
+        try:
+            for number, case in enumerate(cases, 1):
+                delivery(number, case)
+                finish_delivery(case)
+                if case == "disconnect":
+                    stage.show(dict(notice, id=kind, kind="answer", title="Answer", data=dict(text="Test")))
+                    wait_for(lambda: kind in stage.state.results)
+                    select_results(True)
+                    wait_for(lambda: kind not in stage.state.arrived)
+        finally:
+            if link is not None:
+                link.stop()
         sender.bind(None)
         bus.signal_unsubscribe(listener)
         assert not events and not unexpected

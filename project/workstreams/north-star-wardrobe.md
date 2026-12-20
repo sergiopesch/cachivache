@@ -17,11 +17,15 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex tested [repeated notices on one hub](../../clients/linux/desktop/README.md#repeating-notices-on-one-hub)
+on `agent/codex/notice-reuse` (#926, #709). All 80 fresh jobs started
+and all 240 invalid ones stopped in the private fixture. Next test
+a new request arriving before the old decision, including a late
+reply for the old card. The installed check remains open.
+
 Codex tested a [separate hub process](../../clients/linux/desktop/README.md#checking-a-notice-in-a-separate-hub-process)
-on `agent/codex/notice-process` (#926, #709). One pipe per update
-kept 40/40 fresh starts and blocked 120/120 invalid ones. Next keep
-the hub running across requests and test replacement, cancellation
-and launcher loss without carrying a previous record forward.
+in #939 (#926, #709). One pipe per update kept 40/40 fresh starts
+and blocked 120/120 invalid ones.
 
 Codex tested [coverage after the socket reply](../../clients/linux/desktop/README.md#covering-a-notice-after-the-socket-reply)
 in #937 (#926, #709). The private fixture blocked

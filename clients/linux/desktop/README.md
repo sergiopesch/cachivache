@@ -938,6 +938,40 @@ brain stays running across requests. It still needs a trusted channel
 that retires the old record on replacement or launcher loss. This
 test cannot detect coverage after the final poll (#926).
 
+#### Repeating notices on one hub
+
+Repeat the [separate hub test](#checking-a-notice-in-a-separate-hub-process)
+with `NOTICE_JOB=reuse` and then `NOTICE_JOB=loss`. Each run keeps
+one hub process, stage connection, card ID and private pipe for eight
+updates. Check for eight `process` lines and `Notice delivery checks passed`.
+
+After GTK sends `shown`, the hub cancels one request and replaces
+another with an answer under the same ID. GTK holds back those
+changes so its original view is still clear when the hub decides.
+Both job records must be valid, yet neither job may start. The test
+checks that the answer survives. Shell sends the next update number
+and deadline only after the hub consumes the record and reports its
+decision. Leaving the cancelled record unread broke the next header
+in a separate control.
+
+| Private GNOME 48.7, Cairo and GL, scales 1 and 2 | Camera starts | Try-on starts |
+| --- | --- | --- |
+| Fresh, first and again after stale evidence | 40/40 | 40/40 |
+| Cancelled or replaced | 0/40 | 0/40 |
+| Missing, stale or expired | 0/60 | 0/60 |
+| Covered and uncovered (`reuse` only) | 0/10 | 0/10 |
+| Launcher name gone (`loss` only) | 0/10 | 0/10 |
+
+The last update ends the run. In `reuse`, coverage closes the pipe
+and the result is `1 1 1 0`. In `loss`, Shell closes the dedicated
+D-Bus connection that identified it to the hub. The pipe stays open
+with a positive record and the result is `1 0 0 0`. Skipping the
+identity check allowed that job to start in a separate control.
+
+**Offline only.** The fixture serialises updates. It does not handle
+concurrent requests, rebinding after loss or coverage after the last
+poll. The installed app still lacks this check (#926).
+
 #### Timing the notice redraw
 
 Add `--redraw button` or `--redraw tray` to the Python invocation in

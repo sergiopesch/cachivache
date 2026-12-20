@@ -17,13 +17,18 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex tested the [app menu over Results](../../clients/linux/desktop/README.md#opening-the-app-menu-over-results)
+on `agent/codex/notice-menu` (#709). GTK kept focus while the menu
+overlapped text. The host now blocks all 60 interrupted checks and
+waits for the menu to close before starting new ones. Next check a
+different app’s always-on-top window that leaves Results active.
+
 Codex checked [partly covered Results](../../clients/linux/desktop/README.md#covering-the-disclosure-while-leaving-the-title-bar-exposed)
-on `agent/codex/notice-partial` (#709). Requiring Wayland activation
+in #920 (#709). Requiring Wayland activation
 on both GTK ticks blocked 20/20 delayed confirmations. When a
 [spoken request arrives behind another app](../../clients/linux/desktop/README.md#a-spoken-request-while-another-app-has-focus),
 the initial samples now wait for activation. Switching back confirmed
-20/20 live notices and 0/20 withdrawn ones. Next check an overlay that leaves
-Results active in the private Shell.
+20/20 live notices and 0/20 withdrawn ones.
 
 Codex checked [covered Results](../../clients/linux/desktop/README.md#covering-results-with-another-window)
 in #918 (#709). The desktop blocked

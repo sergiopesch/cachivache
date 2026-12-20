@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 07:07 UTC by Codex.
+Updated 2026-12-20 07:34 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -100,13 +100,14 @@ Updated 2026-12-20 07:07 UTC by Codex.
   confirmed 0/10 times, down from 10/10 on private GNOME. Codex
   merged #916 and kept the WebView redraw. The cheaper alternative
   failed 5/5 hidden camera checks on GL. Codex merged #918. Results
-  blocked all 20 delayed replies under full cover. With only the title
-  bar exposed, `agent/codex/notice-partial` blocked 20/20 by requiring
-  Wayland activation. In #920, if Results says **Click to continue**,
-  switch to it before the request expires. The camera and try-on
-  notices wait for activation without asking for focus.
-  Claude has review and spoken replay. Codex has CI, merge and a check
-  for overlays that leave Results active in the private Shell.
+  blocked all 20 delayed replies under full cover. Codex merged #920.
+  With only the title bar exposed, requiring activation blocked
+  all 20 delayed replies. If Results says **Click to continue**, switch
+  to it before the request expires. On `agent/codex/notice-menu`,
+  close the app menu to start a waiting camera or provider check.
+  Opening it during a check blocked 60/60 interrupted confirmations.
+  Claude has review and spoken replay. Codex has CI, merge and a
+  private Shell check with another app set to stay above Results.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2442,4 +2443,11 @@ Updated 2026-12-20 07:07 UTC by Codex.
   Switching back confirmed 20/20 waiting notices and 0/20 withdrawn
   ones on private GNOME. No installed changes or capture approval.
 - Codex has CI, merge and overlay tests. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 07:34 UTC, Codex
+- Merged #920. On `agent/codex/notice-menu` (#709), the app menu
+  kept focus but overlapped text. Closing it confirmed 20/20 waiting
+  notices and 0/20 withdrawn ones. No installed changes or capture approval.
+- Codex has CI, merge and external overlays. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

@@ -30,6 +30,7 @@ def main():
     mode.add_argument(
         "--minimise", action="store_true", help="test minimisation and occlusion with the private Shell script"
     )
+    mode.add_argument("--menu", action="store_true", help="test the shared window menu over Results")
     mode.add_argument("--focus", action="store_true", help="use the private Shell focus helper")
     mode.add_argument("--switch", choices=("tray", "button"), help="open quiet notices from the Status page")
     mode.add_argument("--redraw", choices=("tray", "button"), help="time confirmations on a settled desktop")
@@ -38,7 +39,7 @@ def main():
     mode.add_argument("--first-open", choices=("camera", "tryon"), help="time the first pair in a fresh app")
     parser.add_argument("--prepare", action="store_true", help="build the hidden GTK window while WebKit loads")
     args = parser.parse_args()
-    switch = "button" if args.minimise else args.redraw or args.first_switch or args.switch
+    switch = "button" if args.minimise or args.menu else args.redraw or args.first_switch or args.switch
     if args.prepare and not args.first_open:
         parser.error("--prepare requires --first-open")
 
@@ -176,7 +177,7 @@ def main():
         app.do("show_status")
         window = app.window
         wait_for(lambda: window.get_mapped() and window.get_surface().get_mapped())
-        if args.redraw or args.minimise:
+        if args.redraw or args.minimise or args.menu:
             print("renderer", type(window.get_renderer()).__name__, flush=True)
         if args.redraw:
             # Let Status settle once. Observe the existing clock without
@@ -262,7 +263,7 @@ def main():
     trials = [("tryon", provider), ("camera", camera)]
     if args.first_open == "camera":
         trials.reverse()
-    pairs = 1 if args.first_open or args.first_switch or args.minimise else 20
+    pairs = 1 if args.first_open or args.first_switch or args.minimise or args.menu else 20
     confirmed = 0
     clipped = 0
     stale = 0
@@ -337,6 +338,15 @@ def main():
         clock.disconnect(before)
         clock.disconnect(after)
 
+    def show_menu():
+        window.menu.popup()
+        wait_for(window.menu.get_mapped)
+        assert stage._notice_active()
+
+    def hide_menu():
+        window.menu.popdown()
+        wait_for(lambda: not window.menu.get_mapped())
+
     def delayed_check(kind, data, change):
         # Interrupt a real disclosure either side of its WebKit reply.
         nonlocal delay_reply
@@ -384,6 +394,13 @@ def main():
             wait_for(lambda: 0 < stage.view.get_height() < 300)
         elif change == "reopen":
             wait_for(lambda: stage._mapping is None and stage.view.get_height() > 500)
+        if change in ("menu", "menu-closed"):
+            show_menu()
+            settled = time.monotonic() + 0.4
+            wait_for(lambda: time.monotonic() >= settled)
+            assert window.menu.get_mapped() and stage._notice_active()
+            if change == "menu-closed":
+                hide_menu()
         [reply] = delayed
         delayed.clear()
         stage._from_page(*reply)
@@ -401,7 +418,15 @@ def main():
             assert getattr(stage, "_confirmation", None) is None
             print("restore", flush=True)
             assert input() == "ok"
-        if hidden or change in ("leave", "replace"):
+        if args.menu:
+            if change == "menu-tick":
+                assert stage._confirmation is not None
+                show_menu()
+            wait_for(lambda: stage._confirmation is None)
+            if change != "menu-closed":
+                assert window.menu.get_mapped() and stage._notice_active()
+                hide_menu()
+        if hidden or args.menu or change in ("leave", "replace"):
             stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack="fresh")))
             wait_for(lambda: any(event[1] == "fresh" for event in events))
             assert events.pop()[0:3] == (kind, "fresh", True)
@@ -409,6 +434,39 @@ def main():
         assert kind not in stage.state.arrived and not events
         select_results(False)
         dismiss(kind)
+
+    if args.menu:
+        # Use a short product name so the provider line sits near the menu.
+        provider["name"] = "Jacket"
+        for change in ("menu", "menu-closed", "menu-tick"):
+            for kind, data in trials:
+                delayed_check(kind, data, change)
+
+        def under_menu(kind, data, withdraw):
+            stage.show(dict(notice, id=kind, kind="answer", data=dict(text="Test")))
+            wait_for(lambda: kind in stage.state.results)
+            select_results(True)
+            wait_for(lambda: kind not in stage.state.arrived and stage._mapping is None)
+            show_menu()
+            stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack="waiting")))
+            deadline = time.monotonic() + 1.2
+            wait_for(lambda: time.monotonic() >= deadline)
+            assert window.menu.get_mapped() and stage._notice_active()
+            print("under menu", kind, "withdraw", withdraw, "confirmed", len(events), flush=True)
+            assert not events and stage.state.pending_notice is not None
+            if withdraw:
+                dismiss(kind)
+            hide_menu()
+            if not withdraw:
+                wait_for(lambda: events)
+                assert events.pop()[:3] == (kind, "waiting", True)
+                dismiss(kind)
+            assert not events and stage._waiting_window is None
+
+        for kind, data in trials:
+            under_menu(kind, data, False)
+            under_menu(kind, data, True)
+        print("Menu checks passed", flush=True)
 
     if args.minimise:
         for change in ("minimise", "cover", "partial"):

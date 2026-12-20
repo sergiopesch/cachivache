@@ -70,6 +70,8 @@ _REQUIRED = frozenset({"id", "kind", "state", "title", "data", "actions", "priva
 _LIVE_ONLY = frozenset({"accepted_mono_us", "reveal_mono_us", "ack"})
 
 ActionHandler = Callable[[str], Awaitable[None]]
+NoticeCheck = Callable[[], bool]
+NoticeCheckFactory = Callable[[str, str, str], NoticeCheck | None]
 
 
 def log(line: str) -> None:
@@ -188,7 +190,7 @@ class _Notice:
     seen: asyncio.Future
     recipients: set[_Stage] = field(default_factory=set)
     confirmed_by: _Stage | None = None
-    check: Callable[[], bool] | None = None
+    check: NoticeCheck | None = None
 
 
 @dataclass
@@ -214,9 +216,23 @@ class _Stage:
 
 
 class StageHub:
-    def __init__(self, token: str | None, *, require_notice_check: bool = False):
+    """A local launcher can reserve a required check by card id, kind and ack.
+
+    The factory runs synchronously under the publication lock. It must not
+    block. The launcher retains responsibility for cleanup on every exit,
+    including updates that never reach job start.
+    """
+
+    def __init__(
+        self,
+        token: str | None,
+        *,
+        require_notice_check: bool = False,
+        notice_check_factory: NoticeCheckFactory | None = None,
+    ):
         self.token = token
-        self._require_notice_check = require_notice_check
+        self._notice_check_factory = notice_check_factory
+        self._require_notice_check = require_notice_check or notice_check_factory is not None
         self.cards: dict[str, _Live] = {}
         self.closed: deque[str] = deque(maxlen=64)  # recently dismissed or replaced card ids
         self.stages: set[_Stage] = set()
@@ -314,7 +330,16 @@ class StageHub:
             if _is_id(ack):
                 seen = self._shown.pop((msg["id"], ack), None)
                 if seen is not None and not seen.done():
-                    self.cards[msg["id"]].notice = _Notice(ack, seen)
+                    notice = _Notice(ack, seen)
+                    self.cards[msg["id"]].notice = notice
+                    if self._notice_check_factory is not None:
+                        # Only the local launcher can supply a check. Reserve it
+                        # before any stage can reply, without forwarding card data.
+                        try:
+                            notice.check = self._notice_check_factory(msg["id"], msg["kind"], ack)
+                        except Exception:
+                            # Still show the disclosure. The job must fail closed.
+                            notice.check = None
             delivered = await self._broadcast(msg)
             if not delivered and not keep_undelivered:
                 self._remove_locked(msg["id"])
@@ -345,13 +370,17 @@ class StageHub:
         notice.confirmed_by = stage
         notice.seen.set_result(True)
 
-    def bind_notice_check(self, card_id: str, seen: asyncio.Future, check: Callable[[], bool]) -> bool:
+    def bind_notice_check(self, card_id: str, seen: asyncio.Future, check: NoticeCheck) -> bool:
         """Attach one trusted, synchronous check to this exact publication.
 
         Called locally on the hub loop, never by a stage socket message.
         The launcher owns the evidence and its cleanup. Only the final
         nonblocking read belongs here, after any asynchronous peer checks.
+        A hub using a publication factory never accepts a later override,
+        including when the factory could not reserve a check.
         """
+        if self._notice_check_factory is not None:
+            return False
         live = self.cards.get(card_id)
         notice = live.notice if live else None
         if (

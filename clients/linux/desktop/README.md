@@ -1052,6 +1052,43 @@ The test trusts the initial Shell owner. The watch can only act on
 events delivered before the local check. Coverage after the final
 poll and reconnecting after ownership loss remain open (#926).
 
+#### Binding a check at publication
+
+For the separate process trials above, the local launcher gives
+`StageHub` a `notice_check_factory`. When a publication matches a
+pending paint waiter, the hub calls the factory with the card ID,
+kind and acknowledgement ID before the first socket write. The
+factory takes the matching check from a local table. No card
+contents or descriptors travel through this hook. No stage message
+can supply or override the check.
+
+Reservation must be synchronous and nonblocking. The launcher owns
+the pipe and closes it even on cancellation. The hub still sends
+the disclosure if reservation fails, but refuses to start the job.
+A repeated publication without a new waiter cannot reserve again.
+The existing deadline and the final read in `take_shown` still apply.
+
+Run the offline session tests from the repository root.
+
+```sh
+.venv/bin/python -m pytest tests/test_notice_receipt.py \
+  -k 'session_spends or failed_reservation'
+```
+
+The tests send “take my picture” and “try it on” through real sessions
+with a synthetic stage on a Unix socket. After its paint reply, the
+test queues a job record during the session label. Only a fresh
+record started the fake camera or provider. Closing the writer,
+delivering a simulated Shell owner change, a stale record, expiry,
+a missing reservation and a launcher exception each prevented both
+starts. A failed reservation also refused a late manual override.
+In a separate control that made the check optional on reservation
+failure, both jobs started on a missing check and on an exception.
+
+These sessions simulate the bus. The separate GNOME runs use a real
+private bus and synthetic jobs. The installed brain does not yet
+supply a factory. It still relies on GTK alone (#926).
+
 #### Out-of-order notice replies
 
 The private Shell fixtures above run the final pipe check inside

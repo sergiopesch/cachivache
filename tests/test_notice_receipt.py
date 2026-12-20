@@ -174,3 +174,90 @@ def test_out_of_order_jobs_consume_only_their_own_pipe(withdraw, reverse):
             writer.close()
 
     _with_stage(run, require_notice_check=True)
+
+
+@pytest.mark.parametrize("kind", ["camera", "tryon"])
+@pytest.mark.parametrize("case", ["fresh", "covered", "owner", "stale", "expired", "missing", "error"])
+def test_session_spends_the_publication_check_after_paint(monkeypatch, channel, kind, case):
+    from functools import partial
+    from unittest.mock import Mock
+
+    import test_studio_session
+    import test_tryon_session
+    from freefall.server import stage
+    from freefall.server.session import Session
+    from freefall.studio import shoot
+    from test_notice_owner import owner_change, watch_shell
+
+    bus = Mock()
+    bus.add_filter.return_value = 1
+    bus.is_closed.return_value = False
+
+    def lookup(method, name):
+        return 42 if method == "GetConnectionUnixProcessID" else ":1.2"
+
+    reader, writer = channel
+    reserved = []
+    painted = []
+    opened = []
+
+    def reserve(card_id, card_kind, ack):
+        reserved.append((card_id, card_kind, ack))
+        if case == "missing":
+            return None
+        if case == "error":
+            raise OSError("Launcher unavailable")
+        deadline = time.monotonic() + (-1 if case == "expired" else 5)
+        return NoticeReceipt(reader, 1, deadline, lambda: True, shell.live, job=True).take
+
+    label = Session.label
+
+    async def after_paint(self, value):
+        if value == ("Camera" if kind == "camera" else "Trying on"):
+            # The real socket has confirmed. Revoke before the job can run.
+            painted.append(list(reserved))
+            writer.write(b"job 2\n" if case == "stale" else b"job 1\n")
+            if case == "covered":
+                writer.close()
+            if case == "owner":
+                owner_change(bus, "org.gnome.Shell")
+        await label(self, value)
+
+    async def photos(show, *, armed=False, **kwargs):
+        opened.append(armed)
+        return shoot.Session(ended="stopped")
+
+    monkeypatch.setattr(Session, "label", after_paint)
+    monkeypatch.setattr(stage, "StageHub", partial(stage.StageHub, notice_check_factory=reserve))
+    with watch_shell(bus, lookup) as shell:
+        if kind == "camera":
+            events, lines = test_studio_session._run(monkeypatch, photos)
+            cards = [line for line in lines if line["type"] == "card"]
+            assert opened == ([False] if case == "fresh" else [])
+        else:
+            events, cards, using = test_tryon_session._run(monkeypatch, "try it on")
+            assert (using.got is not None) is (case == "fresh")
+    assert reserved == [(cards[0]["id"], kind, cards[0]["data"]["ack"])]
+    assert painted == [reserved]
+    assert events[-1]["data"]["state"] == "done"
+
+
+def test_failed_reservation_cannot_be_overridden_or_repeated():
+    from unittest.mock import Mock
+
+    from freefall.server.stage import StageHub
+    from test_stage import card
+
+    async def run():
+        reserve = Mock(side_effect=OSError)
+        hub = StageHub(None, notice_check_factory=reserve)
+        owner = object()
+        notice = card("c_1", kind="camera", private=True, data={"ack": "a"})
+        seen = hub.expect_shown("c_1", "a")
+        await hub.publish(notice, owner=owner)
+        assert not hub.bind_notice_check("c_1", seen, lambda: True)
+        await hub.publish(notice, owner=owner)
+        assert seen.result() is False
+        reserve.assert_called_once_with("c_1", "camera", "a")
+
+    asyncio.run(run())

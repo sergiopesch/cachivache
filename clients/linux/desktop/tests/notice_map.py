@@ -27,13 +27,14 @@ def wait_for(condition):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--minimise", action="store_true", help="run with the private Shell automation script")
     mode.add_argument("--switch", choices=("tray", "button"), help="open quiet notices from the Status page")
     mode.add_argument("--first-switch", choices=("tray", "button"), help="time the first switch without interruption")
     mode.add_argument("--resize", choices=("direct", "late"), help="resize with a notice at or just after map")
     mode.add_argument("--first-open", choices=("camera", "tryon"), help="time the first pair in a fresh app")
     parser.add_argument("--prepare", action="store_true", help="build the hidden GTK window while WebKit loads")
     args = parser.parse_args()
-    switch = args.first_switch or args.switch
+    switch = "button" if args.minimise else args.first_switch or args.switch
     if args.prepare and not args.first_open:
         parser.error("--prepare requires --first-open")
 
@@ -145,6 +146,7 @@ def main():
             card["data"]["reveal_mono_us"] = mark
             stage.show(card)
         wait_for(lambda: not queued and stage._mapped() and kind not in stage.state.arrived)
+        wait_for(lambda: getattr(stage, "_confirmation", None) is None)
         return start
 
     def dismiss(kind):
@@ -175,7 +177,7 @@ def main():
     trials = [("tryon", provider), ("camera", camera)]
     if args.first_open == "camera":
         trials.reverse()
-    pairs = 1 if args.first_open or args.first_switch else 20
+    pairs = 1 if args.first_open or args.first_switch or args.minimise else 20
     confirmed = 0
     clipped = 0
     stale = 0
@@ -234,8 +236,7 @@ def main():
         trials.reverse()
 
     def delayed_check(kind, data, change):
-        # Hold a real WebKit reply from the tall view until after a
-        # round trip through Status, a resize in place, or both.
+        # Interrupt a real disclosure either side of its WebKit reply.
         nonlocal delay_reply
         window.set_default_size(480, 680)
         wait_for(lambda: window.get_height() > 500)
@@ -257,27 +258,51 @@ def main():
         wait_for(lambda: delayed)
         delay_reply = False
         assert stage.view.get_height() > 500 and not events
-        if change != "resize":
+        if change == "minimise":
+            print("minimise", flush=True)
+            assert input() == "ok"
+        elif change in ("reopen", "both"):
             select_results(False)
-        if change != "reopen":
+        if change in ("resize", "both"):
             window.set_default_size(480, 235)
             wait_for(lambda: 0 < window.get_height() < 350)
-        if change != "resize":
+        if change in ("reopen", "both"):
             select_results(True)
-        if change != "reopen":
+        if change in ("resize", "both"):
             wait_for(lambda: 0 < stage.view.get_height() < 300)
-        else:
+        elif change == "reopen":
             wait_for(lambda: stage._mapping is None and stage.view.get_height() > 500)
         [reply] = delayed
         delayed.clear()
         stage._from_page(*reply)
+        if change in ("leave", "replace"):
+            assert stage._confirmation is not None and not events
+            if change == "leave":
+                select_results(False)
+                assert stage._confirmation is None
+                select_results(True)
+        if change == "minimise":
+            # Give GTK time to expire any pending confirmation. Check for
+            # a late callback again after Shell restores the same view.
+            deadline = time.monotonic() + 1.2
+            wait_for(lambda: time.monotonic() >= deadline)
+            assert getattr(stage, "_confirmation", None) is None
+            print("restore", flush=True)
+            assert input() == "ok"
+        if change in ("minimise", "leave", "replace"):
+            stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack="fresh")))
+            wait_for(lambda: any(event[1] == "fresh" for event in events))
+            assert events.pop()[0:3] == (kind, "fresh", True)
         print("interrupted", change, kind, len(events), flush=True)
         assert kind not in stage.state.arrived and not events
         select_results(False)
         dismiss(kind)
 
+    if args.minimise:
+        for kind, data in trials:
+            delayed_check(kind, data, "minimise")
     if args.switch:
-        for change in ("reopen", "resize", "both"):
+        for change in ("reopen", "resize", "both", "leave", "replace"):
             for kind, data in trials:
                 delayed_check(kind, data, change)
 

@@ -81,6 +81,7 @@ class StageWindow:
         self.view.connect("web-process-terminated", self._terminated)
         self.view.connect("load-changed", self._load_changed)
         self._mapping = None
+        self._confirmation = None
         self._sampling_notice = None
         self.view.connect("map", self._watch_mapping)
         self.view.connect("unmap", self._unmapped)
@@ -112,6 +113,7 @@ class StageWindow:
         self.view.disconnect_by_func(self._watch_mapping)
         self.view.disconnect_by_func(self._unmapped)
         self._forget_mapping()
+        self._cancel_confirmation()
         self.window.disconnect_by_func(self._close_request)
         self.window.destroy()
 
@@ -180,7 +182,54 @@ class StageWindow:
     def _notice_geometry(self):
         return self.state.paint_seq, self.view.get_width(), self.view.get_height()
 
+    def _cancel_confirmation(self):
+        if self._confirmation is not None:
+            tick, timeout = self._confirmation
+            self._confirmation = None
+            self.view.remove_tick_callback(tick)
+            GLib.source_remove(timeout)
+
+    def _confirm_after_frame(self, cid, ack):
+        # Mutter can leave a minimised WebView mapped without reporting
+        # MINIMIZED. One tick can already be queued. Request a redraw
+        # and require the frame clock to advance again before confirming.
+        self._cancel_confirmation()
+        sample = self._sampling_notice
+        # Drop a stalled check rather than confirming it on a later restore.
+        limit_ms = 1000
+        deadline = time.monotonic() + limit_ms / 1000
+        first = True
+
+        def check(view, _clock):
+            nonlocal first
+            valid = (
+                time.monotonic() < deadline
+                and self._mapped()
+                and not view.get_root().is_suspended()
+                and cid in self.state.live
+                and sample == self._notice_geometry()
+            )
+            if valid and first:
+                first = False
+                view.queue_draw()
+                return GLib.SOURCE_CONTINUE
+            self._confirmation = None
+            GLib.source_remove(timeout)
+            if valid:
+                self.on_shown(cid, ack)
+            return GLib.SOURCE_REMOVE
+
+        def expire():
+            self._confirmation = None
+            self.view.remove_tick_callback(tick)
+            return GLib.SOURCE_REMOVE
+
+        tick = self.view.add_tick_callback(check)
+        timeout = GLib.timeout_add(limit_ms, expire)
+        self._confirmation = tick, timeout
+
     def _unmapped(self, _view):
+        self._cancel_confirmation()
         self._forget_mapping()
         # A reply from this view can arrive after Results reopens at a
         # different size. Notices still waiting for layout can start then.
@@ -263,8 +312,11 @@ class StageWindow:
             elif what == "disclosed" and self.on_shown is not None:
                 # The window can also shrink without unmapping while
                 # the reply is in transit. A stale check cannot confirm.
-                if self._mapped() and (self.on_results is None or self._sampling_notice == self._notice_geometry()):
-                    self.on_shown(effect[1], effect[2])
+                if self._mapped():
+                    if self.on_results is None:
+                        self.on_shown(effect[1], effect[2])
+                    elif self._sampling_notice == self._notice_geometry():
+                        self._confirm_after_frame(effect[1], effect[2])
             elif what == "working_latency":
                 print(f"stage: working card acceptance to paint {effect[1] * 1000:.1f} ms", file=sys.stderr)
 

@@ -1102,10 +1102,11 @@ sequence number controls timing only.
    method checks the deadline, binding and nonblocking socket,
    then verifies the peer credentials.
 2. The hub sends one `SCM_RIGHTS` writer with a zero byte followed by
-   a compact JSON line containing only the card ID, kind and
-   acknowledgement. A short write closes the connection so a partial
-   line cannot mix with the next request. Shell consumes the first
-   byte with `receive_fd` and reads the identity before another transfer.
+   a compact JSON line containing the card ID, kind, acknowledgement
+   and [deadline in microseconds](#the-deadline-on-the-writer-socket).
+   A short write closes the connection so a partial line cannot mix
+   with the next request. Shell consumes the first byte with
+   `receive_fd` and reads the line before another transfer.
 3. In the synthetic hub the card ID equals its kind. Shell compares both
    and the acknowledgement reported after GTK paint with the identity
    from the hub. Only a match can produce a `job <ack>` record. The
@@ -1370,13 +1371,13 @@ In isolated controls that sent it instead of using the FIFO, both
 camera and try-on failed before the first job.
 
 1. The brain publishes a disclosure. The hub sends the one-use
-   writer and notice identity over the verified Unix connection.
+   writer, notice identity and cutoff over the verified Unix connection.
 2. Shell waits for readability on that socket without consuming
    the descriptor. It checks the Results window and starts the
    visibility watch before reading the writer and identity.
-3. Shell sends `observed` on the test channel. Only then does the
-   brain send the trial details to Shell. The original deadline
-   still applies. This exchange provides no evidence of a paint.
+3. Shell validates the cutoff before sending `observed` on the test
+   channel. Only then does the brain send the trial number and fault
+   to Shell. This exchange provides no evidence of a paint.
 4. GTK renders the disclosure directly from StageLink. It can
    report a paint before Shell consumes the writer. Only the
    original card, kind and acknowledgement can match. The job
@@ -1488,8 +1489,8 @@ reject late replies. The hub checks the cutoff again after the
 last callback, even when the callback returns true.
 
 A missing, nonfinite or expired deadline prevents reservation on
-a supervised hub. The deadline stays out of the card, the paint
-reply and the writer transfer. The private desktop test can still
+a supervised hub. The deadline stays out of the card and the
+paint reply. The private desktop test can still
 impose a shorter one-second limit for its late-reply case.
 The ordinary GTK path keeps its existing timeout.
 
@@ -1503,6 +1504,32 @@ launcher limit, the pipe accepted 100/100 late replies. With the
 brain's deadline it accepted 0/100. Both accepted 100/100 fresh
 replies. This isolates the pipe decision. The session already
 checked its own deadline. No installed visibility check ran here.
+
+##### The deadline on the writer socket
+
+The private launcher sends `[card, kind, ack, deadlineUs]` with the
+writer. Linux Python and GLib use the same monotonic clock. Python
+rounds the absolute time down to whole microseconds and refuses a
+value outside JavaScript's safe integer range.
+
+Shell checks the publication on receipt. For a supervised session
+it checks the same cutoff after the trial details arrive. The final
+one-use decision requires a matching paint and time strictly before
+that cutoff. A late test message cannot extend it. A stalled test
+channel can still delay cleanup while Shell waits for the message.
+
+```sh
+.venv/bin/python -m pytest tests/test_notice_receipt.py
+node clients/linux/desktop/tests/notice_commit.mjs
+```
+
+A separate display-free GJS replay used the fixture's `startHub`
+with synthetic Python publishers, real Unix descriptor transfers
+and a simulated clock at the final check. It covered camera and
+try-on through both the publication and explicit request paths.
+All 200 fresh replies started one fake job each. None of 200
+replies at the cutoff did. The old three-field trial message
+was rejected. Installed overlap protection remains open (#926).
 
 ##### Recovering from launcher disconnection
 

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 22:15 UTC by Codex.
+Updated 2026-12-20 22:53 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -136,13 +136,12 @@ Updated 2026-12-20 22:15 UTC by Codex.
   Codex merged #977 (publisher disconnect and fresh retry).
   Codex merged #979 (supervised brain startup).
   Codex merged #981 (launcher disconnect with a live writer).
-  On `agent/codex/notice-budget` (#926), the brain now sets
-  the launcher deadline before publishing, including routing
-  time after Claude's review. In offline sessions 10 fresh jobs
-  ran and 10 expired replies were dismissed.
-  Installed visibility still uses GTK. Codex has CI, merge and
-  passing the deadline to Shell with the writer. Claude has
-  review and spoken replay.
+  Codex merged #983 (routing time counts against the notice budget).
+  On `agent/codex/notice-cutoff` (#926), Shell reads the deadline
+  with the writer. GJS accepted all 200 fresh replies and refused
+  all 200 at expiry. Installed visibility still uses GTK.
+  Codex has CI, merge and cleanup if the trial channel stalls.
+  Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2710,4 +2709,11 @@ Updated 2026-12-20 22:15 UTC by Codex.
   fresh ones. No installation or new desktop visibility run.
 - Codex has CI, merge and sending the deadline to Shell with the
   writer. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 22:53 UTC, Codex
+- Merged #983. On `agent/codex/notice-cutoff` (#926), 400 synthetic
+  Python to GJS transfers passed. No installation or desktop run.
+- Codex has CI, merge and expiring a stalled watch. Claude has
+  review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

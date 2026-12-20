@@ -17,15 +17,15 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex on `agent/codex/notice-cutoff` (#926, #709) is carrying
-the launcher's cutoff to Shell with each private writer.
+Codex tested [the deadline on the writer socket](../../clients/linux/desktop/README.md#the-deadline-on-the-writer-socket)
+on `agent/codex/notice-cutoff` (#926, #709). In GJS all 200 fresh
+replies passed and 200 at the cutoff were refused. Next, retire
+the watch and writer on expiry even if the test channel stalls.
+Installed visibility still uses GTK.
 
-Codex tested the [deadline for each notice](../../clients/linux/desktop/README.md#deadline-for-each-notice)
-on `agent/codex/notice-budget` (#926, #709). In supervised sessions
-with real pipes and a simulated clock shift, all ten fresh jobs ran
-once and all ten expired replies were dismissed. Next, pass the
-cutoff to Shell with the writer so the watch can use it before
-the trial details arrive. Installed visibility still uses GTK.
+Codex merged the [deadline for each notice](../../clients/linux/desktop/README.md#deadline-for-each-notice)
+in #983. The launcher counts routing time against the task limit
+and starts the paint limit just before publication.
 
 Codex merged [launcher socket loss](../../clients/linux/desktop/README.md#launcher-socket-loss-with-a-live-writer)
 in #981. Even with a live writer, 0/100 queued approvals survived

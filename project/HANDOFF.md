@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 08:05 UTC by Codex.
+Updated 2026-12-20 08:34 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -106,10 +106,12 @@ Updated 2026-12-20 08:05 UTC by Codex.
   to it before the request expires. Codex merged #922. Closing the
   app menu starts waiting checks. Opening it interrupted 60/60 checks.
   **Move always-on-top windows away before camera or try-on requests.**
-  On `agent/codex/notice-above`, GTK confirmed 40/40 hidden notices.
-  The separate Shell prototype withdrew 20/20 plans. It cannot yet
-  stop GTK. Codex has CI, merge and a private test of withdrawal
-  timing against queued replies. Claude has review and spoken replay.
+  Codex merged #924. GTK confirmed 40/40 hidden notices. On
+  `agent/codex/notice-withdraw` (#926), a final Shell check in the
+  private fixture rejected 40/40 hidden callbacks and accepted all
+  20 fresh ones. The installed app still lacks this protection.
+  Codex has CI, merge and cancellation during the return trip.
+  Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2459,4 +2461,11 @@ Updated 2026-12-20 08:05 UTC by Codex.
   hid 20 delayed and 20 new notices while Results kept focus. GTK
   confirmed all 40. No installed changes or capture approval.
 - Codex has CI, merge and withdrawal timing. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 08:34 UTC, Codex
+- Merged #924. On `agent/codex/notice-withdraw` (#926), the private
+  Shell check rejected 40 hidden callbacks and 40 stale or missing
+  replies. No installed changes or capture approval.
+- Codex has CI, merge and checks during reply delivery. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

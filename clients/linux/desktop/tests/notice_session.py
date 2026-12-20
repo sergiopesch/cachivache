@@ -36,7 +36,7 @@ async def wait_for_completion(ws, previous, *, stopped):
 
 
 @asynccontextmanager
-async def session_trials(hub, kind, launcher):
+async def session_trials(token, kind, launcher):
     """Keep the same stage even when the publishing WebSocket changes."""
     cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
     # Dry-run refuses even synthetic try-on. Guide permits the fake
@@ -67,7 +67,8 @@ async def session_trials(hub, kind, launcher):
         patch.object(tryon, "parser", return_value=wardrobe.tt.tops),
         patch.object(tryon, "wear", dress),
     ):
-        async with notice_session(cfg, mode, hub) as (ws, session, check_other_clients, reconnect):
+        async with notice_session(cfg, mode, token, notice_check_factory=launcher.notice_check) as launched:
+            hub, path, ws, session, check_other_clients, reconnect = launched
             if kind == "tryon":
                 hub.photos = [wardrobe.front()]
                 hub.products = [wardrobe.JACKET]
@@ -162,4 +163,4 @@ async def session_trials(hub, kind, launcher):
                     flush=True,
                 )
 
-            yield trial
+            yield hub, path, trial

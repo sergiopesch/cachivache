@@ -409,18 +409,12 @@ def test_job_reservation_retires_the_reader_without_driver_cleanup(case):
         asyncio.run(run())
 
 
-@pytest.mark.parametrize("kind", ["camera", "tryon"])
-@pytest.mark.parametrize("when", ["waiting", "other_clients", "painted", "scheduled", "replaced", "disconnect"])
-def test_interruption_retires_only_the_pending_disclosure(monkeypatch, kind, when):
-    import test_answers as brain
+@pytest.fixture
+def fake_job_starts(monkeypatch):
     import test_studio_session as studio
     import test_tryon_session as wardrobe
-    from notice_launch import notice_session
-    from freefall.config import Config
-    from freefall.server.stage import StageHub
     from freefall.studio import live
     from freefall.tryon import run as tryon
-    from test_stage import TOKEN, _next, _notice_fence, _stage, card
 
     starts = []
     wear = tryon.wear
@@ -443,15 +437,83 @@ def test_interruption_retires_only_the_pending_disclosure(monkeypatch, kind, whe
     monkeypatch.setattr(tryon, "parser", lambda: wardrobe.tt.tops)
     monkeypatch.setattr(tryon, "wear", dress)
 
+    return starts
+
+
+@pytest.mark.parametrize("kind", ["camera", "tryon"])
+@pytest.mark.parametrize("evidence", ["missing", "error", "withdrawn", "fresh"])
+def test_supervised_startup_requires_notice_evidence(kind, evidence, fake_job_starts):
+    import test_answers as brain
+    import test_tryon_session as wardrobe
+    from freefall.config import Config
+    from notice_launch import notice_session
+    from test_stage import TOKEN, _next, _stage
+
+    reserved = []
+    checked = []
+
+    def reserve(cid, name, ack):
+        reserved.append((cid, name, ack))
+        if evidence == "missing":
+            return None
+        if evidence == "error":
+            raise OSError("launcher unavailable")
+
+        def check():
+            checked.append(cid)
+            return evidence == "fresh"
+
+        return check
+
     async def run():
-        hub = StageHub(TOKEN)
         cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
-        with brain.socket_dir() as tmp:
-            path = Path(tmp) / "stage.sock"
-            async with (
-                await hub.serve(path),
-                notice_session(cfg, "guide", hub) as (ws, session, check_other_clients, reconnect),
-            ):
+        mode = "guide" if kind == "tryon" else "dry-run"
+        async with notice_session(cfg, mode, TOKEN, notice_check_factory=reserve) as launched:
+            hub, path, ws, *_ = launched
+            hub.photos, hub.products = [wardrobe.front()], [wardrobe.JACKET]
+            reader, writer = await _stage(path)
+            try:
+                assert (await _next(reader))["type"] == "ready"
+                text = "take my picture" if kind == "camera" else "try it on"
+                await brain._send(ws, "input.text.append", text=text)
+                while (msg := await _next(reader)).get("kind") != kind:
+                    assert brain._is_working(msg)
+                cid, ack = msg["id"], msg["data"]["ack"]
+                assert reserved == [(cid, kind, ack)] and not checked and not fake_job_starts
+                writer.write(json.dumps(dict(type="shown", card=cid, ack=ack)).encode() + b"\n")
+                await writer.drain()
+                events = await brain._events(ws)
+                assert events[-1]["data"]["state"] == "done"
+                assert not any(event["type"] in ("computer.commands", "error", "say") for event in events)
+                assert checked == ([cid] if evidence in ("fresh", "withdrawn") else [])
+                assert fake_job_starts == ([kind] if evidence == "fresh" else [])
+                if evidence != "fresh":
+                    assert cid not in hub.cards
+                    assert await _next(reader) == {"type": "dismiss", "id": cid}
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("kind", ["camera", "tryon"])
+@pytest.mark.parametrize("when", ["waiting", "other_clients", "painted", "scheduled", "replaced", "disconnect"])
+def test_interruption_retires_only_the_pending_disclosure(monkeypatch, kind, when, fake_job_starts):
+    import test_answers as brain
+    import test_tryon_session as wardrobe
+    from notice_launch import notice_session
+    from freefall.config import Config
+    from test_stage import TOKEN, _next, _notice_fence, _stage, card
+
+    starts = fake_job_starts
+
+    async def run():
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        # Also exercise the ordinary launch path without a compositor factory.
+        async with asyncio.timeout(10):
+            async with notice_session(cfg, "guide", TOKEN, notice_check_factory=None) as launched:
+                hub, path, ws, session, check_other_clients, reconnect = launched
                 hub.photos, hub.products = [wardrobe.front()], [wardrobe.JACKET]
                 held = asyncio.Event()
                 label = session.label

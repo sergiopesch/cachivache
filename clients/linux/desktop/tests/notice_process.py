@@ -8,7 +8,7 @@ import select
 import socket
 import sys
 import tempfile
-from contextlib import ExitStack, nullcontext, redirect_stdout
+from contextlib import ExitStack, asynccontextmanager, redirect_stdout
 from functools import partial
 from pathlib import Path
 
@@ -159,12 +159,23 @@ async def update(hub, owner, launcher, headers, card, number, deadline, fault):
     print("result", int(socket_ok), int(matched), int(buffered_loss), int(started), flush=True)
 
 
+@asynccontextmanager
+async def stage_only(token, launcher):
+    """The transport-only trials have no session or control server."""
+    hub = StageHub(token, notice_check_factory=launcher.notice_check)
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "stage.sock"
+        async with await hub.serve(path):
+            yield hub, path, None
+
+
 async def run(bus, headers, shell=None):
     name, number, deadline_us, kind, token, reuse = json.loads(read_header(headers))
     assert reuse == (shell is not None)
     launcher = Launcher(bus, name, shell, headers)
-    hub = StageHub(token, notice_check_factory=launcher.notice_check)
-    trials = session_trials(hub, kind, launcher) if os.getenv("NOTICE_JOB") == "session" else nullcontext()
+    trials = (
+        session_trials(token, kind, launcher) if os.getenv("NOTICE_JOB") == "session" else stage_only(token, launcher)
+    )
     owner = object()
     data = (
         dict(phase="waiting", pose="front", step=1, of=3, hint="Stand back " * 6, saving=False)
@@ -173,9 +184,8 @@ async def run(bus, headers, shell=None):
     )
     card = dict(id=kind, kind=kind, title=kind, state="ready", private=True, actions=[], data=data)
     loop = asyncio.get_running_loop()
-    with tempfile.TemporaryDirectory() as directory:
-        path = Path(directory) / "stage.sock"
-        async with await hub.serve(path), asyncio.timeout(20 if reuse else 6), trials as trial:
+    async with trials as (hub, path, trial):
+        async with asyncio.timeout(20 if reuse else 6):
             # Only Shell sees the descriptor socket. GTK gets the stage path.
             address = path.with_name("launcher.sock")
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
@@ -285,7 +295,6 @@ if __name__ == "__main__":
         raise SystemExit("Private session required")
     if os.getenv("NOTICE_JOB") == "session":
         from notice_session import session_trials
-        from freefall.server.stage import StageHub
     session = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     if path := os.getenv("NOTICE_HEADERS"):
         supervised(session, Path(path))

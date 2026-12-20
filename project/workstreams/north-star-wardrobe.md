@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is binding compositor checks to individual notice requests and
+testing reversed replies on `agent/codex/notice-order` (#926, #709).
+
 Codex fixed [superseded notices](../../clients/linux/desktop/README.md#a-new-request-before-a-notice-is-confirmed)
 on `agent/codex/notice-supersede` (#926, #709). Clearing a pending
 request now ends its wait quietly, including a clear that wins the

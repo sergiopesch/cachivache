@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 10:03 UTC by Codex.
+Updated 2026-12-20 10:27 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -110,11 +110,14 @@ Updated 2026-12-20 10:03 UTC by Codex.
   A final Shell check rejected all 40 in a private fixture. Codex
   merged #929. Closing the pipe blocked 20/20 buffered replies.
   Codex merged #931. Rechecking the launcher blocked 20/20 stale
-  replies before GTK processed the disconnect. On
-  `agent/codex/notice-commit` (#926), Shell recorded 20/20 fresh
-  notices and none of the 40 covered or expired after GTK accepted.
-  The installed app still lacks this protection. Codex has CI,
-  merge and stage socket checks with a synthetic brain.
+  replies before GTK processed the disconnect. Codex merged #933.
+  In the private test Shell recorded 20/20 fresh notices and none
+  of the 40 covered or expired after GTK accepted. On
+  `agent/codex/notice-socket` (#926), the brain requires the original
+  card and connection at job start. All 20 fresh replies worked once.
+  Late connections confirmed none. The installed app still lacks
+  protection against overlap. Codex has CI, merge and testing overlap
+  between the Shell decision and job start over the stage socket.
   Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
@@ -2492,4 +2495,11 @@ Updated 2026-12-20 10:03 UTC by Codex.
 - Merged #931. On `agent/codex/notice-commit` (#926), the private Shell
   rejected 40/40 late or covered notices after GTK accepted. No live changes.
 - Codex has CI, merge and synthetic stage socket checks. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 10:27 UTC, Codex
+- Merged #933. On `agent/codex/notice-socket` (#926), disconnect
+  during the task label kept the fake camera off and clearing the
+  disclosure stopped the fake try-on. Live overlap remains open.
+- Codex has CI, merge and overlap tests over the socket. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

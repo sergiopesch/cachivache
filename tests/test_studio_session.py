@@ -89,7 +89,10 @@ def _run(monkeypatch, photos, text="take my picture", window=True, during=None, 
         lines = []
         try:
             while True:
-                lines.append(await _next(reader, timeout=0.3))
+                msg = await _next(reader, timeout=0.3)
+                if msg is None:
+                    return lines
+                lines.append(msg)
         except asyncio.TimeoutError:
             return lines
 
@@ -323,3 +326,31 @@ def test_live_refuses_plainly_without_a_model(monkeypatch, tmp_path):
     monkeypatch.setenv(live.ENV, str(bad))
     with pytest.raises(live.NotReady):
         asyncio.run(live.matter())
+
+
+def test_camera_stays_closed_if_confirming_socket_disconnects_during_label(monkeypatch):
+    from freefall.server.session import Session
+
+    real = Session.label
+    opened = []
+
+    async def photos(*args, **kwargs):
+        opened.append(True)
+        raise AssertionError("opened after the stage disconnected")
+
+    async def label(self, text):
+        if text == "Camera":
+            window.close()
+            async with asyncio.timeout(2):
+                while self.stage.stages:
+                    await asyncio.sleep(0)
+        return await real(self, text)
+
+    async def remember(stage, win):
+        nonlocal window
+        window = win[1]
+
+    window = None
+    monkeypatch.setattr(Session, "label", label)
+    _, shown = _run(monkeypatch, photos, before=remember)
+    assert shown[0]["kind"] == "camera" and not opened

@@ -834,6 +834,31 @@ design must bind the decision to the same card update and launch,
 preserve the brain's deadline and handle cancellation in transit.
 Keep always-on-top windows clear of notices (#926).
 
+#### Checking confirmations on the stage socket
+
+The brain accepts `shown` only from a connection that received the
+original camera instructions or try-on disclosure. A window joining
+later can display the card, but the replay omits `data.ack`. Masking
+also invalidates replies already in transit, even after Results returns.
+
+When the camera or try-on job starts, the brain checks the same
+card update, the confirming connection and the original deadline
+again. It consumes the reply once. If interrupted, make a fresh
+request with Results unobstructed.
+
+Run from the repository root with synthetic data and fake providers.
+
+```sh
+.venv/bin/python -m pytest -q tests/test_stage.py tests/test_studio_session.py tests/test_tryon_session.py
+```
+
+These tests use a private Unix socket. They cover late connections,
+replacement, masking, expiry and cancellation, including disconnect
+or clearing the card while the brain sends the task label. The hub
+can only act on disconnects it has observed. It still relies on GTK
+for visibility. A pinned window can hide a notice without taking
+focus (#926).
+
 #### Timing the notice redraw
 
 Add `--redraw button` or `--redraw tray` to the Python invocation in

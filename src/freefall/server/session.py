@@ -3396,23 +3396,30 @@ class Session:
             if not await publish(first, first=True):
                 return await refuse("Photos need the Cachivache window: open the desktop app.")
             try:
-                async with asyncio.timeout(min(CAMERA_SHOWN_S, self._left(t0))):
+                deadline = asyncio.get_running_loop().time() + min(CAMERA_SHOWN_S, self._left(t0))
+                async with asyncio.timeout_at(deadline):
                     visible = await seen
             except TimeoutError:
-                await self.stage.dismiss(cid)
+                await self.stage.dismiss(cid, notice=seen)
                 return await refuse("The camera instructions were not visible. The camera stayed off.")
             if not visible or closed:
                 return await ended_quietly("Capture closed.")
         finally:
             seen.cancel()
         await self.label("Camera")
-        if closed or self.stage.was_closed(cid) or self.stage.masked_now:
+        if closed or self.stage.was_closed(cid):
             # Closed while the label went out, before any capture existed to
             # cancel: the camera is never opened.
             return await ended_quietly("Capture closed.")
-        # Each step is logged as it happens (phase, hint, measured numbers; no
-        # frame), so a session that stalls or is cut off still shows how far it got.
-        job = asyncio.ensure_future(live.photos(show, armed=False, note=lambda line: log(f"task {t.id} photo: {line}")))
+
+        async def capture():
+            # Check inside the job so the label and task scheduling cannot
+            # carry an earlier confirmation past a mask or disconnect.
+            if not await self.stage.take_shown(cid, seen, deadline):
+                raise asyncio.CancelledError
+            return await live.photos(show, armed=False, note=lambda line: log(f"task {t.id} photo: {line}"))
+
+        job = asyncio.ensure_future(capture())
         try:
             done = await job
         except asyncio.CancelledError:
@@ -3521,14 +3528,15 @@ class Session:
             if not await publish(tryon_sending_card(product, using.name, cid, ack), first=True):
                 return await refuse("Try-on needs the Cachivache window: open the desktop app.")
             try:
-                async with asyncio.timeout(min(TRYON_SHOWN_S, self._left(started))):
+                deadline = asyncio.get_running_loop().time() + min(TRYON_SHOWN_S, self._left(started))
+                async with asyncio.timeout_at(deadline):
                     disclosed = await seen
                 if not disclosed or closed:
                     log(f"task {t.id} try-on: closed before anything was sent")
                     return await self._answer_finished(t)
             except TimeoutError:
                 with suppress(Exception):
-                    await self.stage.dismiss(cid)
+                    await self.stage.dismiss(cid, notice=seen)
                 if closed:
                     log(f"task {t.id} try-on: closed before anything was sent")
                     return await self._answer_finished(t)
@@ -3544,6 +3552,8 @@ class Session:
 
         async def wear():
             async with asyncio.timeout(self._left(started)):
+                if not await self.stage.take_shown(cid, seen, deadline):
+                    raise asyncio.CancelledError
                 return await tryon.wear(photo, product, using, parse)
 
         job = asyncio.ensure_future(wear())

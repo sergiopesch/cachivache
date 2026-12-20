@@ -17,11 +17,15 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex checked [confirmations on the stage socket](../../clients/linux/desktop/README.md#checking-confirmations-on-the-stage-socket)
+on `agent/codex/notice-socket` (#926, #709). The brain accepted
+20/20 fresh replies once and rejected all 20 from late connections.
+Next test a change in window coverage between the Shell decision
+and job start with the real stage socket and synthetic notices.
+
 Codex tested [withdrawal after GTK accepted](../../clients/linux/desktop/README.md#withdrawing-after-gtk-accepts-the-reply)
-on `agent/codex/notice-commit` (#926, #709). Shell recorded 20/20
-fresh notices, 0/20 covered and 0/20 late. Next exercise the stage
-socket with a synthetic brain. Bind the decision to the exact live
-card update and test cancellation during delivery before live use.
+in #933 (#926, #709). Shell recorded 20/20
+fresh notices, 0/20 covered and 0/20 late.
 
 Codex tested [private notice pipes](../../clients/linux/desktop/README.md#checking-the-notice-launcher)
 in #931 (#926, #709). Rechecking the launcher

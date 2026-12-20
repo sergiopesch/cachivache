@@ -17,15 +17,16 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex on `agent/codex/notice-dispatch` (#926, #709) is testing
-cover and recovery before Shell handles a published notice.
+Codex tested [overlap before the socket handler runs](../../clients/linux/desktop/README.md#overlap-before-the-socket-handler-runs)
+on `agent/codex/notice-dispatch` (#926, #709). Shell kept the
+first watch through uncovering. All 20 queued overlaps stayed
+blocked and all 20 following fresh jobs started. Next let GTK
+render without waiting for the Shell test signal and check both
+arrival orders. The installed app still uses GTK alone.
 
-Codex tested [starting the watch from publication](../../clients/linux/desktop/README.md#starting-the-watch-from-publication)
-on `agent/codex/notice-source` (#926, #709). Shell received no
-advance request from GTK. All 80 fresh jobs started and all 200
-invalid requests stayed blocked. Next test an overlap that ends
-before Shell processes the socket event. The fixture still delays
-rendering until Shell responds. The installed app uses GTK alone.
+Codex merged [starting the watch from publication](../../clients/linux/desktop/README.md#starting-the-watch-from-publication)
+in #963. Shell received no advance request from GTK. All 80 fresh
+jobs started and all 200 invalid requests stayed blocked.
 
 Codex merged [covered notices in supervised sessions](../../clients/linux/desktop/README.md#notices-painted-under-a-pinned-window)
 in #961. All 40 hidden notices stayed blocked even after uncovering

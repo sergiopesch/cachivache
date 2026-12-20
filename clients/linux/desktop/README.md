@@ -1143,7 +1143,7 @@ uv pip install --python "$artifacts/py/bin/python" -e '.[dev]'
 ```
 
 Run offline. The supervisor starts the [session fixture](tests/notice_session.py)
-in the brain process. One WebSocket session sends fourteen text requests
+in the brain process. One WebSocket session sends sixteen text requests
 through the real dispatcher, keeping the same stage socket. GTK
 renders each disclosure and reports the generated card ID and
 acknowledgement to Shell. The fixture skips intermediate working
@@ -1156,7 +1156,7 @@ front photo and garment are synthetic. The fetch, parser and provider
 are fakes. The real compositor runs in memory. The test rejects
 desktop commands, error events and spoken replies.
 
-Expect fourteen `session` lines and `Notice delivery checks passed`.
+Expect sixteen `session` lines and `Notice delivery checks passed`.
 The third result flag detects buffered data with a closed writer.
 The last reports entry into the camera or try-on job. The late case
 expires the fixture's one-second receipt while the brain's original
@@ -1188,16 +1188,47 @@ camera and try-on failed before the first job.
    card. The paint must match the original identity. The job still
    needs its own live pipe and launcher binding.
 
-On private GNOME 48.7 the same 20 sessions described below
+In the earlier 14-request runs (#963), 20 private GNOME 48.7 sessions
 produced 80/80 fresh starts and 0/200 invalid starts. Shell refused
 all 40 hidden replies. One additional scale-2 Cairo try-on run
 missed a timing assertion after the first fresh job under concurrent
 load. It passed on rerun without changing the one-second deadline.
 
-This tests one outstanding notice at a time. The watch begins when
-Shell handles the socket event. A cover that appears and disappears
-between publication and that callback can still go unseen. The
-fixture also controls when GTK renders the card. The installed
+##### Overlap before the socket handler runs
+
+A compositor paint can run while the descriptor is waiting in the
+socket. [Shell checks for readability](shell/notice_commit.mjs)
+before each paint, without reading the socket or scheduling frames.
+An idle socket needs no window lookup. The first paint with data
+waiting or the socket handler, whichever runs first, creates the
+watch. The handler takes that same watch even if it already refused
+the view or withdrew. A failed observation ends the trial.
+
+Request 15 (`queued`) holds the consumer until the writer is readable,
+the pinned window covers Results for a paint and the helper disappears.
+The socket must still be readable. GTK then renders in the clear and
+sends the raw paint reply despite the refusal. Expect an empty, closed
+pipe before the original deadline and one start on request 16.
+
+```text
+delivery camera queued 0
+final camera queued 0
+session camera queued result 1 1 0 0
+session camera fresh result 1 1 0 1
+```
+
+On private GNOME 48.7, run twice at scale 1 and three times at
+scale 2 per renderer (Cairo and GL) and kind. In 20 sessions,
+all 20 queued overlaps stayed blocked. All 20 following requests
+started. Across all 320 requests, 100/100 fresh and 0/220 invalid
+requests started. With the pre-paint check disabled, both kinds
+reported `armed` instead of `blocked` and the assertions failed.
+Separate controls accepting that decision started both fake jobs.
+
+This tests one outstanding notice at a time. Coverage starts with
+the first observed readable socket. It cannot prove visibility
+before that point or detect changes entirely between paints. The
+fixture still delays rendering until Shell responds. The installed
 desktop has neither this handshake nor a Shell guard (#926).
 
 ##### Recovering from launcher disconnection
@@ -1232,7 +1263,7 @@ final pipe poll let both covered jobs start.
 
 ##### Notices painted under a pinned window
 
-The last three requests keep Results active. An opaque always-on-top
+Requests 12 through 14 keep Results active. An opaque always-on-top
 window hides the WebView and leaves the title bar exposed. Shell
 checks stacking, bounds and focus through the covered frames.
 
@@ -1256,7 +1287,8 @@ session camera fresh result 1 1 0 1
 ```
 
 On private GNOME 48.7, run twice at scale 1 and three times at
-scale 2 per renderer (Cairo and GL) and kind. In 20 sessions Shell
+scale 2 per renderer (Cairo and GL) and kind. In 20 earlier
+14-request sessions (#961), Shell
 refused 20/20 delayed and 20/20 initially covered replies. None
 started a job after uncovering. All 20 following fresh requests ran.
 Across the full sequence, 80/80 fresh and 0/200 invalid requests

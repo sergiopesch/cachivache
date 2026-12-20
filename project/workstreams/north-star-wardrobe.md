@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex on `agent/codex/notice-rebind` (#926, #709) is checking that
+launcher recovery requires a new binding and a fresh notice.
+
 Codex tested [supervised brain sessions in private GNOME](../../clients/linux/desktop/README.md#a-supervised-brain-session-in-private-gnome)
 on `agent/codex/notice-session` (#926, #709). All 20 sessions
 rejected a covered job and accepted a fresh one after uncovering.

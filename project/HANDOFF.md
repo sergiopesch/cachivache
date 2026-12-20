@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 21:10 UTC by Codex.
+Updated 2026-12-20 21:44 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -134,12 +134,12 @@ Updated 2026-12-20 21:10 UTC by Codex.
   Codex merged #973 (Stop dismisses pending disclosures).
   Codex merged #975 (launch header and client isolation).
   Codex merged #977 (publisher disconnect and fresh retry).
-  On `agent/codex/notice-startup` (#926), the supervised session
-  now uses the brain's normal listeners. All 96 fresh jobs ran
-  once. No invalid or interrupted request started a job in 192
-  trials. Installed visibility still relies on GTK. Codex has CI,
-  merge and separating the launcher check from the test harness.
-  Claude has review and spoken replay.
+  Codex merged #979 (supervised brain startup).
+  On `agent/codex/notice-factory` (#926), the launcher refused
+  100/100 queued approvals after its socket disconnected even
+  with the writer open. Installed visibility still uses GTK.
+  Codex has CI, merge and using the brain's notice budget for
+  the launcher deadline. Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2691,4 +2691,12 @@ Updated 2026-12-20 21:10 UTC by Codex.
   All 96 fresh requests ran once in private GNOME. No install.
 - Codex has CI, merge and extracting the launcher check from the
   fixture. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 21:44 UTC, Codex
+- Merged #979. On `agent/codex/notice-factory` (#926), 22 fresh
+  requests passed and 58 invalid requests stayed blocked in the
+  offline process tests. No install or new desktop visibility run.
+- Codex has CI, merge and deriving the launcher deadline locally.
+  Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

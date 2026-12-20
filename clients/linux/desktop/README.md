@@ -1449,6 +1449,34 @@ the last paint with an unsolicited line before publication, the
 previous sequence number or a wrong acknowledgement stopped the
 trial before the last job for both camera and try-on.
 
+##### Launcher socket loss with a live writer
+
+The [launcher factory](shell/notice_receipt.py) reserves one job pipe
+per publication. Give it a nonblocking Unix socket, the verified Shell
+PID, a function returning an absolute monotonic deadline and local
+checks for the current request and the original binding. Create a new
+factory when that binding changes. Each pending job keeps its original
+watch and deadline.
+
+Passing a writer to Shell gives it a descriptor that can outlive
+the control socket. Even with a positive reply buffered and the
+writer still open, losing the connection must block the job.
+The factory polls the socket without waiting at reservation and
+on both sides of the reply check. A hangup, including the peer
+closing its sending half, invalidates that reply.
+
+```sh
+.venv/bin/python -m pytest tests/test_notice_receipt.py -k 'launcher_requires_control or factory_pins'
+```
+
+The camera and try-on tests close either endpoint, close the peer's
+sending half, or disconnect during the final check. All eight losses
+blocked the job. Skipping the control socket poll allowed all eight.
+Both intact connections started one fake job each. In a separate
+offline replay with a live writer, accepted replies after disconnect
+fell from 100/100 to 0/100. This checks the private launcher only.
+The installed app still relies on GTK (#926).
+
 ##### Recovering from launcher disconnection
 
 Shell keeps its original bus owner and both Unix sockets. Only its

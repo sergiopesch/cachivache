@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 12:25 UTC by Codex.
+Updated 2026-12-20 12:56 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -117,11 +117,12 @@ Updated 2026-12-20 12:25 UTC by Codex.
   start. Codex merged #937. The private fixture blocked 20/20
   interrupted notices even after uncovering. Codex merged
   #939 (separate hub per update) and #941 (repeated notices
-  on one hub). On `agent/codex/notice-supersede` (#926),
-  stale warnings after a new answer fell from 4/4 to 0/4
-  synthetic sessions. The installed app still lacks overlap
-  protection. Codex has CI, merge and out-of-order compositor
-  replies. Claude has review and spoken replay.
+  on one hub). Codex merged #943 (no stale notice after a
+  new answer). On `agent/codex/notice-order` (#926), the hub
+  checked each notice at job start. Private GNOME allowed 56/56
+  fresh simulated starts and blocked 168/168 invalid ones. The installed
+  app still lacks overlap protection. Codex has CI, merge and
+  a trusted reader per update. Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2532,4 +2533,11 @@ Updated 2026-12-20 12:25 UTC by Codex.
   now ends superseded notice waits quietly. Late replies could
   not start the old job or confirm its replacement. No install.
 - Codex has CI, merge and out-of-order Shell replies. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 12:56 UTC, Codex
+- Merged #943. On `agent/codex/notice-order` (#926), reversed
+  replies stayed with their own jobs. With the check enabled, a
+  paint reply alone could not trigger capture or upload. No install.
+- Codex has CI, merge and the Shell handoff. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

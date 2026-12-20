@@ -17,14 +17,16 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is binding compositor checks to individual notice requests and
-testing reversed replies on `agent/codex/notice-order` (#926, #709).
+Codex bound [out-of-order notice checks](../../clients/linux/desktop/README.md#out-of-order-notice-replies)
+to each publication on `agent/codex/notice-order` (#926, #709).
+In six socket trials, either job could lose its evidence without
+blocking the other. Next test a trusted handoff from Shell to the
+brain with one reader per update and cleanup on launcher loss.
+The installed app still uses GTK alone.
 
 Codex fixed [superseded notices](../../clients/linux/desktop/README.md#a-new-request-before-a-notice-is-confirmed)
-on `agent/codex/notice-supersede` (#926, #709). Clearing a pending
-request now ends its wait quietly, including a clear that wins the
-race with timeout dismissal. Next bind the compositor evidence to
-each outstanding request and test out-of-order delivery on one hub.
+in #943 (#926, #709). Clearing a pending request now ends its wait
+quietly, including a clear that wins the race with timeout dismissal.
 
 Codex tested [repeated notices on one hub](../../clients/linux/desktop/README.md#repeating-notices-on-one-hub)
 in #941 (#926, #709). All 80 fresh jobs started and all 240 invalid

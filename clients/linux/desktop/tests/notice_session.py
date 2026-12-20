@@ -67,7 +67,7 @@ async def session_trials(hub, kind, launcher):
                 hub.products = [wardrobe.JACKET]
             label = session.label
 
-            async def trial(request, number, fault):
+            async def trial(request, number, deadline_us, fault):
                 starts.clear()
                 provider.got = None
                 painted = buffered_loss = False
@@ -100,7 +100,10 @@ async def session_trials(hub, kind, launcher):
                     await brain._send(ws, "input.text.append", text=text)
                     while request.reader is None:
                         await asyncio.sleep(0.001)
-                    print("writer", number, flush=True)
+                    # Test metadata follows the writer. Shell arms on the
+                    # descriptor socket before consulting this channel.
+                    await launcher.observed()
+                    print(json.dumps([number, deadline_us, fault]), flush=True)
                     await wait_for_completion(ws, previous)
                 finally:
                     launcher.request = None

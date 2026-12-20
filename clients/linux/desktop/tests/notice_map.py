@@ -37,24 +37,36 @@ def supervised_hub():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         address = root / "headers.sock"
-        python = os.environ["NOTICE_SESSION_PYTHON"] if os.getenv("NOTICE_JOB") == "session" else sys.executable
+        session = os.getenv("NOTICE_JOB") == "session"
+        python = os.environ["NOTICE_SESSION_PYTHON"] if session else sys.executable
         brain = ServiceConfig("brain", [python, str(Path(__file__).with_name("notice_process.py"))])
         supervisor = Supervisor(
             AppConfig([brain], root), lambda *_: None, lambda *_: None, {"NOTICE_HEADERS": str(address)}
         )
         service = supervisor.services["brain"]
         service.pid_path = root / "brain.pid"
+        requests = None
         try:
+            if session:
+                # Send synthetic inputs straight to the brain. Shell gets no
+                # advance notice, sequence number or deadline from GTK.
+                path = root / "requests"
+                os.mkfifo(path, 0o600)
+                requests = os.fdopen(os.open(path, os.O_RDWR | os.O_NONBLOCK), "wb", buffering=0)
             if not supervisor.start():
                 raise RuntimeError("Could not launch supervised hub")
             proc = service.proc
             wait_for(lambda: address.exists() or proc.poll() is not None)
             assert proc.poll() is None
             print("supervisor", json.dumps([proc.pid, str(address)]), flush=True)
-            yield
+            yield requests
+            if requests:
+                requests.close()
             wait_for(lambda: proc.poll() is not None)
             assert proc.returncode == 0
         finally:
+            if requests:
+                requests.close()
             supervisor.shutdown()
 
 
@@ -609,7 +621,10 @@ def main():
                     step("ok")
             if args.commit:
                 deadline_us = GLib.get_monotonic_time() + 1_000_000
-                print("watch", number, deadline_us, *([case] if args.process else []), flush=True)
+                if requests:
+                    requests.write((json.dumps([number, deadline_us, case]) + "\n").encode())
+                else:
+                    print("watch", number, deadline_us, *([case] if args.process else []), flush=True)
             else:
                 print("watch", number, flush=True)
             if args.process and link is None:
@@ -852,7 +867,7 @@ def main():
             cases = ("fresh", "cancel", "missing", "replace", "late", "stale", *ending)
         elif args.process:
             cases += ("peer", "stale", "lost", "fresh")
-        with supervised_hub() if args.reuse else nullcontext():
+        with supervised_hub() if args.reuse else nullcontext() as requests:
             try:
                 for number, case in enumerate(cases, 1):
                     delivery(number, case)

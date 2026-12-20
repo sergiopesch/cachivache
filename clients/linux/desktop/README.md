@@ -1167,6 +1167,39 @@ session camera overlap result 1 1 1 0
 session camera fresh result 1 1 0 1
 ```
 
+##### Starting the watch from publication
+
+In `NOTICE_JOB=session`, GTK starts the supervisor once. It sends
+the trial number, deadline and fault directly to the brain on a
+private FIFO (0600 in a temporary directory). Closing the FIFO
+ends the sequence. Shell rejects the old per-request `watch` line.
+In isolated controls that sent it instead of using the FIFO, both
+camera and try-on failed before the first job.
+
+1. The brain publishes a disclosure. The hub sends the one-use
+   writer and notice identity over the verified Unix connection.
+2. Shell waits for readability on that socket without consuming
+   the descriptor. It checks the Results window and starts the
+   visibility watch before reading the writer and identity.
+3. Shell sends `observed` on the test channel. Only then does the
+   brain send the trial details to Shell. The original deadline
+   still applies. This exchange provides no evidence of a paint.
+4. GTK waits for `armed` or `blocked` before rendering the queued
+   card. The paint must match the original identity. The job still
+   needs its own live pipe and launcher binding.
+
+On private GNOME 48.7 the same 20 sessions described below
+produced 80/80 fresh starts and 0/200 invalid starts. Shell refused
+all 40 hidden replies. One additional scale-2 Cairo try-on run
+missed a timing assertion after the first fresh job under concurrent
+load. It passed on rerun without changing the one-second deadline.
+
+This tests one outstanding notice at a time. The watch begins when
+Shell handles the socket event. A cover that appears and disappears
+between publication and that callback can still go unseen. The
+fixture also controls when GTK renders the card. The installed
+desktop has neither this handshake nor a Shell guard (#926).
+
 ##### Recovering from launcher disconnection
 
 Shell keeps its original bus owner and both Unix sockets. Only its

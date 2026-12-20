@@ -65,6 +65,10 @@ class Launcher:
 
         return check
 
+    async def observed(self):
+        if await asyncio.to_thread(read_header, self.headers) != b"observed\n":
+            raise RuntimeError("Expected Shell to observe the publication")
+
     async def resume(self, number):
         print("seen", number, flush=True)
         # A scheduling barrier only. No header can substitute for the job pipe.
@@ -166,15 +170,26 @@ async def run(bus, headers, shell=None):
                 listener.setblocking(False)
                 print(json.dumps([str(path), str(address)]), flush=True)
                 control, _ = await loop.sock_accept(listener)
-            with control, ExitStack() as watches:
+            with control, ExitStack() as resources, ExitStack() as watches:
                 address.unlink()
                 control.setblocking(False)
                 binding = None
                 if trial:
+                    requests = resources.enter_context(
+                        Path(os.environ["NOTICE_HEADERS"]).with_name("requests").open("rb", buffering=0)
+                    )
+                    assert number == deadline_us == 0
                     binding = watches.enter_context(watch_launcher(bus, partial(query, bus), shell, name))
                 fault = "fresh"
                 stage = None
                 while True:
+                    if trial:
+                        header = await asyncio.to_thread(read_header, requests)
+                        if not header:
+                            return
+                        serial, deadline_us, fault = json.loads(header)
+                        assert serial == number + 1
+                        number = serial
                     if shell and not await asyncio.to_thread(launcher.matches):
                         raise PermissionError("Shell changed before notice")
                     if stage is None:
@@ -190,23 +205,27 @@ async def run(bus, headers, shell=None):
                         )
                     ) as request:
                         if trial:
-                            await trial(request, number, fault)
+                            await trial(request, number, deadline_us, fault)
                         else:
                             await update(hub, owner, request, launcher, headers, card, number, deadline, fault)
                     assert request.reader.closed
                     if not reuse:
                         return
+                    if trial:
+                        if fault in ("vanish", "retire"):
+                            # Only Shell may supply a replacement after loss.
+                            replacement = json.loads(await asyncio.to_thread(read_header, headers))
+                            assert not binding.live() and replacement != launcher.name
+                            watches.close()
+                            binding = watches.enter_context(
+                                watch_launcher(bus, partial(query, bus), shell, replacement)
+                            )
+                            launcher.name = replacement
+                        continue
                     header = await asyncio.to_thread(read_header, headers)
                     if not header:
                         return
-                    serial, deadline_us, fault, *renewal = json.loads(header)
-                    if renewal:
-                        # Only between jobs, after the old reader has closed.
-                        (replacement,) = renewal
-                        assert trial and not binding.live() and replacement != launcher.name
-                        watches.close()
-                        binding = watches.enter_context(watch_launcher(bus, partial(query, bus), shell, replacement))
-                        launcher.name = replacement
+                    serial, deadline_us, fault = json.loads(header)
                     assert serial == number + 1
                     number = serial
 

@@ -7,6 +7,7 @@ import Meta from 'gi://Meta';
 import Gio from 'gi://Gio';
 import GioUnix from 'gi://GioUnix';
 import GLib from 'gi://GLib';
+import GLibUnix from 'gi://GLibUnix';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {createTestWindow, destroyTestWindows, sleep, waitTestWindows} from 'resource:///org/gnome/shell/ui/scripting.js';
 
@@ -175,9 +176,10 @@ function startHub(script, name, number, deadline, kind, supervisor) {
     }
     const token = (GLib.uuid_string_random() + GLib.uuid_string_random()).replaceAll('-', '');
     let control, writer, identity, finished = false, current = number;
-    async function receive(serial) {
+    let source = 0;
+    async function receive(serial, published = false) {
         // Wait asynchronously for send_fds to finish. Never block Shell on a missing fd.
-        if (await read() !== `writer ${serial}`)
+        if (!published && await read() !== `writer ${serial}`)
             throw new Error('Missing notice writer');
         writer = GioUnix.OutputStream.new(control.receive_fd(null), true);
         const stream = new Gio.DataInputStream({base_stream: control.get_input_stream(), close_base_stream: false});
@@ -201,9 +203,33 @@ function startHub(script, name, number, deadline, kind, supervisor) {
             return JSON.stringify([stage, token]);
         },
         receive,
+        // One outstanding publication. Wait for SCM_RIGHTS on the private
+        // socket without consuming its first byte or blocking Shell.
+        publication() {
+            if (source || writer)
+                throw new Error('Notice channel busy');
+            return new Promise(resolve => {
+                source = GLibUnix.fd_add_full(GLib.PRIORITY_DEFAULT, control.get_socket().get_fd(),
+                    GLib.IOCondition.IN | GLib.IOCondition.HUP | GLib.IOCondition.ERR, (_fd, condition) => {
+                        source = 0;
+                        resolve({condition});
+                        return GLib.SOURCE_REMOVE;
+                    });
+            });
+        },
+        async published(serial) {
+            await receive(serial, true);
+            header('observed');
+            const [number, deadline, fault] = JSON.parse(await read());
+            if (number !== serial || !Number.isSafeInteger(deadline) || deadline <= GLib.get_monotonic_time())
+                throw new Error('Unexpected publication sequence or deadline');
+            current = serial;
+            return {deadline, fault};
+        },
+        renew: replacement => header(JSON.stringify(replacement)),
         matches: (cid, ack) => identity === JSON.stringify([cid, kind, ack]),
-        async next(serial, until, fault, ...renewal) {
-            header(JSON.stringify([serial, until, fault, ...renewal]));
+        async next(serial, until, fault) {
+            header(JSON.stringify([serial, until, fault]));
             await receive(serial);
             current = serial;
         },
@@ -233,6 +259,10 @@ function startHub(script, name, number, deadline, kind, supervisor) {
             finished = true;
         },
         stop() {
+            if (source) {
+                GLib.Source.remove(source);
+                source = 0;
+            }
             close();
             channel?.close(null);
             headers?.close(null);
@@ -330,15 +360,33 @@ export async function run() {
             if (changeOwner)
                 await claim(launcher, Gio.BusNameOwnerFlags.ALLOW_REPLACEMENT);
         }
+        let reading, publication;
         for (;;) {
-            const [line] = await input.read_line_async(GLib.PRIORITY_DEFAULT, null);
-            if (line === null)
-                break;
-            const command = new TextDecoder().decode(line);
+            reading ??= input.read_line_async(GLib.PRIORITY_DEFAULT, null);
+            if (session && shared && !pending)
+                publication ??= shared.publication();
+            const event = await (publication ? Promise.race([reading, publication]) : reading);
+            const published = !Array.isArray(event);
+            let command = '';
+            if (published) {
+                publication = null;
+                if (event.condition !== GLib.IOCondition.IN)
+                    throw new Error('Notice channel lost');
+            } else {
+                reading = null;
+                if (event[0] === null)
+                    break;
+                command = new TextDecoder().decode(event[0]);
+            }
             if (reuse && command.startsWith('supervisor ')) {
                 if (supervisor || pending)
                     throw new Error('Unexpected supervisor');
                 supervisor = JSON.parse(command.slice(11));
+                if (session) {
+                    const script = fixture.get_parent().get_child('notice_process.py').get_path();
+                    shared = startHub(script, launcher.get_unique_name(), 0, 0, delivery, supervisor);
+                    reply(await shared.launch());
+                }
                 continue;
             }
             if (delivery && command.startsWith('launch ')) {
@@ -371,7 +419,7 @@ export async function run() {
                 continue;
             }
             const painted = separate && /^check ([1-9][0-9]*) ([A-Za-z0-9_-]{1,64}) ([0-9a-f]{16})$/.exec(command);
-            const probe = (guard || delivery) &&
+            const probe = published ? [null, 'watch', String(serial + 1)] : (guard || delivery) &&
                 /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?(?: (fresh|missing|late|overlap|peer|stale|lost|cancel|replace|vanish|owner|restored|replay|retire|delayed|covered))?$/.exec(painted ? `check ${painted[1]}` : command);
             const finish = commit && /^commit ([1-9][0-9]*)$/.exec(command);
             if (separate && command === 'sent') {
@@ -423,6 +471,10 @@ export async function run() {
                     throw new Error('No reply in flight');
                 const {watch} = pending;
                 pending.hub?.close();
+                if (session && launcher.is_closed()) {
+                    launcher = openLauncher();
+                    shared.renew(launcher.get_unique_name());
+                }
                 if (!reuse || serial === processCount) {
                     await pending.hub?.finish();
                     pending.hub?.stop();
@@ -445,10 +497,12 @@ export async function run() {
                 continue;
             }
             if (probe) {
-                const [, action, id, deadline, fault] = probe;
-                if (Boolean(fault) !== (separate && action === 'watch'))
+                let [, action, id, deadline, fault] = probe;
+                if (session && action === 'watch' && !published)
+                    throw new Error('Expected a publication, not an advance notice');
+                if (!published && Boolean(fault) !== (separate && action === 'watch'))
                     throw new Error('Unexpected process trial');
-                if (Boolean(deadline) !== (commit && action === 'watch'))
+                if (!published && Boolean(deadline) !== (commit && action === 'watch'))
                     throw new Error('Unexpected notice deadline');
                 if (action === 'watch') {
                     if (pending || id !== String(++serial))
@@ -472,13 +526,13 @@ export async function run() {
                     };
                     const watch = watchNotice(win, revoke);
                     pending = {id, watch, hub, fault};
-                    if (shared) {
-                        if (session && launcher.is_closed()) {
-                            launcher = openLauncher();
-                            await shared.next(serial, Number(deadline), fault, launcher.get_unique_name());
-                        } else {
-                            await shared.next(serial, Number(deadline), fault);
-                        }
+                    if (published) {
+                        // Arm before reading any test instructions. The stage
+                        // can only paint once this original watch is in place.
+                        ({deadline, fault} = await hub.published(serial));
+                        pending.fault = fault;
+                    } else if (shared) {
+                        await shared.next(serial, Number(deadline), fault);
                     } else if (hub) {
                         reply(await hub.launch());
                         await hub.receive(serial);

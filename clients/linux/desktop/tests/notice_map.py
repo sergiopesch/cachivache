@@ -1,5 +1,6 @@
 """Time synthetic disclosures on a private headless Shell, including first open."""
 
+import argparse
 import os
 import sys
 import time
@@ -11,7 +12,7 @@ if Path(os.getenv("WAYLAND_DISPLAY", "")).name != "cv-target-test" or os.getenv(
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cachivache_desktop import stage_window  # noqa: E402
-from cachivache_desktop.app import CachivacheApp, GLib  # noqa: E402
+from cachivache_desktop.app import CachivacheApp, GLib, StatusWindow  # noqa: E402
 
 
 def wait_for(condition):
@@ -24,20 +25,52 @@ def wait_for(condition):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--first-open", choices=("camera", "tryon"), help="time the first pair in a fresh app")
+    parser.add_argument("--prepare", action="store_true", help="build the hidden GTK window while WebKit loads")
+    args = parser.parse_args()
+    if args.prepare and not args.first_open:
+        parser.error("--prepare requires --first-open")
+
     app = CachivacheApp(None)
     if not app.register() or app.get_is_remote():
         raise SystemExit("Expected an unused private bus")
     app.do_command_line(SimpleNamespace(get_arguments=lambda: ["cachivache-app", "--background"]))
     assert app.window is None
     events = []
-    stage = app.stage_window = stage_window.create(
+
+    # Time the existing handoff to WebKit. Do not add another surface
+    # watcher or start the two visibility samples from the fixture.
+    class TimedStage(stage_window.StageWindow):
+        def _start_notice_paint(self):
+            if self.state.pending_notice is not None:
+                mapped.append(time.monotonic_ns())
+            super()._start_notice_paint()
+
+    def prepare():
+        app.window = StatusWindow(app, app.do)
+        stage.window.set_child(None)
+        app.window.attach_results(stage.view)
+        return GLib.SOURCE_REMOVE
+
+    mapped = []
+    started = time.monotonic_ns()
+    stage = app.stage_window = TimedStage(
         app,
         lambda *_: None,
         lambda *_: None,
         lambda cid, ack: events.append((cid, ack, stage._mapped(), time.monotonic_ns())),
         on_results=app._stage_results,
     )
+    if args.prepare:
+        GLib.idle_add(prepare)
     wait_for(lambda: stage.state.loaded and not stage.view.is_loading())
+    ready = time.monotonic_ns()
+    if args.prepare:
+        assert app.window and not app.window.get_visible() and not app.window.get_realized()
+    else:
+        assert app.window is None
+    assert not stage.view.get_mapped() and not app.has_results and not events
     working = dict(type="card", kind="status", state="pending", title="Working")
     notice = dict(type="card", state="ready", private=True)
     provider = dict(name="Jacket", provider="FASHN", sending=True)
@@ -45,6 +78,7 @@ def main():
 
     def open_notice(kind, data, token):
         assert not app.has_results and not stage._mapped()
+        mapped.clear()
         mark = time.monotonic_ns() // 1000
         stage.show(dict(working, id=kind, data=dict(variant="working", accepted_mono_us=mark)))
         start = time.monotonic_ns()
@@ -57,15 +91,28 @@ def main():
         wait_for(lambda: not app.window.get_mapped() and not app.has_results)
 
     trials = [("tryon", provider), ("camera", camera)]
+    if args.first_open == "camera":
+        trials.reverse()
+    pairs = 1 if args.first_open else 20
     confirmed = 0
-    for n in range(20):
+    for n in range(pairs):
         for kind, data in trials:
             token = f"test_{n}"
             start = open_notice(kind, data, token)
             elapsed = 0
             if events:
-                [(cid, ack, mapped, when)] = events
-                assert (cid, ack, mapped) == (kind, token, True)
+                [(cid, ack, visible, when)] = events
+                assert (cid, ack, visible) == (kind, token, True)
+                if kind == args.first_open:
+                    [native] = mapped
+                    assert ready <= start <= native <= when
+                    mode = "prepared" if args.prepare else "cold"
+                    print(
+                        f"first {kind} {mode} ready_us={(ready - started) // 1000} "
+                        f"map_us={(native - start) // 1000} after_map_us={(when - native) // 1000} "
+                        f"total_us={(when - start) // 1000}",
+                        flush=True,
+                    )
                 elapsed = (when - start) // 1000
                 confirmed += 1
             print(kind, n, elapsed, flush=True)
@@ -86,8 +133,8 @@ def main():
     app.window.destroy()
     app.tray.close()
     app.release()
-    print(f"{confirmed}/40 confirmed")
-    assert confirmed == 40
+    print(f"{confirmed}/{2 * pairs} confirmed")
+    assert confirmed == 2 * pairs
 
 
 if __name__ == "__main__":

@@ -874,8 +874,7 @@ def test_shown_is_heard_only_for_the_card_that_is_up_and_its_own_ack():
         await hub.publish(card(data={"text": "x", "ack": "a2"}), owner=owner)
         await hub.publish(card(data={"text": "y"}), owner=owner)  # replaced before the window answered
         await say("c_1", "a2")
-        assert not late.done()
-        late.cancel()
+        assert late.result() is False
         await asyncio.sleep(0)
         assert hub._shown == {}
         with pytest.raises(ValueError):
@@ -980,8 +979,7 @@ def test_notice_belongs_to_one_publication_and_deadline(case):
                 await _next(reader)
             await _notice_fence(reader, writer, "first")
             if case == "repeat_ack":
-                assert not seen.done()
-                seen.cancel()
+                assert seen.result() is False
             elif case == "cancelled":
                 assert seen.cancelled()
             else:
@@ -1000,3 +998,83 @@ def test_notice_belongs_to_one_publication_and_deadline(case):
             writer.close()
 
     _with_stage(run)
+
+
+@pytest.mark.parametrize("kind", ["camera", "tryon"])
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_new_notice_on_the_same_id_owns_the_next_reply(kind, confirmed):
+    async def run(hub, path):
+        reader, writer = await _stage(path)
+        try:
+            await _next(reader)
+            await _notice_fence(reader, writer)
+            owner = Owner()
+
+            async def publish(ack):
+                seen = hub.expect_shown("c_1", ack)
+                assert await hub.publish(card(kind=kind, private=True, data={"ack": ack}), owner=owner) == 1
+                assert (await _next(reader))["data"]["ack"] == ack
+                return seen
+
+            first = await publish("first")
+            if confirmed:
+                await _notice_fence(reader, writer, "first")
+                assert first.result()
+            second = await publish("second")
+            assert first.done() and first.result() is confirmed
+            await _notice_fence(reader, writer, "first")
+            assert not second.done()
+            deadline = asyncio.get_running_loop().time() + 2
+            assert not await hub.take_shown("c_1", first, deadline)
+            assert not await hub.dismiss("c_1", notice=first)
+            await _notice_fence(reader, writer, "second")
+            assert second.result() and await hub.take_shown("c_1", second, deadline)
+            assert not await hub.take_shown("c_1", second, deadline)
+        finally:
+            writer.close()
+
+    _with_stage(run)
+
+
+@pytest.mark.parametrize("kind", ["camera", "tryon"])
+@pytest.mark.parametrize("when", ["waiting", "timeout"])
+def test_superseded_request_never_posts_a_late_refusal(monkeypatch, kind, when):
+    """A newer request clears the stage either before the paint reply or
+    just as the expired request tries to dismiss its own notice."""
+    import test_studio_session
+    import test_tryon_session
+    from freefall.server import session
+
+    monkeypatch.setattr(session, "CAMERA_SHOWN_S", 0.2)
+    monkeypatch.setattr(session, "TRYON_SHOWN_S", 0.2)
+    publish, dismiss = StageHub.publish, StageHub.dismiss
+
+    async def newer_request(hub):
+        await hub.clear()
+        await publish(hub, card("new", kind="answer"), owner=Owner())
+
+    async def after_publish(hub, message, **kwargs):
+        delivered = await publish(hub, message, **kwargs)
+        if when == "waiting" and message["kind"] == kind:
+            await newer_request(hub)
+        return delivered
+
+    async def before_dismiss(hub, cid, *, notice=None):
+        if when == "timeout" and notice is not None:
+            await newer_request(hub)
+        return await dismiss(hub, cid, notice=notice)
+
+    async def photos(*args, **kwargs):
+        pytest.fail("camera started after the request was superseded")
+
+    monkeypatch.setattr(StageHub, "publish", after_publish)
+    monkeypatch.setattr(StageHub, "dismiss", before_dismiss)
+    if kind == "camera":
+        events, lines = test_studio_session._run(monkeypatch, photos, reveal=False)
+        cards = [line for line in lines if line["type"] == "card"]
+    else:
+        events, cards, using = test_tryon_session._run(monkeypatch, "try it on", silent=True)
+        assert using.got is None
+    assert [c["kind"] for c in cards] == [kind, "answer"]
+    assert not any(e["type"] == "error" for e in events)
+    assert events[-1]["data"]["state"] == "done"

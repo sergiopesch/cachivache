@@ -377,3 +377,18 @@ def test_garment_pictures_come_only_from_allowed_hosts():
     other = Product(brand="X", name="Jacket", url="https://x.example/p", images=("https://evil.example/a.jpg",))
     with pytest.raises(TryOnError, match="could not be read"):
         asyncio.run(tryon.garment(other))
+
+
+def test_clear_during_the_tryon_label_retires_the_confirmed_notice(monkeypatch):
+    from freefall.server.session import Session
+
+    real = Session.label
+
+    async def label(self, text):
+        if text == "Trying on":
+            await self.stage.clear()
+        return await real(self, text)
+
+    monkeypatch.setattr(Session, "label", label)
+    _, cards, using = _run(monkeypatch, "try it on")
+    assert cards[0]["data"]["sending"] and using.got is None

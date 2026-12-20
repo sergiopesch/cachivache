@@ -882,3 +882,121 @@ def test_shown_is_heard_only_for_the_card_that_is_up_and_its_own_ack():
             hub.expect_shown("c 1", "a1")
 
     _with_stage(t)
+
+
+async def _notice_fence(reader, writer, ack=None):
+    """Wait for the same socket to process any queued shown line."""
+    if ack:
+        writer.write(json.dumps({"type": "shown", "card": "c_1", "ack": ack}).encode() + b"\n")
+    writer.write(b'{"type":"card_action","card":"absent","action":"dismiss"}\n')
+    await writer.drain()
+    assert (await _next(reader))["type"] == "rejected"
+
+
+@pytest.mark.parametrize("kind", ["camera", "tryon"])
+def test_only_a_recipient_of_the_live_notice_can_confirm(kind):
+    async def run(hub, path):
+        first = await _stage(path)
+        await _next(first[0])
+        await _notice_fence(*first)
+        late = None
+        try:
+            seen = hub.expect_shown("c_1", "first")
+            notice = card(kind=kind, private=True, data={"text": "test", "ack": "first"})
+            assert await hub.publish(notice, owner=Owner()) == 1
+            assert (await _next(first[0]))["data"]["ack"] == "first"
+            late = await _stage(path)
+            await _next(late[0])
+            replay = await _next(late[0])
+            await _notice_fence(*late, "first")
+            assert not seen.done()
+            assert replay["data"] == {"text": "test"}
+            await _notice_fence(*first, "first")
+            assert seen.result() is True
+            assert await hub.take_shown("c_1", seen, asyncio.get_running_loop().time() + 2)
+            assert not await hub.take_shown("c_1", seen, asyncio.get_running_loop().time() + 2)
+        finally:
+            first[1].close()
+            if late:
+                late[1].close()
+
+    _with_stage(run)
+
+
+@pytest.mark.parametrize("phase", ["during", "after", "confirmed"])
+def test_mask_retires_even_a_buffered_notice_confirmation(phase):
+    async def run(hub, path):
+        reader, writer = await _stage(path)
+        await _next(reader)
+        await _notice_fence(reader, writer)
+        seen = hub.expect_shown("c_1", "first")
+        await hub.publish(card(kind="camera", private=True, data={"ack": "first"}), owner=Owner())
+        await _next(reader)
+        if phase == "confirmed":
+            await _notice_fence(reader, writer, "first")
+            assert seen.result() is True
+
+        async def hide():
+            mask = await _next(reader)
+            assert mask["type"] == "mask"
+            if phase == "during":
+                await _notice_fence(reader, writer, "first")
+            writer.write(json.dumps({"type": "masked", "seq": mask["seq"]}).encode() + b"\n")
+            await writer.drain()
+
+        hidden = asyncio.create_task(hide())
+        async with hub.masked():
+            await hidden
+        replay = await _next(reader)
+        await _notice_fence(reader, writer, "first")
+        writer.close()
+        if phase == "confirmed":
+            assert not await hub.take_shown("c_1", seen, asyncio.get_running_loop().time() + 2)
+        else:
+            assert not seen.done()
+            seen.cancel()
+        assert "ack" not in replay["data"]
+
+    _with_stage(run)
+
+
+@pytest.mark.parametrize("case", ["expired", "replaced", "repeat_ack", "cancelled"])
+def test_notice_belongs_to_one_publication_and_deadline(case):
+    async def run(hub, path):
+        reader, writer = await _stage(path)
+        try:
+            await _next(reader)
+            await _notice_fence(reader, writer)
+            owner = Owner()
+            seen = hub.expect_shown("c_1", "first")
+            made = card(kind="tryon", private=True, data={"ack": "first"})
+            await hub.publish(made, owner=owner)
+            await _next(reader)
+            assert await hub.refresh(made) == 0
+            if case == "cancelled":
+                seen.cancel()
+            if case == "repeat_ack":
+                await hub.publish(made, owner=owner)
+                await _next(reader)
+            await _notice_fence(reader, writer, "first")
+            if case == "repeat_ack":
+                assert not seen.done()
+                seen.cancel()
+            elif case == "cancelled":
+                assert seen.cancelled()
+            else:
+                assert seen.result() is True
+            if case == "replaced":
+                await hub.publish(card(), owner=owner)
+                await _next(reader)
+            deadline = asyncio.get_running_loop().time() + (0 if case == "expired" else 2)
+            assert not await hub.take_shown("c_1", seen, deadline)
+            if case in ("replaced", "repeat_ack"):
+                await hub.dismiss("c_1", notice=seen)
+                assert "c_1" in hub.cards
+            else:
+                assert "c_1" not in hub.cards
+        finally:
+            writer.close()
+
+    _with_stage(run)

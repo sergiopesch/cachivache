@@ -67,7 +67,7 @@ _TOKEN = re.compile(r"[0-9a-f]{64}")
 _CARD_KEYS = frozenset({"id", "kind", "state", "title", "data", "actions", "private", "revision"})
 _REQUIRED = frozenset({"id", "kind", "state", "title", "data", "actions", "private"})
 # Marks that belong to the live send only, never to a replay (#478, #720).
-_LIVE_ONLY = frozenset({"accepted_mono_us", "reveal_mono_us"})
+_LIVE_ONLY = frozenset({"accepted_mono_us", "reveal_mono_us", "ack"})
 
 ActionHandler = Callable[[str], Awaitable[None]]
 
@@ -183,6 +183,14 @@ def _single_key(msg: dict):
 
 
 @dataclass
+class _Notice:
+    ack: str
+    seen: asyncio.Future
+    recipients: set[_Stage] = field(default_factory=set)
+    confirmed_by: _Stage | None = None
+
+
+@dataclass
 class _Live:
     msg: dict
     offered: frozenset
@@ -194,6 +202,7 @@ class _Live:
     # Called (never awaited) after the user closed this card with Dismiss;
     # not when the brain takes it down or replaces it.
     on_dismiss: Callable[[], None] | None = None
+    notice: _Notice | None = None
 
 
 @dataclass(eq=False)
@@ -297,6 +306,13 @@ class StageHub:
             self.cards[msg["id"]] = _Live(
                 kept, offered, owner, on_action, undo, card_undo=undo is not None, on_dismiss=on_dismiss
             )
+            # Bind the waiter once, before the first socket write. A replacement
+            # under the same id cannot inherit it, even if it repeats the ack.
+            ack = msg["data"].get("ack")
+            if _is_id(ack):
+                seen = self._shown.pop((msg["id"], ack), None)
+                if seen is not None and not seen.done():
+                    self.cards[msg["id"]].notice = _Notice(ack, seen)
             delivered = await self._broadcast(msg)
             if not delivered and not keep_undelivered:
                 del self.cards[msg["id"]]
@@ -316,15 +332,37 @@ class StageHub:
         fut.add_done_callback(lambda f: self._shown.pop(key, None) if self._shown.get(key) is f else None)
         return fut
 
-    def _note_shown(self, card_id, ack) -> None:
-        if not isinstance(card_id, str) or not isinstance(ack, str):
+    def _note_shown(self, stage: _Stage, card_id, ack) -> None:
+        live = self.cards.get(card_id) if _is_id(card_id) else None
+        notice = live.notice if live else None
+        if notice is None or notice.ack != ack or notice.seen.done():
             return
-        live = self.cards.get(card_id)
-        if live is None or live.msg.get("data", {}).get("ack") != ack:
-            return  # not the card that is up now: a late or made-up answer
-        fut = self._shown.get((card_id, ack))
-        if fut is not None and not fut.done():
-            fut.set_result(True)
+        if self._masks or stage not in self.stages or stage not in notice.recipients:
+            return
+        notice.confirmed_by = stage
+        notice.seen.set_result(True)
+
+    async def take_shown(self, card_id: str, seen: asyncio.Future, deadline: float) -> bool:
+        """Spend the confirmation at job start, after the session label went out."""
+        async with self._order:
+            live = self.cards.get(card_id)
+            notice = live.notice if live else None
+            if live is None or notice is None or notice.seen is not seen:
+                return False
+            live.notice = None
+            stage = notice.confirmed_by
+            if (
+                stage is not None
+                and stage in self.stages
+                and stage in notice.recipients
+                and not stage.writer.is_closing()
+                and not self._masks
+                and asyncio.get_running_loop().time() < deadline
+            ):
+                return True
+            # Only retire this exact abandoned update, never its replacement.
+            await self._dismiss_locked(card_id)
+            return False
 
     @property
     def masked_now(self) -> bool:
@@ -337,8 +375,13 @@ class StageHub:
         live = self.cards.get(card_id)
         return live is not None and live.msg.get("data", {}).get("variant") == "working"
 
-    async def dismiss(self, card_id: str) -> None:
+    async def dismiss(self, card_id: str, *, notice: asyncio.Future | None = None) -> None:
         async with self._order:
+            if notice is not None:
+                # An expired wait must not take down a newer card with the same id.
+                live = self.cards.get(card_id)
+                if not live or not live.notice or live.notice.seen is not notice:
+                    return
             await self._dismiss_locked(card_id)
 
     async def clear(self) -> None:
@@ -381,6 +424,11 @@ class StageHub:
                         # Counted first and undone in finally, even if a Stop
                         # or the task deadline cancels the broadcast itself.
                         self._masks += 1
+                        # Replaying after a mask cannot revive a queued reply
+                        # or a confirmation already waiting for its job.
+                        for live in self.cards.values():
+                            if live.notice is not None:
+                                live.notice.recipients.clear()
                         counted = True
                         break
                     self._changed.clear()
@@ -643,7 +691,7 @@ class StageHub:
                         fut.set_result(True)
                     continue
                 if isinstance(msg, dict) and msg.get("type") == "shown" and set(msg) == {"type", "card", "ack"}:
-                    self._note_shown(msg["card"], msg["ack"])
+                    self._note_shown(stage, msg["card"], msg["ack"])
                     continue
                 if (
                     not isinstance(msg, dict)
@@ -671,6 +719,10 @@ class StageHub:
         data = json.dumps(msg, allow_nan=False, separators=(",", ":")).encode() + b"\n"
         async with stage.lock:
             stage.writer.write(data)
+            if msg["type"] == "card" and "ack" in msg["data"]:
+                live = self.cards.get(msg["id"])
+                if live and live.notice and live.notice.ack == msg["data"]["ack"]:
+                    live.notice.recipients.add(stage)
             await asyncio.wait_for(stage.writer.drain(), SEND_TIMEOUT_S)
 
     async def refresh(self, card: dict) -> int:
@@ -686,6 +738,8 @@ class StageHub:
                 return 0
             if frozenset(a["id"] for a in msg["actions"]) | {"dismiss"} != old.offered:
                 return 0
+            if old.notice is not None or "ack" in msg["data"]:
+                return 0  # decorative updates cannot replace or issue a disclosure
             old.msg = msg
             return await self._broadcast(msg)
 

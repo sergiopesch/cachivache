@@ -859,6 +859,44 @@ can only act on disconnects it has observed. It still relies on GTK
 for visibility. A pinned window can hide a notice without taking
 focus (#926).
 
+#### Covering a notice after the socket reply
+
+In the [private Shell fixture](#minimising-results), run with
+`NOTICE_JOB=1` and `NOTICE_RETURN=camera`, then `NOTICE_RETURN=tryon`.
+Leave other notice flags unset. Use Python 3.11 or later. Expect
+four `job` lines and `Notice delivery checks passed`.
+
+The [test](tests/notice_job.py) publishes a synthetic card through
+`StageHub`. The desktop's `StageLink` receives it, GTK paints it,
+Shell records the clear view and the desktop sends `shown`. Only
+after the hub has heard that reply does the test interrupt the job.
+
+The first number on each `job` line is the socket decision. The second
+also requires a distinct `job` line from Shell on the private pipe.
+The earlier `clear` line cannot substitute for it. Covering Results
+closes the writer on the first covered paint. The test verifies that
+the positive record is still buffered, uncovers Results and checks
+again with focus unchanged and time left on the original clock.
+
+| At simulated job start | Socket alone | With final pipe check |
+| --- | --- | --- |
+| Clear throughout | 20/20 | 20/20 |
+| Shell recorded but withheld the job line | 20/20 | 0/20 |
+| Deadline passed | 0/20 | 0/20 |
+| Covered and uncovered | 20/20 | 0/20 |
+
+Each row combines camera and try-on on private GNOME 48.7 at
+1366 × 960. For each kind and renderer (Cairo and GL), run twice
+at scale 1 and three times at scale 2. Removing the pipe poll
+allowed both interrupted notices through in a control run.
+
+**Offline only.** GTK and the hub share a process in this test.
+The final decision is a boolean. No camera or provider runs.
+The installed brain has no such pipe. A separate process needs
+its own trusted reader bound to the same launch and update.
+A poll also cannot rule out coverage after the check. Keep pinned
+windows clear of Results (#926).
+
 #### Timing the notice redraw
 
 Add `--redraw button` or `--redraw tray` to the Python invocation in

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 10:27 UTC by Codex.
+Updated 2026-12-20 10:56 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -112,12 +112,13 @@ Updated 2026-12-20 10:27 UTC by Codex.
   Codex merged #931. Rechecking the launcher blocked 20/20 stale
   replies before GTK processed the disconnect. Codex merged #933.
   In the private test Shell recorded 20/20 fresh notices and none
-  of the 40 covered or expired after GTK accepted. On
-  `agent/codex/notice-socket` (#926), the brain requires the original
-  card and connection at job start. All 20 fresh replies worked once.
-  Late connections confirmed none. The installed app still lacks
-  protection against overlap. Codex has CI, merge and testing overlap
-  between the Shell decision and job start over the stage socket.
+  of the 40 covered or expired after GTK accepted. Codex merged
+  #935. The brain requires the original card and connection at job
+  start. On `agent/codex/notice-job` (#926), the private fixture
+  checked again after the socket reply. It blocked 20/20 interrupted
+  notices even after uncovering. All 20 fresh notices worked once.
+  The installed app still lacks overlap protection. Codex has CI,
+  merge and testing the pipe with a separate brain process.
   Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
@@ -2502,4 +2503,11 @@ Updated 2026-12-20 10:27 UTC by Codex.
   during the task label kept the fake camera off and clearing the
   disclosure stopped the fake try-on. Live overlap remains open.
 - Codex has CI, merge and overlap tests over the socket. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 10:56 UTC, Codex
+- Merged #935. On `agent/codex/notice-job` (#926), the private
+  socket test blocked all 60 missing, late or interrupted replies
+  at simulated job start. No installed changes.
+- Codex has CI, merge and a separate brain process test. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

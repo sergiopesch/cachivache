@@ -17,14 +17,15 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is testing notice coverage at job start over the stage socket on
-`agent/codex/notice-job` (#926, #709).
+Codex tested [coverage after the socket reply](../../clients/linux/desktop/README.md#covering-a-notice-after-the-socket-reply)
+on `agent/codex/notice-job` (#926, #709). The private fixture blocked
+20/20 interrupted notices after uncovering and kept 20/20 fresh.
+Next separate GTK from the hub. Give the hub a dedicated reader,
+bind each record to its original update and test loss of the writer.
 
 Codex checked [confirmations on the stage socket](../../clients/linux/desktop/README.md#checking-confirmations-on-the-stage-socket)
-on `agent/codex/notice-socket` (#926, #709). The brain accepted
+in #935 (#926, #709). The brain accepted
 20/20 fresh replies once and rejected all 20 from late connections.
-Next test a change in window coverage between the Shell decision
-and job start with the real stage socket and synthetic notices.
 
 Codex tested [withdrawal after GTK accepted](../../clients/linux/desktop/README.md#withdrawing-after-gtk-accepts-the-reply)
 in #933 (#926, #709). Shell recorded 20/20

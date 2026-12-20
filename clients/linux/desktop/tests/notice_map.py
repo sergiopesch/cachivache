@@ -45,7 +45,10 @@ def main():
     parser.add_argument("--prepare", action="store_true", help="build the hidden GTK window while WebKit loads")
     parser.add_argument("--commit", action="store_true", help="interrupt delivery after a positive receipt")
     parser.add_argument("--job", action="store_true", help="interrupt after shown has reached the stage hub")
+    parser.add_argument("--process", action="store_true", help="use a separate hub and evidence pipe per update")
     args = parser.parse_args()
+    if args.process and not args.job:
+        parser.error("--process requires --job")
     if args.job and not args.commit:
         parser.error("--job requires --commit")
     if args.commit and not args.delivery:
@@ -548,7 +551,7 @@ def main():
         def step(expected):
             wait_for(lambda: steps)
             result = steps.pop(0)
-            assert result == expected
+            assert result == expected, (result, expected)
             return result
 
         def delivery(number, case):
@@ -560,7 +563,7 @@ def main():
                 assert ok and bounds.get_y() >= 30
             if args.commit:
                 deadline_us = GLib.get_monotonic_time() + 1_000_000
-                print("watch", number, deadline_us, flush=True)
+                print("watch", number, deadline_us, *([case] if args.process else []), flush=True)
             else:
                 print("watch", number, flush=True)
             step("armed")
@@ -579,7 +582,9 @@ def main():
                 )
 
             receipts = []
-            check = sender.notice(number, deadline, current, on_job=receipts.append if args.job else None)
+            check = sender.notice(
+                number, deadline, current, on_job=receipts.append if args.job and not args.process else None
+            )
             assert check is not None
             card = dict(
                 id=kind,
@@ -619,9 +624,10 @@ def main():
                     if args.job:
                         # Both the buffered record and the closed writer must
                         # still be observable when the view is clear again.
-                        pipe = select.poll()
-                        pipe.register(reader, select.POLLIN)
-                        assert pipe.poll(0) == [(reader.fileno(), select.POLLIN | select.POLLHUP)]
+                        if not args.process:
+                            pipe = select.poll()
+                            pipe.register(reader, select.POLLIN)
+                            assert pipe.poll(0) == [(reader.fileno(), select.POLLIN | select.POLLHUP)]
                         print("restore", flush=True)
                         step("ok")
                         assert current() and time.monotonic() < deadline
@@ -635,6 +641,36 @@ def main():
                 print("commit", number, flush=True)
                 step("refused")
                 print("final", kind, case, int(outcome == "recorded"), flush=True)
+
+            if args.process:
+                from queue import Queue
+
+                from cachivache_desktop.stage_link import StageLink
+
+                socket_path, token = json.loads(reader.readline())
+                messages = Queue()
+                link = StageLink(Path(socket_path), token, messages.put, lambda _: None)
+                link.start()
+                try:
+                    wait_for(lambda: not messages.empty())
+                    message = messages.get_nowait()
+                    assert message == dict(card, type="card", v=1)
+                    paint(message)
+                    assert accept() and current()
+                    commit(True)
+                    assert link.send_shown(kind, str(number))
+                    print("sent", flush=True)
+                    step("seen")
+                    interrupt()
+                    print("resume", flush=True)
+                    expected = (case != "late", case != "peer", case in ("overlap", "lost"), case == "fresh")
+                    result = step("result " + " ".join(str(int(flag)) for flag in expected))
+                    print("process", kind, case, result, flush=True)
+                    if case != "late":
+                        assert current() and time.monotonic() < deadline
+                finally:
+                    link.stop()
+                return
 
             if args.job:
                 import asyncio
@@ -699,6 +735,8 @@ def main():
         )
         if args.job:
             cases = ("fresh", "missing", "late", "overlap")
+        if args.process:
+            cases += ("peer", "stale", "lost", "fresh")
         for number, case in enumerate(cases, 1):
             delivery(number, case)
             finish_delivery(case)

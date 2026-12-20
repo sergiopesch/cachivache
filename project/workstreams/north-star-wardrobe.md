@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking provider notices that paint during Wayland remapping
+on `agent/codex/notice-map` (#709).
+
 Codex split Show results and Show status on `agent/codex/tray-results`
 (#709). The shared window opens on the requested page. A fresh heading
 check after Wayland mapping cleared the unread dot in 40/40 rapid opens,

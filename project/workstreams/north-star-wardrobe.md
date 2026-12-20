@@ -17,15 +17,17 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex on `agent/codex/notice-covered` (#926, #709) is testing notices
-already covered at publication in the supervised session.
+Codex tested [covered notices in supervised sessions](../../clients/linux/desktop/README.md#notices-painted-under-a-pinned-window)
+on `agent/codex/notice-covered` (#926, #709). All 40 hidden
+notices stayed blocked even after uncovering and a raw GTK reply.
+The installed app still uses GTK alone. Next let the private
+launcher start checks from real publications without relying
+on the fixture to announce each upcoming notice.
 
 Codex tested [launcher recovery](../../clients/linux/desktop/README.md#recovering-from-launcher-disconnection)
-on `agent/codex/notice-rebind` (#926, #709). Losing the auxiliary
-connection after the PID check blocked both jobs even with the pipe
-open. Only a fresh notice could start work after reconnection.
-Next check notices already covered at publication in the same
-supervised session. The installed app still uses GTK alone.
+in #959 (#926, #709). Losing the auxiliary connection after the
+PID check blocked both jobs even with the pipe open. Only a fresh
+notice could start work after reconnection.
 
 Codex tested [supervised brain sessions in private GNOME](../../clients/linux/desktop/README.md#a-supervised-brain-session-in-private-gnome)
 in #957 (#926, #709). All 20 sessions rejected a covered job

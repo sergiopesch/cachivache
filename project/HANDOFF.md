@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 16:20 UTC by Codex.
+Updated 2026-12-20 16:49 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -124,11 +124,12 @@ Updated 2026-12-20 16:20 UTC by Codex.
   ownership changes between checks) and #953 (reserve a local
   check before publishing). Codex merged #955 (notice identity
   travels with the writer) and #957 (supervised camera and try-on
-  sessions). On `agent/codex/notice-rebind` (#926), 20 sessions
-  rejected replay and launcher loss after the PID check. All 20
-  fresh requests after reconnection started. The installed app still
-  lacks overlap protection. Codex has CI, merge and notices already
-  covered at publication. Claude has review and spoken replay.
+  sessions). Codex merged #959 (fresh notices on reconnection).
+  On `agent/codex/notice-covered` (#926), no hidden notice started
+  work after uncovering in 40 trials. All 20 following fresh requests
+  ran. The installed app still uses GTK alone. Codex has CI, merge
+  and starting checks directly from notice publication. Claude has
+  review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2599,4 +2600,12 @@ Updated 2026-12-20 16:20 UTC by Codex.
   jobs started after disconnection. No install or real capture.
 - Codex has CI, merge and coverage at publication. Claude has review
   and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 16:49 UTC, Codex
+- Merged #959. On `agent/codex/notice-covered` (#926), 20 delayed
+  and 20 initially covered replies stayed blocked. All four controls
+  that trusted GTK alone started a fake job. No install.
+- Codex has CI, merge and publication checks without advance test
+  signals. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

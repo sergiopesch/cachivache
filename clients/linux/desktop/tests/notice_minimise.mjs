@@ -13,8 +13,8 @@ async function waitFor(condition) {
     throw new Error('Window did not reach the expected state');
 }
 
-async function coverResults(actor) {
-    await createTestWindow({maximized: true, alpha: false});
+async function coverResults(actor, partial) {
+    await createTestWindow({maximized: !partial, width: 640, height: 680, alpha: false});
     await waitTestWindows();
     const helper = global.get_window_actors().find(a =>
         a.get_meta_window().get_wm_class() === 'org.gnome.Shell.PerfHelper');
@@ -22,11 +22,26 @@ async function coverResults(actor) {
         throw new Error('Missing opaque test window');
     const top = helper.get_meta_window();
     const results = actor.get_meta_window();
+    if (partial) {
+        // Move only our helper. Leave a strip of the title bar exposed
+        // while covering the entire WebView, including the disclosure.
+        await waitFor(() => top.has_focus() && top.get_frame_rect().height >= 680);
+        const r = results.get_frame_rect();
+        top.move_frame(false, r.x - 80, r.y + 30);
+    }
     function covered() {
+        const target = results.get_frame_rect();
+        const cover = top.get_frame_rect();
+        if (partial) {
+            if (cover.y !== target.y + 30)
+                return false;
+            target.y += 30;
+            target.height -= 30;
+        }
         return actor.visible && !results.minimized && helper.visible &&
             helper.opacity === 255 && helper.scale_x === 1 && helper.scale_y === 1 &&
             top.has_focus() && global.display.sort_windows_by_stacking([results, top])[1] === top &&
-            top.get_frame_rect().contains_rect(results.get_frame_rect());
+            cover.contains_rect(target);
     }
 
     await waitFor(covered);
@@ -38,7 +53,7 @@ async function coverResults(actor) {
     return async () => {
         global.stage.disconnect(id);
         if (!stayedCovered || !covered())
-            throw new Error('Results did not stay fully covered');
+            throw new Error('Notice did not stay covered');
         await destroyTestWindows();
         await waitFor(() => !global.get_window_actors().includes(helper));
     };
@@ -55,14 +70,14 @@ export async function run() {
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
     const input = new Gio.DataInputStream({base_stream: child.get_stdout_pipe()});
     let uncover;
-    let hidden = 0, covered = 0, restored = 0;
+    let hidden = 0, covered = 0, partial = 0, restored = 0;
     try {
         for (;;) {
             const [line] = await input.read_line_async(GLib.PRIORITY_DEFAULT, null);
             if (line === null)
                 break;
             const command = new TextDecoder().decode(line);
-            if (!['minimise', 'cover', 'restore'].includes(command)) {
+            if (!['minimise', 'cover', 'partial', 'restore'].includes(command)) {
                 print(command);
                 continue;
             }
@@ -76,9 +91,12 @@ export async function run() {
                 win.minimize();
                 await waitFor(() => win.minimized && !actor.visible);
                 hidden++;
-            } else if (command === 'cover') {
-                uncover = await coverResults(actor);
-                covered++;
+            } else if (command === 'cover' || command === 'partial') {
+                uncover = await coverResults(actor, command === 'partial');
+                if (command === 'partial')
+                    partial++;
+                else
+                    covered++;
             } else {
                 if (uncover) {
                     await uncover();
@@ -87,14 +105,16 @@ export async function run() {
                     if (!win.minimized || actor.visible)
                         throw new Error('Results restored itself');
                     win.unminimize();
+                    win.activate(global.get_current_time());
                     await waitFor(() => !win.minimized && actor.visible);
                 }
+                await waitFor(() => win.has_focus());
                 restored++;
             }
             child.get_stdin_pipe().write_all(new TextEncoder().encode('ok\n'), null);
         }
         await child.wait_check_async(null);
-        if (hidden !== 2 || covered !== 2 || restored !== 4)
+        if (hidden !== 2 || covered !== 2 || partial !== 2 || restored !== 6)
             throw new Error('Missing window transitions');
         print('Minimised and covered notice checks passed');
     } finally {

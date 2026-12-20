@@ -28,7 +28,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
-        "--minimise", action="store_true", help="test minimisation and full cover with the private Shell script"
+        "--minimise", action="store_true", help="test minimisation and occlusion with the private Shell script"
     )
     mode.add_argument("--switch", choices=("tray", "button"), help="open quiet notices from the Status page")
     mode.add_argument("--redraw", choices=("tray", "button"), help="time confirmations on a settled desktop")
@@ -286,7 +286,7 @@ def main():
     def delayed_check(kind, data, change):
         # Interrupt a real disclosure either side of its WebKit reply.
         nonlocal delay_reply
-        hidden = change in ("minimise", "cover")
+        hidden = change in ("minimise", "cover", "partial")
         window.set_default_size(480, 680)
         wait_for(lambda: window.get_height() > 500)
         if kind == "camera":
@@ -313,6 +313,10 @@ def main():
                 # redraw, GTK can keep ticking even while hidden.
                 settle = time.monotonic() + 0.6
                 wait_for(lambda: time.monotonic() >= settle)
+            if change == "partial":
+                # Shell will expose the top 30 pixels of the window.
+                ok, bounds = stage.view.compute_bounds(window)
+                assert ok and bounds.get_y() >= 30
             print(change, flush=True)
             assert input() == "ok"
         elif change in ("reopen", "both"):
@@ -353,7 +357,7 @@ def main():
         dismiss(kind)
 
     if args.minimise:
-        for change in ("minimise", "cover"):
+        for change in ("minimise", "cover", "partial"):
             for kind, data in trials:
                 delayed_check(kind, data, change)
     if args.switch:

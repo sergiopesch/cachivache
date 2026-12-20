@@ -202,6 +202,15 @@ class StageWindow:
             self.view.remove_tick_callback(tick)
             GLib.source_remove(timeout)
 
+    def _notice_active(self):
+        # Wayland can deliver frames for just the exposed title bar.
+        # Require compositor activation without asking for it. X11
+        # may have no window manager to report that state.
+        surface = self.view.get_root().get_surface()
+        return surface.get_display().__gtype__.name == "GdkX11Display" or bool(
+            surface.get_state() & Gdk.ToplevelState.FOCUSED
+        )
+
     def _confirm_after_frame(self, cid, ack):
         # Mutter can leave a minimised WebView mapped without reporting
         # MINIMIZED. One tick can already be queued. Request a redraw
@@ -218,6 +227,7 @@ class StageWindow:
             valid = (
                 time.monotonic() < deadline
                 and self._mapped()
+                and self._notice_active()
                 and not view.get_root().is_suspended()
                 and cid in self.state.live
                 and sample == self._notice_geometry()

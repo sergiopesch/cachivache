@@ -1,6 +1,7 @@
 """Time synthetic disclosures on a private headless Shell, including first open."""
 
 import argparse
+import json
 import os
 import select
 import sys
@@ -48,6 +49,7 @@ def main():
     if args.prepare and not args.first_open:
         parser.error("--prepare requires --first-open")
 
+    launcher_pid = os.getppid()
     app = CachivacheApp(None)
     if not app.register() or app.get_is_remote():
         raise SystemExit("Expected an unused private bus")
@@ -498,7 +500,8 @@ def main():
         print("Menu checks passed", flush=True)
 
     if args.delivery:
-        from shell.notice_receipt import NoticeReceipt
+        from gi.repository import Gio
+        from shell.reveal_sender import RevealSender
 
         kind, data = args.delivery, dict(trials)[args.delivery]
         window.set_default_size(480, 680)
@@ -508,20 +511,49 @@ def main():
         select_results(True)
         wait_for(lambda: kind not in stage.state.arrived and stage.view.get_height() > 500)
 
+        bus = app.get_dbus_connection()
+        print("launch", json.dumps(dict(sender=bus.get_unique_name(), statusId=window.get_id())), flush=True)
+        destination, path = input().split()
+        reader = sys.stdin.buffer.raw
+        os.set_blocking(reader.fileno(), False)
+        ready, steps = [], []
+        listener = bus.signal_subscribe(
+            destination,
+            "org.example.CachivacheTest",
+            "Step",
+            path,
+            None,
+            Gio.DBusSignalFlags.NO_MATCH_RULE,
+            lambda *args: steps.append(args[-1].unpack()[0]),
+        )
+        sender = RevealSender()
+        sender.watch(
+            bus,
+            app.get_application_id(),
+            destination,
+            path,
+            launcher_pid,
+            lambda _: None,
+            lambda: ready.append(True),
+            notice_reader=reader,
+        )
+        wait_for(lambda: ready)
+
+        def step(expected):
+            wait_for(lambda: steps)
+            assert steps.pop(0) == expected
+
         def delivery(number, case):
             if case == "overlap":
                 print("pin", flush=True)
-                assert input() == "ok"
+                step("ok")
                 wait_for(stage._notice_active)
                 ok, bounds = stage.view.compute_bounds(window)
                 assert ok and bounds.get_y() >= 30
             print("watch", number, flush=True)
-            assert input() == "armed"
+            step("armed")
             deadline = time.monotonic() + 1
-            stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack=str(number))))
-            wait_for(lambda: events)
-            assert events.pop()[:3] == (kind, str(number), True) and not events
-            sample = stage._sampling_notice
+            sample = None
 
             def current():
                 return (
@@ -534,8 +566,13 @@ def main():
                     and not window.is_suspended()
                 )
 
+            receipt = sender.notice(number, deadline, current)
+            assert receipt is not None
+            stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack=str(number))))
+            wait_for(lambda: events)
+            assert events.pop()[:3] == (kind, str(number), True) and not events
+            sample = stage._sampling_notice
             assert current()
-            receipt = NoticeReceipt(sys.stdin.fileno(), number, deadline, current)
             print("check", number, flush=True)
             assert select.select([sys.stdin], [], [], 0.5)[0]
             # Leave the positive line unread while the original notice
@@ -559,16 +596,14 @@ def main():
                 assert current() and time.monotonic() < deadline
             if case in ("leave", "replace", "disconnect"):
                 assert not current() and time.monotonic() < deadline
-            reply = input()
-            assert reply == f"clear {number}"
-            accepted = receipt.take(reply)
+            accepted = receipt.take()
             print("delivery", kind, case, int(accepted), flush=True)
-            assert accepted == (case == "fresh") and not receipt.take(reply)
+            assert accepted == (case == "fresh") and not receipt.take()
             print("received", flush=True)
             if case == "overlap":
                 wait_for(lambda: not stage._notice_active())
             else:
-                assert input() == "ok"
+                step("ok")
 
         for number, case in enumerate(("leave", "replace", "disconnect", "expired", "fresh", "overlap"), 1):
             delivery(number, case)
@@ -577,6 +612,8 @@ def main():
                 wait_for(lambda: kind in stage.state.results)
                 select_results(True)
                 wait_for(lambda: kind not in stage.state.arrived)
+        sender.bind(None)
+        bus.signal_unsubscribe(listener)
         assert not events and not unexpected
         app.window.detach_results(stage.view)
         stage.close()

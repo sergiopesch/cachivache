@@ -1,6 +1,8 @@
 // GNOME Shell --automation-script, only in a disposable headless session.
 import {planReuse} from '../shell/snapshot.mjs';
 import {createReuseGuard} from '../shell/withdrawal.mjs';
+import {APP_ID, matchesResultsWindow} from '../shell/target.mjs';
+import Meta from 'gi://Meta';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -139,6 +141,13 @@ async function coverResults(actor, partial, pinned = null) {
     };
 }
 
+async function busQuery(method, name) {
+    const result = await Gio.DBus.session.call('org.freedesktop.DBus',
+        '/org/freedesktop/DBus', 'org.freedesktop.DBus', method,
+        new GLib.Variant('(s)', [name]), null, Gio.DBusCallFlags.NONE, 1000, null);
+    return result.deepUnpack()[0];
+}
+
 export async function run() {
     if (!global.backend.is_headless() || GLib.getenv('WAYLAND_DISPLAY') !== 'cv-target-test' ||
         GLib.getenv('GSETTINGS_BACKEND') !== 'memory')
@@ -163,6 +172,7 @@ export async function run() {
     let uncover, pinned, pending, lastClear;
     let serial = 0;
     const reply = line => child.get_stdin_pipe().write_all(new TextEncoder().encode(line + '\n'), null);
+    let peer, listener, step = reply;
     let hidden = 0, covered = 0, partial = 0, restored = 0;
     try {
         for (;;) {
@@ -170,11 +180,33 @@ export async function run() {
             if (line === null)
                 break;
             const command = new TextDecoder().decode(line);
+            if (delivery && command.startsWith('launch ')) {
+                if (peer)
+                    throw new Error('Duplicate launch');
+                const {sender, statusId} = JSON.parse(command.slice(7));
+                const owner = await busQuery('GetNameOwner', APP_ID);
+                const pid = await busQuery('GetConnectionUnixProcessID', sender);
+                if (sender !== owner || pid !== Number(child.get_identifier()))
+                    throw new Error('Unexpected notice peer');
+                peer = {sender, owner, pid, statusId};
+                const bus = Gio.DBus.session;
+                const path = '/test/notice/r' + GLib.uuid_string_random().replaceAll('-', '');
+                const iface = 'org.example.CachivacheTest';
+                listener = bus.signal_subscribe(sender, iface, 'Check', path, null,
+                    Gio.DBusSignalFlags.NO_MATCH_RULE, (_, source, address, name, member, payload) => {
+                        if (payload.get_type_string() === '(s)')
+                            bus.emit_signal(sender, path, iface, 'Ready', payload);
+                    });
+                // After bootstrap only atomic notice replies go on the pipe.
+                step = word => bus.emit_signal(sender, path, iface, 'Step', new GLib.Variant('(s)', [word]));
+                reply(bus.get_unique_name() + ' ' + path);
+                continue;
+            }
             if (focus && command === 'other') {
                 await createTestWindow({width: 240, height: 180, alpha: false});
                 await waitTestWindows();
                 await waitFor(() => global.display.focus_window?.get_wm_class() === 'org.gnome.Shell.PerfHelper');
-                reply('ok');
+                step('ok');
                 continue;
             }
             const probe = (guard || delivery) && /^(watch|check|drop|stale) ([1-9][0-9]*)$/.exec(command);
@@ -189,6 +221,8 @@ export async function run() {
                 throw new Error('Expected just the shared window');
             const [actor] = actors;
             const win = actor.get_meta_window();
+            if (delivery && !matchesResultsWindow(Meta, win, peer))
+                throw new Error('Notice target changed');
             if (received) {
                 if (!pending?.sent)
                     throw new Error('No reply in flight');
@@ -205,7 +239,7 @@ export async function run() {
                     restored++;
                 } else {
                     watch.stop();
-                    reply('ok');
+                    step('ok');
                 }
                 continue;
             }
@@ -219,7 +253,7 @@ export async function run() {
                     pending = {id, watch};
                     if (pinned)
                         pinned.watch = watch;
-                    reply(watch.eligible ? 'armed' : 'blocked');
+                    step(watch.eligible ? 'armed' : 'blocked');
                 } else if (delivery) {
                     if (action !== 'check' || pending?.id !== id || pending.sent || !pending.watch.valid())
                         throw new Error('Expected a clear, unused notice');
@@ -286,7 +320,7 @@ export async function run() {
                 await waitFor(() => win.has_focus());
                 restored++;
             }
-            reply('ok');
+            step('ok');
         }
         await child.wait_check_async(null);
         if (focus) {
@@ -313,6 +347,8 @@ export async function run() {
             throw new Error('Missing window transitions');
         print('Minimised and covered notice checks passed');
     } finally {
+        if (listener)
+            Gio.DBus.session.signal_unsubscribe(listener);
         child.get_stdin_pipe().close(null);
     }
 }

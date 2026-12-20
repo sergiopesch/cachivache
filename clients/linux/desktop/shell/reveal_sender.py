@@ -1,10 +1,17 @@
 """Offline Shell prototype. One sender per app launch, on the GTK main loop."""
 
 from collections.abc import Callable
+from io import FileIO
+
+from .notice_receipt import NoticeReceipt
 
 
 class RevealSender:
     def __init__(self):
+        self._notice_reader: FileIO | None = None
+        self._connected: Callable[[], bool] | None = None
+        self._last_notice = 0
+        self._pending_notice: int | None = None
         self._issued = 0
         self._cancelled = 0
         self._cancel: Callable[[str, int], None] | None = None
@@ -15,6 +22,8 @@ class RevealSender:
     def bind(self, emit: Callable[[int], None] | None, *, cancel: Callable[[str, int], None] | None = None) -> None:
         """Install a verified unicast sender, or None on disable or owner loss."""
         self._pending = None
+        self._pending_notice = None
+        self._notice_reader = self._connected = None
         self._emit = emit
         # A replacement helper must never receive the previous limit.
         self._cancelled = self._issued
@@ -35,6 +44,7 @@ class RevealSender:
         disabled: Callable[[], None] | None = None,
         *,
         cancel: Callable[[str, int], None] | None = None,
+        notice_reader: FileIO | None = None,
     ) -> None:
         """Require local ownership of the app name and verify the launch peer."""
         self.bind(None)
@@ -101,6 +111,8 @@ class RevealSender:
                 if connection.is_closed():
                     self.bind(None)
                     return
+                self._notice_reader = notice_reader
+                self._connected = lambda: not connection.is_closed()
                 self._emit = deliver
                 self._cancel = send_cancel
                 ready()
@@ -205,6 +217,21 @@ class RevealSender:
             return
         self._unwatch = unwatch
 
+    def notice(self, number: int, deadline: float, current: Callable[[], bool]) -> NoticeReceipt | None:
+        """Reserve before sampling. A new request spends the previous number."""
+        reader, connected = self._notice_reader, self._connected
+        if reader is None or reader.closed or connected is None or not connected():
+            return None
+        if type(number) is not int or not self._last_notice < number <= 0xFFFFFFFF:
+            return None
+        self._last_notice = self._pending_notice = number
+
+        def valid() -> bool:
+            # The local check may itself trigger withdrawal or rebind.
+            return self._pending_notice == number and self._connected is connected and connected()
+
+        return NoticeReceipt(reader, number, deadline, current, valid)
+
     def queue(self) -> Callable[[], None] | None:
         """Reserve a number now. Schedule the returned callback only for this result."""
         if self._emit is None or self._issued == 0xFFFFFFFF:
@@ -225,6 +252,7 @@ class RevealSender:
     def withdraw(self) -> int | None:
         """Cancel queued work and return the inclusive Stop or Mask limit."""
         self._pending = None
+        self._pending_notice = None
         return self._issued or None
 
     def interrupt(self, *, mask: bool = False) -> None:

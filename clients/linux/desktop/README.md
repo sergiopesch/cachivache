@@ -897,6 +897,47 @@ its own trusted reader bound to the same launch and update.
 A poll also cannot rule out coverage after the check. Keep pinned
 windows clear of Results (#926).
 
+#### Checking a notice in a separate hub process
+
+Repeat the [private Shell test](#covering-a-notice-after-the-socket-reply)
+with `NOTICE_JOB=process` instead of `1`. Run each notice kind twice
+at scale 1 and three times at scale 2, first with Cairo and then
+with the default renderer. Verify the `renderer` lines. Expect eight
+`process` lines per run and `Notice delivery checks passed`.
+
+Shell launches a [separate stage hub](tests/notice_process.py) for
+each synthetic update. Only that child reads its job pipe. The GTK
+process receives the card over a temporary Unix socket and replies
+through StageLink. Shell waits for the hub to receive `shown` before
+the interruption. A signal releases the waiting child even if the
+writer has gone away. The child asks the bus for the launcher's
+process ID again, checks the original socket and deadline and reads
+the one-use job record. No camera or provider is involved.
+
+The four numbers after `result` report whether the socket check passed,
+the launcher matched, bytes remained after the writer closed and
+the simulated job started. For example, after cover and uncover,
+`1 1 1 0` means the socket and launcher were still valid but the
+buffered reply could no longer start work.
+
+| Private GNOME 48.7, Cairo and GL | Camera starts | Try-on starts |
+| --- | --- | --- |
+| Fresh at the beginning and end | 20/20 | 20/20 |
+| Missing or stale record | 0/20 | 0/20 |
+| Expired | 0/10 | 0/10 |
+| Covered and uncovered while focused | 0/10 | 0/10 |
+| GTK bus identity supplied in place of Shell | 0/10 | 0/10 |
+| Writer lost with the view still clear | 0/10 | 0/10 |
+
+In separate controls for both kinds, skipping the pipe poll allowed
+the interrupted job to start. Ignoring the process ID allowed the
+wrong launcher to pass.
+
+**Offline only.** This isolates one update per process. The installed
+brain stays running across requests. It still needs a trusted channel
+that retires the old record on replacement or launcher loss. This
+test cannot detect coverage after the final poll (#926).
+
 #### Timing the notice redraw
 
 Add `--redraw button` or `--redraw tray` to the Python invocation in

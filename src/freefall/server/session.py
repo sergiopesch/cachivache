@@ -3323,10 +3323,13 @@ class Session:
         return True
 
     @contextlib.asynccontextmanager
-    async def _disclosure(self, cid, ack):
+    async def _disclosure(self, cid, ack, started, paint_limit):
         """Keep Stop tied to this publication until the child spends its paint."""
         stage = self.stage
-        seen = stage.expect_shown(cid, ack)
+        # Reserve before publication. Time spent sending the notice must
+        # not extend the launcher's pipe lifetime or the task budget.
+        cutoff = min(started + self.cfg.max_seconds, time.monotonic() + paint_limit)
+        seen = stage.expect_shown(cid, ack, launcher_deadline=cutoff)
         try:
             yield seen
         except asyncio.CancelledError:
@@ -3407,7 +3410,7 @@ class Session:
         first = camera_card(Shutter(armed=False).view, cid)
         ack = secrets.token_hex(8)
         first["data"]["ack"] = ack
-        async with self._disclosure(cid, ack) as seen:
+        async with self._disclosure(cid, ack, t0, CAMERA_SHOWN_S) as seen:
             if not await publish(first, first=True):
                 return await refuse("Photos need the Cachivache window: open the desktop app.")
             try:
@@ -3537,7 +3540,7 @@ class Session:
         # which provider his photo goes to. A written socket is not that; the
         # window must answer that it painted this card. No answer, no upload.
         ack = secrets.token_hex(8)
-        async with self._disclosure(cid, ack) as seen:
+        async with self._disclosure(cid, ack, started, TRYON_SHOWN_S) as seen:
             if not await publish(tryon_sending_card(product, using.name, cid, ack), first=True):
                 return await refuse("Try-on needs the Cachivache window: open the desktop app.")
             try:

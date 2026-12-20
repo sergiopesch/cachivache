@@ -17,14 +17,16 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex on `agent/codex/notice-rebind` (#926, #709) is checking that
-launcher recovery requires a new binding and a fresh notice.
+Codex tested [launcher recovery](../../clients/linux/desktop/README.md#recovering-from-launcher-disconnection)
+on `agent/codex/notice-rebind` (#926, #709). Losing the auxiliary
+connection after the PID check blocked both jobs even with the pipe
+open. Only a fresh notice could start work after reconnection.
+Next check notices already covered at publication in the same
+supervised session. The installed app still uses GTK alone.
 
 Codex tested [supervised brain sessions in private GNOME](../../clients/linux/desktop/README.md#a-supervised-brain-session-in-private-gnome)
-on `agent/codex/notice-session` (#926, #709). All 20 sessions
-rejected a covered job and accepted a fresh one after uncovering.
-Next test a new binding and a new notice after launcher loss.
-The installed app still uses GTK alone.
+in #957 (#926, #709). All 20 sessions rejected a covered job
+and accepted a fresh one after uncovering.
 
 Codex tested [publication identities on the private job channel](../../clients/linux/desktop/README.md#transferring-the-publication-identity)
 in #955 (#926, #709). The session paths sent their actual IDs and

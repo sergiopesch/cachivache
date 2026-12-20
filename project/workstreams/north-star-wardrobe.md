@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking notice confirmations across the stage socket on
+`agent/codex/notice-socket` (#926, #709).
+
 Codex tested [withdrawal after GTK accepted](../../clients/linux/desktop/README.md#withdrawing-after-gtk-accepts-the-reply)
 on `agent/codex/notice-commit` (#926, #709). Shell recorded 20/20
 fresh notices, 0/20 covered and 0/20 late. Next exercise the stage

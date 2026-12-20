@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking pending camera and provider notices when a new
+request supersedes them on `agent/codex/notice-supersede` (#926, #709).
+
 Codex tested [repeated notices on one hub](../../clients/linux/desktop/README.md#repeating-notices-on-one-hub)
 on `agent/codex/notice-reuse` (#926, #709). All 80 fresh jobs started
 and all 240 invalid ones stopped in the private fixture. Next test

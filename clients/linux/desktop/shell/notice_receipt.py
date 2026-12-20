@@ -1,5 +1,6 @@
 """Offline notice prototype. One outstanding reply on a private Linux pipe."""
 
+import asyncio
 import json
 import os
 import select
@@ -92,7 +93,8 @@ class NoticeReceipt:
 class NoticeRequest:
     """One publication on a verified, nonblocking launcher connection.
 
-    The caller scopes the request to a single job with contextlib.closing.
+    Use reserve_for_job from the task that owns the job, or scope a
+    manual reservation with contextlib.closing.
     Neither the card ID nor its random acknowledgement is known in advance.
     """
 
@@ -121,6 +123,33 @@ class NoticeRequest:
             return None
         self.reader = self._stack.enter_context(job_reader(self._control, self._pid, identity=(card_id, kind, ack)))
         return NoticeReceipt(self.reader, ack, self._deadline, self._current, self._bound, job=True).take
+
+    def reserve_for_job(self, card_id: str, kind: str, ack: str) -> Callable[[], bool] | None:
+        """The publishing task must own the job through its final visibility check."""
+        owner = asyncio.current_task()
+        if owner is None:
+            return None
+        take = self.reserve(card_id, kind, ack)
+        if take is None:
+            return None
+
+        def finished(_task):
+            self.close()
+
+        # The session can stop after paint but before the child job runs.
+        # A stalled owner must not keep the reader beyond the notice deadline.
+        owner.add_done_callback(finished)
+        self._stack.callback(owner.remove_done_callback, finished)
+        timer = owner.get_loop().call_later(max(0, self._deadline - time.monotonic()), self.close)
+        self._stack.callback(timer.cancel)
+
+        def check() -> bool:
+            try:
+                return not owner.done() and not owner.cancelling() and take()
+            finally:
+                self.close()
+
+        return check
 
     def close(self) -> None:
         self._spent = True

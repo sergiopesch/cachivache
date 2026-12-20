@@ -1096,9 +1096,10 @@ Shell waits for the first writer. The hub generates a fresh random
 acknowledgement for each publication, as the brain does. The test
 sequence number controls timing only.
 
-1. Scope a [`NoticeRequest`](shell/notice_receipt.py) to one job with
-   `contextlib.closing`. Its `reserve` method checks the deadline,
-   binding and nonblocking socket, then verifies the peer credentials.
+1. At publication the launcher creates one
+   [`NoticeRequest`](shell/notice_receipt.py). Its `reserve_for_job`
+   method checks the deadline, binding and nonblocking socket,
+   then verifies the peer credentials.
 2. The hub sends one `SCM_RIGHTS` writer with a zero byte followed by
    a compact JSON line containing only the card ID, kind and
    acknowledgement. A short write closes the connection so a partial
@@ -1125,6 +1126,31 @@ changing one character in the painted acknowledgement made Shell
 reject both notices before writing a job record.
 
 **Offline only.** The fixture serialises transfers on one connection.
+
+##### Closing the notice pipe
+
+Call `reserve_for_job` inside the task that publishes the notice and
+waits for the job. A separate task that only sends the card would
+retire the reader too early. The child job closes the reader as
+soon as the check returns or raises. If the check never runs, the
+publisher's completion callback closes it, even on cancellation.
+A timer also closes it if the owner stalls. The read still checks
+the original deadline, even if the timer has yet to run.
+
+The [process fixture](tests/notice_process.py) checks that each
+reader is closed before the next publication. The driver never
+closes the reader itself. For `late`, the timer can win before the
+poll. A closed reader is final. Its descriptor number may already
+belong to a different pipe.
+
+```sh
+.venv/bin/python -m pytest tests/test_notice_receipt.py -k job_reservation
+```
+
+In separate controls, removing task cleanup failed both cancellation
+and early return. Removing cleanup at the check failed both success
+and exception cases. Removing the timer failed the stalled task case.
+The installed brain still has no launcher connection (#926).
 
 #### A supervised brain session in private GNOME
 
@@ -1179,7 +1205,7 @@ giving Shell the trial details. GTK injects interruptions **before**
 sending `shown`. After that message Shell only reads the outcome.
 There is no `seen` or `resume` exchange. The brain checks the live
 binding and pipe locally inside `take_shown`. The fixture samples
-the pipe there too, immediately before the one-use read.
+the pipe there too, unless the expiry timer already closed it.
 
 - `late` holds the raw reply until the original receipt expires.
 - `lost` and `overlap` leave a positive record and a closed writer.

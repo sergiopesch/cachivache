@@ -8,7 +8,7 @@ import select
 import socket
 import sys
 import tempfile
-from contextlib import ExitStack, closing, nullcontext, redirect_stdout
+from contextlib import ExitStack, nullcontext, redirect_stdout
 from functools import partial
 from pathlib import Path
 
@@ -52,21 +52,28 @@ class Launcher:
         self.shell = shell
         self.parent = os.getppid()
         self.pid = shell.pid if shell else self.parent
-        self.request = None
+        self.reader = None
 
     def notice_check(self, card_id, kind, ack):
-        take = self.request.reserve(card_id, kind, ack)
+        assert self.reader is None
+        request = NoticeRequest(
+            self.control, self.pid, self.deadline, lambda: self.matched, partial(self.bound, self.binding)
+        )
+        take = request.reserve_for_job(card_id, kind, ack)
         if take is None:
             return None
 
         # Observe the pipe at the actual decision, even when the session
         # runs straight from shown to job start without a test callback.
         pipe = select.poll()
-        pipe.register(self.request.reader, select.POLLIN)
+        self.reader = reader = request.reader
+        self.fd = reader.fileno()
+        pipe.register(reader, select.POLLIN)
 
         def check():
             self.checked = True
-            self.events = pipe.poll(0)
+            # Never poll a recycled descriptor after deadline cleanup.
+            self.events = None if reader.closed else pipe.poll(0)
             return take()
 
         return check
@@ -104,16 +111,12 @@ class Launcher:
         )
 
 
-async def update(hub, owner, request, launcher, headers, card, number, deadline, fault):
+async def update(hub, owner, launcher, headers, card, number, deadline, fault):
     cid, ack = card["id"], secrets.token_hex(8)
     card = dict(card, data=dict(card["data"], ack=ack))
-    launcher.request = request
     seen = hub.expect_shown(cid, ack)
-    try:
-        delivered = await hub.publish(card, owner=owner)
-    finally:
-        launcher.request = None
-    reader = request.reader
+    delivered = await hub.publish(card, owner=owner)
+    reader = launcher.reader
     if reader is None:
         raise RuntimeError("Missing publication writer")
     print("writer", number, flush=True)
@@ -126,10 +129,15 @@ async def update(hub, owner, request, launcher, headers, card, number, deadline,
     elif fault == "replace":
         replacement = dict(card, kind="answer", data={"text": "New"})
         assert await hub.publish(replacement, owner=owner) == 1
-    pipe = select.poll()
-    pipe.register(reader, select.POLLIN)
-    events = pipe.poll(0)
-    buffered_loss = events == [(reader.fileno(), select.POLLIN | select.POLLHUP)]
+    if reader.closed:
+        # A one-shot hub receives the deadline but no fault label.
+        assert asyncio.get_running_loop().time() >= deadline
+        events = None
+    else:
+        pipe = select.poll()
+        pipe.register(reader, select.POLLIN)
+        events = pipe.poll(0)
+    buffered_loss = events == [(launcher.fd, select.POLLIN | select.POLLHUP)]
     if fault in ("vanish", "owner"):
         assert events == [(reader.fileno(), select.POLLIN)] and not matched
     if fault == "restored":
@@ -143,7 +151,7 @@ async def update(hub, owner, request, launcher, headers, card, number, deadline,
     started = await hub.take_shown(cid, seen, deadline)
     assert not await hub.take_shown(cid, seen, deadline)
     socket_ok = launcher.checked
-    # Leave retired jobs unread. Closing this reader discards their bytes.
+    # Leave retired jobs unread. Task exit discards their bytes.
     if fault in ("cancel", "replace"):
         assert not socket_ok and events == [(reader.fileno(), select.POLLIN)]
         if fault == "replace":
@@ -179,13 +187,14 @@ async def run(bus, headers, shell=None):
             with control, ExitStack() as resources, ExitStack() as watches:
                 address.unlink()
                 control.setblocking(False)
-                binding = None
+                launcher.control = control
+                launcher.binding = None
                 if trial:
                     requests = resources.enter_context(
                         Path(os.environ["NOTICE_HEADERS"]).with_name("requests").open("rb", buffering=0)
                     )
                     assert number == deadline_us == 0
-                    binding = watches.enter_context(watch_launcher(bus, partial(query, bus), shell, name))
+                    launcher.binding = watches.enter_context(watch_launcher(bus, partial(query, bus), shell, name))
                 fault = "fresh"
                 stage = None
                 while True:
@@ -204,26 +213,28 @@ async def run(bus, headers, shell=None):
                         (stage,) = hub.stages
                     assert stage in hub.stages
                     launcher.matched = launcher.checked = False
-                    deadline = deadline_us / 1_000_000
-                    with closing(
-                        NoticeRequest(
-                            control, launcher.pid, deadline, lambda: launcher.matched, partial(launcher.bound, binding)
+                    launcher.deadline = deadline_us / 1_000_000
+                    launcher.reader = None
+                    if trial:
+                        await trial(number, deadline_us, fault)
+                    else:
+                        # Model the session's separate task per request. The
+                        # launcher owns cleanup even if take is skipped.
+                        job = asyncio.create_task(
+                            update(hub, owner, launcher, headers, card, number, launcher.deadline, fault)
                         )
-                    ) as request:
-                        if trial:
-                            await trial(request, number, deadline_us, fault)
-                        else:
-                            await update(hub, owner, request, launcher, headers, card, number, deadline, fault)
-                    assert request.reader.closed
+                        await job
+                        await asyncio.sleep(0)  # let task completion callbacks run
+                    assert launcher.reader.closed
                     if not reuse:
                         return
                     if trial:
                         if fault in ("vanish", "retire"):
                             # Only Shell may supply a replacement after loss.
                             replacement = json.loads(await asyncio.to_thread(read_header, headers))
-                            assert not binding.live() and replacement != launcher.name
+                            assert not launcher.binding.live() and replacement != launcher.name
                             watches.close()
-                            binding = watches.enter_context(
+                            launcher.binding = watches.enter_context(
                                 watch_launcher(bus, partial(query, bus), shell, replacement)
                             )
                             launcher.name = replacement

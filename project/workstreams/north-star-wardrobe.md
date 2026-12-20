@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is testing a dedicated notice reader in a separate hub process
+on `agent/codex/notice-process` (#926, #709).
+
 Codex tested [coverage after the socket reply](../../clients/linux/desktop/README.md#covering-a-notice-after-the-socket-reply)
 on `agent/codex/notice-job` (#926, #709). The private fixture blocked
 20/20 interrupted notices after uncovering and kept 20/20 fresh.

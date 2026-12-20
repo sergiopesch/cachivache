@@ -17,15 +17,15 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex on `agent/codex/notice-stop` (#926, #709) is testing Stop
-after notice paint and before job start.
+Codex tested [Stop after paint](../../clients/linux/desktop/README.md#stop-after-paint)
+on `agent/codex/notice-stop` (#926, #709). All 20 Stops dismissed
+the pending notice and all 20 retries ran once. Next use the real
+launch header to attach the supervised session to its stage and
+test a missing or wrong header. Installed visibility still uses GTK.
 
-Codex tested [notice pipe cleanup](../../clients/linux/desktop/README.md#closing-the-notice-pipe)
-on `agent/codex/notice-cleanup` (#926, #709). The launcher closed
-each reader on check, task exit or expiry. File descriptor counts
-returned to baseline after 500 cancellations and 500 reads. Next
-test Stop between paint and job start in both supervised session
-paths. The installed app uses GTK alone.
+Codex merged [notice pipe cleanup](../../clients/linux/desktop/README.md#closing-the-notice-pipe)
+in #971. File descriptor counts returned to baseline after 500
+cancellations and 500 reads.
 
 Codex merged [job start without a pause after shown](../../clients/linux/desktop/README.md#job-start-without-a-pause-after-shown)
 in #969. All 100 fresh jobs ran and all 220 invalid requests stayed blocked.

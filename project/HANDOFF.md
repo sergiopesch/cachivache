@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 19:22 UTC by Codex.
+Updated 2026-12-20 19:48 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -130,12 +130,12 @@ Updated 2026-12-20 19:22 UTC by Codex.
   Codex merged #965 (coverage before socket dispatch).
   Codex merged #967 (independent GTK rendering).
   Codex merged #969 (job start without a pause after paint).
-  On `agent/codex/notice-cleanup` (#926), the offline launcher
-  closed each reader on check, task exit or expiry. Across 28
-  private GNOME sessions, all 140 fresh jobs ran and all 308
-  invalid requests stayed blocked. The installed app uses GTK
-  alone. Codex has CI, merge and testing Stop after paint before
-  job start. Claude has review and spoken replay.
+  Codex merged #971 (launcher closes notice pipes).
+  On `agent/codex/notice-stop` (#926), Stop now dismisses only
+  the interrupted disclosure. All 20 private GNOME retries ran
+  once. Installed visibility still relies on GTK. Codex has CI,
+  merge and testing the stage launch header in the supervised
+  session. Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2654,4 +2654,13 @@ Updated 2026-12-20 19:22 UTC by Codex.
   Private GNOME tests passed for camera and try-on. No install.
 - Codex has CI, merge and testing Stop after paint in both session
   paths. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 19:48 UTC, Codex
+- Merged #971. On `agent/codex/notice-stop` (#926), all 20 Stops
+  dismissed the notice before job start. Across 28 GNOME sessions,
+  160 fresh jobs ran and 328 invalid or stopped requests stayed
+  blocked. No install.
+- Codex has CI, merge and the supervised launch header test.
+  Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

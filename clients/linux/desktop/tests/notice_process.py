@@ -1,4 +1,4 @@
-"""One synthetic update in a separate hub process, launched by the private Shell."""
+"""Synthetic updates in a separate hub process, launched by the private Shell."""
 
 import asyncio
 import json
@@ -35,50 +35,81 @@ def launcher_matches(name, pid):
         return False
 
 
+async def update(hub, owner, reader, name, parent, resume, card, number, deadline, fault):
+    kind, ack = card["id"], str(number)
+    card = dict(card, data=dict(card["data"], ack=ack))
+    seen = hub.expect_shown(kind, ack)
+    delivered = await hub.publish(card, owner=owner)
+    if delivered != 1 or not await seen:
+        raise RuntimeError("Expected one confirmed update")
+    print("seen", int(signal.SIGUSR1), flush=True)
+    await resume.wait()  # scheduling barrier only, never visibility evidence
+    resume.clear()
+    if fault == "cancel":
+        await hub.clear()
+    elif fault == "replace":
+        replacement = dict(card, kind="answer", data={"text": "New"})
+        assert await hub.publish(replacement, owner=owner) == 1
+    matched = await asyncio.to_thread(launcher_matches, name, parent)
+    receipt = NoticeReceipt(reader, number, deadline, lambda: matched, lambda: os.getppid() == parent, job=True)
+    pipe = select.poll()
+    pipe.register(reader, select.POLLIN)
+    events = pipe.poll(0)
+    buffered_loss = events == [(reader.fileno(), select.POLLIN | select.POLLHUP)]
+    if fault == "vanish":
+        assert events == [(reader.fileno(), select.POLLIN)] and not matched
+    socket_ok = await hub.take_shown(kind, seen, deadline)
+    # Drain even a cancelled update before allowing the next header.
+    visible = receipt.take()
+    started = socket_ok and visible
+    assert not await hub.take_shown(kind, seen, deadline)
+    assert not receipt.take()
+    if fault in ("cancel", "replace"):
+        assert visible and not socket_ok
+        if fault == "replace":
+            assert hub.cards[kind].msg["data"] == {"text": "New"}
+    print("result", int(socket_ok), int(matched), int(buffered_loss), int(started), flush=True)
+
+
 async def run():
     # Only Shell holds the write end. Bootstrap and evidence use the
-    # same private pipe, never a command line, inherited by no other trial.
+    # same private pipe. The token never goes on a command line.
     parent = os.getppid()
     reader = sys.stdin.buffer.raw
-    name, number, deadline_us, kind, token = json.loads(reader.readline())
-    deadline = deadline_us / 1_000_000
+    name, number, deadline_us, kind, token, reuse = json.loads(reader.readline())
     os.set_blocking(reader.fileno(), False)
     hub = StageHub(token)
-    ack = str(number)
+    owner = object()
     data = (
         dict(phase="waiting", pose="front", step=1, of=3, hint="Stand back " * 6, saving=False)
         if kind == "camera"
         else dict(name="Jacket " * 25, provider="FASHN", sending=True)
     )
-    card = dict(id=kind, kind=kind, title=kind, state="ready", private=True, actions=[], data=dict(data, ack=ack))
+    card = dict(id=kind, kind=kind, title=kind, state="ready", private=True, actions=[], data=data)
     resume = asyncio.Event()
     loop = asyncio.get_running_loop()
     loop.add_signal_handler(signal.SIGUSR1, resume.set)
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "stage.sock"
-        async with await hub.serve(path), asyncio.timeout(6):
+        async with await hub.serve(path), asyncio.timeout(20 if reuse else 6):
             # Private return pipe straight to Shell, forwarded only to its GTK child.
             print(path, flush=True)
             while not hub.stages:
                 await asyncio.sleep(0.001)
-            seen = hub.expect_shown(kind, ack)
-            delivered = await hub.publish(card, owner=object())
-            if delivered != 1 or not await seen:
-                raise RuntimeError("Expected one confirmed update")
-            print("seen", int(signal.SIGUSR1), flush=True)
-            await resume.wait()  # scheduling barrier only, never visibility evidence
-            matched = await asyncio.to_thread(launcher_matches, name, parent)
-            receipt = NoticeReceipt(reader, number, deadline, lambda: matched, lambda: os.getppid() == parent, job=True)
-            pipe = select.poll()
-            pipe.register(reader, select.POLLIN)
-            events = pipe.poll(0)
-            buffered_loss = events == [(reader.fileno(), select.POLLIN | select.POLLHUP)]
-            socket_ok = await hub.take_shown(kind, seen, deadline)
-            started = socket_ok and receipt.take()
-            assert not await hub.take_shown(kind, seen, deadline)
-            if socket_ok:
-                assert not receipt.take()
-            print("result", int(socket_ok), int(matched), int(buffered_loss), int(started), flush=True)
+            (stage,) = hub.stages
+            fault = "fresh"
+            while True:
+                assert stage in hub.stages
+                await update(hub, owner, reader, name, parent, resume, card, number, deadline_us / 1_000_000, fault)
+                if not reuse or fault in ("overlap", "vanish"):
+                    return
+                # Shell writes one atomic header only after reading the result.
+                # No job bytes can follow until GTK paints the next card.
+                if not (await asyncio.to_thread(select.select, [reader], [], [], 5))[0]:
+                    raise TimeoutError("Missing next notice")
+                serial, deadline_us, fault = json.loads(reader.readline())
+                assert serial == number + 1
+                number = serial
 
 
 if __name__ == "__main__":

@@ -149,8 +149,8 @@ async function busQuery(method, name) {
     return result.deepUnpack()[0];
 }
 
-// One hub and a separate, revocable writer per synthetic card update.
-function startHub(script, name, number, deadline, kind) {
+// One hub and a separate, revocable writer per launch.
+function startHub(script, name, number, deadline, kind, reuse) {
     const hub = Gio.Subprocess.new(['/usr/bin/python3', script],
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
     const output = new Gio.DataInputStream({base_stream: hub.get_stdout_pipe()});
@@ -166,7 +166,7 @@ function startHub(script, name, number, deadline, kind) {
     let resume, finished = false;
     return {
         async launch() {
-            write(JSON.stringify([name, number, deadline, kind, token]));
+            write(JSON.stringify([name, number, deadline, kind, token, reuse]));
             return JSON.stringify([await read(), token]);
         },
         write,
@@ -208,7 +208,9 @@ export async function run() {
     const delivery = GLib.getenv('NOTICE_RETURN');
     if (delivery && !['camera', 'tryon'].includes(delivery))
         throw new Error('Expected camera or tryon');
-    const separate = GLib.getenv('NOTICE_JOB') === 'process';
+    const loss = GLib.getenv('NOTICE_JOB') === 'loss';
+    const reuse = loss || GLib.getenv('NOTICE_JOB') === 'reuse';
+    const separate = reuse || GLib.getenv('NOTICE_JOB') === 'process';
     const job = separate || GLib.getenv('NOTICE_JOB') === '1';
     const commit = job || GLib.getenv('NOTICE_COMMIT') === '1';
     if (commit && !delivery)
@@ -224,16 +226,25 @@ export async function run() {
         args.push('--job');
     if (separate)
         args.push('--process');
+    if (reuse)
+        args.push('--reuse', loss ? 'vanish' : 'overlap');
     const confirmed = [];
     const child = Gio.Subprocess.new(['/usr/bin/python3', fixture.get_path(), ...args],
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
     const input = new Gio.DataInputStream({base_stream: child.get_stdout_pipe()});
-    let uncover, pinned, pending, lastClear;
+    let uncover, pinned, pending, lastClear, shared, launcher;
     let serial = 0;
     const reply = line => child.get_stdin_pipe().write_all(new TextEncoder().encode(line + '\n'), null);
     let peer, listener, step = reply;
     let hidden = 0, covered = 0, partial = 0, restored = 0;
     try {
+        // A second connection lets Shell relinquish its original unique name
+        // for this hub while keeping the private test controls available.
+        if (loss) {
+            launcher = Gio.DBusConnection.new_for_address_sync(GLib.getenv('DBUS_SESSION_BUS_ADDRESS'),
+                Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+                null, null);
+        }
         for (;;) {
             const [line] = await input.read_line_async(GLib.PRIORITY_DEFAULT, null);
             if (line === null)
@@ -269,7 +280,7 @@ export async function run() {
                 continue;
             }
             const probe = (guard || delivery) &&
-                /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?(?: (fresh|missing|late|overlap|peer|stale|lost))?$/.exec(command);
+                /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?(?: (fresh|missing|late|overlap|peer|stale|lost|cancel|replace|vanish))?$/.exec(command);
             const finish = commit && /^commit ([1-9][0-9]*)$/.exec(command);
             if (separate && command === 'sent') {
                 await pending.hub.seen();
@@ -279,6 +290,12 @@ export async function run() {
             if (separate && command === 'resume') {
                 if (pending.fault === 'lost')
                     pending.hub.close(); // no overlap, only the writer disappeared
+                if (pending.fault === 'vanish') {
+                    const name = launcher.get_unique_name();
+                    launcher.close_sync(null);
+                    if (await busQuery('NameHasOwner', name))
+                        throw new Error('Expected the hub launcher to disappear');
+                }
                 step(await pending.hub.result());
                 continue;
             }
@@ -311,8 +328,11 @@ export async function run() {
                 if (!pending?.sent)
                     throw new Error('No reply in flight');
                 const {watch} = pending;
-                await pending.hub?.finish();
-                pending.hub?.stop();
+                if (!reuse || ['overlap', 'vanish'].includes(pending.fault)) {
+                    await pending.hub?.finish();
+                    pending.hub?.stop();
+                    shared = null;
+                }
                 pending = null;
                 if (uncover) {
                     if (!watch.withdrawn || !child.get_stdin_pipe().is_closed())
@@ -338,15 +358,30 @@ export async function run() {
                 if (action === 'watch') {
                     if (pending || id !== String(++serial))
                         throw new Error('Unexpected notice sequence');
-                    const hub = separate ? startHub(fixture.get_parent().get_child('notice_process.py').get_path(),
-                        fault === 'peer' ? peer.sender : Gio.DBus.session.get_unique_name(),
-                        serial, Number(deadline), delivery) : null;
-                    const revoke = hub ? hub.close :
-                        delivery && pinned ? () => child.get_stdin_pipe().close(null) : null;
+                    let hub = shared;
+                    if (separate && !hub) {
+                        const script = fixture.get_parent().get_child('notice_process.py').get_path();
+                        const name = fault === 'peer' ? peer.sender : (launcher ?? Gio.DBus.session).get_unique_name();
+                        hub = startHub(script, name, serial, Number(deadline), delivery, reuse);
+                    }
+                    // Normal teardown also withdraws the watch. Only a still
+                    // outstanding update can revoke the shared writer.
+                    const closeChild = delivery && pinned && !hub;
+                    const revoke = () => {
+                        if (hub && pending?.id === id)
+                            hub.close();
+                        else if (closeChild)
+                            child.get_stdin_pipe().close(null);
+                    };
                     const watch = watchNotice(win, revoke);
                     pending = {id, watch, hub, fault};
-                    if (hub)
+                    if (shared) {
+                        shared.write(JSON.stringify([serial, Number(deadline), fault]));
+                    } else if (hub) {
                         reply(await hub.launch());
+                        if (reuse)
+                            shared = hub;
+                    }
                     if (commit) {
                         pending.win = win;
                         pending.deadlineUs = Number(deadline);
@@ -356,7 +391,7 @@ export async function run() {
                         pending.commit = createNoticeCommit(Number(id), pending.deadlineUs, watch,
                             current, GLib.get_monotonic_time, number => {
                                 confirmed.push(number);
-                                // Drop the second trial's evidence despite a successful
+                                // Withhold evidence in the missing trial despite a successful
                                 // record. The result signal alone must never start work.
                                 if (hub) {
                                     if (fault !== 'missing')
@@ -450,7 +485,8 @@ export async function run() {
                 throw new Error('Expected clear views before job interruption');
             if (commit && !job && (confirmed.length !== 1 || confirmed[0] !== 1))
                 throw new Error('Expected only the fresh notice to be recorded');
-            if (pending || uncover || partial !== 1 || restored !== 1 || serial !== expected)
+            const covers = loss ? 0 : 1;
+            if (pending || shared || uncover || partial !== covers || restored !== covers || serial !== expected)
                 throw new Error('Missing return checks');
             print('Notice delivery checks passed');
             return;
@@ -467,7 +503,9 @@ export async function run() {
             throw new Error('Missing window transitions');
         print('Minimised and covered notice checks passed');
     } finally {
-        pending?.hub?.stop();
+        (pending?.hub ?? shared)?.stop();
+        if (launcher && !launcher.is_closed())
+            launcher.close_sync(null);
         if (listener)
             Gio.DBus.session.signal_unsubscribe(listener);
         child.get_stdin_pipe().close(null);

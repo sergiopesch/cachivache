@@ -95,10 +95,11 @@ def page_message(raw: str) -> dict | None:
     return None
 
 
-def receive_script(msg: dict) -> str:
+def receive_script(msg: dict, *, wait_for_map: bool = False) -> str:
     """JavaScript that hands one brain message to the page. JSON is a JS
     literal; the page renders text with textContent only."""
-    return "window.cachivacheStage && window.cachivacheStage.receive(" + json.dumps(msg, ensure_ascii=True) + ");"
+    args = json.dumps(msg, ensure_ascii=True) + (", true" if wait_for_map else "")
+    return f"window.cachivacheStage && window.cachivacheStage.receive({args});"
 
 
 class FrameTimes(NamedTuple):
@@ -195,6 +196,13 @@ class PageState:
     @property
     def unread(self) -> int:
         return len(self.results.difference(self._viewed))
+
+    @property
+    def pending_notice(self) -> int | None:
+        """Only the latest embedded notice can still confirm a visible paint."""
+        if self.embedded and any(a.paint_seq == self.paint_seq and a.ack for a in self.arrived.values()):
+            return self.paint_seq
+        return None
 
     def _retire_result(self, cid: str) -> list[tuple]:
         # WebKit evicts a notice just before reporting its replacement.

@@ -361,7 +361,7 @@
       && r.bottom <= innerHeight && r.right <= innerWidth;
   }
 
-  function card(msg) {
+  function card(msg, waitForMap) {
     const received = performance.now();
     let slot = slots.get(msg.id);
     if (!slot) {
@@ -428,7 +428,12 @@
     slot.heading = msg.track_view && !slot.querySelector(".cc-loading") ? slot.querySelector(".cc-header") : null;
     if (slot.heading && !document.hidden) headings.observe(slot.heading);
     slot.resumePaint = null;
-    requestAnimationFrame(function beforePaint(firstFrame) {
+    // "shown" above can request a window. Wait only for the native map
+    // before sampling a disclosure, never before rendering the card.
+    slot.noticePaint = waitForMap ? beforePaint : null;
+    slot.sizedPaint = null;
+    if (!waitForMap) requestAnimationFrame(beforePaint);
+    function beforePaint(firstFrame) {
       if (slots.get(update.card) !== slot || slot.update !== update) return;
       // A speech notice hides the entire rail. Keep the original clock,
       // but don't request more frames while the card cannot paint.
@@ -470,7 +475,7 @@
         if (disclosed && visibleDisclosure(slot, selector)) paint.disclosed = true;
         post({ type: "painted", ...paint });
       });
-    });
+    }
   }
 
   function dismiss(id) {
@@ -508,11 +513,27 @@
     }
   });
 
+  // A newly mapped WebView can still have a zero-sized viewport.
+  // Wait for layout without polling or retrying a clipped notice.
+  window.addEventListener("resize", () => {
+    const slot = focus.firstElementChild;
+    if (!slot?.sizedPaint || !innerWidth || !innerHeight) return;
+    requestAnimationFrame(slot.sizedPaint);
+    slot.sizedPaint = null;
+  });
+
   window.cachivacheStage = {
     observeHeadings,
-    receive(msg) {
+    startNoticePaint(seq) {
+      const slot = focus.firstElementChild;
+      if (!slot?.noticePaint || slot.update.paint_seq !== seq) return;
+      if (innerWidth && innerHeight) requestAnimationFrame(slot.noticePaint);
+      else slot.sizedPaint = slot.noticePaint;
+      slot.noticePaint = null;
+    },
+    receive(msg, waitForMap = false) {
       if (!msg || typeof msg !== "object") return;
-      if (msg.type === "card") card(msg);
+      if (msg.type === "card") card(msg, waitForMap);
       else if (msg.type === "dismiss") dismiss(msg.id);
       // "rejected": the card stays; the host logs it.
       if (waitingForRail && !focus.querySelector(".cc-notice")) {

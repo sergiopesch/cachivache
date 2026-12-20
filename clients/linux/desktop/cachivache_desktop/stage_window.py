@@ -154,6 +154,16 @@ class StageWindow:
         surface = view.get_root().get_surface()
         if self.on_results is not None and surface is not None and not surface.get_mapped():
             self._mapping = (surface, surface.connect("notify::mapped", self._surface_mapped))
+        elif self._mapped():
+            self._start_notice_paint()
+
+    def _start_notice_paint(self):
+        # Never reuse a hidden paint. Only start WebKit's two visibility
+        # samples once the view and surface are both mapped.
+        seq = self.state.pending_notice
+        if seq is not None:
+            script = f"window.cachivacheStage?.startNoticePaint({seq})"
+            self.view.evaluate_javascript(script, -1, None, None, None, None, None)
 
     def _forget_mapping(self, *_):
         if self._mapping is not None:
@@ -164,7 +174,10 @@ class StageWindow:
     def _surface_mapped(self, surface, _prop):
         if surface.get_mapped():
             self._forget_mapping()
-            if self.state.unread and self._mapped():
+            if not self._mapped():
+                return
+            self._start_notice_paint()
+            if self.state.unread:
                 script = "window.cachivacheStage?.observeHeadings()"
                 self.view.evaluate_javascript(script, -1, None, None, None, None, None)
 
@@ -182,7 +195,15 @@ class StageWindow:
         for effect in effects:
             what = effect[0]
             if what == "run":
-                self.view.evaluate_javascript(receive_script(effect[1]), -1, None, None, None, None, None)
+                msg = effect[1]
+                wait = (
+                    msg.get("kind") in ("camera", "tryon")
+                    and self.state.pending_notice is not None
+                    and msg.get("paint_seq") == self.state.paint_seq
+                    and not self._mapped()
+                )
+                script = receive_script(msg, wait_for_map=wait)
+                self.view.evaluate_javascript(script, -1, None, None, None, None, None)
             elif what in ("present", "hide", "results"):
                 if self.on_results is not None:
                     # In the desktop app, only an explicit user action can

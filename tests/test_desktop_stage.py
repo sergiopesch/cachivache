@@ -1144,10 +1144,14 @@ def test_provider_confirmation_is_host_only_and_bound_to_one_paint():
 
 
 @pytest.mark.parametrize("change", ["mask", "gone", "dismiss", "click", "evicted", "covered", "timing"])
-def test_hidden_or_superseded_provider_never_confirms(change):
-    st = stage_page.PageState(_Clock())
+@pytest.mark.parametrize("embedded", [False, True])
+def test_hidden_or_superseded_provider_never_confirms(change, embedded):
+    st = stage_page.PageState(_Clock(), embedded=embedded)
     st.from_page('{"type":"loaded"}')
-    st.from_brain(_sending())
+    [(action, card)] = st.from_brain(_sending())
+    assert action == "run"
+    assert st.pending_notice == (1 if embedded else None)
+    assert "opaque_token" not in stage_page.receive_script(card, wait_for_map=embedded)
     if change == "mask":
         st.mask()
     elif change == "gone":
@@ -1164,6 +1168,7 @@ def test_hidden_or_superseded_provider_never_confirms(change):
         assert st.from_page('{"type":"painted","card":"c_1","state":"ready","paint_seq":1}') == [
             ("painted", "c_1", "ready", 0.0)
         ]
+    assert st.pending_notice is None
     assert all(effect[0] != "disclosed" for effect in st.from_page(_paint()))
 
 

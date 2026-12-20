@@ -17,14 +17,17 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is checking always-on-top windows over active Results on
-`agent/codex/notice-above` (#709).
+Codex tested [a pinned window over active Results](../../clients/linux/desktop/README.md#an-always-on-top-window-over-active-results)
+on `agent/codex/notice-above` (#709). GTK confirmed 20 delayed
+replies and 20 new notices under cover. The separate Shell guard
+withdrew all 20 plans by the first fully covered paint. Next test
+whether a withdrawal reaches the private fixture before a queued
+GTK confirmation can run.
 
 Codex tested the [app menu over Results](../../clients/linux/desktop/README.md#opening-the-app-menu-over-results)
-on `agent/codex/notice-menu` (#709). GTK kept focus while the menu
+in #922 (#709). GTK kept focus while the menu
 overlapped text. The host now blocks all 60 interrupted checks and
-waits for the menu to close before starting new ones. Next check a
-different app’s always-on-top window that leaves Results active.
+waits for the menu to close before starting new ones.
 
 Codex checked [partly covered Results](../../clients/linux/desktop/README.md#covering-the-disclosure-while-leaving-the-title-bar-exposed)
 in #920 (#709). Requiring Wayland activation

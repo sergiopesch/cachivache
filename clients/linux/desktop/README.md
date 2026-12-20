@@ -54,10 +54,17 @@ a window or marks results available. An update cannot repeat the request.
 GTK shows the shared window without requesting activation. Until the
 Shell extension is available, GNOME controls both placement and focus.
 
+**Move always-on-top windows away from Results before asking for a
+photo or a live try-on.** GTK can confirm a notice while another
+window hides the text. The camera may start or a photo may go to
+the provider even if you never see the notice.
+
 For a live try-on, open **Results** within 30 seconds (or the remaining
-task time, if shorter). Your photo stays local until the provider notice
-has appeared in the visible window. Dismiss before that or let the
-request expire to cancel the upload. When Results opens, the desktop
+task time, if shorter). Dismiss the request before the provider check
+completes or leave Results closed until the request expires to cancel
+the upload.
+
+When Results opens, the desktop
 waits for the window to map and GTK to lay out the view at its current
 size. A reopened window can still have its previous dimensions until
 that point. WebKit checks the whole provider line or camera instructions
@@ -659,6 +666,33 @@ and skip the new wait assertions in that disposable copy.
 With the check, closing the menu let all 20 waiting notices confirm
 once. All 20 withdrawn notices stayed silent. All 60 fresh notices
 after interruptions confirmed.
+
+#### An always-on-top window over active Results
+
+Run [Minimising Results](#minimising-results) with `NOTICE_ABOVE=1`
+beside `GSETTINGS_BACKEND=memory` inside the clean environment. Leave
+`NOTICE_FOCUS` unset. Try `GDK_SCALE=1` and `GDK_SCALE=2`, then omit
+`GSK_RENDERER=cairo` and repeat with the default renderer.
+
+Shell pins an opaque helper beside Results. Once WebKit replies, Shell
+moves the helper over the entire view, leaving 30 logical pixels of
+title bar exposed. Results must keep focus. The fixture releases the
+held reply under cover, then sends a new notice under the same cover.
+It waits 1.2 seconds for each. A final `1` on a `pinned delayed` or
+`pinned new` line means GTK confirmed while the notice was hidden.
+These counts measure the gap. Only synthetic callbacks run.
+
+On private GNOME 48.7 Wayland at 1366 × 960, GTK confirmed 20/20
+delayed replies and 20/20 new notices under cover, split equally
+between camera and try-on. We ran twice at scale 1 and three times at
+scale 2 per software renderer (Cairo and GL). All 20 fresh notices
+confirmed after the helper closed.
+
+`Shell rejected both pinned overlaps` means the separate placement
+prototype withdrew each plan by the first fully covered paint and
+refused new plans under cover. Only a fresh plan worked after uncovering.
+The prototype sends no withdrawal to GTK. It does not protect live
+requests.
 
 #### Timing the notice redraw
 

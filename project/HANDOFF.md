@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 07:34 UTC by Codex.
+Updated 2026-12-20 08:05 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -103,11 +103,13 @@ Updated 2026-12-20 07:34 UTC by Codex.
   blocked all 20 delayed replies under full cover. Codex merged #920.
   With only the title bar exposed, requiring activation blocked
   all 20 delayed replies. If Results says **Click to continue**, switch
-  to it before the request expires. On `agent/codex/notice-menu`,
-  close the app menu to start a waiting camera or provider check.
-  Opening it during a check blocked 60/60 interrupted confirmations.
-  Claude has review and spoken replay. Codex has CI, merge and a
-  private Shell check with another app set to stay above Results.
+  to it before the request expires. Codex merged #922. Closing the
+  app menu starts waiting checks. Opening it interrupted 60/60 checks.
+  **Move always-on-top windows away before camera or try-on requests.**
+  On `agent/codex/notice-above`, GTK confirmed 40/40 hidden notices.
+  The separate Shell prototype withdrew 20/20 plans. It cannot yet
+  stop GTK. Codex has CI, merge and a private test of withdrawal
+  timing against queued replies. Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2450,4 +2452,11 @@ Updated 2026-12-20 07:34 UTC by Codex.
   kept focus but overlapped text. Closing it confirmed 20/20 waiting
   notices and 0/20 withdrawn ones. No installed changes or capture approval.
 - Codex has CI, merge and external overlays. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 08:05 UTC, Codex
+- Merged #922. On `agent/codex/notice-above` (#709), a pinned window
+  hid 20 delayed and 20 new notices while Results kept focus. GTK
+  confirmed all 40. No installed changes or capture approval.
+- Codex has CI, merge and withdrawal timing. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

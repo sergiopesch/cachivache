@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex on `agent/codex/notice-order` (#926, #709) is testing
+GTK rendering independently of Shell notice dispatch.
+
 Codex tested [overlap before the socket handler runs](../../clients/linux/desktop/README.md#overlap-before-the-socket-handler-runs)
 on `agent/codex/notice-dispatch` (#926, #709). Shell kept the
 first watch through uncovering. All 20 queued overlaps stayed

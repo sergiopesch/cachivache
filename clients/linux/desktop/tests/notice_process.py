@@ -5,6 +5,7 @@ import json
 import os
 import select
 import signal
+import socket
 import sys
 import tempfile
 from pathlib import Path
@@ -13,7 +14,7 @@ from gi.repository import Gio, GLib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from notice_job import StageHub  # noqa: E402
-from shell.notice_receipt import NoticeReceipt  # noqa: E402
+from shell.notice_receipt import NoticeReceipt, job_reader  # noqa: E402
 
 
 def launcher_matches(name, pid):
@@ -67,27 +68,23 @@ async def update(hub, owner, reader, name, parent, resume, card, number, deadlin
     if fault == "vanish":
         assert events == [(reader.fileno(), select.POLLIN)] and not matched
     started = await hub.take_shown(kind, seen, deadline)
-    if not socket_ok:
-        # A retired publication cannot run its check. Drain the shared
-        # fixture pipe before allowing the next header.
-        visible = receipt.take()
-        assert visible == (fault in ("cancel", "replace"))
     assert not await hub.take_shown(kind, seen, deadline)
-    assert not receipt.take()
+    if socket_ok:
+        assert not receipt.take()
+    # Leave retired jobs unread. Closing this reader discards their bytes.
     if fault in ("cancel", "replace"):
-        assert not socket_ok
+        assert not socket_ok and events == [(reader.fileno(), select.POLLIN)]
         if fault == "replace":
             assert hub.cards[kind].msg["data"] == {"text": "New"}
     print("result", int(socket_ok), int(matched), int(buffered_loss), int(started), flush=True)
 
 
 async def run():
-    # Only Shell holds the write end. Bootstrap and evidence use the
-    # same private pipe. The token never goes on a command line.
+    # Private stdin carries only bootstrap and update headers, never evidence.
     parent = os.getppid()
-    reader = sys.stdin.buffer.raw
-    name, number, deadline_us, kind, token, reuse = json.loads(reader.readline())
-    os.set_blocking(reader.fileno(), False)
+    headers = sys.stdin.buffer.raw
+    name, number, deadline_us, kind, token, reuse = json.loads(headers.readline())
+    os.set_blocking(headers.fileno(), False)
     hub = StageHub(token, require_notice_check=True)
     owner = object()
     data = (
@@ -102,24 +99,40 @@ async def run():
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "stage.sock"
         async with await hub.serve(path), asyncio.timeout(20 if reuse else 6):
-            # Private return pipe straight to Shell, forwarded only to its GTK child.
-            print(path, flush=True)
-            while not hub.stages:
-                await asyncio.sleep(0.001)
-            (stage,) = hub.stages
-            fault = "fresh"
-            while True:
-                assert stage in hub.stages
-                await update(hub, owner, reader, name, parent, resume, card, number, deadline_us / 1_000_000, fault)
-                if not reuse or fault in ("overlap", "vanish"):
-                    return
-                # Shell writes one atomic header only after reading the result.
-                # No job bytes can follow until GTK paints the next card.
-                if not (await asyncio.to_thread(select.select, [reader], [], [], 5))[0]:
-                    raise TimeoutError("Missing next notice")
-                serial, deadline_us, fault = json.loads(reader.readline())
-                assert serial == number + 1
-                number = serial
+            # Only Shell sees the descriptor socket. GTK gets the stage path.
+            address = path.with_name("launcher.sock")
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+                listener.bind(str(address))
+                listener.listen(1)
+                listener.setblocking(False)
+                print(json.dumps([str(path), str(address)]), flush=True)
+                control, _ = await loop.sock_accept(listener)
+            with control:
+                address.unlink()
+                control.setblocking(False)
+                fault = "fresh"
+                stage = None
+                while True:
+                    with job_reader(control, parent) as reader:
+                        print("writer", number, flush=True)
+                        if stage is None:
+                            while not hub.stages:
+                                await asyncio.sleep(0.001)
+                            (stage,) = hub.stages
+                        assert stage in hub.stages
+                        await update(
+                            hub, owner, reader, name, parent, resume, card, number, deadline_us / 1_000_000, fault
+                        )
+                    if not reuse:
+                        return
+                    if not (await asyncio.to_thread(select.select, [headers], [], [], 5))[0]:
+                        raise TimeoutError("Missing next notice")
+                    header = headers.readline()
+                    if not header:
+                        return
+                    serial, deadline_us, fault = json.loads(header)
+                    assert serial == number + 1
+                    number = serial
 
 
 if __name__ == "__main__":

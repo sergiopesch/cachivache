@@ -2,10 +2,32 @@
 
 import os
 import select
+import socket
 import stat
+import struct
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from io import FileIO
+
+
+@contextmanager
+def job_reader(control: socket.socket, launcher_pid: int) -> Iterator[FileIO]:
+    """Give only the original launcher a writer. Retire this reader on every exit."""
+    credentials = struct.Struct("iII")
+    pid, uid, _ = credentials.unpack(control.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, credentials.size))
+    if pid != launcher_pid or uid != os.geteuid():
+        raise PermissionError("Unexpected notice launcher")
+    reader, writer = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+    with FileIO(reader, "rb") as source:
+        try:
+            # Gio.UnixConnection.receive_fd expects exactly one payload byte.
+            if socket.send_fds(control, [b"\0"], [writer]) != 1:
+                raise OSError("Notice writer transfer failed")
+        finally:
+            # A duplicate writer here would hide withdrawal from poll().
+            os.close(writer)
+        yield source
 
 
 class NoticeReceipt:

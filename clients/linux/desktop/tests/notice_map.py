@@ -47,7 +47,7 @@ def main():
     parser.add_argument("--job", action="store_true", help="interrupt after shown has reached the stage hub")
     parser.add_argument("--process", action="store_true", help="use a separate hub and evidence pipe")
     parser.add_argument(
-        "--reuse", choices=("overlap", "vanish"), help="keep one hub and stage connection until withdrawal"
+        "--reuse", choices=("overlap", "vanish"), help="keep one hub and stage connection across notices"
     )
     args = parser.parse_args()
     if args.reuse and not args.process:
@@ -690,7 +690,7 @@ def main():
                         assert change["type"] == "card" and change["data"] == {"text": "New"}
                     else:
                         assert change["type"] == "dismiss"
-                if not args.reuse or case == args.reuse:
+                if not args.reuse or number == len(cases):
                     link.stop()
                     link = None
                 return
@@ -759,7 +759,9 @@ def main():
         if args.job:
             cases = ("fresh", "missing", "late", "overlap")
         if args.reuse:
-            cases = ("fresh", "cancel", "missing", "replace", "late", "stale", "fresh", args.reuse)
+            # Losing the bus name ends a launch. Overlap retires just one job.
+            ending = ("fresh", "vanish") if args.reuse == "vanish" else ("overlap", "fresh")
+            cases = ("fresh", "cancel", "missing", "replace", "late", "stale", *ending)
         elif args.process:
             cases += ("peer", "stale", "lost", "fresh")
         try:

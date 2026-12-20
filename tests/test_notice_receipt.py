@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import socket
 import sys
 import time
 from contextlib import contextmanager
@@ -12,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "clients/linux/desktop"))
 
-from shell.notice_receipt import NoticeReceipt  # noqa: E402
+from shell.notice_receipt import NoticeReceipt, job_reader  # noqa: E402
 
 
 @pytest.fixture
@@ -27,6 +28,46 @@ def job_pipe():
     os.set_blocking(reader, False)
     with os.fdopen(reader, "rb", buffering=0) as source, os.fdopen(writer, "wb", buffering=0) as sink:
         yield source, sink
+
+
+@contextmanager
+def receive_writer(launcher):
+    data, fds, flags, _ = socket.recv_fds(launcher, 1, 1, socket.MSG_CMSG_CLOEXEC)
+    (fd,) = fds
+    with os.fdopen(fd, "wb", buffering=0) as sink:
+        assert data == b"\0" and not flags & socket.MSG_CTRUNC
+        yield sink
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux launcher credentials")
+def test_launcher_can_withdraw_one_queued_job_without_losing_the_other():
+    control, launcher = socket.socketpair()
+    with control, launcher:
+        with job_reader(control, os.getpid()) as first, job_reader(control, os.getpid()) as second:
+            with receive_writer(launcher) as one, receive_writer(launcher) as two:
+                two.write(b"job 2\n")
+                one.write(b"job 1\n")
+                one.close()
+                deadline = time.monotonic() + 5
+                assert not NoticeReceipt(first, 1, deadline, lambda: True, lambda: True, job=True).take()
+                assert NoticeReceipt(second, 2, deadline, lambda: True, lambda: True, job=True).take()
+        assert first.closed and second.closed
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux launcher credentials")
+def test_only_the_launcher_gets_a_writer_and_failed_transfers_do_not_leak():
+    control, launcher = socket.socketpair()
+    with control, launcher:
+        launcher.setblocking(False)
+        with pytest.raises(PermissionError), job_reader(control, os.getpid() + 1):
+            pytest.fail("Sent a writer to another process")
+        with pytest.raises(BlockingIOError):
+            launcher.recv(1)
+        launcher.close()
+        before = set(os.listdir("/proc/self/fd"))
+        with pytest.raises(BrokenPipeError), job_reader(control, os.getpid()):
+            pytest.fail("Accepted a disconnected launcher")
+        assert set(os.listdir("/proc/self/fd")) == before
 
 
 @pytest.mark.parametrize("withdraw", [False, True])

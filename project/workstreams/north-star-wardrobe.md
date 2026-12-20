@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex on `agent/codex/notice-budget` (#926, #709) is deriving the
+launcher deadline from the brain before the notice is published.
+
 Codex tested [launcher socket loss](../../clients/linux/desktop/README.md#launcher-socket-loss-with-a-live-writer)
 on `agent/codex/notice-factory` (#926, #709). Even with a live
 writer, 0/100 queued approvals survived a disconnect, down from

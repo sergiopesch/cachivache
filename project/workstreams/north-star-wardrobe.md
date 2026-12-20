@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is connecting brain-generated notices to the supervised Shell
+channel on `agent/codex/notice-transport` (#926, #709).
+
 Codex tested [checks bound at publication](../../clients/linux/desktop/README.md#binding-a-check-at-publication)
 on `agent/codex/notice-publish` (#926, #709). After a socket paint
 reply, both offline session paths started with fresh evidence and

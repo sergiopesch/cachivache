@@ -1169,7 +1169,7 @@ uv pip install --python "$artifacts/py/bin/python" -e '.[dev]'
 ```
 
 Run offline. The supervisor starts the [session fixture](tests/notice_session.py)
-in the brain process. The launched WebSocket session sends eighteen text requests
+in the brain process. Two successive WebSocket sessions send twenty text requests
 through the real dispatcher, keeping the same stage socket. GTK
 renders each disclosure and reports the generated card ID and
 acknowledgement to Shell. The fixture skips intermediate working
@@ -1182,7 +1182,7 @@ front photo and garment are synthetic. The fetch, parser and provider
 are fakes. The real compositor runs in memory. The test rejects
 desktop commands, error events and spoken replies.
 
-Expect eighteen `session` lines and `Notice delivery checks passed`.
+Expect twenty `session` lines and `Notice delivery checks passed`.
 The third result flag detects buffered data with a closed writer.
 The last reports entry into the camera or try-on job. The late case
 expires the fixture's one-second receipt while the brain's original
@@ -1226,10 +1226,42 @@ The fixture supplies its own token in memory. The installed app
 still relies on GTK alone. The desktop launch path is outside
 this fixture (#926).
 
+##### Publisher disconnect after paint
+
+On request 19, GTK has reported the paint and the launcher's
+positive reply is waiting in the pipe. Close the publishing
+WebSocket while the session is paused at its job label. Drain task
+updates during the close so that a full receive queue cannot stall
+the handshake. The brain must detach the publisher, dismiss its
+notice and close the reader without spending the reply.
+
+Request 20 comes from a new session with the same launch header.
+Keep the brain, stage connection and Results window open throughout.
+Only the new request may start a job.
+
+```text
+session tryon publisher result 0 1 0 0
+session tryon fresh result 1 1 0 1
+```
+
+The socket tests also send the first paint acknowledgement with the
+new card ID, then wait for the stage to process it. The new notice
+must still be waiting. Its own acknowledgement starts one fake job.
+
+```sh
+.venv/bin/python -m pytest tests/test_notice_receipt.py -k 'interruption and disconnect'
+```
+
+In 20 private GNOME 48.7 runs with Cairo and GL at scales 1 and 2,
+all 20 disconnects dismissed the notice and all 20 retries ran once.
+Both camera and try-on tests failed as expected in separate controls
+that kept the old notice or accepted a stale acknowledgement.
+The installed brain still lacks the Shell channel (#926).
+
 ##### Stop after paint
 
-The default sequence ends with a Stop and a fresh request on the
-same session. On request 17 the launcher still matches and its
+Requests 17 and 18 test Stop and a fresh request on the same
+session. On request 17 the launcher still matches and its
 positive reply is readable. After the brain receives `shown`, hold
 the session at the job label and send the client's Escape message
 (`computer.input.nack` with scope `escape`). Check for `Paused`,
@@ -1249,7 +1281,7 @@ same ID. Once the job has consumed the notice, its own cancellation
 handling applies. Test both kinds without GNOME from the repo root.
 
 ```sh
-.venv/bin/python -m pytest tests/test_notice_receipt.py -k escape_retires
+.venv/bin/python -m pytest tests/test_notice_receipt.py -k interruption
 ```
 
 Across 20 paused GNOME 48.7 sessions with Cairo and GL at scales
@@ -1262,7 +1294,7 @@ waiting for the dismissal.
 
 Repeat the same private GNOME runs with `NOTICE_JOB=session` and
 `NOTICE_DIRECT=1` inside the clean environment. This skips the
-last two requests because the Stop test requires a pause. Expect
+last four requests because Stop and disconnect require a pause. Expect
 sixteen results and `Session ran without a pause after shown`.
 
 The brain leaves the real session label callback in place. It

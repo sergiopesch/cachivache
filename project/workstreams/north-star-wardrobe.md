@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex on `agent/codex/notice-dispatch` (#926, #709) is testing
+cover and recovery before Shell handles a published notice.
+
 Codex tested [starting the watch from publication](../../clients/linux/desktop/README.md#starting-the-watch-from-publication)
 on `agent/codex/notice-source` (#926, #709). Shell received no
 advance request from GTK. All 80 fresh jobs started and all 200

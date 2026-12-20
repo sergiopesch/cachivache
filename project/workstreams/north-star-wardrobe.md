@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is profiling the first hidden answer and tray delay on
+`agent/codex/first-answer` (#709). Private Shell, synthetic cards only.
+
 Codex measured [background tray notifications](../../clients/linux/desktop/shell/README.md#timing-the-tray-update)
 on `agent/codex/tray-timing` (#709). On private GNOME 50.2 both icon
 signals arrived within 16 ms for 8/20 first answers and 20/20 repeats.

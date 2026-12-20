@@ -167,6 +167,19 @@ class StageWindow:
         if self.on_results is None:
             return
         clock = self.view.get_frame_clock()
+        if clock.get_frame_counter() <= 0:
+            # A new surface can stall after its first paint while Shell
+            # starts up. Don't start sampling against that first layout.
+            self._mapping = (clock, clock.connect_after("after-paint", self._first_paint))
+            clock.request_phase(Gdk.FrameClockPhase.AFTER_PAINT)
+            return
+        self._wait_for_layout(clock)
+
+    def _first_paint(self, clock):
+        self._forget_mapping()
+        self._wait_for_layout(clock)
+
+    def _wait_for_layout(self, clock):
         self._mapping = (clock, clock.connect_after("layout", self._laid_out))
         clock.request_phase(Gdk.FrameClockPhase.LAYOUT)
 

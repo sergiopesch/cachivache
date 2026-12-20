@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex on `agent/codex/notice-startup` (#926, #709) is passing the
+supervised notice check through brain startup and verifying that
+missing evidence blocks camera and try-on in isolated sessions.
+
 Codex tested [publisher disconnect after paint](../../clients/linux/desktop/README.md#publisher-disconnect-after-paint)
 on `agent/codex/notice-disconnect` (#926, #709). All 20 disconnects
 dismissed the notice and all 20 fresh sessions retried once on the

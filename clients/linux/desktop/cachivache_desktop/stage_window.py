@@ -188,13 +188,13 @@ class StageWindow:
         self._forget_mapping()
         # Unmap, Stop or a replacement can retire the notice while we wait.
         seq = self.state.pending_notice
-        if seq is not None and self._mapped() and not self._wait_for_activation():
-            self._sampling_notice = self._notice_geometry()
+        if seq is not None and self._mapped() and not self._wait_for_notice_view():
+            self._sampling_notice = self._notice_sample()
             script = f"window.cachivacheStage?.startNoticePaint({seq})"
             self.view.evaluate_javascript(script, -1, None, None, None, None, None)
 
-    def _notice_geometry(self):
-        return self.state.paint_seq, self.view.get_width(), self.view.get_height()
+    def _notice_sample(self):
+        return self.state.paint_seq, self.view.get_width(), self.view.get_height(), self.view.get_root().menu_generation
 
     def _cancel_confirmation(self):
         if self._confirmation is not None:
@@ -212,17 +212,30 @@ class StageWindow:
             surface.get_state() & Gdk.ToplevelState.FOCUSED
         )
 
-    def _wait_for_activation(self):
+    def _wait_for_notice_view(self):
+        # GTK can keep the window active while its menu covers the text.
+        # Wait for unmap, including the closing animation, then recheck
+        # activation and layout before letting WebKit take either sample.
+        window = self.view.get_root()
+        if window.menu.get_mapped():
+            self._waiting_window = window
+            self._mapping = (window.menu, window.menu.connect_after("unmap", self._menu_closed))
+            return True
         # A spoken request can reveal Results behind another app. Defer
         # the first samples until activation, within the original request
         # budget. Never restart a check that has already sampled the page.
         if self._notice_active():
             return False
-        self._waiting_window = self.view.get_root()
-        surface = self._waiting_window.get_surface()
+        self._waiting_window = window
+        surface = window.get_surface()
         self._mapping = (surface, surface.connect("notify::state", self._activation_changed))
         self._waiting_window.set_notice_waiting(True)
         return True
+
+    def _menu_closed(self, _menu):
+        self._forget_mapping()
+        if self._mapped():
+            self._wait_for_layout(self.view.get_frame_clock())
 
     def _activation_changed(self, _surface, _prop):
         if self._mapped() and self._notice_active():
@@ -246,9 +259,10 @@ class StageWindow:
                 time.monotonic() < deadline
                 and self._mapped()
                 and self._notice_active()
+                and not view.get_root().menu.get_mapped()
                 and not view.get_root().is_suspended()
                 and cid in self.state.live
-                and sample == self._notice_geometry()
+                and sample == self._notice_sample()
             )
             if valid and first:
                 first = False
@@ -319,9 +333,9 @@ class StageWindow:
                     and self.state.pending_notice is not None
                     and msg.get("paint_seq") == self.state.paint_seq
                 )
-                wait = notice and (self._mapping is not None or not self._mapped() or self._wait_for_activation())
+                wait = notice and (self._mapping is not None or not self._mapped() or self._wait_for_notice_view())
                 if notice and not wait:
-                    self._sampling_notice = self._notice_geometry()
+                    self._sampling_notice = self._notice_sample()
                 script = receive_script(msg, wait_for_map=wait)
                 self.view.evaluate_javascript(script, -1, None, None, None, None, None)
             elif what in ("present", "hide", "results"):
@@ -361,7 +375,7 @@ class StageWindow:
                 if self._mapped():
                     if self.on_results is None:
                         self.on_shown(effect[1], effect[2])
-                    elif self._sampling_notice == self._notice_geometry():
+                    elif self._sampling_notice == self._notice_sample():
                         self._confirm_after_frame(effect[1], effect[2])
             elif what == "working_latency":
                 print(f"stage: working card acceptance to paint {effect[1] * 1000:.1f} ms", file=sys.stderr)

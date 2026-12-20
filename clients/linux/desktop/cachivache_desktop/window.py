@@ -146,8 +146,10 @@ class StatusWindow(Adw.ApplicationWindow):
         brand.append(self.brand_label)
         header.set_title_widget(brand)
         menu_btn = Gtk.MenuButton(icon_name="open-menu-symbolic", tooltip_text="Menu")
-        menu = Gtk.PopoverMenu.new_from_model(self._menu_model())
-        menu_btn.set_popover(menu)
+        self.menu = Gtk.PopoverMenu.new_from_model(self._menu_model())
+        self.menu_generation = 0
+        self.menu.connect("map", self._menu_opened)
+        menu_btn.set_popover(self.menu)
         header.pack_end(menu_btn)
         self.results = Gtk.ToggleButton(label="Results", visible=False)
         header.pack_start(self.results)
@@ -208,6 +210,10 @@ class StatusWindow(Adw.ApplicationWindow):
             self.on_action("dismiss_results")
         self.set_visible(False)
         return True
+
+    def _menu_opened(self, _menu):
+        # Opening and closing the menu can leave focus and size unchanged.
+        self.menu_generation += 1
 
     def set_notice_waiting(self, waiting):
         self.brand_label.set_label("Click to continue" if waiting else "Cachivache")

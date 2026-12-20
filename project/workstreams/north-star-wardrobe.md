@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking withdrawal between the last pipe poll and notice
+confirmation on `agent/codex/notice-commit` (#926, #709).
+
 Codex tested [private notice pipes](../../clients/linux/desktop/README.md#checking-the-notice-launcher)
 on `agent/codex/notice-peer` (#926, #709). Rechecking the launcher
 on the bus blocked 20/20 replies when GTK had yet to process peer

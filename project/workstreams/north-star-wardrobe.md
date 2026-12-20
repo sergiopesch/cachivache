@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex claims the wait from GTK layout through notice confirmation on
+`agent/codex/notice-frames` (#709). Preserve both visibility samples.
+
 Codex timed the [first switch](../../clients/linux/desktop/README.md#timing-the-first-switch-on-a-fresh-desktop)
 on `agent/codex/status-frame` (#709). The second app on the same
 software desktop reached GTK layout sooner in 20/20 rounds. Reusing

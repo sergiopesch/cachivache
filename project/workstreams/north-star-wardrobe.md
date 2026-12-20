@@ -17,6 +17,8 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking GTK allocation and resized notices on `agent/codex/notice-layout` (#709).
+
 Codex compared [first notice timings](../../clients/linux/desktop/README.md#timing-the-first-notice)
 on `agent/codex/notice-start` (#709). In 40 private GNOME 48.7 pairs,
 preparing GTK during page load improved time to mapping but pushed

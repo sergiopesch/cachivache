@@ -8,14 +8,15 @@ import select
 import socket
 import sys
 import tempfile
-from contextlib import closing, nullcontext, redirect_stdout
+from contextlib import ExitStack, closing, nullcontext, redirect_stdout
+from functools import partial
 from pathlib import Path
 
 from gi.repository import Gio, GLib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from notice_job import StageHub  # noqa: E402
-from shell.notice_owner import watch_shell  # noqa: E402
+from shell.notice_owner import watch_launcher, watch_shell  # noqa: E402
 from shell.notice_receipt import NoticeRequest, verify_peer  # noqa: E402
 
 
@@ -70,6 +71,13 @@ class Launcher:
         if await asyncio.to_thread(read_header, self.headers) != b"resume\n":
             raise RuntimeError("Expected a resume header")
 
+    async def retire(self, number):
+        print("checked", number, flush=True)
+        if await asyncio.to_thread(read_header, self.headers) != b"retired\n":
+            raise RuntimeError("Expected launcher loss")
+        # Fence delivery on this bus without changing the successful PID check.
+        assert not await asyncio.to_thread(lookup, self.bus, "NameHasOwner", self.name)
+
     def matches(self):
         try:
             pid = lookup(self.bus, "GetConnectionUnixProcessID", self.name)
@@ -77,9 +85,13 @@ class Launcher:
         except GLib.Error:
             return False
 
-    def bound(self):
+    def bound(self, binding):
         # Local only. A change can arrive after matches() but before take_shown().
-        return os.getppid() == self.parent and (self.shell is None or self.shell.live())
+        return (
+            os.getppid() == self.parent
+            and (self.shell is None or self.shell.live())
+            and (binding is None or binding.live())
+        )
 
 
 async def update(hub, owner, request, launcher, headers, card, number, deadline, fault):
@@ -154,9 +166,12 @@ async def run(bus, headers, shell=None):
                 listener.setblocking(False)
                 print(json.dumps([str(path), str(address)]), flush=True)
                 control, _ = await loop.sock_accept(listener)
-            with control:
+            with control, ExitStack() as watches:
                 address.unlink()
                 control.setblocking(False)
+                binding = None
+                if trial:
+                    binding = watches.enter_context(watch_launcher(bus, partial(query, bus), shell, name))
                 fault = "fresh"
                 stage = None
                 while True:
@@ -170,7 +185,9 @@ async def run(bus, headers, shell=None):
                     launcher.matched = launcher.checked = False
                     deadline = deadline_us / 1_000_000
                     with closing(
-                        NoticeRequest(control, launcher.pid, deadline, lambda: launcher.matched, launcher.bound)
+                        NoticeRequest(
+                            control, launcher.pid, deadline, lambda: launcher.matched, partial(launcher.bound, binding)
+                        )
                     ) as request:
                         if trial:
                             await trial(request, number, fault)
@@ -182,23 +199,31 @@ async def run(bus, headers, shell=None):
                     header = await asyncio.to_thread(read_header, headers)
                     if not header:
                         return
-                    serial, deadline_us, fault = json.loads(header)
+                    serial, deadline_us, fault, *renewal = json.loads(header)
+                    if renewal:
+                        # Only between jobs, after the old reader has closed.
+                        (replacement,) = renewal
+                        assert trial and not binding.live() and replacement != launcher.name
+                        watches.close()
+                        binding = watches.enter_context(watch_launcher(bus, partial(query, bus), shell, replacement))
+                        launcher.name = replacement
                     assert serial == number + 1
                     number = serial
+
+
+def query(bus, method, name):
+    try:
+        return lookup(bus, method, name)
+    except GLib.Error as exc:
+        raise OSError("Shell lookup failed") from exc
 
 
 def supervised(bus, address):
     # The supervisor owns stdin and logs stdout. Keep fixture commands and
     # launch credentials off both, on a separate connection straight to Shell.
-    def query(method, name):
-        try:
-            return lookup(bus, method, name)
-        except GLib.Error as exc:
-            raise OSError("Shell lookup failed") from exc
-
     # Keep checking the real Shell name even while replacing a private alias.
     extra = (ALIAS,) if os.getenv("NOTICE_JOB") in ("owner", "restored") else ()
-    with watch_shell(bus, query, *extra) as shell:
+    with watch_shell(bus, partial(query, bus), *extra) as shell:
         serve_supervised(bus, address, shell)
 
 

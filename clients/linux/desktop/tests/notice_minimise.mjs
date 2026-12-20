@@ -202,8 +202,8 @@ function startHub(script, name, number, deadline, kind, supervisor) {
         },
         receive,
         matches: (cid, ack) => identity === JSON.stringify([cid, kind, ack]),
-        async next(serial, until, fault) {
-            header(JSON.stringify([serial, until, fault]));
+        async next(serial, until, fault, ...renewal) {
+            header(JSON.stringify([serial, until, fault, ...renewal]));
             await receive(serial);
             current = serial;
         },
@@ -213,13 +213,12 @@ function startHub(script, name, number, deadline, kind, supervisor) {
             if (await read() !== `seen ${current}`)
                 throw new Error('Missing shown at hub');
         },
-        async result(restore) {
+        async result(afterCheck) {
             header('resume');
-            if (restore) {
+            if (afterCheck) {
                 if (await read() !== `checked ${current}`)
                     throw new Error('Expected a successful owner check');
-                await restore();
-                header('restored');
+                header(await afterCheck());
             }
             return read();
         },
@@ -259,6 +258,7 @@ export async function run() {
         throw new Error('Expected camera or tryon');
     const trial = GLib.getenv('NOTICE_JOB');
     const session = trial === 'session';
+    const processCount = session ? 11 : 8;
     const loss = trial === 'loss';
     const changeOwner = trial === 'restored' || trial === 'owner';
     const reuse = session || loss || changeOwner || trial === 'reuse';
@@ -304,8 +304,21 @@ export async function run() {
         await claim(launcher, Gio.BusNameOwnerFlags.REPLACE);
         if (await busQuery('GetNameOwner', alias) !== launcher.get_unique_name())
             throw new Error('Expected the original owner back');
+        return 'restored';
     }
-    let serial = 0;
+    function openLauncher() {
+        return Gio.DBusConnection.new_for_address_sync(GLib.getenv('DBUS_SESSION_BUS_ADDRESS'),
+            Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+            null, null);
+    }
+    async function retireLauncher() {
+        const name = launcher.get_unique_name();
+        launcher.close_sync(null);
+        if (await busQuery('NameHasOwner', name))
+            throw new Error('Expected the hub launcher to disappear');
+        return 'retired';
+    }
+    let serial = 0, previousAck;
     const reply = line => child.get_stdin_pipe().write_all(new TextEncoder().encode(line + '\n'), null);
     let peer, listener, step = reply;
     let hidden = 0, covered = 0, partial = 0, restored = 0;
@@ -313,9 +326,7 @@ export async function run() {
         // A second connection lets Shell relinquish its original unique name
         // for this hub while keeping the private test controls available.
         if (session || loss || changeOwner) {
-            launcher = Gio.DBusConnection.new_for_address_sync(GLib.getenv('DBUS_SESSION_BUS_ADDRESS'),
-                Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
-                null, null);
+            launcher = openLauncher();
             if (changeOwner)
                 await claim(launcher, Gio.BusNameOwnerFlags.ALLOW_REPLACEMENT);
         }
@@ -361,7 +372,7 @@ export async function run() {
             }
             const painted = separate && /^check ([1-9][0-9]*) ([A-Za-z0-9_-]{1,64}) ([0-9a-f]{16})$/.exec(command);
             const probe = (guard || delivery) &&
-                /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?(?: (fresh|missing|late|overlap|peer|stale|lost|cancel|replace|vanish|owner|restored))?$/.exec(painted ? `check ${painted[1]}` : command);
+                /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?(?: (fresh|missing|late|overlap|peer|stale|lost|cancel|replace|vanish|owner|restored|replay|retire))?$/.exec(painted ? `check ${painted[1]}` : command);
             const finish = commit && /^commit ([1-9][0-9]*)$/.exec(command);
             if (separate && command === 'sent') {
                 await pending.hub.seen();
@@ -374,12 +385,12 @@ export async function run() {
                 if (pending.fault === 'owner')
                     await replaceOwner();
                 if (pending.fault === 'vanish') {
-                    const name = launcher.get_unique_name();
-                    launcher.close_sync(null);
-                    if (await busQuery('NameHasOwner', name))
-                        throw new Error('Expected the hub launcher to disappear');
+                    previousAck = pending.ack;
+                    await retireLauncher();
                 }
-                step(await pending.hub.result(pending.fault === 'restored' ? restoreOwner : null));
+                const afterCheck = pending.fault === 'retire' ? retireLauncher :
+                    pending.fault === 'restored' ? restoreOwner : null;
+                step(await pending.hub.result(afterCheck));
                 continue;
             }
             const received = delivery && command === 'received';
@@ -412,7 +423,7 @@ export async function run() {
                     throw new Error('No reply in flight');
                 const {watch} = pending;
                 pending.hub?.close();
-                if (!reuse || serial === 8) {
+                if (!reuse || serial === processCount) {
                     await pending.hub?.finish();
                     pending.hub?.stop();
                     shared = null;
@@ -462,7 +473,12 @@ export async function run() {
                     const watch = watchNotice(win, revoke);
                     pending = {id, watch, hub, fault};
                     if (shared) {
-                        await shared.next(serial, Number(deadline), fault);
+                        if (session && launcher.is_closed()) {
+                            launcher = openLauncher();
+                            await shared.next(serial, Number(deadline), fault, launcher.get_unique_name());
+                        } else {
+                            await shared.next(serial, Number(deadline), fault);
+                        }
                     } else if (hub) {
                         reply(await hub.launch());
                         await hub.receive(serial);
@@ -483,7 +499,11 @@ export async function run() {
                                 // Withhold evidence in the missing trial despite a successful
                                 // record. The result signal alone must never start work.
                                 if (hub) {
-                                    if (fault !== 'missing')
+                                    if (fault === 'replay') {
+                                        if (!previousAck || previousAck === original.ack)
+                                            throw new Error('Expected a new notice after launcher loss');
+                                        hub.write(`job ${previousAck}`);
+                                    } else if (fault !== 'missing')
                                         hub.write(`job ${fault === 'stale' ? 'stale' : original.ack}`);
                                 } else if (job && number !== 2) {
                                     reply(`job ${number}`);
@@ -576,7 +596,7 @@ export async function run() {
             return;
         }
         if (delivery) {
-            const expected = separate ? 8 : job ? 4 : commit ? 3 : 6;
+            const expected = separate ? processCount : job ? 4 : commit ? 3 : 6;
             if (job && (confirmed.length !== expected || confirmed.some((n, i) => n !== i + 1)))
                 throw new Error('Expected clear views before job interruption');
             if (commit && !job && (confirmed.length !== 1 || confirmed[0] !== 1))

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 14:16 UTC by Codex.
+Updated 2026-12-20 14:48 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -120,11 +120,14 @@ Updated 2026-12-20 14:16 UTC by Codex.
   on one hub). Codex merged #943 (no stale notice after a
   new answer) and #945 (per-notice checks at job start).
   Codex merged #947 (one pipe per notice) and #949 (supervised
-  hub checks Shell identity). On `agent/codex/notice-watch` (#926),
-  a bus watch caught ownership changes between lookups even when
-  the original owner returned. The installed app still lacks overlap
-  protection. Codex has CI, merge and connecting the watch to brain
-  publications with fake jobs. Claude has review and spoken replay.
+  hub checks Shell identity). Codex merged #951 (watch for
+  ownership changes between checks). On `agent/codex/notice-publish`
+  (#926), the brain reserves a local check before publishing the
+  notice. Both offline session paths started on fresh evidence and
+  refused six failures each after paint. The installed app still
+  lacks overlap protection. Codex has CI, merge and connecting the
+  supervised Shell channel to brain-generated notices. Claude has
+  review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2563,4 +2566,12 @@ Updated 2026-12-20 14:16 UTC by Codex.
   owner invalidated a queued reply despite successful checks before
   and after. Both simulated jobs started without the watch. No install.
 - Codex has CI, merge and the brain integration test. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 14:48 UTC, Codex
+- Merged #951. On `agent/codex/notice-publish` (#926), both fake
+  jobs started only on fresh evidence. Separate GNOME trials allowed
+  80/80 fresh starts and blocked all 240 invalid attempts. No install.
+- Codex has CI, merge and the supervised channel for session notices.
+  Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

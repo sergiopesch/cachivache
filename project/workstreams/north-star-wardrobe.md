@@ -17,16 +17,18 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is connecting the Shell check to brain notice publication
-on `agent/codex/notice-publish` (#926, #709).
+Codex tested [checks bound at publication](../../clients/linux/desktop/README.md#binding-a-check-at-publication)
+on `agent/codex/notice-publish` (#926, #709). After a socket paint
+reply, both offline session paths started with fresh evidence and
+refused six failure cases each. Next connect the supervised Shell
+channel to those sessions so the launcher can issue a pipe for a
+new brain-generated notice. Require a new binding and a new notice
+after loss. The installed app still uses GTK alone.
 
 Codex tested [ownership changes between checks](../../clients/linux/desktop/README.md#ownership-changes-between-checks)
-on `agent/codex/notice-watch` (#926, #709). A change delivered
-after the hub verified the launcher still blocked the queued job
-when the original owner returned. Next connect this watch to the
-brain's notice publications with fake camera and provider jobs.
-Require a new binding and a new notice after loss. The installed
-app still uses GTK alone.
+in #951 (#926, #709). A change delivered after the hub verified
+the launcher still blocked the queued job when the original owner
+returned.
 
 Codex tested [Shell identity under the desktop supervisor](../../clients/linux/desktop/README.md#shell-identity-under-the-desktop-supervisor)
 in #949 (#926, #709). The hub checked the Shell bus owner

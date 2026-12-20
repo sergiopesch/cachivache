@@ -56,13 +56,12 @@ class Launcher:
 
     def bind(self, control, binding):
         self.binding = binding
-        self.reserve = NoticeLauncher(
-            control, self.pid, lambda: self.deadline, lambda: self.matched, partial(self.bound, binding)
-        )
+        self.reserve = NoticeLauncher(control, self.pid, lambda: self.matched, partial(self.bound, binding))
 
-    def notice_check(self, card_id, kind, ack):
+    def notice_check(self, card_id, kind, ack, deadline):
         assert self.reader is None
-        take = self.reserve(card_id, kind, ack)
+        # The private one-second trial can only shorten the brain's budget.
+        take = self.reserve(card_id, kind, ack, min(deadline, self.trial_deadline))
         if take is None:
             return None
 
@@ -117,7 +116,7 @@ class Launcher:
 async def update(hub, owner, launcher, headers, card, number, deadline, fault):
     cid, ack = card["id"], secrets.token_hex(8)
     card = dict(card, data=dict(card["data"], ack=ack))
-    seen = hub.expect_shown(cid, ack)
+    seen = hub.expect_shown(cid, ack, launcher_deadline=deadline)
     delivered = await hub.publish(card, owner=owner)
     reader = launcher.reader
     if reader is None:
@@ -226,7 +225,7 @@ async def run(bus, headers, shell=None):
                         (stage,) = hub.stages
                     assert stage in hub.stages
                     launcher.matched = launcher.checked = False
-                    launcher.deadline = deadline_us / 1_000_000
+                    launcher.trial_deadline = deadline_us / 1_000_000
                     launcher.reader = None
                     if trial:
                         await trial(number, deadline_us, fault)
@@ -234,7 +233,7 @@ async def run(bus, headers, shell=None):
                         # Model the session's separate task per request. The
                         # launcher owns cleanup even if take is skipped.
                         job = asyncio.create_task(
-                            update(hub, owner, launcher, headers, card, number, launcher.deadline, fault)
+                            update(hub, owner, launcher, headers, card, number, launcher.trial_deadline, fault)
                         )
                         await job
                         await asyncio.sleep(0)  # let task completion callbacks run

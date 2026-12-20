@@ -228,13 +228,14 @@ def test_session_spends_the_publication_check_after_paint(monkeypatch, channel, 
     reserved = []
     painted = []
 
-    def reserve(card_id, card_kind, ack):
+    def reserve(card_id, card_kind, ack, deadline):
         reserved.append((card_id, card_kind, ack))
         if case == "missing":
             return None
         if case == "error":
             raise OSError("Launcher unavailable")
-        deadline = time.monotonic() + (-1 if case == "expired" else 5)
+        if case == "expired":
+            deadline = time.monotonic() - 1
         return NoticeReceipt(reader, 1, deadline, lambda: True, shell.live, job=True).take
 
     def respond():
@@ -263,14 +264,58 @@ def test_failed_reservation_cannot_be_overridden_or_repeated():
         hub = StageHub(None, notice_check_factory=reserve)
         owner = object()
         notice = card("c_1", kind="camera", private=True, data={"ack": "a"})
-        seen = hub.expect_shown("c_1", "a")
+        deadline = time.monotonic() + 5
+        seen = hub.expect_shown("c_1", "a", launcher_deadline=deadline)
         await hub.publish(notice, owner=owner)
         assert not hub.bind_notice_check("c_1", seen, lambda: True)
         await hub.publish(notice, owner=owner)
         assert seen.result() is False
-        reserve.assert_called_once_with("c_1", "camera", "a")
+        reserve.assert_called_once_with("c_1", "camera", "a", deadline)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("deadline", [None, float("nan"), float("inf"), 99.0, 100.0, 101.0])
+def test_supervised_deadline_cannot_be_extended_by_paint_or_check(monkeypatch, deadline):
+    from unittest.mock import Mock
+
+    from freefall.server import stage
+    from test_stage import TOKEN, _next, _notice_fence, _stage, card
+    from ws_test_server import socket_dir
+
+    clock = Mock()
+    clock.monotonic.return_value = 100.0
+    monkeypatch.setattr(stage, "time", clock)
+
+    def check():
+        clock.monotonic.return_value = 101.0
+        return True
+
+    async def run(path):
+        reserve = Mock(return_value=check)
+        hub = stage.StageHub(TOKEN, notice_check_factory=reserve)
+        async with await hub.serve(path):
+            reader, writer = await _stage(path)
+            try:
+                await _next(reader)
+                seen = hub.expect_shown("c_1", "a", launcher_deadline=deadline)
+                notice = card(kind="camera", private=True, data={"ack": "a", "deadline": 999})
+                assert await hub.publish(notice, owner=object()) == 1
+                assert (await _next(reader))["data"] == notice["data"]
+                await _notice_fence(reader, writer, "a")
+                assert seen.result() is True
+                if deadline == 101.0:
+                    reserve.assert_called_once_with("c_1", "camera", "a", deadline)
+                else:
+                    reserve.assert_not_called()
+                assert not await hub.take_shown("c_1", seen, asyncio.get_running_loop().time() + 10)
+                assert clock.monotonic.return_value == (101.0 if deadline == 101.0 else 100.0)
+                assert await _next(reader) == {"type": "dismiss", "id": "c_1"}
+            finally:
+                writer.close()
+
+    with socket_dir() as tmp:
+        asyncio.run(run(Path(tmp) / "stage.sock"))
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux launcher credentials")
@@ -292,13 +337,21 @@ def test_session_transfers_the_actual_notice_identity_and_writer(monkeypatch, ki
         if case == "withdrawn":
             writer.close()
 
-    request = NoticeRequest(control, os.getpid(), time.monotonic() + 5, lambda: True, lambda: True)
-    with control, launcher, closing(request), ExitStack() as stack:
+    request = None
+    with control, launcher, ExitStack() as stack:
         control.setblocking(False)
         launcher.setblocking(False)
         if case == "disconnect":
             launcher.close()
-        card = run_notice_session(monkeypatch, kind, request.reserve, respond, case == "fresh")
+
+        def reserve(cid, name, ack, deadline):
+            nonlocal request
+            request = stack.enter_context(
+                closing(NoticeRequest(control, os.getpid(), deadline, lambda: True, lambda: True))
+            )
+            return request.reserve(cid, name, ack)
+
+        card = run_notice_session(monkeypatch, kind, reserve, respond, case == "fresh")
         assert request.reserve("other", kind, "new") is None
     if case == "disconnect":
         assert request.reader is None
@@ -438,7 +491,7 @@ def test_launcher_requires_control_connection_even_with_live_writer(monkeypatch,
     with control, peer, ExitStack() as stack:
         control.setblocking(False)
         peer.setblocking(False)
-        factory = NoticeLauncher(control, os.getpid(), lambda: time.monotonic() + 5, current, lambda: True)
+        factory = NoticeLauncher(control, os.getpid(), current, lambda: True)
         run_notice_session(monkeypatch, kind, factory, respond, loss == "none")
         assert checked == ([True] if loss in ("none", "during_check") else [])
 
@@ -448,27 +501,27 @@ def test_factory_pins_each_deadline_and_binding_across_replacement():
     async def run():
         deadline = time.monotonic() + 5
         live = True
-        wrong = NoticeLauncher(control, os.getpid() + 1, lambda: deadline, lambda: True, lambda: live)
+        wrong = NoticeLauncher(control, os.getpid() + 1, lambda: True, lambda: live)
         with pytest.raises(PermissionError):
-            wrong("same", "camera", "wrong")
-        first = NoticeLauncher(control, os.getpid(), lambda: deadline, lambda: True, lambda: live)
-        pending = first("same", "camera", "first")
+            wrong("same", "camera", "wrong", deadline)
+        first = NoticeLauncher(control, os.getpid(), lambda: True, lambda: live)
+        pending = first("same", "camera", "first", deadline)
         with receive_writer(peer) as old:
             assert json.loads(peer.recv(256)) == ["same", "camera", "first"]
             old.write(b"job first\n")
             deadline = time.monotonic() - 1
-            assert first("same", "camera", "late") is None
+            assert first("same", "camera", "late", deadline) is None
             assert pending() and not pending() and pending.reader.closed
 
         deadline = time.monotonic() + 5
-        pending = first("same", "tryon", "second")
+        pending = first("same", "tryon", "second", deadline)
         with receive_writer(peer) as old:
             assert json.loads(peer.recv(256)) == ["same", "tryon", "second"]
             old.write(b"job second\n")
             live = False
-            assert first("same", "tryon", "retired") is None
-            replacement = NoticeLauncher(control, os.getpid(), lambda: deadline, lambda: True, lambda: True)
-            fresh = replacement("same", "tryon", "third")
+            assert first("same", "tryon", "retired", deadline) is None
+            replacement = NoticeLauncher(control, os.getpid(), lambda: True, lambda: True)
+            fresh = replacement("same", "tryon", "third", deadline)
             with receive_writer(peer) as new:
                 assert json.loads(peer.recv(256)) == ["same", "tryon", "third"]
                 new.write(b"job third\n")
@@ -515,18 +568,23 @@ def fake_job_starts(monkeypatch):
 
 @pytest.mark.parametrize("kind", ["camera", "tryon"])
 @pytest.mark.parametrize("evidence", ["missing", "error", "withdrawn", "fresh"])
-def test_supervised_startup_requires_notice_evidence(kind, evidence, fake_job_starts):
+@pytest.mark.parametrize("task_limit", [10.0, 60.0])
+def test_supervised_startup_requires_notice_evidence(kind, evidence, task_limit, fake_job_starts, monkeypatch):
     import test_answers as brain
     import test_tryon_session as wardrobe
     from freefall.config import Config
+    from freefall.server import session
     from notice_launch import notice_session
     from test_stage import TOKEN, _next, _stage
 
+    monkeypatch.setattr(session, "CAMERA_SHOWN_S", 15.0)
+    monkeypatch.setattr(session, "TRYON_SHOWN_S", 20.0)
+    budget = min(task_limit, 15.0 if kind == "camera" else 20.0)
     reserved = []
     checked = []
 
-    def reserve(cid, name, ack):
-        reserved.append((cid, name, ack))
+    def reserve(cid, name, ack, deadline):
+        reserved.append((cid, name, ack, deadline))
         if evidence == "missing":
             return None
         if evidence == "error":
@@ -539,7 +597,7 @@ def test_supervised_startup_requires_notice_evidence(kind, evidence, fake_job_st
         return check
 
     async def run():
-        cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
+        cfg = Config(provider="fake:demo", decider="local", answers="fake:router", max_seconds=task_limit)
         mode = "guide" if kind == "tryon" else "dry-run"
         async with notice_session(cfg, mode, TOKEN, notice_check_factory=reserve) as launched:
             hub, path, ws, *_ = launched
@@ -548,11 +606,15 @@ def test_supervised_startup_requires_notice_evidence(kind, evidence, fake_job_st
             try:
                 assert (await _next(reader))["type"] == "ready"
                 text = "take my picture" if kind == "camera" else "try it on"
+                before = time.monotonic()
                 await brain._send(ws, "input.text.append", text=text)
                 while (msg := await _next(reader)).get("kind") != kind:
                     assert brain._is_working(msg)
                 cid, ack = msg["id"], msg["data"]["ack"]
-                assert reserved == [(cid, kind, ack)] and not checked and not fake_job_starts
+                (reservation,) = reserved
+                assert reservation[:3] == (cid, kind, ack) and not checked and not fake_job_starts
+                assert before + budget <= reservation[3] <= time.monotonic() + budget
+                assert "launcher_deadline" not in msg["data"]
                 writer.write(json.dumps(dict(type="shown", card=cid, ack=ack)).encode() + b"\n")
                 await writer.drain()
                 events = await brain._events(ws)

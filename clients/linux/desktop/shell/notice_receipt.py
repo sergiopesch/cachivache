@@ -170,21 +170,19 @@ class NoticeLauncher:
     """StageHub factory for one verified launcher connection.
 
     Use a new factory for each binding. The callbacks must be local and
-    nonblocking. The deadline is an absolute monotonic time, sampled once
-    per publication. The session's own deadline still applies independently.
+    nonblocking. Each call takes the absolute monotonic deadline that
+    the brain assigned to that publication before sending the card.
     """
 
     def __init__(
         self,
         control: socket.socket,
         launcher_pid: int,
-        deadline: Callable[[], float],
         current: Callable[[], bool],
         bound: Callable[[], bool],
     ):
         self._control = control
         self._pid = launcher_pid
-        self._deadline = deadline
         self._current = current
         self._bound = bound
 
@@ -197,6 +195,6 @@ class NoticeLauncher:
         channel.register(self._control, select.POLLRDHUP)
         return not channel.poll(0)
 
-    def __call__(self, card_id: str, kind: str, ack: str) -> NoticeJob | None:
-        request = NoticeRequest(self._control, self._pid, self._deadline(), self._current, self._live)
+    def __call__(self, card_id: str, kind: str, ack: str, deadline: float) -> NoticeJob | None:
+        request = NoticeRequest(self._control, self._pid, deadline, self._current, self._live)
         return request.reserve_for_job(card_id, kind, ack)

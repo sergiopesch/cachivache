@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex on `agent/codex/notice-factory` (#926, #709) is extracting
+the local launcher check and testing publication lifetime and peer loss.
+
 Codex tested [supervised brain startup](../../clients/linux/desktop/README.md#supervised-brain-startup)
 on `agent/codex/notice-startup` (#926, #709). All 96 fresh jobs
 ran once and none of 192 interrupted or invalid requests started.

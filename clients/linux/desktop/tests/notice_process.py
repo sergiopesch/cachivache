@@ -8,7 +8,7 @@ import select
 import socket
 import sys
 import tempfile
-from contextlib import closing, redirect_stdout
+from contextlib import closing, nullcontext, redirect_stdout
 from pathlib import Path
 
 from gi.repository import Gio, GLib
@@ -44,7 +44,8 @@ def read_header(headers):
 
 
 class Launcher:
-    def __init__(self, bus, name, shell):
+    def __init__(self, bus, name, shell, headers):
+        self.headers = headers
         self.bus = bus
         self.name = name
         self.shell = shell
@@ -62,6 +63,12 @@ class Launcher:
             return take()
 
         return check
+
+    async def resume(self, number):
+        print("seen", number, flush=True)
+        # A scheduling barrier only. No header can substitute for the job pipe.
+        if await asyncio.to_thread(read_header, self.headers) != b"resume\n":
+            raise RuntimeError("Expected a resume header")
 
     def matches(self):
         try:
@@ -90,10 +97,7 @@ async def update(hub, owner, request, launcher, headers, card, number, deadline,
     print("writer", number, flush=True)
     if delivered != 1 or not await seen:
         raise RuntimeError("Expected one confirmed update")
-    print("seen", number, flush=True)
-    # A scheduling barrier only. No header can substitute for the job pipe.
-    if await asyncio.to_thread(read_header, headers) != b"resume\n":
-        raise RuntimeError("Expected a resume header")
+    await launcher.resume(number)
     matched = launcher.matched = await asyncio.to_thread(launcher.matches)
     if fault == "cancel":
         await hub.clear()
@@ -128,8 +132,9 @@ async def update(hub, owner, request, launcher, headers, card, number, deadline,
 async def run(bus, headers, shell=None):
     name, number, deadline_us, kind, token, reuse = json.loads(read_header(headers))
     assert reuse == (shell is not None)
-    launcher = Launcher(bus, name, shell)
+    launcher = Launcher(bus, name, shell, headers)
     hub = StageHub(token, notice_check_factory=launcher.notice_check)
+    trials = session_trials(hub, kind, launcher) if os.getenv("NOTICE_JOB") == "session" else nullcontext()
     owner = object()
     data = (
         dict(phase="waiting", pose="front", step=1, of=3, hint="Stand back " * 6, saving=False)
@@ -140,7 +145,7 @@ async def run(bus, headers, shell=None):
     loop = asyncio.get_running_loop()
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "stage.sock"
-        async with await hub.serve(path), asyncio.timeout(20 if reuse else 6):
+        async with await hub.serve(path), asyncio.timeout(20 if reuse else 6), trials as trial:
             # Only Shell sees the descriptor socket. GTK gets the stage path.
             address = path.with_name("launcher.sock")
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
@@ -167,7 +172,10 @@ async def run(bus, headers, shell=None):
                     with closing(
                         NoticeRequest(control, launcher.pid, deadline, lambda: launcher.matched, launcher.bound)
                     ) as request:
-                        await update(hub, owner, request, launcher, headers, card, number, deadline, fault)
+                        if trial:
+                            await trial(request, number, fault)
+                        else:
+                            await update(hub, owner, request, launcher, headers, card, number, deadline, fault)
                     assert request.reader.closed
                     if not reuse:
                         return
@@ -214,6 +222,9 @@ def serve_supervised(bus, address, shell):
 if __name__ == "__main__":
     if Path(os.getenv("WAYLAND_DISPLAY", "")).name != "cv-target-test" or os.getenv("GSETTINGS_BACKEND") != "memory":
         raise SystemExit("Private session required")
+    if os.getenv("NOTICE_JOB") == "session":
+        from notice_session import session_trials
+        from freefall.server.stage import StageHub
     session = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     if path := os.getenv("NOTICE_HEADERS"):
         supervised(session, Path(path))

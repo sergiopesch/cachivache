@@ -17,14 +17,16 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex claims the private Wayland minimise and restore check on
-`agent/codex/notice-minimise` (#709). Keep pending replies private.
+Codex checked [minimised Results](../../clients/linux/desktop/README.md#minimising-results)
+on `agent/codex/notice-minimise` (#709). GTK kept reporting a mapped
+window. Requiring frame progress blocked all 10 delayed confirmations.
+All 320 visible notices confirmed after waiting out the first GTK
+frame. Next measure the redraw cost on a settled desktop.
 
 Codex fixed [late notice confirmations](../../clients/linux/desktop/README.md#interrupted-visibility-checks)
-on `agent/codex/notice-frames` (#709). Reopening or resizing Results
+in #912 (#709). Reopening or resizing Results
 blocked 12/12 delayed confirmations. Removing provider shadows
-did not reliably speed up the switch. Next check minimising and
-restoring Results during sampling on private Wayland.
+did not reliably speed up the switch.
 
 Codex timed the [first switch](../../clients/linux/desktop/README.md#timing-the-first-switch-on-a-fresh-desktop)
 in #910 (#709). The second app on the same
